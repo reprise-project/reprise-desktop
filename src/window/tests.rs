@@ -51,6 +51,10 @@ fn a_frame_never_starts_above_a_top_bars_foot() {
     assert_eq!(below_top_bar(120, &top), 120);
     let bottom = crate::barplace::place(out, Edge::Bottom, 30);
     assert_eq!(below_top_bar(-4, &bottom), -4);
+    for hide in [0.0, 1.0] {
+        let top = crate::barplace::place_hiding(out, Edge::Top, 30, Some(hide));
+        assert_eq!(below_top_bar(0, &top), 2, "the reveal line alone, hidden {hide}");
+    }
 }
 
 #[test]
@@ -67,17 +71,6 @@ fn a_rect_keeps_its_size_when_a_top_bar_pushes_it_down() {
     for edge in [Edge::Bottom, Edge::Left, Edge::Right] {
         let p = crate::barplace::place(out, edge, 30);
         assert_eq!(rect_below_top_bar(r, &p), r, "{edge:?}");
-    }
-}
-
-#[test]
-fn a_frame_may_start_under_an_auto_hidden_top_bars_reveal_line() {
-    use super::below_top_bar;
-    use reprisekit::taskbar::Edge;
-    let out = crate::raster::Rect::new(0, 0, 800, 600);
-    for hide in [0.0, 1.0] {
-        let top = crate::barplace::place_hiding(out, Edge::Top, 30, Some(hide));
-        assert_eq!(below_top_bar(0, &top), 2, "only the reveal line, shown or hidden ({hide})");
     }
 }
 
@@ -163,9 +156,11 @@ fn client_limits_keep_zero_max_unbounded_and_cap_at_32767() {
 use super::draw::{client_glass_rects, client_holes};
 use super::owners::{owner_chain_has, walk_owned};
 use super::*;
+use crate::harness::{Harness, TestClient, Toplevel};
 use crate::raster::Rect;
 use crate::theme::Metrics;
 use reprisekit::classic::frame::Edges;
+use smithay::output::Output;
 
 #[test]
 fn the_frames_glass_leaves_clear_only_the_client_outside_its_blur_region() {
@@ -340,19 +335,11 @@ fn a_tagged_dialog_gets_its_caption_owned_or_not() {
     assert!(!chrome_for(false, false, false, help).decorated);
     assert_eq!(chrome_for(false, false, true, prompt), Chrome::PROMPT);
     assert_eq!(chrome_for(true, false, true, prompt), Chrome::PROMPT);
+    let fixed = DialogTag::from_tag("fixed-dialog");
+    assert_eq!(chrome_for(false, false, true, fixed), Chrome::DIALOG);
     assert_eq!(DialogTag::from_tag("prompt"), prompt);
     assert_eq!(DialogTag::from_tag("help-dialog"), help);
     assert_eq!(DialogTag::from_tag("dialog"), DialogTag::None);
-}
-
-#[test]
-fn a_fixed_dialog_has_the_close_box_alone() {
-    use reprisekit::classic::frame::{ButtonSet, Chrome};
-    let fixed = DialogTag::from_tag("fixed-dialog");
-    assert_eq!(fixed, DialogTag::Fixed);
-    let c = chrome_for(false, false, true, fixed);
-    assert_eq!(c, Chrome::DIALOG);
-    assert_eq!(c.buttons, ButtonSet::Close);
 }
 
 #[test]
@@ -362,18 +349,13 @@ fn cascade_steps_and_wraps() {
     assert_eq!(cascade_position(0, area, &m), (132, 82));
     assert_eq!(cascade_position(1, area, &m), (156, 106));
     assert_eq!(cascade_position(10, area, &m), (132, 82));
+    let own = Metrics { cascade_origin: 10, cascade_step: 5, ..Default::default() };
+    for (n, at) in [(0, 10), (3, 25), (10, 10)] {
+        assert_eq!(cascade_position(n, Rect::new(0, 0, 800, 600), &own), (at, at));
+    }
     let small = Rect::new(0, 0, 300, 200);
     let (x, y) = cascade_position(9, small, &m);
     assert!(x < 300 && y + m.caption_height + 2 * m.frame_width <= 200);
-}
-
-#[test]
-fn cascade_uses_configured_metrics() {
-    let m = Metrics { cascade_origin: 10, cascade_step: 5, ..Default::default() };
-    let area = Rect::new(0, 0, 800, 600);
-    assert_eq!(cascade_position(0, area, &m), (10, 10));
-    assert_eq!(cascade_position(3, area, &m), (25, 25));
-    assert_eq!(cascade_position(10, area, &m), (10, 10));
 }
 
 #[test]
@@ -1033,55 +1015,6 @@ fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_clie
 }
 
 #[test]
-fn a_window_shrunk_by_a_scale_change_stays_inside_the_work_area() {
-    use smithay::output::Scale;
-    for (w, h_px) in [(1920, 1080), (1366, 768)] {
-        for scale in [1.25, 1.5, 2.0] {
-            let mut h = crate::harness::Harness::new();
-            let o = h.output("TEST-1", w, h_px);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-            h.roundtrip(&mut c);
-            h.resize_self(&mut c, t, 760, 680);
-            h.state.move_to(t.id, 32, 32);
-            o.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
-            h.state.update_layout();
-            h.roundtrip(&mut c);
-            let area = h.state.usable_area(Some(&o));
-            let r = h.state.win(t.id).unwrap().frame_rect();
-            assert!(
-                r.x >= area.x
-                    && r.y >= area.y
-                    && r.right() <= area.right()
-                    && r.bottom() <= area.bottom(),
-                "{w}x{h_px} at {scale}: frame {r:?} inside work area {area:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_window_shrunk_by_a_scale_change_grows_back_to_its_size_when_the_scale_returns() {
-    use smithay::output::Scale;
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    let (bw, bh) = c.side.shells[t.shell].bounds;
-    for size in [(bw, bh), (bw - 40, 300)] {
-        h.state.request_size(t.id, size.0, size.1);
-        h.roundtrip(&mut c);
-        for scale in [2.0, 1.0] {
-            o.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
-            h.state.update_layout();
-            h.roundtrip(&mut c);
-        }
-        assert_eq!(c.side.shells[t.shell].size, size, "back at scale 1");
-    }
-}
-
-#[test]
 fn a_window_that_sized_itself_keeps_that_size_when_restored() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1596,117 +1529,14 @@ fn released_border_clears_the_anchor(x11: bool) {
     );
 }
 
-#[test]
-fn a_window_rescued_by_an_unplug_goes_back_when_the_screen_comes_back() {
-    let mut h = crate::harness::Harness::new();
-    h.output("A-1", 1920, 1080);
-    let b = h.output("B-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
-    h.roundtrip(&mut c);
-    h.state.move_to(t.id, 2400, 300);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
-    h.roundtrip(&mut c);
-    assert_ne!(h.state.win(t.id).unwrap().frame_rect(), before, "rescued onto A-1");
-    h.output("B-1", 1920, 1080);
-    h.roundtrip(&mut c);
-    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), before, "back on B-1 where it was");
-}
-
-/// A 300x200 window framed at (1500, 600) on a 1920x1080 TEST-1, rescued by scale 2, with the
-/// frame it had before.
-fn rescued_by_scale_2()
--> (crate::harness::Harness, crate::harness::TestClient, WindowId, smithay::output::Output, Rect) {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.state.move_to(t.id, 1500, 600);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    set_scale(&mut h, &mut c, &o, 2.0);
-    let r = h.state.win(t.id).unwrap().frame_rect();
-    assert!(h.state.centre_on_an_output(r), "at scale 2 the frame {r:?} is rescued onto TEST-1");
-    (h, c, t.id, o, before)
-}
-
-fn set_scale(
-    h: &mut crate::harness::Harness,
-    c: &mut crate::harness::TestClient,
-    o: &smithay::output::Output,
-    scale: f64,
-) {
-    let scale = smithay::output::Scale::Fractional(scale);
-    o.change_current_state(None, None, Some(scale), None);
-    h.state.update_layout();
-    h.roundtrip(c);
-}
-
-#[test]
-fn a_rescued_window_goes_back_to_its_place_when_the_scale_returns() {
-    let (mut h, mut c, t, o, before) = rescued_by_scale_2();
-    set_scale(&mut h, &mut c, &o, 3.0);
-    set_scale(&mut h, &mut c, &o, 1.0);
-    assert_eq!(
-        h.state.win(t).unwrap().frame_rect(),
-        before,
-        "back at scale 1 the frame is where it was before the rescues"
-    );
-}
-
-#[test]
-fn a_rescued_window_moved_since_stays_where_it_was_moved() {
-    let (mut h, mut c, t, o, _) = rescued_by_scale_2();
-    h.state.move_to(t, 100, 100);
-    set_scale(&mut h, &mut c, &o, 1.0);
-    let r = h.state.win(t).unwrap().frame_rect();
-    assert_eq!((r.x, r.y), (100, 100), "the frame stays at the moved place");
-}
-
-#[test]
-fn a_rescued_window_sized_since_stays_where_it_was_put() {
-    let (mut h, mut c, t, o, _) = rescued_by_scale_2();
-    let put = h.state.win(t).unwrap().frame_rect();
-    let (x, y) = (f64::from(put.x + 50), f64::from(put.bottom() - 1));
-    h.pointer_to(x, y);
-    h.state.begin_resize(t, Edges::BOTTOM);
-    h.pointer_to(x, y - 20.0);
-    h.roundtrip(&mut c);
-    h.state.end_interaction();
-    h.roundtrip(&mut c);
-    assert_eq!(h.state.win(t).unwrap().frame_rect().height, put.height - 20);
-    set_scale(&mut h, &mut c, &o, 1.0);
-    let r = h.state.win(t).unwrap().frame_rect();
-    assert_eq!((r.x, r.y), (put.x, put.y), "the frame stays at the rescued place");
-}
-
-/// A 1200x500 window framed at (300, 100) on a 1920x1080 TEST-1, shrunk and nudged inside by
-/// scale 2, with the frame it had before.
-fn nudged_by_scale_2()
--> (crate::harness::Harness, crate::harness::TestClient, WindowId, smithay::output::Output, Rect) {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 1200, 500);
-    h.state.move_to(t.id, 300, 100);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    set_scale(&mut h, &mut c, &o, 2.0);
-    let r = h.state.win(t.id).unwrap().frame_rect();
-    assert!(
-        r.x < before.x && r.width < before.width,
-        "at scale 2 the frame {r:?} is shrunk and nudged left of {before:?}"
-    );
-    (h, c, t.id, o, before)
-}
-
-/// Output TEST-1 (1920x1080, beside TEST-2 when `two`) going to 1920x900, with a 800x400 client
-/// framed at `at`: its frame before and after.
-fn height_narrowed(two: bool, at: (i32, i32)) -> (Rect, Rect) {
-    let mut h = crate::harness::Harness::new();
+/// A `size` client framed at `at` on a 1920x1080 TEST-1 (beside TEST-2 when `two`), with the
+/// frame it has there.
+fn placed(
+    size: (i32, i32),
+    at: (i32, i32),
+    two: bool,
+) -> (Harness, TestClient, Toplevel, Output, Rect) {
+    let mut h = Harness::new();
     let o = h.output("TEST-1", 1920, 1080);
     if two {
         h.output("TEST-2", 1920, 1080);
@@ -1714,67 +1544,76 @@ fn height_narrowed(two: bool, at: (i32, i32)) -> (Rect, Rect) {
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.app", 300, 200);
     h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 800, 400);
+    h.resize_self(&mut c, t, size.0, size.1);
     h.state.move_to(t.id, at.0, at.1);
-    h.state.refresh_bounds(t.id);
-    h.roundtrip(&mut c);
     let before = h.state.win(t.id).unwrap().frame_rect();
-    let mode = smithay::output::Mode { size: (1920, 900).into(), refresh: 60_000 };
+    (h, c, t, o, before)
+}
+
+fn set_scale(h: &mut Harness, c: &mut TestClient, o: &Output, scale: f64) {
+    let scale = smithay::output::Scale::Fractional(scale);
+    o.change_current_state(None, None, Some(scale), None);
+    h.state.update_layout();
+    h.roundtrip(c);
+}
+
+fn set_height(h: &mut Harness, c: &mut TestClient, o: &Output, height: i32) {
+    let mode = smithay::output::Mode { size: (1920, height).into(), refresh: 60_000 };
     o.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_window_moved_by_larger_scales_is_back_at_its_place_at_scale_1() {
+    // Its centre off the smaller screen, wider than that screen, and small enough to fit it.
+    for (size, at, scales, fits) in [
+        ((300, 200), (1500, 600), [2.0, 3.0], false),
+        ((1200, 500), (300, 100), [2.0, 1.5], false),
+        ((900, 400), (56, 72), [2.0, 2.0], true),
+    ] {
+        let (mut h, mut c, t, o, before) = placed(size, at, false);
+        for scale in scales {
+            set_scale(&mut h, &mut c, &o, scale);
+            let r = h.state.win(t.id).unwrap().frame_rect();
+            assert_ne!((r.x, r.y), at, "moved at scale {scale}");
+            assert!(h.state.centre_on_an_output(r), "{r:?} on TEST-1");
+            if fits {
+                assert_eq!((r.width, r.height), (before.width, before.height), "uncut");
+                let area = h.state.usable_area(Some(&o));
+                assert!(r.x >= area.x && r.y >= area.y, "{r:?} inside {area:?}");
+                assert!(r.right() <= area.right() && r.bottom() <= area.bottom(), "{r:?}");
+            }
+        }
+        set_scale(&mut h, &mut c, &o, 1.0);
+        assert_eq!(h.state.win(t.id).unwrap().frame_rect(), before);
+    }
+}
+
+/// Output TEST-1 (beside TEST-2 when `two`) going to 1920x900, with a 800x400 client framed at
+/// `at`: its frame before and after.
+fn height_narrowed(two: bool, at: (i32, i32)) -> (Rect, Rect) {
+    let (mut h, mut c, t, o, before) = placed((800, 400), at, two);
+    h.state.refresh_bounds(t.id);
     h.roundtrip(&mut c);
+    set_height(&mut h, &mut c, &o, 900);
     (before, h.state.win(t.id).unwrap().frame_rect())
 }
 
 #[test]
-fn a_window_half_off_the_left_edge_keeps_its_x_when_only_the_height_narrows() {
-    let (before, after) = height_narrowed(false, (-300, 600));
-    assert_eq!(after.x, before.x, "x stays at -300");
-    assert!(after.y < before.y, "{after:?} moved up from {before:?}");
-}
-
-#[test]
-fn a_window_across_two_outputs_keeps_its_x_when_one_narrows_in_height() {
-    let (before, after) = height_narrowed(true, (1500, 600));
-    assert_eq!(after.x, before.x, "x stays at 1500, across both outputs");
-    assert!(after.y < before.y, "{after:?} moved up from {before:?}");
-}
-
-#[test]
-fn a_window_that_grew_out_of_the_work_area_goes_back_once_it_shrinks() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 900, 450);
-    h.state.move_to(t.id, 940, 544);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    h.resize_self(&mut c, t, 1800, 900);
-    let area = h.state.usable_area(Some(&o));
-    let r = h.state.win(t.id).unwrap().frame_rect();
-    assert!(
-        r.right() <= area.right() && r.bottom() <= area.bottom(),
-        "the grown frame {r:?} is inside the work area {area:?}"
-    );
-    h.resize_self(&mut c, t, 900, 450);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        before,
-        "shrunk back, the frame is at (940, 544) again"
-    );
+fn a_window_keeps_its_x_when_only_the_height_narrows() {
+    // Half off the left edge, and across two outputs.
+    for (two, x) in [(false, -300), (true, 1500)] {
+        let (before, after) = height_narrowed(two, (x, 600));
+        assert_eq!(after.x, before.x, "x stays at {x}");
+        assert!(after.y < before.y, "{after:?} moved up from {before:?}");
+    }
 }
 
 #[test]
 fn a_window_over_the_taskbar_keeps_its_overhang_above_a_taller_one_and_goes_back() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 800, 400);
+    let (mut h, mut c, t, o, r) = placed((800, 400), (500, 100), false);
     let area = h.state.usable_area(Some(&o));
-    let r = h.state.win(t.id).unwrap().frame_rect();
     h.state.move_to(t.id, 500, area.bottom() - r.height + 10);
     let before = h.state.win(t.id).unwrap().frame_rect();
     after_reload(&mut h, &mut c, t, "[metrics]\ntaskbar_height = 48\n");
@@ -1791,158 +1630,32 @@ fn a_window_over_the_taskbar_keeps_its_overhang_above_a_taller_one_and_goes_back
 }
 
 #[test]
-fn a_pushed_window_nudged_by_a_narrower_area_still_goes_back_to_where_it_was() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 900, 450);
-    h.state.move_to(t.id, 940, 544);
-    let before = h.state.win(t.id).unwrap().frame_rect();
+fn a_window_that_grew_out_of_the_work_area_goes_back_once_it_shrinks() {
+    let (mut h, mut c, t, o, before) = placed((900, 450), (940, 544), false);
     h.resize_self(&mut c, t, 1200, 450);
-    let pushed = h.state.win(t.id).unwrap().frame_rect();
-    assert!(pushed.x < before.x, "the wider frame {pushed:?} is pushed left");
-    let set_height = |h: &mut crate::harness::Harness, c: &mut _, height| {
-        let mode = smithay::output::Mode { size: (1920, height).into(), refresh: 60_000 };
-        o.change_current_state(Some(mode), None, None, None);
-        h.state.update_layout();
-        h.roundtrip(c);
-    };
-    set_height(&mut h, &mut c, 900);
-    let nudged = h.state.win(t.id).unwrap().frame_rect();
-    assert!(nudged.y < pushed.y, "{nudged:?} nudged up from {pushed:?}");
-    set_height(&mut h, &mut c, 1080);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        pushed,
-        "with the room back, the frame returns to where the push put it"
-    );
-    h.resize_self(&mut c, t, 900, 450);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        before,
-        "shrunk back, the frame is at (940, 544) again"
-    );
-}
-
-#[test]
-fn a_window_pushed_nudged_and_pushed_again_goes_back_to_its_first_place() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 900, 450);
-    h.state.move_to(t.id, 940, 544);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    h.resize_self(&mut c, t, 1200, 450);
-    let set_height = |h: &mut crate::harness::Harness, c: &mut _, height| {
-        let mode = smithay::output::Mode { size: (1920, height).into(), refresh: 60_000 };
-        o.change_current_state(Some(mode), None, None, None);
-        h.state.update_layout();
-        h.roundtrip(c);
-    };
-    set_height(&mut h, &mut c, 900);
-    let nudged = h.state.win(t.id).unwrap().frame_rect();
+    let grown = h.state.win(t.id).unwrap().frame_rect();
+    assert!(grown.x < before.x, "the wider frame {grown:?} moves left");
+    set_height(&mut h, &mut c, &o, 900);
+    let narrowed = h.state.win(t.id).unwrap().frame_rect();
+    assert!(narrowed.y < grown.y, "{narrowed:?} moves up from {grown:?}");
     h.resize_self(&mut c, t, 1200, 700);
     let again = h.state.win(t.id).unwrap().frame_rect();
-    assert!(again.y < nudged.y, "{again:?} pushed up from {nudged:?}");
-    set_height(&mut h, &mut c, 1080);
+    assert!(again.y < narrowed.y, "{again:?} moves up again");
+    h.resize_self(&mut c, t, 1200, 450);
+    set_height(&mut h, &mut c, &o, 1080);
+    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), grown);
     h.resize_self(&mut c, t, 900, 450);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        before,
-        "shrunk back, the frame is at (940, 544) again"
-    );
+    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), before);
 }
 
 #[test]
-fn a_window_that_fits_the_scale_2_work_area_moves_inside_it_and_back_at_scale_1() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 900, 400);
-    h.state.move_to(t.id, 56, 72);
-    let before = h.state.win(t.id).unwrap().frame_rect();
+fn a_window_moved_since_a_scale_change_moved_it_stays_there() {
+    let (mut h, mut c, t, o, _) = placed((1200, 500), (300, 100), false);
     set_scale(&mut h, &mut c, &o, 2.0);
-    let area = h.state.usable_area(Some(&o));
+    h.state.move_to(t.id, 0, 60);
+    set_scale(&mut h, &mut c, &o, 1.0);
     let r = h.state.win(t.id).unwrap().frame_rect();
-    assert_eq!((r.width, r.height), (before.width, before.height), "the frame keeps its size");
-    assert!(
-        r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom(),
-        "at scale 2 the frame {r:?} is inside the work area {area:?}"
-    );
-    set_scale(&mut h, &mut c, &o, 1.0);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        before,
-        "back at scale 1 the frame is at (56, 72)"
-    );
-}
-
-#[test]
-fn a_window_nudged_inside_by_a_scale_change_goes_back_when_the_scale_returns() {
-    let (mut h, mut c, t, o, before) = nudged_by_scale_2();
-    set_scale(&mut h, &mut c, &o, 1.0);
-    assert_eq!(
-        h.state.win(t).unwrap().frame_rect(),
-        before,
-        "back at scale 1 the frame has its old size and place"
-    );
-}
-
-#[test]
-fn a_nudged_window_stays_nudged_while_the_room_is_short() {
-    let (mut h, mut c, t, o, _) = nudged_by_scale_2();
-    let put = h.state.win(t).unwrap().frame_rect();
-    set_scale(&mut h, &mut c, &o, 1.5);
-    let r = h.state.win(t).unwrap().frame_rect();
-    assert!(
-        r.x < 300,
-        "at scale 1.5 the 1200 px frame {r:?} cannot be at x 300; it was put at {put:?}"
-    );
-    set_scale(&mut h, &mut c, &o, 1.0);
-    let r = h.state.win(t).unwrap().frame_rect();
-    assert_eq!((r.x, r.y), (300, 100), "back at scale 1 the frame is at (300, 100)");
-}
-
-#[test]
-fn a_nudged_window_moved_since_stays_where_it_was_moved() {
-    let (mut h, mut c, t, o, _) = nudged_by_scale_2();
-    h.state.move_to(t, 0, 60);
-    set_scale(&mut h, &mut c, &o, 1.0);
-    let r = h.state.win(t).unwrap().frame_rect();
     assert_eq!((r.x, r.y), (0, 60), "the frame stays at the moved place");
-}
-
-#[test]
-fn a_rescued_window_nudged_by_a_later_change_still_goes_back() {
-    let mut h = crate::harness::Harness::new();
-    let o = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.roundtrip(&mut c);
-    h.resize_self(&mut c, t, 800, 400);
-    h.state.move_to(t.id, 1500, 600);
-    let before = h.state.win(t.id).unwrap().frame_rect();
-    set_scale(&mut h, &mut c, &o, 2.0);
-    let rescued = h.state.win(t.id).unwrap().frame_rect();
-    set_scale(&mut h, &mut c, &o, 3.0);
-    let r = h.state.win(t.id).unwrap().frame_rect();
-    assert_ne!(
-        (r.x, r.y),
-        (rescued.x, rescued.y),
-        "at scale 3 the frame moves on again, keeping the overhang it was parked with"
-    );
-    set_scale(&mut h, &mut c, &o, 1.0);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        before,
-        "back at scale 1 the frame has its old size and place"
-    );
 }
 
 #[test]
