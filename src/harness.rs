@@ -99,6 +99,35 @@ use crate::{
     window::WindowId,
 };
 
+/// `pub mod $name`, the client side of the protocol in `$xml`, which names objects of the modules
+/// after it.
+macro_rules! client_protocol {
+    ($name:ident, $xml:tt $(, $($seg:ident)::+)*) => {
+        #[allow(
+            dead_code,
+            non_camel_case_types,
+            non_upper_case_globals,
+            unused_imports,
+            clippy::all
+        )]
+        pub mod $name {
+            use wayland_client;
+            use wayland_client::protocol::*;
+            $(use $($seg)::+::*;)*
+
+            pub mod __interfaces {
+                use wayland_client::backend as wayland_backend;
+                use wayland_client::protocol::__interfaces::*;
+                $(use $($seg)::+::__interfaces::*;)*
+                wayland_scanner::generate_interfaces!($xml);
+            }
+            use self::__interfaces::*;
+
+            wayland_scanner::generate_client_code!($xml);
+        }
+    };
+}
+
 mod capture;
 pub mod clock;
 mod lockscreen;
@@ -2758,18 +2787,7 @@ impl wc::Dispatch<ZwlrForeignToplevelManagerV1, ()> for ClientSide {
     ]);
 }
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod input_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_client::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-input-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_client::protocol::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-input-v1.xml");
-}
+client_protocol!(input_client, "protocols/reprise-input-v1.xml");
 
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_v1::RepriseInputV1);
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_prompt_v1::ReprisePromptV1);
@@ -2777,17 +2795,11 @@ wc::delegate_noop!(ClientSide: ignore input_client::reprise_color_pick_v1::Repri
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_capture_v1::RepriseInputCaptureV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1);
 
-pub mod on_top_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::xdg::shell::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-on-top-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::xdg::shell::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-on-top-v1.xml");
-}
+client_protocol!(
+    on_top_client,
+    "protocols/reprise-on-top-v1.xml",
+    wayland_protocols::xdg::shell::client
+);
 
 impl wc::Dispatch<on_top_client::reprise_on_top_v1::RepriseOnTopV1, ()> for ClientSide {
     fn event(
@@ -2803,17 +2815,11 @@ impl wc::Dispatch<on_top_client::reprise_on_top_v1::RepriseOnTopV1, ()> for Clie
     }
 }
 
-pub mod tool_window_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::xdg::shell::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-tool-window-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::xdg::shell::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-tool-window-v1.xml");
-}
+client_protocol!(
+    tool_window_client,
+    "protocols/reprise-tool-window-v1.xml",
+    wayland_protocols::xdg::shell::client
+);
 
 impl wc::Dispatch<tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1, ()>
     for ClientSide
@@ -2833,59 +2839,31 @@ impl wc::Dispatch<tool_window_client::reprise_tool_window_v1::RepriseToolWindowV
     }
 }
 
-pub mod reopen_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::xdg::shell::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-reopen-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::xdg::shell::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-reopen-v1.xml");
-}
+client_protocol!(
+    reopen_client,
+    "protocols/reprise-reopen-v1.xml",
+    wayland_protocols::xdg::shell::client
+);
 
 wc::delegate_noop!(ClientSide: ignore reopen_client::reprise_reopen_v1::RepriseReopenV1);
 
-pub mod tabs_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::xdg::shell::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-tabs-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::xdg::shell::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-tabs-v1.xml");
-}
+client_protocol!(
+    tabs_client,
+    "protocols/reprise-tabs-v1.xml",
+    wayland_protocols::xdg::shell::client
+);
 
 wc::delegate_noop!(ClientSide: ignore tabs_client::reprise_tabs_v1::RepriseTabsV1);
 
-pub mod caption_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::xdg::shell::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-caption-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::xdg::shell::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-caption-v1.xml");
-}
+client_protocol!(
+    caption_client,
+    "protocols/reprise-caption-v1.xml",
+    wayland_protocols::xdg::shell::client
+);
 
 wc::delegate_noop!(ClientSide: ignore caption_client::reprise_caption_v1::RepriseCaptionV1);
 
-pub mod focus_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_client::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-focus-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_client::protocol::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-focus-v1.xml");
-}
+client_protocol!(focus_client, "protocols/reprise-focus-v1.xml");
 
 impl wc::Dispatch<focus_client::reprise_focus_v1::RepriseFocusV1, ()> for ClientSide {
     fn event(

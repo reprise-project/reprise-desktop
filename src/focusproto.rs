@@ -19,23 +19,7 @@ use crate::spifocus::Origin;
 
 use proto::reprise_focus_v1::{self, RepriseFocusV1};
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod proto {
-    // The scanner macros give cargo no dependency edge on the XML; this makes one.
-    const _: &[u8] = include_bytes!("../protocols/reprise-focus-v1.xml");
-
-    use smithay::reexports::wayland_server;
-    use smithay::reexports::wayland_server::protocol::*;
-
-    pub mod __interfaces {
-        use smithay::reexports::wayland_server::backend as wayland_backend;
-        use smithay::reexports::wayland_server::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-focus-v1.xml");
-    }
-    use self::__interfaces::*;
-
-    wayland_scanner::generate_server_code!("protocols/reprise-focus-v1.xml");
-}
+crate::protocol::server_protocol!("protocols/reprise-focus-v1.xml");
 
 const VERSION: u32 = 1;
 

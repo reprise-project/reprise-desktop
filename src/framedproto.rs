@@ -12,27 +12,11 @@ use crate::compositor::State;
 
 use proto::reprise_framed_source_manager_v1::{self, RepriseFramedSourceManagerV1};
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod proto {
-    // The scanner macros give cargo no dependency edge on the XML; this makes one.
-    const _: &[u8] = include_bytes!("../protocols/reprise-framed-source-v1.xml");
-
-    use smithay::reexports::wayland_protocols::ext::foreign_toplevel_list::v1::server::*;
-    use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::*;
-    use smithay::reexports::wayland_server;
-    use smithay::reexports::wayland_server::protocol::*;
-
-    pub mod __interfaces {
-        use smithay::reexports::wayland_protocols::ext::foreign_toplevel_list::v1::server::__interfaces::*;
-        use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::__interfaces::*;
-        use smithay::reexports::wayland_server::backend as wayland_backend;
-        use smithay::reexports::wayland_server::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-framed-source-v1.xml");
-    }
-    use self::__interfaces::*;
-
-    wayland_scanner::generate_server_code!("protocols/reprise-framed-source-v1.xml");
-}
+crate::protocol::server_protocol!(
+    "protocols/reprise-framed-source-v1.xml",
+    wayland_protocols::ext::foreign_toplevel_list::v1::server,
+    wayland_protocols::ext::image_capture_source::v1::server
+);
 
 pub const GLOBAL: &str = "reprise_framed_source_manager_v1";
 const VERSION: u32 = 1;
