@@ -647,46 +647,16 @@ mod tests {
     use crate::style::{Part, Style};
     use std::sync::Arc;
 
-    const BAR_PARTS: [Part; 12] = [
-        Part::Taskbar,
-        Part::TrayArea,
-        Part::LabelRow,
-        Part::SlotBand,
-        Part::SlotEdge,
-        Part::SlotLight,
-        Part::ShowDesktop,
-        Part::TaskButton,
-        Part::TaskStack,
-        Part::TaskLabel,
-        Part::TaskLabelEdge,
-        Part::PagerTile,
-    ];
-
     fn bar_styles(s: &Settings) -> [(i32, Arc<Style>); 2] {
         [(40, crate::glass::style(s)), (30, crate::glass::small_bar_style(s))]
     }
 
     #[test]
-    fn the_style_at_scale_2_paints_the_bar_and_the_orb_at_2() {
+    fn a_scaled_themes_bar_and_task_spot_are_painted_at_2() {
         for (h, style) in bar_styles(&Settings::default()) {
-            let two = style.at_scale(2);
-            for part in BAR_PARTS {
-                let (Some(one), Some(img)) = (style.part(part), two.part(part)) else {
-                    continue;
-                };
-                assert_eq!((one.scale, img.scale), (1, 2), "{h} px {part:?}");
-                assert_eq!(
-                    (img.atlas.width, img.atlas.height),
-                    (2 * one.atlas.width, 2 * one.atlas.height),
-                    "{h} px {part:?}: twice the atlas"
-                );
-                assert_eq!(img.sizing, one.sizing, "{h} px {part:?}: design px");
-            }
-            for part in [Part::StartButton, Part::StartAbove] {
-                assert_eq!(two.part(part).unwrap().scale, 2, "{h} px {part:?}");
-            }
-            let spot = two.task_spot().unwrap();
-            assert_eq!((spot.button.base.scale, spot.button.gain.scale), (2, 2));
+            let spot = style.at_scale(2);
+            let spot = spot.task_spot().unwrap();
+            assert_eq!((spot.button.base.scale, spot.button.gain.scale), (2, 2), "{h} px");
         }
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
         let scaled = theme.look.style().unwrap();

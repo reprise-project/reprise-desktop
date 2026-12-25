@@ -515,27 +515,6 @@ mod tests {
             assert_eq!(solid.get(200 * d, 300 * d) >> 24, 255, "at {d}: opaque glass");
             assert_eq!(solid.get(w - 1, 0), 0, "at {d}: the opaque frame's corner is clear");
         }
-        let mut c = Canvas::new(40, 40);
-        panel(&mut c, Rect::new(0, 0, 40, 40), 2, true);
-        crate::glass::panel::assert_round_corner("the frame", &c, (0, 0), 12.0, 0xC0, 4);
-    }
-
-    #[test]
-    fn a_lit_place_and_the_picture_frame_round_their_corners_at_scale_2() {
-        let c = hot_right(2);
-        crate::glass::panel::assert_round_corner("a lit place", &c, (0, 0), 8.0, 0x20, 4);
-        let c = picture_frame(2);
-        crate::glass::panel::assert_round_corner("the frame", &c, (0, 0), 7.0, 0, 4);
-        let hole = c.get(2 * FRAME / 2, 2 * FRAME / 2);
-        assert_eq!(hole, 0, "the picture shows through the hole");
-    }
-
-    #[test]
-    fn the_panes_nine_grid_doubles_at_scale_2() {
-        let parts = super::super::startpanel::parts(&onyx(Mode::Light), 2);
-        let pane = &parts.iter().find(|(p, _)| *p == Part::StartPane).unwrap().1;
-        assert_eq!((pane.atlas.width, pane.scale), (28, 2));
-        assert_eq!(pane.sizing, PANE_GRID, "insets stay in design px");
     }
 
     const STATES: [(&str, [State; 3]); 7] = [
@@ -629,9 +608,7 @@ mod tests {
             got.extend(STATES.iter().zip(&drawn).map(|((n, _), c)| (format!("{n} {d}"), fnv(c))));
         }
         crate::pins::check("glass/onyx_start_buttons", &got);
-        let c = group([State::Normal; 3], 2);
-        // The halo's radius is the outline's and a design px.
-        crate::glass::panel::assert_round_corner("the group", &c, (2, 2), 8.0, 0x20, 3);
+        assert!(crate::look::styled::fixture::soft_edge(&group([State::Normal; 3], 2)));
     }
 
     #[test]

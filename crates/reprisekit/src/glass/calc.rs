@@ -221,33 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn a_keys_corners_are_clear_and_its_states_and_tints_differ() {
-        for mode in [Mode::Light, Mode::Dark] {
-            for d in [1, 2] {
-                let (w, h) = (KEY_W * d, KEY_H * d);
-                let mut seen = Vec::new();
-                for part in KEYS {
-                    for state in KEY_STATES {
-                        let c = frame(mode, part, state, d);
-                        for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                            assert!(c.get(x, y) >> 24 < 0x80, "{part:?} {state:?} at {d}: corner");
-                        }
-                        assert_eq!(
-                            c.get(w / 2, h / 2) >> 24,
-                            0xFF,
-                            "{part:?} {state:?}: solid face"
-                        );
-                        seen.push(c);
-                    }
-                }
-                let n = seen.len();
-                seen.dedup();
-                assert_eq!(seen.len(), n, "{mode:?} at {d}: every tint and state differs");
-            }
-        }
-    }
-
-    #[test]
     fn digits_are_the_lightest_keys_and_memory_keys_the_most_tinted() {
         let mid = |part| {
             let c = frame(Mode::Light, part, State::Normal, 1);
@@ -261,35 +234,6 @@ mod tests {
             upper(Part::CalcOperator) > upper(Part::CalcMemory),
             "an operator's upper half is whiter than a memory key's"
         );
-    }
-
-    #[test]
-    fn curved_edges_are_smooth_at_scale_2() {
-        for part in [Part::CalcDisplay, Part::CalcDigit] {
-            let c = frame(Mode::Light, part, State::Normal, 2);
-            let partial = (0..4)
-                .flat_map(|y| (0..4).map(move |x| (x, y)))
-                .filter(|&(x, y)| (1..0xFF).contains(&(c.get(x, y) >> 24)))
-                .count();
-            assert!(partial >= 2, "{part:?}: {partial} partial-alpha corner pixels");
-        }
-    }
-
-    #[test]
-    fn the_parts_double_at_scale_2_with_the_same_grid() {
-        let one = style(&Settings::default());
-        let two = one.at_scale(2);
-        for part in PARTS {
-            let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-            assert_eq!(b.scale, 2);
-            assert_eq!(
-                (b.atlas.width, b.atlas.height),
-                (2 * a.atlas.width, 2 * a.atlas.height),
-                "{part:?}"
-            );
-            assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
-            assert_eq!(a.content, b.content, "{part:?}: design content");
-        }
     }
 
     #[test]

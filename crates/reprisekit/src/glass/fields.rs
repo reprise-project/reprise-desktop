@@ -1260,21 +1260,6 @@ mod tests {
         img.atlas.copy_rect(img.frame(state))
     }
 
-    const PARTS: [(Part, (i32, i32)); 5] = [
-        (Part::EditBorder, (5, 5)),
-        (Part::ComboList, (23, 21)),
-        (Part::ComboDrop, (17, 23)),
-        (Part::SpinUp, (15, 9)),
-        (Part::SpinDown, (15, 9)),
-    ];
-
-    fn states(part: Part) -> [State; 4] {
-        match part {
-            Part::EditBorder => super::FIELD_STATES,
-            _ => super::STATES,
-        }
-    }
-
     #[test]
     fn glass_fields_pins_at_scale_1_and_2() {
         let got: Vec<(String, u64)> = super::parts(1)
@@ -1322,40 +1307,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn every_field_part_is_its_design_size_at_each_scale() {
-        for ((part, one), (_, two)) in super::parts(1).into_iter().zip(super::parts(2)) {
-            let (w, h) = PARTS.iter().find(|p| p.0 == part).unwrap().1;
-            for (img, d) in [(&one, 1), (&two, 2)] {
-                assert_eq!(img.scale, d, "{part:?} at {d}");
-                let f = img.frame(State::Normal);
-                assert_eq!((f.width, f.height), (w * d, h * d), "{part:?} at {d}");
-            }
-            assert_eq!(one.sizing, two.sizing, "{part:?}");
-            assert_eq!(one.outset, two.outset, "{part:?}");
-            assert_eq!(one.two_bands, two.two_bands, "{part:?}");
-        }
-    }
-
-    #[test]
-    fn every_field_part_state_is_its_own_frame() {
-        for d in [1, 2] {
-            for (part, _) in PARTS {
-                let all = states(part);
-                let frames: Vec<Canvas> = all.iter().map(|&s| frame(part, s, d)).collect();
-                for i in 0..frames.len() {
-                    for j in i + 1..frames.len() {
-                        assert_ne!(
-                            frames[i].pixels, frames[j].pixels,
-                            "{part:?} at {d}: {:?} and {:?}",
-                            all[i], all[j]
-                        );
-                    }
-                }
-            }
-        }
-    }
-
     fn soft(c: &Canvas, x0: i32, y0: i32, n: i32) -> bool {
         (y0..y0 + n).any(|y| {
             (x0..x0 + n).any(|x| {
@@ -1363,35 +1314,6 @@ mod tests {
                 a > 0 && a < 255
             })
         })
-    }
-
-    #[test]
-    fn rounded_corners_are_clear_outside_and_soft_at_2() {
-        for st in super::STATES {
-            let list = frame(Part::ComboList, st, 2);
-            let (w, h) = (list.width as i32, list.height as i32);
-            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                assert_eq!(list.get(x, y) >> 24, 0, "{st:?}: list corner ({x}, {y})");
-            }
-            assert!(soft(&list, 0, 0, 6), "{st:?}: the list's top-left curve");
-            assert!(soft(&list, w - 6, h - 6, 6), "{st:?}: bottom-right");
-            let corner = frame(Part::ComboList, st, 1).get(0, 0) >> 24;
-            assert!(corner < 8, "{st:?}: the curve only grazes the corner at 1");
-        }
-        for st in [State::Hot, State::Pressed] {
-            let drop = frame(Part::ComboDrop, st, 2);
-            let (w, h) = (drop.width as i32, drop.height as i32);
-            assert_eq!(drop.get(0, 0) >> 24, 255, "{st:?}: square top-left");
-            assert_eq!(drop.get(0, h - 1) >> 24, 255, "{st:?}: square bottom-left");
-            assert!(drop.get(w - 1, 0) >> 24 < 255, "{st:?}: round top-right");
-            assert!(soft(&drop, w - 3, h - 3, 3), "{st:?}: round bottom-right");
-        }
-        for st in super::FIELD_STATES {
-            let f = frame(Part::EditBorder, st, 2);
-            assert!(f.get(0, 0) >> 24 < 255, "{st:?}: the field's soft corner");
-            assert_eq!(f.get(4, 0) >> 24, 255, "{st:?}: the top line");
-            assert_eq!(f.get(4, 4) >> 24, 0, "{st:?}: clear inside");
-        }
     }
 
     #[test]

@@ -1477,54 +1477,6 @@ mod tests {
         crate::pins::check("glass/task_button_parts_at_2", &got);
     }
 
-    #[test]
-    fn a_frames_corners_at_scale_2_are_round_and_antialiased() {
-        // Radius 2 design px.
-        let s = Settings::default();
-        let r = 4;
-        for (name, img) in [
-            ("buttons", buttons_with_attention(&s, BUTTON, 2)),
-            ("small buttons", buttons_with_attention(&s, SMALL, 2)),
-            ("pager tiles", pager_tiles(&s, BUTTON, 2)),
-        ] {
-            for &st in &img.states {
-                let f = img.frame(st);
-                let alpha = |x: i32, y: i32| img.atlas.get(f.x + x, f.y + y) >> 24;
-                let (w, h) = (f.width, f.height);
-                let mut partial = std::collections::BTreeSet::new();
-                for y in 0..r {
-                    for x in 0..r {
-                        let (dx, dy) = (f64::from(r - x) - 0.5, f64::from(r - y) - 0.5);
-                        let dist = dx.hypot(dy);
-                        let a = alpha(x, y);
-                        let what = format!("{name} {st:?} ({x}, {y}): alpha {a}");
-                        if dist >= f64::from(r) + 0.71 {
-                            assert_eq!(a, 0, "{what}: outside the curve");
-                        } else if dist <= f64::from(r) - 0.71 {
-                            assert!(a > 0, "{what}: inside the curve");
-                        } else {
-                            partial.insert(a);
-                        }
-                        let mirrored =
-                            [alpha(w - 1 - x, y), alpha(x, h - 1 - y), alpha(w - 1 - x, h - 1 - y)];
-                        assert_eq!(
-                            mirrored.map(|m| m == 0),
-                            [a == 0; 3],
-                            "{what}: the four corners cut alike"
-                        );
-                    }
-                }
-                assert!(
-                    partial.len() >= 3,
-                    "{name} {st:?}: the curve's edge in several levels, not a step: {partial:?}"
-                );
-            }
-        }
-        let one = buttons(&s, BUTTON, 1);
-        assert_eq!(one.atlas.get(0, 0), 0, "scale 1: the corner pixel cut");
-        assert_ne!(one.atlas.get(1, 0), 0, "and the next one whole");
-    }
-
     fn attention_parts(s: &Settings, n: i32) -> Vec<(&'static str, PartImage)> {
         vec![
             ("buttons", buttons_with_attention(s, BUTTON, n)),

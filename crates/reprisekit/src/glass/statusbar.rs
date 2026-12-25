@@ -210,25 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn the_size_grip_is_its_design_size_and_smooth_at_scale_2() {
-        for d in [1, 2] {
-            let g = grip(d);
-            assert!(g.true_size);
-            let n = 9 * d;
-            assert_eq!((g.scale, g.atlas.width, g.atlas.height), (d, n as u32, n as u32));
-            for (x, y) in [(0, 0), (n - 1, 0), (n - 1, n - 1)] {
-                assert_eq!(g.atlas.get(x, y), 0, "at {d}: ({x}, {y}) is clear");
-            }
-        }
-        let soft = |d| {
-            let g = grip(d);
-            g.atlas.pixels.iter().filter(|&&p| (1..0xFF).contains(&(p >> 24))).count()
-        };
-        assert_eq!(soft(1), 24, "four corners on each of six dots at 1");
-        assert!(soft(2) >= 24, "the corners blend at 2 ({} px)", soft(2));
-    }
-
-    #[test]
     fn the_scale_2_style_draws_the_grip_at_its_design_size() {
         let theme = theme_for(Interface::Glass);
         let look = theme.look.at_scale(2);

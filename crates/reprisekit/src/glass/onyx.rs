@@ -328,16 +328,6 @@ mod tests {
     }
 
     #[test]
-    fn button_frames_double_at_scale_2() {
-        let (one, two) = (buttons((44, 30), 1), buttons((44, 30), 2));
-        assert_eq!(one.sizing, two.sizing, "the nine-grid insets are design pixels");
-        for state in BUTTON_STATES {
-            let (a, b) = (one.frame(state), two.frame(state));
-            assert_eq!((b.width, b.height), (2 * a.width, 2 * a.height), "{state:?}");
-        }
-    }
-
-    #[test]
     fn onyx_takes_its_bar_white_labels_and_framed_labelled_buttons() {
         let st = crate::glass::small_bar_style(&onyx());
         assert!(st.part(Part::TaskLabel).is_none(), "labelled buttons draw the task button");

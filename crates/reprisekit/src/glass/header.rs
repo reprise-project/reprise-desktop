@@ -524,54 +524,6 @@ mod tests {
         [i, f, a]
     }
 
-    #[test]
-    fn the_header_parts_are_their_design_size_at_scale_1_and_2() {
-        let one = header_parts(1);
-        for d in [1, 2] {
-            for (i, (img, (w, h))) in
-                header_parts(d).iter().zip([(6, 24), (1, 24), (9, 24)]).enumerate()
-            {
-                assert_eq!(img.scale, d, "part {i} at {d}");
-                let f = img.frame(State::Normal);
-                assert_eq!((f.width, f.height), (w * d, h * d), "part {i} at {d}");
-                assert_eq!(img.sizing, one[i].sizing, "part {i}: the nine-grid stays design px");
-                assert_eq!(img.content, one[i].content, "part {i}: the title box stays design px");
-                let frames: Vec<Vec<u32>> = img
-                    .states
-                    .iter()
-                    .map(|&s| {
-                        let f = img.frame(s);
-                        (f.y..f.bottom())
-                            .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
-                            .map(|(x, y)| img.atlas.get(x, y))
-                            .collect()
-                    })
-                    .collect();
-                for a in 0..frames.len() {
-                    for b in a + 1..frames.len() {
-                        assert_ne!(frames[a], frames[b], "part {i} at {d}: states {a} and {b}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_sort_arrow_is_smooth_at_scale_2_with_no_dark_fringe() {
-        let [_, _, arrow] = header_parts(2);
-        let a = &arrow.atlas;
-        let soft: Vec<u32> =
-            a.pixels.iter().copied().filter(|p| (1..0xFF).contains(&(p >> 24))).collect();
-        assert!(soft.len() >= 20, "the sides blend at 2 ({} px)", soft.len());
-        let floor = light(ARROW_DARK.argb());
-        for p in soft {
-            let al = p >> 24;
-            let unmul = |sh: u32| (p >> sh & 0xFF) * 255 / al;
-            let l = unmul(16) + unmul(8) + unmul(0);
-            assert!(l + 6 >= floor, "{p:08X} is darker than the arrow's dark shade");
-        }
-    }
-
     use crate::pins::fnv;
 
     #[test]

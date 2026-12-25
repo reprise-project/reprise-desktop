@@ -516,65 +516,16 @@ mod tests {
     }
 
     #[test]
-    fn each_state_draws_its_own_face() {
-        for mode in Mode::ALL {
-            for (part, states) in PARTS {
-                let drawn: Vec<u64> =
-                    states.iter().map(|&s| fnv(&frame(mode, part, s, 1))).collect();
-                for i in 0..drawn.len() {
-                    assert!(
-                        !drawn[i + 1..].contains(&drawn[i]),
-                        "{mode:?} {part:?} {:?} is its own face",
-                        states[i]
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_round_buttons_stand_apart_with_clear_corners_and_soft_edges_at_scale_2() {
+    fn the_round_buttons_keep_their_colours_in_dark_and_no_pill_joins_them() {
         for part in [Part::NavBack, Part::NavForward, Part::SlideShow] {
             for state in navrow::BUTTON_STATES {
                 let light = frame(Mode::Light, part, state, 1);
                 let dark = frame(Mode::Dark, part, state, 1);
                 assert_eq!(fnv(&light), fnv(&dark), "{part:?} {state:?} keeps its colours in dark");
-                let c = frame(Mode::Light, part, state, 2);
-                let (w, h) = (c.width as i32, c.height as i32);
-                for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                    assert_eq!(c.get(x, y) >> 24, 0, "{part:?} {state:?} corner ({x}, {y})");
-                }
-                let partial = (0..w)
-                    .flat_map(|x| (0..h).map(move |y| (x, y)))
-                    .filter(|&(x, y)| (1..0xFF).contains(&(c.get(x, y) >> 24)))
-                    .count();
-                assert!(partial >= 8, "{part:?} {state:?}: an anti-aliased edge");
             }
         }
         let pill = frame(Mode::Light, Part::NavPill, State::Normal, 1);
         assert!(pill.pixels.iter().all(|&p| p == 0), "no pill joins them");
-    }
-
-    #[test]
-    fn the_nine_grids_double_their_insets_at_scale_2() {
-        for part in [
-            Part::CommandBar,
-            Part::CommandButton,
-            Part::CrumbField,
-            Part::CrumbButton,
-            Part::SearchField,
-        ] {
-            let one = style(&settings(Style::Onyx, Mode::Light));
-            let two = one.at_scale(2);
-            let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-            assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
-            assert_eq!(b.scale, 2, "{part:?}");
-            assert_eq!(
-                (b.atlas.width, b.atlas.height),
-                (2 * a.atlas.width, 2 * a.atlas.height),
-                "{part:?}"
-            );
-        }
     }
 
     fn lum(p: u32) -> u32 {

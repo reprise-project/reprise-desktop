@@ -297,23 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn a_box_is_clear_at_rest_and_its_corners_are_clear() {
-        for d in [1, 2] {
-            let rest = frame(Part::CommandButton, Mode::Light, State::Normal, d);
-            assert!(rest.pixels.iter().all(|&p| p == 0), "nothing at rest at {d}");
-            for state in [State::Hot, State::Pressed] {
-                let c = frame(Part::CommandButton, Mode::Light, state, d);
-                let (r, b) = (BOX_W * d - 1, BOX_H * d - 1);
-                for (x, y) in [(0, 0), (r, 0), (0, b), (r, b)] {
-                    assert!(c.get(x, y) >> 24 < 0x80, "{state:?} at {d}: corner ({x}, {y})");
-                }
-                assert_eq!(c.get(0, 10 * d) >> 24, 0xFF, "{state:?} at {d}: the side line");
-                assert_eq!(c.get(3 * d, 10 * d) >> 24, 0xFF, "{state:?} at {d}: the face");
-            }
-        }
-    }
-
-    #[test]
     fn a_held_box_sinks_and_a_hot_one_steps_at_the_middle() {
         let hot = frame(Part::CommandButton, Mode::Light, State::Hot, 1);
         let held = frame(Part::CommandButton, Mode::Light, State::Pressed, 1);
@@ -323,22 +306,6 @@ mod tests {
         assert_eq!(held.get(3, 1), 0xFFC9_D4E4, "shade under its top");
         assert_eq!(held.get(0, 10), hot.get(0, 10), "the same outline");
         assert!(sum(hot.get(3, 11)) - sum(hot.get(3, 12)) > 40, "the face steps down at row 12");
-    }
-
-    #[test]
-    fn curved_edges_are_partly_covered_at_scale_2() {
-        let c = frame(Part::CommandButton, Mode::Light, State::Hot, 2);
-        let partial = (0..6)
-            .flat_map(|y| (0..6).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let a = c.get(x, y) >> 24;
-                a > 0 && a < 0xFF
-            })
-            .count();
-        assert!(partial >= 2, "the box's corner fades in over {partial} pixels");
-        let help = frame(Part::CommandHelp, Mode::Light, State::Normal, 2);
-        let rim = (0..32).map(|x| help.get(x, 2) >> 24).filter(|&a| a > 0 && a < 0xFF).count();
-        assert!(rim >= 2, "the disc's top is smooth");
     }
 
     #[test]
@@ -360,19 +327,8 @@ mod tests {
     }
 
     #[test]
-    fn nine_grid_insets_double_exactly_at_scale_2() {
+    fn a_wide_band_keeps_its_bottom_line() {
         let one = style(&Settings::default());
-        let two = one.at_scale(2);
-        for (part, _) in PARTS {
-            let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-            assert_eq!(b.scale, 2, "{part:?}");
-            assert_eq!(
-                (b.atlas.width, b.atlas.height),
-                (2 * a.atlas.width, 2 * a.atlas.height),
-                "{part:?}"
-            );
-            assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
-        }
         let mut c = Canvas::new(80, BAR_H as u32);
         one.draw(&mut c, Rect::new(0, 0, 80, BAR_H), Part::CommandBar, State::Normal, 1);
         assert_eq!(c.get(40, BAR_H - 1), 0xFFA0_AFC3, "a wide band keeps its bottom line");

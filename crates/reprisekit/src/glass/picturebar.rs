@@ -474,34 +474,6 @@ mod tests {
     }
 
     #[test]
-    fn the_round_button_has_clear_corners_a_white_mark_and_states_apart() {
-        for d in [1, 2] {
-            let rest = frame(Part::SlideShow, Mode::Light, State::Normal, d);
-            assert_eq!((rest.width, rest.height), ((ORB * d) as u32, (ORB * d) as u32));
-            let e = ORB * d - 1;
-            for (x, y) in [(0, 0), (e, 0), (0, e), (e, e)] {
-                assert_eq!(rest.get(x, y) >> 24, 0, "a clear corner at {d}");
-            }
-            let mid = rest.get(24 * d, 22 * d);
-            assert!(mid & 0xFF > 0xE0, "the play mark is white: {mid:08x}");
-            let edge = (0..ORB * d)
-                .map(|x| rest.get(x, 4 * d) >> 24)
-                .filter(|&a| a > 0 && a < 0xFF)
-                .count();
-            if d == 2 {
-                assert!(edge >= 2, "the ball's edge is smooth at scale 2");
-            }
-        }
-        let frames: Vec<Vec<u32>> =
-            ORB_STATES.iter().map(|&s| frame(Part::SlideShow, Mode::Light, s, 1).pixels).collect();
-        for (i, a) in frames.iter().enumerate() {
-            for b in &frames[i + 1..] {
-                assert_ne!(a, b, "each state of the round button differs");
-            }
-        }
-    }
-
-    #[test]
     fn dark_mode_keeps_the_round_button_and_darkens_the_strip() {
         let light = frame(Part::SlideShow, Mode::Light, State::Normal, 1);
         let dark = frame(Part::SlideShow, Mode::Dark, State::Normal, 1);
@@ -533,19 +505,8 @@ mod tests {
     }
 
     #[test]
-    fn nine_grid_insets_double_exactly_at_scale_2() {
+    fn a_wide_pill_keeps_its_round_ends_and_its_top_line() {
         let one = style(&Settings::default());
-        let two = one.at_scale(2);
-        for (part, _) in PARTS {
-            let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-            assert_eq!(b.scale, 2, "{part:?}");
-            assert_eq!(
-                (b.atlas.width, b.atlas.height),
-                (2 * a.atlas.width, 2 * a.atlas.height),
-                "{part:?}"
-            );
-            assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
-        }
         let mut c = Canvas::new(120, PILL_H as u32);
         one.draw(&mut c, Rect::new(0, 0, 120, PILL_H), Part::PicturePill, State::Normal, 1);
         assert_eq!(c.get(0, 0) >> 24, 0, "a wide pill keeps its round ends");

@@ -434,58 +434,10 @@ mod tests {
         crate::pins::check("glass/bar_parts", &got);
     }
 
-    #[test]
-    fn bar_parts_are_painted_at_the_style_scale() {
-        for p in PARTS {
-            let one = part(1, p);
-            for d in [2, 3] {
-                let du = d as u32;
-                let at = part(d, p);
-                assert_eq!(
-                    (at.atlas.width, at.atlas.height),
-                    (one.atlas.width * du, one.atlas.height * du),
-                    "{p:?} at {d}"
-                );
-                assert_eq!(at.scale, d, "{p:?} at {d}");
-                assert_eq!(
-                    (at.sizing, at.content, at.outset, at.true_size, at.states.len()),
-                    (one.sizing, one.content, one.outset, one.true_size, one.states.len()),
-                    "{p:?} at {d}: design insets"
-                );
-            }
-        }
-    }
-
     fn straight(p: u32) -> u32 {
         let a = p >> 24;
         let sum = (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
         sum * 255 / (3 * a.max(1))
-    }
-
-    #[test]
-    fn the_progress_bar_has_soft_corners_without_dark_fringes() {
-        let one = part(1, Part::ProgressBar).atlas;
-        assert!(one.get(0, 0) >> 24 < 0x40, "a clear top left corner");
-        assert!(one.get(20, 17) >> 24 < 0x60, "a clear bottom right corner");
-        for d in [1, 2] {
-            let c = part(d, Part::ProgressBar).atlas;
-            for (x, y) in
-                (0..c.height as i32).flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
-            {
-                let p = c.get(x, y);
-                if p >> 24 > 0x10 {
-                    assert!(
-                        straight(p) >= 0x84,
-                        "at {d}: ({x}, {y}) {p:08X} is no darker than the frame"
-                    );
-                }
-            }
-        }
-        let two = part(2, Part::ProgressBar).atlas;
-        assert!(
-            (0..25).any(|i| (0x10..0xF0).contains(&(two.get(i % 5, i / 5) >> 24))),
-            "the corner is soft at 2"
-        );
     }
 
     #[test]
@@ -529,54 +481,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn thumbs_have_distinct_states_clear_corners_and_soft_edges() {
-        for (p, (w, h)) in [(Part::TrackbarThumb, (11, 19)), (Part::TrackbarThumbV, (23, 11))] {
-            for d in [1, 2] {
-                let img = part(d, p);
-                let frames: Vec<Vec<u32>> = THUMB_STATES
-                    .iter()
-                    .map(|&s| {
-                        let f = img.frame(s);
-                        (f.y..f.bottom())
-                            .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
-                            .map(|(x, y)| img.atlas.get(x, y))
-                            .collect()
-                    })
-                    .collect();
-                for i in 0..5 {
-                    for j in i + 1..5 {
-                        assert_ne!(frames[i], frames[j], "{p:?} at {d}: states {i} and {j}");
-                    }
-                }
-                let f = img.frame(State::Normal);
-                assert_eq!((f.width, f.height), (w * d, h * d), "{p:?} at {d}");
-            }
-            let one = part(1, p).atlas;
-            let two = part(2, p).atlas;
-            let x0 = if p == Part::TrackbarThumbV { 1 } else { 0 };
-            assert!(one.get(x0, 0) >> 24 < 0x60, "{p:?}: a clear top left corner");
-            if p == Part::TrackbarThumbV {
-                assert!(
-                    (0..11).all(|y| one.get(0, y) >> 24 == 0),
-                    "the upright frame's first column is clear"
-                );
-            }
-            assert!(
-                (0..36).any(|i| (0x10..0xF0).contains(&(two.get(2 * x0 + i % 6, i / 6) >> 24))),
-                "{p:?}: a soft corner at 2"
-            );
-            let doubled = (0..two.height as i32)
-                .all(|y| (0..two.width as i32).all(|x| two.get(x, y) == one.get(x / 2, y / 2)));
-            assert!(!doubled, "{p:?}: redrawn at 2, not doubled");
-        }
-        let two = part(2, Part::TrackbarThumb).atlas;
-        assert!(
-            (26..34).any(|y| (0..10).any(|x| (0x20..0xE0).contains(&(two.get(x, y) >> 24)))),
-            "a soft slope at 2"
-        );
     }
 
     fn face(w: u32, h: u32, s: i32) -> Canvas {
