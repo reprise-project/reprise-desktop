@@ -388,11 +388,11 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.restored_as = (restored != app).then(|| restored.clone());
         }
-        let shown = self.restore_shown(Some(w), reopen.as_deref(), &restored, mark, now);
+        let shown = self.restore_shown(Some(w), reopen.as_deref(), mark);
+        self.keep_user_places();
         if placeable
             && flicker.is_none()
-            && (self.session.regrouping.frame(&restored, mark, now).is_some()
-                || (self.session.restoring).place(&restored, &shown, true, now).is_some())
+            && (self.session.restoring).place(&restored, &shown, true, now).is_some()
         {
             let fresh = self.plan_window_as(w, Some(&restored));
             if fresh != want {
@@ -412,17 +412,10 @@ impl State {
         let redrawn = drawn_maximized && planned == Some(WindowState::Normal);
         resized |= redrawn;
         let took = placeable
-            .then(|| {
-                let started = (self.session.restoring).took(Some(w), &restored, &shown, now);
-                // A window mapping again keeps the rank its first map took.
-                let first = last.is_none();
-                started.filter(|_| first).or_else(|| {
-                    first
-                        .then(|| (self.session.restoring).own_mapped(&restored, &shown, now))
-                        .flatten()
-                })
-            })
-            .flatten();
+            .then(|| (self.session.restoring).took(w, &restored, &shown, now))
+            .flatten()
+            // A window mapping again keeps the rank its first map took.
+            .filter(|_| last.is_none());
         if let Some(b) = took {
             crate::session::took_back(self, w, b);
         }
@@ -855,6 +848,7 @@ impl State {
         if placeable {
             self.tab_on_map(w);
             self.snap_on_map(w);
+            self.place_moved();
             self.restored_stands(w);
         }
         self.sync_toplevel(w);
@@ -930,8 +924,7 @@ impl State {
         self.wm.snap.forget_window(w);
         crate::peek::forget_window(self, w);
         self.forget_tabs(w, was_focused);
-        self.session.regrouping.forget(w);
-        self.session.resnapping.forget(w);
+        self.session.restoring.forget(w);
         // The window is mid-teardown, still in the scene: the overview
         // drops it once the loop is idle.
         if self.overview.view.is_some() {

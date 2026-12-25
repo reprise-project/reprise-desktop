@@ -207,39 +207,25 @@ impl State {
         let reopen = w.and_then(|w| self.win(w)).and_then(|x| x.reopen.as_deref());
         let app = restored.unwrap_or_else(|| crate::session::restored_app(self, w, app_id, now));
         let mark = self.session.mark(title);
-        let shown = self.restore_shown(w, reopen, app, mark, now);
+        let shown = self.restore_shown(w, reopen, mark);
         let restored = (self.session.restoring).place(app, &shown, first, now);
-        if !fixed
-            && framed
-            && let Some(p) = restored
-            && let Some(f) = p.frame
-        {
-            base = self.regroup_want(f);
-            // A window matched by order alone keeps its client's own maximize.
-            if !p.sure && !f.maximized {
-                base.state = None;
+        if let Some(p) = restored {
+            if !fixed
+                && (framed || p.tabbed)
+                && let Some(f) = p.frame
+            {
+                base = self.regroup_want(f);
+                // A window matched by order alone keeps its client's own maximize.
+                if !p.sure && !p.tabbed && !f.maximized {
+                    base.state = None;
+                }
             }
-        }
-        if !fixed && let Some(f) = self.session.regrouping.frame(app, mark, now) {
-            base = self.regroup_want(f);
-        }
-        if let Some(p) = restored
-            && p.desktop < self.desktops.count
-        {
-            base.desktop = Some(p.desktop);
-        }
-        if let Some((d, monitor)) = (self.session.resnapping).place(app, mark, now) {
-            if d < self.desktops.count {
-                base.desktop = Some(d);
+            if p.desktop < self.desktops.count {
+                base.desktop = Some(p.desktop);
             }
-            if let Some(out) = self.output_of_monitor(monitor) {
+            if let Some(out) = p.monitor.and_then(|m| self.output_of_monitor(m)) {
                 base.output = Some(out.name());
             }
-        }
-        if let Some(d) = self.session.regrouping.desktop(app, mark, now)
-            && d < self.desktops.count
-        {
-            base.desktop = Some(d);
         }
         let mut want = crate::windowrules::want(&self.config.window_rules, app_id, title, base);
         if fixed {
@@ -264,23 +250,16 @@ impl State {
         Some(Remembered { output, x: x - on.x, y: y - on.y, ..m.clone() })
     }
 
-    /// What window `w` of `app_id` naming `reopen`, with title mark `mark`, shows a restoring
-    /// session at `now`, to match it to a saved window.
+    /// What window `w` naming `reopen`, with title mark `mark`, shows a restoring session, to match
+    /// it to a saved window.
     pub(crate) fn restore_shown<'a>(
         &self,
         w: Option<WindowId>,
         reopen: Option<&'a str>,
-        app_id: &str,
         mark: crate::session::TitleMark,
-        now: std::time::Instant,
     ) -> crate::session::Shown<'a> {
-        crate::session::Shown {
-            reopen,
-            mark,
-            tabbed: self.session.regrouping.slotted(app_id, mark, now),
-            snapped: self.session.resnapping.place(app_id, mark, now).is_some(),
-            maximized: w.and_then(|w| self.win(w)).is_some_and(|x| x.asked_maximized),
-        }
+        let maximized = w.and_then(|w| self.win(w)).is_some_and(|x| x.asked_maximized);
+        crate::session::Shown { reopen, mark, maximized }
     }
 
     /// A restored window's or tab group's frame `f` as a placement: on its output, or

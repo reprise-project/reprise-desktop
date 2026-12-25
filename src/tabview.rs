@@ -609,37 +609,22 @@ impl State {
         }
     }
 
-    /// Place again the windows restored tab slots moved: each joins its new slot's group in
-    /// tab order, or steps off its group when it holds no slot or no other member is back.
-    fn place_moved(&mut self) {
-        for m in self.session.regrouping.moved() {
-            match self.session.regrouping.placing(m) {
-                Claim::Join { target, before, show } => {
-                    let lead = self.tabs.groups.shown_of(target);
-                    self.leave_tabs_quiet(m);
-                    self.join_claimed(m, target, before, show.or(Some(lead)));
-                }
-                Claim::First | Claim::None => {
-                    if self.leave_tabs_quiet(m) {
-                        self.step_off_group(m);
-                    }
-                }
+    /// Restored window `w`, in a saved tab group before when `was`, joins the group it is back for
+    /// in tab order, or steps off the one it left. Whether it joined.
+    pub(crate) fn rejoin_tabs(&mut self, w: WindowId, was: bool) -> bool {
+        match self.session.restoring.joining(w) {
+            Claim::Join { target, before, show } => {
+                let lead = self.tabs.groups.shown_of(target);
+                self.leave_tabs_quiet(w);
+                self.join_claimed(w, target, before, show.or(Some(lead)));
+                true
             }
-        }
-    }
-
-    /// `w`'s title changed: a restored window guessed into a tab slot moves to the slot saved
-    /// with its title.
-    pub(crate) fn tab_retitled(&mut self, w: WindowId) {
-        let Some((app, mark)) = self
-            .win(w)
-            .filter(|x| x.mapped)
-            .map(|x| (x.session_app(), self.session.mark(&x.title())))
-        else {
-            return;
-        };
-        if self.session.regrouping.retitle(&app, mark, w, Instant::now()) {
-            self.place_moved();
+            Claim::First | Claim::None => {
+                if was && self.leave_tabs_quiet(w) {
+                    self.step_off_group(w);
+                }
+                false
+            }
         }
     }
 
@@ -650,16 +635,12 @@ impl State {
     /// group's desktop. A restored app still short of its saved windows
     /// may start again (`session::settle_restart`).
     pub(crate) fn tab_on_map(&mut self, w: WindowId) {
-        let Some((app, mark)) =
-            (self.win(w)).map(|x| (x.session_app(), self.session.mark(&x.title())))
-        else {
+        let Some(app) = self.win(w).map(|x| x.session_app()) else {
             return;
         };
         let desktop = self.desktop_of(w);
-        let now = Instant::now();
-        let claim = self.session.regrouping.claim(&app, mark, w, now);
         crate::session::settle_restart(self, &app);
-        match claim {
+        match self.session.restoring.joining(w) {
             Claim::First => {}
             Claim::Join { target, before, show } => self.join_claimed(w, target, before, show),
             Claim::None => {
@@ -675,7 +656,6 @@ impl State {
                 }
             }
         }
-        self.place_moved();
         if self.desktop_of(w) != desktop {
             self.desktops_changed();
         }
