@@ -847,13 +847,11 @@ pub struct Fill {
     pub at: Vec<usize>,
     pub job: Job<Kids>,
     pub again: bool,
-    /// A listing's read of the node on its way: moot once that listing lands with the node read.
-    pub listing: bool,
 }
 
 impl Fill {
     pub fn new(place: Place, at: Vec<usize>, job: Job<Kids>) -> Fill {
-        Fill { place, at, job, again: false, listing: false }
+        Fill { place, at, job, again: false }
     }
 
     pub fn is(&self, place: &Place, at: &[usize]) -> bool {
@@ -1137,17 +1135,16 @@ pub fn follow_with(
     walk(tree, places, place, inp, icons, read, true).0
 }
 
-/// [`follow_with`] that reads nothing here: the walk stops at the first node to fill that `read`
-/// does not hold, selects it unfilled, and gives its path beside the places filled.
+/// [`follow_with`] that reads nothing here: the walk stops at the first node to fill, selects it
+/// unfilled, and gives its path beside the places filled.
 pub fn follow_read(
     tree: &mut TreeView,
     places: &mut Places,
     place: &Place,
     inp: &Inputs,
     icons: &mut IconCache,
-    read: Chain,
 ) -> (Vec<(Place, bool)>, Option<Vec<usize>>) {
-    walk(tree, places, place, inp, icons, read, false)
+    walk(tree, places, place, inp, icons, Chain::new(), false)
 }
 
 fn walk(

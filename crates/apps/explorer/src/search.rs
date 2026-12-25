@@ -509,8 +509,6 @@ impl Explorer {
                     },
                     icons,
                     sizes,
-                    tree: Vec::new(),
-                    late: None,
                     templates: None,
                 },
             }

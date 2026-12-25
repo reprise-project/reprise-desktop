@@ -277,11 +277,6 @@ pub(crate) const SETTINGS_SAVE_AFTER: std::time::Duration = std::time::Duration:
 pub(crate) const LIST_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::WAIT };
 
-/// How long a listing waits for each Folders node on its way once the folder is read
-/// ([`Explorer::reader`]). Tests wait as long as it takes.
-pub(crate) const TREE_WAIT: std::time::Duration =
-    if cfg!(test) { std::time::Duration::from_secs(60) } else { std::time::Duration::from_secs(1) };
-
 /// A listing read still in flight. A relist with the same key waits on it instead of starting
 /// another, so relists of a folder on a dead mount hold one listing thread.
 pub(crate) struct Reading {
@@ -326,18 +321,13 @@ pub(crate) struct Checking {
     job: Job<Found>,
 }
 
-/// A place as a listing's thread read it ([`Explorer::show`]), with the children of the
-/// Folders nodes the walk to it fills.
+/// A place as a listing's thread read it ([`Explorer::show`]).
 pub(crate) struct Read {
     place: Place,
     listed: Listed,
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
     sizes: [i32; 4],
-    tree: Vec<(Place, foldertree::Kids)>,
-    /// The first node on the way the listing did not wait for, still read on its thread: the
-    /// tree's fill of that node ([`Explorer::tree_follow_with`]).
-    late: Option<(Place, Job<foldertree::Kids>)>,
     /// The Templates folder's files, read with a folder's listing; None for search results.
     templates: Option<Vec<reprisefs::templates::Template>>,
 }
@@ -788,10 +778,6 @@ pub struct Explorer {
     /// [`Explorer::held`] for the listing reads of the place shown ([`Explorer::spawn_listing`]).
     #[cfg(test)]
     pub(crate) held_listings: Option<Arc<std::sync::RwLock<()>>>,
-    /// [`Explorer::held`] for the Folders nodes a listing reads on its way ([`Explorer::reader`]);
-    /// while set, the listing waits for none of them.
-    #[cfg(test)]
-    pub(crate) held_trees: Option<Arc<std::sync::RwLock<()>>>,
     /// How often the window waited on a read ([`Explorer::list_wait`]), for a test of an action
     /// that waits on none.
     #[cfg(test)]
@@ -1680,7 +1666,6 @@ impl Explorer {
             #[cfg(test)]
             held_listings: None,
             #[cfg(test)]
-            held_trees: None,
             #[cfg(test)]
             waits: Default::default(),
             image_dims: HashMap::new(),
@@ -2696,8 +2681,7 @@ impl Explorer {
     /// While a test holds listings, it waits for the test's write lock to drop first.
     fn spawn_listing(&mut self, place: Place, ctx: &Ctx) -> (u64, Job<Read>) {
         let begun = self.departures.begin();
-        let (read, fill) = self.reader(place, ctx);
-        self.filling.extend(fill);
+        let read = self.reader(place, ctx);
         #[cfg(test)]
         if let Some(gate) = self.held_listings.clone() {
             let job = Job::spawn(Some(&ctx.wake), move || {
@@ -2709,72 +2693,17 @@ impl Explorer {
         (begun, Job::spawn(Some(&ctx.wake), read))
     }
 
-    /// The read of `place` for a listing's thread. The Folders nodes on the way are read beside
-    /// it on a thread of their own and taken while each comes within [`Explorer::tree_wait`]: a
-    /// node that does not answer (a Desktop on a home that stopped answering) and those after it
-    /// are left to [`Explorer::tree_follow_with`]. A node whose fill is out ([`Explorer::fill_node`])
-    /// and those after it are not read again, so relists on a dead home hold one thread. The first
-    /// node read is that node's fill from the start, returned for `filling`: a listing left before
-    /// it lands, or overtaken by another, holds no read of its own.
-    pub(crate) fn reader(
-        &self,
-        place: Place,
-        ctx: &Ctx,
-    ) -> (impl FnOnce() -> Read + Send + 'static, Option<foldertree::Fill>) {
+    /// The read of `place` for a listing's thread.
+    pub(crate) fn reader(&self, place: Place, ctx: &Ctx) -> impl FnOnce() -> Read + Send + 'static {
         let (globs, show_hidden) = (self.globs.clone(), self.folders.show_hidden);
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
         let portable = self.portable.clone();
         let late = self.late_homes.clone();
-        let mounts = self.drive_mounts.clone();
-        let mut to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place, &mounts);
-        let out = |p: &Place| self.filling.iter().any(|f| f.place == *p);
-        if let Some(k) = to_fill.iter().position(out) {
-            to_fill.truncate(k);
-        }
-        let first = to_fill.first().and_then(|p| Some((p.clone(), self.tree_path_of(p)?)));
-        let (mut fill_tx, fill) = match first {
-            Some((p, at)) => {
-                let (tx, job) = Job::pair();
-                let fill = foldertree::Fill { listing: true, ..foldertree::Fill::new(p, at, job) };
-                (Some(tx), Some(fill))
-            }
-            None => (None, None),
-        };
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let archives = self.archives.clone();
-        let world = foldertree::World { scale, ..self.tree_world() };
-        let tree_wait = self.tree_wait();
-        let wake = ctx.wake.clone();
-        #[cfg(test)]
-        let held_trees = self.held_trees.clone();
-        let read = move || {
-            let (sends, jobs): (Vec<_>, Vec<_>) = (to_fill.into_iter())
-                .map(|p| {
-                    let (tx, job) = Job::pair();
-                    ((p.clone(), tx), (p, job))
-                })
-                .unzip();
-            if !sends.is_empty() {
-                drop(Job::spawn(None, move || {
-                    #[cfg(test)]
-                    let _held = held_trees.as_ref().map(|gate| gate.read());
-                    let inp = world.inputs();
-                    for (p, tx) in sends {
-                        let at = (world.px, world.scale);
-                        let read = foldertree::read_kids(&p, &inp, &[], at, &world.specials);
-                        if let Some(fill) = fill_tx.take() {
-                            let _ = fill.send(read.clone());
-                        }
-                        let listed = tx.send(read).is_ok();
-                        wake.wake();
-                        if !listed {
-                            break;
-                        }
-                    }
-                }));
-            }
+        move || {
             let opened = match place {
                 // A test's Computer does not depend on who has an account on the machine.
                 Place::Computer if !cfg!(test) => reprisefs::opened::by_others(&late),
@@ -2794,19 +2723,8 @@ impl Explorer {
                 _ => list(&place, &globs, show_hidden, devices),
             };
             let icons = place::read_icons(&listed.items, &opened, sizes, scale);
-            let (mut tree, mut late) = (Vec::new(), None);
-            for (p, job) in jobs {
-                match job.wait(tree_wait) {
-                    Some(kids) => tree.push((p, kids)),
-                    None => {
-                        late = Some((p, job));
-                        break;
-                    }
-                }
-            }
-            Read { place, listed, icons, sizes, tree, late, templates: Some(place::templates()) }
-        };
-        (read, fill)
+            Read { place, listed, icons, sizes, templates: Some(place::templates()) }
+        }
     }
 
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.
@@ -2856,8 +2774,6 @@ impl Explorer {
             listed: Listed { items, groups, error, zip_writes, extract_to, hidden, .. },
             icons: read_icons,
             sizes,
-            tree,
-            late,
             templates,
         } = read;
         if let Some(templates) = templates {
@@ -2948,7 +2864,7 @@ impl Explorer {
         // whose drive was ejected, the window goes on ([`Explorer::follow_gone`]); one that is still
         // there stays shown.
         if !matches!(self.unread, Some(place::Unread::Failed)) {
-            self.tree_follow_with(&place, tree, late, ctx);
+            self.tree_follow(&place, ctx);
         }
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;
@@ -2990,7 +2906,7 @@ impl Explorer {
     }
 
     /// While the Search field narrows the view, keeps `read` as the whole listing of its place and
-    /// gives back the part of it the view shows, with the folder tree and templates read beside it.
+    /// gives back the part of it the view shows, with the templates read beside it.
     fn keep_whole(&mut self, mut read: Read, ctx: &mut Ctx) -> Read {
         if self.narrow.applied.is_empty() {
             self.whole = None;
@@ -3004,8 +2920,6 @@ impl Explorer {
             listed,
             icons,
             sizes: read.sizes,
-            tree: std::mem::take(&mut read.tree),
-            late: read.late.take(),
             templates: read.templates.take(),
         };
         self.whole = Some(read);
@@ -3069,8 +2983,6 @@ impl Explorer {
             },
             icons: self.looks.keeping(&vec![true; self.items.len()]),
             sizes: shellview::listing_px(self.sv.mode, ctx.theme.text),
-            tree: Vec::new(),
-            late: None,
             templates: None,
         }
     }

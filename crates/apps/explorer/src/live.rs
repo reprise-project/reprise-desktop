@@ -2239,7 +2239,7 @@ pub(crate) mod tests {
         let sub = dir.path().join("sub");
         std::fs::write(sub.join("inner.txt"), "x").expect("write");
         let place = Place::Folder(sub);
-        let read = ex.reader(place.clone(), &ctx).0;
+        let read = ex.reader(place.clone(), &ctx);
         let (answer, gate) = std::sync::mpsc::channel::<()>();
         ex.reading = Some(crate::Reading {
             key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
@@ -2271,7 +2271,7 @@ pub(crate) mod tests {
         let (dir, mut ex) = explorer(&mut ctx);
         let home = ex.place.clone();
         let place = Place::Folder(dir.path().join("sub"));
-        let before = (ex.reader(place.clone(), &ctx).0)();
+        let before = ex.reader(place.clone(), &ctx)();
         let (answer, gate) = std::sync::mpsc::channel::<()>();
         ex.reading = Some(crate::Reading {
             key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
@@ -2307,7 +2307,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let (dir, mut ex) = explorer(&mut ctx);
         let place = ex.place.clone();
-        let before = (ex.reader(place.clone(), &ctx).0)();
+        let before = ex.reader(place.clone(), &ctx)();
         ex.reading = Some(crate::Reading {
             key: (place, ex.folders.show_hidden, ctx.icons.scale()),
             begun: 0,

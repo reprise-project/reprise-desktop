@@ -357,6 +357,19 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
     assert_eq!(labels, ["inner"]);
 }
 
+#[test]
+fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
+    let dir =
+        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let deep = dir.path().join("a/b/c/d");
+    std::fs::create_dir_all(&deep).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let waits = ex.waits.get();
+    ex.tree_follow(&Place::Folder(deep), &mut ctx);
+    assert_eq!(ex.waits.get(), waits + 1);
+}
+
 /// The Desktop node's children are read on a listing thread when the tree is built: a symlink
 /// among them may point into a mount that never answers.
 #[test]
@@ -393,7 +406,7 @@ fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
     let path = ex.tree_path_of(&place).expect("sub's node");
     let gate = Arc::new(RwLock::new(()));
     let closed = gate.write().expect("lock");
-    (ex.held, ex.held_trees) = (Some(gate.clone()), Some(gate.clone()));
+    ex.held = Some(gate.clone());
     ex.run(Command::GoTo(place.clone()), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     assert_eq!(shown(&ex), ["inner"], "the folder lists");
@@ -401,82 +414,13 @@ fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
     assert_eq!(ex.filling.len(), 1, "its node is read on its own");
 
     drop(closed);
-    (ex.held, ex.held_trees) = (None, None);
+    ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let node = ex.tree.node(&path).expect("node");
     assert!(node.expanded, "the tree follows the folder");
     let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["inner"]);
     assert_eq!(ex.tree.selected, Some(path));
-}
-
-/// Relists past the listing pool's thread cap while a Folders node on the way does not answer
-/// hold one read of that node, so a listing of another folder still lands.
-#[test]
-fn relists_past_a_node_that_does_not_answer_hold_one_read_of_it() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let place = Place::Folder(sub);
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held_trees = Some(gate.clone());
-    ex.run(Command::GoTo(place.clone()), &mut ctx);
-    for _ in 0..=repriseapp::listjob::MOST {
-        ex.run(Command::Refresh, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-    }
-    assert_eq!(shown(&ex), ["inner"], "the folder lists");
-    assert_eq!(ex.filling.len(), 1, "the node's read is the tree's fill");
-    assert_eq!(Arc::strong_count(&gate), 3, "one read of the node is out");
-
-    ex.run(Command::GoTo(Place::Folder(dir.path().to_path_buf())), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-    assert_eq!(shown(&ex), ["sub"], "a listing of another folder lands");
-    drop(closed);
-    ex.held_trees = None;
-    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-}
-
-/// Navigating back and forth faster than the listings land, while the Folders nodes on the way do
-/// not answer, holds one read of each node.
-#[test]
-fn quick_navigation_past_nodes_that_do_not_answer_holds_one_read_of_each() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
-    let places = ["a", "b"].map(|name| {
-        let at = dir.path().join(name);
-        std::fs::create_dir_all(at.join("inner")).expect("mkdir");
-        Place::Folder(at)
-    });
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let trees = Arc::new(RwLock::new(()));
-    let closed = trees.write().expect("lock");
-    ex.held_trees = Some(trees.clone());
-    ex.held_listings = Some(Arc::new(RwLock::new(())));
-    for i in 0..40 {
-        ex.run(Command::GoTo(places[i % 2].clone()), &mut ctx);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    // A visit to a folder whose listing already landed is a refresh, which reads the unheld parent
-    // of its unopened node again.
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.reading.is_none() && ex.filling.iter().all(|f| places.contains(&f.place))
-    });
-    // The listings left behind end on their own threads.
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while Arc::strong_count(&trees) > 4 && std::time::Instant::now() < end {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(Arc::strong_count(&trees), 4, "one read of each node is out");
-    assert_eq!(ex.filling.len(), 2, "each node's read is its fill");
-    drop(closed);
-    (ex.held_trees, ex.held_listings) = (None, None);
-    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
 }
 
 /// A window heads for the folder clicked while its listing is still read, so a start naming the
@@ -1198,8 +1142,6 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
         listed,
         icons: Default::default(),
         sizes: reprisekit::icontheme::LISTING_PX,
-        tree: Vec::new(),
-        late: None,
         templates: None,
     };
     let (kept, _) = narrow.view(&whole, None);
@@ -1321,7 +1263,7 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     let mut ctx = test_ctx();
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
-    let read = ex.reader(place.clone(), &ctx).0;
+    let read = ex.reader(place.clone(), &ctx);
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     ex.reading = Some(crate::Reading {
         key: (place, ex.folders.show_hidden, ctx.icons.scale()),
