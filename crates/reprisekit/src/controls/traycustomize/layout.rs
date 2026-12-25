@@ -1,7 +1,7 @@
 use crate::classic::widgets::{LINE_H, bar_hit, scrollbar_parts};
 use crate::controls::combo;
 use crate::raster::Rect;
-use crate::text::{self, TextRenderer, split_mnemonic};
+use crate::text::{self, Cut, TextRenderer, split_mnemonic};
 
 use super::geometry::{
     HEADING_SCALE, PAGE_BODY_Y, PAGE_CANCEL_X, PAGE_CHECK_LABEL, PAGE_COMBO, PAGE_OK_X,
@@ -55,22 +55,6 @@ impl TrayCustomize {
                 let field = Rect::new(body.x + g.columns[0] + 1, r.y, g.columns[1], combo_h);
                 (i, combo::layout(&self.combo, field, cm))
             });
-        let (check, check_label) = match g.check {
-            Some((cx, cy)) => {
-                let line = at(Rect::new(cx, cy, cm.check_100(), cm.check_100()));
-                let b =
-                    Rect::new(line.x, line.y + (line.height - cm.check) / 2, cm.check, cm.check);
-                let (plain, _) = split_mnemonic(&all_icons());
-                let l = Rect::new(
-                    b.x + cm.check_label,
-                    line.y,
-                    text.measure(&plain, false, px),
-                    line.height,
-                );
-                (Some(b), Some(l))
-            }
-            None => (None, None),
-        };
         Layout {
             client: at(Rect::new(0, 0, g.client.0, g.client.1)),
             intro: at(g.intro),
@@ -84,8 +68,8 @@ impl TrayCustomize {
             page: self.fits_from(&slots, top, body.height),
             slots: placed,
             combo,
-            check,
-            check_label,
+            check: None,
+            check_label: None,
             system: self.focusable(Focus::System).then(|| at(g.system)),
             restore: at(g.restore),
             ok: at(g.ok),
@@ -264,23 +248,12 @@ impl TrayCustomize {
         put("cancel", button(&tr!("cancel"), lay.cancel));
         if self.is_page() {
             let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
-            let heading = match self.heading.as_slice() {
-                [] => width(&w.heading(), false, heading_px),
-                lines => lines
-                    .iter()
-                    .map(|l| text.pinned(l.lang).measure(&l.text, false, heading_px))
-                    .max()
-                    .unwrap_or(0),
+            let widest = |lines: &[Cut], px: u32| {
+                let wide = |l: &Cut| text.pinned(l.lang).measure(&l.text, false, px);
+                lines.iter().map(wide).max().unwrap_or(0)
             };
-            put("heading", heading - lay.prompt.width);
-            let intro = match self.intro.as_slice() {
-                [] => width(&w.intro(), false, px),
-                lines => (lines.iter())
-                    .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
-                    .max()
-                    .unwrap_or(0),
-            };
-            put("intro", intro - lay.intro.width);
+            put("heading", widest(&self.heading, heading_px) - lay.prompt.width);
+            put("intro", widest(&self.intro, px) - lay.intro.width);
             let right = lay.client.right();
             put("all icons", lay.check_label.map_or(0, |l| l.right() - right));
             put("restore", lay.restore.right() - right);
@@ -303,8 +276,6 @@ impl TrayCustomize {
             put("system", button(&w.system(), r));
             put("system meets restore", r.right() + u.len(6) - lay.restore.x);
         }
-        let check = lay.check_label.map_or(0, |l| l.right() - lay.client.right());
-        put("all icons", check);
         over
     }
 

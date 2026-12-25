@@ -183,10 +183,6 @@ impl Words {
     }
 }
 
-fn refs(labels: &[String]) -> Vec<&str> {
-    labels.iter().map(String::as_str).collect()
-}
-
 /// The Glass check box's label.
 pub fn all_icons() -> String {
     tr!("traycustomize-all-icons")
@@ -456,12 +452,17 @@ impl TrayCustomize {
     }
 
     fn rebuild_combo(&mut self) {
-        let Some(e) = self.selected.and_then(|i| self.entries.get(i)) else {
-            return;
-        };
+        if let Some(e) = self.selected.and_then(|i| self.entries.get(i)) {
+            self.combo = self.combo_of(e);
+        }
+    }
+
+    /// Closed, on `e`'s choice.
+    fn combo_of(&self, e: &Entry) -> Combo {
         let w = self.words();
         let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
-        self.combo = Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
+        let shown: Vec<&str> = labels.iter().map(String::as_str).collect();
+        Combo::new(&shown, w.index(e.behaviour, e.passive), labels.len())
     }
 
     /// Scrolls the entry into view.

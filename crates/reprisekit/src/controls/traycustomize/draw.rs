@@ -19,7 +19,6 @@ use super::geometry::{
     PAGE_TITLE_X, rows_in,
 };
 use super::layout::Layout;
-use super::refs;
 use super::{Focus, Slot, TrayCustomize, all_icons, current, past};
 use crate::controls::label_rect;
 
@@ -119,18 +118,6 @@ impl TrayCustomize {
                     px,
                 );
             });
-        }
-        if let (Some(b), Some(l)) = (lay.check, lay.check_label) {
-            let (b, lr) = (b.scaled(s), label_rect(l, s));
-            let all_icons_text = all_icons();
-            let label = cues.label(&all_icons_text);
-            let on = self.all_icons == Some(true);
-            draw_checkbox(c, p, b, on, self.pointer.of(Focus::AllIcons));
-            draw_label(c, text, lr, &label, false, cs.button_text, Align::Left, px, s);
-            if self.focus == Focus::AllIcons && dots {
-                let ring = Rect::new(lr.x - s, lr.y - s, lr.width + 2 * s, lr.height + 2 * s);
-                draw_focus_ring(c, ring, s, cs.button_text);
-            }
         }
         let ring = |f: Focus| {
             active
@@ -232,15 +219,9 @@ impl TrayCustomize {
         let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
         let u = self.metrics.text;
         let pitch = u.len(PAGE_HEADING_LINE_H);
-        let heading = w.heading();
-        let one = [crate::text::Cut { text: heading.as_str().into(), lang: None }];
-        let lines = match self.heading.as_slice() {
-            [] => &one[..],
-            lines => lines,
-        };
-        for (k, line) in lines.iter().enumerate() {
+        for (k, line) in self.heading.iter().enumerate() {
             let p = lay.prompt;
-            let first = p.height - (self.heading.len().max(1) as i32 - 1) * pitch;
+            let first = p.height - (self.heading.len() as i32 - 1) * pitch;
             let r = Rect::new(p.x, p.y + k as i32 * pitch, p.width, first);
             text.pinned(line.lang).draw(
                 c,
@@ -253,9 +234,6 @@ impl TrayCustomize {
             );
         }
         let intro = lay.intro.scaled(s);
-        if self.intro.is_empty() {
-            text.draw(c, intro, &w.intro(), false, cs.window_text, Align::Left, px);
-        }
         let first = self.metrics.text.rect(GLASS.intro).height * s;
         let pitch = self.metrics.text.len(LINE_H) * s;
         for (k, line) in self.intro.iter().enumerate() {
@@ -353,7 +331,6 @@ impl TrayCustomize {
         px: u32,
     ) {
         let Paint { cs, s, active, .. } = *p;
-        let w = self.words();
         let e = &self.entries[i];
         let x0 = lay.frame.x;
         let u = self.metrics.text;
@@ -380,9 +357,7 @@ impl TrayCustomize {
         let (combo, cl) = match &lay.combo {
             Some((j, cl)) if *j == i => (&self.combo, *cl),
             _ => {
-                let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
-                row_combo =
-                    Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
+                row_combo = self.combo_of(e);
                 (&row_combo, combo::layout(&row_combo, field, &self.metrics))
             }
         };
