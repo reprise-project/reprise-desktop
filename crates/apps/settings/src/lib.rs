@@ -26,7 +26,6 @@ mod capturepage;
 mod clipaccess;
 mod colorhost;
 mod configwatch;
-mod contentshost;
 mod cursors;
 mod defaultshost;
 mod defaultspage;
@@ -35,11 +34,11 @@ mod displayhost;
 mod displaypage;
 mod draw;
 mod events;
-mod eventshost;
 mod filepick;
 mod fonthost;
 mod homeread;
 pub mod import;
+mod installedhost;
 mod keyboardhost;
 mod layoutdlg;
 mod linkhost;
@@ -559,9 +558,9 @@ struct SettingsApp {
     closing: bool,
     /// At the last look, so an opening is told from a stay.
     region_open: bool,
-    contents: contentshost::Contents,
+    contents: installedhost::Installed,
     providers: providerpage::Providers,
-    events: eventshost::Events,
+    events: installedhost::Installed,
 
     /// Read when the page first opens, with the accounts `login_source` gives; `login_job` holds a
     /// save through `login_run` under way.
@@ -659,7 +658,7 @@ struct SettingsApp {
     /// At `picture_icons_at`'s list icon size and scale.
     picture_icons: HashMap<PathBuf, Rc<Canvas>>,
     picture_icons_at: (i32, i32),
-    clearing: Option<Receiver<reprisefs::thumbnails::Cleared>>,
+    clearing: Option<Receiver<pages::Clearing>>,
     requests: Option<instance::Requests>,
     waker: Option<Waker>,
     /// Set by the `configwatch` thread when `config.toml` changed on disk.
@@ -1036,8 +1035,8 @@ impl SettingsApp {
             quit_after_language: false,
             closing: false,
             region_open: false,
-            contents: contentshost::Contents::default(),
-            events: eventshost::Events::default(),
+            contents: Default::default(),
+            events: Default::default(),
             thunderbolt: thunderbolthost::Thunderbolt::default(),
             providers: providerpage::Providers::default(),
             login: None,
@@ -1390,8 +1389,7 @@ impl App for SettingsApp {
         self.ensure_reader();
         self.ensure_airplane();
         self.ensure_region();
-        self.ensure_contents();
-        self.ensure_events();
+        self.ensure_installed();
         self.ensure_sensor();
         self.ensure_thunderbolt();
         self.ensure_login();

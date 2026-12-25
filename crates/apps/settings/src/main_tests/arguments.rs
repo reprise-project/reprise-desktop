@@ -1,10 +1,8 @@
 use super::*;
 
 fn remote_on(a: &mut SettingsApp) {
-    let (tx, rx) = std::sync::mpsc::channel();
     let remote = remotehost::Remote { enabled: true, ..remotehost::Remote::default() };
-    tx.send(remotehost::Reading { remote, failed: None }).unwrap();
-    a.remote_job = Some(rx);
+    a.remote_job = answered(remotehost::Reading { remote, failed: None });
     assert!(a.wake().redraw);
 }
 

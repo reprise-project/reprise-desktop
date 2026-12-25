@@ -2,7 +2,8 @@
 //! switch, New Certificate and Disconnect act at once.
 
 use crate::registry::Page;
-use crate::{Reply, SettingsApp, loginhost, pages, registry, take};
+use crate::wake::landed;
+use crate::{Reply, SettingsApp, loginhost, pages, registry};
 use reprisebus::remote::{self, Status};
 use reprisekit::controls::form::Form;
 use reprisekit::tr;
@@ -105,10 +106,19 @@ fn act(act: Act) -> Reading {
 }
 
 impl SettingsApp {
-    /// [`SettingsApp::remote_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_remote(&mut self) {
-        if registry::open(&self.sheet) == Page::RemoteDesktop && self.remote_job.is_none() {
-            self.start_remote(|| Reading { remote: read(), failed: None });
+        if self.remote_job.is_none() {
+            self.read_remote(Duration::ZERO);
+        }
+    }
+
+    /// After `delay`, while the page is open.
+    fn read_remote(&mut self, delay: Duration) {
+        if registry::open(&self.sheet) == Page::RemoteDesktop {
+            self.remote_job = self.spawn_outside(move || {
+                std::thread::sleep(delay);
+                Reading { remote: read(), failed: None }
+            });
         }
     }
 
@@ -123,7 +133,7 @@ impl SettingsApp {
             page.set_enabled(id, false);
         }
         self.remote_acting = true;
-        self.start_remote(move || act(what));
+        self.remote_job = self.spawn_outside(move || act(what));
     }
 
     pub(crate) fn remote_disconnect(&mut self) -> Reply {
@@ -139,17 +149,12 @@ impl SettingsApp {
         self.remote_act(Act::Allow(on == Some(true)));
     }
 
-    /// Reads again in [`POLL`] while the page is open. True when the page changed.
+    /// True when the page changed.
     pub(crate) fn remote_done(&mut self) -> bool {
-        let Some(rx) = &self.remote_job else {
+        let lost = || Reading { remote: self.remote.clone(), failed: None };
+        let Some(done) = landed(&mut self.remote_job, lost) else {
             return false;
         };
-        let done = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(r)) => r,
-            Err(()) => Reading { remote: self.remote.clone(), failed: None },
-        };
-        self.remote_job = None;
         let acted = std::mem::take(&mut self.remote_acting);
         if let Some(why) = &done.failed {
             self.fail(why);
@@ -160,23 +165,9 @@ impl SettingsApp {
         if changed {
             self.show_remote(keep);
         }
-        if registry::open(&self.sheet) == Page::RemoteDesktop {
-            self.start_remote(|| {
-                std::thread::sleep(POLL);
-                Reading { remote: read(), failed: None }
-            });
-        }
+        self.read_remote(POLL);
         changed
     }
-
-    #[cfg(not(test))]
-    fn start_remote(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
-        self.remote_job = Some(self.spawn(job));
-    }
-
-    /// Tests feed `remote_job` themselves, so nothing reaches the session bus or systemd.
-    #[cfg(test)]
-    fn start_remote(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
 
     pub(crate) fn selected_client(&self) -> Option<String> {
         let page = &self.sheet.pages[Page::RemoteDesktop.index()];

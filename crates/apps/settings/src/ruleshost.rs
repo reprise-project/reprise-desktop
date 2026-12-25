@@ -1,8 +1,9 @@
 //! The Window Rules page's buttons and its rule dialog.
 
 use crate::registry::Page;
+use crate::wake::landed;
 use crate::windowrules::Rule;
-use crate::{SettingsApp, ruledlg, rulespage, take};
+use crate::{SettingsApp, ruledlg, rulespage};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
 
@@ -47,29 +48,20 @@ impl SettingsApp {
         let on = row.zip(rule.cloned());
         let outputs = ruledlg::screens(self.display.model.heads());
         self.rule_dlg = Some((ruledlg::RuleDialog::new(rule, outputs), on));
-        // Tests leave the session bus alone.
-        if !cfg!(test) {
-            self.open_windows = Some(self.spawn(|| {
-                let found = reprisebus::tray::windows_by_app().unwrap_or_else(|e| {
-                    log::warn!("open windows: {e}");
-                    Vec::new()
-                });
-                (found.into_iter()).filter(|w| w.button).map(|w| (w.app_id, w.title)).collect()
-            }));
-        }
+        self.open_windows = self.spawn_outside(|| {
+            let found = reprisebus::tray::windows_by_app().unwrap_or_else(|e| {
+                log::warn!("open windows: {e}");
+                Vec::new()
+            });
+            (found.into_iter()).filter(|w| w.button).map(|w| (w.app_id, w.title)).collect()
+        });
         Reply::redraw_all()
     }
 
     pub(crate) fn open_windows_done(&mut self) -> bool {
-        let Some(rx) = &self.open_windows else {
+        let Some(ids) = landed(&mut self.open_windows, Vec::new) else {
             return false;
         };
-        let ids = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(ids)) => ids,
-            Err(()) => Vec::new(),
-        };
-        self.open_windows = None;
         match self.rule_dlg.as_mut() {
             Some((d, _)) => {
                 d.offer_windows(ids);

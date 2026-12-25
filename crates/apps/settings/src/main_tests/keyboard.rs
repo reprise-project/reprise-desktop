@@ -585,11 +585,10 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
 #[test]
 fn an_empty_layout_list_names_localeds_layouts_once_read_and_a_picked_one_stays() {
     let read = || {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let keyboard =
-            reprisebus::locale::Keyboard { layout: "xh,xd".into(), ..Default::default() };
-        tx.send(Some(keyboard)).unwrap();
-        Some(rx)
+        answered(Some(reprisebus::locale::Keyboard {
+            layout: "xh,xd".into(),
+            ..Default::default()
+        }))
     };
     let rows = |a: &SettingsApp| match &a.sheet.pages[Page::Keyboard.index()]
         .item(pages::KB_LAYOUTS)

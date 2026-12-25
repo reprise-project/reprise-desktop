@@ -6,9 +6,10 @@ use crate::backgroundpage::{self, OwnKey};
 use crate::backuphost::Then;
 use crate::homeread::{self, GONE_WAIT};
 use crate::registry::{self, Page};
+use crate::wake::landed;
 use crate::{
     SettingsApp, autostart, config_text, defaultspage, displaypage, menupage, model, pages,
-    quickpage, startmenu, take,
+    quickpage, startmenu,
 };
 use repriseconf::Key;
 use reprisekit::controls::msgbox::Message;
@@ -133,15 +134,9 @@ impl SettingsApp {
     }
 
     pub(crate) fn units_done(&mut self) -> bool {
-        let Some(rx) = &self.units_reading else {
+        let Some(units) = landed(&mut self.units_reading, HashSet::new) else {
             return false;
         };
-        let units = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(units)) => units,
-            Err(()) => Default::default(),
-        };
-        self.units_reading = None;
         self.session_units = units;
         self.rescan();
         true

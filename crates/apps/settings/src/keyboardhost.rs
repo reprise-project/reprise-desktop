@@ -1,7 +1,8 @@
 //! The Shortcuts page's list and the Keyboard page's layouts, and their dialogs.
 
 use crate::registry::Page;
-use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg, take};
+use crate::wake::landed;
+use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::locale::Keyboard;
@@ -21,15 +22,9 @@ pub(crate) fn read_localed() -> Option<Keyboard> {
 impl SettingsApp {
     /// localed's keyboard was read: an empty Layouts list names it.
     pub(crate) fn take_localed(&mut self) -> bool {
-        let Some(rx) = &self.localed_reading else {
+        let Some(read) = landed(&mut self.localed_reading, || None) else {
             return false;
         };
-        let read = match take(rx) {
-            Ok(None) => return false,
-            Ok(Some(read)) => read,
-            Err(()) => None,
-        };
-        self.localed_reading = None;
         self.system_layout = pages::system_layout(None, read.as_ref());
         if self.want.layouts().is_empty() {
             self.layouts_changed(None);

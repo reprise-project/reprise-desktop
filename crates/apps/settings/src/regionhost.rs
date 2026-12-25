@@ -3,7 +3,8 @@
 
 use crate::regionpage::{self, System};
 use crate::registry::{self, Page};
-use crate::{Reply, SettingsApp, take};
+use crate::wake::landed;
+use crate::{Reply, SettingsApp};
 use reprisebus::polkit::{self, Refusal};
 use reprisefs::region::{self, Choice};
 use reprisekit::tr;
@@ -159,7 +160,7 @@ impl SettingsApp {
         }
         let Some(r) = &self.region else {
             let conf = self.region_conf.clone();
-            self.start_region_read(move || read(conf));
+            self.region_read = self.spawn_outside(move || read(conf));
             return;
         };
         if opened && r.system == System::Unread && r.reread.is_none() {
@@ -170,68 +171,44 @@ impl SettingsApp {
     /// True when the page changed.
     pub(crate) fn region_done(&mut self) -> bool {
         let mut changed = false;
-        if let Some(rx) = &self.region_read {
-            let done = match take(rx) {
-                Ok(None) => None,
-                Ok(Some(r)) => Some(r),
-                Err(()) => {
-                    log::warn!("the Region and Language read ended without a result");
-                    Some(Reading {
-                        locales: Vec::new(),
-                        user: user_choice(&self.region_conf, |_| None),
-                        system: System::Unread,
-                    })
-                }
-            };
-            if let Some(r) = done {
-                self.region_read = None;
-                self.region = Some(Region {
-                    locales: r.locales,
-                    loaded: r.user.clone(),
-                    want: r.user,
-                    system: r.system,
-                    setting: false,
-                    reread: None,
-                    written: false,
-                });
-                self.show_region(true);
-                changed = true;
-            }
+        let lost = || Reading {
+            locales: Vec::new(),
+            user: user_choice(&self.region_conf, |_| None),
+            system: System::Unread,
+        };
+        if let Some(r) = landed(&mut self.region_read, lost) {
+            self.region = Some(Region {
+                locales: r.locales,
+                loaded: r.user.clone(),
+                want: r.user,
+                system: r.system,
+                setting: false,
+                reread: None,
+                written: false,
+            });
+            self.show_region(true);
+            changed = true;
         }
         if let Some(r) = &mut self.region
-            && let Some(rx) = &r.reread
+            && let Some(system) = landed(&mut r.reread, || System::Unread)
         {
-            let read = match take(rx) {
-                Ok(read) => read,
-                Err(()) => Some(System::Unread),
-            };
-            if let Some(system) = read {
-                r.reread = None;
-                r.system = system;
-                self.show_region(false);
-                changed = true;
-            }
+            r.system = system;
+            self.show_region(false);
+            changed = true;
         }
-        if let Some(rx) = &self.region_set {
-            let done = match take(rx) {
-                Ok(None) => None,
-                Ok(Some(r)) => Some(r),
-                Err(()) => Some(Err(Some(tr!("regionhost-the-systems-language-could-not-be")))),
-            };
-            if let Some(set) = done {
-                self.region_set = None;
-                if let Some(r) = &mut self.region {
-                    r.setting = false;
-                    if let (Ok(locale), System::Read { may_set, .. }) = (&set, &r.system) {
-                        r.system = System::Read { locale: locale.clone(), may_set: *may_set };
-                    }
+        let lost = || Err(Some(tr!("regionhost-the-systems-language-could-not-be")));
+        if let Some(set) = landed(&mut self.region_set, lost) {
+            if let Some(r) = &mut self.region {
+                r.setting = false;
+                if let (Ok(locale), System::Read { may_set, .. }) = (&set, &r.system) {
+                    r.system = System::Read { locale: locale.clone(), may_set: *may_set };
                 }
-                if let Err(Some(why)) = set {
-                    self.fail(&why);
-                }
-                self.show_region(false);
-                changed = true;
             }
+            if let Err(Some(why)) = set {
+                self.fail(&why);
+            }
+            self.show_region(false);
+            changed = true;
         }
         changed
     }
@@ -273,7 +250,7 @@ impl SettingsApp {
         }
         r.setting = true;
         let pairs = localed_pairs(&r.want, locale);
-        self.start_region_set(move || set_system(pairs));
+        self.region_set = self.spawn_outside(move || set_system(pairs));
         self.show_region(false);
         Reply::redraw()
     }
@@ -303,16 +280,6 @@ impl SettingsApp {
     }
 
     #[cfg(not(test))]
-    fn start_region_read(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
-        self.region_read = Some(self.spawn(job));
-    }
-
-    #[cfg(not(test))]
-    fn start_region_set(&mut self, job: impl FnOnce() -> Set + Send + 'static) {
-        self.region_set = Some(self.spawn(job));
-    }
-
-    #[cfg(not(test))]
     fn start_region_reread(&mut self) {
         let rx = self.spawn(read_system);
         if let Some(r) = &mut self.region {
@@ -327,19 +294,9 @@ impl SettingsApp {
 
     /// Some(true) when the sheet waited on the call to close.
     pub(crate) fn language_done(&mut self) -> Option<bool> {
-        if take(self.language_set.as_ref()?) == Ok(None) {
-            return None;
-        }
-        self.language_set = None;
+        landed(&mut self.language_set, || ())?;
         Some(std::mem::take(&mut self.quit_after_language))
     }
-
-    /// Tests feed `region_read` and `region_set` themselves, so nothing reaches the system bus.
-    #[cfg(test)]
-    fn start_region_read(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
-
-    #[cfg(test)]
-    fn start_region_set(&mut self, _: impl FnOnce() -> Set + Send + 'static) {}
 
     /// A read that gets no answer, so a test sees it start and feeds its own.
     #[cfg(test)]
@@ -352,9 +309,7 @@ impl SettingsApp {
     /// Tests take the call as ended at once, without the bus.
     #[cfg(test)]
     fn start_set_language(&mut self, _: impl FnOnce() + Send + 'static) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = tx.send(());
-        self.language_set = Some(rx);
+        self.language_set = Some(self.spawn_or_run(|| ()));
     }
 }
 

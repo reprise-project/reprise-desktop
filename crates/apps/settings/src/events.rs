@@ -248,7 +248,9 @@ impl SettingsApp {
                 pages::SOUND_PLAY => self.play_sound_event(),
                 pages::THUMBS_CLEAR if self.clearing.is_none() => {
                     // Off the loop: a full cache is thousands of files.
-                    self.clearing = Some(self.spawn(repriseapp::thumbs::clear_cache));
+                    self.clearing = Some(
+                        self.spawn(|| pages::Clearing::Done(repriseapp::thumbs::clear_cache())),
+                    );
                     pages::show_clearing(
                         &mut self.sheet.pages[Page::Advanced.index()],
                         pages::Clearing::Running,
