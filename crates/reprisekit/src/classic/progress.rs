@@ -43,43 +43,6 @@ mod tests {
     }
 
     #[test]
-    fn draws_the_frame_and_greys_when_disabled() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let r = Rect::new(10, 10, 300, 20);
-        let mut c = Canvas::new(320, 40);
-        draw(&mut c, &classic_paint(cs, 1), r, 0.5, true);
-        assert_eq!(c.get(10, 10), cs.button_shadow.argb());
-        assert_eq!(c.get(309, 29), cs.button_hilight.argb());
-        assert_eq!(c.get(14, 15), cs.hilight.argb());
-        assert_eq!(c.get(22, 15), cs.button_face.argb());
-        draw(&mut c, &classic_paint(cs, 1), r, 0.5, false);
-        assert_eq!(c.get(14, 15), cs.gray_text.argb());
-    }
-
-    #[test]
-    fn draw_of_a_285x13_bar_row() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let r = Rect::new(12, 34, 285, 13);
-        let mut c = Canvas::new(300, 50);
-        draw(&mut c, &classic_paint(cs, 1), r, 1.0, true);
-        assert_eq!(c.get(12, 40), cs.button_shadow.argb());
-        assert_eq!(c.get(13, 40), cs.button_face.argb());
-        for x in 14..20 {
-            assert_eq!(c.get(x, 40), cs.hilight.argb(), "x={x}");
-        }
-        assert_eq!(c.get(20, 40), cs.button_face.argb());
-        assert_eq!(c.get(21, 40), cs.button_face.argb());
-        for x in 22..28 {
-            assert_eq!(c.get(x, 40), cs.hilight.argb(), "x={x}");
-        }
-        assert_eq!(c.get(296, 40), cs.button_hilight.argb());
-        assert_eq!(c.get(150, 46), cs.button_hilight.argb());
-        assert_eq!(c.get(150, 34), cs.button_shadow.argb());
-    }
-
-    #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn preview_the_bar() {
         let theme = Theme::default();

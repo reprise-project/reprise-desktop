@@ -1,0 +1,6 @@
+Top a20d59dea502aba0
+Left, 60 px be90f52841400936
+Right, 60 px f9f0844e888b5e8e
+Left, 60 px, a drop before 1 254b194d8c2e2ed6
+Left, 60 px, a drop before 3 de71a6d85d93e4b6
+Right, 140 px 69b85b6282743a57

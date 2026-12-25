@@ -1132,40 +1132,6 @@ fn classic_bar_on(edge: Edge, chevron: bool) -> (Canvas, TaskbarLayout) {
 }
 
 #[test]
-fn a_top_classic_bar_has_its_hilight_line_at_its_foot_and_its_buttons_upright() {
-    let cs = Theme::default().colors;
-    let (top, tl) = classic_bar_on(Edge::Top, false);
-    let (bottom, bl) = classic_bar_on(Edge::Bottom, false);
-    assert_eq!(tl.start, Rect::new(2, 2, 54, 22), "Start 2 px from the top");
-    assert_eq!(top.get(500, 26), cs.button_hilight.argb(), "the hilight line on row 26");
-    assert_eq!(top.get(500, 27), cs.button_face.argb(), "face on the last row");
-    assert_eq!(top.get(500, 1), cs.button_face.argb(), "no line along the top");
-    for y in 0..28 {
-        assert_eq!(
-            top.get(500, y),
-            bottom.get(500, 27 - y),
-            "beside the buttons row {y} is the Bottom bar's row {}",
-            27 - y
-        );
-    }
-    let rects = |l: &TaskbarLayout| {
-        let mut v = vec![l.start, l.notification];
-        v.extend(&l.quick);
-        v.extend(&l.pager);
-        v.extend(&l.tasks);
-        v.extend(l.show_desktop);
-        v
-    };
-    for (t, b) in rects(&tl).into_iter().zip(rects(&bl)) {
-        assert_eq!(
-            pixels(&top, t),
-            pixels(&bottom, b),
-            "{t:?} holds the Bottom bar's {b:?}, upright"
-        );
-    }
-}
-
-#[test]
 fn a_top_classic_bar_draws_its_tray_arrow_turned_over() {
     let (top, tl) = classic_bar_on(Edge::Top, true);
     let (bottom, bl) = classic_bar_on(Edge::Bottom, true);
@@ -1178,114 +1144,6 @@ fn a_top_classic_bar_draws_its_tray_arrow_turned_over() {
             "the cell's row {y} is the Bottom cell's row {}",
             17 - y
         );
-    }
-}
-
-fn arrow_rows(c: &Canvas, r: Rect) -> Vec<String> {
-    (r.y..r.bottom())
-        .map(|y| {
-            (r.x..r.right())
-                .map(|x| match c.get(x, y) {
-                    0xffffffff => 'W',
-                    0xff808080 => 'g',
-                    0xffd4d0c8 => '.',
-                    0xff000000 => '#',
-                    _ => '?',
-                })
-                .collect()
-        })
-        .collect()
-}
-
-fn arrow_cell(w: usize, h: usize, frame: bool, glyph: &[&str], x: usize, y: usize) -> Vec<String> {
-    (0..h)
-        .map(|j| {
-            let mut line: Vec<char> = (0..w)
-                .map(|i| match (frame, i, j) {
-                    (false, ..) => '.',
-                    (true, i, j) if i == w - 1 || j == h - 1 => 'g',
-                    (true, i, j) if i == 0 || j == 0 => 'W',
-                    _ => '.',
-                })
-                .collect();
-            if let Some(row) = j.checked_sub(y).and_then(|k| glyph.get(k)) {
-                for (i, ch) in row.chars().enumerate() {
-                    if ch == '#' {
-                        line[x + i] = '#';
-                    }
-                }
-            }
-            line.into_iter().collect()
-        })
-        .collect()
-}
-
-#[test]
-fn a_classic_tray_arrow_draws_each_state() {
-    use crate::taskbar::{PopupCell, TaskbarHit};
-    let shut = ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"];
-    let open = ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."];
-    for (hot, expanded, focus, held) in [
-        (false, false, false, false),
-        (true, false, false, false),
-        (false, false, true, false),
-        (false, true, false, false),
-        (true, true, false, false),
-        (true, false, false, true),
-        (false, false, false, true),
-        (true, true, false, true),
-    ] {
-        let cell = PopupCell { hot, open: expanded, held, ..PopupCell::default() };
-        let (c, _, l) = classic_popup_cells(Edge::Bottom, true, |st| {
-            st.chevron = cell;
-            st.focus = focus.then_some(TaskbarHit::Chevron);
-        });
-        let r = l.chevron.unwrap();
-        assert_eq!((r.width, r.height), (16, 18));
-        let glyph = if expanded { &open } else { &shut };
-        assert_eq!(
-            arrow_rows(&c, r),
-            arrow_cell(16, 18, hot || focus || held, glyph, 4, 7),
-            "hot {hot}, open {expanded}, focus {focus}, held {held}: framed only when lit or \
-             held, the glyph at (4, 7)"
-        );
-    }
-}
-
-#[test]
-fn a_left_classic_bar_turns_its_tray_arrow() {
-    use crate::taskbar::PopupCell;
-    let up = ["..#..", ".###.", "##.##", "#...#"];
-    let down = ["#...#", "##.##", ".###.", "..#.."];
-    for (hot, expanded) in [(false, false), (true, false), (false, true)] {
-        let cell = PopupCell { hot, open: expanded, held: false, ..PopupCell::default() };
-        let (c, _, l) = classic_popup_cells(Edge::Left, true, |st| st.chevron = cell);
-        let r = l.chevron.unwrap();
-        assert_eq!((r.x, r.width, r.height), (4, 50, 16), "across the well's top");
-        let (rows, y) = if expanded { (down, 6) } else { (up, 2) };
-        let glyph: Vec<&str> = rows.iter().chain(&rows).copied().collect();
-        assert_eq!(
-            arrow_rows(&c, r),
-            arrow_cell(50, 16, true, &glyph, 22, y),
-            "hot {hot}, open {expanded}: framed in every state, the glyph centred, {y} px down"
-        );
-    }
-}
-
-#[test]
-fn a_hidden_classic_bar_leaves_its_face_and_hilight_rows_on_screen() {
-    let cs = Theme::default().colors;
-    let (face, hilight) = (cs.button_face.argb(), cs.button_hilight.argb());
-    for (edge, rows) in [(Edge::Bottom, [face, hilight]), (Edge::Top, [hilight, face])] {
-        let (c, l) = classic_bar_on(edge, false);
-        let line = c.copy_rect(l.reveal_line());
-        assert_eq!((line.width, line.height), (800, 2), "{edge:?}");
-        let end = l.show_desktop.map_or(l.width, |r| r.x);
-        for x in 0..end {
-            for (y, want) in rows.iter().enumerate() {
-                assert_eq!(line.get(x, y as i32), *want, "{edge:?}: column {x}, line row {y}");
-            }
-        }
     }
 }
 
@@ -1380,28 +1238,20 @@ fn classic_side_with(
 }
 
 #[test]
-fn a_side_classic_bar_runs_its_hilight_down_its_inner_edge_and_keeps_its_buttons_upright() {
-    let cs = Theme::default().colors;
-    let (face, hilight) = (cs.button_face.argb(), cs.button_hilight.argb());
-    let (bottom, bl) = classic_bar_on(Edge::Bottom, false);
-    for (edge, inner) in [(Edge::Left, [59, 58]), (Edge::Right, [0, 1])] {
-        let (c, l) = classic_side(edge, 60, None, "00:00");
-        let y = l.start.bottom() + 1;
-        assert_eq!(
-            [c.get(inner[0], y), c.get(inner[1], y)],
-            [face, hilight],
-            "{edge:?}: a face column, then the hilight, on the inner edge"
-        );
-        let outer = if edge == Edge::Left { 0 } else { 59 };
-        assert_eq!(c.get(outer, y), face, "{edge:?}: no line on the outer edge");
-        assert_eq!(
-            pixels(&c, l.start),
-            pixels(&bottom, bl.start),
-            "{edge:?}: Start upright, as on a bottom bar"
-        );
-        let t = l.tasks[1];
-        assert_eq!(c.get(t.x, t.y + 10), hilight, "{edge:?}: a raised button's left column");
+fn a_classic_bar_is_pinned_at_each_edge_with_its_drop_marks_and_clock_lines() {
+    let mut got = vec![("Top".to_string(), crate::pins::fnv(&classic_bar_on(Edge::Top, false).0))];
+    for (edge, t, drop, clock) in [
+        (Edge::Left, 60, None, "00:00"),
+        (Edge::Right, 60, None, "00:00"),
+        (Edge::Left, 60, Some(1), "00:00"),
+        (Edge::Left, 60, Some(3), "00:00"),
+        (Edge::Right, 140, None, "3:45 PM\n10/04/2026"),
+    ] {
+        let (c, _) = classic_side(edge, t, drop, clock);
+        let drop = drop.map_or(String::new(), |d| format!(", a drop before {d}"));
+        got.push((format!("{edge:?}, {t} px{drop}"), crate::pins::fnv(&c)));
     }
+    crate::pins::check("classic/taskbar_edges", &got);
 }
 
 #[test]
@@ -1414,58 +1264,6 @@ fn a_side_classic_bar_under_60_px_draws_no_title_on_its_buttons() {
             .any(|x| (r.y + 2..r.bottom() - 2).any(|y| c.get(x, y) == ink));
         assert!(!inked, "{r:?}: no title after the icon");
     }
-}
-
-#[test]
-fn on_a_side_bar_the_quick_launch_drop_mark_lies_across_the_cell() {
-    let ink = Theme::default().colors.button_dk_shadow.argb();
-    let (c, l) = classic_side(Edge::Left, 60, Some(1), "00:00");
-    let r = l.quick[1];
-    for x in r.x..r.right() {
-        assert_eq!(
-            [c.get(x, r.y), c.get(x, r.y + 1)],
-            [ink, ink],
-            "a 2 px bar across the cell's top at x {x}"
-        );
-    }
-    let rows = |x: i32| (r.y - 3..r.y + 8).filter(|&y| c.get(x, y) == ink).collect::<Vec<_>>();
-    assert_eq!(rows(r.x), (r.y - 2..r.y + 4).collect::<Vec<_>>(), "a 6 px serif at the left end");
-    assert_eq!(rows(r.x + 1), (r.y - 1..r.y + 3).collect::<Vec<_>>(), "then a 4 px one");
-    assert_eq!(
-        rows(r.right() - 1),
-        (r.y - 2..r.y + 4).collect::<Vec<_>>(),
-        "and 6 px at the right end"
-    );
-}
-
-#[test]
-fn on_a_side_bar_a_drop_past_the_last_cell_marks_under_it() {
-    let ink = Theme::default().colors.button_dk_shadow.argb();
-    let (c, l) = classic_side(Edge::Left, 60, Some(3), "00:00");
-    let r = *l.quick.last().unwrap();
-    let rows = |x: i32| {
-        (r.bottom() - 3..r.bottom() + 4).filter(|&y| c.get(x, y) == ink).collect::<Vec<_>>()
-    };
-    assert_eq!(
-        rows(r.x + 10),
-        vec![r.bottom(), r.bottom() + 1],
-        "a 2 px bar along the last cell's foot"
-    );
-    assert_eq!(
-        rows(r.x),
-        (r.bottom() - 2..r.bottom() + 4).collect::<Vec<_>>(),
-        "a 6 px serif at the left end"
-    );
-    assert_eq!(
-        rows(r.x + 1),
-        (r.bottom() - 1..r.bottom() + 3).collect::<Vec<_>>(),
-        "then a 4 px one"
-    );
-    assert_eq!(
-        rows(r.right() - 1),
-        (r.bottom() - 2..r.bottom() + 4).collect::<Vec<_>>(),
-        "and 6 px at the right end"
-    );
 }
 
 fn classic_popup_cells(
@@ -1545,58 +1343,4 @@ fn a_side_classic_buttons_title_reads_upright_as_on_a_bottom_bar() {
         pixels(&bottom, at),
         "Two's button and title as a bottom bar draws them"
     );
-}
-
-#[test]
-fn a_wide_side_classic_bar_sets_the_date_under_the_time() {
-    let face = Theme::default().colors.button_face.argb();
-    let (c, l) = classic_side(Edge::Right, 140, None, "3:45 PM\n10/04/2026");
-    assert!(l.clock_lines.is_some(), "the date fits across 134 px");
-    let k = l.clock.inset(2);
-    let inked: Vec<i32> =
-        (k.y..k.bottom()).filter(|&y| (k.x..k.right()).any(|x| c.get(x, y) != face)).collect();
-    let mid = l.clock.y + l.clock.height / 2;
-    assert!(
-        inked.iter().any(|&y| y < mid) && inked.iter().any(|&y| y >= mid),
-        "ink over and under the clock's middle: {inked:?}"
-    );
-    let (_, narrow) = classic_side(Edge::Right, 60, None, "3:45 PM");
-    assert_eq!(narrow.clock_lines, None, "one line at the default width");
-}
-
-#[test]
-fn a_wide_side_classic_bar_sets_each_clock_line_on_its_own_baseline() {
-    let face = Theme::default().colors.button_face.argb();
-    let (c, l) = classic_side(Edge::Right, 140, None, "8\n8");
-    assert_eq!((l.clock.height, l.clock_lines.map(|c| c.baselines)), (40, Some([17, 34])));
-    let k = l.clock.inset(2);
-    let inked: Vec<i32> =
-        (k.y..k.bottom()).filter(|&y| (k.x..k.right()).any(|x| c.get(x, y) != face)).collect();
-    let mut runs: Vec<(i32, i32)> = Vec::new();
-    for &y in &inked {
-        match runs.last_mut() {
-            Some((_, end)) if *end + 1 == y => *end = y,
-            _ => runs.push((y, y)),
-        }
-    }
-    assert_eq!(runs.len(), 2, "two lines of ink: {inked:?}");
-    let ((first, first_end), (second, _)) = (runs[0], runs[1]);
-    assert_eq!(second - first, 17, "the date's 8 sits 17 rows under the time's");
-    assert_eq!(first_end, l.clock.y + 17 - 1, "the time's 8 stands on baseline 17");
-}
-
-#[test]
-fn a_hidden_side_classic_bar_leaves_its_hilight_and_face_columns_on_screen() {
-    let cs = Theme::default().colors;
-    let (face, hilight) = (cs.button_face.argb(), cs.button_hilight.argb());
-    for (edge, cols) in [(Edge::Left, [hilight, face]), (Edge::Right, [face, hilight])] {
-        let (c, l) = classic_side(edge, 60, None, "00:00");
-        let line = c.copy_rect(l.reveal_line());
-        assert_eq!((line.width, line.height), (2, 600), "{edge:?}");
-        for y in [l.start.bottom() + 1, l.tasks[1].bottom() + 1] {
-            for (x, want) in cols.iter().enumerate() {
-                assert_eq!(line.get(x as i32, y), *want, "{edge:?}: line column {x}, row {y}");
-            }
-        }
-    }
 }

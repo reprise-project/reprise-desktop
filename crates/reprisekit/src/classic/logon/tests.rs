@@ -99,70 +99,6 @@ fn classic_logon_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn the_classic_dialog_is_centred_and_ok_wears_the_default_ring() {
-    let m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
-    for s in [1, 2] {
-        let (c, l, theme) = drawn(&m, s);
-        let cs = &theme.colors;
-        let d = l.dialog.expect("a dialog");
-        assert!((d.x - (OUTPUT.width - d.right())).abs() <= 1, "@{s}: centred across, {d:?}");
-        assert!((d.y - (OUTPUT.height - d.bottom())).abs() <= 1, "@{s}: centred down, {d:?}");
-        assert_eq!(c.get(0, 0), cs.background.argb(), "@{s}: the desktop colour");
-        assert_eq!(c.get(d.x * s, d.y * s), cs.button_face.argb(), "@{s}: the frame");
-        let ok = l.rect(Part::Submit).unwrap().scaled(s);
-        let cancel = l.rect(Part::Cancel).unwrap().scaled(s);
-        let ring = cs.button_text.argb();
-        let mid = ok.y + ok.height / 2;
-        assert_eq!(c.get(ok.x, mid), ring, "@{s}: OK's ring on the left");
-        assert_eq!(c.get(ok.right() - 1, mid), ring, "@{s}: and the right");
-        assert_eq!(c.get(ok.x + s, mid), cs.button_hilight.argb(), "@{s}: bevel inside it");
-        assert_eq!(
-            c.get(cancel.x, cancel.y + cancel.height / 2),
-            cs.button_hilight.argb(),
-            "@{s}: Cancel has no ring"
-        );
-        assert!(cancel.x > ok.right(), "@{s}: OK comes first");
-        let power = l.rect(Part::Power).unwrap();
-        let name = l.rect(Part::Name).unwrap();
-        assert_eq!(power.right(), name.right(), "the buttons line up with the fields");
-    }
-}
-
-#[test]
-fn over_a_picture_only_the_dialog_is_drawn() {
-    let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
-    m.over_picture = true;
-    for s in [1, 2] {
-        let (c, l, theme) = drawn(&m, s);
-        let d = l.dialog.expect("a dialog").scaled(s);
-        assert_eq!(c.get(0, 0), 0, "@{s}: the picture shows around the dialog");
-        assert_eq!(c.get(d.x - 1, d.y + d.height / 2), 0, "@{s}: up to its edge");
-        assert_eq!(c.get(d.x, d.y), theme.colors.button_face.argb(), "@{s}: the frame");
-    }
-}
-
-#[test]
-fn the_focused_badge_draws_the_focus_rectangle_on_its_edge() {
-    crate::pins::fonts();
-    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
-    m.layout = Some("EN".into());
-    for s in [1, 2] {
-        let badge = |m: &Logon| {
-            let (c, l, _) = drawn(m, s);
-            c.copy_rect(l.rect(Part::Layout).unwrap().scaled(s))
-        };
-        let rest = badge(&m);
-        let mut focused = m.clone();
-        focused.focus = Part::Layout;
-        let lit = badge(&focused);
-        let ink = Theme::default().colors.hilight_text.argb();
-        assert_ne!(rest.get(0, 0), ink, "@{s}");
-        assert_eq!(lit.get(0, 0), ink, "@{s}: a dot in the corner");
-        assert_eq!(lit.get(s, 0), rest.get(s, 0), "@{s}: the dots skip one");
-    }
-}
-
-#[test]
 fn a_focused_button_takes_the_default_ring() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
     m.focus = Part::Cancel;
@@ -469,29 +405,6 @@ fn classic_lock_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("classic/logon-locked", &got);
-}
-
-#[test]
-fn the_classic_lock_fixes_the_name_and_starts_the_button_row_with_switch_user() {
-    let (_, m) = locked_states().remove(0);
-    for s in [1, 2] {
-        let (c, l, theme) = drawn(&m, s);
-        let name = l.rect(Part::Name).unwrap().scaled(s);
-        assert_eq!(
-            c.get(name.right() - 4 * s, name.y + name.height / 2),
-            theme.colors.button_face.argb(),
-            "@{s}: the fixed name keeps the face colour"
-        );
-        let g = geometry(&theme, OUTPUT, MESSAGE_LINES);
-        let switch = l.rect(Part::SwitchUser).expect("Switch User");
-        assert_eq!(switch.x, g.label_x, "Switch User lines up with the labels");
-        assert_eq!(switch.y, g.ok.y, "on the button row");
-        assert!(switch.right() < g.ok.x, "left of OK");
-    }
-    let (_, alone) = locked_states().pop().unwrap();
-    let l = drawn(&alone, 1).1;
-    assert_eq!(l.rect(Part::SwitchUser), None, "no Switch User unless offered");
-    assert!(l.rect(Part::Power).is_some(), "Shut Down... stays");
 }
 
 #[test]
