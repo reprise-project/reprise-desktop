@@ -82,6 +82,8 @@ const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 pub(crate) const ACTIVATING: u32 = 1;
 /// `NMActiveConnectionState` ACTIVATED.
 pub(crate) const ACTIVATED: u32 = 2;
+/// `NMActiveConnectionStateReason` USER_DISCONNECTED, also of one that was still activating.
+const USER_DISCONNECTED: u32 = 2;
 /// How long another session's agent may take to say whether it expects a connection, and the
 /// bus to list them.
 const ASK_OTHERS: Duration = Duration::from_secs(1);
@@ -593,10 +595,40 @@ fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
     Ok(vec![manager, states])
 }
 
+/// Drops the repeat marks of the profile whose connection `m` says the person ended. `uuids` has
+/// the profile of each active connection, which may be gone by the time `m` is handled.
+async fn note_disconnect(
+    conn: &zbus::Connection,
+    (owner, answered): (&Owner, &Answered),
+    uuids: &mut HashMap<String, String>,
+    m: &zbus::Message,
+) {
+    let hdr = m.header();
+    let (Some(path), Ok((state, reason))) = (hdr.path(), m.body().deserialize::<(u32, u32)>())
+    else {
+        return;
+    };
+    if owner.holder(&hdr).is_none() {
+        return;
+    }
+    if matches!(state, ACTIVATING | ACTIVATED) {
+        let get = (ACTIVE_IFACE, "Uuid");
+        let uuid: Option<OwnedVariant> = call(conn, NM, path, PROPERTIES, "Get", &get).await;
+        if let Some(uuid) = uuid.and_then(|u| String::try_from(u).ok()) {
+            uuids.insert(path.to_string(), uuid);
+        }
+    } else if let Some(uuid) = uuids.remove(path.as_str())
+        && reason == USER_DISCONNECTED
+    {
+        answered.disconnected(&uuid);
+    }
+}
+
 /// Reads only while anything is expected. A signal only prompts a read, so a forged one changes
 /// nothing. A failed read keeps what was known but tags no box.
 async fn follow_expected(
     conn: &zbus::Connection,
+    marks: (&Owner, &Answered),
     expected: &Shared,
     kick: async_channel::Sender<()>,
     kicked: async_channel::Receiver<()>,
@@ -609,16 +641,15 @@ async fn follow_expected(
         }
     };
     let drain = async {
-        match changes {
-            Some(changes) => {
-                changes
-                    .for_each(|_| {
-                        let _ = kick.try_send(());
-                        std::future::ready(())
-                    })
-                    .await
+        let Some(mut changes) = changes else {
+            return std::future::pending().await;
+        };
+        let mut uuids = HashMap::new();
+        while let Some(change) = changes.next().await {
+            let _ = kick.try_send(());
+            if let Ok(m) = change {
+                note_disconnect(conn, marks, &mut uuids, &m).await;
             }
-            None => std::future::pending().await,
         }
     };
     let read = async {
@@ -1010,7 +1041,10 @@ impl Agent {
         }
         let note = |i: usize| {
             if counts[i] {
-                self.answered.note(&uuid, &slots[i], Instant::now(), window);
+                // A card locks after a few wrong PINs, and `netagent-macsec-note` has the person
+                // connect again to type another key.
+                let stays = pins[i] || slots[i].setting == need::MACSEC;
+                self.answered.note(&uuid, &slots[i], Instant::now(), window, stays);
             }
         };
         let mut found: Vec<Option<Zeroizing<String>>> = slots.iter().map(|_| None).collect();
@@ -2435,6 +2469,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let balloon_bus = bus.clone();
     // SAFETY: getuid cannot fail and touches no memory of ours.
     let user = reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login);
+    let answered = Answered::default();
     let agent = Agent {
         poster: poster.clone(),
         owner: owner.clone(),
@@ -2444,7 +2479,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         system: system.clone(),
         turns: keyring::Turns::default(),
         flips: Flips::default(),
-        answered: Answered::default(),
+        answered: answered.clone(),
         plugins: reprise_network::vpnplugin::Plugins::default(),
         others: Some((bus, name.clone())),
         host_only: HostOnly::default(),
@@ -2516,7 +2551,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
                     std::future::pending().await
                 },
                 async {
-                    follow_expected(&conn, &followed, kick.clone(), kicked).await;
+                    let marks = (&owner, &answered);
+                    follow_expected(&conn, marks, &followed, kick.clone(), kicked).await;
                     std::future::pending().await
                 },
             );
