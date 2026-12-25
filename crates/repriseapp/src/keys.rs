@@ -252,7 +252,7 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             note_pick(sheet.settle_pick());
             return None;
         }
-        Event::Pasted(text) | Event::PastedPrimary(text) => sheet.paste(text.clone()),
+        Event::Pasted(text) | Event::PastedPrimary(text) => sheet.paste(text),
         Event::Pointer(PointerInput::Press { x, y, button: BTN_MIDDLE, .. }) => {
             sheet_middle_press(sheet, *x, *y, ctx, px).then_some(propsheet::Event::Redraw)?
         }
@@ -475,7 +475,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             }
         },
         Event::SuperKey(k) => hotkey_input(form, k, true, true, ctx)?,
-        Event::Pasted(text) | Event::PastedPrimary(text) => form.paste(text.clone()),
+        Event::Pasted(text) | Event::PastedPrimary(text) => form.paste(text),
         Event::KeyUp(k) => {
             if keysym::is_shift(k.sym) {
                 note_pick(form.settle_pick());
@@ -1159,7 +1159,7 @@ mod tests {
         form.focus_id("m");
         form.ask_paste();
         let lines: Vec<String> = (0..20).map(|k| format!("line {k}")).collect();
-        form.paste(lines.join("\n"));
+        form.paste(&lines.join("\n"));
         let draw = |form: &Form| {
             let mut c = Canvas::new(200, 80);
             form::draw(&mut c, &ctx.text, &ctx.theme.paint(), form, false, px);

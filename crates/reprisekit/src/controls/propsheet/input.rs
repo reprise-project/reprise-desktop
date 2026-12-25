@@ -489,12 +489,12 @@ impl PropSheet {
 
     /// Goes to the field its paste key or middle press was in, wherever the focus is by then;
     /// dropped when the address edit has ended.
-    pub fn paste(&mut self, text: String) -> Event {
+    pub fn paste(&mut self, text: &str) -> Event {
         match self.paste_to {
-            Some(PasteTo::Search) if self.row.search.edit.paste(&text, &[]) => Event::Search,
+            Some(PasteTo::Search) if self.row.search.edit.paste(text, &[]) => Event::Search,
             Some(PasteTo::Address) if self.editing_address() => {
                 let edit = self.row.crumbs.edit.combo.edit.as_mut();
-                match edit.is_some_and(|e| e.paste(&text, &[])) {
+                match edit.is_some_and(|e| e.paste(text, &[])) {
                     true => Event::Redraw,
                     false => Event::None,
                 }

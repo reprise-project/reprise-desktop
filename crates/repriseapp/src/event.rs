@@ -2,7 +2,7 @@ use crate::{Actions, DragAction, Dropped, FileClip, Offered, heads};
 use reprisekit::controls::hotkey;
 use reprisekit::textedit::EditKey;
 use std::path::PathBuf;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyInput {
@@ -28,6 +28,29 @@ impl Drop for KeyInput {
         if let Some(EditKey::Insert(s)) = &mut self.edit {
             s.zeroize();
         }
+    }
+}
+
+/// May be a password, so it is wiped on drop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastedText(Zeroizing<String>);
+
+impl std::ops::Deref for PastedText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for PastedText {
+    fn from(text: String) -> PastedText {
+        PastedText(Zeroizing::new(text))
+    }
+}
+
+impl From<&str> for PastedText {
+    fn from(text: &str) -> PastedText {
+        text.to_string().into()
     }
 }
 
@@ -152,9 +175,9 @@ pub enum Event {
     /// tip alone, so nothing else may change during it.
     Blink,
     Tick,
-    Pasted(String),
+    Pasted(PastedText),
     /// Asked for with `Reply::paste_primary`.
-    PastedPrimary(String),
+    PastedPrimary(PastedText),
     /// With the id of the read when the files are a cut.
     PastedFiles(FileClip, Option<crate::CutId>),
     /// The clipboard's picture in the file format it was offered in, asked for with

@@ -314,7 +314,7 @@ fn a_paste_lands_on_the_page_its_paste_key_was_pressed_on_after_the_tab_turns() 
     s.key(form::Key::Edit(EditKey::Paste), None);
     assert!(s.open_tab(1));
     assert!(s.focus_control("field"));
-    assert_eq!(s.paste("late".into()), Event::Page(0, form::Event::Changed("field")));
+    assert_eq!(s.paste("late"), Event::Page(0, form::Event::Changed("field")));
     assert_eq!(s.pages[0].edit_text("field"), "late");
     assert_eq!(s.pages[1].edit_text("field"), "");
     assert_eq!(s.tabs.open, 1, "the paste turns no tab");
@@ -326,6 +326,6 @@ fn a_paste_asked_before_its_page_is_rebuilt_lands_in_the_rebuilt_field() {
     assert!(s.focus_control("field"));
     s.key(form::Key::Edit(EditKey::Paste), None);
     s.set_page(0, edit_page());
-    assert_eq!(s.paste("late".into()), Event::Page(0, form::Event::Changed("field")));
+    assert_eq!(s.paste("late"), Event::Page(0, form::Event::Changed("field")));
     assert_eq!(s.pages[0].edit_text("field"), "late");
 }

@@ -405,23 +405,10 @@ impl PolkitApp {
         }
         let out = {
             let Some(a) = self.active.as_mut() else {
-                if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
-                    drop(zeroize::Zeroizing::new(text));
-                }
                 return Reply::none();
             };
             match ev {
                 Event::CloseRequest => dialog::Outcome::Cancel,
-                Event::Pasted(text) | Event::PastedPrimary(text)
-                    if a.dialog.form.arm_open(std::time::Instant::now()) =>
-                {
-                    let ev = a.dialog.form.paste(text);
-                    a.dialog.event(ev)
-                }
-                Event::Pasted(text) | Event::PastedPrimary(text) => {
-                    drop(zeroize::Zeroizing::new(text));
-                    return Reply::none();
-                }
                 ev => match form_input(&mut a.dialog.form, &ev, ctx) {
                     Some(ev) => a.dialog.event(ev),
                     None => return Reply::none(),
@@ -596,7 +583,7 @@ mod tests {
         let a = app.active.as_mut().expect("a box is open");
         a.dialog.form.focus_id("password");
         a.dialog.form.ask_paste();
-        let ev = a.dialog.form.paste(text.into());
+        let ev = a.dialog.form.paste(text);
         a.dialog.event(ev);
         let out = a.dialog.event(reprisekit::controls::form::Event::Default);
         assert!(matches!(out, dialog::Outcome::Submit { .. }), "OK submits {text:?}, got {out:?}");
@@ -607,7 +594,7 @@ mod tests {
     fn ok_tag(app: &mut PolkitApp, text: &str) -> Tag {
         let d = &mut app.active.as_mut().expect("a box is open").dialog;
         d.form.ask_paste();
-        let ev = d.form.paste(text.into());
+        let ev = d.form.paste(text);
         d.event(ev);
         match d.event(reprisekit::controls::form::Event::Default) {
             dialog::Outcome::Submit { tag, .. } => tag,
@@ -941,7 +928,7 @@ mod tests {
         assert_eq!(label(&app), "Password:");
         let d = &mut app.active.as_mut().unwrap().dialog;
         d.form.ask_paste();
-        let ev = d.form.paste("hunter2".into());
+        let ev = d.form.paste("hunter2");
         d.event(ev);
         app.report(prompt(&Prompt::password()));
         assert!(secret(&app), "PAM's hidden prompt keeps the field hidden");
@@ -967,7 +954,7 @@ mod tests {
             attach(&mut app, "root");
             let d = &mut app.active.as_mut().unwrap().dialog;
             d.form.ask_paste();
-            let ev = d.form.paste("4242".into());
+            let ev = d.form.paste("4242");
             d.event(ev);
             assert!(secret(&app), "{asked:?}: typed hidden");
             app.report(prompt(&asked));
@@ -1057,7 +1044,7 @@ mod tests {
             app.active.as_mut().unwrap().session = Some((session, "root".into()));
             let d = &mut app.active.as_mut().unwrap().dialog;
             d.form.ask_paste();
-            let ev = d.form.paste("hun".into());
+            let ev = d.form.paste("hun");
             d.event(ev);
             app.report(prompt(&asked));
             let d = &app.active.as_ref().unwrap().dialog;
@@ -1094,7 +1081,7 @@ mod tests {
         let typed = |app: &mut PolkitApp, text: &str| {
             let d = &mut app.active.as_mut().unwrap().dialog;
             d.form.ask_paste();
-            let ev = d.form.paste(text.into());
+            let ev = d.form.paste(text);
             d.event(ev);
         };
         for state in ["busy", "unreachable", "a later prompt"] {
@@ -1573,7 +1560,7 @@ mod tests {
                 let d = &mut app.active.as_mut().unwrap().dialog;
                 d.form.focus_id("password");
                 d.form.ask_paste();
-                let ev = d.form.paste("half".into());
+                let ev = d.form.paste("half");
                 d.event(ev);
             }),
         ];

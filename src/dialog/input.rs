@@ -139,7 +139,7 @@ impl Dialog {
         let Some(f) = self.form_mut() else {
             return Outcome::Nothing;
         };
-        let ev = f.form.paste(text.to_string());
+        let ev = f.form.paste(text);
         f.event(ev)
     }
 

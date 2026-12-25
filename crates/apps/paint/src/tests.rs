@@ -3153,11 +3153,11 @@ fn a_paste_keeps_the_lines_that_start_on_the_picture_and_counts_a_replaced_selec
     let mut ctx = test_ctx();
     let mut p = open_text_box_on_480x320(&mut ctx);
     let most = ((320 - 10) / p.text.line_h() + 1) as usize;
-    p.event(MAIN, Event::Pasted("x\n".repeat(100_000)), &mut ctx);
+    p.event(MAIN, Event::Pasted("x\n".repeat(100_000).into()), &mut ctx);
     assert_eq!(p.text.edit.lines().len(), most);
     p.text.edit.select_all();
     let again = vec!["y"; most].join("\n");
-    p.event(MAIN, Event::Pasted(again.clone()), &mut ctx);
+    p.event(MAIN, Event::Pasted(again.clone().into()), &mut ctx);
     assert_eq!(p.text.edit.text(), again, "every line of the replacement lands");
 }
 
@@ -3216,7 +3216,7 @@ fn a_long_pasted_line_keeps_what_the_box_can_hold_and_a_redraw_wraps_nothing() {
     drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
     let b = p.doc.text_box.expect("the box is open");
     let most = ((200 - b.y) / p.text.line_h() + 1) as usize * b.width as usize;
-    p.event(MAIN, Event::Pasted("x".repeat(1 << 20)), &mut ctx);
+    p.event(MAIN, Event::Pasted("x".repeat(1 << 20).into()), &mut ctx);
     let kept = p.text.edit.text().chars().count();
     assert_eq!(kept, most, "the box's lines times its width in chars land");
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -3236,7 +3236,7 @@ fn a_long_wrapped_paste_inks_a_box_cut_to_the_picture() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
     let mut p = open_text_box_on_480x320(&mut ctx);
-    p.event(MAIN, Event::Pasted("x".repeat(5_000)), &mut ctx);
+    p.event(MAIN, Event::Pasted("x".repeat(5_000).into()), &mut ctx);
     let fit = p.text.fit(p.doc.text_box.expect("the box is open"));
     assert!(fit.bottom() > 320, "the wrapped rows run past the picture: {fit:?}");
     let b = p.text_ink_box().expect("the box is open");

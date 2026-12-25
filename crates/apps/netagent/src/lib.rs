@@ -44,7 +44,6 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
-use zeroize::Zeroizing;
 
 use agent::Msg;
 use model::{Answer, Id, Replies, Requests};
@@ -294,17 +293,10 @@ impl NetAgent {
 
     fn box_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let Some((_, b)) = self.shown.as_mut() else {
-            if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
-                drop(Zeroizing::new(text));
-            }
             return Reply::none();
         };
         let out = match ev {
             Event::CloseRequest => Step::Answer(Answer::UserCanceled),
-            Event::Pasted(text) | Event::PastedPrimary(text) => {
-                let ev = b.form_mut().paste(text);
-                b.event(ev)
-            }
             ev => match form_input(b.form_mut(), &ev, ctx) {
                 Some(ev) => b.event(ev),
                 None => return Reply::none(),
@@ -365,10 +357,6 @@ impl App for NetAgent {
                 let field = self.shown.as_ref().and_then(|(_, b)| b.form().focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.box_event(ev, ctx).with_clipboard(clip)
-            }
-            (_, Event::Pasted(text) | Event::PastedPrimary(text)) => {
-                drop(Zeroizing::new(text));
-                Reply::none()
             }
             (_, Event::CloseRequest) => Reply::redraw(),
             _ => Reply::none(),
@@ -468,6 +456,7 @@ mod tests {
     use model::{Ask, Facts, Key, TAG_WITHIN};
     use repriseapp::Extended;
     use std::time::Duration;
+    use zeroize::Zeroizing;
 
     fn ctx() -> Ctx {
         Ctx::new(

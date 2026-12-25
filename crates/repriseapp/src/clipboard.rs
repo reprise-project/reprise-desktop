@@ -90,7 +90,7 @@ impl Host {
         if let Some(pipe) = self.primary.receive() {
             let id = self.await_paste(win);
             self.read_paste(id, pipe, PASTE_TIMEOUT, PasteBuf::default(), |buf| {
-                buf.map(|b| Event::PastedPrimary(b.into_text()))
+                buf.map(|b| Event::PastedPrimary(b.into_text().into()))
             });
         }
     }
@@ -128,7 +128,7 @@ impl Host {
         };
         let id = self.await_paste(win);
         self.read_paste(id, read_pipe, PASTE_TIMEOUT, PasteBuf::default(), move |buf| {
-            buf.map(|b| Event::Pasted(pasted_text(mime, b)))
+            buf.map(|b| Event::Pasted(pasted_text(mime, b).into()))
         });
     }
 

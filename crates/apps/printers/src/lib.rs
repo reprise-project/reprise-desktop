@@ -838,7 +838,6 @@ impl PrintersApp {
                 p.sheet.open_mut().blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Pasted(t) => p.paste(t, &self.snapshot),
             ev => match sheet_input(&mut p.sheet, &ev, ctx) {
                 Some(e) => p.event(e, &self.snapshot),
                 None => return Reply::none(),
@@ -907,10 +906,6 @@ impl PrintersApp {
             Event::Blink => {
                 w.page.form.blink(ctx.caret_on);
                 return Reply::redraw();
-            }
-            Event::Pasted(t) => {
-                let e = w.page.form.paste(t.clone());
-                w.event(e, s)
             }
             ev => match form_input(&mut w.page.form, ev, ctx) {
                 Some(e) => w.event(e, s),

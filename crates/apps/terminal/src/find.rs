@@ -240,7 +240,6 @@ impl Terminal {
         let clip = form_clipboard(form.focused_edit(), &ev);
         let out = match &ev {
             Event::CloseRequest => form::Event::Cancel,
-            Event::Pasted(text) => form.paste(text.clone()),
             _ => match form_input(form, &ev, ctx) {
                 Some(out) => out,
                 None => return Reply::none(),
