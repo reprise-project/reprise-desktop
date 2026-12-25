@@ -247,6 +247,10 @@ end-now-asked =
     { $name } is not responding to the request to end.
 
     To end it now, click End Now. Anything it has not saved is lost.
+end-now-open =
+    { $name } has not closed.
+
+    To end it now, click End Now. Anything it has not saved is lost.
 end-now-hung =
     { $name } is not responding.
 

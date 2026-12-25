@@ -25,6 +25,7 @@ fn window(id: u64, app_id: &str, pid: u32) -> AppWindow {
         owner: 0,
         icon: String::new(),
         hung: false,
+        close_ignored: false,
     }
 }
 

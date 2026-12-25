@@ -70,6 +70,7 @@ pub(crate) fn window(app_id: &str, pid: u32) -> AppWindow {
         owner: 0,
         icon: String::new(),
         hung: false,
+        close_ignored: false,
     }
 }
 
@@ -136,14 +137,8 @@ pub(crate) fn mgr() -> TaskMgr {
         entry("reprise-notepad", "Notepad", Some("reprise.notepad")),
     ];
     let mut t = TaskMgr::new(None, entries, UID);
-    t.mapped_windows = |got| got(MAPPED.with_borrow(Clone::clone));
     t.net.hosts = crate::resolve::Hosts::new(|_| None);
     t
-}
-
-thread_local! {
-    /// What a test's compositor has mapped when End Task's close goes out.
-    static MAPPED: std::cell::RefCell<Option<Vec<u64>>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(crate) fn loaded(ctx: &mut Ctx) -> TaskMgr {
@@ -436,7 +431,7 @@ fn a_question_about_a_process_that_exits_is_withdrawn_and_the_next_comes_up() {
     let unit = program(&t, "Ark").unit.clone().unwrap();
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.ending[0].since -= END_WAIT;
-    t.take(snapshot(), &mut ctx);
+    t.take(showing(vec![hung(ark(1, true))]), &mut ctx);
     assert!(
         matches!(t.asks.up(), Some((_, Ask::EndProcess { procs, .. })) if procs[0].pid == 42),
         "End Now waits behind the End Process question"
@@ -1314,7 +1309,7 @@ fn end_now_on_calculator(
     if let Some(e) = t.ending.first_mut() {
         e.since -= END_WAIT;
     }
-    t.take(lone_snapshot(then, vec![calculator()]), ctx);
+    t.take(lone_snapshot(then, vec![hung(calculator())]), ctx);
     t.asks.up().map(|(_, a)| a.clone())
 }
 
@@ -1361,69 +1356,29 @@ fn a_window_whose_client_was_gone_when_first_seen_is_never_offered_end_now() {
 }
 
 #[test]
-fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_stops_answering() {
+fn end_task_again_after_a_cancel_waits_afresh_and_offers_end_now_for_a_hang() {
     let mut ctx = ctx();
-    let save = || AppWindow { button: false, ..titled(11, "reprise.calc", LONE_PID, "Calculator") };
-    let answering = |ctx: &mut Ctx| {
-        let mut t = mgr();
-        t.on_window = record_act;
-        t.take(lone_snapshot(900, vec![calculator()]), ctx);
-        t.event(MAIN, Event::Resized, ctx);
-        select_app(&mut t, ctx, "reprise.calc");
-        t.event(MAIN, key(keysym::DELETE), ctx);
-        ACTED.take();
-        t.take(lone_snapshot(900, vec![calculator(), save()]), ctx);
-        t
-    };
-
-    let mut t = answering(&mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(lone_snapshot(900, vec![calculator(), save()]), &mut ctx);
-    assert!(t.asks.is_empty(), "no End Now while its box is up");
-    hang(&mut t, LONE_PID, true, &mut ctx);
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { window: 7, .. })))),
-        "End Now once it stops answering"
-    );
-
-    let mut t = answering(&mut ctx);
-    t.take(lone_snapshot(900, vec![calculator()]), &mut ctx);
-    assert_eq!(t.ending.len(), 1, "its box just went");
-    t.ending[0].settling = t.ending[0].settling.map(|at| at - SETTLE);
-    t.take(lone_snapshot(900, vec![calculator()]), &mut ctx);
-    assert!(
-        t.ending.is_empty() && t.asks.is_empty(),
-        "its box stayed gone with the program left running: Cancel"
-    );
-}
-
-#[test]
-fn end_task_waits_on_a_box_across_a_second_press_and_afresh_once_a_window_closed_with_it() {
-    let mut ctx = ctx();
-    let ark = |id: u64, button: bool| AppWindow { button, ..titled(id, "org.kde.ark", 41, "Ark") };
-    let with = |windows: Vec<AppWindow>| Snapshot { windows: Some(windows), ..snapshot() };
     let mut t = loaded(&mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
-    let asked = |t: &TaskMgr| t.asks.iter().any(|(_, a)| matches!(a, Ask::EndNow(_)));
-
-    MAPPED.set(Some(vec![1, 2]));
-    t.take(with(vec![ark(1, true), ark(2, true)]), &mut ctx);
-    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.take(with(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.ending[0].since -= END_WAIT;
-    t.take(with(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
-    assert!(!asked(&t), "End Task again while its box is up");
-
-    t.take(with(vec![ark(1, true)]), &mut ctx);
-    assert_eq!(t.ending.len(), 1, "its box went with a window: it is ending");
+    let save = AppWindow { owner: 1, ..ark(3, false) };
+    t.take(showing(vec![ark(1, true), save]), &mut ctx);
+    t.wait_for(Target::Scope(unit), "Ark".into());
+    t.take(showing(vec![hung(ark(1, true))]), &mut ctx);
+    assert!(!end_now_up(&t), "it has a few seconds to answer");
     t.ending[0].since -= END_WAIT;
-    t.take(with(vec![ark(1, true)]), &mut ctx);
-    assert!(asked(&t), "End Now once it outlives the wait");
+    t.take(showing(vec![hung(ark(1, true))]), &mut ctx);
+    let offered = t.asks.iter().filter(|(_, a)| matches!(a, Ask::EndNow(_))).count();
+    assert_eq!(offered, 1);
 }
 
 fn ark(id: u64, button: bool) -> AppWindow {
     AppWindow { button, ..titled(id, "org.kde.ark", 41, "Ark") }
+}
+
+fn hung(w: AppWindow) -> AppWindow {
+    AppWindow { hung: true, ..w }
 }
 
 fn showing(windows: Vec<AppWindow>) -> Snapshot {
@@ -1435,309 +1390,49 @@ fn end_now_up(t: &TaskMgr) -> bool {
 }
 
 #[test]
+fn end_now_is_offered_when_the_desktop_says_after_the_wait_that_a_program_hangs_or_ignored_it() {
+    let main = || ark(1, true);
+    let ignored = || AppWindow { close_ignored: true, ..main() };
+    let save = || AppWindow { owner: 1, ..ark(3, false) };
+    let chooser = || AppWindow { owner: 1, ..titled(4, "reprise.portal", 777, "Save As") };
+    let (up, late) = (END_WAIT, END_WAIT + CLOSE_LATE);
+    let text = |t: &TaskMgr| t.asks.up().map(|(b, _)| b.fields.text.clone());
+    let hangs = || Some(tr!("end-now-asked", name = "Ark"));
+    let open = || Some(tr!("end-now-open", name = "Ark"));
+    // The windows, how long after End Task they were asked, what End Now says, still waited on.
+    let rows = [
+        ("answered, as with a quick Cancel", Some(vec![main()]), late, None, false),
+        ("a prompt that names no owner", Some(vec![main(), ark(3, true)]), late, None, false),
+        ("may have time left to answer", Some(vec![ignored()]), up, None, true),
+        ("ignored it", Some(vec![ignored()]), late, open(), true),
+        ("ignored it under an old palette", Some(vec![ignored(), save()]), late, open(), true),
+        ("hangs", Some(vec![hung(ignored())]), up, hangs(), true),
+        ("a list from before", Some(vec![hung(main())]), up - CLOSE_LATE, None, true),
+        ("its save box up", Some(vec![main(), save()]), late, None, true),
+        ("hangs behind its box", Some(vec![hung(main()), save()]), late, hangs(), true),
+        ("a chooser that hangs", Some(vec![main(), hung(chooser())]), late, None, true),
+        ("no word on its windows", None, late, None, false),
+    ];
+    for (case, windows, asked, says, waits) in rows {
+        let mut ctx = ctx();
+        let mut t = loaded(&mut ctx);
+        let unit = program(&t, "Ark").unit.clone().unwrap();
+        t.take(showing(vec![main()]), &mut ctx);
+        t.wait_for(Target::Scope(unit), "Ark".into());
+        t.ending[0].since -= late;
+        let listed = Some(t.ending[0].since + asked);
+        t.take(Snapshot { windows, listed, ..snapshot() }, &mut ctx);
+        assert_eq!((text(&t), !t.ending.is_empty()), (says, waits), "{case}");
+    }
+}
+
+#[test]
 fn end_now_wears_the_warning_icon() {
     let mut t = mgr();
     t.event(MAIN, Event::Focus(true), &mut ctx());
     let warning = reprisekit::art::standin::draw(&["dialog-warning"], 32, 1);
     t.offer_end_now(Target::Scope("app-ark.scope".into()), "Ark");
     assert_eq!(t.asks.up().and_then(|(b, _)| b.fields.icon.clone()), Some(warning));
-}
-
-#[test]
-fn a_box_opened_before_end_task_never_counts_as_its_answer() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1, 2]));
-    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    assert!(end_now_up(&t), "box 2 was up before the close, though the last sample missed it");
-
-    let mut t = loaded(&mut ctx);
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1]));
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
-    assert!(!end_now_up(&t), "boxes 2 and 3 came after the close");
-    t.take(showing(vec![ark(1, true), ark(3, false)]), &mut ctx);
-    assert!(
-        t.ending[0].answered && t.ending[0].settling.is_none(),
-        "box 2 went and box 3 still answers"
-    );
-}
-
-#[test]
-fn a_window_with_a_task_button_opened_after_the_close_answers_too() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1]));
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(3, true)]), &mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), ark(3, true)]), &mut ctx);
-    assert!(
-        t.ending[0].answered && !end_now_up(&t),
-        "a save prompt with no owner has a task button, and answers"
-    );
-}
-
-#[test]
-fn a_window_list_asked_before_the_wait_was_up_never_offers_end_now() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    let old = showing(vec![ark(1, true)]);
-    MAPPED.set(Some(vec![1]));
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    let began = t.ending[0].began;
-    let wait_up = Duration::from_millis(2);
-    t.ending[0].since = began - END_WAIT + wait_up;
-    std::thread::sleep(wait_up);
-    t.take(old, &mut ctx);
-    assert!(
-        !end_now_up(&t) && t.ending[0].look_again.is_some(),
-        "a list asked before End Task misses its box: a newer one is sampled"
-    );
-    let asked_at = |at: Instant, windows| Snapshot { listed: Some(at), ..showing(windows) };
-    t.take(asked_at(began, vec![ark(1, true)]), &mut ctx);
-    assert!(!end_now_up(&t), "nor one asked before the wait was up");
-    let late = began + wait_up;
-    t.take(asked_at(late, vec![ark(1, true), ark(3, false)]), &mut ctx);
-    assert!(t.ending[0].answered && !end_now_up(&t), "one asked since shows its box");
-}
-
-#[test]
-fn a_failed_window_list_offers_end_now_only_where_the_compositor_never_lists_windows() {
-    let reads: [(fn(worker::GotWindows), bool); 2] =
-        [(|got| got(Some(vec![1])), false), (|got| got(None), true)];
-    for (read, offered) in reads {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
-        t.mapped_windows = read;
-        let unit = program(&t, "Ark").unit.clone().unwrap();
-        t.take(showing(vec![ark(1, true)]), &mut ctx);
-        t.wait_for(Target::Scope(unit), "Ark".into());
-        t.ending[0].since -= END_WAIT;
-        t.take(snapshot(), &mut ctx);
-        assert_eq!(end_now_up(&t), offered, "windows read before the close: {}", !offered);
-    }
-}
-
-#[test]
-fn a_cancel_reads_against_the_windows_still_up_while_the_box_was() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true), ark(2, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1, 2]));
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
-    t.take(showing(vec![ark(2, true), ark(3, false)]), &mut ctx);
-    t.take(showing(vec![ark(2, true)]), &mut ctx);
-    assert!(
-        t.ending[0].settling.is_some(),
-        "window 1 closed while the box was up: the box going reads as Cancel"
-    );
-}
-
-#[test]
-fn a_save_through_another_process_s_file_chooser_keeps_the_answer_and_a_cancel_settles() {
-    let chooser =
-        AppWindow { owner: 1, button: false, ..titled(4, "reprise.portal", 777, "Save As") };
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1]));
-    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(3, false)]), &mut ctx);
-    assert!(t.ending[0].answered, "its save box is its answer");
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    assert_eq!(t.ending.len(), 1, "the box went: Cancel only once it settles");
-    t.take(showing(vec![ark(1, true), chooser.clone()]), &mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), chooser]), &mut ctx);
-    assert!(
-        t.ending[0].answered && !end_now_up(&t),
-        "a chooser its window owns, from another client, answers too"
-    );
-
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    let settling = t.ending[0].settling.unwrap();
-    t.ending[0].settling = Some(settling - SETTLE);
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    assert!(
-        t.ending.is_empty() && t.asks.is_empty(),
-        "no box for a while with its window up: Cancel"
-    );
-}
-
-#[test]
-fn a_hung_file_chooser_from_another_client_never_offers_end_now_for_the_program_it_answers_for() {
-    let chooser =
-        AppWindow { owner: 1, button: false, ..titled(4, "reprise.portal", 777, "Save As") };
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1]));
-    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.take(showing(vec![ark(1, true), chooser.clone()]), &mut ctx);
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), chooser]), &mut ctx);
-    hang(&mut t, 777, true, &mut ctx);
-    assert!(t.ending[0].answered && !end_now_up(&t), "the chooser hangs, Ark answers");
-    hang(&mut t, 41, true, &mut ctx);
-    assert!(end_now_up(&t), "Ark's own window hangs");
-}
-
-thread_local! {
-    static LATE_READ: std::cell::RefCell<Option<worker::GotWindows>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// A read of the mapped windows that answers once a test calls what it holds.
-fn late_read(got: worker::GotWindows) {
-    LATE_READ.set(Some(got));
-}
-
-#[test]
-fn a_window_up_before_end_task_is_no_box_while_the_windows_before_the_close_come_late() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    t.mapped_windows = late_read;
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    let up = || showing(vec![ark(1, true), ark(2, false)]);
-    t.take(up(), &mut ctx);
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(up(), &mut ctx);
-    assert!(!t.ending[0].answered, "nothing is decided before the read");
-    LATE_READ.take().expect("a read")(Some(vec![1, 2]));
-    t.ending[0].since -= END_WAIT;
-    t.take(up(), &mut ctx);
-    assert!(end_now_up(&t), "palette 2 was up before the close");
-}
-
-#[test]
-fn a_failed_read_of_the_windows_before_the_close_judges_boxes_by_the_last_sample() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    t.mapped_windows = |got| got(None);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    assert!(end_now_up(&t), "palette 2 was in the last sample");
-
-    let mut t = loaded(&mut ctx);
-    t.mapped_windows = |got| got(None);
-    t.take(showing(vec![ark(1, true), ark(2, false)]), &mut ctx);
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true), ark(2, false), ark(3, false)]), &mut ctx);
-    assert!(t.ending[0].answered && !end_now_up(&t), "box 3 came after it");
-}
-
-#[test]
-fn a_hung_program_is_offered_end_now_while_the_windows_before_the_close_are_unread() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    t.mapped_windows = late_read;
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    hang(&mut t, 41, true, &mut ctx);
-    assert!(end_now_up(&t));
-    LATE_READ.take();
-}
-
-#[test]
-fn window_lists_late_past_the_wait_offer_end_now_only_where_the_read_before_the_close_failed() {
-    let reads: [(fn(worker::GotWindows), bool); 2] =
-        [(|got| got(Some(vec![1])), false), (|got| got(None), true)];
-    for (read, offered) in reads {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
-        t.mapped_windows = read;
-        let unit = program(&t, "Ark").unit.clone().unwrap();
-        t.take(showing(vec![ark(1, true)]), &mut ctx);
-        t.wait_for(Target::Scope(unit), "Ark".into());
-        // A list the compositor answered late, asked before the wait began.
-        let old = |t: &TaskMgr| Snapshot {
-            listed: Some(t.ending[0].since),
-            ..showing(vec![ark(1, true)])
-        };
-        t.ending[0].since -= END_WAIT;
-        t.take(old(&t), &mut ctx);
-        assert!(!end_now_up(&t), "a list asked before End Task decides nothing");
-        t.ending[0].since -= LIST_LATE;
-        t.take(old(&t), &mut ctx);
-        assert_eq!(end_now_up(&t), offered, "read failed: {offered}");
-    }
-}
-
-#[test]
-fn a_wait_begun_afresh_samples_again_once_its_wait_is_up() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    t.take(showing(vec![ark(1, true), ark(2, true)]), &mut ctx);
-    MAPPED.set(Some(vec![1, 2]));
-    t.wait_for(Target::Scope(unit), "Ark".into());
-    t.take(showing(vec![ark(1, true), ark(2, true), ark(3, false)]), &mut ctx);
-    let later = Instant::now() + Duration::from_secs(3600);
-    t.ending[0].look_again = Some(later);
-    t.take(showing(vec![ark(1, true)]), &mut ctx);
-    let at = t.ending[0].look_again.expect("a sample asked for");
-    assert!(
-        at <= Instant::now() + END_WAIT,
-        "the box went with window 2: sampled once the new wait is up"
-    );
-}
-
-/// Close on window `w`, as a program with unsaved work answers it: its save box 9 comes up.
-fn close_raises_a_box(w: AppWindow, act: WindowAct) {
-    record_act(w, act);
-    MAPPED.with_borrow_mut(|m| m.get_or_insert_default().push(9));
-}
-
-#[test]
-fn end_task_on_two_windows_judges_both_against_the_windows_up_before_the_first_close() {
-    let calc = |id: u64, button: bool| AppWindow {
-        button,
-        ..titled(id, "reprise.calc", LONE_PID, "Calculator")
-    };
-    let mut ctx = ctx();
-    let mut t = mgr();
-    t.on_window = close_raises_a_box;
-    t.take(lone_snapshot(900, vec![calc(7, true), calc(8, true)]), &mut ctx);
-    t.event(MAIN, Event::Resized, &mut ctx);
-    select_app(&mut t, &mut ctx, "reprise.calc");
-    MAPPED.set(Some(vec![7, 8]));
-    t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(ACTED.take(), [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]);
-    let up = vec![calc(7, true), calc(8, true), calc(9, false)];
-    t.take(lone_snapshot(900, up.clone()), &mut ctx);
-    for e in &mut t.ending {
-        e.since -= END_WAIT;
-    }
-    t.take(lone_snapshot(900, up), &mut ctx);
-    assert_eq!(t.ending.len(), 2);
-    assert!(
-        t.ending.iter().all(|e| e.answered) && !end_now_up(&t),
-        "box 9 came after the first close: it answers for both windows"
-    );
 }
 
 /// Offering End Now keeps the compositor from opening End Program for the same window.
@@ -1758,6 +1453,7 @@ fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_ou
         if let Some(e) = t.ending.first_mut() {
             e.since -= END_WAIT;
         }
+        s.windows = s.windows.map(|ws| ws.into_iter().map(hung).collect());
         s.listed = Some(Instant::now());
         t.take(s, &mut ctx);
         (t.asks.up().is_some(), acts)
@@ -2013,6 +1709,7 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
     assert!(matches!(&t.ending[..], [e] if e.target == client));
     t.ending[0].since -= END_WAIT;
     t.take(sandboxed_ark(), &mut ctx);
+    hang(&mut t, 9999, true, &mut ctx);
     assert!(
         matches!(t.asks.up(), Some((_, Ask::EndNow(t))) if *t == client),
         "End Now ends the sandboxed client, not the scope"
@@ -2132,11 +1829,8 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     t.ending[0].since -= END_WAIT;
-    t.take(showing(vec![window("org.kde.ark", 41)]), &mut ctx);
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(_))))),
-        "a window still up after the wait is offered End Now"
-    );
+    t.take(showing(vec![hung(window("org.kde.ark", 41))]), &mut ctx);
+    assert!(end_now_up(&t));
     t.take(showing(Vec::new()), &mut ctx);
     assert!(t.asks.is_empty(), "End Now goes once the window does");
 }

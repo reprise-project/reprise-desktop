@@ -222,6 +222,8 @@ struct WindowHang {
     /// The bus name whose End Task closed the window without End Program, which is due again once
     /// that name leaves.
     end_task_by: Option<String>,
+    /// End Task closed it and its program has mapped no window since.
+    close_ignored: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -675,6 +677,7 @@ impl State {
                     owner: self.task_owner(w).map_or(0, |o| o.raw()),
                     icon: w.icon_name.clone().unwrap_or_default(),
                     hung: self.is_hung(w.id),
+                    close_ignored: (self.hang.windows.get(&w.id)).is_some_and(|h| h.close_ignored),
                 }
             })
             .collect();
@@ -718,7 +721,21 @@ impl State {
         self.note_close_asked(w);
         crate::sessionend::closed_by_hand(self, w);
         self.ask_close(w, false);
-        self.window_hang(w).end_task_by = caller.map(String::from);
+        let h = self.window_hang(w);
+        h.end_task_by = caller.map(String::from);
+        h.close_ignored = true;
+    }
+
+    /// Window `w` maps, which answers End Task on its program's windows and on its owners: a file
+    /// chooser is the portal's own window.
+    pub(crate) fn end_task_answered_by(&mut self, w: WindowId) {
+        let pid = self.client_pid(w);
+        let own = |x: &WindowId| pid.is_some() && self.client_pid(*x) == pid;
+        let mut answered: Vec<WindowId> = self.windows.iter().map(|x| x.id).filter(own).collect();
+        answered.extend(self.owner_chain(w));
+        for x in answered {
+            self.window_hang(x).close_ignored = false;
+        }
     }
 
     /// In [`State::owners_last`] order.
@@ -994,7 +1011,9 @@ fn same_x11_process(w: Option<i32>, owner: Option<Option<i32>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::mutex::lock;
     use reprisebus::tray::WindowAct;
+    use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 
     fn at(t0: Instant, ms: u64) -> Instant {
         t0 + Duration::from_millis(ms)
@@ -1899,6 +1918,41 @@ mod tests {
         h.state.end_task_caller_left(":1.7");
         assert!(up(&h, LEFT), "its End Task is gone, so End Program opens");
         assert!(!up(&h, STAYS), "the other End Task still offers End Now");
+    }
+
+    #[test]
+    fn a_window_ignores_its_end_task_until_its_program_shows_another() {
+        const EDITOR: i32 = i32::MAX - 824;
+        const OTHER: i32 = i32::MAX - 825;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(EDITOR);
+        let mut other = h.connect_as(OTHER);
+        let main = h.map_toplevel(&mut c, "app", 200, 100);
+        h.map_toplevel(&mut c, "app", 200, 100);
+        let ignored = |h: &mut crate::harness::Harness| -> Vec<bool> {
+            h.state.windows_by_app().iter().map(|w| w.close_ignored).collect()
+        };
+        assert_eq!(h.state.end_task_windows(&[EDITOR], None), 2);
+        h.map_toplevel(&mut other, "other", 200, 100);
+        assert_eq!(ignored(&mut h), [true, true, false], "another program's window is no answer");
+        let prompt = h.map_toplevel(&mut c, "app", 100, 80);
+        c.destroy(prompt);
+        h.roundtrip(&mut c);
+        assert_eq!(ignored(&mut h), [false; 3], "a prompt with no owner, gone again, answered");
+        assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
+        assert_eq!(ignored(&mut h), [true, false, false], "End Task again asks afresh");
+        h.map_toplevel_after(&mut other, "portal", 100, 80, |h, _, chooser| {
+            let surface = |id| match &h.state.win(id).expect("a window").kind {
+                Kind::Xdg(t) => t.wl_surface().clone(),
+                Kind::X11(_) => unreachable!(),
+            };
+            smithay::wayland::compositor::with_states(&surface(chooser.id), |s| {
+                let role = s.data_map.get::<XdgToplevelSurfaceData>().expect("a toplevel");
+                lock(role).parent = Some(surface(main.id));
+            });
+        });
+        assert_eq!(ignored(&mut h), [false; 4], "a portal's file chooser over it answered");
     }
 
     #[test]
