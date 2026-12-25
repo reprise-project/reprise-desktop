@@ -153,29 +153,22 @@ pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<
     }
 }
 
-pub fn boot_id() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
-}
-
-/// Holds the boot id the restart balloon was last shown in.
+/// There once the restart balloon was shown in this login session, whose end empties the folder.
 pub fn mark_path() -> PathBuf {
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("restart-notice")
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
+    PathBuf::from(dir).join("reprise-restart-notice")
 }
 
-/// Also marks the boot as having had the balloon.
-pub fn first_this_boot(mark: &Path, boot: &str) -> bool {
-    if std::fs::read_to_string(mark).is_ok_and(|s| s.trim() == boot) {
-        return false;
+/// Also marks the login session as having had the balloon.
+pub fn first_this_login(mark: &Path) -> bool {
+    match std::fs::File::create_new(mark) {
+        Ok(_) => true,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+        Err(e) => {
+            log::warn!("cannot write {}: {e}", mark.display());
+            true
+        }
     }
-    if let Some(dir) = mark.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(mark, format!("{boot}\n")) {
-        log::warn!("cannot write {}: {e}", mark.display());
-    }
-    true
 }
 
 #[cfg(test)]
@@ -279,12 +272,11 @@ mod tests {
     }
 
     #[test]
-    fn the_balloon_is_due_once_a_boot() {
+    fn the_balloon_is_due_once_a_login_session() {
         let dir = scratch("mark");
-        let mark = dir.join("state/reprise/restart-notice");
-        assert!(first_this_boot(&mark, "boot-a"));
-        assert!(!first_this_boot(&mark, "boot-a"), "a second login in that boot");
-        assert!(first_this_boot(&mark, "boot-b"), "after a restart");
+        let mark = dir.join("run/reprise-restart-notice");
+        assert!(first_this_login(&mark));
+        assert!(!first_this_login(&mark), "Software Updates started again");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
