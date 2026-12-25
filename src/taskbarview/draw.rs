@@ -224,7 +224,6 @@ impl State {
         };
         let mode = self.config.taskbar.buttons;
         let flash_for = std::time::Duration::from_secs(self.config.taskbar.attention_flash.into());
-        let now = crate::animclock::now();
         let dialog_tasks: Vec<crate::taskbar::DialogTask> = dialogs
             .iter()
             .map(|d| crate::taskbar::DialogTask { id: d.id, place: d.place })
