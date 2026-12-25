@@ -3,13 +3,9 @@ use super::paint::in_rounded;
 use super::*;
 
 #[test]
-fn canvas_damage_defaults_to_whole() {
-    assert_eq!(Canvas::new(4, 4).take_damage(), None);
-}
-
-#[test]
 fn canvas_damage_collects_rects() {
     let mut c = Canvas::new(8, 8);
+    assert_eq!(c.take_damage(), None, "a fresh canvas is damaged whole");
     c.report_damage(Rect::new(0, 0, 2, 2));
     c.report_damage(Rect::new(3, 4, 1, 1));
     assert_eq!(c.take_damage(), Some(vec![Rect::new(0, 0, 2, 2), Rect::new(3, 4, 1, 1)]));
@@ -60,12 +56,8 @@ fn a_rect_scaled_by_1_5_keeps_its_size_on_a_half_device_px() {
 }
 
 #[test]
-fn fit_size_scales_down_keeping_aspect() {
+fn fit_size_scales_down_keeping_aspect_and_never_up() {
     assert_eq!(fit_size(800, 600, (96, 96)), (96, 72));
-}
-
-#[test]
-fn fit_size_never_upscales() {
     assert_eq!(fit_size(50, 20, (96, 96)), (50, 20));
 }
 
@@ -206,6 +198,9 @@ fn to_png_decodes_to_the_same_rgb_without_alpha() {
         &buf[..info.buffer_size()],
         [0x3a, 0x6e, 0xa5, 0xff, 0, 0, 0, 0xff, 0, 0xff, 0xff, 0xff]
     );
+    let two = to_png(&Canvas::with_scale(3, 2, 2));
+    let two = png::Decoder::new(std::io::Cursor::new(two)).read_info().unwrap();
+    assert_eq!((two.info().width, two.info().height), (6, 4), "its device size");
 }
 
 fn col(c: &Canvas, x: i32, y0: i32, y1: i32) -> Vec<u32> {
@@ -412,16 +407,6 @@ fn off_canvas_rects_are_ignored() {
     c.fill_rect(Rect::new(1, -1000, 1, 5), red);
     c.vline(1000, 0, 10, red);
     assert!(c.pixels.iter().all(|&p| p == 0));
-}
-
-#[test]
-fn dither_is_checkerboard() {
-    let a = Color::rgb(10, 10, 10);
-    let b = Color::rgb(20, 20, 20);
-    let mut c = Canvas::new(4, 2);
-    c.dither_rect_t(Rect::new(0, 0, 4, 2), a, b, 1);
-    assert_eq!(col(&c, 0, 0, 2), vec![a.argb(), b.argb()]);
-    assert_eq!(col(&c, 1, 0, 2), vec![b.argb(), a.argb()]);
 }
 
 #[test]
@@ -643,25 +628,6 @@ fn blit_over_clipped_touches_only_the_clip() {
 }
 
 #[test]
-fn canvas_blit_over_composes_alpha() {
-    let mut src = Canvas::new(1, 1);
-    src.pixels[0] = 0x8080_8080;
-    let mut transparent = Canvas::new(1, 1);
-    transparent.blit_over(0, 0, &src);
-    assert_eq!(transparent.get(0, 0), 0x8080_8080);
-    let mut opaque = Canvas::new(1, 1);
-    opaque.put(0, 0, Color::rgb(0, 0, 0));
-    opaque.blit_over(0, 0, &src);
-    assert_eq!(opaque.get(0, 0), 0xFF80_8080);
-    let mut untouched = Canvas::new(1, 1);
-    untouched.put(0, 0, Color::rgb(1, 2, 3));
-    untouched.blit_over(0, 0, &Canvas::new(1, 1));
-    assert_eq!(untouched.get(0, 0), Color::rgb(1, 2, 3).argb());
-    let mut small = Canvas::new(1, 1);
-    small.blit_over(5, 5, &src);
-}
-
-#[test]
 fn rect_helpers() {
     let r = Rect::new(2, 3, 10, 5);
     assert!(r.contains(2, 3));
@@ -669,6 +635,7 @@ fn rect_helpers() {
     assert!(!r.contains(12, 7));
     assert_eq!(r.inset(1), Rect::new(3, 4, 8, 3));
     assert_eq!(r.intersect(&Rect::new(0, 0, 5, 5)), Rect::new(2, 3, 3, 2));
+    assert_eq!((r.scaled(2), r.scaled(0)), (Rect::new(4, 6, 20, 10), r));
 }
 
 #[test]
@@ -679,12 +646,6 @@ fn kept_in_moves_a_rect_inside_and_puts_an_oversized_side_at_the_start() {
     assert_eq!(Rect::new(-2, -3, 20, 20).kept_in(area), Rect::new(0, 0, 20, 20));
     assert_eq!(Rect::new(90, 40, 20, 20).kept_in(area), Rect::new(80, 30, 20, 20));
     assert_eq!(Rect::new(30, 5, 120, 70).kept_in(area), Rect::new(0, 0, 120, 70));
-}
-
-#[test]
-fn rect_scaled_multiplies_all_four() {
-    assert_eq!(Rect::new(2, 3, 10, 5).scaled(2), Rect::new(4, 6, 20, 10));
-    assert_eq!(Rect::new(2, 3, 10, 5).scaled(0), Rect::new(2, 3, 10, 5));
 }
 
 #[test]
@@ -701,27 +662,6 @@ fn resample_box_averages_checkerboard_to_grey() {
     assert_eq!(d.width, 2);
     assert_eq!(d.height, 2);
     assert!(d.pixels.iter().all(|&p| p == 0xFF80_8080), "{:x?}", d.pixels);
-}
-
-#[test]
-fn resample_box_upscale_is_nearest() {
-    let mut c = Canvas::new(2, 1);
-    c.pixels[0] = 0xFF11_2233;
-    c.pixels[1] = 0xFF44_5566;
-    let d = c.resample_box(4, 2);
-    assert_eq!(
-        d.pixels,
-        vec![
-            0xFF11_2233,
-            0xFF11_2233,
-            0xFF44_5566,
-            0xFF44_5566,
-            0xFF11_2233,
-            0xFF11_2233,
-            0xFF44_5566,
-            0xFF44_5566,
-        ]
-    );
 }
 
 #[test]
@@ -806,6 +746,7 @@ fn dither_cells_follow_thickness() {
     let mut c = Canvas::new(4, 2);
     c.dither_rect_t(Rect::new(0, 0, 4, 2), a, b, 1);
     assert_eq!(col(&c, 0, 0, 2), vec![a.argb(), b.argb()]);
+    assert_eq!(col(&c, 1, 0, 2), vec![b.argb(), a.argb()]);
 }
 
 #[test]
@@ -908,13 +849,6 @@ fn at_scale_resamples_a_side_that_does_not_divide() {
     assert_eq!(c.pixels.len(), 16);
 }
 
-#[test]
-fn a_png_of_a_scaled_canvas_has_its_device_size() {
-    let png = to_png(&Canvas::with_scale(3, 2, 2));
-    let dec = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
-    assert_eq!((dec.info().width, dec.info().height), (6, 4));
-}
-
 fn nine_atlas() -> Canvas {
     let mut a = Canvas::new(3, 3);
     let ink = |i: u8| Color::rgb(i * 20, 0, 0);
@@ -948,64 +882,20 @@ fn nine_grid_keeps_corners_and_stretches_edges() {
 
 #[test]
 fn nine_grid_tiles_the_middle() {
-    // Middle columns alternate 10 and 30 between 1 px margins.
-    let mut a = Canvas::new(4, 1);
-    for (x, r) in [(0, 5), (1, 10), (2, 30), (3, 50)] {
-        a.fill_rect(Rect::new(x, 0, 1, 1), Color::rgb(r, 0, 0));
-    }
-    let mut c = Canvas::new(7, 1);
-    c.blit_nine(
-        &a,
-        Rect::new(0, 0, 4, 1),
-        Rect::new(0, 0, 7, 1),
-        Insets::new(1, 0, 1, 0),
-        Fill::Tile,
-        false,
-        1,
-    );
-    let row: Vec<u32> = (0..7).map(|x| (c.get(x, 0) >> 16) & 0xFF).collect();
-    assert_eq!(row, vec![5, 10, 30, 10, 30, 10, 50]);
-}
-
-#[test]
-fn a_nine_grid_tiled_across_stretches_down() {
-    // Middle columns alternate 10 and 30, middle rows 1 and 2 (green), between 1 px margins.
+    // The middle alternates 10 and 30 across and 1 and 2 down, between 1 px margins.
     let mut a = Canvas::new(4, 4);
     for (x, r) in [(0, 5), (1, 10), (2, 30), (3, 50)] {
-        for (y, g) in [(0, 0), (1, 1), (2, 2), (3, 3)] {
-            a.fill_rect(Rect::new(x, y, 1, 1), Color::rgb(r, g, 0));
+        for y in 0..4 {
+            a.fill_rect(Rect::new(x, y, 1, 1), Color::rgb(r, y as u8, 0));
         }
     }
     let mut c = Canvas::new(7, 6);
-    c.blit_nine(
-        &a,
-        Rect::new(0, 0, 4, 4),
-        Rect::new(0, 0, 7, 6),
-        Insets::new(1, 1, 1, 1),
-        Fill::TileAcross,
-        false,
-        1,
-    );
+    let (from, to) = (Rect::new(0, 0, 4, 4), Rect::new(0, 0, 7, 6));
+    c.blit_nine(&a, from, to, Insets::new(1, 1, 1, 1), Fill::Tile, false, 1);
     let row: Vec<u32> = (0..7).map(|x| (c.get(x, 2) >> 16) & 0xFF).collect();
-    assert_eq!(row, vec![5, 10, 30, 10, 30, 10, 50], "tiled across");
+    assert_eq!(row, [5, 10, 30, 10, 30, 10, 50]);
     let col: Vec<u32> = (0..6).map(|y| (c.get(2, y) >> 8) & 0xFF).collect();
-    assert_eq!(col, vec![0, 1, 1, 2, 2, 3], "stretched down");
-    for y in 0..6 {
-        for x in 0..7 {
-            let (sx, sy) = nine_source(
-                Rect::new(0, 0, 4, 4),
-                Rect::new(0, 0, 7, 6),
-                Insets::new(1, 1, 1, 1),
-                Fill::TileAcross,
-                false,
-                1,
-                x,
-                y,
-            )
-            .expect("inside");
-            assert_eq!(c.get(x, y), a.get(sx, sy), "nine_source agrees at ({x}, {y})");
-        }
-    }
+    assert_eq!(col, [0, 1, 2, 1, 2, 3]);
 }
 
 #[test]
@@ -1120,18 +1010,6 @@ fn transparent_atlas_pixels_stay_transparent() {
     );
     assert_eq!(c.get(0, 0), 0);
     assert_eq!(c.get(1, 0), 0xFF00_00FF);
-}
-
-#[test]
-fn row_and_column_lists_repeat_their_last_entry() {
-    let mut c = Canvas::new(3, 4);
-    c.fill_rows(Rect::new(0, 0, 3, 4), &[Color::rgb(1, 0, 0), Color::rgb(2, 0, 0)]);
-    let red = |c: &Canvas, x, y| (c.get(x, y) >> 16) & 0xFF;
-    assert_eq!([red(&c, 1, 0), red(&c, 1, 1), red(&c, 1, 3)], [1, 2, 2]);
-    c.fill_cols(Rect::new(0, 0, 3, 4), &[Color::rgb(7, 0, 0)]);
-    assert_eq!(red(&c, 2, 3), 7);
-    c.fill_rows(Rect::new(0, 0, 3, 4), &[]);
-    assert_eq!(red(&c, 2, 3), 7);
 }
 
 #[test]

@@ -43,20 +43,6 @@ impl Canvas {
         });
     }
 
-    /// Row `i` in `rows[i]`, the last colour repeated past the list.
-    pub fn fill_rows(&mut self, r: Rect, rows: &[Color]) {
-        let Some(&last) = rows.last() else { return };
-        for i in 0..r.height {
-            let c = rows.get(i as usize).copied().unwrap_or(last);
-            self.fill_rect(Rect::new(r.x, r.y + i, r.width, 1), c);
-        }
-    }
-
-    pub fn fill_cols(&mut self, r: Rect, cols: &[Color]) {
-        let Some(&last) = cols.last() else { return };
-        self.fill_columns(r, |i| cols.get(i as usize).copied().unwrap_or(last));
-    }
-
     /// Draws `from` of the scale-1 atlas `src` into `to` as a nine-grid with border `m`
     /// ([`nine_source`](super::nine_source)), only where the clip shows it; `border_only` skips the
     /// centre.
@@ -78,18 +64,17 @@ impl Canvas {
         if vis.is_empty() {
             return;
         }
-        let (fill_x, fill_y) = fill.axes();
         let cols: Vec<(i32, bool)> = (vis.x..vis.right())
             .map(|x| {
                 let (s, mid) =
-                    nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill_x, k);
+                    nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill, k);
                 (s.div_euclid(k), mid)
             })
             .collect();
         let rows: Vec<(i32, bool)> = (vis.y..vis.bottom())
             .map(|y| {
                 let (s, mid) =
-                    nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill_y, k);
+                    nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill, k);
                 (s.div_euclid(k), mid)
             })
             .collect();
