@@ -4,7 +4,7 @@
 //! answers.
 
 use crate::Explorer;
-use crate::panereader::{Held, Key, Parts, Reader, Request, Taken};
+use crate::panereader::{Held, Key, Parts, Reader, Request};
 use crate::place::Place;
 use crate::preview::Loaded;
 use repriseapp::{Ctx, Reply};
@@ -32,9 +32,6 @@ pub(crate) struct Pane {
     /// The file it shows, or is waiting to show.
     shown: Option<Key>,
     reader: Reader,
-    /// What a new reader starts from when the old one's thread is gone.
-    parts: Parts,
-    wake: repriseapp::Waker,
     /// The file the read out reads, and when it was asked for.
     read: Option<(Key, Instant)>,
     mono: TextRenderer,
@@ -64,9 +61,7 @@ impl Pane {
         Pane {
             qv: FilePreview::new(empty_facts(), None),
             shown: None,
-            reader: Reader::spawn(parts.clone(), ctx.wake.clone()),
-            parts,
-            wake: ctx.wake.clone(),
+            reader: Reader::spawn(parts, ctx.wake.clone()),
             read: None,
             mono,
             metrics,
@@ -190,18 +185,10 @@ impl Explorer {
             }),
             _ => None,
         };
-        let request = || Request {
-            key: key.clone(),
-            route,
-            max: (room(w), room(h)),
-            scale,
-            entry: entry.clone(),
-        };
-        if !pane.reader.ask(request()) {
-            pane.reader = Reader::spawn(pane.parts.clone(), pane.wake.clone());
-            pane.reader.ask(request());
+        let max = (room(w), room(h));
+        if pane.reader.ask(Request { key: key.clone(), route, max, scale, entry }) {
+            pane.read = Some((key, Instant::now()));
         }
-        pane.read = Some((key, Instant::now()));
         #[cfg(test)]
         {
             pane.started += 1;
@@ -249,17 +236,7 @@ impl Explorer {
     /// read for the one wanted now starts. Some when the pane changed.
     pub(crate) fn take_pane(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let pane = self.pane.as_mut()?;
-        let (key, landed) = match pane.reader.take() {
-            Taken::Answer(key, landed) => (key, landed),
-            Taken::Waiting => return None,
-            Taken::Gone => {
-                pane.reader = Reader::spawn(pane.parts.clone(), pane.wake.clone());
-                pane.read = None;
-                pane.shown = None;
-                self.sync_pane(ctx);
-                return Some(Reply::redraw());
-            }
-        };
+        let (key, landed) = pane.reader.take()?;
         pane.read = None;
         if !self.pane_on() {
             self.pane = None;

@@ -386,7 +386,6 @@ fn a_look_or_text_size_switch_keeps_the_one_read_out() {
     let (_dir, mut ex) = shown(&mut ctx);
     ex.follow_scale(1, &mut ctx);
     let (pane, gate) = gated(&ctx);
-    let fetch = pane.parts.fetch.clone();
     let closed = gate.write().expect("lock");
     ex.pane = Some(pane);
     pick(&mut ex, &["notes.txt"], &mut ctx);
@@ -398,7 +397,6 @@ fn a_look_or_text_size_switch_keeps_the_one_read_out() {
     ctx.theme = glass_theme.with_text_size(200);
     ex.follow_scale(1, &mut ctx);
     let p = ex.pane.as_ref().expect("the pane");
-    assert!(Arc::ptr_eq(&p.parts.fetch, &fetch), "the same reader");
     assert_eq!((p.started, p.reading()), (1, true), "one read out");
     assert_eq!(p.mono_px(), 26);
     drop(closed);

@@ -20,7 +20,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// A file as the pane tells it apart: its path, size, time and
@@ -129,13 +129,6 @@ impl Marks {
     }
 }
 
-pub(crate) enum Taken {
-    Answer(Key, Loaded),
-    Waiting,
-    /// The reader's thread is gone: a new reader takes its place.
-    Gone,
-}
-
 pub(crate) struct Reader {
     ask: Sender<Request>,
     answers: Receiver<(Key, Loaded)>,
@@ -169,12 +162,8 @@ impl Reader {
         self.ask.send(req).is_ok()
     }
 
-    pub(crate) fn take(&self) -> Taken {
-        match self.answers.try_recv() {
-            Ok((key, loaded)) => Taken::Answer(key, loaded),
-            Err(TryRecvError::Empty) => Taken::Waiting,
-            Err(TryRecvError::Disconnected) => Taken::Gone,
-        }
+    pub(crate) fn take(&self) -> Option<(Key, Loaded)> {
+        self.answers.try_recv().ok()
     }
 }
 

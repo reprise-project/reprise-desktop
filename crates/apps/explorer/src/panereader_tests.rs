@@ -199,18 +199,7 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
         ..Parts::unhurried()
     };
     let r = Reader::spawn(parts, Waker::noop());
-    let answer = |r: &Reader| {
-        let end = Instant::now() + Duration::from_secs(60);
-        loop {
-            match r.take() {
-                Taken::Answer(_, l) => return l,
-                Taken::Gone => panic!("the reader's thread died"),
-                Taken::Waiting => {}
-            }
-            assert!(Instant::now() < end, "answered");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    };
+    let answer = |r: &Reader| r.answers.recv_timeout(Duration::from_secs(60)).expect("answered").1;
     assert!(r.ask(request(&font, Route::Font)));
     assert!(matches!(answer(&r), Loaded::Nothing));
     assert!(r.ask(request(&text, Route::Text)));
