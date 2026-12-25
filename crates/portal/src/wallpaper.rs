@@ -23,8 +23,7 @@ const STORE: crate::permit::Store = crate::permit::Store { table: "wallpaper", i
 
 pub struct Wallpaper {
     pub frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
     pub read: Read,
     pub open: Open,
 }
@@ -515,7 +514,7 @@ mod tests {
         let mut xml = String::new();
         let portal = Wallpaper {
             frontend: crate::Frontend::default(),
-            link: None,
+            link: crate::inputlink::tests::idle_link(),
             read: read_picture,
             open: Open::default(),
         };
@@ -593,7 +592,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 read: read_held_open,
                 open: Open::default(),
             })
@@ -667,7 +666,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 read: first_read_held_open,
                 open: Open::default(),
             })
@@ -775,7 +774,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 read: held_or_counted,
                 open: Open::default(),
             })

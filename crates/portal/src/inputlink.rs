@@ -186,8 +186,6 @@ pub struct Link {
     wake: Arc<UnixStream>,
     shared: Arc<Mutex<Shared>>,
     next_id: Arc<AtomicU32>,
-    /// Set by the thread when the connection is lost.
-    dead: Arc<AtomicBool>,
     live_captures: Arc<AtomicUsize>,
     live_shortcuts: Arc<AtomicUsize>,
     /// The lock-screen objects take set_clients (v16).
@@ -526,7 +524,6 @@ impl Link {
             wake: Arc::new(w),
             shared,
             next_id: Arc::new(AtomicU32::new(1)),
-            dead: Arc::new(AtomicBool::new(false)),
             live_captures: Arc::new(AtomicUsize::new(0)),
             live_shortcuts: Arc::new(AtomicUsize::new(0)),
             lock_clients,
@@ -537,12 +534,10 @@ impl Link {
             app_stops: stops_rx,
             stops,
         };
-        let dead = link.dead.clone();
         std::thread::Builder::new()
             .name("reprise-portal-input".into())
             .spawn(move || {
                 run(conn, queue, state, rx, r);
-                dead.store(true, Ordering::Relaxed);
                 if exit_when_lost {
                     log::error!("input link: connection lost; exiting for a restart");
                     std::process::exit(1);
@@ -555,9 +550,6 @@ impl Link {
     /// The Flatpak app ids of the sandboxed clients with a window, or None when the connection is
     /// lost.
     pub fn sandboxed(&self) -> Option<BTreeSet<String>> {
-        if self.dead.load(Ordering::Relaxed) {
-            return None;
-        }
         self.shared.lock().unwrap().sandboxed.clone()
     }
 
@@ -574,7 +566,7 @@ impl Link {
 
     /// Whether [`Link::app_stops`] hears the user's Stop now.
     pub fn tells_stops(&self) -> bool {
-        self.tells_stops && !self.dead.load(Ordering::Relaxed)
+        self.tells_stops
     }
 
     /// The app ids the user stopped sharing with in the compositor's menu, for one listener.
@@ -740,11 +732,6 @@ impl Link {
         let _ = self.tx.send(c);
         let _ = (&*self.wake).write(&[1]);
     }
-}
-
-/// None once the connection is lost: a lost link answers as a missing one.
-pub fn live(link: &Option<Link>) -> Option<&Link> {
-    link.as_ref().filter(|l| !l.dead.load(Ordering::Relaxed))
 }
 
 /// Ours goes to the compositor through the link, the other back to the client from ConnectToEIS.
@@ -1707,6 +1694,16 @@ pub(crate) mod tests {
         Link::start_on(Connection::from_socket(ours).unwrap(), false).unwrap()
     }
 
+    /// A link on a compositor that does nothing with what it is asked.
+    pub(crate) fn idle_link() -> Link {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            fake_compositor(&mut theirs, 2, 18);
+            answer_syncs(&mut theirs);
+        });
+        link_on(ours)
+    }
+
     /// A link on a fake compositor at `version`, which hangs up when the sender sends or drops.
     fn start_with_fake(version: u32) -> (Link, Sender<()>, std::thread::JoinHandle<()>) {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
@@ -2208,23 +2205,6 @@ pub(crate) mod tests {
             let (fd, _peer) = UnixStream::pair().unwrap();
             let _eis = capture.connect_receiver(fd.into(), devices);
             assert_eq!(compositor.join().unwrap(), (Kind::Receiver as u32, devices));
-        }
-    }
-
-    #[test]
-    fn a_lost_connection_takes_the_link_out_of_service() {
-        let (link, hang_up, compositor) = start_with_fake(14);
-        let link = Some(link);
-        assert!(live(&link).is_some(), "the link is live while connected");
-        hang_up.send(()).unwrap();
-        compositor.join().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while live(&link).is_some() {
-            assert!(
-                Instant::now() < deadline,
-                "the link is out of service within 5 s of the hangup"
-            );
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 

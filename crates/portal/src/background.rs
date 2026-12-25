@@ -24,7 +24,7 @@ const SETTLE: Duration = Duration::from_millis(500);
 
 pub struct Background {
     pub frontend: crate::Frontend,
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
     pub ask: Ask,
 }
 
@@ -49,8 +49,7 @@ impl Background {
         self.frontend.check(&hdr).await?;
         // With either list missing, every app with a window would read as in the background, and
         // xdg-desktop-portal kills a background app the user forbade; an error skips the round.
-        let sandboxed = (self.link.as_ref())
-            .and_then(crate::inputlink::Link::sandboxed)
+        let sandboxed = (self.link.sandboxed())
             .ok_or_else(|| zbus::fdo::Error::Failed("no list of sandboxed windows".into()))?;
         let states = blocking::unblock(move || {
             let wl = crate::Wayland::connect().map_err(|e| {
@@ -257,7 +256,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
                 frontend,
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 ask: allow_for_good,
             })
             .await;

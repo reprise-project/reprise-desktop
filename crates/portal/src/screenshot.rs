@@ -32,7 +32,7 @@ const MAX_PIXELS: u64 = 1 << 26;
 
 pub struct Screenshot {
     pub frontend: crate::Frontend,
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
     pub ask: Ask,
     /// The desktop's lock, as the Inhibit monitor follows it.
     pub lock: crate::inhibit::Shared,
@@ -89,14 +89,8 @@ impl Screenshot {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("PickColor for {app_id:?}");
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let pick = crate::inputlink::live(&self.link).map(|l| l.pick_color(&app_id));
-        let answer = match pick {
-            Some(pick) => picked(heard(&request, &pick).await),
-            None => {
-                log::warn!("PickColor: the compositor has no colour picker");
-                (crate::RESPONSE_OTHER, HashMap::new())
-            }
-        };
+        let pick = self.link.pick_color(&app_id);
+        let answer = picked(heard(&request, &pick).await);
         request.end().await;
         Ok(answer)
     }
@@ -157,8 +151,7 @@ impl Screenshot {
             return (crate::RESPONSE_CANCELLED, HashMap::new());
         }
         // Lock mode may have begun since the pick.
-        let desk =
-            crate::inputlink::live(&self.link).and_then(crate::inputlink::Link::lock_mode_screens);
+        let desk = self.link.lock_mode_screens();
         if let Shot::Of(t) = &shot
             && let Some(t) = crate::off_desk([t], desk.as_deref())
         {
@@ -190,13 +183,12 @@ impl Screenshot {
         parent_window: &str,
         delay: Option<u8>,
     ) -> Result<Option<(Shot, u8)>, String> {
-        let link = crate::inputlink::live(&self.link);
         let shot = match plan {
             Plan::Pick(types) => {
                 let owner = self.owner(request, parent_window).await;
                 let parent = owner.handle.clone();
                 let id = app_id.to_string();
-                let desk = link.and_then(crate::inputlink::Link::lock_mode_screens);
+                let desk = self.link.lock_mode_screens();
                 let picked = request.ask(None, move |c| pick(&id, parent, c, types, delay, desk));
                 return picked.await.unwrap_or(Ok(None));
             }
@@ -206,21 +198,15 @@ impl Screenshot {
                 if request.closed() {
                     return Ok(None);
                 }
-                match link.map(|l| l.pick_area(&name, app_id)) {
-                    Some(p) => heard(request, &p).await.map(Shot::Area),
-                    None => return Err("the compositor has no region select".into()),
-                }
+                heard(request, &self.link.pick_area(&name, app_id)).await.map(Shot::Area)
             }
             Plan::Desktop { ask } => {
                 let denied = ask && !self.allowed(request, app_id, parent_window).await;
                 (!denied).then_some(Shot::Desktop)
             }
             Plan::ActiveWindow { ask } => {
-                let Some(query) = link.map(|l| l.active_window()) else {
-                    return Err("the compositor names no active window".into());
-                };
                 // Asked before a prompt, which would take the focus.
-                let Some(window) = query.answer().await else {
+                let Some(window) = self.link.active_window().answer().await else {
                     return Err("no window has the focus".into());
                 };
                 let denied = ask && !self.allowed(request, app_id, parent_window).await;
@@ -779,7 +765,7 @@ mod tests {
     /// The Screenshot answers to each of `calls` from a portal served on `bus` with `link`.
     fn answers(
         bus: &crate::lockmode::tests::Bus,
-        link: Option<crate::inputlink::Link>,
+        link: crate::inputlink::Link,
         calls: &[HashMap<String, Variant<'static>>],
     ) -> Vec<u32> {
         zbus::block_on(async {
@@ -831,14 +817,9 @@ mod tests {
         let checked = [("permission_store_checked", true)];
         let calls =
             [with_target(&checked, TARGET_AREA), with_target(&checked, TARGET_ACTIVE_WINDOW)];
-        let codes = answers(&bus, Some(link_on(ours)), &calls);
+        let codes = answers(&bus, link_on(ours), &calls);
         assert_eq!(codes, [crate::RESPONSE_CANCELLED, crate::RESPONSE_OTHER]);
         compositor.join().unwrap();
-        assert_eq!(
-            answers(&bus, None, &calls),
-            [crate::RESPONSE_OTHER, crate::RESPONSE_OTHER],
-            "without the compositor's link"
-        );
     }
 
     fn never_asked(
@@ -876,7 +857,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Screenshot {
                 frontend,
-                link: Some(link_on(ours)),
+                link: link_on(ours),
                 ask: noted_allowed,
                 lock: crate::inhibit::shared(),
             })
@@ -923,7 +904,7 @@ mod tests {
         let bus = crate::lockmode::tests::bus();
         let calls = [opts(&[("interactive", true)]), with_target(&[], TARGET_WINDOW)];
         assert_eq!(
-            answers(&bus, None, &calls),
+            answers(&bus, crate::inputlink::tests::idle_link(), &calls),
             [crate::RESPONSE_OTHER, crate::RESPONSE_OTHER],
             "with no compositor to list screens and windows from"
         );
@@ -952,7 +933,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Screenshot {
                 frontend,
-                link: Some(link_on(ours)),
+                link: link_on(ours),
                 ask: noted_parent_denied,
                 lock: crate::inhibit::shared(),
             })
@@ -1005,7 +986,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Screenshot {
                 frontend,
-                link: Some(link_on(ours)),
+                link: link_on(ours),
                 ask: never_asked,
                 lock: crate::inhibit::shared(),
             })

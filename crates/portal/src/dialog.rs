@@ -230,7 +230,7 @@ impl Parent {
     /// before a compositor that exports X11 windows, the dialog opens ownerless.
     pub async fn resolve(
         frontend: &crate::Frontend,
-        link: &Option<crate::inputlink::Link>,
+        link: &crate::inputlink::Link,
         handle: &str,
         parent_window: &str,
     ) -> Parent {
@@ -241,9 +241,7 @@ impl Parent {
         let Some(pid) = frontend.requester_pid(handle).await else {
             return ownerless();
         };
-        let Some(export) = crate::inputlink::live(link).map(|l| l.export_x11(xid, pid)) else {
-            return ownerless();
-        };
+        let export = link.export_x11(xid, pid);
         match reprisebus::or_late(EXPORT_WAIT, export.answer()).await.flatten() {
             Some(h) => Parent { handle: Some(h), _export: Some(export) },
             None => ownerless(),

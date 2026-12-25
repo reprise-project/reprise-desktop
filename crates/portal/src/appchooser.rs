@@ -48,12 +48,11 @@ pub struct Output {
 pub struct AppChooser {
     live: Arc<Mutex<HashMap<String, Sender<String>>>>,
     frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    link: Option<crate::inputlink::Link>,
+    link: crate::inputlink::Link,
 }
 
 impl AppChooser {
-    pub fn new(frontend: crate::Frontend, link: Option<crate::inputlink::Link>) -> Self {
+    pub fn new(frontend: crate::Frontend, link: crate::inputlink::Link) -> Self {
         AppChooser { live: Arc::default(), frontend, link }
     }
 }

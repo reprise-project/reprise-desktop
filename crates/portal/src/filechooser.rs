@@ -122,8 +122,7 @@ fn reply(out: &Output, filters: &[Filter]) -> (u32, HashMap<String, OwnedVariant
 
 pub struct FileChooser {
     pub frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
 }
 
 /// SaveFile's starting name: `current_file`'s file name, else the last

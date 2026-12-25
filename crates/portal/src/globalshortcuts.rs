@@ -3,7 +3,7 @@
 //! session is open; a sandboxed app's session holds it only once the app owns the entries
 //! (`owns`). The permit answer is kept in config.toml (`shortcutconf`).
 
-use crate::inputlink::{Link, MAX_SHORTCUTS, ShortcutEvent, ShortcutsHandle, live};
+use crate::inputlink::{Link, MAX_SHORTCUTS, ShortcutEvent, ShortcutsHandle};
 use crate::permit::Answer;
 use crate::shortcutconf::{self, Entry, Wanted};
 use crate::{RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionKind, Sessions};
@@ -34,9 +34,7 @@ struct Live {
 
 pub struct GlobalShortcuts {
     pub sessions: Sessions,
-    /// None when the compositor offered no `reprise_input_v1`; sessions
-    /// then fail, as they do on a compositor without `create_shortcuts`.
-    pub link: Option<Link>,
+    pub link: Link,
     pub frontend: crate::Frontend,
     pub config: Config,
 }
@@ -299,9 +297,7 @@ impl GlobalShortcuts {
         );
         let attach = match unowned {
             true => {
-                let link = live(&self.link);
-                let made =
-                    link.and_then(|l| go_live(l, conn, &self.sessions, key, &app, self.config));
+                let made = go_live(&self.link, conn, &self.sessions, key, &app, self.config);
                 if made.is_none() {
                     log::warn!(
                         "GlobalShortcuts: {app:?} binds with no compositor object: the link is gone or {MAX_SHORTCUTS} are open"
@@ -379,15 +375,11 @@ impl GlobalShortcuts {
             );
             return Ok((RESPONSE_OTHER, Results::new()));
         }
-        let Some(link) = live(&self.link) else {
-            log::warn!("GlobalShortcuts: refusing {app_id:?}: the compositor's input link is gone");
-            return Ok((RESPONSE_OTHER, Results::new()));
-        };
         log::info!("GlobalShortcuts.CreateSession {} for {app_id:?}", session_handle.as_str());
         let sandboxed = self.frontend.sandboxed_app(session_handle.as_str()).await;
         let key = session_handle.as_str();
         let live = match owns(&doc, &app_id, sandboxed) {
-            true => match go_live(link, conn, &self.sessions, key, &app_id, self.config) {
+            true => match go_live(&self.link, conn, &self.sessions, key, &app_id, self.config) {
                 Some(l) => Some(l),
                 None => {
                     log::warn!(
@@ -757,7 +749,7 @@ mod tests {
             let sessions = Sessions::default();
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
-                link: Some(link.clone()),
+                link: link.clone(),
                 frontend,
                 config: host_shortcuts,
             })
@@ -865,7 +857,7 @@ mod tests {
             let sessions = Sessions::default();
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 frontend,
                 config,
             })

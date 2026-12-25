@@ -665,7 +665,7 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     handle: &ObjectPath<'_>,
     asker: &Caller,
     app_id: &str,
-    (link, parent_window): (&Option<inputlink::Link>, &str),
+    (link, parent_window): (&inputlink::Link, &str),
     on_leave: OnLeave,
     dialog: impl FnOnce(Option<String>, Asker, Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
@@ -835,7 +835,7 @@ type Sessions = Arc<Mutex<HashMap<String, SessionData>>>;
 struct ScreenCast {
     sessions: Sessions,
     frontend: Frontend,
-    link: Option<inputlink::Link>,
+    link: inputlink::Link,
     screens: Arc<dyn Screens>,
     lock: inhibit::Shared,
     grants: grants::Grants,
@@ -847,10 +847,10 @@ const GRANT_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Whether a ScreenCast Start from process `pid` skips the dialog: it runs the installed screen
 /// recorder and the compositor granted it, for a recording the user asked for (`trusted::Grants`).
-async fn recorder_granted(pid: u32, link: Option<&inputlink::Link>) -> bool {
-    let Some(link) = link.filter(|_| trusted::runs_recorder(pid)) else {
+async fn recorder_granted(pid: u32, link: &inputlink::Link) -> bool {
+    if !trusted::runs_recorder(pid) {
         return false;
-    };
+    }
     let until = std::time::Instant::now() + GRANT_WAIT;
     loop {
         if link.take_recorder_grant(pid) {
@@ -970,7 +970,7 @@ impl ScreenCast {
         let key = session_handle.to_string();
         let caller = trusted::session_caller(conn, &key).await;
         let pick = match caller {
-            Some(pid) if recorder_granted(pid, self.link.as_ref()).await => {
+            Some(pid) if recorder_granted(pid, &self.link).await => {
                 log::info!("Start: the screen recorder (pid {pid}) casts every screen");
                 Pick::Recorder
             }
@@ -987,7 +987,7 @@ impl ScreenCast {
             owner.insert(resolved.await).handle.clone()
         };
         // A share is only allowed on while the compositor can say that the user stopped it.
-        let going_on = (self.link.as_ref()).filter(|l| l.tells_stops()).map(|_| &*self.lock);
+        let going_on = self.link.tells_stops().then_some(&*self.lock);
         let started = pick_and_cast(
             &self.sessions,
             &request,
@@ -996,7 +996,7 @@ impl ScreenCast {
             &app_id,
             parent,
             pick,
-            inputlink::live(&self.link),
+            &self.link,
             &self.screens,
             going_on,
             stops::Kind::Screen,
@@ -1161,7 +1161,7 @@ pub(crate) async fn pick_and_cast(
     app_id: &str,
     parent: impl Future<Output = Option<String>>,
     pick: Pick,
-    link: Option<&inputlink::Link>,
+    link: &inputlink::Link,
     screens: &Arc<dyn Screens>,
     going_on: Option<&inhibit::Inhibits>,
     kind: stops::Kind,
@@ -1176,7 +1176,7 @@ pub(crate) async fn pick_and_cast(
     };
     let going_on = (going_on.filter(|_| pick == Pick::Ask))
         .and_then(|shares| Some((shares, shares::Asker::of(app_id, key)?)));
-    let stops_link = link.filter(|_| pick == Pick::Ask);
+    let stops_link = (pick == Pick::Ask).then_some(link);
     let mut stops = stops_link.map(|l| l.stops().count(app_id));
     let mut kept = None;
     // Remote control's Start answers for its own permission.
@@ -1210,7 +1210,7 @@ pub(crate) async fn pick_and_cast(
         Pick::Recorder => cast::Capturer::Recorder,
     };
     let session = Some((sessions, key));
-    let desk = link.and_then(inputlink::Link::lock_mode_screens);
+    let desk = link.lock_mode_screens();
     let listed = {
         let (desk, screens) = (desk.clone(), screens.clone());
         request.ask(None, move |_| screens.list(desk.as_deref()))
@@ -1280,7 +1280,7 @@ pub(crate) async fn pick_and_cast(
         }
     };
     // Lock mode may have begun while the dialog was up.
-    let desk = link.and_then(inputlink::Link::lock_mode_screens);
+    let desk = link.lock_mode_screens();
     if let Some(t) = off_desk(chosen.targets.iter().map(|(t, _)| t), desk.as_deref()) {
         log::info!("Start: {t:?} shows only this computer's lock now");
         return Err(RESPONSE_OTHER);
@@ -2023,7 +2023,7 @@ impl Session {
 /// Serve every interface on a new session-bus connection; `BUS_NAME` is
 /// requested once `frontend` is known.
 async fn serve(
-    link: Option<inputlink::Link>,
+    link: inputlink::Link,
     notes: notification::Shared,
     notices: remotenotice::Notices,
     inhibits: inhibit::Shared,
@@ -2185,21 +2185,13 @@ fn main() {
         }
     };
     log::info!("serving {BUS_NAME}");
-    // The compositor's input link backs RemoteDesktop, InputCapture,
-    // GlobalShortcuts, Background, PickColor and X11 dialog parents; without it those answer
-    // but grant nothing.
-    let link = match inputlink::Link::start() {
-        Ok(l) => Some(l),
-        Err(e) => {
-            log::warn!(
-                "input link: {e}; RemoteDesktop, InputCapture, GlobalShortcuts, Background and PickColor disabled"
-            );
-            None
-        }
-    };
-    if let Some(l) = &link {
-        dialog::tell(l.clone());
-    }
+    let link = inputlink::Link::start().unwrap_or_else(|e| {
+        log::error!(
+            "input link: {e}; the compositor offers it only to a portal in /usr/bin or /usr/local/bin"
+        );
+        std::process::exit(1);
+    });
+    dialog::tell(link.clone());
     let background_link = link.clone();
     let stops_link = link.clone();
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
@@ -2210,7 +2202,7 @@ fn main() {
         let forget = grants::Forget {
             grants,
             sessions: sessions.clone(),
-            stops: link.as_ref().map(|l| l.stops().clone()),
+            stops: link.stops().clone(),
             host_only: Default::default(),
         };
         let inhibits = inhibit::shared();
@@ -2244,13 +2236,9 @@ fn main() {
         zruntime::spawn(remotenotice::watch(conn.clone(), forget, notices)).detach();
         let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
-        if let Some(link) = stops_link {
-            let lock = inhibits.clone();
-            zruntime::spawn(follow_stops(conn.clone(), sessions.clone(), lock, link)).detach();
-        }
-        if let Some(link) = background_link {
-            zruntime::spawn(background::announce(conn.clone(), link)).detach();
-        }
+        let lock = inhibits.clone();
+        zruntime::spawn(follow_stops(conn.clone(), sessions.clone(), lock, stops_link)).detach();
+        zruntime::spawn(background::announce(conn.clone(), background_link)).detach();
         owner::exit_with(compositor);
         watch_frontends(conn, changes, frontend, sessions, inhibits).await;
         std::future::pending::<()>().await;
@@ -2897,7 +2885,7 @@ mod tests {
     async fn close_cancels<I, B>(
         bus: &crate::lockmode::tests::Bus,
         (iface, method): (&str, &str),
-        serve: impl FnOnce(Frontend, Option<inputlink::Link>) -> I,
+        serve: impl FnOnce(Frontend, inputlink::Link) -> I,
         body: impl FnOnce(ObjectPath<'static>) -> B,
         left: bool,
     ) -> bool
@@ -2911,7 +2899,7 @@ mod tests {
         let mut served = None;
         let (client, portal) = portal_with(bus, |frontend| {
             served = Some(frontend.clone());
-            serve(frontend, Some(link_on(ours)))
+            serve(frontend, link_on(ours))
         })
         .await;
         let frontend = served.unwrap();
