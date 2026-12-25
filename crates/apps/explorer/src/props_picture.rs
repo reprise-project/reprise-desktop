@@ -192,7 +192,7 @@ impl Explorer {
         let p = self.props.as_mut()?;
         let landed = p.picks.picture.icon_job.as_ref()?.take()?;
         p.picks.picture.icon_job = None;
-        let sheet = p.id();
+        let sheet = p.id;
         let is_box = |d: &Dialog| matches!(d, Dialog::ChangeIcon { .. });
         let (picture, canvas) = match landed {
             Ok(own) => own,

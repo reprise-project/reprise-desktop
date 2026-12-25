@@ -222,8 +222,7 @@ pub struct Props {
     /// The names read for the owner and permissions, kept while the sheet is up.
     pub(crate) names: Names,
     pub(crate) asked: Asked,
-    /// Which opening of the sheet window this is ([`crate::dialogs::SheetId`]).
-    pub(crate) opened: u64,
+    pub(crate) id: crate::dialogs::SheetId,
 }
 
 pub fn bin_facts(info: &FileInfo, t: Option<&Trashed>, is_12h: bool) -> filesheet::BinFacts {
@@ -268,10 +267,6 @@ fn bin_size(info: &FileInfo) -> String {
 }
 
 impl Props {
-    pub(crate) fn id(&self) -> crate::dialogs::SheetId {
-        crate::dialogs::SheetId { win: PROPS, opened: self.opened }
-    }
-
     pub fn general(&self) -> &Form {
         &self.sheet.pages[0]
     }

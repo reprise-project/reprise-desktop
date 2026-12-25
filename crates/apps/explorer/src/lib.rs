@@ -598,8 +598,9 @@ pub struct Explorer {
     /// Ctrl+wheel turned short of a whole notch; a pointer event other than the wheel's drops it.
     wheel_size: reprisekit::pointer::WheelCarry,
     /// A sheet read and waiting for its icons to land before it goes up; for the open sheet read
-    /// again after its Apply, that sheet's [`dialogs::SheetId::opened`].
-    props_due: Option<(props_host::SheetRead, repriseapp::iconjobs::IconWaits, Option<u64>)>,
+    /// again after its Apply, that sheet.
+    props_due:
+        Option<(props_host::SheetRead, repriseapp::iconjobs::IconWaits, Option<dialogs::SheetId>)>,
     /// How many sheets have opened ([`Explorer::next_sheet`]).
     sheets_opened: u64,
     /// Space's preview of the selected item, in its own modeless window.

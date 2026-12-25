@@ -45,8 +45,8 @@ impl Action {
     }
 
     /// The action asked for by the sheet `sheet`.
-    pub(crate) fn of(self, sheet: crate::dialogs::SheetId) -> Action {
-        Action { sheet: Some(sheet), ..self }
+    pub(crate) fn of(self, sheet: impl Into<Option<crate::dialogs::SheetId>>) -> Action {
+        Action { sheet: sheet.into(), ..self }
     }
 }
 

@@ -231,7 +231,7 @@ fn props(info: FileInfo) -> Props {
         walk: Default::default(),
         names: Default::default(),
         asked: Default::default(),
-        opened: 0,
+        id: crate::dialogs::SheetId { win: PROPS, opened: 0 },
         info,
         sheet,
     }
@@ -912,7 +912,7 @@ fn change_opens_the_chooser_with_always_checked_and_greyed() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     sheet_up(&mut ex, &path, &mut ctx);
-    let sheet = ex.props.as_ref().map(|p| p.id());
+    let sheet = ex.props.as_ref().map(|p| p.id);
     ex.choose_program_for(&path, sheet, &mut ctx);
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
     match ex.dialogs.up_mut() {
@@ -1446,12 +1446,12 @@ fn apply_keeps_the_sheet_on_its_tab() {
         p.sheet.open_mut().set_check(READ_ONLY, true);
         p.sheet.tabs.open = tab;
         let was = p.sheet.tabs.labels[tab].clone();
-        let opened = p.opened;
+        let id = p.id;
         ex.props_outcome(propsheet::Event::Apply, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             ex.acting.is_empty() && ex.props_due.is_none()
         });
-        assert_eq!(ex.props.as_ref().map(|p| p.opened), Some(opened));
+        assert_eq!(ex.props.as_ref().map(|p| p.id), Some(id));
         assert_eq!(open_tab(&ex), was, "{} stays on {was}", path.display());
     }
     sheet_up(&mut ex, &shell, &mut ctx);
@@ -1723,7 +1723,7 @@ fn change_reads_a_links_target_off_the_loop() {
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     sheet_up(&mut ex, &link, &mut ctx);
-    let sheet = ex.props.as_ref().map(|p| p.id());
+    let sheet = ex.props.as_ref().map(|p| p.id);
     ex.held = Some(gate.clone());
     ex.choose_program_for(&link, sheet, &mut ctx);
     assert!(ex.dialog().is_none(), "no chooser before the read lands");
@@ -1816,7 +1816,7 @@ fn closing_the_sheet_takes_its_change_chooser_and_leaves_the_other_boxes() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&path, "notes.txt", "notes.txt", &mut ctx);
-    let sheet = ex.props.as_ref().map(|p| p.id());
+    let sheet = ex.props.as_ref().map(|p| p.id);
     ex.choose_program_for(&path, sheet, &mut ctx);
     ex.message_box("Explorer", "x", &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
@@ -2002,7 +2002,7 @@ fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
     let gone = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-    let sheet = ex.props.as_ref().expect("the sheet").id();
+    let sheet = ex.props.as_ref().expect("the sheet").id;
     ex.attrs_written(Err(gone), &f, &f, false, sheet, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_some(), "the sheet stays up");
@@ -2120,7 +2120,7 @@ fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     sheet_up(&mut ex, &a, &mut ctx);
-    let id = ex.props.as_ref().expect("a's sheet").id();
+    let id = ex.props.as_ref().expect("a's sheet").id;
     let advanced = propsheet::Event::Page(0, form::Event::Pressed(ADVANCED));
     ex.props_outcome(advanced, &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -2289,14 +2289,14 @@ fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sh
     press_held(&mut ex, Sheet::Apply, &gate, &mut ctx);
     ex.props_event(repriseapp::Event::CloseRequest, &mut ctx);
     sheet_up(&mut ex, &a, &mut ctx);
-    let reopened = ex.props.as_ref().expect("the sheet").id();
+    let reopened = ex.props.as_ref().expect("the sheet").id;
     drop(writing);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
         ex.acting.is_empty() && ex.props_due.is_none()
     });
     assert!(b.exists(), "the rename landed");
     let p = ex.props.as_ref().expect("the reopened sheet stays up");
-    assert_eq!(p.id(), reopened);
+    assert_eq!(p.id, reopened);
     assert_eq!(p.info.path, b);
     assert_eq!(p.title(), "b.txt Properties");
 }

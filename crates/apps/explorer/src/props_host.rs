@@ -148,7 +148,7 @@ impl Explorer {
     pub(crate) fn land_sheet_defaults(&mut self, ctx: &mut Ctx) {
         let blank = (self.props.as_ref())
             .filter(|p| self.defaults_read.is_some() && p.info.opens_with.as_deref() == Some(""))
-            .map(|p| (p.id(), p.info.path.clone()));
+            .map(|p| (p.id, p.info.path.clone()));
         let Some((sheet, path)) = blank else {
             return;
         };
@@ -253,7 +253,7 @@ impl Explorer {
     #[cfg(test)]
     pub(crate) fn read_sheet_again(&mut self, path: &Path, ctx: &mut Ctx) {
         let g = self.sheet_reader(ctx).one(path, "").expect("the file read");
-        let id = self.props.as_ref().expect("a sheet").id();
+        let id = self.props.as_ref().expect("a sheet").id;
         let read = SheetRead::One(g, String::new());
         self.refresh_sheet(id, &[path.to_path_buf()], read, ctx);
     }
@@ -274,7 +274,7 @@ impl Explorer {
         if matches!(self.props_due, Some((_, _, None))) {
             return Reply::redraw_all();
         }
-        self.due_sheet(read, Some(id.opened), ctx)
+        self.due_sheet(read, Some(id), ctx)
     }
 
     /// The sheet a write for `was` that sheet `id` asked for reads again: `id` while it is up,
@@ -285,10 +285,10 @@ impl Explorer {
             Some(set) => &set.paths[..],
             None => std::slice::from_ref(&p.info.path),
         };
-        (self.sheet_up(id) || shown == was).then(|| p.id())
+        (self.sheet_up(id) || shown == was).then_some(p.id)
     }
 
-    fn due_sheet(&mut self, read: SheetRead, refresh: Option<u64>, ctx: &mut Ctx) -> Reply {
+    fn due_sheet(&mut self, read: SheetRead, refresh: Option<SheetId>, ctx: &mut Ctx) -> Reply {
         if let SheetRead::One(g, _) | SheetRead::Bin(g, _) = &read {
             ctx.icons.put_files_at(g.files.clone(), g.scale);
         }
@@ -301,7 +301,7 @@ impl Explorer {
         let Some((read, _, refresh)) = self.props_due.take() else {
             return Reply::none();
         };
-        if refresh.is_some_and(|n| self.props.as_ref().map(|p| p.opened) != Some(n)) {
+        if refresh.is_some_and(|n| self.props.as_ref().map(|p| p.id) != Some(n)) {
             return Reply::none();
         }
         let mut waits = IconWaits::default();
@@ -342,7 +342,7 @@ impl Explorer {
             _ => None,
         };
         if let Some(p) = &mut props {
-            p.opened = refresh.unwrap_or_else(|| self.next_sheet());
+            p.id = refresh.unwrap_or_else(|| self.next_sheet(PROPS));
             // A sheet read again keeps the names it had.
             if let (Some(was), Some(rights), Some(_)) = (&mut self.props, &rights, refresh) {
                 p.names = std::mem::take(&mut was.names);
@@ -464,7 +464,7 @@ impl Explorer {
             walk: Default::default(),
             names: Default::default(),
             asked: Default::default(),
-            opened: 0,
+            id: SheetId { win: PROPS, opened: 0 },
             sheet,
         }
     }
@@ -519,7 +519,7 @@ impl Explorer {
             walk: Default::default(),
             names: Default::default(),
             asked: Default::default(),
-            opened: 0,
+            id: SheetId { win: PROPS, opened: 0 },
             sheet,
         }
     }
@@ -580,7 +580,7 @@ impl Explorer {
             walk: Default::default(),
             names: Default::default(),
             asked: Default::default(),
-            opened: 0,
+            id: SheetId { win: PROPS, opened: 0 },
             sheet,
         }
     }
@@ -697,7 +697,7 @@ impl Explorer {
             walk: Default::default(),
             names: Default::default(),
             asked: Default::default(),
-            opened: 0,
+            id: SheetId { win: PROPS, opened: 0 },
             info,
             sheet,
         };
@@ -798,7 +798,7 @@ impl Explorer {
             walk: Default::default(),
             names: Default::default(),
             asked: Default::default(),
-            opened: 0,
+            id: SheetId { win: PROPS, opened: 0 },
             set: Some(set),
             sheet,
         })
@@ -982,7 +982,7 @@ impl Explorer {
                 }
                 if let form::Event::Pressed(CHANGE) = ev
                     && let Some((path, sheet)) =
-                        (self.props.as_ref()).map(|p| (p.info.path.clone(), p.id()))
+                        (self.props.as_ref()).map(|p| (p.info.path.clone(), p.id))
                 {
                     return self.change_default(&path, sheet, ctx);
                 }
@@ -1034,7 +1034,7 @@ impl Explorer {
     fn find_target(&mut self, ctx: &mut Ctx) -> Reply {
         let Some((l, page, path, sheet)) = self.props.as_ref().and_then(|p| {
             let page = filesheet::shortcut_of(&p.sheet.pages)?;
-            Some((p.info.launcher.clone()?, page, p.info.path.clone(), p.id()))
+            Some((p.info.launcher.clone()?, page, p.info.path.clone(), p.id))
         }) else {
             return Reply::none();
         };
@@ -1063,7 +1063,7 @@ impl Explorer {
         let Some(p) = self.props.as_ref() else {
             return Reply::none();
         };
-        let sheet = p.id();
+        let sheet = p.id;
         if p.labelling {
             return Reply::none();
         }
@@ -1462,7 +1462,7 @@ impl Explorer {
         let Some(p) = self.props.as_ref().filter(|p| !p.dirty()) else {
             return Reply::none();
         };
-        let (sheet, one) = (p.id(), p.info.path.clone());
+        let (sheet, one) = (p.id, p.info.path.clone());
         match p.set.as_ref().map(|s| s.paths.clone()) {
             Some(all) if all.iter().any(|a| paths.contains(a)) => {
                 self.finish_set_props(all.clone(), &all, false, sheet, ctx)
@@ -1474,7 +1474,7 @@ impl Explorer {
 
     pub(crate) fn attrs_confirmed(&mut self, a: AttrConfirm, ctx: &mut Ctx) -> Reply {
         let tree = attr_tree_picked(&a.form);
-        let Some((info, sheet)) = self.props.as_ref().map(|p| (p.info.clone(), p.id())) else {
+        let Some((info, sheet)) = self.props.as_ref().map(|p| (p.info.clone(), p.id)) else {
             return Reply::redraw_all();
         };
         if let Some(paths) = a.set {
@@ -1583,7 +1583,7 @@ impl Explorer {
         icon: Option<String>,
         ctx: &mut Ctx,
     ) {
-        let Some(p) = self.props.as_mut().filter(|p| p.id() == sheet) else {
+        let Some(p) = self.props.as_mut().filter(|p| p.id == sheet) else {
             return;
         };
         p.general_mut().set_text("v_opens", &name);
