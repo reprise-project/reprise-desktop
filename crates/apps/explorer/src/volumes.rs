@@ -853,7 +853,7 @@ fn removed_balloon((summary, body): (String, String)) {
 fn refused_label(fs_type: &str, label: &str) -> Option<String> {
     // A label tool UDisks2 runs (e2label, fatlabel) may read a leading hyphen as an option.
     if label.starts_with('-') {
-        return Some(leading_hyphen());
+        return Some(tr!("volumes-leading-hyphen-a-drive-s-name-cannot-start"));
     }
     if let Some(bad) = reprisefs::udisks::label_refuses(fs_type, label) {
         return Some(bad_char_text(bad));
@@ -870,16 +870,9 @@ pub(crate) fn is_disk_image(it: &Item) -> bool {
 pub(crate) fn system_drive() -> String {
     tr!("volumes-system-drive-reprise-doesn-t-rename-the-system")
 }
-pub(crate) fn read_only_drive(name: &str) -> String {
-    tr!("volumes-read-only-drive", name = name)
-}
 fn drive_changed() -> String {
     tr!("volumes-drive-changed-the-drive-changed-nothing-was-renamed")
 }
-fn leading_hyphen() -> String {
-    tr!("volumes-leading-hyphen-a-drive-s-name-cannot-start")
-}
-
 /// What the Rename box opens with: the file system's label, else the name the system gives the
 /// volume.
 pub(crate) fn label_text(v: &Volume) -> String {
@@ -899,15 +892,6 @@ pub(crate) fn bad_char_text(bad: BadLabelChar) -> String {
             tr!("volumes-bad-char-listed", chars = spaced.join(" "))
         }
     }
-}
-
-/// The Rename box's balloon on a key past a drive name's `n` characters.
-pub(crate) fn label_limit_text(n: usize) -> String {
-    tr!("volumes-label-limit", n = n.to_string())
-}
-
-pub(crate) fn label_limit_title() -> String {
-    tr!("volumes-label-limit-title")
 }
 
 fn too_long_text(limit: Option<usize>) -> String {

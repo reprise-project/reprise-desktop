@@ -278,7 +278,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
                     out.push(other(
                         &tr!("import-input-method"),
                         &format!("{kind}: {id}"),
-                        super::ime(),
+                        tr!("import-ime-why"),
                     ));
                 }
             }

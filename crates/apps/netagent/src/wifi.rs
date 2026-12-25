@@ -137,11 +137,6 @@ fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
     }
 }
 
-/// A wrong MACsec key still connects.
-pub fn macsec_note() -> String {
-    tr!("netagent-macsec-note")
-}
-
 /// While WPS push-button pairing runs.
 pub fn wps() -> String {
     tr!("netagent-wps")
@@ -1004,7 +999,8 @@ mod tests {
                 let mut note =
                     st.remember.greyed.map(|g| wrap(&note(g, what(st.secret)))).unwrap_or_default();
                 if st.secret == Secret::MacsecCak {
-                    note.extend(wrap(&macsec_note()));
+                    // A wrong MACsec key still connects.
+                    note.extend(wrap(&tr!("netagent-macsec-note")));
                 }
                 let fields = match tls.is_empty() {
                     true => vec![field(st.secret)],

@@ -141,11 +141,6 @@ pub fn calculating() -> String {
 }
 
 pub const NAME: &str = "name";
-/// What a reader calls the name field, which no label names.
-pub fn name_field() -> String {
-    tr!("filesheet-name-field")
-}
-
 /// Opens with `name` selected, so typing replaces it.
 fn name_edit(rect: Rect, name: &str) -> Item {
     Item::new(
@@ -157,7 +152,8 @@ fn name_edit(rect: Rect, name: &str) -> Item {
             enabled: true,
         },
     )
-    .named(name_field())
+    // What a reader calls the field, which no label names.
+    .named(tr!("filesheet-name-field"))
 }
 pub const READ_ONLY: &str = "readonly";
 pub const ALLOW_GROUP: &str = "allow_group";

@@ -359,9 +359,7 @@ impl MenuKind {
             MenuKind::Entries(entries) => entries.get(idx)?.tip().map(String::from),
             MenuKind::Documents { tips, .. } => tips.get(idx).cloned().flatten(),
             MenuKind::StartPanel { rows } => match rows.get(idx) {
-                Some(Some(StartRow::CannotUninstall)) => {
-                    Some(crate::startmenu::no_packagekit_tip())
-                }
+                Some(Some(StartRow::CannotUninstall)) => Some(tr!("start-tip-no-packagekit")),
                 Some(Some(StartRow::OnDesktop)) => Some(crate::startmenu::on_desktop_tip()),
                 _ => None,
             },

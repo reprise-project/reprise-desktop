@@ -21,14 +21,6 @@ pub fn unavailable() -> String {
     tr!("lock-unavailable")
 }
 
-pub fn expired_summary() -> String {
-    tr!("lock-expired-summary")
-}
-
-pub fn expired_body() -> String {
-    tr!("lock-expired-body")
-}
-
 /// On PAM_MAXTRIES: too many fingers did not match.
 pub fn finger_too_many() -> String {
     tr!("lock-finger-too-many")

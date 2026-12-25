@@ -31,10 +31,6 @@ impl Fields {
     }
 }
 
-fn detail_text() -> String {
-    tr!("locationprompt-detail-text")
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answer {
     pub allow: bool,
@@ -76,7 +72,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let wrap = |body: &str| crate::text::wrap(text, body, col, px).into_iter().map(String::from);
     let question: Vec<String> = wrap(&f.question()).collect();
     let detail_y = TEXT_Y + question.len() as i32 * LINE_H + GAP;
-    let detail: Vec<String> = wrap(&detail_text()).collect();
+    let detail: Vec<String> = wrap(&tr!("locationprompt-detail-text")).collect();
     let check_y = (detail_y + detail.len() as i32 * LINE_H + GAP).max(ICON_XY.1 + ICON + GAP);
     let button_y = check_y + LINE_H + BUTTON_GAP_Y;
     Plan { question, detail, detail_y, check_y, button_y }

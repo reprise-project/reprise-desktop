@@ -459,10 +459,6 @@ fn loading() -> String {
     tr!("permit-preview-loading")
 }
 
-fn cannot_show() -> String {
-    tr!("permit-preview-cannot-show")
-}
-
 /// The picture at `path` fitted inside [`PREVIEW_MAX`], None where the desktop would show none.
 fn preview(path: &std::path::Path) -> Option<Canvas> {
     let file = std::fs::File::open(path).ok()?;
@@ -483,7 +479,7 @@ fn show_preview(form: &mut Form, picture: Option<Canvas>) {
             form.set_enabled("allow", true);
             Vec::new()
         }
-        None => vec![cannot_show()],
+        None => vec![tr!("permit-preview-cannot-show")],
     };
     form.set_lines("status", &status);
 }
@@ -754,10 +750,10 @@ mod tests {
             assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
         }
         let previewed = Input { preview: Some("/proc/1/fd/9".into()), ..input };
-        for status in [loading(), cannot_show()] {
+        for status in [loading(), tr!("permit-preview-cannot-show")] {
             let over = crate::dialog::overflows(|theme, text| {
                 let mut f = build_form(Kind::Wallpaper, &previewed, text, theme);
-                if status == cannot_show() {
+                if status == tr!("permit-preview-cannot-show") {
                     show_preview(&mut f, None);
                 }
                 f
@@ -1445,7 +1441,7 @@ mod tests {
         let (_, mut f) = wallpaper();
         show_preview(&mut f, None);
         assert!(!allow_enabled(&f));
-        assert_eq!(status(&f), [cannot_show()]);
+        assert_eq!(status(&f), [tr!("permit-preview-cannot-show")]);
         assert_eq!(f.item("preview").unwrap().control, Control::Monitor(Screen::Black));
         assert_ne!(f.key(Key::Access('a')), Event::Pressed("allow"));
         assert_eq!(allow_answers(f), Answer::Dismissed);

@@ -1322,7 +1322,7 @@ pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
 
 #[test]
 fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_reader() {
-    use crate::startmenu::{Uninstall, no_packagekit_tip};
+    use crate::startmenu::Uninstall;
     let mut h = accessories_cascade();
     let id = h.state.app_index[0].id.clone();
     h.state.app_uninstall.insert(id, Uninstall::Greyed);
@@ -1335,7 +1335,7 @@ fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_read
     let r = m.layout.rows[row.expect("an Uninstall row")];
     let (x, y) = (m.x + r.x + r.width / 2, m.y + r.y + r.height / 2);
     let first = m.y + m.layout.rows[0].y + 2;
-    let why = no_packagekit_tip();
+    let why = tr!("start-tip-no-packagekit");
     let tree = h.state.menus_access().unwrap();
     assert!((tree.nodes()).any(|(_, n)| n.description() == Some(why.as_str())));
 

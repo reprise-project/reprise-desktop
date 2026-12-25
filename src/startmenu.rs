@@ -361,10 +361,6 @@ pub(crate) fn on_desktop_tip() -> String {
     tr!("start-tip-on-desktop")
 }
 
-pub(crate) fn no_packagekit_tip() -> String {
-    tr!("start-tip-no-packagekit")
-}
-
 impl Uninstall {
     pub fn of(remover: reprisefs::software::Remover, packagekit: bool, flatpak: bool) -> Uninstall {
         use reprisefs::software::Remover;

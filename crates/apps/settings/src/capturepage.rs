@@ -81,11 +81,6 @@ const DELAY_X: i32 = X + 252;
 const DELAY_W: i32 = 40;
 const MICROPHONE_X: i32 = X + 160;
 
-/// The screen rate row's text under Constant bitrate, which codes the screen at most this often.
-fn constant_screen_rate() -> String {
-    tr!("capturepage-screen-rate-60-at-most")
-}
-
 fn bar(a: Area, track: &'static str, value: &'static str, name: &str, y: i32) -> [Item; 2] {
     let w = a.track(Area::MIN.gright() - CONTROL_X - VALUE_W - 6);
     let r = Rect::new(CONTROL_X, y - 6, w, trackbar::HEIGHT);
@@ -385,7 +380,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     }
     form.set_enabled(AUDIO_VBR, s.screenshot_record_sound && s.recording_audio_codec == "opus");
     let screen_rate = match s.recording_rate.as_str() {
-        "constant" => constant_screen_rate(),
+        "constant" => tr!("capturepage-screen-rate-60-at-most"),
         _ => (RECORD_FRAME_RATES[0].1)(),
     };
     set_row(form, FRAME_RATE, 0, &screen_rate);

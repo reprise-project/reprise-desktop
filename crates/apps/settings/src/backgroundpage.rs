@@ -37,13 +37,6 @@ const USE_FOR_LABEL: &str = "use_for_label";
 pub fn all_desktops() -> String {
     tr!("backgroundpage-all-desktops")
 }
-pub fn all_monitors() -> String {
-    tr!("backgroundpage-all-monitors")
-}
-/// The first Use for row with both desktops and monitors listed.
-pub fn everywhere() -> String {
-    tr!("backgroundpage-everywhere")
-}
 pub const POSITION: &str = "wallpaper_position";
 /// `[folders] hide_extensions`, which Explorer reads too: live while the desktop shows no files.
 pub const EXTENSIONS: &str = "extensions";
@@ -119,10 +112,6 @@ pub fn builtin_label(b: Builtin) -> String {
         Variant::Grey { dark: false } => tr!("backgroundpage-variant-grey", cap = cap),
         Variant::Grey { dark: true } => tr!("backgroundpage-variant-grey-dark", cap = cap),
     }
-}
-
-pub fn builtin_detail() -> String {
-    tr!("backgroundpage-reprise")
 }
 
 pub fn builtin(s: &str) -> Option<Builtin> {
@@ -314,8 +303,8 @@ pub fn target(form: &Form, s: &Settings, monitors: &[Monitor]) -> Target {
 pub fn use_for_rows(s: &Settings, monitors: &[Monitor]) -> Vec<String> {
     let n = desktop_rows(s);
     let first = match (n > 0, monitors.is_empty()) {
-        (true, false) => everywhere(),
-        (false, false) => all_monitors(),
+        (true, false) => tr!("backgroundpage-everywhere"),
+        (false, false) => tr!("backgroundpage-all-monitors"),
         _ => all_desktops(),
     };
     std::iter::once(first.to_string())
@@ -620,7 +609,7 @@ pub fn rows(
             Row::Supplied => (tr!("backgroundpage-supplied"), None, None, None),
             Row::Own => (tr!("backgroundpage-own"), None, None, None),
             Row::Builtin(b) => {
-                (builtin_label(b), Some(builtin_detail()), None, thumb_of(thumbs, b))
+                (builtin_label(b), Some(tr!("backgroundpage-reprise")), None, thumb_of(thumbs, b))
             }
             Row::Picture(i) => (
                 names[i].0.clone(),
@@ -1179,7 +1168,7 @@ mod tests {
         assert_eq!(
             use_for_rows(&s, &monitors),
             [
-                everywhere(),
+                tr!("backgroundpage-everywhere"),
                 "Desktop 1".into(),
                 "Desktop 2".into(),
                 "1. DP-1".into(),
@@ -1227,7 +1216,11 @@ mod tests {
         assert_eq!(use_for_rows(&one, &monitors[..0]), [all_desktops()]);
         assert_eq!(
             use_for_rows(&one, &monitors),
-            [all_monitors(), "1. DP-1".into(), "2. Dell U2412M on HDMI-A-1".into()]
+            [
+                tr!("backgroundpage-all-monitors"),
+                "1. DP-1".into(),
+                "2. Dell U2412M on HDMI-A-1".into()
+            ]
         );
     }
 

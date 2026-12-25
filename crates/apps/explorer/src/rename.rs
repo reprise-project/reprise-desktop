@@ -340,7 +340,7 @@ impl Explorer {
             if let Some(name) = self.read_only_drive(i) {
                 return self.message_box(
                     &tr!("rename-begin-rename-rename"),
-                    crate::volumes::read_only_drive(&name),
+                    tr!("volumes-read-only-drive", name = name),
                     ctx,
                 );
             }
@@ -415,7 +415,7 @@ impl Explorer {
     fn limit_balloon(&self, full: bool) -> Option<String> {
         let v = self.relabeling.as_ref()?;
         let limit = reprisefs::udisks::label_limit(&v.fs_type)?;
-        full.then(|| crate::volumes::label_limit_text(limit.max()))
+        full.then(|| tr!("volumes-label-limit", n = limit.max().to_string()))
     }
 
     /// Ends the in-place edit at once, the list's or the Folders tree's; its item keeps the old

@@ -20,6 +20,7 @@ use smithay::{
 
 use reprisekit::interface::Interface;
 use reprisekit::logon::{Logon, LogonAction, LogonUser, Purpose, RemoteSince, UserNote};
+use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use zeroize::Zeroizing;
 
@@ -417,8 +418,8 @@ fn on_result(state: &mut State, side: Side) -> PostAction {
                 crate::notifyview::notice(
                     state,
                     crate::notifyview::Own::Session,
-                    &lock::expired_summary(),
-                    &lock::expired_body(),
+                    &tr!("lock-expired-summary"),
+                    &tr!("lock-expired-body"),
                 );
             }
         }

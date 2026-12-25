@@ -160,20 +160,11 @@ const ATTR_RADIO: (i32, i32) = (54, 117);
 const ATTR_RADIO_PITCH: i32 = 23;
 const ATTR_BUTTON_Y: i32 = 181;
 const ATTR_BUTTON_RIGHT: i32 = 11;
-fn attr_intro() -> String {
-    tr!("attrs-attr-intro")
-}
-fn attr_question() -> String {
-    tr!("attrs-attr-question")
-}
 pub fn attr_labels() -> [String; 2] {
     [
         tr!("filesheet-attrs-apply-changes-to-this-folder-only"),
         tr!("filesheet-attrs-apply-changes-to-this-folder-subfolders"),
     ]
-}
-fn set_attr_question() -> String {
-    tr!("attrs-set-attr-question")
 }
 pub fn set_attr_labels() -> [String; 2] {
     [
@@ -184,12 +175,12 @@ pub fn set_attr_labels() -> [String; 2] {
 
 pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let (question, labels) = match subject {
-        Subject::Set { .. } => (set_attr_question(), set_attr_labels()),
-        _ => (attr_question(), attr_labels()),
+        Subject::Set { .. } => (tr!("attrs-set-attr-question"), set_attr_labels()),
+        _ => (tr!("attrs-attr-question"), attr_labels()),
     };
     let width = ATTR_SIZE.0 - ATTR_TEXT_X - ATTR_RIGHT;
     let mut items = vec![
-        Item::label_at("attr_intro", ATTR_TEXT_X, ATTR_INTRO_Y, width, &attr_intro()),
+        Item::label_at("attr_intro", ATTR_TEXT_X, ATTR_INTRO_Y, width, &tr!("attrs-attr-intro")),
         Item::label_at("attr_verb", ATTR_CHANGE_X, ATTR_CHANGE_Y, width, verb),
     ];
     for (i, line) in crate::text::wrap(text, &question, u.len(width), px).into_iter().enumerate() {

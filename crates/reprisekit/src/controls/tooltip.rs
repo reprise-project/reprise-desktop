@@ -1151,10 +1151,6 @@ impl NotifySays<'_> {
     }
 }
 
-fn notify_more_name() -> String {
-    tr!("tooltip-notify-more-name")
-}
-
 /// `lay` is at scale 1. A live alert, announced when added under a new `key` or renamed. Returns
 /// the reply field while it has the keyboard, else the alert.
 #[allow(clippy::too_many_arguments)]
@@ -1205,7 +1201,7 @@ pub fn access_parts(
         tree.push(id, ("button", i), access::button(r, &name, true, false));
     }
     if let Some(r) = p.more {
-        tree.push(id, "more", access::button(r, &notify_more_name(), true, false));
+        tree.push(id, "more", access::button(r, &tr!("tooltip-notify-more-name"), true, false));
     }
     let mut focus = id;
     if let (Some(f), Some(field)) = (p.field, reply) {

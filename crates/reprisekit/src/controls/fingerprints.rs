@@ -22,20 +22,11 @@ pub fn looking() -> String {
 pub fn no_service() -> String {
     tr!("fingerprints-no-service")
 }
-pub fn no_reader() -> String {
-    tr!("fingerprints-no-reader")
-}
 pub fn not_authorized() -> String {
     tr!("fingerprints-not-authorized")
 }
 pub fn silent() -> String {
     tr!("fingerprints-silent")
-}
-pub fn none_added() -> String {
-    tr!("fingerprints-none-added")
-}
-pub fn all_added() -> String {
-    tr!("fingerprints-all-added")
 }
 pub fn not_yours() -> String {
     tr!("fingerprints-not-yours")
@@ -199,7 +190,7 @@ pub fn section(f: &Facts) -> Section {
             return Section { note: Some(no_service()), ..s };
         }
         Reader::NoReader => {
-            return Section { note: Some(no_reader()), ..s };
+            return Section { note: Some(tr!("fingerprints-no-reader")), ..s };
         }
         Reader::NotAuthorized => {
             return Section { note: Some(not_authorized()), ..s };
@@ -210,8 +201,8 @@ pub fn section(f: &Facts) -> Section {
         Reader::Found { name, fingers } => (name, fingers),
     };
     let note = match fingers.len() {
-        0 => Some(none_added()),
-        n if n >= Finger::ALL.len() => Some(all_added()),
+        0 => Some(tr!("fingerprints-none-added")),
+        n if n >= Finger::ALL.len() => Some(tr!("fingerprints-all-added")),
         _ => None,
     };
     Section {

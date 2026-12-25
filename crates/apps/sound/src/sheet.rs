@@ -103,9 +103,6 @@ const APP_MUTE: &str = "app_mute";
 const APP_OUTPUT_LABEL: &str = "app_output_label";
 const APP_OUTPUT: &str = "app_output";
 const APP_OUTPUT_ROWS: usize = 8;
-fn app_empty() -> String {
-    tr!("apps-empty")
-}
 /// As many as fit above the output row, 17 px clear of it.
 const APP_ROWS: usize = ((APP_OUTPUT_Y - 17 - (SINK_Y + 18) - 4) / listbox::ROW_H) as usize;
 fn app_default() -> String {
@@ -1067,7 +1064,7 @@ impl Sheet {
                 icons.push(icon.map(Rc::new));
             }
             if fresh.items.is_empty() {
-                (fresh.items, fresh.greyed) = (vec![app_empty()], vec![true]);
+                (fresh.items, fresh.greyed) = (vec![tr!("apps-empty")], vec![true]);
                 icons.push(None);
             }
             update_list(list, fresh, sel, APP_ROWS);
@@ -2481,7 +2478,7 @@ mod tests {
         let mut s = sheet(&fixture());
         s.open(APPS);
         let l = list(&s, APP_LIST);
-        assert_eq!(l.items, vec![app_empty()]);
+        assert_eq!(l.items, vec![tr!("apps-empty")]);
         assert_eq!(l.greyed, vec![true]);
         assert!(!track(&s, APP_TRACK).enabled);
         assert_eq!(check(&s, APP_MUTE), (false, false));
