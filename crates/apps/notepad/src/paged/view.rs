@@ -3,7 +3,7 @@
 use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, Page, Paged};
 use crate::{Ask, Notepad, Stamp};
-use repriseapp::Reply;
+use repriseapp::{Reply, WinId};
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
 use reprisekit::tr;
 use reprisexdg::worker::WAIT;
@@ -32,6 +32,8 @@ pub(crate) struct Walking {
     then: Then,
     /// The box's text, without the percent.
     doing: String,
+    /// The window that asked, whose boxes its end raises.
+    over: WinId,
     cancelled_at: Option<Instant>,
 }
 
@@ -348,7 +350,8 @@ impl Notepad {
         let started = Walk::start(p, task, wake);
         match started {
             Ok(walk) => {
-                self.walking = Some(Walking { walk, then, doing, cancelled_at: None });
+                let over = self.event_win;
+                self.walking = Some(Walking { walk, then, doing, over, cancelled_at: None });
                 true
             }
             Err(e) => {
@@ -386,19 +389,21 @@ impl Notepad {
                 return false;
             }
             w.walk.abandon();
+            let over = w.over;
             let b = self.warn_box(tr!("paged-stuck", name = name));
-            self.ask(b, Ask::Walk);
+            self.asks.ask_over(over, b, Ask::Walk);
             return true;
         }
         let text =
             tr!("paged-walk", doing = w.doing.clone(), percent = w.walk.percent().to_string());
         let due = now.saturating_duration_since(w.walk.started()) >= SHOW_AFTER;
+        let over = w.over;
         let up = (self.asks.iter_mut()).find(|(_, ask)| matches!(ask, Ask::Walk));
         match up {
             Some((b, _)) => b.fields.text = text,
             None if due => {
                 let b = self.info_box(text).buttons(vec![reprisekit::kit_tr!("cancel")], 0);
-                self.ask(b, Ask::Walk);
+                self.asks.ask_over(over, b, Ask::Walk);
             }
             None => return false,
         }
@@ -430,6 +435,7 @@ impl Notepad {
             log::warn!("a walk ended over a document it was not started on");
             return;
         }
+        let event_win = std::mem::replace(&mut self.event_win, w.over);
         self.note_change();
         match (w.then, outcome) {
             (_, Outcome::Cancelled) => {}
@@ -474,13 +480,19 @@ impl Notepad {
             (Then::GoTo, Outcome::Located(None)) => self.line_past_end(),
             (_, _) => log::warn!("a walk ended with what another asks for"),
         }
+        self.event_win = event_win;
     }
 
     /// It counts toward nothing.
     #[cfg(test)]
     pub(crate) fn walk_on(&mut self, walk: Walk) {
-        self.walking =
-            Some(Walking { walk, then: Then::GoTo, doing: String::new(), cancelled_at: None });
+        self.walking = Some(Walking {
+            walk,
+            then: Then::GoTo,
+            doing: String::new(),
+            over: repriseapp::MAIN,
+            cancelled_at: None,
+        });
     }
 
     #[cfg(test)]

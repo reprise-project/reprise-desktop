@@ -1460,6 +1460,7 @@ fn a_miss_says_so() {
     assert_eq!(t.last_find.text, "zzqq-not-there", "Find Next searched for the seeded query");
     assert_eq!(question(&t, MAIN).map(|(w, _)| w), Some(Asking::NotFound));
     let notfound = box_win(&t);
+    assert_eq!(t.parent(notfound), Some(FIND), "the keyboard goes back to Find");
     assert!(t.children(&ctx).iter().any(|c| c.id == notfound));
     t.event(notfound, key(0xff0d, false, false), &mut ctx);
     assert!(t.children(&ctx).iter().all(|c| c.id != notfound));
