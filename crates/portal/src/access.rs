@@ -340,19 +340,15 @@ impl Input {
         body: String,
         options: &HashMap<String, Variant<'_>>,
     ) -> Input {
-        let string = |k: &str| match options.get(k) {
-            Some(Variant::Str(s)) => Some(s.to_string()),
-            _ => None,
-        };
         Input {
             parent,
-            modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
+            modal: crate::flag(options, "modal").unwrap_or(true),
             title,
             subtitle,
             body,
-            icon: string("icon"),
-            grant_label: string("grant_label"),
-            deny_label: string("deny_label"),
+            icon: crate::text(options, "icon"),
+            grant_label: crate::text(options, "grant_label"),
+            deny_label: crate::text(options, "deny_label"),
             more: Vec::new(),
             choices: options.get("choices").map(choices::parse_choices).unwrap_or_default(),
             person: None,
@@ -374,15 +370,13 @@ pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -
 
 /// No answer is an error: xdg-desktop-portal keeps any response but 0 as a refusal for good, and
 /// nothing for a call that failed.
-fn reply(out: &Output) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
+fn reply(out: &Output) -> zbus::fdo::Result<(u32, crate::Results)> {
     if !out.granted && !out.denied {
         return Err(zbus::fdo::Error::Failed("the prompt closed without an answer".into()));
     }
     let mut r = HashMap::new();
     if !out.choices.is_empty() {
-        let v =
-            Variant::new(out.choices.clone()).try_to_owned().expect("choices are plain strings");
-        r.insert("choices".to_string(), v);
+        r.insert("choices".into(), crate::owned(out.choices.clone()));
     }
     let code = if out.granted { crate::RESPONSE_OK } else { crate::RESPONSE_CANCELLED };
     Ok((code, r))

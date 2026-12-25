@@ -119,21 +119,13 @@ impl Ask {
         icon_v: &Variant<'_>,
         options: &HashMap<String, Variant<'_>>,
     ) -> Ask {
-        let flag = |k: &str, default: bool| match options.get(k) {
-            Some(Variant::Bool(b)) => *b,
-            _ => default,
-        };
-        let target = match options.get("target") {
-            Some(Variant::Str(s)) => s.to_string(),
-            _ => String::new(),
-        };
         Ask {
             name,
-            editable: flag("editable_name", true),
+            editable: crate::flag(options, "editable_name").unwrap_or(true),
             icon: icon_bytes(icon_v).unwrap_or_default(),
             webapp: matches!(options.get("launcher_type"), Some(Variant::U32(WEBAPP))),
-            target,
-            modal: flag("modal", true),
+            target: crate::text(options, "target").unwrap_or_default(),
+            modal: crate::flag(options, "modal").unwrap_or(true),
         }
     }
 }
@@ -232,8 +224,7 @@ fn reply(out: &access::Output, ask: &Ask, icon_v: &Variant<'_>) -> (u32, crate::
     let Ok(icon) = Variant::Variant(Box::new(icon_v.clone())).try_to_owned() else {
         return (crate::RESPONSE_OTHER, r);
     };
-    let name = Variant::from(name).try_to_owned().expect("a string has no fd");
-    r.insert("name".into(), name);
+    r.insert("name".into(), crate::owned(name));
     r.insert("icon".into(), icon);
     (crate::RESPONSE_OK, r)
 }

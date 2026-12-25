@@ -227,8 +227,7 @@ impl InputCapture {
         if code != RESPONSE_OK {
             return Ok((code, HashMap::new()));
         }
-        let mut r = HashMap::new();
-        r.insert("capabilities".into(), Variant::from(caps).try_to_owned().expect("u32"));
+        let r = HashMap::from([("capabilities".into(), caps.into())]);
         Ok((RESPONSE_OK, r))
     }
 
@@ -256,9 +255,10 @@ impl InputCapture {
         let tuples: Vec<(u32, u32, i32, i32)> =
             zones.iter().map(|z| (z.width, z.height, z.x, z.y)).collect();
         log::info!("InputCapture.GetZones {}: {tuples:?} set {set}", session_handle.as_str());
-        let mut r = HashMap::new();
-        r.insert("zones".into(), Variant::from(tuples).try_to_owned().expect("zones"));
-        r.insert("zone_set".into(), Variant::from(set).try_to_owned().expect("u32"));
+        let r = HashMap::from([
+            ("zones".into(), crate::owned(tuples)),
+            ("zone_set".into(), set.into()),
+        ]);
         Ok((RESPONSE_OK, r))
     }
 
@@ -307,8 +307,7 @@ impl InputCapture {
             good.len(),
             failed
         );
-        let mut r = HashMap::new();
-        r.insert("failed_barriers".into(), Variant::from(failed).try_to_owned().expect("au"));
+        let r = HashMap::from([("failed_barriers".into(), crate::owned(failed))]);
         Ok((RESPONSE_OK, r))
     }
 
@@ -431,22 +430,13 @@ async fn relay(
         let mut opts: HashMap<String, OwnedVariant> = HashMap::new();
         let r = match ev {
             CaptureEvent::Activated { activation_id, barrier_id, x, y } => {
-                opts.insert(
-                    "activation_id".into(),
-                    Variant::from(activation_id).try_to_owned().unwrap(),
-                );
-                opts.insert("barrier_id".into(), Variant::from(barrier_id).try_to_owned().unwrap());
-                opts.insert(
-                    "cursor_position".into(),
-                    Variant::from((x, y)).try_to_owned().unwrap(),
-                );
+                opts.insert("activation_id".into(), activation_id.into());
+                opts.insert("barrier_id".into(), barrier_id.into());
+                opts.insert("cursor_position".into(), crate::owned((x, y)));
                 InputCapture::activated(&emitter, session.clone(), opts).await
             }
             CaptureEvent::Deactivated { activation_id } => {
-                opts.insert(
-                    "activation_id".into(),
-                    Variant::from(activation_id).try_to_owned().unwrap(),
-                );
+                opts.insert("activation_id".into(), activation_id.into());
                 InputCapture::deactivated(&emitter, session.clone(), opts).await
             }
             CaptureEvent::ZonesChanged => {

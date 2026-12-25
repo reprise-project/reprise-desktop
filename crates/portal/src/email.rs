@@ -96,10 +96,7 @@ impl Mail {
     /// Addresses must be plain `local@domain`, the subject one line, and each attachment a
     /// local file: the frontend's paths, or `file://` URIs.
     fn from_options(o: &HashMap<String, Variant<'_>>) -> Result<Mail, String> {
-        let text = |k: &str| match o.get(k) {
-            Some(Variant::Str(s)) => s.to_string(),
-            _ => String::new(),
-        };
+        let text = |k: &str| crate::text(o, k).unwrap_or_default();
         let list = |k: &str| -> Vec<String> {
             let Some(Variant::Array(a)) = o.get(k) else {
                 return Vec::new();

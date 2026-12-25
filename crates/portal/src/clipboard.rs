@@ -376,8 +376,8 @@ async fn relay(
                     g.readable = if own { Vec::new() } else { mimes.clone() };
                 }
                 let options = HashMap::from([
-                    ("mime_types".to_string(), owned(Variant::from(mimes))),
-                    ("session_is_owner".to_string(), owned(Variant::from(own))),
+                    ("mime_types".to_string(), crate::owned(mimes)),
+                    ("session_is_owner".to_string(), crate::owned(own)),
                 ]);
                 Clipboard::selection_owner_changed(&emitter, path.clone(), options).await
             }
@@ -401,10 +401,6 @@ async fn relay(
             log::warn!("Clipboard signal: {e}");
         }
     }
-}
-
-fn owned(v: Variant<'_>) -> OwnedVariant {
-    v.try_to_owned().expect("holds no file descriptor")
 }
 
 #[cfg(test)]
