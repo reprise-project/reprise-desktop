@@ -1,6 +1,7 @@
 use super::act::{
-    Asked, Write, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error, import_of,
-    join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told, vpn_asked,
+    Asked, Write, added_uuid, claim_import, delete_each, hotspot_on, hotspot_settings,
+    import_error, import_of, join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told,
+    vpn_asked,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -10,6 +11,7 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
+use reprisebus::polkit::Told;
 use reprisebus::testbus::may_ask;
 use zbus::Variant;
 
@@ -36,7 +38,7 @@ fn common_network_manager_errors_read_as_sentences() {
         let raw = format!("org.freedesktop.NetworkManager.{name}: {msg}");
         match clean(raw) {
             Failure::Text(t) => t,
-            Failure::Dismissed => panic!("an error is never a dismissal"),
+            other => panic!("an error is a text: {other:?}"),
         }
     };
     let not_allowed = reprisekit::kit_tr!("polkit-not-allowed");
@@ -255,7 +257,20 @@ fn a_dismissed_prompt_has_no_message_box_and_a_refusal_has_one() {
 fn a_prompt_left_open_past_the_call_timeout_says_to_check_and_try_again() {
     let io = zbus::Error::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
     let failure = auth_failure(io, || panic!("a timeout is no dismissal"));
-    assert_eq!(failure, Failure::Text(reprisekit::kit_tr!("polkit-gave-up")));
+    assert_eq!(failure.to_string(), reprisekit::kit_tr!("polkit-gave-up"));
+}
+
+#[test]
+fn a_prompt_left_open_at_a_later_profile_does_not_say_that_nothing_was_changed() {
+    let forget = |left_open: &str| {
+        let delete = |path: String| {
+            let left = path == left_open;
+            async move { if left { Err(Failure::Told(Told::TimedOut)) } else { Ok(()) } }
+        };
+        zbus::block_on(delete_each(vec!["/own".into(), "/shared".into()], delete))
+    };
+    assert_eq!(forget("/own"), Err(Failure::Told(Told::TimedOut)));
+    assert_eq!(forget("/shared"), Err(Failure::Told(Told::GaveUp)));
 }
 
 #[test]

@@ -29,9 +29,9 @@ pub(super) fn run(conn: &Connection, cmd: &Cmd, wakes: async_channel::Sender<Wak
             Cmd::RemoveKeys(uuid) => match remove(&conn, uuid).await {
                 Ok(()) => None,
                 Err(Failure::Dismissed) => Some(String::new()),
-                Err(Failure::Text(why)) => {
-                    log::warn!("removing the keys of {uuid}: {why}");
-                    Some(why)
+                Err(failure) => {
+                    log::warn!("removing the keys of {uuid}: {failure}");
+                    Some(failure.to_string())
                 }
             },
             _ => None,

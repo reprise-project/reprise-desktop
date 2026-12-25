@@ -298,7 +298,7 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
                 log::warn!("{} did not go through", logged(cmd));
                 match failure {
                     Failure::Dismissed => (Some(String::new()), None),
-                    Failure::Text(why) => (Some(why), None),
+                    failure => (Some(failure.to_string()), None),
                 }
             }
         };
@@ -314,7 +314,8 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
             log::info!("{}: the password prompt was dismissed", logged(cmd));
             (None, None)
         }
-        Err(Failure::Text(why)) => {
+        Err(failure) => {
+            let why = failure.to_string();
             log::warn!("{} failed: {why}", logged(cmd));
             match cmd {
                 Cmd::Scan(_) => (None, None),

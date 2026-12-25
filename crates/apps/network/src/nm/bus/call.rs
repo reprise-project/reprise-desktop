@@ -43,6 +43,8 @@ pub(super) fn failure_title(device: Option<&str>, snapshot: &Snapshot) -> String
 pub(super) enum Failure {
     /// The admin password prompt was dismissed.
     Dismissed,
+    /// The prompt was open too long.
+    Told(Told),
     Text(String),
 }
 
@@ -62,6 +64,7 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failure::Dismissed => f.write_str("the password prompt was dismissed"),
+            Failure::Told(told) => f.write_str(&reprisebus::told_text!(told.clone())),
             Failure::Text(text) => f.write_str(text),
         }
     }
@@ -103,7 +106,7 @@ pub(super) fn auth_failure(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> 
     match polkit::told(&e, refused, dismissed) {
         None => Failure::Dismissed,
         Some(Told::Text(_) | Told::NotAllowed) => clean(e),
-        Some(told) => Failure::Text(reprisebus::told_text!(told)),
+        Some(told) => Failure::Told(told),
     }
 }
 

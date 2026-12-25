@@ -810,7 +810,7 @@ fn a_helper_call_failing_after_the_add_leaves_the_queue_added_unfinished() {
         let cupsd = FakeCupsd::start(|_| refused(0x0403));
         let helper = Arc::new(pkhelper::fake::Fake {
             installed: true,
-            answer: Some(Error::Dismissed),
+            answer: Some(Error::Prompt(Told::TimedOut)),
             answer_from,
             ..Default::default()
         });
@@ -818,13 +818,13 @@ fn a_helper_call_failing_after_the_add_leaves_the_queue_added_unfinished() {
         (add(&c, &p), helper.calls())
     };
     let (r, calls) = added(1);
-    assert_eq!(r, Ok(Added::Unfinished(Error::Dismissed)));
+    assert_eq!(r, Ok(Added::Unfinished(Error::Prompt(Told::GaveUp))));
     assert_eq!(
         calls[1..],
         [Call::PrinterSetShared("Lab".into(), false)],
         "unsharing comes first after the add, and a failure stops there"
     );
-    assert_eq!(added(0).0, Err(Error::Dismissed), "a failed add made no queue");
+    assert_eq!(added(0).0, Err(Error::Prompt(Told::TimedOut)), "a failed add made no queue");
     assert_eq!(added(usize::MAX).0, Ok(Added::Done));
 }
 
