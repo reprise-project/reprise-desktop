@@ -750,18 +750,8 @@ impl Canvas {
         }
     }
 
-    /// [`Canvas::mix`] toward `other`'s pixels of `r` moved by logical `by`; pixels the moved slice
-    /// does not reach stay.
-    pub fn mix_shifted(&mut self, other: &Canvas, r: Rect, by: (i32, i32), level: f32) {
-        debug_assert_eq!(
-            (self.width, self.height, self.scale),
-            (other.width, other.height, other.scale)
-        );
-        self.mix_shifted_at(other, r, by, level, (0, 0));
-    }
-
-    /// `other` holds only a part, its top-left at device `(ax, ay)` here; it covers `r` at the same
-    /// scale.
+    /// [`Canvas::mix`] toward `other`'s pixels of `r` moved by logical `(dx, dy)`; pixels the moved
+    /// slice does not reach stay. `other`, at the same scale, covers `r` from device `(ax, ay)` on.
     pub fn mix_shifted_at(
         &mut self,
         other: &Canvas,
@@ -887,27 +877,6 @@ impl Canvas {
             self.fill_raw(Rect::new(x, y, 1, 1), v);
         } else if self.area().contains(x, y) {
             self.pixels[(y as u32 * self.width + x as u32) as usize] = v;
-        }
-    }
-
-    /// `rows` of characters, a cell of `s` x `s` device px each from (`x`, `y`) in the colour `ink`
-    /// gives; None leaves the cell alone.
-    pub fn paint_map(
-        &mut self,
-        x: i32,
-        y: i32,
-        s: i32,
-        rows: &[&str],
-        ink: impl Fn(char) -> Option<Color>,
-    ) {
-        let s = s.max(1);
-        for (row, line) in rows.iter().enumerate() {
-            for (col, ch) in line.chars().enumerate() {
-                if let Some(color) = ink(ch) {
-                    let cell = Rect::new(x + col as i32 * s, y + row as i32 * s, s, s);
-                    self.fill_rect(cell, color);
-                }
-            }
         }
     }
 

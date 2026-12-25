@@ -30,7 +30,7 @@ use crate::trackbar::{self, TrackBar};
 
 pub use consent::{ARM as CONSENT_ARM, Arm};
 pub(crate) use draw::greyed_field_scheme;
-pub use draw::{draw, draw_only, draw_popups, draw_tip};
+pub use draw::{draw, draw_on_face, draw_only, draw_popups, draw_tip};
 use field::FieldDrop;
 pub(crate) use field::visible_from;
 pub use field::{FieldLanding, FocusedEdit};
@@ -623,7 +623,6 @@ pub enum Part {
 pub struct Hit {
     pub item: usize,
     pub part: Part,
-    pub x: i32,
 }
 impl Form {
     pub fn set_in(mut self, font: DialogFont) -> Form {
@@ -707,7 +706,7 @@ impl Form {
     }
 
     pub(crate) fn track_layout(&self, t: &TrackBar, r: Rect) -> trackbar::Layout {
-        trackbar::layout_grown(t, r.x, r.y, r.width, self.units().small())
+        trackbar::layout(t, r.x, r.y, r.width, self.units().small())
     }
 
     /// The text size of the last draw. A host feeding the form input measures at `units().px` of

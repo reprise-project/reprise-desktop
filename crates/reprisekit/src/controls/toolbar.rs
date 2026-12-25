@@ -41,9 +41,6 @@ pub const SEP_W: i32 = 8;
 
 pub use crate::classic::toolbar::BIG_SEP_INSET;
 
-/// Classic's; a look sets its own in [`ToolbarMetrics::height`].
-pub const BIG_HEIGHT: i32 = ToolbarMetrics::CLASSIC.height;
-
 /// At 100% text. The art varies within the 24x24 icons, so the box lays out.
 pub const BIG_ICON: i32 = 24;
 
@@ -61,8 +58,6 @@ fn icon_side(u: TextUnits, strip_h: i32, h100: i32) -> i32 {
 
 /// From a big button's frame to its icon box.
 pub const BIG_PAD: i32 = 3;
-
-pub const LABEL_GAP: i32 = 5;
 
 /// Of an unlabelled drop button; a split one's is the look's.
 pub const BIG_DROP_W: i32 = 12;
@@ -594,6 +589,7 @@ mod tests {
     use crate::look::classic_paint;
     use crate::theme::{FontConfig, Theme};
 
+    const BIG_HEIGHT: i32 = ToolbarMetrics::CLASSIC.height;
     const FOLDERS_W: i32 = 74;
     const VIEWS_W: i32 = 39;
     const FORWARD_W: i32 = 46;

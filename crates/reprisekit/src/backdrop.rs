@@ -2,25 +2,6 @@
 
 use crate::raster::{Canvas, Rect};
 
-/// One blur step's four draws: offset in source texels and blend alpha
-/// (1, 1/2, 1/3, 1/4 leave the mean).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tap {
-    pub dx: f64,
-    pub dy: f64,
-    pub alpha: f32,
-}
-
-pub fn kawase_taps(offset: f64) -> [Tap; 4] {
-    let o = offset;
-    [
-        Tap { dx: -o, dy: -o, alpha: 1.0 },
-        Tap { dx: o, dy: -o, alpha: 0.5 },
-        Tap { dx: -o, dy: o, alpha: 1.0 / 3.0 },
-        Tap { dx: o, dy: o, alpha: 0.25 },
-    ]
-}
-
 /// Rects covering a `w`x`h` rectangle with corners cut by `corner` (entry `i`
 /// is the pixels row `i` from top or bottom loses per side); equal insets merge.
 pub fn rounded_rects(w: i32, h: i32, corner: &[i32]) -> Vec<Rect> {
@@ -70,10 +51,6 @@ pub const fn round_corner<const N: usize>() -> [i32; N] {
         row += 1;
     }
     out
-}
-
-pub fn grow(r: Rect, by: i32) -> Rect {
-    Rect::new(r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by)
 }
 
 /// What a translucent look's glass adds to the blurred backdrop `b` under its chrome, channels
@@ -243,15 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn taps_average_four_diagonal_samples() {
-        let t = kawase_taps(1.5);
-        let offs: Vec<(f64, f64)> = t.iter().map(|t| (t.dx, t.dy)).collect();
-        assert_eq!(offs, vec![(-1.5, -1.5), (1.5, -1.5), (-1.5, 1.5), (1.5, 1.5)]);
-        let alphas: Vec<f32> = t.iter().map(|t| t.alpha).collect();
-        assert_eq!(alphas, vec![1.0, 0.5, 1.0 / 3.0, 0.25], "a running mean of four draws");
-    }
-
-    #[test]
     fn a_square_corner_is_one_rect() {
         assert_eq!(rounded_rects(10, 6, &[]), vec![Rect::new(0, 0, 10, 6)]);
     }
@@ -294,10 +262,5 @@ mod tests {
             rects,
             vec![Rect::new(5, 0, 10, 1), Rect::new(3, 1, 14, 1), Rect::new(5, 2, 10, 1)]
         );
-    }
-
-    #[test]
-    fn grow_pads_every_side() {
-        assert_eq!(grow(Rect::new(10, 20, 5, 6), 3), Rect::new(7, 17, 11, 12));
     }
 }

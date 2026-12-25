@@ -1559,7 +1559,6 @@ mod tests {
         let hit = reprisekit::controls::form::Hit {
             item,
             part: reprisekit::controls::form::Part::Edit(0),
-            x: 0,
         };
         h.state.dialog_middle_press(0, Some(crate::dialog::DialogHit::Control(hit)));
         h.dispatch();

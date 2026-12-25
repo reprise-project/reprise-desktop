@@ -171,7 +171,7 @@ fn the_trackbar_and_its_percentage_follow_the_setting() {
     let page = sheet().page_global();
     let bar = page.item("size").unwrap();
     let lay = match &bar.control {
-        Control::TrackBar(t) => trackbar::layout(t, bar.rect.x, bar.rect.y, bar.rect.width),
+        Control::TrackBar(t) => trackbar::layout(t, bar.rect.x, bar.rect.y, bar.rect.width, 1),
         _ => panic!(),
     };
     assert_eq!(lay.thumb.x + lay.thumb.width / 2, lay.ticks[10], "10% on the second tick");

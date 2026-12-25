@@ -240,12 +240,8 @@ impl ColorScheme {
         unknown.map_or(Ok(()), |name| Err(name.to_string()))
     }
 
-    /// A [`COLORS_ENV`] value laid over Reprise Standard. Unparsable pairs and unknown names are
-    /// skipped; `None` only for an empty value.
-    pub fn from_env(s: &str) -> Option<ColorScheme> {
-        Self::from_env_over(ColorScheme::default(), s)
-    }
-
+    /// A [`COLORS_ENV`] value laid over `base`, skipping unparsable pairs and unknown names; `None`
+    /// only for an empty value.
     pub fn from_env_over(base: ColorScheme, s: &str) -> Option<ColorScheme> {
         if s.trim().is_empty() {
             return None;
@@ -848,7 +844,7 @@ mod tests {
         let dark = crate::schemes::scheme("Dracula").unwrap();
         let s = dark.to_env();
         assert!(s.starts_with("active_title=#bd93f9;"));
-        assert_eq!(ColorScheme::from_env(&s), Some(dark));
+        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), &s), Some(dark));
         let own_menu = ColorScheme {
             menu_hilight: Color::rgb(0x31, 0x6A, 0xC5),
             menu_bar: Color::rgb(0xEC, 0xE9, 0xD8),
@@ -856,11 +852,15 @@ mod tests {
         };
         let s = own_menu.to_env();
         assert!(s.ends_with(";menu_hilight=#316ac5;menu_bar=#ece9d8"), "{s}");
-        assert_eq!(ColorScheme::from_env(&s), Some(own_menu));
-        let cs = ColorScheme::from_env("bogus=#010203;window=nope;background=#010203").unwrap();
+        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), &s), Some(own_menu));
+        let cs = ColorScheme::from_env_over(
+            ColorScheme::default(),
+            "bogus=#010203;window=nope;background=#010203",
+        )
+        .unwrap();
         assert_eq!(cs.background, Color::rgb(1, 2, 3));
         assert_eq!(cs.window, Color::rgb(255, 255, 255));
-        assert_eq!(ColorScheme::from_env("  "), None);
+        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), "  "), None);
     }
 
     #[test]

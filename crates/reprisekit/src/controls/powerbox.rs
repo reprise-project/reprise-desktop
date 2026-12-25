@@ -4,7 +4,6 @@
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::COMBO_H;
 use crate::controls::form::{self, CANCEL, Event, Form, Item, OK};
-use crate::look::Paint;
 use crate::powerpanel::{Choice, Panel, Part, restart_into_label, updates_label};
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, split_mnemonic};
@@ -199,11 +198,6 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) 
     sync(&mut form, &f.choices);
     form.focus_id(CHOICE);
     form
-}
-
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
-    c.fill_rect(c.bounds(), p.cs.button_face);
-    form::draw(c, text, p, form, true, px);
 }
 
 #[cfg(test)]

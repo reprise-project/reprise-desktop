@@ -195,11 +195,6 @@ fn bbox(pts: &[(f64, f64)], d: f64, m: f64) -> (f64, f64, f64, f64) {
     })
 }
 
-/// Centre, turn and size at `t` (0..1) of the trip from folder to folder.
-pub fn sheet_at(t: f64, w: i32) -> ((f64, f64), f64, f64) {
-    path_at(t, w, End::Folder, End::Folder)
-}
-
 fn mouth(e: End) -> f64 {
     FOLDER_Y
         + match e {
@@ -590,9 +585,9 @@ mod tests {
 
     #[test]
     fn a_sheet_rises_between_the_folders_and_lands_in_the_right_one() {
-        let ((x0, y0), _, _) = sheet_at(0.0, 340);
-        let ((xm, ym), _, k) = sheet_at(0.5, 340);
-        let ((x1, y1), _, _) = sheet_at(1.0, 340);
+        let ((x0, y0), _, _) = path_at(0.0, 340, End::Folder, End::Folder);
+        let ((xm, ym), _, k) = path_at(0.5, 340, End::Folder, End::Folder);
+        let ((x1, y1), _, _) = path_at(1.0, 340, End::Folder, End::Folder);
         assert_eq!((x0, x1), (40.0, 300.0));
         assert_eq!(y0, y1, "it leaves and lands at the folders' mouths");
         assert_eq!((xm, ym), (170.0, y0 - LIFT), "it peaks halfway");

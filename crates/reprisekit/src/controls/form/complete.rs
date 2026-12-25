@@ -90,7 +90,7 @@ impl Form {
     pub(super) fn completion_hit(&self, x: i32, y: i32) -> Option<Hit> {
         let (item, c, lay) = self.completion_layout()?;
         let row = combo::completion_hit(c, &lay, x, y)?;
-        Some(Hit { item, part: Part::Completion(row), x })
+        Some(Hit { item, part: Part::Completion(row) })
     }
 
     /// A row replaces the name being typed; the frame and the scrollbar close the list.

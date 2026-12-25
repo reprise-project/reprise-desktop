@@ -307,8 +307,6 @@ pub struct Recolour {
 }
 
 impl Recolour {
-    pub const NONE: Recolour = Recolour { a0: 0.0, da: 0.0, dp: [0.0; 3], under: None };
-
     /// With transparency off the plain glass lands on the art's opaque colour moved by
     /// `opaque·((255 - Sky) - r·(255 - C))` per channel, `r` the glass's colour share over Sky's at
     /// the default intensity, so opaque glass pales as the intensity falls.

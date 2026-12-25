@@ -28,11 +28,7 @@ pub fn draw_shadow(w: i32, h: i32, size: i32) -> Canvas {
     c
 }
 
-pub fn draw_shadow_above(w: i32, h: i32, size: i32, floor: i32) -> Canvas {
-    cut_at(draw_shadow(w, h, size), floor)
-}
-
-fn cut_at(full: Canvas, floor: i32) -> Canvas {
+pub(super) fn cut_at(full: Canvas, floor: i32) -> Canvas {
     let rows = floor.clamp(1, full.height as i32);
     let mut c = Canvas::new(full.width, rows as u32);
     c.blit_over(0, 0, &full);

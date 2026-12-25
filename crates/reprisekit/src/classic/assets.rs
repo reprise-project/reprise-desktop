@@ -35,17 +35,6 @@ pub fn spectrum(s: i32) -> Canvas {
     c
 }
 
-pub fn screen_settings(cs: &ColorScheme) -> Canvas {
-    let (_, _, w, h) = MONITOR_SCREEN;
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(Rect::new(0, 0, w, h), cs.background);
-    let bar = Rect::new(0, h - 8, w, 8);
-    c.fill_rect(bar, cs.button_face);
-    c.fill_rect(Rect::new(0, bar.y, w, 1), cs.button_hilight);
-    c.edge_t(Rect::new(2, bar.y + 2, 18, 5), EdgeStyle::ButtonRaised, cs, 1);
-    c
-}
-
 fn draw_monitor(cs: &ColorScheme) -> Canvas {
     let (w, h) = MONITOR_SIZE;
     let (sx, sy, sw, sh) = MONITOR_SCREEN;
@@ -92,7 +81,6 @@ mod tests {
                 let hash = with_monitor(&cs, s, crate::pins::fnv);
                 got.push((format!("monitor, {name} {s}"), hash));
             }
-            got.push((format!("screen, {name}"), crate::pins::fnv(&screen_settings(&cs))));
         }
         crate::pins::check("classic/monitor", &got);
     }

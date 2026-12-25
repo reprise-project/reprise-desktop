@@ -17,8 +17,6 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
-pub const BAR_H: i32 = 20;
-
 /// The height of a window's own menu bar.
 pub fn bar_h(cm: &ControlMetrics) -> i32 {
     cm.menubar.plain.bar_h
@@ -93,26 +91,9 @@ impl Layout {
 }
 
 /// `underline` is whether access keys show. A `banded` bar sits in a rebar band that paints the
-/// strip behind it.
+/// strip behind it. With `glass`, over clear glass: no strip, and titles at rest inked in it.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    lay: &Layout,
-    titles: &[Title],
-    open: Option<usize>,
-    hot: Option<usize>,
-    underline: bool,
-    banded: bool,
-    px: u32,
-) {
-    draw_on(c, text, p, lay, titles, open, hot, underline, banded, None, px);
-}
-
-/// [`draw`]; with `glass`, over clear glass: no strip, and titles at rest inked in it.
-#[allow(clippy::too_many_arguments)]
-fn draw_on(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
@@ -641,7 +622,7 @@ impl Bar {
         let px = theme.fonts.size_px;
         let p = &theme.paint();
         let shown = self.open.or(self.active);
-        draw_on(
+        draw(
             c,
             text,
             p,

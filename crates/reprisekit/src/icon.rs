@@ -131,26 +131,6 @@ pub fn premultiply(argb: u32) -> u32 {
     (a << 24) | (mul(r) << 16) | (mul(g) << 8) | mul(b)
 }
 
-pub const HOT_LIFT: u32 = 118;
-
-/// `icon` lit for a hot button: scaled by [`HOT_LIFT`], a pixel that would clip keeping its hue.
-pub fn hot(icon: &Canvas) -> Canvas {
-    let mut out = icon.clone();
-    for p in &mut out.pixels {
-        let a = *p >> 24;
-        let (r, g, b) = ((*p >> 16) & 0xFF, (*p >> 8) & 0xFF, *p & 0xFF);
-        let top = r.max(g).max(b);
-        if top == 0 {
-            continue;
-        }
-        // Premultiplied: a channel's full is the pixel's alpha.
-        let (num, den) = if top * HOT_LIFT > a * 100 { (a, top) } else { (HOT_LIFT, 100) };
-        let lift = |c: u32| ((c * num + den / 2) / den).min(a);
-        *p = a << 24 | lift(r) << 16 | lift(g) << 8 | lift(b);
-    }
-    out
-}
-
 /// A tray icon and its badge (a StatusNotifierItem's overlay), kept apart so the bar inks a
 /// symbolic icon before the badge goes on in its own colours.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -907,23 +887,6 @@ mod tests {
         assert_eq!(c.get(16, 4), theme.colors.active_title.argb());
         assert_eq!(c.get(16, 9), theme.colors.active_title.argb());
         assert_eq!(c.get(16, 10), theme.colors.window.argb());
-    }
-
-    #[test]
-    fn a_hot_icon_draws_its_colours_18_percent_brighter() {
-        let px = [
-            0xFF8A_5202, // dark orange: every channel lifts
-            0xFFE4_B36B, // light orange: red stops at full
-            0x8040_2000, // half-transparent: full is the alpha
-            0x0000_0000, // transparent stays so
-            0xFFFF_FFFF, // white stays white
-        ];
-        let hot = hot(&Canvas::from_pixels(5, 1, px.to_vec()));
-        assert_eq!(hot.pixels[0], 0xFFA3_6102, "138,82,2 lifts to 163,97,2");
-        assert_eq!(hot.pixels[1], 0xFFFF_C878, "228,179,107 lifts to 255,200,120");
-        assert_eq!(hot.pixels[2], 0x804C_2600, "64,32,0 at half alpha to 76,38,0");
-        assert_eq!(hot.pixels[3], 0);
-        assert_eq!(hot.pixels[4], 0xFFFF_FFFF);
     }
 
     #[test]

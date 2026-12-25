@@ -134,7 +134,7 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     .into_iter()
     .enumerate()
     {
-        let lay = trackbar::layout(&tb, x + i as i32 * 110, y + 100, 90);
+        let lay = trackbar::layout(&tb, x + i as i32 * 110, y + 100, 90, 1);
         draw_trackbar(c, &p, &lay, enabled, false, ptr);
     }
 
@@ -143,12 +143,12 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     for (i, ptr) in
         [Interaction::Idle, Interaction::Hot, Interaction::Pressed].into_iter().enumerate()
     {
-        let lay = trackbar::layout_vertical_with(
+        let lay = trackbar::layout_vertical(
             &upright,
             x + 460 + i as i32 * 40,
             y + 72,
             56,
-            thumb_w,
+            (thumb_w, trackbar::VTHUMB.1),
             1,
         );
         draw_vertical_trackbar(c, &p, &lay, true, false, ptr);

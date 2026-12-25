@@ -276,7 +276,17 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     for (k, p) in panels.iter().enumerate() {
         let l = sp::layout::layout(p).scaled(2);
         let mut panel = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-        interfaces::draw_start_panel(&mut panel, &two, &glass, &face, p, &l, None, true);
+        interfaces::draw_start_panel(
+            &mut Default::default(),
+            &mut panel,
+            &two,
+            &glass,
+            &face,
+            p,
+            &l,
+            None,
+            true,
+        );
         if k == 0 {
             c.blit_over(20, y0 + 20, &panel);
         } else {
@@ -563,7 +573,7 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
         let px = theme.fonts.size_px;
         let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
         let p = themed.paint();
-        menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, px);
+        menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, None, px);
         let st = FrameState {
             title: "Notes",
             active,

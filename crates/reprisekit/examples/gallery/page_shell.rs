@@ -696,15 +696,14 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
     }
 
     {
-        let area = Rect::new(0, 0, 420, 240);
-        let mut under = Canvas::new(420, 240);
-        under.fill_rect(area, cs.background);
-        under.fill_rect(Rect::new(40, 30, 300, 170), cs.button_face);
-        under.fill_rect(Rect::new(40, 30, 300, 18), cs.active_title);
         let mut m = regionselect::RegionSelect::new((0, 0), false);
         m.press((80, 60));
         m.motion((280, 160));
-        c.blit_canvas(520, 5180, &regionselect::draw(theme, text, &m, area, &under));
+        let area = Rect::new(0, 0, 420, 240);
+        let lay = regionselect::layout(&m, text, theme, area, area, 1);
+        let size = regionselect::draw_readout(theme, text, &m).expect("a selection has a size");
+        c.blit_over(520, 5180, &size);
+        c.blit_over(520, 5220, &regionselect::draw_mode(theme, text, &lay));
     }
 
     {
@@ -873,7 +872,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
             let mut box_c = Canvas::new(w as u32, h as u32);
             let f = replacebox::form(&fields, text, px, reprisekit::theme::TextUnits::ONE);
-            replacebox::draw(&mut box_c, text, &p, &f, px);
+            form::draw_on_face(&mut box_c, text, &p, &f, px);
             c.blit_canvas(x, y, &box_c);
         }
     }
@@ -919,7 +918,8 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
                 picture: Some(&icon),
             },
         ];
-        taskpreview::draw(&mut panel, theme, text, &l, &cells, Some(1));
+        taskpreview::draw_frame(&mut panel, theme, &l);
+        taskpreview::draw_cells(&mut panel, theme, text, &l, &cells, Some(1));
         c.blit_canvas(l.rect.x, l.rect.y, &panel);
     }
 

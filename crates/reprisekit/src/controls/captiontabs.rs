@@ -37,23 +37,6 @@ pub struct CaptionTabs<'a> {
 }
 
 impl CaptionTabs<'_> {
-    /// The tab after the selected one, or before it, wrapping round. The ghost is never a step.
-    pub fn step(&self, backwards: bool) -> usize {
-        let real: Vec<usize> = (0..self.tabs.len()).filter(|&i| !self.is_ghost(i)).collect();
-        let n = real.len();
-        if n == 0 {
-            return 0;
-        }
-        let at = real.iter().position(|&i| i >= self.selected).unwrap_or(n - 1);
-        real[if backwards { (at + n - 1) % n } else { (at + 1) % n }]
-    }
-
-    pub fn hover(&mut self, hit: Option<TabHit>) -> bool {
-        let changed = self.hot != hit;
-        self.hot = hit;
-        changed
-    }
-
     fn is_ghost(&self, i: usize) -> bool {
         self.ghost == Some(i)
     }
@@ -375,23 +358,6 @@ mod tests {
         assert_eq!(slot_at(&l, t.x + 1), 1);
         assert_eq!(slot_at(&l, 0), 0);
         assert_eq!(slot_at(&l, 10_000), 2);
-    }
-
-    #[test]
-    fn step_goes_round_and_skips_the_ghost() {
-        let mut t = tabs(3, 2);
-        assert_eq!(t.step(false), 0);
-        assert_eq!(t.step(true), 1);
-        t.ghost = Some(2);
-        t.selected = 1;
-        assert_eq!(t.step(false), 0, "the third tab is a ghost");
-        t.ghost = Some(1);
-        t.selected = 2;
-        assert_eq!(t.step(true), 0, "the ghost between them is no step");
-        assert_eq!(t.step(false), 0);
-        let lit = Some(TabHit { tab: 0, close: false });
-        assert!(t.hover(lit));
-        assert!(!t.hover(lit));
     }
 
     #[test]

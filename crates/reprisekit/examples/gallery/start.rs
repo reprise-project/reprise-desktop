@@ -242,7 +242,17 @@ fn start_panels(
     for (k, (p, theme, pressed)) in panels.into_iter().enumerate() {
         let l = sp::layout::layout(p).scaled(n);
         let mut panel = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-        interfaces::draw_start_panel(&mut panel, theme, &glass, &text, p, &l, pressed, true);
+        interfaces::draw_start_panel(
+            &mut Default::default(),
+            &mut panel,
+            theme,
+            &glass,
+            &text,
+            p,
+            &l,
+            pressed,
+            true,
+        );
         let (x, y) = ((k % 3) as i32 * cell_w + 10, (k / 3) as i32 * cell_h + 10);
         c.blit_over(x, y + sp::layout::OVERHANG * n + l.canvas.y, &panel);
     }

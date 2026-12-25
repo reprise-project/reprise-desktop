@@ -138,6 +138,13 @@ fn lines(w: i32, h: i32) -> Canvas {
 
 const PAGE: Rect = Rect::new(10, 10, 40, 52);
 
+fn ground(p: &Paint) -> Color {
+    match p.look.style().and_then(|st| st.workspace) {
+        Some([top, foot]) => top.toward(foot, 0x80),
+        None => p.cs.button_shadow,
+    }
+}
+
 /// `draw` on the look's ground, in device px at scale `s`.
 fn drawn(
     theme: &Theme,

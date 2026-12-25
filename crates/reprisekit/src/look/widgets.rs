@@ -1263,7 +1263,7 @@ pub fn draw_trackbar(
     {
         return;
     }
-    classic::trackbar::draw_held(c, p, lay, enabled, thumb == Interaction::Pressed)
+    classic::trackbar::draw(c, p, lay, enabled, thumb == Interaction::Pressed)
 }
 
 pub fn draw_vertical_trackbar(
@@ -1280,7 +1280,7 @@ pub fn draw_vertical_trackbar(
     {
         return;
     }
-    classic::trackbar::draw_held(c, p, lay, enabled, thumb == Interaction::Pressed)
+    classic::trackbar::draw(c, p, lay, enabled, thumb == Interaction::Pressed)
 }
 
 /// Static text, its access key underlined while [`Paint::access_keys`]; the same in every look.
@@ -1645,7 +1645,7 @@ mod tests {
         assert_eq!(c.get(5, 8), cs.button_text.argb(), "the mark stays");
 
         let tb = crate::trackbar::TrackBar::new(0, 3);
-        let lay = crate::trackbar::layout_vertical(&tb, 0, 0, 40);
+        let lay = crate::trackbar::layout_vertical(&tb, 0, 0, 40, crate::trackbar::VTHUMB, 1);
         let t = lay.thumb;
         let mut c = Canvas::new(40, 60);
         draw_vertical_trackbar(&mut c, &p, &lay, true, false, Interaction::Idle);
@@ -1816,7 +1816,7 @@ mod tests {
         let p = theme.paint();
         let text = crate::text::TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
-        let lay = trackbar::layout(&trackbar::TrackBar::new(3, 10), 4, 4, 80);
+        let lay = trackbar::layout(&trackbar::TrackBar::new(3, 10), 4, 4, 80, 1);
         let page = Rect::new(2, 22, 90, 30);
         let draw = |ptr: Interaction| {
             let mut c = Canvas::new(100, 60);
@@ -2050,10 +2050,10 @@ mod tests {
         let flat = trackbar::TrackBar::new(3, 11);
         let upright = trackbar::TrackBar::new(2, 7).boosted(Some(5));
         let lays = [
-            (trackbar::layout(&flat, 0, 0, 71), trackbar::layout_grown(&flat, 0, 0, 142, 2)),
+            (trackbar::layout(&flat, 0, 0, 71, 1), trackbar::layout(&flat, 0, 0, 142, 2)),
             (
-                trackbar::layout_vertical_with(&upright, 0, 0, 71, 21, 1),
-                trackbar::layout_vertical_with(&upright, 0, 0, 142, 21, 2),
+                trackbar::layout_vertical(&upright, 0, 0, 71, (21, trackbar::VTHUMB.1), 1),
+                trackbar::layout_vertical(&upright, 0, 0, 142, (21, trackbar::VTHUMB.1), 2),
             ),
         ];
         let states = [

@@ -393,7 +393,7 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
     else {
         panic!("the speed is a trackbar");
     };
-    let (pos, thumb) = (t.pos, trackbar::layout(t, r.x, r.y, r.width).thumb);
+    let (pos, thumb) = (t.pos, trackbar::layout(t, r.x, r.y, r.width, 1).thumb);
     let (x, y) = (thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     send(&mut a, &mut ctx, press);

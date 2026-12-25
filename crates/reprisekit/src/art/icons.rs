@@ -331,7 +331,7 @@ mod tests {
         for d in devicon::ALL {
             out.push((format!("devicon {d:?}"), devicon::draw(d)));
         }
-        out.push(("views 24".into(), viewsicon::draw24()));
+        out.push(("views 24".into(), VIEWS_24.canvas()));
         out.push(("views 16".into(), viewsicon::draw16()));
         out.push(("views 16 at 2".into(), viewsicon::draw16_at(2)));
         for b in printbadge::ALL {

@@ -6,7 +6,6 @@ pub const GAP: i32 = 12;
 pub const PAD: i32 = 13;
 pub const TILE_GAP: i32 = 4;
 pub const TILE_RADIUS: i32 = 4;
-pub const PANEL_RADIUS: i32 = 8;
 /// The px each of the top and bottom rows leaves clear at either end.
 pub const PANEL_CORNER: &[i32] = &[6, 4, 3, 2, 1, 1, 1];
 pub const COLS: usize = 3;
@@ -377,7 +376,7 @@ mod tests {
     #[test]
     fn the_panel_corner_table_steps_an_eight_px_circle() {
         let r = f64::from(crate::backdrop::corner_radius(PANEL_CORNER));
-        assert_eq!(r, f64::from(PANEL_RADIUS));
+        assert_eq!(r, 8.0);
         for (row, &want) in PANEL_CORNER.iter().enumerate() {
             let dy = r - (row as f64 + 0.5);
             assert_eq!((r - (r * r - dy * dy).sqrt()).ceil() as i32, want, "row {row}");

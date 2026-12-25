@@ -337,7 +337,7 @@ pub fn layout(cm: &ControlMetrics, panel: &DisplayPanel, text: &TextRenderer, px
             let lx = icon.right() + u.len(ICON_GAP);
             let label = Rect::new(lx, ly, (percent.x - u.len(LABEL_GAP) - lx).max(0), line);
             let slider = match row.level {
-                Level::At(v) => Some(trackbar::layout_grown(
+                Level::At(v) => Some(trackbar::layout(
                     &track(v),
                     lx,
                     label.bottom() + SLIDER_GAP,

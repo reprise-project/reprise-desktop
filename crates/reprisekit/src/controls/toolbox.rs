@@ -81,10 +81,6 @@ pub fn width(unit: i32) -> i32 {
     WIDTH * unit.max(1)
 }
 
-pub fn height(tb: &ToolBox) -> i32 {
-    height_of(tb.tools.len(), tb.unit())
-}
-
 pub fn height_of(tools: usize, unit: i32) -> i32 {
     (PAD + rows_of(tools) * CELL + WELL_GAP + WELL_H + PAD) * unit.max(1)
 }
@@ -194,6 +190,10 @@ mod tests {
     use crate::theme::Theme;
 
     use crate::pins::fnv;
+
+    fn height(tb: &ToolBox) -> i32 {
+        height_of(tb.tools.len(), tb.unit)
+    }
 
     fn square(s: i32, inset: i32) -> Canvas {
         let mut g = Canvas::with_scale(16, 16, s);

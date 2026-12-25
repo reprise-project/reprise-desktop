@@ -152,9 +152,6 @@ enum HomeState {
     Listed(Mutex<HashMap<PathBuf, HashSet<OsString>>>),
     /// With which ancestors of a size directory are unchanged since the cache was written.
     Cached(ThemeCache, Mutex<HashMap<PathBuf, bool>>),
-    /// Every size directory listed on its own.
-    #[cfg(test)]
-    Direct,
 }
 
 enum Listing {
@@ -184,8 +181,6 @@ impl Home {
             HomeState::Cached(cache, unchanged) => self
                 .cached(cache, unchanged, dir)
                 .unwrap_or_else(|| Listing::Names(list_files(dir))),
-            #[cfg(test)]
-            HomeState::Direct => Listing::Names(list_files(dir)),
         }
     }
 

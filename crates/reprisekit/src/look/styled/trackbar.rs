@@ -111,7 +111,7 @@ mod tests {
 
     fn blue_lit(enabled: bool, thumb: Interaction) -> (Canvas, trackbar::Layout) {
         let theme = theme_for(Interface::Blue);
-        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 69, 315, 71);
+        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 69, 315, 71, 1);
         let mut c = Canvas::new(200, 400);
         c.fill_rect(c.bounds(), SENTINEL);
         draw_trackbar(&mut c, &theme.paint(), &lay, enabled, false, thumb);
@@ -122,11 +122,11 @@ mod tests {
     fn a_classic_look_paints_the_classic_painter() {
         let theme = theme_for(Interface::Classic);
         let tb = trackbar::TrackBar::new(13, 18);
-        let lay = trackbar::layout(&tb, 4, 4, 71);
+        let lay = trackbar::layout(&tb, 4, 4, 71, 1);
         for enabled in [true, false] {
             let (mut a, mut b) = (Canvas::new(90, 40), Canvas::new(90, 40));
             draw_trackbar(&mut a, &theme.paint(), &lay, enabled, false, Interaction::Idle);
-            classic::trackbar::draw(&mut b, &theme.paint(), &lay, enabled);
+            classic::trackbar::draw(&mut b, &theme.paint(), &lay, enabled, false);
             assert!(a == b, "a Classic look paints the Classic painter");
         }
     }
@@ -179,16 +179,16 @@ mod tests {
             maximized: false,
             text: crate::theme::TextUnits::ONE,
         };
-        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71);
+        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71, 1);
         let (mut a, mut b) = (Canvas::new(90, 40), Canvas::new(90, 40));
         draw_trackbar(&mut a, &p, &lay, true, false, Interaction::Idle);
-        classic::trackbar::draw(&mut b, &p, &lay, true);
+        classic::trackbar::draw(&mut b, &p, &lay, true, false);
         assert!(a == b, "a style with no thumb part paints Classic's trackbar");
     }
 
     #[test]
     fn a_blue_trackbar_at_paint_scale_2_doubles_every_pixel() {
-        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71);
+        let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71, 1);
         let draw = |c: &mut Canvas, p: &crate::look::Paint| {
             draw_trackbar(c, p, &lay, true, false, Interaction::Hot);
         };
@@ -201,7 +201,14 @@ mod tests {
     #[test]
     fn blues_upright_end_ticks_are_4_px() {
         let theme = theme_for(Interface::Blue);
-        let lay = trackbar::layout_vertical_with(&trackbar::TrackBar::new(4, 3), 4, 4, 81, 22, 1);
+        let lay = trackbar::layout_vertical(
+            &trackbar::TrackBar::new(4, 3),
+            4,
+            4,
+            81,
+            (22, trackbar::VTHUMB.1),
+            1,
+        );
         let mut c = Canvas::new(60, 100);
         c.fill_rect(c.bounds(), SENTINEL);
         draw_vertical_trackbar(&mut c, &theme.paint(), &lay, true, false, Interaction::Idle);
@@ -224,10 +231,14 @@ mod tests {
         let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
         let (size, draw, lay): (_, fn(&mut Canvas, &_, &_, bool, bool, Interaction), _) = if flat {
             let tb = trackbar::TrackBar::new(26, 31).boosted(Some(20));
-            ((140, 40), draw_trackbar, trackbar::layout(&tb, 4, 4, 130))
+            ((140, 40), draw_trackbar, trackbar::layout(&tb, 4, 4, 130, 1))
         } else {
             let tb = trackbar::TrackBar::new(24, 31).paged(4, 2).untick().boosted(Some(20));
-            ((40, 150), draw_vertical_trackbar, trackbar::layout_vertical(&tb, 4, 4, 140))
+            (
+                (40, 150),
+                draw_vertical_trackbar,
+                trackbar::layout_vertical(&tb, 4, 4, 140, trackbar::VTHUMB, 1),
+            )
         };
         let mut c = Canvas::with_scale(size.0, size.1, n);
         c.fill_rect(c.bounds(), theme.colors.button_face);

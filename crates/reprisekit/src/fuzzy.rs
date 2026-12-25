@@ -135,13 +135,8 @@ fn score_words_lowered(words: &[Vec<char>], candidate: &str) -> Option<u64> {
     Some(u64::from(with_length(total, cand.len)))
 }
 
-/// Matching indices, best first; ties keep input order.
-pub fn rank<'a>(query: &str, names: impl Iterator<Item = &'a str>) -> Vec<usize> {
-    rank_any(query, names.map(std::iter::once))
-}
-
-/// [`rank`] over items with several names (a program's translated and plain name), each scored by
-/// its best match.
+/// Matching indices, best first; ties keep input order. An item with several names (a program's
+/// translated and plain name) is scored by its best match.
 pub fn rank_any<'a, N: IntoIterator<Item = &'a str>>(
     query: &str,
     items: impl Iterator<Item = N>,
@@ -158,7 +153,7 @@ pub fn rank_any<'a, N: IntoIterator<Item = &'a str>>(
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// As [`rank`], by [`score_words`] on the file name alone; ties put the shorter path first.
+/// As [`rank_any`], by [`score_words`] on the file name alone; ties put the shorter path first.
 pub fn rank_paths(query: &str, paths: &[std::path::PathBuf]) -> Vec<usize> {
     let words = words(query);
     let mut hits: Vec<(u64, usize)> = (paths.iter().enumerate())
@@ -256,12 +251,12 @@ mod tests {
     fn rank_orders_best_first_and_keeps_input_order_on_ties() {
         // Gnome Terminal's consecutive run beats Sunroof's scattered match.
         let names = ["Notion", "Gnome Terminal", "Notepad", "Sunroof", "Files"];
-        assert_eq!(rank("no", names.iter().copied()), vec![0, 2, 1, 3]);
-        assert_eq!(rank("zzz", names.iter().copied()), Vec::<usize>::new());
+        assert_eq!(rank_any("no", names.iter().map(|n| [*n])), vec![0, 2, 1, 3]);
+        assert_eq!(rank_any("zzz", names.iter().map(|n| [*n])), Vec::<usize>::new());
 
         // Notion and Notice tie on score and length, so input order decides.
         let tied = ["Notion", "Notice", "Gnome Terminal", "Sunroof"];
-        assert_eq!(rank("no", tied.iter().copied()), vec![0, 1, 2, 3]);
+        assert_eq!(rank_any("no", tied.iter().map(|n| [*n])), vec![0, 1, 2, 3]);
     }
 
     #[test]

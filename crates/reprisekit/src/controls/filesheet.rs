@@ -166,8 +166,6 @@ pub const EXECUTABLE: &str = "executable";
 pub const ADVANCED: &str = "advanced";
 pub const CHANGE: &str = "change";
 pub const COUNT: &str = "count";
-pub const SET_ICON: &str = "edit-copy";
-
 pub const SHEET_W: i32 = 361;
 const LABEL_X: i32 = 21;
 const FILE_VALUE_X: i32 = 97;

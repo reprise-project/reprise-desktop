@@ -475,7 +475,7 @@ mod tests {
 
     fn slider(enabled: bool, focused: bool, ptr: Interaction, s: i32) -> Canvas {
         let theme = theme_for(Interface::Glass);
-        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184);
+        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184, 1);
         assert_eq!(lay.thumb, Rect::new(97, 10, 11, 21));
         let mut c = face(210, 40, s);
         draw_trackbar(&mut c, &theme.paint(), &lay, enabled, focused, ptr);
@@ -486,7 +486,7 @@ mod tests {
     fn a_focused_glass_thumb_in_an_inactive_window_draws_at_rest() {
         let theme = theme_for(Interface::Glass);
         let p = Paint { active: false, ..theme.paint() };
-        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184);
+        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184, 1);
         let mut c = face(210, 40, 1);
         draw_trackbar(&mut c, &p, &lay, true, true, Interaction::Idle);
         assert!(c == slider(true, false, Interaction::Idle, 1), "flat");
@@ -515,7 +515,7 @@ mod tests {
     }
 
     fn thumbs(i: Interface, enabled: bool, focused: bool, ptr: Interaction) -> (Canvas, Canvas) {
-        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184);
+        let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184, 1);
         let theme = theme_for(i);
         let mut one = Canvas::new(210, 40);
         one.fill_rect(one.bounds(), FACE);
@@ -555,7 +555,14 @@ mod tests {
     }
 
     fn upright_layout() -> trackbar::Layout {
-        let lay = trackbar::layout_vertical(&TrackBar::new(10, 21).paged(4, 2), 10, 10, 81);
+        let lay = trackbar::layout_vertical(
+            &TrackBar::new(10, 21).paged(4, 2),
+            10,
+            10,
+            81,
+            trackbar::VTHUMB,
+            1,
+        );
         assert_eq!(lay.thumb, Rect::new(15, 45, 21, 11));
         assert_eq!(lay.channel, Rect::new(23, 10, 4, 81));
         lay
@@ -594,7 +601,7 @@ mod tests {
             draw_vertical_trackbar(&mut a, &theme.paint(), &lay, enabled, focused, ptr);
             let mut b = face(50, 100, 1);
             let held = ptr == Interaction::Pressed;
-            crate::classic::trackbar::draw_held(&mut b, &theme.paint(), &lay, enabled, held);
+            crate::classic::trackbar::draw(&mut b, &theme.paint(), &lay, enabled, held);
             assert!(a == b, "{enabled} {focused} {ptr:?}: Classic's");
         }
     }

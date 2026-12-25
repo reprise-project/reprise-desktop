@@ -423,14 +423,18 @@ fn shadow_fades_outward_and_spares_the_menu() {
 #[test]
 fn a_shadow_cut_at_a_floor_keeps_only_the_rows_above_it() {
     let full = draw_shadow(20, 10, 4);
-    let c = draw_shadow_above(20, 10, 4, 10);
+    let c = shadow::cut_at(draw_shadow(20, 10, 4), 10);
     assert_eq!((c.width, c.height), (24, 10), "cut at the menu's foot");
     for y in 0..10 {
         for x in 0..24 {
             assert_eq!(c.get(x, y), full.get(x, y), "({x}, {y}) as uncut");
         }
     }
-    assert_eq!(draw_shadow_above(20, 10, 4, 99), full, "a floor past the shadow cuts nothing");
+    assert_eq!(
+        shadow::cut_at(draw_shadow(20, 10, 4), 99),
+        full,
+        "a floor past the shadow cuts nothing"
+    );
 }
 
 #[test]

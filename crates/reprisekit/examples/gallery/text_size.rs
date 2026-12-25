@@ -688,11 +688,15 @@ pub fn render_trackbars(pct: u32) -> Canvas {
             let thumb = theme.look.controls_at_100().vtrack_thumb;
             let tall = base.text.len(90);
             let lays = [
-                (trackbar::layout_grown(&flat, 4, 4, w, k), true, false),
-                (trackbar::layout_grown(&flat, 4, 4, w, k), true, true),
-                (trackbar::layout_grown(&flat, 4, 4, w, k), false, false),
-                (trackbar::layout_grown(&loud, 4, 4, w, k), true, false),
-                (trackbar::layout_vertical_with(&upright, 4, 4, tall, thumb, k), true, false),
+                (trackbar::layout(&flat, 4, 4, w, k), true, false),
+                (trackbar::layout(&flat, 4, 4, w, k), true, true),
+                (trackbar::layout(&flat, 4, 4, w, k), false, false),
+                (trackbar::layout(&loud, 4, 4, w, k), true, false),
+                (
+                    trackbar::layout_vertical(&upright, 4, 4, tall, (thumb, trackbar::VTHUMB.1), k),
+                    true,
+                    false,
+                ),
             ];
             for (lay, enabled, focused) in lays {
                 let (pw, ph) = (lay.bounds.width + 8, lay.bounds.height + 8);

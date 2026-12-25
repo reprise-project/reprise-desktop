@@ -653,17 +653,6 @@ fn blit_centred(c: &mut Canvas, art: &Canvas, r: Rect) {
     c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h + 1) / 2, art);
 }
 
-pub fn draw_list(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    b: &Breadcrumb,
-    lay: &Layout,
-    px: u32,
-) {
-    addressbar::draw_list(c, text, p, &b.edit, &lay.edit, px);
-}
-
 /// While editing, the edit as [`addressbar::access`] gives it. Returns the node that has the focus
 /// when the field does.
 pub fn access(

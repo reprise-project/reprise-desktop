@@ -112,8 +112,7 @@ pub(super) fn column_layout(
     let track_w = k * trackbar::vertical_width(thumb.0);
     let track_x = x + (w - (track_w + gap + meter_w)) / 2;
     let track_h = l(TRACK_H) - given;
-    let track =
-        trackbar::layout_vertical_sized(&col.volume, track_x, y + l(TRACK_Y), track_h, thumb, k);
+    let track = trackbar::layout_vertical(&col.volume, track_x, y + l(TRACK_Y), track_h, thumb, k);
     let meter = col.meter.map(|_| {
         let c = track.channel;
         Rect::new(track_x + track_w + gap, c.y, meter_w, c.height)

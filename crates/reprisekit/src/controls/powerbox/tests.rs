@@ -191,7 +191,7 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-                draw(&mut c, &text, &theme.paint(), &f, theme.fonts.size_px);
+                form::draw_on_face(&mut c, &text, &theme.paint(), &f, theme.fonts.size_px);
                 got.push((format!("{scheme} {name} {s}"), fnv(&c)));
             }
         }
@@ -216,7 +216,13 @@ fn render_powerbox() {
     let mut x = 10;
     for (f, (bw, bh)) in boxes.iter().zip(&sizes) {
         let mut b = Canvas::new(*bw as u32, *bh as u32);
-        draw(&mut b, &text, &theme.paint(), &form(f, &text, px, TextUnits::ONE, 1), px);
+        form::draw_on_face(
+            &mut b,
+            &text,
+            &theme.paint(),
+            &form(f, &text, px, TextUnits::ONE, 1),
+            px,
+        );
         c.blit_canvas(x, 10, &b);
         x += bw + 10;
     }

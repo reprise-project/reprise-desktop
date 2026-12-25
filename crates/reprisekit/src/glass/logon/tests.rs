@@ -591,7 +591,9 @@ fn a_frame_drawn_over_all_but_it_gives_the_whole_screen() {
             let (mut c, l) = shown(&m, s, Show::AllBut(part));
             let whole = drawn(&m, s).0;
             assert!(c.pixels != whole.pixels, "{name} @{s}: the frame is left out");
-            draw_frame(&mut c, &m, &l, &theme, s, part);
+            let g = geometry(&m, &theme, l.output, laid(&theme, &l));
+            let f = frames(&g).into_iter().find(|f| f.part == part).unwrap();
+            frame_at(&mut c, &m, &f, l.output, contrast(&theme), s);
             assert!(c.pixels == whole.pixels, "{name} @{s}: the frame completes the screen");
         }
     }

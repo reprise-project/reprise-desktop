@@ -129,6 +129,7 @@ fn draw(p: &StartPanel, s: i32) -> (Canvas, layout::Layout) {
             let l = layout::layout(p).scaled(s);
             let mut c = blank(&l);
             interfaces::draw_start_panel(
+                &mut Default::default(),
                 &mut c,
                 &theme,
                 &glass,

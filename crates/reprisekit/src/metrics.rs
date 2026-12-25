@@ -370,10 +370,8 @@ impl ControlMetrics {
 }
 
 impl ControlMetrics {
-    /// For text grown by `u`: rows, check boxes and radio buttons grow with the text
-    /// ([`TextUnits::len`](crate::theme::TextUnits::len)), scrollbars, drop buttons and spin
-    /// columns by [`TextUnits::small`](crate::theme::TextUnits::small), icons not at all.
-    /// `vtrack_thumb` stays: a trackbar's layout grows it ([`crate::trackbar::layout_grown`]).
+    /// For text grown by `u`: rows, check boxes and radio buttons grow with the text, scrollbars
+    /// and spin columns less, icons not at all. `vtrack_thumb` stays: the trackbar grows it.
     pub fn grown(self, u: crate::theme::TextUnits) -> ControlMetrics {
         let k = u.small();
         ControlMetrics {

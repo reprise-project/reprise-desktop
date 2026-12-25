@@ -35,10 +35,6 @@ impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(s.trim()))
     }
-
-    pub fn animates(self) -> bool {
-        matches!(self, Kind::Starfield | Kind::Mystify | Kind::Logo)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

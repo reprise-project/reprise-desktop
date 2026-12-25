@@ -2,7 +2,7 @@ use super::layout::{form_box, property_sheet};
 use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
-use reprisekit::art::viewsicon;
+use reprisekit::art::{icons, viewsicon};
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use reprisekit::classic::widgets::{
@@ -401,9 +401,10 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         cursor: Some(4),
         ..Default::default()
     };
-    let places_r = Rect::new(700, 510, placesbar::WIDTH, 5 * placesbar::TILE_H);
+    let places_r =
+        Rect::new(700, 510, placesbar::WIDTH, 5 * reprisekit::metrics::PlacesMetrics::CLASSIC.tile);
     // With the keyboard, the focus mark on Downloads below the folder shown.
-    placesbar::draw_focused(&mut c, text, &p, &places, places_r, true, px);
+    placesbar::draw(&mut c, text, &p, &places, places_r, true, px);
     // The same bar with two pinned folders, the second missing, scrolled to its end.
     let mut pinned = places.clone();
     for (label, enabled) in [("Projects", true), ("Stick", false)] {
@@ -417,7 +418,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     pinned.selected = Some(5);
     let pinned_r = Rect { x: 800, ..places_r };
     pinned.scroll(9, pinned_r, &theme.look.controls_at_100().grown(theme.text));
-    placesbar::draw(&mut c, text, &p, &pinned, pinned_r, px);
+    placesbar::draw(&mut c, text, &p, &pinned, pinned_r, false, px);
 
     let find = finddlg::FindFields { query: "hello".into(), match_case: false, down: true };
     let (fw, fh) = finddlg::FIND_CLIENT;
@@ -536,7 +537,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             toolbar::Item::Separator,
             toolbar::Item::DropButton {
                 id: toolbar::VIEWS,
-                icon: Some(viewsicon::draw24()),
+                icon: Some(icons::VIEWS_24.canvas()),
                 label: None,
                 enabled: true,
             },
@@ -825,7 +826,8 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             ab.combo.toggle();
         }
         let lay = addressbar::layout(&ab, text, px, band, &theme.look.controls_at_100());
-        addressbar::draw(&mut c, text, &p, &ab, &lay, false, Caret::Unfocused, px);
+        addressbar::draw_label_and_go(&mut c, text, &p, &ab, &lay, None, px);
+        addressbar::draw_field(&mut c, text, &p, &ab, &lay, false, Caret::Unfocused, px);
         addressbar::draw_list(&mut c, text, &p, &ab, &lay, px);
     }
 

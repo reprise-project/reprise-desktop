@@ -435,11 +435,6 @@ impl CheckState {
     }
 }
 
-pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let state = if checked { CheckState::On } else { CheckState::Off };
-    draw_checkbox_state(c, p, b, state);
-}
-
 pub fn draw_checkbox_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(b, cs.button_face);

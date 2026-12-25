@@ -11,11 +11,7 @@ const BOOST: Color = Color::rgb(0xC0, 0x28, 0x18);
 
 const TICK_Y: i32 = 22;
 
-pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout, enabled: bool) {
-    draw_held(c, p, lay, enabled, false)
-}
-
-pub fn draw_held(c: &mut Canvas, p: &Paint, lay: &Layout, enabled: bool, held: bool) {
+pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout, enabled: bool, held: bool) {
     let speckled = !enabled || held;
     if lay.vertical {
         return draw_vertical(c, p, lay, !speckled, enabled);
@@ -123,10 +119,10 @@ mod tests {
 
     fn drawn(enabled: bool) -> (Canvas, ColorScheme) {
         let cs = ColorScheme::default();
-        let l = layout(&TrackBar::new(13, 18), 69, 315, 71);
+        let l = layout(&TrackBar::new(13, 18), 69, 315, 71, 1);
         let mut c = Canvas::new(200, 400);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &classic_paint(&cs, 1), &l, enabled);
+        draw(&mut c, &classic_paint(&cs, 1), &l, enabled, false);
         (c, cs)
     }
 

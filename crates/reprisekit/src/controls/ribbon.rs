@@ -312,10 +312,6 @@ impl Ribbon {
         self.menu.as_ref().map(|m| m.tree.items())
     }
 
-    pub fn group_count(&self) -> usize {
-        self.tabs.get(self.current).map_or(0, |t| t.groups.len())
-    }
-
     pub fn command(&self, group: usize, command: usize) -> Option<&Command> {
         self.tabs.get(self.current)?.groups.get(group)?.commands.get(command)
     }

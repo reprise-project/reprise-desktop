@@ -21,8 +21,7 @@
 //! [`choice`] reads a form event as the button it stands for.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
-use crate::controls::form::{self, CANCEL, Event, Form, Item};
-use crate::look::Paint;
+use crate::controls::form::{CANCEL, Event, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Cut, TextRenderer};
 use crate::theme::TextUnits;
@@ -702,15 +701,10 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     form
 }
 
-/// Paint the prompt's `form` on `c`, whose top-left is the client's.
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
-    c.fill_rect(c.bounds(), p.cs.button_face);
-    form::draw(c, text, p, form, true, px);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::form;
     use crate::theme::{FontConfig, Theme};
 
     fn rend() -> (TextRenderer, u32) {
@@ -1027,7 +1021,7 @@ mod tests {
         let pin = |f: &Form| {
             let mut c = Canvas::new(840, 420);
             f.drawn_with(&p);
-            draw(&mut c, &text, &p, f, px);
+            form::draw_on_face(&mut c, &text, &p, f, px);
             crate::pins::fnv(&c)
         };
         crate::pins::check(
@@ -1133,7 +1127,7 @@ mod tests {
         for (what, f) in ["waiting", "shown"].iter().zip(&built) {
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
-                draw(&mut c, &text, &theme.paint(), f, px);
+                form::draw_on_face(&mut c, &text, &theme.paint(), f, px);
                 got.push((format!("{what} 460x293 @{s}"), crate::pins::fnv(&c)));
             }
         }
@@ -1223,7 +1217,7 @@ mod tests {
                 let ((w, h), f) = (own(&fields), laid(&fields));
                 for s in [1, 2] {
                     let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                    draw(&mut c, &text, &theme.paint(), &f, px);
+                    form::draw_on_face(&mut c, &text, &theme.paint(), &f, px);
                     got.push((format!("{look:?} {what} {w}x{h} @{s}"), crate::pins::fnv(&c)));
                 }
             }
@@ -1320,7 +1314,7 @@ mod tests {
             let f = form(&fields, &text, px, TextUnits::ONE);
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                draw(&mut c, &text, &theme.paint(), &f, px);
+                form::draw_on_face(&mut c, &text, &theme.paint(), &f, px);
                 got.push((format!("{what} {w}x{h} @{s}"), crate::pins::fnv(&c)));
             }
         }
@@ -1433,7 +1427,13 @@ mod tests {
         ] {
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
             let mut c = Canvas::new(w as u32, h as u32);
-            draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
+            form::draw_on_face(
+                &mut c,
+                &text,
+                &theme.paint(),
+                &form(&fields, &text, px, TextUnits::ONE),
+                px,
+            );
             crate::raster::write_preview(&c, name);
         }
     }

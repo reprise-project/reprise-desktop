@@ -180,12 +180,6 @@ impl Form {
         self.tip_tick()
     }
 
-    /// For a host that hands the form no other pointer input. Whether a shown tip went away.
-    pub fn rest_pointer(&mut self, at: Option<(i32, i32)>) -> bool {
-        self.point = at;
-        self.rest_tip(at.and_then(|(x, y)| self.label_at(x, y)))
-    }
-
     /// When the host builds the same form again; the label is matched by id.
     pub fn carry_tip(&mut self, old: &Form) {
         self.point = old.point;

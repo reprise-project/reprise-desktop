@@ -793,22 +793,6 @@ impl Combo {
         true
     }
 
-    /// `line` goes in at the drop caret as [`TextEdit::drop_text`] puts it; `false` when the field
-    /// was not taking the drag or nothing went in.
-    pub fn drop_text(
-        &mut self,
-        lay: &Layout,
-        line: &crate::textedit::DropLine,
-        text: &TextRenderer,
-        px: u32,
-    ) -> bool {
-        let Some(x) = self.drop_x.take() else {
-            return false;
-        };
-        let at = self.edit_index(text, px, x - lay.text.x);
-        self.edit.as_mut().is_some_and(|e| e.drop_text(at, line))
-    }
-
     /// An arrow scrolls a row, the track a page; the thumb is grabbed into `thumb` for
     /// [`Combo::drag_bar`]. True when the list scrolled.
     pub fn press_bar(&mut self, bar: BarHit, thumb: &mut ThumbDrag) -> bool {

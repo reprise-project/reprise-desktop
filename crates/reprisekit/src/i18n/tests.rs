@@ -212,10 +212,10 @@ fn installed_files_load_for_the_negotiated_language_user_dir_first() {
     std::fs::write(system.join("fr/other.ftl"), "file-menu = &Fichier\n").unwrap();
     let dirs = [user, system];
 
-    let c = Catalog::load("demo", EN, &[lang("de-DE")], &dirs);
+    let c = Catalog::load_from("demo", EN, &[lang("de-DE")], &dirs, |_| None);
     assert_eq!(c.tr_args("file-menu", &[]), "&Benutzer");
     assert_eq!(c.tr_args("cores", &[("n", 2.into())]), "2 Kerne");
-    let c = Catalog::load("demo", EN, &[lang("fr")], &dirs);
+    let c = Catalog::load_from("demo", EN, &[lang("fr")], &dirs, |_| None);
     assert_eq!(c.tr_args("file-menu", &[]), "&File", "fr has no demo.ftl");
     std::fs::remove_dir_all(&root).unwrap();
 }

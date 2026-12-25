@@ -523,7 +523,7 @@ fn column_layout(
     // The channels run from a pixel left of the centre line, `k` grown.
     let channel_x = x + mid - k;
     let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
-    let thumb = cm.vtrack_thumb;
+    let thumb = (cm.vtrack_thumb, trackbar::VTHUMB.1);
     let row = |top: i32, w: i32| Rect::new(x + d.pad, y + top, w, d.row_h);
     let output = col.output.as_ref().map(|c| {
         let field = Rect::new(
@@ -541,12 +541,12 @@ fn column_layout(
         title: row(d.title_y, label_w),
         underline: device.then(|| Rect::new(x + d.pad, y + d.underline_y, d.underline_w, 2)),
         balance_label: row(d.balance_label_y, label_w),
-        balance: trackbar::layout_grown(&col.balance, balance_x, y + d.balance_y, d.balance_w, k),
+        balance: trackbar::layout(&col.balance, balance_x, y + d.balance_y, d.balance_w, k),
         speakers: speakers(balance_x, y + d.balance_y, d.balance_w, k),
         volume_label: row(d.volume_label_y, label_w),
-        volume: trackbar::layout_vertical_with(
+        volume: trackbar::layout_vertical(
             &col.volume,
-            channel_x - k * ((trackbar::vertical_width(thumb) - CHANNEL_W) / 2),
+            channel_x - k * ((trackbar::vertical_width(thumb.0) - CHANNEL_W) / 2),
             y + d.track_y,
             track_h,
             thumb,
@@ -610,17 +610,17 @@ fn glass_column_layout(
     let k = d.small;
     let channel_x = x + d.mid - k;
     let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
-    let thumb = cm.vtrack_thumb;
+    let thumb = (cm.vtrack_thumb, trackbar::VTHUMB.1);
     // A recording device's line is not metered: its trackbar takes the middle alone.
     let button = col.check != Check::Select;
     let (meter_w, gap) = match button {
         true => (k * peakmeter::WIDTH, k * G_METER_GAP),
         false => (0, 0),
     };
-    let track_w = k * trackbar::vertical_width(thumb);
+    let track_w = k * trackbar::vertical_width(thumb.0);
     let track_x = cx - (track_w + gap + meter_w) / 2;
     let volume =
-        trackbar::layout_vertical_with(&col.volume, track_x, top + d.track_y, track_h, thumb, k);
+        trackbar::layout_vertical(&col.volume, track_x, top + d.track_y, track_h, thumb, k);
     let meter = button.then(|| {
         let x = track_x + track_w + gap;
         Rect::new(x, volume.channel.y, meter_w, volume.channel.height)
@@ -656,7 +656,7 @@ fn glass_column_layout(
         title: Rect::new(x + d.pad, top + l(G_NAME_Y), w - 2 * d.pad, 2 * d.row_h),
         underline: None,
         balance_label: Rect::new(x, top, 0, 0),
-        balance: trackbar::layout_grown(&col.balance, balance_x, top + d.balance_y, d.balance_w, k),
+        balance: trackbar::layout(&col.balance, balance_x, top + d.balance_y, d.balance_w, k),
         speakers: speakers(balance_x, top + d.balance_y, d.balance_w, k),
         volume_label: Rect::new(x, top, 0, 0),
         volume,

@@ -287,7 +287,7 @@ impl State {
                 } else {
                     let theme = self.config.theme.scaled(scale);
                     canvas.set_preedit(key.preedit.clone());
-                    reprisekit::interfaces::draw_start_panel_backed(
+                    reprisekit::interfaces::draw_start_panel(
                         &mut self.start_backing,
                         &mut canvas,
                         &theme,

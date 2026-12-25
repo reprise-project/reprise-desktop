@@ -130,19 +130,9 @@ impl Catalog {
         Catalog::with_separators([(english(), en.into())], true)
     }
 
-    /// `en` behind the translations of `domain` in `dirs`; earlier dirs win.
-    pub fn load(
-        domain: &str,
-        en: &'static str,
-        requested: &[LanguageIdentifier],
-        dirs: &[PathBuf],
-    ) -> Catalog {
-        Catalog::load_from(domain, en, requested, dirs, |_| None)
-    }
-
-    /// A dir `waited` gives a worker for is read there, and left out when it does not answer within
-    /// the wait (a network mount that stopped answering).
-    fn load_from<'w>(
+    /// Earlier `dirs` win. One that `waited` gives a worker for is read there, and left out when it
+    /// does not answer within the wait (a network mount that stopped answering).
+    pub(crate) fn load_from<'w>(
         domain: &str,
         en: &'static str,
         requested: &[LanguageIdentifier],

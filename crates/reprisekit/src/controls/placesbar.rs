@@ -16,8 +16,6 @@ use accesskit::{NodeId, Role};
 
 pub const WIDTH: i32 = 87;
 
-pub const TILE_H: i32 = PlacesMetrics::CLASSIC.tile;
-
 /// An icon's side at 100%; [`PlacesMetrics::icon`] at the text size.
 pub const ICON_PX: i32 = PlacesMetrics::CLASSIC.icon;
 
@@ -185,12 +183,8 @@ pub fn hit(rects: &[Rect], x: i32, y: i32) -> Option<usize> {
     rects.iter().position(|r| r.contains(x, y))
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pb: &PlacesBar, r: Rect, px: u32) {
-    draw_focused(c, text, p, pb, r, false, px);
-}
-
-/// [`draw`] with, for `ring`, a dotted rect round [`PlacesBar::keyed`]'s label.
-pub fn draw_focused(
+/// With `ring`, a dotted rect round [`PlacesBar::keyed`]'s label.
+pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
@@ -342,7 +336,7 @@ mod tests {
     #[test]
     fn hit_picks_the_tile() {
         let pb = sample();
-        let r = Rect::new(0, 0, WIDTH, 5 * TILE_H);
+        let r = Rect::new(0, 0, WIDTH, 5 * PlacesMetrics::CLASSIC.tile);
         let rects = layout(&pb, r, &ControlMetrics::CLASSIC);
         assert_eq!(hit(&rects, 4, rects[0].y + 2), Some(0));
         assert_eq!(hit(&rects, 4, rects[3].y + 2), Some(3));
@@ -365,7 +359,7 @@ mod tests {
             let r = Rect::new(0, 0, WIDTH, 5 * tile);
             assert_eq!(layout(&pb, r, &cm)[1], Rect::new(0, tile, WIDTH, tile));
             let mut c = Canvas::new(WIDTH as u32, r.height as u32);
-            draw(&mut c, &text, &theme.paint(), &pb, r, px);
+            draw(&mut c, &text, &theme.paint(), &pb, r, false, px);
             let foot = icon_top + ICON_PX;
             let rows = [(icon_top - 1, false), (icon_top, true), (foot - 1, true), (foot, false)];
             for (y, want) in rows {
@@ -397,7 +391,7 @@ mod tests {
         let r = Rect::new(0, 0, WIDTH, 4 * pm.tile + pm.icon_top + pm.icon + 4);
         assert!(bar_parts(&pb, r, &cm).is_some(), "the fifth label needs a scrollbar");
         let mut c = Canvas::new(WIDTH as u32, (r.height + 20) as u32);
-        draw(&mut c, &text, &theme.paint(), &pb, r, theme.fonts.size_px);
+        draw(&mut c, &text, &theme.paint(), &pb, r, false, theme.fonts.size_px);
         for y in r.bottom()..r.bottom() + 20 {
             for x in 0..WIDTH {
                 assert_eq!(c.get(x, y), 0, "nothing at ({x}, {y}), under the bar");
@@ -417,7 +411,7 @@ mod tests {
         pb.places[0].icon = Some(icon);
         let r = Rect::new(0, 0, WIDTH, 338);
         let mut c = Canvas::with_scale(WIDTH as u32, 338, 2);
-        draw(&mut c, &text, &theme.paint(), &pb, r, theme.fonts.size_px);
+        draw(&mut c, &text, &theme.paint(), &pb, r, false, theme.fonts.size_px);
         let lit = |y: i32| (0..WIDTH).filter(|&x| c.get(x, y) == ICON.argb()).count();
         assert_eq!([lit(4), lit(5), lit(36), lit(37)], [0, 32, 32, 0]);
     }
@@ -446,11 +440,11 @@ mod tests {
     fn classic_leaves_a_lit_tile_plain() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let r = Rect::new(0, 0, WIDTH, 5 * TILE_H);
+        let r = Rect::new(0, 0, WIDTH, 5 * PlacesMetrics::CLASSIC.tile);
         let draw_with = |hot| {
-            let mut c = Canvas::new(WIDTH as u32, (5 * TILE_H) as u32);
+            let mut c = Canvas::new(WIDTH as u32, (5 * PlacesMetrics::CLASSIC.tile) as u32);
             let pb = PlacesBar { hot, ..sample() };
-            draw(&mut c, &text, &classic_paint(&theme.colors, 1), &pb, r, 11);
+            draw(&mut c, &text, &classic_paint(&theme.colors, 1), &pb, r, false, 11);
             c
         };
         assert_eq!(draw_with(Some(1)).pixels, draw_with(None).pixels);
@@ -482,6 +476,7 @@ mod tests {
             &theme.paint(),
             &sample(),
             Rect::new(0, 0, WIDTH, 338),
+            false,
             theme.fonts.size_px,
         );
         crate::raster::write_preview(&c, "placesbar-blue-preview.png");
@@ -500,7 +495,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let r = Rect::new(0, 0, WIDTH, 5 * 61);
         let mut out = Canvas::new(WIDTH as u32, r.height as u32);
-        draw(&mut out, &text, &theme.paint(), &pb, r, theme.fonts.size_px);
+        draw(&mut out, &text, &theme.paint(), &pb, r, false, theme.fonts.size_px);
         crate::raster::write_preview(&out, "placesbar-glass-preview.png");
     }
 
@@ -524,7 +519,7 @@ mod tests {
                 let (w, h) = (r.width * ps, r.height * ps);
                 let mut c = Canvas::with_scale(w as u32, h as u32, cs_);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
-                    draw(&mut c, &text, &p, &pb, r, px * ps as u32);
+                    draw(&mut c, &text, &p, &pb, r, false, px * ps as u32);
                 });
                 cut.extend(cuts.into_iter().map(|c| (pct, s, by_canvas, c.text, c.rows)));
             }
@@ -656,7 +651,7 @@ mod tests {
             pb.scroll(100, BAR, &cm);
             assert_eq!(pb.top, 9 - (403 / cm.places.tile) as usize, "{i:?}@{scale}");
             let mut c = Canvas::new((WIDTH * scale) as u32, (403 * scale) as u32);
-            draw(&mut c, &text, &p, &pb, BAR, theme.fonts.size_px);
+            draw(&mut c, &text, &p, &pb, BAR, false, theme.fonts.size_px);
             let bar = bar_parts(&pb, BAR, &cm).expect("a scrollbar");
             let thumb = bar.thumb.expect("a thumb");
             assert!(thumb.y > bar.track.y, "{i:?}@{scale}: scrolled down, the thumb is low");
@@ -683,7 +678,7 @@ mod tests {
             let r = Rect::new(0, 0, WIDTH, 5 * cm.places.tile);
             let paint = |ring| {
                 let mut c = Canvas::new((WIDTH * scale) as u32, (r.height * scale) as u32);
-                draw_focused(&mut c, &text, &p, &pb, r, ring, theme.fonts.size_px);
+                draw(&mut c, &text, &p, &pb, r, ring, theme.fonts.size_px);
                 c
             };
             let (plain, marked) = (paint(false), paint(true));
@@ -738,8 +733,8 @@ mod tests {
                     pb.places[0].icon = Some(dark_glyph(ICON_PX * scale, 1));
                     let canvas = || Canvas::new((WIDTH * scale) as u32, (338 * scale) as u32);
                     let (mut before, mut after) = (canvas(), canvas());
-                    draw(&mut before, &text, &p, &bare, r, theme.fonts.size_px);
-                    draw(&mut after, &text, &p, &pb, r, theme.fonts.size_px);
+                    draw(&mut before, &text, &p, &bare, r, false, theme.fonts.size_px);
+                    draw(&mut after, &text, &p, &pb, r, false, theme.fonts.size_px);
                     let k = drawn_contrast(&before, &after);
                     assert!(k >= 3.0, "{v:?}@{scale} {selected:?}: reads at {k:.2}:1");
                     got.push((format!("{v:?} @{scale} {selected:?}"), fnv(&after)));
@@ -769,7 +764,7 @@ mod tests {
             pb.selected = Some(6);
             pb.scroll(1, BAR, &cm);
             let r = Rect::new(k as i32 * (WIDTH + 10), 0, WIDTH, 403);
-            draw(&mut out, &text, &p, &pb, r, theme.fonts.size_px);
+            draw(&mut out, &text, &p, &pb, r, false, theme.fonts.size_px);
         }
         crate::raster::write_preview(&out, "placesbar-pinned-preview.png");
     }

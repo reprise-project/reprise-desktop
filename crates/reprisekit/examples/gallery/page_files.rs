@@ -589,17 +589,17 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 
         row_label(&mut c, y, "Trackbar");
         let tb = trackbar::TrackBar::new(9, 18);
-        let lay_a = trackbar::layout(&tb, X0, y, 90);
+        let lay_a = trackbar::layout(&tb, X0, y, 90, 1);
         draw_trackbar(&mut c, &bp, &lay_a, true, false, Interaction::Idle);
         state_label(&mut c, X0, y + trackbar::HEIGHT + 2, 90, "Enabled");
-        let lay_b = trackbar::layout(&tb, X0 + 110, y, 90);
+        let lay_b = trackbar::layout(&tb, X0 + 110, y, 90, 1);
         draw_trackbar(&mut c, &bp, &lay_b, false, false, Interaction::Idle);
         state_label(&mut c, X0 + 110, y + trackbar::HEIGHT + 2, 90, "Disabled");
         for (i, (label, ptr)) in
             [("Hot", Interaction::Hot), ("Pressed", Interaction::Pressed)].into_iter().enumerate()
         {
             let x = X0 + 220 + i as i32 * 110;
-            draw_trackbar(&mut c, &bp, &trackbar::layout(&tb, x, y, 90), true, false, ptr);
+            draw_trackbar(&mut c, &bp, &trackbar::layout(&tb, x, y, 90, 1), true, false, ptr);
             state_label(&mut c, x, y + trackbar::HEIGHT + 2, 90, label);
         }
         y += trackbar::HEIGHT + 2 + 11 + 8;
@@ -788,7 +788,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (w, h) = replacebox::client(&fields, text, px, theme.text);
         let mut box_c = Canvas::new(w as u32, h as u32);
         let f = replacebox::form(&fields, text, px, theme.text);
-        replacebox::draw(&mut box_c, text, &p, &f, px);
+        form::draw_on_face(&mut box_c, text, &p, &f, px);
         c.blit_canvas(400, band_y + 8, &box_c);
     }
 

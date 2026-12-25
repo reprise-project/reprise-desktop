@@ -394,10 +394,6 @@ impl Clock {
         }
     }
 
-    pub fn until_step(&self, hz: f32) -> f32 {
-        self.until_steps(1, hz)
-    }
-
     /// Seconds from the last `steps` until a frame there runs `n` steps at `hz`.
     pub fn until_steps(&self, n: u32, hz: f32) -> f32 {
         (n as f32 - self.owed).max(0.0) / hz
@@ -583,20 +579,20 @@ mod tests {
     }
 
     #[test]
-    fn frames_at_until_step_each_run_one_step() {
+    fn frames_at_until_steps_each_run_one_step() {
         for hz in [30.0, 45.0, 60.0, 144.0] {
             let mut c = Clock::default();
             let mut dt = 0.0;
             for i in 0..200 {
                 let n = c.steps(dt, hz);
                 assert!(i == 0 || n == 1, "{hz} Hz frame {i} ran {n} steps");
-                dt = c.until_step(hz) + 1e-4;
+                dt = c.until_steps(1, hz) + 1e-4;
                 assert!(dt <= 1.0 / hz + 2e-4, "{hz} Hz waits {dt} s");
             }
         }
         let mut c = Clock::default();
         c.steps(0.0, 30.0);
-        assert_eq!(c.until_step(30.0), 0.5 / 30.0, "half a step in hand");
+        assert_eq!(c.until_steps(1, 30.0), 0.5 / 30.0, "half a step in hand");
         assert_eq!(c.steps(0.4 / 30.0, 30.0), 0, "a frame before it steps nothing");
     }
 

@@ -669,7 +669,7 @@ fn a_middle_press_on_a_number_field_pastes_the_primary_selection_at_its_point() 
         ),
     ]);
     assert_eq!(f.focus, Some(0), "the other field holds the focus");
-    let hit = Hit { item: 1, part: Part::UpDown(crate::controls::updown::Hit::Edit(1)), x: 0 };
+    let hit = Hit { item: 1, part: Part::UpDown(crate::controls::updown::Hit::Edit(1)) };
     assert!(f.middle_press(Some(hit)));
     assert_eq!(f.focus, Some(1));
     assert_eq!(f.paste("7".into()), Event::Changed("copies"));

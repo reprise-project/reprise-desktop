@@ -187,7 +187,7 @@ fn choice_rows(
     y - LINE_H
 }
 
-/// A set's 32 px picture at `s` device px a px; [`SET_ICON`] names its small icon.
+/// A set's 32 px picture at `s` device px a px.
 pub fn set_picture(s: i32) -> Canvas {
     let s = s.max(1);
     let mut c = Canvas::new((ICON_PX * s) as u32, (ICON_PX * s) as u32);

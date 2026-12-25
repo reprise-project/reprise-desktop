@@ -203,7 +203,7 @@ fn blue_tiles_have_clear_corners_and_soft_edges_at_2() {
 fn the_bands_and_the_field_take_each_schemes_colours() {
     for v in Variant::ALL {
         let sc = v.scheme();
-        let b = backdrop(sc, 400, 600, 1);
+        let b = drawn_backdrop(sc, 400, 600, 1, true);
         assert_eq!(b.get(200, 10), sc.welcome_band.argb(), "{v:?}: top band");
         assert_eq!(b.get(200, 590), sc.welcome_band.argb(), "{v:?}: bottom band");
         assert_ne!(b.get(200, TOP_H - 1), sc.welcome_band.argb(), "{v:?}: the top band's lit rule");
@@ -674,7 +674,7 @@ fn the_blue_chrome_is_the_same_on_every_screen_and_holds_no_column() {
         assert!(chrome.pixels != drawn(&tiles, v, 1).0.pixels, "{v:?}: the tiles are left out");
         let all_but = shown(&tiles, v, 1, Show::AllBut(Part::Tile(0))).0;
         assert!(all_but.pixels == drawn(&tiles, v, 1).0.pixels, "{v:?}: no frame is carried");
-        let backdrop = backdrop(v.scheme(), OUTPUT.width, OUTPUT.height, 1);
+        let backdrop = drawn_backdrop(v.scheme(), OUTPUT.width, OUTPUT.height, 1, true);
         let r = l.rect(Part::Tile(0)).unwrap();
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
         assert_eq!(chrome.get(x, y), backdrop.get(x, y), "{v:?}: the backdrop under a tile");

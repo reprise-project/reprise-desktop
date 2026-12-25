@@ -870,11 +870,6 @@ const SWEEP_MS: u64 = 1400;
 
 /// "A few seconds", seconds in fives, minutes, then hours and minutes; each unit takes over once
 /// the smaller one rounds up to it.
-pub fn remaining_text(secs: f64) -> String {
-    tr!("copyprogress-remaining", body = remaining_body(secs).as_str())
-}
-
-/// [`remaining_text`] without its last word.
 fn remaining_body(secs: f64) -> String {
     let secs = secs.max(0.0).ceil() as u64;
     let fives = secs.div_ceil(5) * 5;
@@ -1076,28 +1071,28 @@ mod tests {
     #[test]
     fn the_time_left_reads_in_rounded_words() {
         let cases = [
-            (3.0, "A few seconds remaining"),
-            (5.0, "A few seconds remaining"),
-            (5.5, "About 10 seconds remaining"),
-            (21.0, "About 25 seconds remaining"),
-            (55.0, "About 55 seconds remaining"),
-            (55.5, "About 1 minute remaining"),
-            (59.5, "About 1 minute remaining"),
-            (65.0, "About 1 minute remaining"),
-            (89.0, "About 1 minute remaining"),
-            (90.0, "About 2 minutes remaining"),
-            (130.0, "About 2 minutes remaining"),
-            (3569.0, "About 59 minutes remaining"),
-            (3570.0, "About 1 hour remaining"),
-            (3599.0, "About 1 hour remaining"),
-            (3600.0, "About 1 hour remaining"),
-            (3629.0, "About 1 hour remaining"),
-            (3630.0, "About 1 hour and 1 minute remaining"),
-            (7199.0, "About 2 hours remaining"),
-            (7500.0, "About 2 hours and 5 minutes remaining"),
+            (3.0, "A few seconds"),
+            (5.0, "A few seconds"),
+            (5.5, "About 10 seconds"),
+            (21.0, "About 25 seconds"),
+            (55.0, "About 55 seconds"),
+            (55.5, "About 1 minute"),
+            (59.5, "About 1 minute"),
+            (65.0, "About 1 minute"),
+            (89.0, "About 1 minute"),
+            (90.0, "About 2 minutes"),
+            (130.0, "About 2 minutes"),
+            (3569.0, "About 59 minutes"),
+            (3570.0, "About 1 hour"),
+            (3599.0, "About 1 hour"),
+            (3600.0, "About 1 hour"),
+            (3629.0, "About 1 hour"),
+            (3630.0, "About 1 hour and 1 minute"),
+            (7199.0, "About 2 hours"),
+            (7500.0, "About 2 hours and 5 minutes"),
         ];
         for (secs, want) in cases {
-            assert_eq!(remaining_text(secs), want, "{secs} s");
+            assert_eq!(remaining_body(secs), want, "{secs} s");
         }
     }
 

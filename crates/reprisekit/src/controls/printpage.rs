@@ -40,16 +40,6 @@ pub fn text_pages(
 const PAPER: Color = Color::rgb(255, 255, 255);
 const INK: Color = Color::rgb(0, 0, 0);
 
-pub fn draw_text_page(
-    text: &TextRenderer,
-    m: &Metrics,
-    lines: &[String],
-    rows: &[Row],
-    size: (i32, i32),
-) -> Canvas {
-    draw_page(text, m, &row_runs(m, lines, rows, 0, size.0), size)
-}
-
 /// A `tall` run (a row of the text) keeps ink above and below its rect; a header or footer part
 /// is cut at it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,11 +96,7 @@ pub struct Band {
     pub right: String,
 }
 
-impl Band {
-    pub fn is_empty(&self) -> bool {
-        self.left.is_empty() && self.centre.is_empty() && self.right.is_empty()
-    }
-}
+impl Band {}
 
 pub fn band(codes: &str, s: &Stamp) -> Band {
     let mut b = Band::default();
@@ -191,19 +177,6 @@ impl Frame {
 fn centred_row(margin: Rect, line_h: i32) -> Option<Rect> {
     (margin.height >= line_h)
         .then(|| Rect::new(margin.x, margin.y + (margin.height - line_h) / 2, margin.width, line_h))
-}
-
-pub fn draw_framed_page(
-    text: &TextRenderer,
-    m: &Metrics,
-    lines: &[String],
-    rows: &[Row],
-    frame: Frame,
-    header: &Band,
-    footer: &Band,
-) -> Canvas {
-    let runs = framed_runs(text, m, lines, rows, frame, header, footer);
-    draw_page(text, m, &runs, (frame.width, frame.height))
 }
 
 pub fn framed_runs(
@@ -313,7 +286,6 @@ mod tests {
         assert_eq!(band("Page &P", &stamp(12)), centred("Page 12"));
         assert_eq!(band("&d &T", &stamp(1)), centred("11/27/2026 9:05 AM"));
         assert_eq!(band("", &stamp(1)), Band::default());
-        assert!(band("", &stamp(1)).is_empty());
     }
 
     #[test]
@@ -389,25 +361,19 @@ mod tests {
         let inked = |c: &Canvas, from: i32, to: i32| {
             (from..to).any(|y| (0..200).any(|x| c.get(x, y) != PAPER.argb()))
         };
-        let blank = draw_framed_page(
+        let blank = draw_page(
             &text,
             &m,
-            &lines,
-            &pages[0],
-            frame,
-            &Band::default(),
-            &Band::default(),
+            &framed_runs(&text, &m, &lines, &pages[0], frame, &Band::default(), &Band::default()),
+            (frame.width, frame.height),
         );
         assert!(!inked(&blank, 0, 40) && !inked(&blank, 260, 300));
         assert!(inked(&blank, 40, 50), "the text starts below the top margin");
-        let c = draw_framed_page(
+        let c = draw_page(
             &text,
             &m,
-            &lines,
-            &pages[0],
-            frame,
-            &centred("Head"),
-            &centred("Foot"),
+            &framed_runs(&text, &m, &lines, &pages[0], frame, &centred("Head"), &centred("Foot")),
+            (frame.width, frame.height),
         );
         assert!(inked(&c, 15, 25), "the header is in the middle of the top margin");
         assert!(inked(&c, 275, 285), "the footer in the middle of the bottom one");
@@ -450,7 +416,12 @@ mod tests {
         let lines = vec![String::new(), text.to_string(), String::new()];
         let inked_rows = |m: &Metrics| {
             let pages = text_pages(&face, m, &lines, 1000, 3 * m.line_h);
-            let c = draw_text_page(&face, m, &lines, &pages[0], (1000, 3 * m.line_h));
+            let c = draw_page(
+                &face,
+                m,
+                &row_runs(m, &lines, &pages[0], 0, (1000, 3 * m.line_h).0),
+                (1000, 3 * m.line_h),
+            );
             let rows: Vec<i32> = (0..c.height as i32)
                 .filter(|&y| (0..c.width as i32).any(|x| c.get(x, y) != PAPER.argb()))
                 .collect();

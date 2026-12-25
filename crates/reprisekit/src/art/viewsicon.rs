@@ -4,10 +4,6 @@
 use crate::art::icons;
 use crate::raster::Canvas;
 
-pub fn draw24() -> Canvas {
-    icons::VIEWS_24.canvas()
-}
-
 pub fn draw16() -> Canvas {
     icons::VIEWS_16.canvas()
 }
@@ -16,8 +12,8 @@ pub fn draw16_at(scale: i32) -> Canvas {
     icons::VIEWS_16.canvas_at(scale)
 }
 
-/// [`draw24`] `px` logical px across: the big strip's icon grown with the text, box-resampled from
-/// the whole multiple of 24 px at or above it.
+/// `px` logical px across: the big strip's icon grown with the text, box-resampled from the whole
+/// multiple of 24 px at or above it.
 pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
     let s = scale.max(1);
     let dev = px.max(1) * s;
@@ -42,7 +38,7 @@ mod tests {
     fn the_grown_big_icon_is_as_wide_as_asked_and_the_24_px_one_at_100() {
         let at100 = draw24_grown(24, 1);
         assert_eq!((at100.width, at100.scale()), (24, 1));
-        assert_eq!(at100.pixels, draw24().pixels, "the 24 px art itself at 100%");
+        assert_eq!(at100.pixels, icons::VIEWS_24.canvas().pixels, "the 24 px art itself at 100%");
         let grown = draw24_grown(37, 1);
         assert_eq!((grown.width, grown.height), (37, 37));
         let (x0, x1) = ink_box(&grown).0;
@@ -73,7 +69,11 @@ mod tests {
 
     #[test]
     fn the_window_is_centred_in_its_box() {
-        assert_eq!(ink_box(&draw24()), ((2, 21), (3, 20)), "24 px: x 2..=21, y 3..=20");
+        assert_eq!(
+            ink_box(&icons::VIEWS_24.canvas()),
+            ((2, 21), (3, 20)),
+            "24 px: x 2..=21, y 3..=20"
+        );
         assert_eq!(ink_box(&draw16()), ((1, 14), (1, 14)), "16 px: x 1..=14, y 1..=14");
     }
 

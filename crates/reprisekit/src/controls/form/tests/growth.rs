@@ -635,7 +635,7 @@ fn a_cut_check_label_ends_where_the_static_label_on_its_row_starts() {
     let check = f.index_of("c");
     assert_eq!(f.hit(past_200, y, &t, px).map(|h| h.item), check, "the label");
     assert_eq!(f.hit(note.x + 2, y, &t, px), None, "the static label");
-    f.rest_pointer(Some((past_200, y)));
+    f.rest_tip(f.label_at(past_200, y));
     assert!(f.tip_tick(), "the cut label shows its tip");
     assert_eq!(f.label_tip().as_deref(), Some(label));
 }

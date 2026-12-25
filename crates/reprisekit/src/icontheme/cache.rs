@@ -27,7 +27,7 @@ type Theme = LazyCell<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + Send>
 /// decoder draws again after a wait.
 pub struct IconCache {
     theme: Theme,
-    cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
+    pub(super) cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
     /// The canvas scale icons come back at; see [`IconCache::set_scale`].
     scale: i32,
     /// `has`'s answers: folder scans ask per candidate name per file.
@@ -132,14 +132,6 @@ impl IconCache {
     pub fn reload(&mut self) {
         let theme = self.theme.reload();
         self.set_theme(theme);
-    }
-
-    pub fn len(&self) -> usize {
-        self.cache.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.cache.is_empty()
     }
 
     /// Later `get`s return canvases at `scale`: a `px` icon loads at `px * scale` device px.
