@@ -1,5 +1,6 @@
 //! The trust marker `user.reprise.trusted`: an HMAC of the file's filesystem id, inode and
 //! contents under a per-user key (docs/security.md).
+use crate::ops::{open_regular, read_opened};
 use hmac::{Hmac, KeyInit, Mac};
 use reprisekit::tr;
 use sha2::{Digest, Sha256};
@@ -32,15 +33,6 @@ fn mac(key: &Key, id: &Ident) -> Hmac<Sha256> {
     m.update(format!("{:x}:{}:", id.fsid, id.ino).as_bytes());
     m.update(&id.contents);
     m
-}
-
-/// Follows a symlink to a regular file only; the open does not block on a FIFO.
-fn open(path: &Path) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
 }
 
 /// Reads the whole file, at most [`TRUST_HASH_MAX`], without moving its offset.
@@ -213,7 +205,7 @@ pub(crate) fn is_trusted(path: &Path) -> bool {
 
 #[cfg(test)]
 fn is_trusted_with(key: &Key, path: &Path) -> bool {
-    let Ok(file) = open(path) else {
+    let Ok(file) = open_regular(path) else {
         return false;
     };
     let Some(marker) = marker_of(&file) else {
@@ -228,20 +220,14 @@ pub fn read_trusted(path: &Path) -> Option<String> {
 }
 
 fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
-    use std::io::Read;
-    let file = open(path).ok()?;
+    let file = open_regular(path).ok()?;
     let marker = marker_of(&file)?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() > super::DESKTOP_FILE_MAX {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    (&file).take(super::DESKTOP_FILE_MAX + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > super::DESKTOP_FILE_MAX {
-        return None;
-    }
-    let id =
-        Ident { fsid: fsid(&file).ok()?, ino: meta.ino(), contents: Sha256::digest(&bytes).into() };
+    let bytes = read_opened(&file, super::DESKTOP_FILE_MAX).ok()?;
+    let id = Ident {
+        fsid: fsid(&file).ok()?,
+        ino: file.metadata().ok()?.ino(),
+        contents: Sha256::digest(&bytes).into(),
+    };
     if !verifies_with(key, &marker, &id) {
         return None;
     }
@@ -252,15 +238,15 @@ fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
 /// Launching leaves it: it was moved, restored or changed since, or marked under another key.
 pub fn looks_allowed(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    let Ok(file) = open(path) else {
-        return false;
-    };
-    // SAFETY: the fd is open and the attribute name is NUL-terminated; a zero size asks only
-    // for the value's length and writes nothing.
-    let marked =
-        unsafe { libc::fgetxattr(file.as_raw_fd(), TRUST_XATTR.as_ptr(), std::ptr::null_mut(), 0) }
-            >= 0;
-    marked || file.metadata().is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+    let marked = open_regular(path).is_ok_and(|file| {
+        // SAFETY: the fd is open and the attribute name is NUL-terminated; a zero size asks only
+        // for the value's length and writes nothing.
+        let len = unsafe {
+            libc::fgetxattr(file.as_raw_fd(), TRUST_XATTR.as_ptr(), std::ptr::null_mut(), 0)
+        };
+        len >= 0
+    });
+    marked || std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
 }
 
 /// The open `file`'s marker, None when it has none of the HMAC's length.
@@ -277,7 +263,7 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 pub(crate) fn set_trusted(path: &Path) -> io::Result<()> {
-    let file = open(path)?;
+    let file = open_regular(path)?;
     mark(&file)
 }
 
@@ -367,7 +353,7 @@ pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result
         return Ok(());
     };
     let key = key()?;
-    let landed = ident_fd(&open(Path::new(&format!("/proc/self/fd/{}", to.as_raw_fd())))?)?;
+    let landed = ident_fd(&open_regular(Path::new(&format!("/proc/self/fd/{}", to.as_raw_fd())))?)?;
     let source = Ident { fsid: fsid(src)?, ino: src.metadata()?.ino(), contents: landed.contents };
     if !verifies_with(&key, &marker, &source) {
         return Ok(());
@@ -392,6 +378,7 @@ fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     fn marked(dir: &Path) -> PathBuf {
         let path = dir.join("app.desktop");
@@ -473,7 +460,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let path = marked(t.path());
         let file = std::fs::File::open(&path).unwrap();
-        let id = ident_fd(&open(&path).unwrap()).unwrap();
+        let id = ident_fd(&open_regular(&path).unwrap()).unwrap();
         assert_eq!(id, ident_fd(&file).unwrap());
         assert!(verifies_with(&key().unwrap(), &raw(&path), &id));
     }
@@ -486,6 +473,22 @@ mod tests {
         assert_eq!(read_trusted_with(&[8; KEY_LEN], &path), None, "another key");
         std::fs::write(&path, "[Desktop Entry]\nExec=ruin\n").unwrap();
         assert_eq!(read_trusted(&path), None);
+    }
+
+    #[test]
+    fn a_marker_that_no_longer_holds_or_the_execute_bit_looks_allowed() {
+        let t = tempfile::tempdir().unwrap();
+        let changed = marked(t.path());
+        std::fs::write(&changed, "[Desktop Entry]\nExec=ruin\n").unwrap();
+        assert!(looks_allowed(&changed));
+        let bare = t.path().join("bare.desktop");
+        std::fs::write(&bare, "[Desktop Entry]\nExec=true\n").unwrap();
+        assert!(!looks_allowed(&bare));
+        std::fs::set_permissions(&bare, std::fs::Permissions::from_mode(0o744)).unwrap();
+        assert!(looks_allowed(&bare));
+        let folder = t.path().join("folder.desktop");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(looks_allowed(&folder));
     }
 
     #[test]
@@ -540,7 +543,6 @@ mod tests {
 
     #[test]
     fn the_key_is_made_once_private_and_then_read_back() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("reprise/trust.key");
         let first = load_or_create_key(&path).unwrap();
