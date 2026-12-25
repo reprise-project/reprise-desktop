@@ -135,19 +135,19 @@ fn glass_material_and_frame_parse_their_names() {
 
 #[test]
 fn glass_notification_style_parses_and_rejects_unknown_names() {
-    use reprisekit::glass::NotifyStyle;
-    assert_eq!(Config::parse("").unwrap().glass.notification, NotifyStyle::Lozenge);
+    use reprisekit::style::SheetShape;
+    assert_eq!(Config::parse("").unwrap().glass.notification, SheetShape::Lozenge);
     assert_eq!(
         Config::parse("[glass]\nnotification_style = \"lozenge\"\n").unwrap().glass.notification,
-        NotifyStyle::Lozenge
+        SheetShape::Lozenge
     );
     assert_eq!(
         Config::parse("[glass]\nnotification_style = \"halo\"\n").unwrap().glass.notification,
-        NotifyStyle::Halo
+        SheetShape::Halo
     );
     assert_eq!(
         Config::parse("[glass]\nnotification_style = \"droplet\"\n").unwrap().glass.notification,
-        NotifyStyle::Droplet
+        SheetShape::Droplet
     );
     let err = Config::parse("[glass]\nnotification_style = \"bubble\"\n").unwrap_err();
     assert!(

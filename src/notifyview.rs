@@ -245,7 +245,7 @@ fn cap(state: &State) -> usize {
 }
 
 fn droplets(state: &State) -> bool {
-    sheets(state) && state.config.glass.notification.shape() == SheetShape::Droplet
+    sheets(state) && state.config.glass.notification == SheetShape::Droplet
 }
 
 /// Left out of the glass.

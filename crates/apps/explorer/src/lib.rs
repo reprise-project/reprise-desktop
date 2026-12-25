@@ -5218,7 +5218,7 @@ enum Alone {
     Undo(reprisefs::undo::EntryId),
     /// `--zip-password add|remove|change ZIP`: Add a Password..., Remove Password... or Change
     /// Password... on the zip ZIP.
-    ZipPassword(reprisefs::zipwrite::Rekey, PathBuf),
+    ZipPassword(reprisekit::controls::copyprogress::Rekey, PathBuf),
     /// [`reprisefs::appimage::RUN_FLAG`].
     RunAppImage(PathBuf),
     /// [`reprisefs::appimage::ADD_FLAG`].
@@ -5344,7 +5344,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             .map(|(at, paths)| Alone::Extract(at, paths)),
         Some("--undo") => (args.next()).and_then(|a| a.to_str()?.parse().ok()).map(Alone::Undo),
         Some("--zip-password") => (args.next())
-            .and_then(|a| reprisefs::zipwrite::Rekey::from_arg(a.to_str()?))
+            .and_then(|a| reprisekit::controls::copyprogress::Rekey::named(a.to_str()?))
             .zip(absolute_paths(args.by_ref()).filter(|p| p.len() == 1))
             .map(|(rekey, mut zip)| Alone::ZipPassword(rekey, zip.remove(0))),
         Some(flag @ (reprisefs::appimage::RUN_FLAG | reprisefs::appimage::ADD_FLAG)) => {

@@ -451,7 +451,7 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
     let tool = || PathBuf::from("/d/a.AppImage");
     assert_eq!(alone(&["--appimage-run", "/d/a.AppImage"]), Some(Alone::RunAppImage(tool())));
     assert_eq!(alone(&["--appimage-add", "/d/a.AppImage"]), Some(Alone::AddAppImage(tool())));
-    use reprisefs::zipwrite::Rekey;
+    use reprisekit::controls::copyprogress::Rekey;
     for (word, rekey) in [("add", Rekey::Add), ("remove", Rekey::Remove), ("change", Rekey::Change)]
     {
         assert_eq!(

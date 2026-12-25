@@ -116,7 +116,7 @@ fn an_answer_drops_the_pictures_not_made() {
     let red = png([255, 0, 0]);
     let closes: [fn(&mut Explorer, &mut Ctx); 2] = [
         |ex, ctx| drop(ex.dismiss_up(ctx)),
-        |ex, ctx| drop(ex.replace_answered(replacebox::Choice::No, ctx)),
+        |ex, ctx| drop(ex.replace_answered(replacebox::Answer::No, ctx)),
     ];
     for close in closes {
         let (t, mut ex) = asked("a.png", &red, &red, &mut ctx);

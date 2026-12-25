@@ -121,7 +121,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     retarget(state, &output);
     let p = state.bar_placement(&output);
     let area = crate::barplace::clear_of(state.usable_area(Some(&output)), &p);
-    let shape = state.config.glass.notification.shape();
+    let shape = state.config.glass.notification;
     let now = Instant::now();
     let laid: Vec<(Drawn, Option<[SheetLayout; 2]>, f64)> = state
         .notify

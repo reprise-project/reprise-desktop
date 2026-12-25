@@ -6,6 +6,7 @@ use reprisekit::glass;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Rect;
 use reprisekit::schemes;
+use reprisekit::style::SheetShape;
 use reprisekit::theme::{Color, ColorScheme, FontConfig, Theme};
 use reprisekit::trackbar::{self, TrackBar};
 use reprisekit::wallpapers::Builtin;
@@ -79,7 +80,7 @@ pub fn glass(s: &Settings) -> glass::Settings {
         material: glass::Material::named(&s.glass_material).unwrap_or_default(),
         frame: glass::Frame::named(&s.glass_frame).unwrap_or_default(),
         style: glass::Style::named(&s.glass_style).unwrap_or_default(),
-        notification: glass::NotifyStyle::parse(&s.glass_notification_style).unwrap_or_default(),
+        notification: SheetShape::named(&s.glass_notification_style).unwrap_or_default(),
         intensity: s.glass_intensity.clamp(0, 100) as u8,
         transparency: s.glass_transparency,
         fast_drag: s.glass_fast_drag,

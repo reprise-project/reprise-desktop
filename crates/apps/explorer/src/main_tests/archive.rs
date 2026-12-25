@@ -1,5 +1,5 @@
 use super::*;
-use reprisefs::zipwrite::Rekey;
+use reprisekit::controls::copyprogress::Rekey;
 
 /// `pack.zip` in a fresh folder, holding `top.txt` and `docs/a.txt`.
 fn pack() -> (tempfile::TempDir, PathBuf) {

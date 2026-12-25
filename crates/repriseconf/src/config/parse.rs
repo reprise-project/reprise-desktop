@@ -530,7 +530,7 @@ impl Config {
             }
             if let Some(n) = g.notification_style {
                 cfg.glass.notification =
-                    reprisekit::glass::NotifyStyle::parse(&n).ok_or_else(|| {
+                    reprisekit::style::SheetShape::named(&n).ok_or_else(|| {
                         format!(
                             "[glass] notification_style = {n:?} is not lozenge, halo or droplet"
                         )
@@ -998,7 +998,11 @@ impl Config {
                 shot.format = f.parse()?;
             }
             if let Some(c) = s.png_compression {
-                shot.png_compression = c.parse()?;
+                shot.png_compression = reprisefs::stillfile::PngLevel::named(&c).ok_or_else(|| {
+                    format!(
+                        "screenshot.png_compression {c:?} is not \"fast\", \"default\" or \"best\""
+                    )
+                })?;
             }
             if let Some(v) = s.screen {
                 shot.screen = v.parse()?;

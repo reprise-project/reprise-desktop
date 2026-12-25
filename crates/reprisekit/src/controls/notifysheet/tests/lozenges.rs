@@ -342,8 +342,3 @@ fn classic_and_blue_have_no_sheet_layout() {
     }
     assert!(has_sheets(&theme_for(Interface::Glass)));
 }
-
-#[test]
-fn the_lozenge_style_draws_the_lozenge_shape() {
-    assert_eq!(glass::NotifyStyle::Lozenge.shape(), SheetShape::Lozenge);
-}

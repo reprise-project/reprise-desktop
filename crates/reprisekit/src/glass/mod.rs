@@ -71,7 +71,8 @@ use std::sync::{Arc, Mutex};
 use crate::metrics::{ControlMetrics, PlacesMetrics, RebarMetrics};
 use crate::raster::Rect;
 use crate::style::{
-    CaptionTitle, GlassSpec, PanelSpec, Part, PartImage, State, TextSpec, TitleGlow, TrackMarks,
+    CaptionTitle, GlassSpec, PanelSpec, Part, PartImage, SheetShape, State, TextSpec, TitleGlow,
+    TrackMarks,
 };
 use crate::taskbar::{ClockBox, LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
 use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics};
@@ -96,32 +97,6 @@ reprisexdg::names! {
         Frosted = "frosted",
         Smoked = "smoked",
         Molten = "molten",
-    }
-}
-
-/// `[glass] notification_style`: the notification sheet's shape.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum NotifyStyle {
-    #[default]
-    Lozenge,
-    Halo,
-    Droplet,
-}
-
-impl NotifyStyle {
-    pub const ALL: [NotifyStyle; 3] =
-        [NotifyStyle::Lozenge, NotifyStyle::Halo, NotifyStyle::Droplet];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NotifyStyle::Lozenge => "lozenge",
-            NotifyStyle::Halo => "halo",
-            NotifyStyle::Droplet => "droplet",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<NotifyStyle> {
-        NotifyStyle::ALL.into_iter().find(|m| m.as_str() == s)
     }
 }
 
@@ -183,7 +158,7 @@ pub struct Settings {
     pub mode: Mode,
     pub material: Material,
     pub frame: Frame,
-    pub notification: NotifyStyle,
+    pub notification: SheetShape,
     pub style: Style,
     /// Also the taskbar of an output showing a maximized window, which its host draws with
     /// [`opaque_bar`].
@@ -244,7 +219,7 @@ impl Default for Settings {
             mode: Mode::Light,
             material: Material::Frosted,
             frame: Frame::Rounded,
-            notification: NotifyStyle::default(),
+            notification: SheetShape::default(),
             style: Style::Glass,
             opaque_when_maximized: false,
             onyx_menu: None,
@@ -322,7 +297,7 @@ fn style_key(s: &Settings) -> Settings {
         blur_frames: Settings::default().blur_frames,
         blur_rate: Settings::default().blur_rate,
         orb_glow: Settings::default().orb_glow,
-        notification: NotifyStyle::default(),
+        notification: SheetShape::default(),
         onyx_menu: None,
         ..*s
     };

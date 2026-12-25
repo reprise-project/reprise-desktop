@@ -684,7 +684,8 @@ fn files_answered(ex: &Explorer) -> bool {
 /// is how many of its two files are asked about.
 #[test]
 fn a_folders_box_says_which_of_its_files_are_asked_about() {
-    use reprisefs::replace::{Answer, Asker, Clash, Found, KeepBoth, Same, Step};
+    use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Same, Step};
+    use reprisekit::controls::replacebox::Answer;
     use reprisekit::controls::replacebox::Inside;
     let found = |clash, inside: &[&str]| {
         let inside = inside.iter().map(|n| (PathBuf::from(n), Default::default()));

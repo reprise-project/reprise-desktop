@@ -7,7 +7,7 @@ use reprisekit::tr;
 
 use crate::extract::ExtractAt;
 use crate::program::{Program, ScriptOpen};
-use crate::zipwrite::Rekey;
+use reprisekit::controls::copyprogress::Rekey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

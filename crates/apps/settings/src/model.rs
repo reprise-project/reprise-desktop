@@ -570,7 +570,7 @@ impl Settings {
             glass_material: c.glass.material.name().into(),
             glass_frame: c.glass.frame.name().into(),
             glass_style: glass::Style::default().name().into(),
-            glass_notification_style: c.glass.notification.as_str().into(),
+            glass_notification_style: c.glass.notification.name().into(),
             glass_custom: String::new(),
             glass_intensity: c.glass.intensity.into(),
             glass_transparency: c.glass.transparency,

@@ -239,8 +239,12 @@ impl State {
         self.file_job(What::Rotate, args, Vec::new(), Vec::new());
     }
 
-    pub(crate) fn zip_password(&mut self, rekey: reprisefs::zipwrite::Rekey, zip: PathBuf) {
-        let args = vec!["--zip-password".into(), rekey.arg().into(), zip.into()];
+    pub(crate) fn zip_password(
+        &mut self,
+        rekey: reprisekit::controls::copyprogress::Rekey,
+        zip: PathBuf,
+    ) {
+        let args = vec!["--zip-password".into(), rekey.name().into(), zip.into()];
         self.file_job(What::ZipPassword, args, Vec::new(), Vec::new());
     }
 

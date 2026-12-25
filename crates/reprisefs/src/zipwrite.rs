@@ -18,6 +18,7 @@ use crate::flock::Locked;
 use crate::ops::LeftOut;
 use crate::progress::{Meter, Phase, Totals};
 use crate::undo::{Rewrote, ZipFile};
+use reprisekit::controls::copyprogress::Rekey;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -157,35 +158,6 @@ enum Writes<'a> {
 struct Asks<'a> {
     send: &'a dyn Fn(ArchiveEvent) -> bool,
     left: &'a std::cell::RefCell<LeftOut>,
-}
-
-/// What a password job does to a zip's password, before any is typed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rekey {
-    Add,
-    Remove,
-    Change,
-}
-
-impl Rekey {
-    /// Its name on Explorer's command line (`--zip-password`), and the `$doing` selector of its
-    /// messages.
-    pub fn arg(self) -> &'static str {
-        self.word()
-    }
-
-    /// The Rekey [`Rekey::arg`] names.
-    pub fn from_arg(arg: &str) -> Option<Rekey> {
-        [Rekey::Add, Rekey::Remove, Rekey::Change].into_iter().find(|r| r.word() == arg)
-    }
-
-    fn word(self) -> &'static str {
-        match self {
-            Rekey::Add => "add",
-            Rekey::Remove => "remove",
-            Rekey::Change => "change",
-        }
-    }
 }
 
 /// The keys a password job reads and writes a zip with.
@@ -795,7 +767,7 @@ fn refusal(rekey: Rekey, locks: Option<&archive::ZipLocks>, links: u64) -> Optio
     }
     // Another name of the zip would keep the old file.
     if links > 1 {
-        return Some(tr!("archive-key-linked", doing = rekey.word()));
+        return Some(tr!("archive-key-linked", doing = rekey.name()));
     }
     if locks.outside {
         return Some(tr!("archive-key-outside"));
@@ -803,7 +775,7 @@ fn refusal(rekey: Rekey, locks: Option<&archive::ZipLocks>, links: u64) -> Optio
     // libarchive writes a link's target as the zip holds it: never encrypted, and never
     // decrypted.
     if locks.links {
-        return Some(tr!("archive-key-links", doing = rekey.word()));
+        return Some(tr!("archive-key-links", doing = rekey.name()));
     }
     // libarchive writes an empty file without encryption.
     if writes_key && !locks.files {
@@ -829,7 +801,7 @@ pub fn failure(zip: &Path, why: &str) -> String {
 /// The error box's text for `rekey` that failed on `zip` for `why`.
 pub fn key_failure(rekey: Rekey, zip: &Path, why: &str) -> String {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
-    tr!("archive-key-failed", doing = rekey.word(), name = &*name, why = why)
+    tr!("archive-key-failed", doing = rekey.name(), name = &*name, why = why)
 }
 
 /// A rewrite adding files with their own modes.
@@ -1012,7 +984,7 @@ fn rewrite_watched(
     };
     // Another name of the zip would keep the old file.
     let linked = match writes {
-        Writes::Key(p) => Some(tr!("archive-key-linked", doing = p.rekey().word())),
+        Writes::Key(p) => Some(tr!("archive-key-linked", doing = p.rekey().name())),
         Writes::Delete { .. } => Some(tr!("archive-delete-linked")),
         _ => None,
     };
@@ -1077,7 +1049,7 @@ fn rewrite_watched(
     if let Some(p) = password
         && !left_out.is_empty()
     {
-        return Err(tr!("archive-key-links", doing = p.rekey().word()));
+        return Err(tr!("archive-key-links", doing = p.rekey().name()));
     }
     if new_key.is_some() && !old.iter().any(|e| e.kind == Kind::File && e.size > 0) {
         return Err(tr!("archive-key-no-files"));

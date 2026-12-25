@@ -22,7 +22,7 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
     };
     let theme = &state.config.theme;
     let edge = state.bar_placement(&output).edge;
-    let shape = state.config.glass.notification.shape();
+    let shape = state.config.glass.notification;
     let now = Instant::now();
     let laid: Vec<(Drawn, Rect)> = v
         .stack

@@ -286,7 +286,7 @@ pub enum DesktopCommand {
     OpenFileLocation,
     OpenWith,
     Extract(reprisefs::extract::ExtractAt),
-    ZipPassword(reprisefs::zipwrite::Rekey),
+    ZipPassword(reprisekit::controls::copyprogress::Rekey),
     SendTo,
     SendToDest(usize),
     IconProperties,

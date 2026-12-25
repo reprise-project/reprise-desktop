@@ -597,7 +597,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     };
     let now = Instant::now();
     let e = &state.config.effects;
-    let motion = match (sheets(state), state.config.glass.notification.shape()) {
+    let motion = match (sheets(state), state.config.glass.notification) {
         (false, _) => Motion::settled_at(now),
         (true, SheetShape::Droplet) => Motion::drip(e, now),
         (true, SheetShape::Lozenge | SheetShape::Halo) => Motion::arrive(e, now),
