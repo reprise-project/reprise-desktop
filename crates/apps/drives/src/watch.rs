@@ -10,8 +10,8 @@ use reprisefs::udisks::{self, Error, Snapshot, Udisks};
 use zeroize::Zeroizing;
 
 use crate::model::Target;
+use reprisebus::PROPERTIES;
 
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const LOGIN: &str = "org.freedesktop.login1";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
 

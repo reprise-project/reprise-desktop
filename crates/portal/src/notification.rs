@@ -640,20 +640,8 @@ async fn signal(
 /// runs in its own task, so an app slow to answer never stalls the stream.
 pub async fn watch(conn: zbus::Connection, book: Shared) {
     use futures_lite::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(SERVER)
-        .path(SERVER_PATH)
-        .build()
-        .map(Into::into);
-    let rules = match rule {
-        Ok(r) => vec![r],
-        Err(e) => {
-            log::warn!("Notification: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::owner_signals(&conn, SERVER, rules).await;
+    let on = reprisebus::On::signal(SERVER_PATH, SERVER, "");
+    let mut signals = reprisebus::owner_signals(&conn, SERVER, &[on]).await;
     // The token the server sent last, for the `ActionInvoked` that follows.
     let mut token: Option<(u32, String)> = None;
     while let Some(sig) = signals.next().await {

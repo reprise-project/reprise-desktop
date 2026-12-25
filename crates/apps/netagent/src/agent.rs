@@ -21,6 +21,7 @@
 //! connection's own thread from [`Expected`], never through the model, so two agents asking each
 //! other never wait on each other.
 
+use reprisebus::PROPERTIES;
 use reprisebus::mutex::lock;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -85,7 +86,6 @@ const LOGIN_PATH: &str = "/org/freedesktop/login1";
 const SEATS: &str = "/org/freedesktop/login1/seat";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
 const SEAT_IFACE: &str = "org.freedesktop.login1.Seat";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
 

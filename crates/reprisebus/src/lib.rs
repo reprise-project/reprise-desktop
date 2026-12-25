@@ -70,7 +70,7 @@ pub use reprisexdg::mutex;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use zbus::proxy::CacheProperties;
-use zbus::{Connection, Message, MessageStream, OwnedMatchRule, Proxy};
+use zbus::{Connection, MatchRule, Message, MessageStream, OwnedMatchRule, Proxy};
 
 /// A `GetAll` reply, or the changed map of a `PropertiesChanged`.
 pub type Props = std::collections::HashMap<String, zbus::OwnedVariant>;
@@ -80,7 +80,7 @@ pub fn prop<T: TryFrom<zbus::OwnedVariant>>(props: &Props, key: &str) -> Option<
     props.get(key)?.clone().try_into().ok()
 }
 
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+pub const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// Every property of `iface` at `path`, in one call that fails when any getter of it does.
 pub async fn props(conn: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
@@ -305,6 +305,57 @@ fn from_owner(
     sent_by(sender, owner) && (addressed || destination.is_none())
 }
 
+/// Signals of one service to hear. Each part left empty lets every value of it through.
+#[derive(Clone, Debug, Default)]
+pub struct On {
+    path: String,
+    /// `path` is a namespace: the object there and all below it.
+    under: bool,
+    iface: &'static str,
+    member: &'static str,
+    arg0: &'static str,
+}
+
+impl On {
+    pub fn signal(path: impl Into<String>, iface: &'static str, member: &'static str) -> On {
+        On { path: path.into(), iface, member, ..On::default() }
+    }
+
+    /// `PropertiesChanged` of `iface`.
+    pub fn changed(path: impl Into<String>, iface: &'static str) -> On {
+        On { arg0: iface, ..On::signal(path, PROPERTIES, "PropertiesChanged") }
+    }
+
+    /// [`On::changed`] of the object at `path` and of all below it.
+    pub fn changed_under(path: impl Into<String>, iface: &'static str) -> On {
+        On { under: true, ..On::changed(path, iface) }
+    }
+
+    /// [`On::signal`] of the object at `path` and of all below it.
+    pub fn under(path: impl Into<String>, iface: &'static str, member: &'static str) -> On {
+        On { under: true, ..On::signal(path, iface, member) }
+    }
+
+    fn rule(&self, sender: &'static str) -> zbus::Result<OwnedMatchRule> {
+        let mut rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(sender);
+        if self.under {
+            rule = rule.path_namespace(self.path.as_str());
+        } else if !self.path.is_empty() {
+            rule = rule.path(self.path.as_str());
+        }
+        if !self.iface.is_empty() {
+            rule = rule.interface(self.iface);
+        }
+        if !self.member.is_empty() {
+            rule = rule.member(self.member);
+        }
+        if !self.arg0.is_empty() {
+            rule = rule.add_arg(self.arg0);
+        }
+        rule.build().map(Into::into)
+    }
+}
+
 /// Every signal matching `rules` that `name`'s current owner broadcast, plus
 /// [`Signal::OwnerChanged`] each time the name changes hands; none while nothing owns it. A rule
 /// that cannot be added is logged and left out, as are stream errors, which carry no sender.
@@ -314,7 +365,7 @@ fn from_owner(
 pub async fn signals(
     conn: &Connection,
     name: &'static str,
-    rules: Vec<OwnedMatchRule>,
+    rules: &[On],
 ) -> BoxStream<'static, Signal> {
     owner_stream(conn, name, rules, false).await.0
 }
@@ -324,7 +375,7 @@ pub async fn signals(
 pub async fn required_signals(
     conn: &Connection,
     name: &'static str,
-    rules: Vec<OwnedMatchRule>,
+    rules: &[On],
 ) -> zbus::Result<BoxStream<'static, Signal>> {
     match owner_stream(conn, name, rules, false).await {
         (signals, None) => Ok(signals),
@@ -337,7 +388,7 @@ pub async fn required_signals(
 pub async fn owner_signals(
     conn: &Connection,
     name: &'static str,
-    rules: Vec<OwnedMatchRule>,
+    rules: &[On],
 ) -> BoxStream<'static, Signal> {
     owner_stream(conn, name, rules, true).await.0
 }
@@ -451,25 +502,16 @@ fn settle(
 async fn owner_stream(
     conn: &Connection,
     name: &'static str,
-    rules: Vec<OwnedMatchRule>,
+    rules: &[On],
     addressed: bool,
 ) -> (BoxStream<'static, Signal>, Option<zbus::Error>) {
     let mut failed = None;
     let mut items: SelectAll<BoxStream<'static, Item>> = SelectAll::new();
+    let follow =
+        async |on: &On, sender| MessageStream::for_match_rule(on.rule(sender)?, conn, None).await;
     // Subscribed before the owner is read, so a change in between is seen.
-    let owner_rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(DBUS)
-        .path(DBUS_PATH)
-        .interface(DBUS)
-        .member("NameOwnerChanged")
-        .add_arg(name)
-        .build();
-    let owner_stream = match owner_rule {
-        Ok(rule) => MessageStream::for_match_rule(rule, conn, None).await,
-        Err(e) => Err(e),
-    };
-    match owner_stream {
+    let owners = On { arg0: name, ..On::signal(DBUS_PATH, DBUS, "NameOwnerChanged") };
+    match follow(&owners, DBUS).await {
         Ok(s) => items
             .push(s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, name)))).boxed()),
         Err(e) => {
@@ -482,16 +524,14 @@ async fn owner_stream(
     let mut announced = Vec::new();
     let read = draining(&mut items, name_owner(conn, name), |item| announced.push(item));
     let (mut owner, mut early) = settle(read.await, announced, name, addressed);
-    for rule in rules {
-        let shown = rule.to_string();
-        let added = MessageStream::for_match_rule(rule, conn, None);
-        let added = draining(&mut items, added, |item| {
+    for on in rules {
+        let added = draining(&mut items, follow(on, name), |item| {
             early.extend(accept(&mut owner, item, name, addressed));
         });
         match added.await {
             Ok(s) => items.push(s.filter_map(|m| ready(m.ok().map(Item::Message))).boxed()),
             Err(e) => {
-                log::warn!("cannot watch {shown}: {e}");
+                log::warn!("cannot watch {on:?} of {name}: {e}");
                 failed.get_or_insert(e);
             }
         }
@@ -561,6 +601,21 @@ mod tests {
             None,
             "another name"
         );
+    }
+
+    #[test]
+    fn a_rule_names_its_service_and_holds_each_part_given() {
+        let props = "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+        for (on, rest) in [
+            (On::signal("/a", "b.C", "D"), "interface='b.C',member='D',path='/a'".to_string()),
+            (On::signal("", "", "D"), "member='D'".into()),
+            (On::under("/a", "", "D"), "member='D',path_namespace='/a'".into()),
+            (On::changed("/a", "b.C"), format!("{props},path='/a',arg0='b.C'")),
+            (On::changed_under("/a", "b.C"), format!("{props},path_namespace='/a',arg0='b.C'")),
+        ] {
+            let rule = on.rule("org.example").unwrap().to_string();
+            assert_eq!(rule, format!("type='signal',sender='org.example',{rest}"));
+        }
     }
 
     #[test]

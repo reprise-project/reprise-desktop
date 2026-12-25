@@ -510,10 +510,7 @@ fn seat_step(watched: Option<&str>, first_read: bool, id: &str, closing: bool) -
 
 /// The leader's exit ends a session here: logind sends no removal while it lingers.
 async fn follow_seat(logind: Logind, events: Events) {
-    let mut changes = match logind.seat_changes().await {
-        Ok(changes) => changes,
-        Err(e) => return log::warn!("not following seat0's active session: {e}"),
-    };
+    let mut changes = logind.seat_changes().await;
     let mut watched: Option<String> = None;
     let mut first_read = true;
     let mut closed: Pin<Box<dyn Future<Output = String>>> = Box::pin(std::future::pending());

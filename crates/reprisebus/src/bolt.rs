@@ -1,17 +1,16 @@
 //! boltd's Thunderbolt and USB4 devices on the system bus. boltd asks polkit for each change.
 
 use crate::polkit::{self, PROMPT_TIMEOUT};
-use crate::{Props, prop};
+use crate::{On, PROPERTIES, Props, prop};
 use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
-use zbus::{Connection, OwnedMatchRule, OwnedObjectPath, Proxy, Variant};
+use zbus::{Connection, OwnedObjectPath, Proxy, Variant};
 
 pub const NAME: &str = "org.freedesktop.bolt";
 const PATH: &str = "/org/freedesktop/bolt";
 const MANAGER: &str = "org.freedesktop.bolt1.Manager";
 const DEVICE: &str = "org.freedesktop.bolt1.Device";
 const DOMAIN: &str = "org.freedesktop.bolt1.Domain";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// The policy an enrolled device gets: boltd authorizes it on its own whenever it connects.
 const AUTO: &str = "auto";
@@ -146,17 +145,6 @@ pub fn read() -> Option<Found> {
     crate::wait(found(&conn)).inspect_err(|e| log::info!("bolt: {e}")).ok()
 }
 
-fn rules() -> Vec<OwnedMatchRule> {
-    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
-    let manager = |member| signal().interface(MANAGER).member(member).path(PATH).build();
-    let props =
-        signal().interface(PROPERTIES).member("PropertiesChanged").path_namespace(PATH).build();
-    [manager("DeviceAdded"), manager("DeviceRemoved"), props]
-        .into_iter()
-        .filter_map(|r| r.ok().map(Into::into))
-        .collect()
-}
-
 async fn now(conn: &Connection) -> Option<Found> {
     crate::name_owner(conn, NAME).await?;
     match found(conn).await {
@@ -172,7 +160,12 @@ async fn now(conn: &Connection) -> Option<Found> {
 /// never starts. Returns only when the connection closes; drop the future to stop.
 pub async fn follow(conn: &Connection, mut seen: impl FnMut(Option<Found>)) {
     // Subscribed before the first read, so a change in between is not lost.
-    let mut signals = crate::signals(conn, NAME, rules()).await;
+    let rules = [
+        On::signal(PATH, MANAGER, "DeviceAdded"),
+        On::signal(PATH, MANAGER, "DeviceRemoved"),
+        On::under(PATH, PROPERTIES, "PropertiesChanged"),
+    ];
+    let mut signals = crate::signals(conn, NAME, &rules).await;
     loop {
         let Some((found, again)) = crate::while_reading(&mut signals, now(conn), |_| true).await
         else {

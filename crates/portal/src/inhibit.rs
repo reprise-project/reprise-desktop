@@ -7,6 +7,7 @@
 //! what it asked for fails and holds nothing.
 
 use crate::shares;
+use reprisebus::PROPERTIES;
 use reprisebus::desklock::RETRY;
 use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
@@ -27,7 +28,6 @@ const LOGIND_PATH: &str = "/org/freedesktop/login1";
 const LOGIND_MANAGER: &str = "org.freedesktop.login1.Manager";
 const LOGIND_SESSION: &str = "org.freedesktop.login1.Session";
 const NO_SESSION: &str = "org.freedesktop.login1.NoSessionForPID";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const SESSION_RUNNING: u32 = 1;
 const SESSION_QUERY_END: u32 = 2;
 const SESSION_ENDING: u32 = 3;
@@ -797,22 +797,8 @@ async fn follow_hint(
         );
         return;
     };
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .path(session.clone())
-        .add_arg(LOGIND_SESSION)
-        .build()
-        .map(Into::into);
-    let rules = match rule {
-        Ok(r) => vec![r],
-        Err(e) => {
-            log::warn!("Inhibit monitor: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::signals(system, LOGIND, rules).await;
+    let on = reprisebus::On::changed(session.as_str(), LOGIND_SESSION);
+    let mut signals = reprisebus::signals(system, LOGIND, &[on]).await;
     let set = |hint: Option<bool>| shared.set_lock(conn, move |s| s.hint = hint);
     set(read_locked(system, &session).await).await;
     while let Some(sig) = signals.next().await {

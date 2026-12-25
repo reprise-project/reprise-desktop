@@ -3,7 +3,7 @@
 use futures_util::stream::StreamExt;
 use reprisebus::charge::{self, ChargeLimit};
 use reprisebus::follow::{self, Feed, Run, follow};
-use reprisebus::{Changed, Props, prop, props};
+use reprisebus::{Changed, On, PROPERTIES, Props, prop, props};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 use zbus::Connection;
@@ -12,7 +12,6 @@ use zbus::OwnedVariant;
 const NAME: &str = "org.freedesktop.UPower";
 const PATH: &str = "/org/freedesktop/UPower";
 const DEVICE_IFACE: &str = "org.freedesktop.UPower.Device";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -184,25 +183,15 @@ async fn run(feed: &mut Feed<Power>) -> Run {
     let limit = charge::find(&conn).await;
     let battery = limit.as_ref().map(|l| l.device.clone());
     // Only UPower's own broadcasts get through (see `reprisebus::signals`).
-    let mut rules = Vec::new();
-    for path in [Some(device.as_str()), Some(PATH), battery.as_deref()].into_iter().flatten() {
-        match zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-            .path(path)
-            .interface(PROPERTIES)
-            .member("PropertiesChanged")
-            .build()
-        {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for {path}: {e}"),
-        }
-    }
+    let paths = [Some(device.as_str()), Some(PATH), battery.as_deref()];
+    let rules: Vec<On> = (paths.into_iter().flatten())
+        .map(|path| On::signal(path, PROPERTIES, "PropertiesChanged"))
+        .collect();
     let from = |m: &zbus::Message, path: Option<&str>| {
         path.is_some_and(|path| m.header().path().is_some_and(|p| p.as_str() == path))
     };
     let battery = &battery;
-    let mut streams = reprisebus::signals(&conn, NAME, rules)
+    let mut streams = reprisebus::signals(&conn, NAME, &rules)
         .await
         .filter_map(|s| async move {
             match s {

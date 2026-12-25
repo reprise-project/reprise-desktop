@@ -424,18 +424,8 @@ impl Keeper {
 
     pub(crate) async fn run(self, conn: zbus::Connection, sessions: Sessions) {
         let Keeper { mut book, turns } = self;
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .interface(STORE)
-            .path(STORE_PATH)
-            .member("Changed")
-            .build()
-            .map(Into::into);
-        let heard = match rule {
-            Ok(rule) => reprisebus::required_signals(&conn, STORE, vec![rule]).await,
-            Err(e) => Err(e),
-        };
-        let mut heard = match heard {
+        let on = reprisebus::On::signal(STORE_PATH, STORE, "Changed");
+        let mut heard = match reprisebus::required_signals(&conn, STORE, &[on]).await {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("remembered permissions: {e}; every start asks");

@@ -287,16 +287,7 @@ pub fn follow(mut changed: impl FnMut() -> bool) {
 /// [`follow`] on `conn` until the stream ends; true once `changed` returned false.
 async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
     use futures_util::StreamExt as _;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .path(PATH)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .add_arg(INTERFACE)
-        .build()
-        .map(Into::into);
-    let rules = rule.inspect_err(|e| log::warn!("no match rule: {e}")).into_iter().collect();
-    let mut signals = crate::signals(conn, NAME, rules).await;
+    let mut signals = crate::signals(conn, NAME, &[crate::On::changed(PATH, INTERFACE)]).await;
     if !changed() {
         return true;
     }

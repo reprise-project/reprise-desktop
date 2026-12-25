@@ -459,18 +459,15 @@ fn took(state: &mut State, outcome: Outcome) {
 
 /// Sends [`Msg::Ended`] for each session logind removes, and once up front if `defers`.
 async fn watch(ended: Sender<Msg>, defers: bool) {
-    use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, signal_rule};
+    use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
     use futures_util::stream::{BoxStream, SelectAll, StreamExt};
     let mut wakes: SelectAll<BoxStream<'static, Msg>> = SelectAll::new();
     let system = zbus::Connection::system().await;
     match &system {
         Ok(conn) => {
-            if let Some(rule) =
-                signal_rule(LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER, "SessionRemoved")
-            {
-                let removed = reprisebus::signals(conn, LOGIN1_NAME, vec![rule]).await;
-                wakes.push(removed.map(|_| Msg::Ended).boxed());
-            }
+            let on = reprisebus::On::signal(LOGIN1_PATH, LOGIN1_MANAGER, "SessionRemoved");
+            let removed = reprisebus::signals(conn, LOGIN1_NAME, &[on]).await;
+            wakes.push(removed.map(|_| Msg::Ended).boxed());
         }
         Err(e) => log::info!("takeback: no system bus ({e}); only the holder's exit hands back"),
     }

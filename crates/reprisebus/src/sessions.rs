@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
-use crate::Props;
 use crate::polkit::Told;
+use crate::{On, Props};
 
 const DEST: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -140,27 +140,12 @@ pub fn follow(mut changed: impl FnMut() -> bool) {
 /// [`follow`] on `conn` until logind leaves; true once `changed` returned false.
 async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
     use futures_util::StreamExt as _;
-    let manager = ["SessionNew", "SessionRemoved"].map(|member| {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .path(PATH)
-            .interface(MANAGER)
-            .member(member)
-            .build()
-            .map(Into::into)
-    });
-    let props = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .path_namespace(SESSIONS)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .add_arg(SESSION)
-        .build()
-        .map(Into::into);
-    let rules = (manager.into_iter().chain([props]))
-        .filter_map(|r| r.inspect_err(|e| log::warn!("no match rule: {e}")).ok())
-        .collect();
-    let mut signals = crate::signals(conn, DEST, rules).await;
+    let rules = [
+        On::signal(PATH, MANAGER, "SessionNew"),
+        On::signal(PATH, MANAGER, "SessionRemoved"),
+        On::changed_under(SESSIONS, SESSION),
+    ];
+    let mut signals = crate::signals(conn, DEST, &rules).await;
     if !changed() {
         return true;
     }
@@ -216,14 +201,9 @@ pub fn terminate_user(uid: u32) -> Result<(), Option<Told>> {
     use futures_util::StreamExt as _;
     let ran = crate::system().and_then(|conn| {
         crate::wait(async {
-            let rule = zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .path(PATH)
-                .interface(MANAGER)
-                .member("UserRemoved")
-                .build()?;
             // Subscribed before the call, so a removal while it runs is seen.
-            let mut removed = crate::signals(&conn, DEST, vec![rule.into()]).await;
+            let on = On::signal(PATH, MANAGER, "UserRemoved");
+            let mut removed = crate::signals(&conn, DEST, &[on]).await;
             match interactive(&conn, "TerminateUser", &(uid,)).await {
                 Err(e) if crate::error::name(&e).is_some_and(|n| n == NO_SUCH_USER) => {
                     return Ok(());

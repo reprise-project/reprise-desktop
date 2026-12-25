@@ -4,13 +4,13 @@
 use crate::lock::served_session;
 use crate::wayland;
 use futures_util::{Stream, StreamExt};
+use reprisebus::PROPERTIES;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
 const LOGIN1: &str = "org.freedesktop.login1";
 const DBUS: &str = "org.freedesktop.DBus";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// How long [`Seat::read`] waits for logind's first answer.
 const FIRST_READ: Duration = Duration::from_secs(2);
 /// How long a seat follower that lost logind waits before it starts again.

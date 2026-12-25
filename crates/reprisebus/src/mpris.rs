@@ -1,6 +1,7 @@
 //! The MPRIS media players on the session bus, followed on a thread that sends the whole set each
 //! time a player changes, comes or goes.
 
+use crate::PROPERTIES;
 use crate::bounded::{self, Dict, Value};
 use crate::follow::{Feed, Run, follow};
 use futures_util::stream::{self, StreamExt};
@@ -14,7 +15,6 @@ const ROOT: &str = "org.mpris.MediaPlayer2";
 pub const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// What [`Player::apply`] reads, asked one by one when `GetAll` is too large.
 const WANTED: &[&str] = &[
     "PlaybackStatus",

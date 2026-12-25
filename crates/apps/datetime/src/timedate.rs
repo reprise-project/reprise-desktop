@@ -9,6 +9,7 @@ use std::time::Duration;
 use reprisekit::tr;
 
 use futures_util::StreamExt;
+use reprisebus::{On, PROPERTIES};
 
 use crate::sheet::{Blocked, Change, System};
 
@@ -16,7 +17,6 @@ const DEST: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";
 const IFACE: &str = "org.freedesktop.timedate1";
 
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const TIMEZONE: &str = "Timezone";
 
 const ZONEINFO: &str = "/usr/share/zoneinfo";
@@ -116,21 +116,7 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
             return;
         }
     };
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .path(PATH)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .add_arg(IFACE)
-        .build();
-    let rules = match rule {
-        Ok(r) => vec![r.into()],
-        Err(e) => {
-            log::warn!("no match rule for {PATH}: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::signals(&conn, DEST, rules).await;
+    let mut signals = reprisebus::signals(&conn, DEST, &[On::changed(PATH, IFACE)]).await;
     // Read once after subscribing, so a change since the sheet's first read is not lost.
     let mut changed = true;
     loop {

@@ -42,15 +42,9 @@ async fn follow_on_system(requests: &UnboundedSender<Request>) -> zbus::Result<(
 /// Hold the delay lock on `conn` and pass each shutdown on to `requests`; Ok once the accept
 /// loop is gone, an error once logind's signals end.
 async fn watch(conn: &Connection, requests: &UnboundedSender<Request>) -> zbus::Result<()> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(LOGIN1)
-        .path(LOGIN1_PATH)
-        .interface(MANAGER)
-        .member("PrepareForShutdown")
-        .build()?;
     // Only logind's own broadcasts count, so a spoofed signal cannot end the clients.
-    let mut signals = reprisebus::signals(conn, LOGIN1, vec![rule.into()]).await;
+    let on = reprisebus::On::signal(LOGIN1_PATH, MANAGER, "PrepareForShutdown");
+    let mut signals = reprisebus::signals(conn, LOGIN1, &[on]).await;
     let mut delay = take_delay(conn).await;
     while let Some(signal) = signals.next().await {
         let starting = match signal {

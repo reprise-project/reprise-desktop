@@ -1066,21 +1066,9 @@ impl Open {
 
 /// Only from the server's current owner (see [`reprisebus::owner_signals`]).
 async fn balloon_signals(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wakeup> {
-    let mut rules = Vec::new();
-    for member in ["ActivationToken", "ActionInvoked", "NotificationClosed"] {
-        match zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NOTIFY_NAME)
-            .path(NOTIFY_PATH)
-            .interface(NOTIFY_NAME)
-            .member(member)
-            .build()
-        {
-            Ok(r) => rules.push(r.into()),
-            Err(e) => log::warn!("no match rule for {member}: {e}"),
-        }
-    }
-    reprisebus::owner_signals(conn, NOTIFY_NAME, rules)
+    let rules = ["ActivationToken", "ActionInvoked", "NotificationClosed"];
+    let rules = rules.map(|member| reprisebus::On::signal(NOTIFY_PATH, NOTIFY_NAME, member));
+    reprisebus::owner_signals(conn, NOTIFY_NAME, &rules)
         .await
         .filter_map(|s| {
             std::future::ready(match s {

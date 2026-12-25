@@ -4,10 +4,10 @@
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy};
 
+use crate::PROPERTIES;
 use crate::airplane::{NM, NM_PATH};
 
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// Interface `iface`'s bitrate in kbit/s: 0 while it is not associated. An error when
 /// NetworkManager is not running, does not know `iface` or `iface` is not a Wi-Fi device. The

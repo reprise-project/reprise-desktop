@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::future::{Either, select};
 use futures_util::stream::StreamExt;
-use reprisebus::Signal;
+use reprisebus::{PROPERTIES, Signal};
 use zbus::Connection;
 use zbus::{OwnedObjectPath, OwnedVariant};
 
@@ -18,7 +18,6 @@ pub const NAME: &str = "org.freedesktop.PackageKit";
 pub const PATH: &str = "/org/freedesktop/PackageKit";
 pub const IFACE: &str = "org.freedesktop.PackageKit";
 const TX_IFACE: &str = "org.freedesktop.PackageKit.Transaction";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// `PK_FILTER_ENUM_NONE`'s bit: no filter.
 const FILTER_NONE: u64 = 1 << 1;
@@ -207,14 +206,8 @@ async fn transaction_within(
         w(Tx::Created(tid.to_string()));
     }
     // Subscribed before the request goes out, so no signal of it is lost.
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(NAME)
-        .path(tid.as_str())
-        .build()
-        .map(Into::into)
-        .map_err(|e| Error::Failed(e.to_string()))?;
-    let mut signals = reprisebus::signals(conn, NAME, vec![rule]).await;
+    let on = reprisebus::On::signal(tid.as_str(), "", "");
+    let mut signals = reprisebus::signals(conn, NAME, &[on]).await;
     // Old daemons lack some hints; none is worth failing over.
     if let Err(e) = conn
         .call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "SetHints", &(hints(interactive),))

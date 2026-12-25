@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
+use reprisebus::{On, PROPERTIES};
 use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
@@ -35,8 +36,6 @@ const SET_TIMEZONE: &str = "org.freedesktop.timedate1.set-timezone";
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
-
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 #[derive(Default)]
 pub struct AutoZone {
@@ -131,8 +130,8 @@ async fn run(wakes: async_channel::Receiver<Wake>, tx: Sender<String>) {
     events.push(wakes.clone().chain(off).boxed());
     // NetworkManager's signals queue on a connection of their own: unread during a look, they
     // would stall the look's replies behind them.
-    if let (Ok(rule), Ok(watch)) = (properties_rule(NM_PATH), zbus::Connection::system().await) {
-        let network = reprisebus::signals(&watch, NM, vec![rule.into()]).await;
+    if let Ok(watch) = zbus::Connection::system().await {
+        let network = reprisebus::signals(&watch, NM, &[On::changed(NM_PATH, NM)]).await;
         events.push(network.filter_map(|s| async move { network_moved(&s) }).boxed());
     }
     let mut pace = Pace::new(boot_secs());
@@ -172,15 +171,6 @@ async fn run(wakes: async_channel::Receiver<Wake>, tx: Sender<String>) {
             log::info!("time zone: {w:?}, next look in {} s", at.saturating_sub(now));
         }
     }
-}
-
-fn properties_rule(path: &'static str) -> zbus::Result<zbus::MatchRule<'static>> {
-    zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .path(path)
-        .build()
 }
 
 /// NetworkManager came up or took a new primary connection.
@@ -273,14 +263,9 @@ async fn locate(conn: &zbus::Connection) -> zbus::Result<(f64, f64)> {
 async fn located(conn: &zbus::Connection, client: &OwnedObjectPath) -> zbus::Result<(f64, f64)> {
     set(conn, client, "DesktopId", Variant::from(DESKTOP_ID)).await?;
     set(conn, client, "RequestedAccuracyLevel", Variant::from(CITY)).await?;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(CLIENT)
-        .member("LocationUpdated")
-        .path(client.clone())
-        .build()?;
     // geoclue sends `LocationUpdated` to the client's connection alone.
-    let mut updates = reprisebus::owner_signals(conn, GEOCLUE, vec![rule.into()]).await;
+    let on = On::signal(client.as_str(), CLIENT, "LocationUpdated");
+    let mut updates = reprisebus::owner_signals(conn, GEOCLUE, &[on]).await;
     conn.call_method(Some(GEOCLUE), client, Some(CLIENT), "Start", &()).await?;
     let fix = async {
         while let Some(s) = updates.next().await {

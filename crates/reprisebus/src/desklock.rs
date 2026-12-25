@@ -34,18 +34,8 @@ pub async fn follow<F: Future<Output = ()>>(
     mut compositor: impl FnMut() -> Result<u32, String>,
     mut report: impl FnMut(Lock) -> F,
 ) -> String {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(NAME)
-        .member("ActiveChanged")
-        .path(PATH)
-        .build()
-        .map(Into::into);
-    let rule = match rule {
-        Ok(rule) => rule,
-        Err(e) => return format!("ActiveChanged: {e}"),
-    };
-    let mut signals = crate::signals(conn, NAME, vec![rule]).await;
+    let on = crate::On::signal(PATH, NAME, "ActiveChanged");
+    let mut signals = crate::signals(conn, NAME, &[on]).await;
     let runtime = match zruntime::SharedRuntime::current() {
         Ok(runtime) => runtime,
         Err(e) => return format!("no runtime: {e}"),
