@@ -419,25 +419,12 @@ fn draw_styled_help(
     }
 }
 
-/// At scale `s`. A styled look draws the frames, scrollbar and button; the text stays Classic's.
+/// At scale `s`, `size` in logical px. A styled look draws the frames, scrollbar and button; the
+/// text stays Classic's.
 pub fn draw_sample(
-    themes: bool,
     theme: &Theme,
     s: i32,
     text: &TextRenderer,
-    icon: Option<&Canvas>,
-) -> Canvas {
-    draw_sample_at(themes, theme, s, text, icon, sample::APPEARANCE_SIZE, None)
-}
-
-/// `size` (logical px) and `desktop` are the Appearance sample's; the Themes sample keeps its own
-/// size and the desktop colour.
-pub fn draw_sample_at(
-    themes: bool,
-    theme: &Theme,
-    s: i32,
-    text: &TextRenderer,
-    icon: Option<&Canvas>,
     size: (i32, i32),
     desktop: Option<Builtin>,
 ) -> Canvas {
@@ -445,11 +432,7 @@ pub fn draw_sample_at(
     let s = s.max(1);
     let scaled = theme.scaled(s);
     let draw = |frames: Option<Frames>, message_w: i32| {
-        if themes {
-            sample::draw_themes(&scaled, text, icon, frames)
-        } else {
-            sample::draw_appearance(&scaled, text, frames, size, message_w, desktop)
-        }
+        sample::draw_appearance(&scaled, text, frames, size, message_w, desktop)
     };
     let Some(style) = theme.look.style() else {
         return draw(None, 0);
@@ -579,7 +562,7 @@ mod tests {
                         px,
                     );
                     assert!(marked(&alone) > 0, "{i:?} {pct}% @{s}: the label inks");
-                    let c = draw_sample(false, &theme, s, &text, None);
+                    let c = draw_sample(&theme, s, &text, sample::APPEARANCE_SIZE, None);
                     assert_eq!(marked(&c), marked(&alone), "{i:?} {pct}% @{s}");
                 }
             }
@@ -599,10 +582,8 @@ mod tests {
             );
             for s in [1, 2] {
                 let text = TextRenderer::load(&theme.scaled(s).fonts);
-                for (page, themes) in [("", false), (" Themes", true)] {
-                    let c = draw_sample(themes, &theme, s, &text, None);
-                    got.push((format!("{i:?}{page}@{s}"), crate::pins::fnv(&c)));
-                }
+                let c = draw_sample(&theme, s, &text, sample::APPEARANCE_SIZE, None);
+                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("look/appearance_sample_100", &got);
@@ -732,12 +713,8 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let scaled = theme.scaled(2);
         assert_eq!(
-            draw_sample(false, &theme, 2, &text, None),
+            draw_sample(&theme, 2, &text, sample::APPEARANCE_SIZE, None),
             sample::draw_appearance(&scaled, &text, None, sample::APPEARANCE_SIZE, 0, None)
-        );
-        assert_eq!(
-            draw_sample(true, &theme, 1, &text, None),
-            sample::draw_themes(&theme, &text, None, None)
         );
     }
 
@@ -770,8 +747,9 @@ mod tests {
             {
                 let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));
                 for s in [1, 2] {
-                    let c = draw_sample(false, &theme, s, &text, None);
-                    let flat = draw_sample(false, &undimmed(&theme), s, &text, None);
+                    let c = draw_sample(&theme, s, &text, sample::APPEARANCE_SIZE, None);
+                    let flat =
+                        draw_sample(&undimmed(&theme), s, &text, sample::APPEARANCE_SIZE, None);
                     let px = |c: &Canvas| luma(c.get(border.0 * s, border.1 * s));
                     let (dim, was) = (px(&c), px(&flat));
                     match (mode, d) {

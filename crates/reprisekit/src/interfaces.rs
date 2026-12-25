@@ -1137,12 +1137,12 @@ mod tests {
         let teal = Color::rgb(0, 128, 128);
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let t = sample_theme(i, "", false, &glass::Settings::default(), Some(teal));
-            let c = look::draw_sample(false, &t, 1, &text, None);
+            let c = look::draw_sample(&t, 1, &text, look::sample::APPEARANCE_SIZE, None);
             assert_eq!(c.get(1, 1), teal.argb(), "{i:?}");
         }
         let brick = crate::schemes::scheme("Brick").expect("Brick is a Classic scheme");
         let t = sample_theme(Interface::Classic, "Brick", false, &glass::Settings::default(), None);
-        let c = look::draw_sample(false, &t, 1, &text, None);
+        let c = look::draw_sample(&t, 1, &text, look::sample::APPEARANCE_SIZE, None);
         assert_eq!(c.get(1, 1), brick.background.argb());
     }
 
@@ -1164,7 +1164,7 @@ mod tests {
                 for s in [1, 2] {
                     let text = crate::text::TextRenderer::load(&t.scaled(s).fonts);
                     let size = look::sample::APPEARANCE_SIZE;
-                    let c = look::draw_sample_at(false, &t, s, &text, None, size, Some(desktop));
+                    let c = look::draw_sample(&t, s, &text, size, Some(desktop));
                     let wall = crate::wallpapers::render(
                         desktop,
                         c.width,
@@ -1195,7 +1195,7 @@ mod tests {
             for s in [1, 2] {
                 let text = crate::text::TextRenderer::load(&t.scaled(s).fonts);
                 let size = look::sample::APPEARANCE_SIZE;
-                let c = look::draw_sample_at(false, &t, s, &text, None, size, Some(desktop));
+                let c = look::draw_sample(&t, s, &text, size, Some(desktop));
                 let name = format!("{mode:?} @{s}");
                 got.push((name, crate::pins::fnv(&c)));
                 corners.push(c.get(1, 1));

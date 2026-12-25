@@ -85,7 +85,7 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
         Item::new(
             "sample",
             Rect::new(540, 10, 350, 188),
-            Control::Sample { themes: false, theme: theme.clone(), icon: None, desktop: None },
+            Control::Sample { theme: theme.clone(), desktop: None },
         ),
     ]);
     form::draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);

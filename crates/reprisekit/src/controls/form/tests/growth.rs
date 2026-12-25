@@ -426,7 +426,7 @@ fn the_appearance_sample_grows_with_the_text_in_every_look() {
         let f = Form::new(vec![Item::new(
             "sample",
             Rect::new(0, 0, 350, 188),
-            Control::Sample { themes: false, theme: theme.clone(), icon: None, desktop: None },
+            Control::Sample { theme: theme.clone(), desktop: None },
         )]);
         for s in [1, 2] {
             let theme = theme.scaled(s);
