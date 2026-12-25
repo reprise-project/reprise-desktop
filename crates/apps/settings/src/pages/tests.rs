@@ -1,7 +1,7 @@
 use super::bind::{binds, moved_by, show_gpu_copy};
 use super::desktop::{
-    DESKTOP_NAMES, DRAG_SNAP_CONTROLS, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE,
-    flip_note, overview_note, search_note,
+    DESKTOP_NAMES, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, flip_note,
+    overview_note, search_note,
 };
 use super::*;
 use crate::model::{FIELDS, Settings, Shortcut, WATER_STYLES};
@@ -979,6 +979,186 @@ fn enabled(f: &Form, id: &str) -> bool {
         Control::Time(t) => t.enabled,
         Control::Memo(m) => m.enabled,
         _ => panic!("{id} has no greyed state here"),
+    }
+}
+
+/// Lit with everything on; each row is what greys its controls.
+#[test]
+fn controls_grey_with_the_setting_they_need() {
+    use Page::*;
+    let mut on = Settings {
+        interface: "glass".into(),
+        desktops: 3,
+        desktop_animation: "slide".into(),
+        nl_schedule: "fixed".into(),
+        switcher_style: "icons".into(),
+        quiet_hours: vec!["22:00".into(), "07:00".into()],
+        ..Settings::for_interface("glass")
+    };
+    for f in FIELDS {
+        if let repriseconf::fields::Field::Flag(_, at) = f {
+            *at.get_mut(&mut on) = true;
+        }
+    }
+    on.reduce_motion = false;
+    type Off = fn(&mut Settings);
+    let rows: &[(Page, &[&str], Off)] = &[
+        (Switcher, &["switcher_preview"], |s| s.switcher_style = "thumbnails".into()),
+        (Switcher, &["switcher_flip"], |s| s.interface = "blue".into()),
+        (WindowBehavior, &["snap_bar", "snap_distance"], |s| s.snap_enabled = false),
+        (
+            VirtualDesktops,
+            &[
+                "desktop_names_label",
+                "desktop_names",
+                "desktop_names_note",
+                "desktops_label",
+                "desktops",
+                "wheel_on_desktop",
+                "pager_mark_label",
+                "pager_mark",
+                "desktop_animation",
+                "desktop_animation_ms",
+            ],
+            |s| s.desktops = 1,
+        ),
+        (VirtualDesktops, &["pager_mark"], |s| s.interface = "blue".into()),
+        (VirtualDesktops, &["desktop_animation", "desktop_animation_ms"], |s| {
+            s.reduce_motion = true
+        }),
+        (VirtualDesktops, &["duration_label", "desktop_animation_ms", "duration_units"], |s| {
+            s.desktop_animation = "none".into()
+        }),
+        (FontsAndIcons, &["font_subpixel", "font_contrast"], |s| s.font_antialias = false),
+        (
+            NightLight,
+            &["nl_temperature", "nl_warm", "nl_sun", "nl_fixed", "nl_from", "nl_to"],
+            |s| s.nl_enabled = false,
+        ),
+        (NightLight, &["nl_from", "nl_to_label", "nl_to"], |s| s.nl_schedule = "sun".into()),
+        (
+            Touchpad,
+            &[
+                "gestures_enabled",
+                "gesture_fingers",
+                "disable_with_mouse",
+                "touchpad_speed",
+                "touchpad_accel",
+                "disable_while_typing",
+                "tap_to_click",
+                "two_finger_tap_right_click",
+                "touchpad_left_handed",
+                "click_method",
+                "two_finger_scroll",
+                "touchpad_scroll_speed",
+                "touchpad_natural",
+            ],
+            |s| s.touchpad_enabled = false,
+        ),
+        (Touchpad, &["two_finger_tap_right_click"], |s| s.tap_to_click = false),
+        (Touchpad, &["gesture_fingers"], |s| s.gestures_enabled = false),
+        (TextKeys, &["sticky_lock", "sticky_two_keys_off"], |s| s.sticky_keys = false),
+        (TextKeys, &["slow_delay_label", "slow_keys_delay"], |s| s.slow_keys = false),
+        (TextKeys, &["bounce_delay_label", "bounce_keys_delay"], |s| s.bounce_keys = false),
+        (
+            PointerAlerts,
+            &["mouse_keys_num_lock", "mouse_keys_speed", "mouse_keys_acceleration"],
+            |s| s.mouse_keys = false,
+        ),
+        (
+            Effects,
+            &[
+                "window_animation",
+                "window_open_ms",
+                "window_close_ms",
+                "hover_fade",
+                "hover_in_ms",
+                "hover_out_ms",
+                "session_fade",
+                "logon_animation",
+                "peek_fade",
+                "tooltip_fade",
+                "preview_fade",
+                "switcher_fade",
+                "minimize_animation",
+                "task_button_slide",
+                "switcher_glide",
+                "menu_fade_ms",
+                "menu_animation",
+            ],
+            |s| s.reduce_motion = true,
+        ),
+        (Effects, &["window_open_ms", "window_close_ms"], |s| s.window_animation = false),
+        (Effects, &["hover_in_ms", "hover_out_ms"], |s| s.hover_fade = false),
+        (Notifications, &notifypage::QUIET_TIMES, |s| s.quiet_hours.clear()),
+        (Notifications, &["glass_notification_style"], |s| s.interface = "blue".into()),
+        (Taskbar, &REVEAL_CONTROLS, |s| s.taskbar_auto_hide = false),
+        (Taskbar, &[TRAY_CUSTOMIZE], |s| s.taskbar_tray_overflow = false),
+        (Taskbar, &["taskbar_per_monitor"], |s| s.taskbar_all_displays = false),
+        (Taskbar, &["taskbar_slide"], |s| s.reduce_motion = true),
+        (Taskbar, &["fps_label", "previews_fps", "fps_units"], |s| {
+            (s.preview_taskbar, s.switcher_preview) = (false, false)
+        }),
+        (Taskbar, &["orb_glow_label", "glass_orb_glow", "taskbar_small_icons"], |s| {
+            s.interface = "blue".into()
+        }),
+        (Privacy, &super::system::TERMINAL_APPS, |s| s.clipboard_history = false),
+        (Startup, &super::system::SESSION_EXCLUDE, |s| s.session_restore = false),
+        (Advanced, &[DEBUG_IN_CAPTURES], |s| s.debug_overlay = false),
+        (Advanced, &["thumbnail_size_label", THUMBS_MB], |s| s.thumbnail_cache = false),
+    ];
+    let mut sheet = with(&on);
+    for (page, ids, off) in rows {
+        let mut s = on.clone();
+        off(&mut s);
+        for (s, lit) in [(&on, true), (&s, false)] {
+            follow(&mut sheet, s);
+            for id in *ids {
+                assert_eq!(enabled_on(&sheet, *page, id), lit, "{id} on {}", page.label());
+            }
+        }
+    }
+    let previews = Settings { preview_taskbar: false, switcher_preview: false, ..on };
+    follow(&mut sheet, &previews);
+    assert!(!enabled_on(&sheet, Switcher, "switcher_size"));
+    follow(&mut sheet, &Settings { switcher_style: "thumbnails".into(), ..previews.clone() });
+    assert!(enabled_on(&sheet, Switcher, "switcher_size"));
+    assert!(enabled_on(&sheet, Taskbar, "previews_fps"), "thumbnails are live");
+    follow(&mut sheet, &Settings { preview_taskbar: true, ..previews });
+    assert!(enabled_on(&sheet, Taskbar, "previews_fps"), "so are the taskbar's");
+}
+
+#[test]
+fn a_note_says_why_a_control_is_greyed() {
+    let mut s = under("classic");
+    assert_eq!(
+        lines(&s, Page::Taskbar, "taskbar_note"),
+        ["Left unchanged, the settings on this page follow the interface."]
+    );
+    assert_eq!(lines(&s, Page::Taskbar, "orb_glow_note"), ["(Glass only)"]);
+    for (p, id) in [(Page::Taskbar, "orb_glow_note"), (Page::Switcher, FLIP_NOTE)] {
+        assert!(enabled_on(&s, p, id), "{id} stays lit");
+    }
+    let style = |s: &PropSheet| lines(s, Page::Notifications, notifypage::STYLE_NOTE).concat();
+    assert_eq!(style(&s), "Only Glass draws notifications in a style.");
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
+    follow(&mut s, &got);
+    assert_eq!(style(&s), "");
+    let switches = [
+        (Page::Effects, "reduce_motion"),
+        (Page::MagnifierFilters, crate::magnifierpage::REDUCE_MOTION),
+    ];
+    for ((from, id), on, slide, desktops) in [
+        (switches[0], true, "(Reduce motion)", "Off while Reduce motion is on (Effects page)"),
+        (switches[1], false, "", ""),
+    ] {
+        tick(&mut s, &mut got, from, id, on);
+        assert_eq!(got.reduce_motion, on);
+        for (p, id) in switches {
+            assert_eq!(s.pages[p.index()].checked(id), Some(on), "{}", p.label());
+        }
+        assert_eq!(lines(&s, Page::Taskbar, "taskbar_slide_note"), [slide]);
+        assert_eq!(lines(&s, Page::VirtualDesktops, "desktop_animation_note"), [desktops]);
     }
 }
 

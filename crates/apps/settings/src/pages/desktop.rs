@@ -169,18 +169,6 @@ pub fn show_snap_preview(page: &mut Form, theme: &Theme, text: &str, scale: i32)
 /// The compositor drops every window place it kept, for every set of screens.
 pub const FORGET_FRAMES: &str = "forget_window_frames";
 
-pub(super) const DRAG_SNAP_CONTROLS: [&str; 2] = ["snap_bar", "snap_distance"];
-
-/// The duration's controls also grey without an animation.
-pub(super) const DESKTOP_CONTROLS: [&str; 6] = [
-    DESKTOP_NAMES,
-    "desktop_names_note",
-    "desktops",
-    "desktop_animation",
-    "pager_mark",
-    "wheel_on_desktop",
-];
-
 /// Blank, or the note on why reduce motion greys the rows.
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
 pub(super) const SLIDE_MOTION_NOTE: &str = "taskbar_slide_note";

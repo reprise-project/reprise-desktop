@@ -234,10 +234,6 @@ pub fn fonts_and_icons(
     Form::new(items)
 }
 
-pub(super) const NL_CONTROLS: [&str; 3] = ["nl_temperature", "nl_sun", "nl_fixed"];
-
-pub(super) const NL_TIMES: [&str; 2] = ["nl_from", "nl_to"];
-
 pub fn night_light(a: Area) -> Form {
     let mut items = vec![Item::check(
         "nl_enabled",
@@ -399,26 +395,6 @@ fn ms_spin(ids: [&'static str; 3], x: i32, y: i32, text: &str) -> [Item; 3] {
     let [label, updown] = spin(ids[0], ids[1], x, y, 40, text, (0, EFFECTS_MS_MAX as i32));
     [label, updown, Item::label_at(ids[2], x + 98, y, 20, &tr!("units-ms")).belongs_to(ids[1])]
 }
-
-pub(super) const ANIM_CONTROLS: [&str; 2] = ["window_open_ms", "window_close_ms"];
-
-pub(super) const MOTION_CONTROLS: [&str; 13] = [
-    "window_animation",
-    "hover_fade",
-    "session_fade",
-    "logon_animation",
-    "peek_fade",
-    "tooltip_fade",
-    "preview_fade",
-    "switcher_fade",
-    "minimize_animation",
-    "task_button_slide",
-    "switcher_glide",
-    "menu_fade_ms",
-    "menu_animation",
-];
-
-pub(super) const HOVER_CONTROLS: [&str; 2] = ["hover_in_ms", "hover_out_ms"];
 
 pub fn text_size_note() -> String {
     tr!(

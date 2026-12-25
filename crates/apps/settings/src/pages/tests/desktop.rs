@@ -214,26 +214,6 @@ fn the_virtual_desktops_page_geometry() {
 }
 
 #[test]
-fn the_wheel_on_desktop_box_writes_its_key_and_greys_with_one_desktop() {
-    let p = Page::VirtualDesktops;
-    let mut got = Settings::default();
-    let s = with(&got);
-    assert_eq!(s.pages[p.index()].checked("wheel_on_desktop"), Some(false));
-    assert!(enabled_on(&s, p, "wheel_on_desktop"));
-    let mut s = with(&Settings { wheel_on_desktop: true, ..Settings::default() });
-    assert_eq!(s.pages[p.index()].checked("wheel_on_desktop"), Some(true));
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[p.index()].item_mut("wheel_on_desktop").map(|i| &mut i.control)
-    {
-        *checked = true;
-    }
-    read_one(&s, "wheel_on_desktop", &mut got);
-    assert!(got.wheel_on_desktop);
-    let one = with(&Settings { desktops: 1, ..Settings::default() });
-    assert!(!enabled_on(&one, p, "wheel_on_desktop"));
-}
-
-#[test]
 fn desktop_names_go_in_apart_by_commas_and_come_back_entry_for_entry() {
     let p = Page::VirtualDesktops;
     let mut s = with(&Settings {
@@ -249,8 +229,6 @@ fn desktop_names_go_in_apart_by_commas_and_come_back_entry_for_entry() {
     let mut got = Settings::default();
     read_one(&s, DESKTOP_NAMES, &mut got);
     assert_eq!(got.desktop_names, ["Mail", "", "Music"]);
-    let one = with(&Settings { desktops: 1, ..Settings::default() });
-    assert!(!enabled_on(&one, p, DESKTOP_NAMES));
 }
 
 #[test]
@@ -291,67 +269,21 @@ fn the_wheel_on_desktop_row_pins_its_pixels_in_every_look() {
 }
 
 #[test]
-fn use_virtual_desktops_sets_one_and_greys_the_rest() {
-    let one = Settings { desktops: 1, desktop_animation: "slide".into(), ..Settings::default() };
+fn use_virtual_desktops_takes_the_count_the_box_shows() {
+    let one = Settings { desktops: 1, ..Settings::default() };
     let mut s = with(&one);
     let p = Page::VirtualDesktops;
     assert_eq!(s.pages[p.index()].checked("use_desktops"), Some(false));
-    for id in ["desktops", "desktops_label", "desktop_animation", "desktop_animation_ms"] {
-        assert!(!enabled_on(&s, p, id), "{id} greys with one desktop");
-    }
     match &s.pages[p.index()].item("desktops").unwrap().control {
         Control::UpDown(u) => assert_eq!((u.value(), u.min, u.max), (4, 2, 16)),
         _ => panic!("an up-down"),
     }
 
     let mut got = one.clone();
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[p.index()].item_mut("use_desktops").map(|i| &mut i.control)
-    {
-        *checked = true;
-    }
-    read_one(&s, "use_desktops", &mut got);
+    tick(&mut s, &mut got, p, "use_desktops", true);
     assert_eq!(got.desktops, 4, "ticked: the count the up-down shows");
-    follow(&mut s, &got);
-    for id in ["desktops", "desktop_animation", "desktop_animation_ms"] {
-        assert!(enabled_on(&s, p, id), "{id} comes back");
-    }
-
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[p.index()].item_mut("use_desktops").map(|i| &mut i.control)
-    {
-        *checked = false;
-    }
-    read_one(&s, "use_desktops", &mut got);
+    tick(&mut s, &mut got, p, "use_desktops", false);
     assert_eq!(got.desktops, 1, "unticked: one desktop");
-}
-
-#[test]
-fn the_duration_follows_the_animation() {
-    let p = Page::VirtualDesktops;
-    let mut s = built();
-    assert!(enabled_on(&s, p, "desktop_animation"));
-    assert!(!enabled_on(&s, p, "desktop_animation_ms"), "no animation");
-    assert!(!enabled_on(&s, p, "duration_units"));
-    let fade = Settings { desktop_animation: "fade".into(), ..Settings::default() };
-    follow(&mut s, &fade);
-    assert!(enabled_on(&s, p, "desktop_animation_ms"));
-}
-
-#[test]
-fn the_refresh_rate_follows_what_shows_a_live_picture() {
-    let p = Page::Taskbar;
-    let still = Settings { switcher_preview: false, preview_taskbar: false, ..Settings::default() };
-    let mut s = with(&still);
-    for id in ["fps_label", "previews_fps", "fps_units"] {
-        assert!(!enabled_on(&s, p, id), "{id} greys with no live picture");
-    }
-    let thumbs = Settings { switcher_style: "thumbnails".into(), ..still.clone() };
-    follow(&mut s, &thumbs);
-    assert!(enabled_on(&s, p, "previews_fps"), "thumbnails are live");
-    let taskbar = Settings { preview_taskbar: true, ..still };
-    follow(&mut s, &taskbar);
-    assert!(enabled_on(&s, p, "previews_fps"));
 }
 
 #[test]
@@ -380,43 +312,6 @@ fn named_combos_show_labels_and_carry_values() {
 }
 
 #[test]
-fn the_pager_mark_greys_outside_glass() {
-    let p = Page::VirtualDesktops;
-    let with_interface = |interface: &str, desktops: i64| Settings {
-        interface: interface.into(),
-        desktops,
-        ..Settings::default()
-    };
-    let mut s = with(&with_interface("classic", 4));
-    for id in ["pager_mark_label", "pager_mark"] {
-        assert!(!enabled_on(&s, p, id), "{id} greys outside Glass");
-    }
-    follow(&mut s, &with_interface("glass", 4));
-    for id in ["pager_mark_label", "pager_mark"] {
-        assert!(enabled_on(&s, p, id), "{id} enables on Glass");
-    }
-    follow(&mut s, &with_interface("glass", 1));
-    for id in ["pager_mark_label", "pager_mark"] {
-        assert!(!enabled_on(&s, p, id), "{id} greys with one desktop");
-    }
-}
-
-#[test]
-fn the_snap_bar_and_distance_grey_with_drag_snapping_off() {
-    let p = Page::WindowBehavior;
-    let off = Settings { snap_enabled: false, ..Settings::default() };
-    let mut s = with(&off);
-    for id in DRAG_SNAP_CONTROLS {
-        assert!(!enabled_on(&s, p, id), "{id} greys: it needs drags");
-    }
-    assert_eq!(s.pages[p.index()].checked("snap_bar"), Some(true));
-    follow(&mut s, &Settings::default());
-    for id in DRAG_SNAP_CONTROLS {
-        assert!(enabled_on(&s, p, id), "{id} follows drag snapping back on");
-    }
-}
-
-#[test]
 fn a_key_note_shows_an_ampersand_key_as_typed() {
     let binds = ["flip", "overview", "next-layout", "clipboard-history"]
         .map(|action| Shortcut::new("Super+ampersand", action, ""));
@@ -432,24 +327,6 @@ fn a_key_note_shows_an_ampersand_key_as_typed() {
         lines(&s, Page::Privacy, "clipboard_history"),
         ["Keep a &clipboard history (Super+&& opens it)"]
     );
-}
-
-#[test]
-fn the_flip_check_greys_outside_glass() {
-    let p = Page::Switcher;
-    let on = |interface: &str| Settings {
-        interface: interface.into(),
-        switcher_flip: true,
-        ..Settings::default()
-    };
-    let mut s = with(&on("classic"));
-    assert!(!enabled_on(&s, p, "switcher_flip"), "greyed under Classic");
-    assert_eq!(s.pages[p.index()].checked("switcher_flip"), Some(true));
-    follow(&mut s, &on("blue"));
-    assert!(!enabled_on(&s, p, "switcher_flip"), "greyed under Blue");
-    assert!(enabled_on(&s, p, FLIP_NOTE), "its note says why, so it stays lit");
-    follow(&mut s, &on("glass"));
-    assert!(enabled_on(&s, p, "switcher_flip"), "enabled under Glass");
 }
 
 #[test]
@@ -634,27 +511,6 @@ fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
 }
 
 #[test]
-fn glass_only_taskbar_controls_grey_with_a_note_elsewhere() {
-    let classic = under("classic");
-    for id in ["orb_glow_label", "glass_orb_glow"] {
-        assert!(!enabled_on(&classic, Page::Taskbar, id), "{id}");
-    }
-    assert_eq!(lines(&classic, Page::Taskbar, "orb_glow_note"), ["(Glass only)"]);
-    assert!(
-        enabled_on(&classic, Page::Taskbar, "orb_glow_note"),
-        "the note says why, so it stays lit"
-    );
-    assert!(!enabled_on(&classic, Page::Taskbar, "taskbar_small_icons"));
-    assert_eq!(
-        lines(&classic, Page::Taskbar, "taskbar_note"),
-        ["Left unchanged, the settings on this page follow the interface."]
-    );
-    let glass = under("glass");
-    assert!(enabled_on(&glass, Page::Taskbar, "glass_orb_glow"));
-    assert!(enabled_on(&glass, Page::Taskbar, "taskbar_small_icons"));
-}
-
-#[test]
 fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_one_line() {
     reprisekit::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
@@ -752,49 +608,6 @@ fn the_location_combo_lists_bottom_top_left_and_right() {
     let mut got = Settings::default();
     read_all(&s, &mut got);
     assert_eq!(got.taskbar_position, "right", "read back as the config's name");
-}
-
-#[test]
-fn the_reveal_check_boxes_grey_while_auto_hide_is_off() {
-    let mut got = Settings::default();
-    let mut s = with(&got);
-    let p = Page::Taskbar;
-    assert!(enabled_on(&s, p, "taskbar_auto_hide"));
-    for id in REVEAL_CONTROLS {
-        assert!(!enabled_on(&s, p, id), "{id} greys with auto-hide off");
-    }
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[p.index()].item_mut("taskbar_auto_hide").map(|i| &mut i.control)
-    {
-        *checked = true;
-    }
-    read_one(&s, "taskbar_auto_hide", &mut got);
-    follow(&mut s, &got);
-    assert!(got.taskbar_auto_hide);
-    for id in REVEAL_CONTROLS {
-        assert!(enabled_on(&s, p, id), "{id} comes back with auto-hide on");
-    }
-}
-
-#[test]
-fn the_per_monitor_buttons_box_greys_while_the_taskbar_is_on_one_display() {
-    let mut got = Settings::default();
-    let mut s = with(&got);
-    let p = Page::Taskbar;
-    assert_eq!(s.pages[p.index()].checked("taskbar_all_displays"), Some(true));
-    assert!(enabled_on(&s, p, "taskbar_per_monitor"));
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[p.index()].item_mut("taskbar_all_displays").map(|i| &mut i.control)
-    {
-        *checked = false;
-    }
-    read_one(&s, "taskbar_all_displays", &mut got);
-    follow(&mut s, &got);
-    assert!(!got.taskbar_all_displays);
-    assert!(
-        !enabled_on(&s, p, "taskbar_per_monitor"),
-        "the per-monitor buttons box greys with one taskbar"
-    );
 }
 
 #[test]
