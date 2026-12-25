@@ -240,8 +240,6 @@ struct Data {
     /// An unchanged frame's buffer, by address, kept one wake for the cursor image still out.
     held: Option<usize>,
     seq: u64,
-    /// Frames answered so far, for the debug log of the first captures.
-    calls: u64,
     damage: DamageState,
     stale: BufferDamage,
     /// The source's refresh rate in mHz, offered as the maximum frame rate.
@@ -329,7 +327,6 @@ fn cursor_plane(
     }
     let (w, h) = (c.width.min(MAX_CURSOR_PX), c.height.min(MAX_CURSOR_PX));
     let format = c.pick_format().ok_or("the cursor session offered no shm format")?;
-    log::info!("cursor session: {w}x{h} {format:?}");
     let buf = wl.shm_buffer(w, h, format)?;
     let map = buf.map()?;
     Ok(CursorPlane { buf, map, format, id: 0, asked: None, image: None, sent: None })
@@ -367,10 +364,7 @@ fn run(
         return Err("the capture source is empty".into());
     }
     let gbm = match wl.open_gbm() {
-        Ok(g) => {
-            log::info!("dma-buf buffers from {}", g.path.display());
-            Some(g)
-        }
+        Ok(g) => Some(g),
         Err(e) => {
             log::info!("{e}; shm buffers only");
             None
@@ -412,7 +406,6 @@ fn run(
         asked: None,
         held: None,
         seq: 0,
-        calls: 0,
         damage: DamageState::new(),
         stale: BufferDamage::default(),
         refresh,
@@ -487,15 +480,8 @@ fn run(
             {
                 let d = &mut *linked_data.borrow_mut();
                 if from == linked.node_id() {
-                    let to = (g.props.as_ref()).and_then(|p| p.get("link.input.node"));
-                    let streaming = matches!(linked.state(), StreamState::Streaming);
-                    log::debug!(
-                        "link {} from node {from} to node {}, streaming: {streaming}",
-                        g.id,
-                        to.unwrap_or("?")
-                    );
                     // A link made before the stream starts gets the stream's first frame.
-                    if streaming {
+                    if matches!(linked.state(), StreamState::Streaming) {
                         d.relink.start(Instant::now());
                         if let Some(at) = d.relink.at() {
                             d.wake_by(at);
@@ -718,16 +704,12 @@ impl Timer {
 }
 
 fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
-    // pw_stream_is_driving reads the node, which a connecting stream has not made yet.
-    if matches!(new, StreamState::Streaming) {
-        log::debug!("stream state {new:?}, driving: {}", stream.is_driving());
-    } else {
-        log::debug!("stream state {new:?}");
-    }
+    log::debug!("stream state {new:?}");
     d.flush = Flush::default();
     if !matches!(new, StreamState::Streaming | StreamState::Paused) {
         d.relink = Relink::default();
     }
+    // pw_stream_is_driving reads the node, which a connecting stream has not made yet.
     if matches!(new, StreamState::Streaming) && stream.is_driving() {
         d.flush.start(Instant::now());
     }
@@ -812,16 +794,10 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
                 g.allocate(size.width, size.height, fourcc, &candidates)
                     .map_err(|e| log::warn!("test allocation: {e}"))
                     .ok()
-                    .map(|bo| (u64::from(bo.modifier()), bo.plane_count()))
+                    .map(|bo| u64::from(bo.modifier()))
             });
             let fixated = match picked {
-                Some((m, planes)) => {
-                    log::info!(
-                        "modifier {m:#x} picked from {} candidates, {planes} plane(s)",
-                        candidates.len()
-                    );
-                    Some((fourcc, m))
-                }
+                Some(m) => Some((fourcc, m)),
                 None => {
                     log::info!("no dma-buf modifier allocates; shm only");
                     d.gbm = None;
@@ -845,14 +821,7 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
         }
         None => {}
     }
-    log::info!(
-        "buffers: {}",
-        match d.modifier {
-            Some((m, planes)) =>
-                format!("dma-buf modifier {m:#x}, {planes} plane(s), MemFd fallback"),
-            None => "MemFd".to_string(),
-        }
-    );
+    log::info!("buffers: modifier and planes {:x?}", d.modifier);
     let cursor_meta = d.cursor.as_ref().map(|c| cursor_meta_size(c.buf.width, c.buf.height));
     let params = buffer_params(size.width, size.height, d.modifier.map(|(_, p)| p), cursor_meta);
     let mut refs: Vec<&Pod> = params.iter().map(|p| &**p).collect();
@@ -946,15 +915,6 @@ fn on_add_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> Result<(), String
         let fourcc = fourcc_of_shm_format(d.format);
         match d.wl.dmabuf_buffer(gbm, w, h, fourcc, &[modifier]) {
             Ok(dma) if dma.planes.len() <= n_datas => {
-                if d.buffers.is_empty() {
-                    log::info!(
-                        "buffer type dmabuf: {:#x} modifier {:#x}, {} plane(s), stride {}",
-                        dma.fourcc,
-                        dma.modifier,
-                        dma.planes.len(),
-                        dma.planes[0].stride
-                    );
-                }
                 // SAFETY: `i` stays below `planes.len() <= n_datas`, so each
                 // `datas` entry exists; ALLOC_BUFFERS gives every one a chunk.
                 unsafe {
@@ -984,9 +944,6 @@ fn on_add_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> Result<(), String
         return Err(format!("the buffer allows neither dma-buf nor memfd ({allowed:#x})"));
     }
     let shm = d.wl.shm_buffer(w, h, d.format)?;
-    if d.buffers.is_empty() {
-        log::info!("buffer type memfd: {:?} stride {}", d.format, shm.stride);
-    }
     // SAFETY: `datas` has at least one entry, and ALLOC_BUFFERS gives it a
     // chunk.
     unsafe {
@@ -1292,10 +1249,6 @@ fn hand_on(
             d.damage.invalidate();
         }
     }
-    d.calls += 1;
-    if d.calls <= 8 || d.calls.is_multiple_of(200) {
-        log::debug!("frame #{}: {:?}", d.calls, result);
-    }
     // SAFETY: `buf` was dequeued and is ours until queued back; it is in
     // `d.buffers`, so on_add_buffer saw at least one data entry, which
     // ALLOC_BUFFERS gives a chunk.
@@ -1308,16 +1261,10 @@ fn hand_on(
                     match unchanged(cursor_moved(sb, d), cursor_image_out(sb, d), may_hold) {
                         Unchanged::Send => {}
                         Unchanged::Hold => {
-                            if d.calls <= 8 {
-                                log::debug!("frame #{}: unchanged, held", d.calls);
-                            }
                             d.held = Some(buf as usize);
                             return;
                         }
                         Unchanged::Ask => {
-                            if d.calls <= 8 {
-                                log::debug!("frame #{}: unchanged, asked again", d.calls);
-                            }
                             ask(d, i, buf as usize);
                             return;
                         }
@@ -1328,14 +1275,6 @@ fn hand_on(
                     filled(&mut *(*(*sb).datas.add(p)).chunk, size);
                 }
                 d.seq += 1;
-                if d.calls <= 8 {
-                    log::debug!(
-                        "frame #{}: sent as seq {}, driving: {}",
-                        d.calls,
-                        d.seq,
-                        stream.is_driving()
-                    );
-                }
                 d.pace.went_out();
                 stamp_header(sb, d.seq, 0);
                 stamp_damage(sb, size, &damage.unwrap_or_default());
@@ -1351,11 +1290,6 @@ fn hand_on(
                 corrupted(sb);
                 if adopt(&mut d.constraints, d.wl.constraints()) {
                     d.modifier = None;
-                    log::info!(
-                        "constraints changed: {}x{}",
-                        d.constraints.width,
-                        d.constraints.height
-                    );
                     announce_formats(stream, d);
                 } else {
                     log::debug!("a frame failed on the constraints already announced");
