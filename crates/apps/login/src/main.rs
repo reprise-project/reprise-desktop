@@ -444,8 +444,7 @@ fn queue_removal(later: &mut VecDeque<String>, id: &str) {
 
 async fn follow_locked_hints(logind: Logind, events: Events) {
     let send = |id, locked| {
-        let hint = Input::LockedHint { id, locked };
-        events.send(Event::Input(hint)).is_ok()
+        let _ = events.send(Event::Input(Input::LockedHint { id, locked }));
     };
     if let Err(e) = logind.follow_locked_hints(send).await {
         log::warn!("not following the sessions' LockedHint: {e}");
@@ -548,10 +547,8 @@ async fn follow_seat(logind: Logind, events: Events) {
                         id
                     });
                 }
-                if step != SeatStep::Leave
-                    && events.send(Event::Input(Input::SeatShows { id, vt })).is_err()
-                {
-                    return;
+                if step != SeatStep::Leave {
+                    let _ = events.send(Event::Input(Input::SeatShows { id, vt }));
                 }
             }
             Ok(None) => first_read = false,
@@ -572,9 +569,7 @@ async fn follow_seat(logind: Logind, events: Events) {
                 let Some((seat_active, _)) = read.await else {
                     return log::warn!("seat0's active session changes stopped");
                 };
-                if events.send(Event::Input(Input::SessionClosed { id, seat_active })).is_err() {
-                    return;
-                }
+                let _ = events.send(Event::Input(Input::SessionClosed { id, seat_active }));
             }
         }
     }
@@ -594,7 +589,7 @@ fn follow_console(events: Events) {
 }
 
 fn follow_accounts(events: Events) {
-    let written = move || events.send(Event::Input(Input::AccountsChanged)).is_ok();
+    let written = move || drop(events.send(Event::Input(Input::AccountsChanged)));
     if let Err(e) = accountwatch::follow(Path::new("/etc"), accountwatch::FILES, written) {
         log::warn!("not watching /etc's account files: {e}");
     }
@@ -613,9 +608,7 @@ fn follow_signals(events: Events) -> io::Result<()> {
                 Some(()) = term.recv() => Event::Stop,
                 Some(()) = int.recv() => Event::Stop,
             };
-            if events.send(event).is_err() {
-                return;
-            }
+            let _ = events.send(event);
         }
     });
     Ok(())

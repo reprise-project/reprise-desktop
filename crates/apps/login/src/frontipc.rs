@@ -142,11 +142,10 @@ async fn link(
 ) {
     let (rd, wr) = stream.into_split();
     let writer = tokio::task::spawn_local(ipc::write_frames(wr, async move || rx.recv().await));
-    if input.send(Input::FrontLinked).await.is_ok() {
-        match read(rd.as_ref(), &input, &front, &close).await {
-            Ok(()) => log::info!("the front closed its link"),
-            Err(e) => log::warn!("dropped the front's link: {e}"),
-        }
+    let _ = input.send(Input::FrontLinked).await;
+    match read(rd.as_ref(), &input, &front, &close).await {
+        Ok(()) => log::info!("the front closed its link"),
+        Err(e) => log::warn!("dropped the front's link: {e}"),
     }
     writer.abort();
     if front.borrow_mut().end(serial) {
@@ -174,9 +173,7 @@ async fn read(
                 }
                 while let Some((body, fd)) = reader.next().map_err(broken)? {
                     let request = admit(&body, fd, front)?;
-                    if input.send(request).await.is_err() {
-                        return Ok(());
-                    }
+                    let _ = input.send(request).await;
                 }
             }
         }

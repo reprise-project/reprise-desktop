@@ -508,7 +508,7 @@ impl Logind {
         apply_front_units(self.clone(), PathBuf::from(FRONT_PORT_DROP_IN), reloads).0
     }
 
-    /// Sends on `reloaded` each time systemd finishes a daemon-reload, until it closes.
+    /// Sends on `reloaded` each time systemd finishes a daemon-reload.
     async fn send_reloads(self, reloaded: mpsc::UnboundedSender<()>) {
         let followed = async {
             let systemd = self.systemd().await?;
@@ -521,12 +521,12 @@ impl Logind {
                 return Ok(());
             };
             subscribed(subscribe)?;
-            if done && reloaded.send(()).is_err() {
-                return Ok(());
+            if done {
+                let _ = reloaded.send(());
             }
             while let Some(signal) = reloading.next().await {
-                if reload_done(&signal) && reloaded.send(()).is_err() {
-                    break;
+                if reload_done(&signal) {
+                    let _ = reloaded.send(());
                 }
             }
             zbus::Result::Ok(())
@@ -635,12 +635,9 @@ impl Logind {
         }
     }
 
-    /// Calls `send(id, locked)` with every session's `LockedHint`, then on each change, until it
-    /// returns false. A signal only prompts a read from logind, so a forged one changes nothing.
-    pub async fn follow_locked_hints(
-        &self,
-        send: impl Fn(String, bool) -> bool,
-    ) -> zbus::Result<()> {
+    /// Calls `send(id, locked)` with every session's `LockedHint`, then on each change. A signal
+    /// only prompts a read from logind, so a forged one changes nothing.
+    pub async fn follow_locked_hints(&self, send: impl Fn(String, bool)) -> zbus::Result<()> {
         // Subscribed before the reads, so a change in between is seen.
         let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![locked_hint_rule()?]).await;
         // Sessions a change named during a read, read next: each read drains `changes`, whose
@@ -651,9 +648,7 @@ impl Logind {
         });
         if let Some((listed, _)) = listed.await {
             for (id, locked) in listed? {
-                if !send(id, locked) {
-                    return Ok(());
-                }
+                send(id, locked);
             }
             loop {
                 let path = match named.pop_front() {
@@ -677,9 +672,7 @@ impl Logind {
                 let (Ok(id), Ok(locked)) = read? else {
                     continue;
                 };
-                if !send(id, locked) {
-                    return Ok(());
-                }
+                send(id, locked);
             }
         }
         log::warn!("logind's LockedHint changes stopped; the tiles keep the notes they have");
