@@ -267,25 +267,52 @@ fn an_error_box_closes_the_combo_list_open_on_the_add_layout_dialog() {
 }
 
 #[test]
-fn a_refused_primary_puts_the_check_back_on_the_running_display() {
+fn a_refused_primary_stays_picked_and_a_taken_one_leaves_a_later_pick_to_apply() {
     let mut app = app("primary-refused");
     let mut ctx = test_ctx();
-    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
+    let heads = ["DP-1", "HDMI-A-1", "DP-3"].map(displaypage::test_head).to_vec();
     app.event(MAIN, Event::Heads(heads), &mut ctx);
     app.display.model.pick_monitor(1);
     app.display.model.make_primary();
+    let answered = |app: &mut SettingsApp, answer| {
+        let tx = app.display.primary_answer.take().expect("the primary is asked for");
+        tx.send(answer).unwrap();
+        assert_eq!(app.primary_done(), Some(false));
+    };
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
-    app.display_changed();
-    assert_eq!(primary_check(&app), (true, false), "HDMI-A-1 ticked while it runs");
-
-    let answer = app.display.primary_answer.take().unwrap();
-    answer.send(Err("refused".into())).unwrap();
-    assert_eq!(app.primary_done(), Some(false));
+    assert!(!apply_lit(&app), "Apply greyed while it runs");
+    answered(&mut app, Err("refused".into()));
     assert!(app.error.is_shown(), "the error box is up");
-    assert_eq!(app.display.model.primary_index(), Some(0), "DP-1 is the primary again");
-    assert_eq!(primary_check(&app), (false, true), "HDMI-A-1 can be made primary again");
-    assert!(!app.dirty(), "nothing is left to apply");
+    app.display_changed();
+    assert_eq!(primary_check(&app), (true, false), "HDMI-A-1 stays ticked");
+    assert!(apply_lit(&app), "and can be applied again");
+
+    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
+    app.display.model.pick_monitor(2);
+    app.display.model.make_primary();
+    answered(&mut app, Ok("HDMI-A-1".into()));
+    let left = |app: &SettingsApp| app.display.model.changes().and_then(|c| c.primary);
+    assert_eq!(left(&app).as_deref(), Some("DP-3"), "picked meanwhile");
+    app.display.model.reset();
+    assert_eq!(app.display.model.primary_index(), Some(1), "HDMI-A-1 is the saved one");
+}
+
+#[test]
+fn a_profile_that_could_not_be_saved_stays_picked() {
+    let mut app = app("profile-unsaved");
+    let mut ctx = test_ctx();
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
+    let profile = reprisefs::icc::Listed { path: "/p/a.icc".into(), name: "Alpha".into() };
+    app.display.model.set_profiles(vec![profile], Vec::new());
+    app.display.model.pick_profile(1);
+    std::fs::write(&app.path, "[[[").unwrap();
+    let r = app.start_display(displayhost::Press::Ok, &mut ctx.heads);
+    assert!(!r.quit && app.error.is_shown());
+    assert!(apply_lit(&app));
+    std::fs::write(&app.path, "").unwrap();
+    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
+    assert!(!app.dirty() && !apply_lit(&app));
 }
 
 #[test]
@@ -420,54 +447,6 @@ fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again(
         primary_check(&app),
         (true, false),
         "DP-1 is ticked once the layout saved after Yes marks it"
-    );
-}
-
-#[test]
-fn a_refused_primary_after_a_kept_arrangement_goes_back_to_the_running_one() {
-    let mut app = app("kept-primary-refused");
-    let mut ctx = test_ctx();
-    keep_an_arrangement(&mut app, &mut ctx);
-    app.display.model.pick_monitor(0);
-    app.display.model.make_primary();
-    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
-    assert_eq!(app.display.sent_primary.as_deref(), Some("DP-1"));
-    let answer = app.display.primary_answer.take().unwrap();
-    answer.send(Err("refused".into())).unwrap();
-    assert_eq!(app.primary_done(), Some(false));
-    app.display_changed();
-    assert_eq!(primary_check(&app), (false, true), "DP-1 can be made primary again");
-    let d = &mut app.display.model;
-    assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
-    assert_eq!(d.changes().and_then(|c| c.primary), None, "no primary is left to apply");
-}
-
-/// Apply still offers it.
-#[test]
-fn a_primary_picked_while_a_refused_one_runs_stays_picked() {
-    let mut app = app("primary-picked-while-refused");
-    let mut ctx = test_ctx();
-    let mut b = displaypage::test_head("HDMI-A-1");
-    b.position = (1920, 0);
-    let mut c = displaypage::test_head("DP-3");
-    c.position = (3840, 0);
-    let heads = vec![displaypage::test_head("DP-1"), b, c];
-    app.event(MAIN, Event::Heads(heads), &mut ctx);
-    app.display.model.pick_monitor(1);
-    app.display.model.make_primary();
-    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
-    assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
-    app.display.model.pick_monitor(2);
-    app.display.model.make_primary();
-    let answer = app.display.primary_answer.take().unwrap();
-    answer.send(Err("refused".into())).unwrap();
-    assert_eq!(app.primary_done(), Some(false));
-    let d = &mut app.display.model;
-    assert_eq!(d.heads()[d.primary_index().unwrap()].name, "DP-3");
-    assert_eq!(
-        d.changes().and_then(|c| c.primary).as_deref(),
-        Some("DP-3"),
-        "DP-3 is left to apply"
     );
 }
 

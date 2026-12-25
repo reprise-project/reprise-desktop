@@ -22,11 +22,11 @@ fn no_answer() -> String {
     tr!("displayhost-the-desktop-did-not-answer-the")
 }
 
-/// Blocking. Err is the error box's text.
+/// Blocking.
 #[cfg(not(test))]
-fn send_primary(name: &str) -> Result<(), String> {
-    match reprisebus::tray::set_primary(name) {
-        Ok(true) => Ok(()),
+fn send_primary(name: String) -> PrimarySent {
+    match reprisebus::tray::set_primary(&name) {
+        Ok(true) => Ok(name),
         Ok(false) => Err(tr!("displayhost-that-display-is-no-longer-shown")),
         Err(e) => {
             log::warn!("SetPrimary {name}: {e}");
@@ -34,6 +34,9 @@ fn send_primary(name: &str) -> Result<(), String> {
         }
     }
 }
+
+/// The primary that is saved now, or the error box's text.
+pub(crate) type PrimarySent = Result<String, String>;
 
 /// The display profiles found, and the saved ones whose file is gone.
 type ProfileScan = (Vec<reprisefs::icc::Listed>, Vec<std::path::PathBuf>);
@@ -68,14 +71,14 @@ pub struct DisplayHost {
     pub profile_scan: Option<std::sync::mpsc::Receiver<ProfileScan>>,
     /// Off the loop since the compositor answers once it wrote the layout; Apply is greyed
     /// meanwhile.
-    pub primary_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    pub primary_job: Option<std::sync::mpsc::Receiver<PrimarySent>>,
     /// OK was pressed while `primary_job` ran: the sheet closes once it succeeds.
     pub quit_after_primary: bool,
     #[cfg(test)]
     pub sent_primary: Option<String>,
     /// Answers the job `start_primary` left pending.
     #[cfg(test)]
-    pub primary_answer: Option<std::sync::mpsc::Sender<Result<(), String>>>,
+    pub primary_answer: Option<std::sync::mpsc::Sender<PrimarySent>>,
 }
 
 /// Whether the file is there, and its text; empty when it does not read.
@@ -276,7 +279,7 @@ impl SettingsApp {
         let effects = match press {
             Press::Cancel => flow.cancel(req),
             Press::Ok | Press::Apply => {
-                flow.apply(&mut self.display.model, req, press == Press::Ok, Instant::now())
+                flow.apply(&self.display.model, req, press == Press::Ok, Instant::now())
             }
         };
         let r = self.display_effects(effects);
@@ -290,9 +293,9 @@ impl SettingsApp {
         if let (Some(q), Some(icon)) = (self.display.flow.question.as_mut(), &self.display.icon) {
             q.dialog.form.set_picture(monitordlg::ICON, icon.clone());
         }
+        let mut r = self.display_effects(effects);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         self.sync_apply();
-        let mut r = self.display_effects(effects);
         r.redraw_all = true;
         r.tick = self.display.flow.question.is_some();
         r
@@ -317,7 +320,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn display_close(&mut self, req: &mut HeadRequests) -> Reply {
-        let effects = self.display.flow.close(req);
+        let effects = self.display.flow.cancel(req);
         let mut r = self.display_effects(effects);
         r.redraw_all = true;
         r
@@ -349,7 +352,7 @@ impl SettingsApp {
 
     #[cfg(not(test))]
     fn start_primary(&mut self, name: String) {
-        self.display.primary_job = Some(self.spawn(move || send_primary(&name)));
+        self.display.primary_job = Some(self.spawn(move || send_primary(name)));
     }
 
     /// Tests never reach the session's compositor; they answer through `primary_answer`.
@@ -361,21 +364,18 @@ impl SettingsApp {
         self.display.primary_job = Some(rx);
     }
 
-    /// After a failure the primary goes back to the one held before the pick, else the layouts read
-    /// as saved. Some(close) once done, close when OK waited for it.
+    /// Some(close) once done, close when OK waited for it.
     pub(crate) fn primary_done(&mut self) -> Option<bool> {
         let done = landed(&mut self.display.primary_job, || Err(no_answer()))?;
         let quit = std::mem::take(&mut self.display.quit_after_primary);
         let close = match done {
-            Ok(()) => {
+            Ok(name) => {
+                self.display.model.set_primary_saved(Some(name));
                 self.mark_layouts(true);
                 displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
                 quit
             }
             Err(why) => {
-                self.display.model.primary_unsaved();
-                self.take_session_primary();
-                displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
                 self.fail(&why);
                 false
             }
@@ -393,14 +393,16 @@ impl SettingsApp {
         let mut saved = false;
         for e in effects {
             match e {
-                Effect::Save(name, keys) => {
-                    if let Err(why) = outputwrite::save(&self.path, &name, &keys) {
-                        self.fail(&why);
-                        failed = true;
-                    } else {
+                Effect::Save(name, keys) => match outputwrite::save(&self.path, &name, &keys) {
+                    Ok(()) => {
+                        self.display.model.written(&name, keys);
                         saved = true;
                     }
-                }
+                    Err(why) => {
+                        self.fail(&why);
+                        failed = true;
+                    }
+                },
                 Effect::SavePrimary(name) => self.start_primary(name),
                 Effect::Fail(why) => {
                     self.fail(&why);
