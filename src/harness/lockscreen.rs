@@ -49,8 +49,8 @@ impl TestClient {
         theirs
     }
 
-    pub fn create_keys(&self, version: u32) -> RepriseKeysV1 {
-        let input: RepriseInputV1 = self.bind("reprise_input_v1", version);
+    pub fn create_keys(&self) -> RepriseKeysV1 {
+        let input: RepriseInputV1 = self.bind("reprise_input_v1", 12);
         input.create_keys(&self.qh(), ())
     }
 
