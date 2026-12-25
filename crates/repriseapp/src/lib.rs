@@ -102,10 +102,7 @@ use smithay_client_toolkit::reexports::protocols::wp::{
 };
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
-    foreign::{
-        zv1::client::zxdg_importer_v1,
-        zv2::client::{zxdg_exported_v2, zxdg_exporter_v2, zxdg_importer_v2},
-    },
+    foreign::zv2::client::{zxdg_exported_v2, zxdg_exporter_v2, zxdg_importer_v2},
     system_bell::v1::client::xdg_system_bell_v1,
     toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1,
     toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1,
@@ -514,8 +511,7 @@ struct Host {
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     text_input_manager: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
     text_input: Option<textinput::TextInput>,
-    importer_v2: Option<zxdg_importer_v2::ZxdgImporterV2>,
-    importer_v1: Option<zxdg_importer_v1::ZxdgImporterV1>,
+    importer: Option<zxdg_importer_v2::ZxdgImporterV2>,
     exporter_v2: Option<zxdg_exporter_v2::ZxdgExporterV2>,
     /// The main window exported for a child process to open over ([`Ctx::export_main`]);
     /// dropped with its handle when `sync_main` hides the window.
