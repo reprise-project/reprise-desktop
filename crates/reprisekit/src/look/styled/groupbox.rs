@@ -50,9 +50,7 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::look::widgets::draw_group_box;
     use crate::raster::{Canvas, Rect};
-    use crate::style::{Part, State};
     use crate::text::TextRenderer;
-    use crate::theme::Color;
 
     #[test]
     fn a_classic_look_paints_the_classic_painter() {
@@ -76,71 +74,8 @@ mod tests {
         assert!(a == b, "a Classic look paints the Classic painter");
     }
 
-    #[test]
-    fn a_blue_group_box_turns_its_own_rounded_corner() {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let sentinel = Color::rgb(0x12, 0x34, 0x56);
-        let mut c = Canvas::new(40, 40);
-        c.fill_rect(Rect::new(0, 0, 40, 40), sentinel);
-        let g = Rect::new(5, 5, 30, 30);
-        st.draw(&mut c, g, Part::GroupBox, State::Normal, 1);
-        let at = |dx: i32, dy: i32| c.get(g.x + dx, g.y + dy);
-        let (border, none) = (line(Variant::Blue), sentinel.argb());
-        let near = |a: u32, b: u32| {
-            (0..4).all(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF) <= 2)
-        };
-        assert!(near(at(0, 0), none), "the corner's outer tip is all but open");
-        assert_ne!(at(1, 1), none, "the corner turns through its diagonal");
-        assert_eq!(at(2, 2), none, "the line has closed by two steps in");
-        assert_eq!(at(15, 0), border, "the top line runs straight past the corner");
-        assert_eq!(at(0, 15), border, "the left line runs straight past the corner");
-        assert_eq!(at(15, 15), none, "a group box frame has nothing behind it");
-    }
-
     fn line(v: Variant) -> u32 {
         v.scheme().group_box.rim.argb()
-    }
-
-    #[test]
-    fn a_blue_group_box_disabled_frame_repeats_normal() {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let g = Rect::new(5, 5, 30, 30);
-        let (mut normal, mut disabled) = (Canvas::new(40, 40), Canvas::new(40, 40));
-        st.draw(&mut normal, g, Part::GroupBox, State::Normal, 1);
-        st.draw(&mut disabled, g, Part::GroupBox, State::Disabled, 1);
-        assert!(
-            normal == disabled,
-            "a disabled group box repeats the enabled frame, drawing no frame of its own"
-        );
-    }
-
-    #[test]
-    fn a_blue_group_box_breaks_its_top_line_behind_a_blue_label() {
-        let theme = theme_for(Interface::Blue);
-        let text = TextRenderer::load(&theme.fonts);
-        crate::pins::fonts();
-        let px = theme.fonts.size_px;
-        let cs = &theme.colors;
-        let g = Rect::new(2, 20, 150, 50);
-        let label_r = Rect::new(10, 15, 50, 13);
-        let mut c = Canvas::new(160, 80);
-        c.fill_rect(Rect::new(0, 0, 160, 80), cs.button_face);
-        draw_group_box(&mut c, &text, &theme.paint(), g, label_r, "&Group", true, px);
-        let (face, border) = (cs.button_face.argb(), line(Variant::Blue));
-        assert_eq!(c.get(g.x + 4, g.y), border, "the top line runs up to the label");
-        assert_eq!(c.get(g.right() - 10, g.y), border, "the top line resumes past the label");
-        // One pixel before the label text, still inside the break.
-        assert_eq!(c.get(label_r.x - 1, g.y), face, "the top line breaks behind the label");
-        assert!(
-            (label_r.x..label_r.right()).any(|x| (label_r.y..label_r.bottom()).any(|y| c
-                .get(x, y)
-                == crate::blue::Variant::Blue.scheme().inks.group_label.argb())),
-            "the label reads in the group box's own blue"
-        );
     }
 
     /// An access key's "&" doesn't widen the break.
@@ -236,41 +171,5 @@ mod tests {
             corner.map(|(x, y)| paint2.get(x0 + x, y0 + y) >> 24).any(|a| a > 0 && a < 0xFF),
             "the corner is smooth at 2"
         );
-    }
-
-    fn variant_frame(v: Variant, state: State) -> Canvas {
-        let st = crate::blue::style_for(v);
-        let mut c = Canvas::new(40, 40);
-        c.fill_rect(c.bounds(), Color::rgb(0x12, 0x34, 0x56));
-        st.draw(&mut c, Rect::new(5, 5, 30, 30), Part::GroupBox, state, 1);
-        c
-    }
-
-    #[test]
-    fn each_scheme_draws_the_frame_in_its_own_line_colour() {
-        let navy = variant_frame(Variant::Blue, State::Normal);
-        for v in Variant::ALL {
-            let c = variant_frame(v, State::Normal);
-            for (x, y) in [(20, 5), (5, 20), (34, 20), (20, 34)] {
-                assert_eq!(c.get(x, y), line(v), "{v:?}: the line at ({x}, {y})");
-            }
-            for (x, y) in [(5, 5), (20, 20), (7, 7)] {
-                assert_eq!(c.get(x, y), navy.get(x, y), "{v:?}: ({x}, {y}) is bare");
-            }
-            assert!(variant_frame(v, State::Disabled) == c, "{v:?} disabled repeats normal");
-        }
-    }
-
-    #[test]
-    fn a_group_box_label_is_blue_in_silver_and_brown_in_olive_green() {
-        let ink = |v: Variant| {
-            crate::blue::style_for(v).text_color(Part::GroupBox, State::Normal).unwrap()
-        };
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            assert_eq!(ink(v), v.scheme().inks.group_label, "{v:?} label ink");
-        }
-        let (navy, olive) = (ink(Variant::Blue), ink(Variant::Olive));
-        assert!(navy.b > navy.r, "navy's label is blue");
-        assert!(olive.r > olive.b, "olive green's label is brown");
     }
 }

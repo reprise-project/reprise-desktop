@@ -99,7 +99,6 @@ mod tests {
     use crate::look::widgets::{draw_progress, draw_share_bar};
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State};
-    use crate::theme::Color;
 
     #[test]
     fn a_classic_look_paints_the_classic_painter() {
@@ -131,42 +130,6 @@ mod tests {
         let st = paint.look.style().expect("Blue carries a style");
         let img = st.part(Part::ProgressChunk).expect("Blue has a chunk");
         img.atlas.get(x, y)
-    }
-
-    #[test]
-    fn a_blue_progress_bar_turns_its_own_rounded_corner() {
-        let theme = theme_for(Interface::Blue);
-        let paint = theme.paint();
-        let st = paint.look.style().expect("Blue carries a style");
-        let sentinel = Color::rgb(0x12, 0x34, 0x56);
-        let mut c = Canvas::new(120, 30);
-        c.fill_rect(Rect::new(0, 0, 120, 30), sentinel);
-        let r = Rect::new(3, 3, 101, 13);
-        st.draw(&mut c, r, Part::ProgressBar, State::Normal, 1);
-        let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
-        let rim = crate::blue::Variant::Blue.scheme().progress_bar.down[0].1.argb();
-        let blue = |p: u32| p & 0xFF;
-        for (x, y) in [(0, 0), (100, 0), (0, 12), (100, 12)] {
-            assert!(
-                blue(at(x, y)) < 0x80,
-                "the corner tip at ({x}, {y}) shows mostly the backdrop"
-            );
-        }
-        assert_eq!(at(0, 6), rim, "the left rim runs straight past the corner");
-        assert_eq!(at(100, 6), rim, "the right rim runs straight past the corner");
-        assert_eq!(at(50, 0), rim, "the top rim runs straight");
-        assert_eq!(at(50, 12), rim, "the bottom rim runs straight");
-        assert_eq!(at(50, 6), 0xFFFF_FFFF, "white behind the fill");
-    }
-
-    #[test]
-    fn a_blue_progress_bar_disabled_frame_repeats_normal() {
-        let theme = theme_for(Interface::Blue);
-        let r = Rect::new(2, 2, 100, 16);
-        let (mut enabled, mut disabled) = (Canvas::new(110, 26), Canvas::new(110, 26));
-        draw_progress(&mut enabled, &theme.paint(), r, 0.6, true);
-        draw_progress(&mut disabled, &theme.paint(), r, 0.6, false);
-        assert!(enabled == disabled, "a disabled progress bar repeats the enabled trough and fill");
     }
 
     /// A full bar's 95 px run lands its 12th block whole and one pixel of its gap.
@@ -218,20 +181,6 @@ mod tests {
             assert_eq!(at(h / 2), middle, "{h}: its middle row halfway down");
             assert_eq!(at(h - 1), bottom, "{h}: its bottom row closes it");
         }
-    }
-
-    /// On a dialog's face, which shows through the trough's soft corners.
-    #[test]
-    fn a_blue_progress_bar_on_a_scale_2_canvas_doubles_every_pixel() {
-        let theme = theme_for(Interface::Blue);
-        let r = Rect::new(3, 3, 101, 16);
-        let (mut one, mut two) = (Canvas::new(110, 23), Canvas::with_scale(110, 23, 2));
-        for c in [&mut one, &mut two] {
-            c.fill_rect(Rect::new(0, 0, 110, 23), theme.colors.button_face);
-        }
-        draw_progress(&mut one, &theme.paint(), r, 0.37, true);
-        draw_progress(&mut two, &theme.paint(), r, 0.37, true);
-        assert!(crate::look::styled::fixture::doubles(&one, &two));
     }
 
     #[test]

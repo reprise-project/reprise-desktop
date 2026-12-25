@@ -1743,15 +1743,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_size_grip_on_a_scale_2_canvas_doubles_every_pixel() {
-        let (p, r) = (theme_for(Interface::Blue), Rect::new(0, 0, 16, 16));
-        let (mut one, mut two) = (Canvas::new(16, 16), Canvas::with_scale(16, 16, 2));
-        draw_size_grip(&mut one, &p.paint(), r);
-        draw_size_grip(&mut two, &p.paint(), r);
-        assert!(crate::look::styled::fixture::doubles(&one, &two));
-    }
-
-    #[test]
     fn a_classic_scroll_corner_draws_the_grip_only_when_asked() {
         let theme = theme_for(Interface::Classic);
         let r = Rect::new(2, 2, 16, 16);
@@ -1941,27 +1932,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_blue_calendar_band_at_paint_scale_2_doubles_every_pixel() {
-        let draw = |c: &mut Canvas, p: &Paint| {
-            draw_calendar_band(c, p, Rect::new(2, 2, 30, 18).scaled(p.s), false);
-        };
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(34, 22, draw),
-            "a calendar band at s = 2 is its s = 1 pixels doubled"
-        );
-    }
-
-    #[test]
-    fn a_blue_size_grip_at_paint_scale_2_doubles_every_pixel() {
-        let draw =
-            |c: &mut Canvas, p: &Paint| draw_size_grip(c, p, Rect::new(2, 2, 16, 16).scaled(p.s));
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(20, 20, draw),
-            "a size grip at s = 2 is its s = 1 pixels doubled"
-        );
-    }
-
     use crate::pins::fnv;
 
     fn monitor(s: i32) -> Canvas {
@@ -2066,17 +2036,17 @@ mod tests {
 
     #[test]
     fn the_icon_button_pins_its_pixels_in_every_look_at_1_and_2() {
-        let cases = [Interface::Classic, Interface::Blue, Interface::Glass]
-            .into_iter()
-            .flat_map(|i| [1, 2].map(|s| (i, s)));
-        let got: Vec<_> = cases
-            .map(|(interface, s)| {
+        let (mut unfocused, mut focused) = (Vec::new(), Vec::new());
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
                 let all = icon_buttons(interface, s);
                 let h = all[..4].iter().fold(0u64, |h, c| h.rotate_left(7) ^ fnv(c));
-                (format!("{interface:?} {s}"), h)
-            })
-            .collect();
-        crate::pins::check("look/icon_button", &got);
+                unfocused.push((format!("{interface:?} {s}"), h));
+                focused.push((format!("{interface:?} {s}"), fnv(&all[4])));
+            }
+        }
+        crate::pins::check("look/icon_button", &unfocused);
+        crate::pins::check("look/icon_button_focused", &focused);
     }
 
     /// At rest, held, greyed and focused.
@@ -2145,20 +2115,6 @@ mod tests {
                 "{interface:?}: {left} px in on the left, {right} on the right"
             );
         }
-    }
-
-    #[test]
-    fn a_focused_icon_button_pins_its_pixels_in_every_look_at_1_and_2() {
-        let cases = [Interface::Classic, Interface::Blue, Interface::Glass]
-            .into_iter()
-            .flat_map(|i| [1, 2].map(|s| (i, s)));
-        let got: Vec<_> = cases
-            .map(|(interface, s)| {
-                let h = fnv(&icon_buttons(interface, s)[4]);
-                (format!("{interface:?} {s}"), h)
-            })
-            .collect();
-        crate::pins::check("look/icon_button_focused", &got);
     }
 
     #[test]

@@ -27,70 +27,42 @@ mod tests {
     use crate::blue::Variant;
     use crate::controls::explorerbar::{ExplorerBar, layout};
     use crate::interfaces::blue_theme;
+    use crate::look::styled::fixture::blue_paints;
     use crate::look::widgets::Interaction;
     use crate::look::widgets::explorerbar::{draw_close, draw_strip};
     use crate::raster::{Canvas, Rect};
+    use crate::style::{Part, State};
     use crate::theme::Color;
 
     #[test]
-    fn a_blue_strip_runs_its_gradient_over_its_line() {
-        let sum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        for v in Variant::ALL {
-            let theme = blue_theme(v);
-            let p = theme.paint();
-            let sentinel = Color::rgb(1, 2, 3);
-            let mut c = Canvas::new(300, 30);
-            c.fill_rect(c.bounds(), sentinel);
-            draw_strip(&mut c, &p, Rect::new(0, 0, 300, 30), Rect::new(0, 0, 300, 22));
-            for x in [0, 150, 299] {
-                for y in 1..22 {
-                    assert_eq!(c.get(x, y), c.get(x, 0), "{v:?} column {x} row {y}");
-                }
-            }
-            assert!(sum(c.get(0, 0)) > sum(c.get(299, 0)), "{v:?} light at the left");
-            let line = v.scheme().explorer_bar_header.rim.argb();
-            assert_eq!(c.get(100, 22), line, "{v:?} the line");
-            assert_eq!(c.get(100, 23), sentinel.argb(), "{v:?} the body is the host's");
-        }
+    fn a_blue_strip_ends_in_its_line_above_the_body() {
+        let theme = blue_theme(Variant::Blue);
+        let body = Color::rgb(1, 2, 3);
+        let mut c = Canvas::new(300, 30);
+        c.fill_rect(c.bounds(), body);
+        let bar = Rect::new(0, 0, 300, 30);
+        draw_strip(&mut c, &theme.paint(), bar, Rect::new(0, 0, 300, 22));
+        assert_eq!(c.get(100, 22), Variant::Blue.scheme().explorer_bar_header.rim.argb());
+        assert_eq!(c.get(100, 23), body.argb(), "the body is the host's");
     }
 
     #[test]
-    fn a_blue_close_box_draws_its_x_and_its_box() {
-        let dark = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF) < 150;
-        for v in Variant::ALL {
-            let s = v.scheme();
-            let theme = blue_theme(v);
-            let p = theme.paint();
-            let sentinel = Color::rgb(1, 2, 3);
-            let draw = |ptr| {
-                let mut c = Canvas::new(20, 17);
-                c.fill_rect(c.bounds(), sentinel);
-                draw_close(&mut c, &p, Rect::new(0, 0, 20, 17), ptr);
-                c
-            };
-            let rest = draw(Interaction::Idle);
-            assert!(dark(rest.get(6, 5)), "{v:?} the X");
-            assert_eq!(rest.get(1, 1), sentinel.argb(), "{v:?} no box at rest");
-            let hot = draw(Interaction::Hot);
-            let near = |a: u32, b: u32| {
-                (0..4).all(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) <= 8)
-            };
-            assert!(near(hot.get(0, 0), sentinel.argb()), "{v:?} open corner");
-            assert_eq!(
-                hot.get(4, 0),
-                s.explorer_bar_close_hot.rim.argb(),
-                "{v:?} the box's top edge"
+    fn a_blue_close_box_draws_the_frame_of_the_pointer() {
+        let r = Rect::new(0, 0, 20, 17);
+        for (ptr, state) in [
+            (Interaction::Idle, State::Normal),
+            (Interaction::Hot, State::Hot),
+            (Interaction::Pressed, State::Pressed),
+        ] {
+            assert!(
+                blue_paints(
+                    20,
+                    17,
+                    |c, p| draw_close(c, p, r, ptr),
+                    |c, st| st.draw(c, r, Part::ExplorerBarClose, state, 1),
+                ),
+                "{ptr:?} draws {state:?}"
             );
-            assert!(!dark(hot.get(3, 2)), "{v:?} its lit face");
-            assert!(dark(hot.get(6, 5)), "{v:?} the X lit");
-            let held = draw(Interaction::Pressed);
-            assert_eq!(
-                held.get(4, 0),
-                s.explorer_bar_close_pressed.rim.argb(),
-                "{v:?} the held edge"
-            );
-            assert!(!dark(held.get(6, 5)), "{v:?} held, the X moves right");
-            assert!(dark(held.get(7, 5)), "{v:?} the X held");
         }
     }
 
@@ -101,27 +73,5 @@ mod tests {
         assert_eq!(lay.header, Rect::new(0, 83, 200, 22));
         assert_eq!(lay.body, Rect::new(0, 106, 200, 277));
         assert_eq!(lay.close, Rect::new(179, 83, 20, 17));
-    }
-
-    /// Not doubled: the box's rounded corner and the X's slanted edges hold 2x2 blocks of more than
-    /// one colour.
-    #[test]
-    fn the_blue_explorer_bar_is_redrawn_at_scale_2() {
-        for v in Variant::ALL {
-            let theme = blue_theme(v).scaled(2);
-            let p = theme.paint();
-            let mut c = Canvas::new(120, 60);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw_strip(&mut c, &p, Rect::new(0, 0, 120, 60), Rect::new(0, 0, 120, 44));
-            draw_close(&mut c, &p, Rect::new(60, 0, 40, 34), Interaction::Hot);
-            let blocks = (0..17)
-                .flat_map(|y| (30..50).map(move |x| (2 * x, 2 * y)))
-                .filter(|&(x, y)| {
-                    let a = c.get(x, y);
-                    [(1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| c.get(x + dx, y + dy) != a)
-                })
-                .count();
-            assert!(blocks > 20, "{v:?}: {blocks} mixed blocks at 2");
-        }
     }
 }

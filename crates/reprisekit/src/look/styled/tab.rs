@@ -99,12 +99,6 @@ mod tests {
         c
     }
 
-    fn tab_frame(r: Rect, state: State) -> Canvas {
-        blue(r.right() + 2, r.bottom() + 2, |c, _| {
-            crate::blue::style().draw(c, r, Part::TabItem, state, 1);
-        })
-    }
-
     fn ink(c: &Canvas, r: Rect) -> Option<(i32, i32, i32, i32)> {
         let black = Color::rgb(0, 0, 0).argb();
         let pts: Vec<(i32, i32)> = (r.x..r.right())
@@ -132,35 +126,21 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_closed_tab_draws_its_hot_frame_under_the_pointer() {
+    fn a_blue_closed_tab_draws_its_hot_frame_under_the_pointer_unless_greyed() {
         let r = Rect::new(2, 2, 52, 18);
         let page = Rect::new(0, r.bottom(), 60, 10);
-        let strip = |hot: bool| {
-            blue(r.right() + 2, r.bottom() + 2, |c, theme| {
+        for (hot, enabled, state) in
+            [(false, true, State::Normal), (true, true, State::Hot), (true, false, State::Normal)]
+        {
+            let (w, h) = (r.right() + 2, r.bottom() + 2);
+            let tab = blue(w, h, |c, theme| {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
-                draw_tab(c, &text, &theme.paint(), r, "", false, hot, true, page, px);
-            })
-        };
-        assert!(strip(true) == tab_frame(r, State::Hot), "a hot closed tab is its Hot frame");
-        assert!(
-            strip(false) == tab_frame(r, State::Normal),
-            "a closed tab at rest is its Normal frame"
-        );
-    }
-
-    #[test]
-    fn a_greyed_blue_closed_tab_stays_its_normal_frame_under_the_pointer() {
-        let r = Rect::new(2, 2, 52, 18);
-        let page = Rect::new(0, r.bottom(), 60, 10);
-        let strip = |hot: bool| {
-            blue(r.right() + 2, r.bottom() + 2, |c, theme| {
-                let text = TextRenderer::load(&theme.fonts);
-                let px = theme.fonts.size_px;
-                draw_tab(c, &text, &theme.paint(), r, "", false, hot, false, page, px);
-            })
-        };
-        assert!(strip(true) == tab_frame(r, State::Normal));
+                draw_tab(c, &text, &theme.paint(), r, "", false, hot, enabled, page, px);
+            });
+            let want = blue(w, h, |c, _| crate::blue::style().draw(c, r, Part::TabItem, state, 1));
+            assert!(tab == want, "hot {hot}, enabled {enabled}: {state:?}");
+        }
     }
 
     #[test]

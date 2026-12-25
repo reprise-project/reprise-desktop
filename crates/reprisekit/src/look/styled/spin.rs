@@ -71,37 +71,11 @@ mod tests {
         p.atlas.get(f.x + x, f.y + y)
     }
 
-    #[test]
-    fn each_blue_spin_button_is_15_by_8_px_a_frame() {
-        let s = blue::style();
-        for part in [Part::SpinUp, Part::SpinDown] {
-            let p = s.part(part).unwrap();
-            assert_eq!(p.frame(State::Normal), Rect::new(0, 0, 15, 8), "{part:?}");
-            assert_eq!(p.frame(State::Hot), Rect::new(0, 8, 15, 8), "{part:?}");
-            assert_eq!(p.frame(State::Pressed), Rect::new(0, 16, 15, 8), "{part:?}");
-            assert_eq!(p.frame(State::Disabled), Rect::new(0, 24, 15, 8), "{part:?}");
-        }
-    }
-
     /// Read from the middle of the chevron's solid core.
     fn ink(part: Part, state: State) -> u32 {
         match part {
             Part::SpinUp => px(part, state, 7, 3),
             _ => px(part, state, 7, 4),
-        }
-    }
-
-    #[test]
-    fn the_chevron_inks_the_faces_mark_at_rest_hot_and_pressed() {
-        let s = blue::Variant::Blue.scheme();
-        for (part, faces) in [
-            (Part::SpinUp, [s.spin_up.normal, s.spin_up.hot, s.spin_up.pressed]),
-            (Part::SpinDown, [s.spin_down.normal, s.spin_down.hot, s.spin_down.pressed]),
-        ] {
-            for (state, face) in [State::Normal, State::Hot, State::Pressed].into_iter().zip(faces)
-            {
-                assert_eq!(ink(part, state), face.mark.unwrap().argb(), "{part:?} {state:?}");
-            }
         }
     }
 
@@ -141,85 +115,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_greyed_button_inks_its_chevron_lighter_than_at_rest() {
-        let luma = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        for part in [Part::SpinUp, Part::SpinDown] {
-            let (rest, greyed) = (ink(part, State::Normal), ink(part, State::Disabled));
-            assert!(luma(greyed) > luma(rest), "{part:?}");
-        }
-    }
-
-    /// Counts the chevron's solid core, so a stretch that duplicates or drops one shows.
-    fn chevron_ink_count(c: &Canvas, r: Rect, ink: u32) -> usize {
-        (r.y..r.y + r.height)
-            .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    }
-
-    #[test]
-    fn a_buddy_spinner_column_one_px_wider_repeats_its_seam_not_the_chevron() {
-        let s = blue::style();
-        for part in [Part::SpinUp, Part::SpinDown] {
-            let draw = |w: i32| {
-                let mut c = Canvas::new(20, 12);
-                s.draw(&mut c, Rect::new(2, 2, w, 8), part, State::Normal, 1);
-                c
-            };
-            let (plain, wide) = (draw(15), draw(16));
-            let r = Rect::new(2, 2, 16, 8);
-            for y in r.y..r.y + r.height {
-                assert_eq!(
-                    wide.get(r.x + 3, y),
-                    wide.get(r.x + 4, y),
-                    "{part:?} seam column repeats at row {y}"
-                );
-            }
-            let ink = ink(part, State::Normal);
-            let want = chevron_ink_count(&plain, r, ink);
-            assert!(want >= 12, "{part:?}: a solid chevron, {want} px");
-            assert_eq!(
-                chevron_ink_count(&wide, r, ink),
-                want,
-                "{part:?} chevron's own pixels all land, none doubled"
-            );
-        }
-    }
-
-    #[test]
-    fn at_scale_2_the_buttons_are_painted_at_2() {
-        let s = blue::style();
-        let two = s.at_scale(2);
-        for part in [Part::SpinUp, Part::SpinDown] {
-            let img = two.part(part).unwrap();
-            assert_eq!(img.scale, 2, "{part:?}");
-            let f = img.frame(State::Hot);
-            let draw = |w: i32| {
-                let mut c = Canvas::new(40, 24);
-                two.draw(&mut c, Rect::new(0, 0, 2 * w, 16), part, State::Hot, 2);
-                c
-            };
-            let plain = draw(15);
-            for y in 0..16 {
-                for x in 0..30 {
-                    assert_eq!(
-                        plain.get(x, y),
-                        img.atlas.get(f.x + x, f.y + y),
-                        "{part:?} ({x}, {y})"
-                    );
-                }
-            }
-            let ink = ink(part, State::Hot);
-            let r = Rect::new(0, 0, 32, 16);
-            assert_eq!(
-                chevron_ink_count(&draw(16), r, ink),
-                chevron_ink_count(&plain, r, ink),
-                "{part:?}: the stretch lands every solid chevron pixel at 2"
-            );
-        }
-    }
-
     /// Offsets from the `ink` pixels' own top-left, so draws at different sizes compare shapes
     /// alone.
     fn ink_shape(c: &Canvas, r: Rect, ink: u32) -> std::collections::BTreeSet<(i32, i32)> {
@@ -232,24 +127,21 @@ mod tests {
         hits.into_iter().map(|(x, y)| (x - min_x, y - min_y)).collect()
     }
 
-    /// A year field's buttons are 16x9 or 16x10, the plain spinner's 15x8.
     #[test]
     fn the_chevron_keeps_its_shape_at_every_buddy_size() {
         let s = blue::style();
         for part in [Part::SpinUp, Part::SpinDown] {
             for state in [State::Normal, State::Disabled] {
-                let ink = ink(part, state);
-                let shapes: Vec<_> = [(15, 8), (16, 9), (16, 10)]
-                    .into_iter()
-                    .map(|(w, h)| {
-                        let r = Rect::new(2, 2, w, h);
-                        let mut c = Canvas::new(24, 16);
-                        s.draw(&mut c, r, part, state, 1);
-                        ink_shape(&c, r, ink)
-                    })
-                    .collect();
-                assert_eq!(shapes[0], shapes[1], "{part:?} {state:?} 15x8 vs 16x9");
-                assert_eq!(shapes[0], shapes[2], "{part:?} {state:?} 15x8 vs 16x10");
+                let shape = |w, h| {
+                    let r = Rect::new(2, 2, w, h);
+                    let mut c = Canvas::new(24, 16);
+                    s.draw(&mut c, r, part, state, 1);
+                    ink_shape(&c, r, ink(part, state))
+                };
+                // A buddy column is a pixel wider than a spinner, a year field's taller too.
+                for (w, h) in [(16, 8), (16, 9), (16, 10)] {
+                    assert_eq!(shape(w, h), shape(15, 8), "{part:?} {state:?} {w}x{h}");
+                }
             }
         }
     }

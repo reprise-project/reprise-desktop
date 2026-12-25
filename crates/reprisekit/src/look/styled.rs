@@ -273,6 +273,21 @@ pub(crate) mod fixture {
         Ok(())
     }
 
+    pub fn blue_paints(
+        w: u32,
+        h: u32,
+        draw: impl Fn(&mut Canvas, &crate::look::Paint),
+        want: impl Fn(&mut Canvas, &Style),
+    ) -> bool {
+        let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
+        let mut got = Canvas::new(w, h);
+        got.fill_rect(got.bounds(), theme.colors.button_face);
+        let mut frame = got.clone();
+        draw(&mut got, &theme.paint());
+        want(&mut frame, theme.look.style().unwrap());
+        got == frame
+    }
+
     pub fn blue_doubles_at_paint_scale_2(
         w: u32,
         h: u32,
@@ -331,16 +346,6 @@ pub(crate) mod fixture {
 
     pub fn one_part_look_with(part: Part, img: PartImage) -> crate::look::Look {
         crate::look::Look::Styled(std::sync::Arc::new(one_part_style(part, img)))
-    }
-
-    pub fn ramp(w: u32, h: u32) -> Canvas {
-        let mut a = Canvas::new(w, h);
-        for y in 0..h as i32 {
-            for x in 0..w as i32 {
-                a.put_raw(x, y, 0xFF00_0000 | ((x as u32 * 7) << 16) | (y as u32 * 3));
-            }
-        }
-        a
     }
 
     pub fn solid_frames(inks: &[Color]) -> Canvas {
