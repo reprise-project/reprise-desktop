@@ -156,6 +156,23 @@ mod tests {
         assert_eq!(background_result(Answer::Deny), RESULT_FORBID);
     }
 
+    #[test]
+    fn a_missing_list_of_windows_is_an_error_and_not_an_empty_answer() {
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let link = crate::inputlink::tests::idle_link();
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
+                frontend,
+                link,
+                ask: allow_for_good,
+            })
+            .await;
+            let call =
+                crate::tests::call_portal(&client, &portal, "Background", "GetAppState", &());
+            assert!(matches!(call.await, Err(zbus::Error::FDO(_))));
+        });
+    }
+
     fn allow_for_good(
         _: crate::permit::Kind,
         _: crate::permit::Input,
