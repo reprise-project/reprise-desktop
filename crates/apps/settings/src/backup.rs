@@ -46,6 +46,10 @@ impl PartialEq for Entry {
 
 impl Eq for Entry {}
 
+const fn entry(root: Root, name: &'static str, kind: Kind, what: fn() -> String) -> Entry {
+    Entry { root, name, kind, what }
+}
+
 /// What a bundle carries. Left out on purpose:
 /// - `state.toml`: the session's open programs and the Run history.
 /// - `location.toml` and `polkit.toml`: location answers and password prompts of this machine.
@@ -56,61 +60,24 @@ impl Eq for Entry {}
 /// - `calc.toml`, `paint.toml`, `settings.toml`, `taskmgr.toml` and the state folder's
 ///   `terminal.toml`: how a window was last left.
 pub const ENTRIES: &[Entry] = &[
-    Entry {
-        root: Root::Config,
-        name: "config.toml",
-        kind: Kind::File,
-        what: || tr!("backup-settings-and-keyboard-shortcuts-config-toml"),
-    },
-    Entry {
-        root: Root::Config,
-        name: "terminal.toml",
-        kind: Kind::File,
-        what: || tr!("backup-terminal-options"),
-    },
-    Entry {
-        root: Root::Config,
-        name: "notepad.toml",
-        kind: Kind::File,
-        what: || tr!("backup-notepad-options"),
-    },
-    Entry {
-        root: Root::Config,
-        name: "quicklaunch",
-        kind: Kind::Folder,
-        what: || tr!("backup-quick-launch-buttons"),
-    },
-    Entry {
-        root: Root::State,
-        name: "windows.toml",
-        kind: Kind::File,
-        what: || tr!("backup-where-each-programs-windows-open"),
-    },
+    entry(Root::Config, "config.toml", Kind::File, || {
+        tr!("backup-settings-and-keyboard-shortcuts-config-toml")
+    }),
+    entry(Root::Config, "terminal.toml", Kind::File, || tr!("backup-terminal-options")),
+    entry(Root::Config, "notepad.toml", Kind::File, || tr!("backup-notepad-options")),
+    entry(Root::Config, "quicklaunch", Kind::Folder, || tr!("backup-quick-launch-buttons")),
+    entry(Root::State, "windows.toml", Kind::File, || {
+        tr!("backup-where-each-programs-windows-open")
+    }),
     // Keyed by monitor id: a layout from another machine applies only to the same monitors.
-    Entry {
-        root: Root::State,
-        name: "displays.toml",
-        kind: Kind::File,
-        what: || tr!("backup-display-arrangements"),
-    },
-    Entry {
-        root: Root::State,
-        name: "filedialog.toml",
-        kind: Kind::File,
-        what: || tr!("backup-file-dialog-folders-views-and-sizes"),
-    },
-    Entry {
-        root: Root::State,
-        name: "explorer.toml",
-        kind: Kind::File,
-        what: || tr!("backup-explorer-view-settings"),
-    },
-    Entry {
-        root: Root::State,
-        name: "imageviewer.toml",
-        kind: Kind::File,
-        what: || tr!("backup-image-viewer-slide-show-options"),
-    },
+    entry(Root::State, "displays.toml", Kind::File, || tr!("backup-display-arrangements")),
+    entry(Root::State, "filedialog.toml", Kind::File, || {
+        tr!("backup-file-dialog-folders-views-and-sizes")
+    }),
+    entry(Root::State, "explorer.toml", Kind::File, || tr!("backup-explorer-view-settings")),
+    entry(Root::State, "imageviewer.toml", Kind::File, || {
+        tr!("backup-image-viewer-slide-show-options")
+    }),
 ];
 
 /// The first name an import keeps the replaced files under; later ones are numbered.
