@@ -1611,24 +1611,6 @@ pub const EMBER: Scheme = Scheme {
             mark: None,
         },
     },
-    calendar_band: GreyedFaces {
-        normal: Face {
-            rim: Color::rgb(0x74, 0x74, 0x74),
-            inner: Color::rgb(0x74, 0x74, 0x74),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_NORMAL_DOWN; 0x747474],
-            across: stops![ramps::CALENDAR_BAND_NORMAL_ACROSS; 0x747474],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0x74, 0x74, 0x74),
-            inner: Color::rgb(0x74, 0x74, 0x74),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_DISABLED_DOWN; 0x747474],
-            across: stops![ramps::CALENDAR_BAND_DISABLED_ACROSS; 0x747474],
-            mark: None,
-        },
-    },
     toolbar_button: ToolbarFaces {
         hot: Face {
             rim: Color::rgb(0xBE, 0xBE, 0xBE),
@@ -1775,24 +1757,6 @@ pub const EMBER: Scheme = Scheme {
             halo: None,
             down: stops![0.025: 0xDBDBDB, 0.925: 0xDBDBDB, 0.975: 0xC2C2C2],
             across: stops![ramps::HEADER_FILLER_NORMAL_ACROSS; 0xDBDBDB],
-            mark: None,
-        },
-    },
-    header_sort_arrow: HeaderSortArrowFaces {
-        normal: Face {
-            rim: Color::rgb(0x64, 0x64, 0x64),
-            inner: Color::rgb(0x64, 0x64, 0x64),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_NORMAL_DOWN; 0x646464],
-            across: stops![ramps::HEADER_SORT_ARROW_NORMAL_ACROSS; 0x646464],
-            mark: None,
-        },
-        checked: Face {
-            rim: Color::rgb(0x64, 0x64, 0x64),
-            inner: Color::rgb(0x64, 0x64, 0x64),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_CHECKED_DOWN; 0x646464],
-            across: stops![ramps::HEADER_SORT_ARROW_CHECKED_ACROSS; 0x646464],
             mark: None,
         },
     },

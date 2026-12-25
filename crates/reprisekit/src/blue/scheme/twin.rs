@@ -566,7 +566,6 @@ darken! {
     ScrollGripFaces { normal, hot, pressed; maybe disabled }
     ScrollTrackFaces { normal, pressed; greyed disabled }
     ToolbarFaces { hot, pressed, checked, checked_hot }
-    HeaderSortArrowFaces { normal, checked }
 }
 
 impl<T: Darken> Darken for Option<T> {
@@ -666,10 +665,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         task_button: s.task_button.night(d),
         tray_area: RestFaces { normal: d.face(&s.tray_area.normal, false) },
         tray_arrow: d.arrow(&s.tray_arrow),
-        calendar_band: GreyedFaces {
-            normal: title.face(&s.calendar_band.normal, false),
-            disabled: title.face(&s.calendar_band.disabled, true),
-        },
         push_button: s.push_button.darken(p(RAISED)),
         check_box: s.check_box.darken(p(WELL)),
         radio: s.radio.darken(p(WELL)),
@@ -709,7 +704,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         rebar_band: s.rebar_band.darken(p(PANE)),
         header_item: s.header_item.darken(p(RAISED)),
         header_filler: s.header_filler.darken(p(PANE)),
-        header_sort_arrow: s.header_sort_arrow.darken(p(RAISED)),
         status_bar: s.status_bar.darken(p(PANE)),
         status_pane: s.status_pane.darken(p(PANE)),
         explorer_bar_header: s.explorer_bar_header.darken(p(PANE)),

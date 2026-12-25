@@ -372,13 +372,6 @@ pub struct ToolbarFaces {
     pub checked_hot: Face,
 }
 
-/// `mark` is the arrow.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HeaderSortArrowFaces {
-    pub normal: Face,
-    pub checked: Face,
-}
-
 /// Lit rows and the left column take the [`System`] colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StartMenu {
@@ -458,7 +451,6 @@ pub struct Scheme {
     pub spin_down: LitGreyedFaces,
     pub help_button: HelpButtonFaces,
     pub size_box: RestFaces,
-    pub calendar_band: GreyedFaces,
     pub toolbar_button: ToolbarFaces,
     pub toolbar_drop: ToolbarFaces,
     pub toolbar_separator: RestFaces,
@@ -466,7 +458,6 @@ pub struct Scheme {
     pub rebar_band: RestFaces,
     pub header_item: LitFaces,
     pub header_filler: RestFaces,
-    pub header_sort_arrow: HeaderSortArrowFaces,
     pub status_bar: RestFaces,
     pub status_pane: RestFaces,
     pub task_pane: RestFaces,
