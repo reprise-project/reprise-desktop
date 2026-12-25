@@ -2053,29 +2053,28 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
         return;
     }
     let app = app_id.to_string();
-    crate::timers::every(&state.handle, RESTART_SETTLE, move |state| {
+    crate::timers::once(&state.handle, RESTART_SETTLE, move |state| {
         let n = state.session.regrouping.restart(&app, Instant::now());
         let entry = state.session.apps.iter().find(|s| s.app_id == app);
         let entry = entry.and_then(|s| state.app_index.iter().find(|e| e.id == s.entry));
         let (Some(e), true) = (entry, n > 0) else {
-            return TimeoutAction::Drop;
+            return;
         };
         log::info!(
             "session: {app} is {n} window(s) short {RESTART_SETTLE:?} after a window, starting it again"
         );
         let Ok(argv) = reprisefs::apps::launch_argv(e, &state.config.terminal) else {
-            return TimeoutAction::Drop;
+            return;
         };
         let (id, dir) = (e.id.app_id(), e.path.clone());
         if reprisefs::apps::document_file(&argv, dir.as_deref()) != Ok(None) {
-            return TimeoutAction::Drop;
+            return;
         }
         for _ in 0..n {
             let bare = crate::spawn::Launch::at_login();
             state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &bare, |_, _| {});
         }
         state.session.restoring.restarted(&app, n);
-        TimeoutAction::Drop
     });
 }
 

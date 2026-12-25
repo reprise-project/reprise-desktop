@@ -1567,18 +1567,13 @@ impl State {
         program: Option<std::ffi::OsString>,
         silent: impl FnOnce(&mut State) + 'static,
     ) {
-        use smithay::reexports::calloop::timer::TimeoutAction;
         let (gate, wait) = (gate.clone(), self.fsjobs.start_wait());
-        let mut silent = Some(silent);
-        crate::timers::every(&self.handle, wait, move |state| {
-            if gate.give_up().is_some()
-                && let Some(silent) = silent.take()
-            {
+        crate::timers::once(&self.handle, wait, move |state| {
+            if gate.give_up().is_some() {
                 log::warn!("start {program:?}: no answer from its folders in {wait:?}; not made");
                 state.fsjobs.drop_unwanted();
                 silent(state);
             }
-            TimeoutAction::Drop
         });
     }
 

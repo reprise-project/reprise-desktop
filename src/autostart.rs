@@ -222,12 +222,7 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
             continue;
         }
         log::info!("autostart: {} ended unasked; starting it again", e.id);
-        let mut e = Some(e);
-        crate::timers::once(&state.handle, RESTART_DELAY, move |state| {
-            if let Some(e) = e.take() {
-                restart(state, e);
-            }
-        });
+        crate::timers::once(&state.handle, RESTART_DELAY, move |state| restart(state, e));
     }
 }
 

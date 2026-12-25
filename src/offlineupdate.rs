@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 
 use reprisebus::offline::{After, Status};
 use reprisekit::powerpanel::Updates;
-use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 
@@ -275,12 +274,11 @@ fn take_back_within(state: &mut State, within: Duration, then: fn(&mut State)) {
         end(state);
         return;
     }
-    crate::timers::every(&state.handle, within, move |state| {
+    crate::timers::once(&state.handle, within, move |state| {
         if state.offline.ends.is_some() {
             log::warn!("offline update: no take-back within {within:?}; the session ends");
         }
         end(state);
-        TimeoutAction::Drop
     });
 }
 
