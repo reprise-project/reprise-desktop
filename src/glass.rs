@@ -34,18 +34,15 @@ use smithay::{
             Bind, Color32F, Frame, Offscreen,
             damage::OutputDamageTracker,
             element::{
-                Element, Id, Kind, NamespacedElement, RenderElement, UnderlyingStorage,
+                Element, Id, NamespacedElement, RenderElement,
                 utils::{CropRenderElement, Relocate, RelocateRenderElement},
             },
             gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture},
-            utils::{CommitCounter, DamageSet, OpaqueRegions},
+            utils::CommitCounter,
         },
     },
     output::Output,
-    utils::{
-        Buffer as BufferCoords, Logical, Physical, Point, Rectangle, Scale, Size, Transform,
-        user_data::UserDataMap,
-    },
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
 };
 
 use crate::compositor::{DeskScene, State};
@@ -162,81 +159,12 @@ impl Reuse {
 
 smithay::render_elements! {
     /// What a backdrop draws, cut to what its glass reads.
-    Private<=GlesRenderer>;
-    Moved=RelocateRenderElement<CropRenderElement<Shared>>,
-    Whole=Shared,
-    Shifted=RelocateRenderElement<Shared>,
-    Cut=CropRenderElement<Shared>,
-    Piece=NamespacedElement<CropRenderElement<Shared>>,
-}
-
-/// Made once per walk and cut into each piece of the backdrop.
-struct Shared(Rc<SceneElement<GlesRenderer>>);
-
-impl Element for Shared {
-    fn id(&self) -> &Id {
-        self.0.id()
-    }
-    fn current_commit(&self) -> CommitCounter {
-        self.0.current_commit()
-    }
-    fn location(&self, scale: Scale<f64>) -> Point<i32, Physical> {
-        self.0.location(scale)
-    }
-    fn src(&self) -> Rectangle<f64, BufferCoords> {
-        self.0.src()
-    }
-    fn transform(&self) -> Transform {
-        self.0.transform()
-    }
-    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.0.geometry(scale)
-    }
-    fn damage_since(
-        &self,
-        scale: Scale<f64>,
-        commit: Option<CommitCounter>,
-    ) -> DamageSet<i32, Physical> {
-        self.0.damage_since(scale, commit)
-    }
-    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        self.0.opaque_regions(scale)
-    }
-    fn alpha(&self) -> f32 {
-        self.0.alpha()
-    }
-    fn kind(&self) -> Kind {
-        self.0.kind()
-    }
-    fn is_framebuffer_effect(&self) -> bool {
-        self.0.is_framebuffer_effect()
-    }
-}
-
-impl RenderElement<GlesRenderer> for Shared {
-    fn draw(
-        &self,
-        frame: &mut GlesFrame<'_, '_>,
-        src: Rectangle<f64, BufferCoords>,
-        dst: Rectangle<i32, Physical>,
-        damage: &[Rectangle<i32, Physical>],
-        opaque_regions: &[Rectangle<i32, Physical>],
-        cache: Option<&UserDataMap>,
-    ) -> Result<(), GlesError> {
-        self.0.draw(frame, src, dst, damage, opaque_regions, cache)
-    }
-    fn underlying_storage(&self, renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        self.0.underlying_storage(renderer)
-    }
-    fn capture_framebuffer(
-        &self,
-        frame: &mut GlesFrame<'_, '_>,
-        src: Rectangle<f64, BufferCoords>,
-        dst: Rectangle<i32, Physical>,
-        cache: &UserDataMap,
-    ) -> Result<(), GlesError> {
-        self.0.capture_framebuffer(frame, src, dst, cache)
-    }
+    Private<='a, GlesRenderer>;
+    Moved=RelocateRenderElement<CropRenderElement<&'a SceneElement<GlesRenderer>>>,
+    Whole=&'a SceneElement<GlesRenderer>,
+    Shifted=RelocateRenderElement<&'a SceneElement<GlesRenderer>>,
+    Cut=CropRenderElement<&'a SceneElement<GlesRenderer>>,
+    Piece=NamespacedElement<CropRenderElement<&'a SceneElement<GlesRenderer>>>,
 }
 
 /// Overlapping `feeds` joined, top first. Glass far apart (a caption and the taskbar) leaves what
@@ -561,18 +489,16 @@ impl GlassCtx {
             // Only what the glass reads is drawn: what changes elsewhere (the water under Rain each
             // frame) waits until glass moves over it.
             let cuts = disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| shrunk(f, d)));
-            let walked: Vec<Rc<SceneElement<GlesRenderer>>> = match cuts.is_empty() {
+            let walked = match cuts.is_empty() {
                 true => Vec::new(),
-                false => {
-                    (scene.backdrop_elements(renderer, &view).into_iter()).map(Rc::new).collect()
-                }
+                false => scene.backdrop_elements(renderer, &view),
             };
             // The tracker sees the scene whole, so glass moving over a still scene finds no damage
             // and `keep_within` draws only what it newly reads. A capturing element over a cut
             // draws through the tracker, which then sees only the pieces; one away from every cut
             // is left out.
-            let capturing = |e: &Rc<SceneElement<GlesRenderer>>| e.is_framebuffer_effect();
-            let in_cuts = |e: &Rc<SceneElement<GlesRenderer>>| {
+            let capturing = |e: &SceneElement<GlesRenderer>| e.is_framebuffer_effect();
+            let in_cuts = |e: &SceneElement<GlesRenderer>| {
                 let g = e.geometry(view.scale);
                 cuts.iter().any(|c| c.overlaps(g))
             };
@@ -588,7 +514,6 @@ impl GlassCtx {
                 let drawn = walked.iter().filter(|e| !capturing(e));
                 let to = Point::from((-at.x, -at.y));
                 elements.extend(drawn.map(|e| {
-                    let e = Shared(e.clone());
                     Private::Shifted(RelocateRenderElement::from_element(e, to, Relocate::Relative))
                 }));
             } else {
@@ -596,9 +521,9 @@ impl GlassCtx {
                 for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {
                     // The tracker keeps one state per id, so an element in a later piece is
                     // namespaced by it.
-                    let cut_out = walked.iter().filter_map(|e| {
-                        CropRenderElement::from_element(Shared(e.clone()), view.scale, cut)
-                    });
+                    let cut_out = walked
+                        .iter()
+                        .filter_map(|e| CropRenderElement::from_element(e, view.scale, cut));
                     elements.extend(cut_out.map(|e| match i {
                         0 => Private::Cut(e),
                         _ => Private::Piece(NamespacedElement::new(e, i)),
@@ -926,11 +851,10 @@ impl GlassCtx {
             let cut = shrunk(held, d);
             let view = View::new(area, scale / f64::from(d));
             self.drawing_beneath.set(Some(d));
-            let below = (scene.elements_below(renderer, anchor, &view).into_iter())
-                .map(|e| Shared(Rc::new(e)));
+            let below = scene.elements_below(renderer, anchor, &view);
             let elements: Vec<Private> = match whole_sized {
-                true => below.map(Private::Whole).collect(),
-                false => below
+                true => below.iter().map(Private::Whole).collect(),
+                false => (below.iter())
                     .filter_map(|e| CropRenderElement::from_element(e, view.scale, cut))
                     .map(|e| {
                         let to = Point::from((-cut.loc.x, -cut.loc.y));

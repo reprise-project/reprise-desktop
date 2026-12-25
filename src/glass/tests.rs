@@ -1,5 +1,6 @@
 use reprisekit::classic::frame::{Chrome, Edges};
 use reprisekit::glass::CORNER;
+use smithay::{backend::renderer::element::Kind, utils::Buffer as BufferCoords};
 
 use super::*;
 
