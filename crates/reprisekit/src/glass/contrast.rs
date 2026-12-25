@@ -1762,11 +1762,8 @@ mod tests {
                 for d in [1, 2] {
                     let st = style(look, c, d);
                     let what = format!("{look:?} {} @{d}", c.name());
-                    let (pill, _) = rows(&st, Part::NavPill, State::Normal, 0);
-                    if look == Style::Onyx {
-                        let clear = pill.iter().flatten().all(|&p| p == 0);
-                        assert!(clear, "{what}: no pill joins Back and Forward");
-                    } else {
+                    if look == Style::Glass {
+                        let (pill, _) = rows(&st, Part::NavPill, State::Normal, 0);
                         let stray = pill
                             .iter()
                             .flatten()
@@ -2304,7 +2301,10 @@ mod tests {
                         let Some(img) = st.part(part) else {
                             assert!(
                                 look == Style::Onyx
-                                    && matches!(part, Part::TaskLabel | Part::TaskLabelEdge),
+                                    && matches!(
+                                        part,
+                                        Part::TaskLabel | Part::TaskLabelEdge | Part::NavPill
+                                    ),
                                 "{look:?} draws {part:?}"
                             );
                             continue;

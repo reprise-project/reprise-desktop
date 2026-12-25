@@ -344,13 +344,6 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             .into_iter()
             .fold(st, |st, (part, paint)| st.with_painted(part, move || paint(&c.colors(), scale)));
         let cs = c.colors();
-        let st = match base.style {
-            Style::Glass => {
-                st.with_painted(Part::NavPill, move || navrow::contrast_pill(&cs, scale))
-            }
-            Style::Onyx => st,
-        };
-        let cs = c.colors();
         let st = st.with_painted_group(&startparts::CONTRAST_MARKS, move || {
             startparts::contrast_marks(&cs, scale)
         });
@@ -359,6 +352,7 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             Style::Glass => {
                 let bar = if small_bar { orb::Bar::Small } else { orb::Bar::Full };
                 orb::in_contrast(st, &c.colors(), bar, scale)
+                    .with_painted(Part::NavPill, move || navrow::contrast_pill(&c.colors(), scale))
             }
         }
         .with_text_color(Part::StartButton, State::Pressed, c.colors().hilight_text);
