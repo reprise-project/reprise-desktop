@@ -148,6 +148,11 @@ pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> Ke
     k.latin = latin;
     k.place = (by_key.flatten())
         .or_else(|| keys::place_key_for(code.raw()))
+        // Shift+Tab types ISO_Left_Tab, and Shift with a sign's key another sign.
+        .or_else(|| {
+            let shifted = chord && mods & keys::MOD_SHIFT != 0;
+            shifted.then(|| (layouts.sym)(code.raw(), layouts.active, 0)).flatten()
+        })
         .filter(|s| !k.lower.contains(s));
     if chord
         && let &[typed] = k.lower.as_slice()
@@ -987,15 +992,18 @@ impl State {
                 self.close_emoji();
                 self.close_overview();
                 crate::snappickerview::hide(self);
+                let backwards = crate::keyroute::shift_reverses(bind_mods, &self.config.keybinds);
+                // Shift may stay down once the switcher is open: letting go of the rest picks.
+                let held = if backwards { bind_mods & !keys::MOD_SHIFT } else { bind_mods };
                 if *a == Action::CycleApp {
-                    let held = bind_mods & !keys::MOD_SHIFT;
-                    self.cycle_app(held, bind_mods & keys::MOD_SHIFT != 0);
-                } else if *a == Action::Flip && bind_mods != 0 && self.flip_wanted() {
-                    self.open_flip(bind_mods);
-                } else if bind_mods != 0
-                    && self.switcher_start(self.switch_entries().len()).is_some()
-                {
-                    self.open_switcher(bind_mods);
+                    self.cycle_app(held, backwards);
+                } else if *a == Action::Flip && held != 0 && self.flip_wanted() {
+                    self.open_flip(held);
+                    if backwards {
+                        self.flip_step(true);
+                    }
+                } else if held != 0 && self.switcher_start(self.switch_entries().len()).is_some() {
+                    self.open_switcher(held, backwards);
                 } else {
                     self.cycle_focus();
                 }

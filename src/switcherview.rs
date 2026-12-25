@@ -242,9 +242,10 @@ impl State {
         }
     }
 
-    pub fn open_switcher(&mut self, mods: u32) {
+    pub fn open_switcher(&mut self, mods: u32, backwards: bool) {
         let entries = self.switch_entries();
-        if let Some(selected) = self.switcher_start(entries.len()) {
+        if let Some(first) = self.switcher_start(entries.len()) {
+            let selected = if backwards { entries.len() - 1 } else { first };
             self.open_switcher_on(mods, entries, selected);
         }
     }
@@ -1198,7 +1199,7 @@ mod tests {
             }
             h.pointer_to(500.0, 400.0);
             let steps: [(&str, Step); 4] = [
-                ("open", |s| s.open_switcher(crate::keys::MOD_ALT)),
+                ("open", |s| s.open_switcher(crate::keys::MOD_ALT, false)),
                 ("step", |s| s.switcher_step(false)),
                 ("hover", |s| s.switcher_hover(Some(0))),
                 ("cancel", |s| s.switcher_cancel()),
@@ -1228,7 +1229,7 @@ mod tests {
             h.map_toplevel(&mut c, app, 300, 200);
         }
         h.pointer_to(20.0, 20.0);
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         assert!(h.state.switcher.is_open());
         crate::backend::take_asks();
         h.button(crate::harness::LEFT, true);
@@ -1248,6 +1249,40 @@ mod tests {
         (h, c)
     }
 
+    #[test]
+    fn shift_added_to_a_switchers_keys_opens_it_on_its_last_entry() {
+        use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
+        let [ctrl, shift, alt, tab, semicolon, sup]: [u32; 6] = [29, 42, 56, 15, 39, 125];
+        let own = "[[keybinds]]\nkeys = \"Alt+semicolon\"\naction = \"cycle\"\n\
+                   [[keybinds]]\nkeys = \"Ctrl+Shift+Tab\"\naction = \"cycle\"\n";
+        let glass = "[appearance]\ninterface = \"glass\"\n";
+        for (text, modifier, key, held, last) in [
+            ("", alt, tab, MOD_ALT, true),
+            (glass, sup, tab, MOD_LOGO, true),
+            (own, alt, semicolon, MOD_ALT, true),
+            (own, ctrl, tab, MOD_CTRL | MOD_SHIFT, false),
+        ] {
+            let (mut h, _c) = three_windows(text);
+            for code in [modifier, shift, key] {
+                h.key(code, true);
+            }
+            let sw = &h.state.switcher;
+            let panel = sw.panel.as_ref().map(|p| (p.selected, p.entries.len(), p.mods));
+            let stack = sw.stack.as_ref().map(|s| (s.selected, s.entries.len(), s.mods));
+            let (selected, n, mods) = panel.or(stack).expect("it is open");
+            assert_eq!((selected, mods), (if last { n - 1 } else { 1 }, held), "{text}{key}");
+            h.key(key, false);
+            h.key(key, true);
+            let sw = &h.state.switcher;
+            let stepped = sw.panel.as_ref().map(|p| p.selected);
+            let stepped = stepped.or(sw.stack.as_ref().map(|s| s.selected));
+            assert_eq!(stepped, Some(if last { n - 2 } else { 2 }), "{text}{key}: a step on");
+            h.key(key, false);
+            h.key(modifier, false);
+            assert_eq!(h.state.switcher.is_open(), !last, "{text}{key}: Shift alone is held");
+        }
+    }
+
     fn opacity(h: &Harness, tree: reprisescene::TreeId) -> f32 {
         h.state.scene.opacity(tree).expect("the panel's tree")
     }
@@ -1259,7 +1294,7 @@ mod tests {
         for look in ["classic", "glass"] {
             let text = format!("[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n");
             let (mut h, _c) = three_windows(&text);
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             let from = Instant::now();
             let tree = h.state.switcher.panel.as_ref().unwrap().tree;
             assert_eq!(opacity(&h, tree), 0.0, "{look}: it opens clear");
@@ -1289,12 +1324,12 @@ mod tests {
     #[test]
     fn a_switcher_reopened_while_the_last_fades_out_goes_on_from_its_opacity() {
         let (mut h, _c) = three_windows("[switcher]\npeek = false\n");
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         let panel = h.state.switcher.panel.as_mut().unwrap();
         panel.fade = super::Tween::at(1.0);
         let old = panel.tree;
         h.state.switcher_cancel();
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         let tree = h.state.switcher.panel.as_ref().unwrap().tree;
         assert!(h.state.switcher.fading.is_none(), "the old picture goes");
         assert!(h.state.scene.opacity(old).is_none());
@@ -1306,7 +1341,7 @@ mod tests {
         for fx in ["switcher_fade = false", "reduce_motion = true"] {
             let text = format!("[effects]\n{fx}\n[switcher]\npeek = false\n");
             let (mut h, _c) = three_windows(&text);
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             let tree = h.state.switcher.panel.as_ref().unwrap().tree;
             assert_eq!(opacity(&h, tree), 1.0, "{fx}: whole at once");
             assert!(!h.state.anim_clock.running(crate::animclock::Anim::SwitcherFade));
@@ -1330,7 +1365,7 @@ mod tests {
             h.map_titled(&mut c, app, title, (300, 200));
         }
         h.pointer_to(500.0, 400.0);
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         (h, c)
     }
 
@@ -1352,7 +1387,7 @@ mod tests {
             for i in 0..60 {
                 h.map_titled(&mut c, "more", &format!("More {i}"), (300, 200));
             }
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             assert_eq!(named(&h, 1), "2 of 63: More 58", "{look}");
             assert_eq!(named(&h, 62), "63 of 63: Alpha", "{look}");
             if look == "glass" {
@@ -1380,7 +1415,7 @@ mod tests {
             let mut c = h.connect();
             h.map_toplevel(&mut c, "one", 300, 200);
             h.pointer_to(500.0, 400.0);
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             let last = h.state.switcher.panel.as_ref().expect("the panel").entries.len() - 1;
             h.state.switcher_select(last);
             let sw = h.state.switcher.panel.as_ref().expect("the panel");
@@ -1520,7 +1555,7 @@ mod tests {
     fn the_chosen_window_stays_chosen_when_another_closes() {
         for (gone, chosen) in [(0, 1), (1, 2), (2, 1)] {
             let (mut h, _c) = three_windows("[switcher]\npeek = false\n");
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             let sw = h.state.switcher.panel.as_mut().unwrap();
             sw.selected = 1;
             let entries = sw.entries.clone();
@@ -1561,7 +1596,7 @@ mod tests {
     fn under_reduce_motion_the_selection_moves_at_once() {
         let text = "[switcher]\npeek = false\n[effects]\nreduce_motion = true\n";
         let (mut h, _c) = three_windows(text);
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         h.state.switcher_step(false);
         assert!(h.state.switcher.panel.as_ref().unwrap().glide.is_none());
         assert!(!h.state.anim_clock.running(crate::animclock::Anim::SwitcherGlide));
@@ -1576,7 +1611,7 @@ mod tests {
         let mut c = h.connect();
         let one = h.map_toplevel(&mut c, "one", 400, 300);
         h.map_toplevel(&mut c, "two", 400, 300);
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         let opened = panel_canvas(&h);
         h.resize_self(&mut c, one, 800, 260);
         assert_eq!(panel_canvas(&h), opened, "the panel waits for the frame");
@@ -1719,7 +1754,7 @@ mod tests {
             let n = tree.get(tree.focus()).expect("the selected entry");
             n.description().map(str::to_string)
         };
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         assert_eq!(said(&mut h, "Playing").as_deref(), Some("Playing"));
         assert_eq!(said(&mut h, "Paused").as_deref(), Some("Paused"));
         assert_eq!(said(&mut h, "Stopped"), None, "a stopped player says nothing");
@@ -1773,7 +1808,7 @@ mod tests {
             let shown = h.state.tabs.groups.shown_of(tabs[0].id);
             let windows = [super::Entry::Window(other.id), super::Entry::Window(shown)];
             assert_eq!(h.state.switch_entries(), windows, "{style}: one entry per group");
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             h.roundtrip(&mut c);
             for backwards in [false, true, true] {
                 h.state.switcher_step(backwards);
@@ -1800,7 +1835,7 @@ mod tests {
         h.roundtrip(&mut c);
         let entries = [super::Entry::Window(other.id), super::Entry::Window(next)];
         assert_eq!(h.state.switch_entries(), entries);
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         h.state.switcher_commit();
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(next), "the shown tab has the keyboard");
@@ -1817,7 +1852,7 @@ mod tests {
             if flip {
                 h.state.open_flip(crate::keys::MOD_LOGO);
             } else {
-                h.state.open_switcher(crate::keys::MOD_ALT);
+                h.state.open_switcher(crate::keys::MOD_ALT, false);
             }
             let open = |h: &Harness| match flip {
                 true => (h.state.switcher.stack.as_ref()).map(|s| (s.entries.clone(), s.selected)),
