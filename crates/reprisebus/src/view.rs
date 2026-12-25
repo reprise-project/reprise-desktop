@@ -42,28 +42,18 @@ pub async fn owner(conn: &zbus::Connection, name: &str, pid: u32) -> Result<Stri
 }
 
 /// How long a keyring prompt's slot waits for the prompter's window, at most: the bus may have to
-/// start the prompter first. The compositor holds an arm behind a withdrawn prompt for no longer.
+/// start the prompter first.
 pub const KEYRING_GRANT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long an arm waits for the compositor: past any hold ([`KEYRING_GRANT`]), with room for its
-/// main loop. Past it, the prompt shows without the keyboard.
-const ARM_WAIT: std::time::Duration =
-    KEYRING_GRANT.saturating_add(std::time::Duration::from_secs(2));
-
-/// How long the compositor may hold an arm and still answer it: a second short of [`ARM_WAIT`],
-/// for the bus and both main loops, so the caller is still waiting.
-pub const ARM_HELD_MAX: std::time::Duration =
-    ARM_WAIT.saturating_sub(std::time::Duration::from_secs(1));
-
-/// How long a disarm or close waits for the compositor, which answers from its main loop.
+/// How long a call waits for the compositor, which answers from its main loop. Past it, an arm's
+/// prompt shows without the keyboard.
 const CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Asks the compositor at unique name `name` ([`owner`]) to let the keyring's next prompt window
-/// take the keyboard; returns the grant's serial once armed, which waits while an earlier withdrawn
-/// prompt's window may still come. Only reprise-netagent may ask.
+/// take the keyboard; returns the grant's serial. Only reprise-netagent may ask.
 pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<u64> {
     let call = conn.call_method(Some(name), PATH, Some(INTERFACE), "ArmKeyringPrompt", &());
-    crate::within(ARM_WAIT, call).await?.body().deserialize()
+    crate::within(CALL_WAIT, call).await?.body().deserialize()
 }
 
 /// Ends grant `serial` at the compositor's unique name `name`, once that prompt is over.
@@ -75,8 +65,8 @@ pub async fn disarm_keyring_prompt(
     keyring_grant(conn, name, "DisarmKeyringPrompt", serial).await
 }
 
-/// Asks the compositor at unique name `name` to close grant `serial`'s prompt window, now or as it
-/// maps, after the prompt was dismissed: the prompter leaves a dismissed prompt's window up.
+/// Asks the compositor at unique name `name` to close grant `serial`'s prompt window after the
+/// prompt was dismissed: the prompter leaves a dismissed prompt's window up.
 pub async fn close_keyring_prompt(
     conn: &zbus::Connection,
     name: &str,

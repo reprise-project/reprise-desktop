@@ -1200,7 +1200,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::KeyringGrant { call, reply } => {
-            state.keyring_call(call, reply);
+            let _ = reply.try_send(state.keyring_call(call));
             false
         }
         TrayEvent::WindowIcon { lineages, title, reply } => {

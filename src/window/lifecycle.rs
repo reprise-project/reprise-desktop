@@ -693,7 +693,7 @@ impl State {
         let mut activated = asked;
         let locked = self.desktop_locked();
         let bar_keys = self.bar_shared.keys.is_some();
-        let closing = self.keyring_on_map(w);
+        self.keyring_on_map(w);
         let inherited = self.come_back(w, last.is_none());
         // A window made again in a departed one's place counts as that window flickering back.
         let returning = flicker.or(inherited);
@@ -708,37 +708,35 @@ impl State {
         let mut quiet = false;
         let mut on_top = false;
         let mut handed = false;
-        let on_map = (!closing).then(|| {
-            crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
-                if waits {
-                    return false;
+        let on_map = crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
+            if waits {
+                return false;
+            }
+            handed = !a && !kept && self.handed_over_elsewhere(w, self.focused);
+            let unfocused = self.opens_unfocused(w, a, kept).or(handed.then_some(true));
+            on_top = unfocused == Some(true);
+            let weighed = match returning {
+                _ if unfocused.is_some() => false,
+                Some(_) if kept => true,
+                // Only the window itself, shown again, keeps a place without the keyboard;
+                // one made again in its place is weighed as new.
+                Some(l) if !l.focused && flicker.is_some() => a,
+                // The program's next question follows the one just answered.
+                _ if revealed && !in_time && self.focused.is_some() => {
+                    a || self.handed(w, std::time::Instant::now()).0
                 }
-                handed = !a && !kept && self.handed_over_elsewhere(w, self.focused);
-                let unfocused = self.opens_unfocused(w, a, kept).or(handed.then_some(true));
-                on_top = unfocused == Some(true);
-                let weighed = match returning {
-                    _ if unfocused.is_some() => false,
-                    Some(_) if kept => true,
-                    // Only the window itself, shown again, keeps a place without the keyboard;
-                    // one made again in its place is weighed as new.
-                    Some(l) if !l.focused && flicker.is_some() => a,
-                    // The program's next question follows the one just answered.
-                    _ if revealed && !in_time && self.focused.is_some() => {
-                        a || self.handed(w, std::time::Instant::now()).0
-                    }
-                    // It lost the keyboard to the user's turn: weighed as a new map.
-                    _ => self.takes_focus_on_map(w, a),
-                };
-                match restored_focus {
-                    Some(RestoredFocus::Active) => true,
-                    Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
-                        quiet = true;
-                        on_top = false;
-                        false
-                    }
-                    _ => weighed,
+                // It lost the keyboard to the user's turn: weighed as a new map.
+                _ => self.takes_focus_on_map(w, a),
+            };
+            match restored_focus {
+                Some(RestoredFocus::Active) => true,
+                Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
+                    quiet = true;
+                    on_top = false;
+                    false
                 }
-            })
+                _ => weighed,
+            }
         });
         if let Some(win) = self.win_mut(w)
             && !activated
@@ -746,9 +744,7 @@ impl State {
             win.activate_on_map = None;
         }
         match on_map {
-            // Closing: behind, without a flash for a window about to go.
-            None => self.place_behind_focus(w),
-            Some(on) if waits => {
+            on if waits => {
                 match on {
                     OnMap::Locked => {}
                     OnMap::Elsewhere if here => self.ask_attention(self.home(w)),
@@ -756,11 +752,11 @@ impl State {
                 }
                 self.place_waiting(w);
             }
-            Some(OnMap::Locked) => {
+            OnMap::Locked => {
                 self.place_behind_focus(w);
                 self.raise_children(w);
             }
-            Some(OnMap::Elsewhere) => {
+            OnMap::Elsewhere => {
                 // Its desktop's pager button asks for attention instead, unless a rule sent it
                 // there; under a hidden owner, the owner's task button asks.
                 if !ruled && !self.win(w).is_some_and(Window::is_note) {
@@ -768,19 +764,19 @@ impl State {
                 }
                 self.place_behind_focus(w);
             }
-            Some(OnMap::Focus) if held => self.place_under_prompt(w),
-            Some(OnMap::Focus) => {
+            OnMap::Focus if held => self.place_under_prompt(w),
+            OnMap::Focus => {
                 // Armed before the keyboard enters, which starts the guard.
                 if kept && returning.is_some_and(|l| l.guarded) {
                     self.keyring_grant.arm_window(w);
                 }
                 self.focus_window(w);
             }
-            Some(OnMap::Behind | OnMap::Attention) if on_top => match handed {
+            OnMap::Behind | OnMap::Attention if on_top => match handed {
                 true => self.open_handed_over(w, self.focused),
                 false => self.map_on_top_unfocused(w),
             },
-            Some(OnMap::Behind) => {
+            OnMap::Behind => {
                 // A window that flickers back keeps its place unflagged, unless it lost the
                 // keyboard to the user's turn meanwhile.
                 let flagged = returning.is_none_or(|l| l.focused) && !quiet;
@@ -789,7 +785,7 @@ impl State {
                 }
                 self.place_behind_focus(w);
             }
-            Some(OnMap::Attention) => self.map_under_bar_keys(w),
+            OnMap::Attention => self.map_under_bar_keys(w),
         }
         // Pre-map state: the client's request (xdg pending / X11 `_NET_WM_STATE`) or the first
         // configure's plan; a rule's state wins. An xdg request is taken out of pending.
