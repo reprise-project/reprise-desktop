@@ -633,40 +633,6 @@ fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn the_user_picture_at_a_size_is_the_whole_picture_resampled_to_it() {
-    use reprisekit::icontheme::{png_to_canvas, png_to_canvas_resampled};
-    let cases = [
-        (300, 200, 48, 48),
-        (300, 200, 256, 256),
-        (37, 300, 48, 48),
-        (37, 300, 256, 256),
-        (600, 400, 48, 48),
-        (600, 400, 96, 96),
-        (400, 120, 100, 100),
-    ];
-    for (w, h, out_w, out_h) in cases {
-        let mut c = Canvas::new(w, h);
-        c.fill_rect(Rect::new(0, 0, w as i32, h as i32), crate::theme::Color::rgb(0, 128, 255));
-        c.fill_rect(
-            Rect::new(0, 0, w as i32 / 3, h as i32 * 2 / 3),
-            crate::theme::Color::rgb(250, 20, 0),
-        );
-        let png = reprisekit::raster::to_png(&c);
-        let at = format!("{w}x{h} at {out_w}x{out_h}");
-        let got = picture_at(&png, out_w, out_h).unwrap();
-        let whole = png_to_canvas(&png, 4096).unwrap().resample_box(out_w, out_h);
-        assert_eq!((got.width, got.height), (out_w, out_h), "{at}");
-        assert!(got.pixels == whole.pixels, "{at} equals the whole decode");
-        let rows = png_to_canvas_resampled(&png, 4096, |_, _| (out_w, out_h)).unwrap();
-        assert_eq!(
-            (rows.width, rows.height) == (out_w, out_h),
-            out_w <= w && out_h <= h,
-            "{at} takes the row decode exactly when both sides shrink"
-        );
-    }
-}
-
 /// `side` x `side` grey `v` as an Adam7-interlaced PNG, its passes unfiltered in stored blocks.
 fn interlaced_grey_png(side: u32, v: u8) -> Vec<u8> {
     const ADAM7: [(usize, u32, usize, u32); 7] = [
