@@ -225,13 +225,8 @@ struct Messages {
     parsed: RwLock<Parsed>,
 }
 
-/// Entries of one name come in file order, as the first one wins.
-struct Index {
-    entries: Vec<Entry>,
-    /// Open addressing from the slot an entry's hash names: its place in `entries` or
-    /// [`Index::FREE`].
-    slots: Box<[u32]>,
-}
+/// By hash; entries of one name come in file order, as the first one wins.
+struct Index(Box<[Entry]>);
 
 /// Byte offsets into the text.
 struct Entry {
@@ -359,8 +354,6 @@ impl Messages {
 }
 
 impl Index {
-    const FREE: u32 = u32::MAX;
-
     /// An entry runs to the next one or a comment.
     fn new(text: &str) -> Index {
         let mut starts = Vec::new();
@@ -371,49 +364,37 @@ impl Index {
             }
             at += line.len();
         }
-        let mut index = Index {
-            entries: Vec::with_capacity(starts.len()),
-            slots: vec![Index::FREE; (2 * starts.len() + 1).next_power_of_two()].into(),
-        };
         let ends = starts.iter().skip(1).copied().chain([text.len()]);
-        for (&start, end) in starts.iter().zip(ends) {
-            index.add(text, start, end);
+        let mut entries: Box<[Entry]> = starts
+            .iter()
+            .zip(ends)
+            .filter_map(|(&start, end)| Entry::new(text, start, end))
+            .collect();
+        entries.sort_by_key(|e| e.hash);
+        for run in entries.chunk_by_mut(|a, b| a.hash == b.hash).filter(|run| run.len() > 1) {
+            run.iter_mut().for_each(|e| e.plain = None);
         }
-        index.entries.shrink_to_fit();
-        index
+        Index(entries)
     }
 
+    fn hashed(&self, hash: u32) -> impl Iterator<Item = &Entry> {
+        let from = self.0.partition_point(|e| e.hash < hash);
+        self.0[from..].iter().take_while(move |e| e.hash == hash)
+    }
+}
+
+impl Entry {
     /// None for a comment, or past 4 GB.
-    fn add(&mut self, text: &str, start: usize, end: usize) -> Option<()> {
+    fn new(text: &str, start: usize, end: usize) -> Option<Entry> {
         let entry = &text[start..end];
         let hash = name_hash(entry_name(entry)?);
         let value = plain_value(entry);
-        let mut entry = Entry {
+        Some(Entry {
             hash,
             start: start.try_into().ok()?,
             end: (value.as_ref().map_or(end, |v| start + v.end)).try_into().ok()?,
             plain: value.and_then(|v| u32::try_from(start + v.start).ok()?.try_into().ok()),
-        };
-        let mut slot = self.slot(hash);
-        while let Some(other) = self.entries.get_mut(self.slots[slot] as usize) {
-            if other.hash == hash {
-                (other.plain, entry.plain) = (None, None);
-            }
-            slot = self.slot(slot as u32 + 1);
-        }
-        self.slots[slot] = self.entries.len() as u32;
-        self.entries.push(entry);
-        Some(())
-    }
-
-    fn slot(&self, n: u32) -> usize {
-        n as usize & (self.slots.len() - 1)
-    }
-
-    fn hashed(&self, hash: u32) -> impl Iterator<Item = &Entry> {
-        let from = self.slot(hash);
-        let slots = self.slots[from..].iter().chain(&self.slots[..from]);
-        slots.map_while(|&at| self.entries.get(at as usize)).filter(move |e| e.hash == hash)
+        })
     }
 }
 
