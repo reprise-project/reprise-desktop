@@ -5,9 +5,8 @@ use crate::encode::avc444::AuxLayout;
 use crate::layout::{Layout, Rect16};
 use crate::stream::Rect;
 use ironrdp_egfx::pdu::{
-    Avc420Region, CacheImportOfferPdu, CapabilitiesAdvertisePdu, CapabilitiesV10Flags,
-    CapabilitiesV81Flags, CapabilitiesV103Flags, CapabilitiesV104Flags, CapabilitiesV107Flags,
-    CapabilitySet, Encoding,
+    Avc420Region, CapabilitiesAdvertisePdu, CapabilitiesV10Flags, CapabilitiesV81Flags,
+    CapabilitiesV103Flags, CapabilitiesV104Flags, CapabilitiesV107Flags, CapabilitySet, Encoding,
 };
 use ironrdp_egfx::server::{GraphicsPipelineHandler, GraphicsPipelineServer};
 use ironrdp_server::{
@@ -70,8 +69,6 @@ struct Link {
     acked_at: Option<Instant>,
     /// The last frame was refused: the warning is logged once until a frame goes again.
     refused: bool,
-    /// Why `prepare` last turned each screen's frame away, logged at debug when it changes.
-    held: Vec<(usize, &'static str)>,
 }
 
 impl Default for Link {
@@ -85,7 +82,6 @@ impl Default for Link {
             waiting: 0,
             acked_at: None,
             refused: false,
-            held: Vec::new(),
         }
     }
 }
@@ -165,20 +161,16 @@ impl Gfx {
     pub fn prepare(&self, layout: &Layout, screen: usize, now: Instant) -> Prepared {
         let mut link = self.link.lock().unwrap();
         let Some(server) = link.server.clone() else {
-            link.hold(screen, Some("the pipeline is not offered"));
             return Prepared::Unavailable;
         };
         let mut s = server.lock().unwrap();
         if !s.is_ready() {
-            link.hold(screen, Some("the client has not opened the pipeline"));
             return Prepared::Unavailable;
         }
         if !s.supports_avc420() {
-            link.hold(screen, Some("the client takes no AVC420"));
             return Prepared::Unavailable;
         }
         let Some(target) = layout.target(screen).filter(|t| t.w > 0 && t.h > 0) else {
-            link.hold(screen, Some("the screen has no place in the layout"));
             return Prepared::Unavailable;
         };
         let advertised = self.advertised.load(Ordering::Relaxed);
@@ -217,15 +209,6 @@ impl Gfx {
         let reserved = made.iter().filter(|m| m.reserved).count() as u32;
         let max = s.max_frames_in_flight();
         if max != 0 && s.frames_in_flight() + reserved >= max {
-            const BEHIND: &str = "frames the client has not acknowledged";
-            if link.held(screen) != Some(BEHIND) {
-                log::debug!(
-                    "graphics pipeline: {} frames in flight and {reserved} being coded of {max}, client queue depth {:#x}",
-                    s.frames_in_flight(),
-                    s.client_queue_depth()
-                );
-            }
-            link.hold(screen, Some(BEHIND));
             flush(&link, &mut s);
             return Prepared::Behind;
         }
@@ -237,7 +220,6 @@ impl Gfx {
                 }
                 made[at].made = s.create_surface(target.w, target.h).map(|id| (id, target));
                 let Some((id, _)) = made[at].made else {
-                    link.hold(screen, Some("no surface could be made"));
                     flush(&link, &mut s);
                     return Prepared::Unavailable;
                 };
@@ -253,7 +235,6 @@ impl Gfx {
             }
         };
         made[at].reserved = true;
-        link.hold(screen, None);
         flush(&link, &mut s);
         Prepared::Ready { new, avc444: s.supports_avc444() }
     }
@@ -395,30 +376,6 @@ impl Link {
         });
     }
 
-    /// Log at debug when the reason `prepare` turns `screen`'s frames away changes; `why` is None
-    /// once a frame is taken.
-    fn hold(&mut self, screen: usize, why: Option<&'static str>) {
-        let was = self.held(screen);
-        if was == why {
-            return;
-        }
-        self.held.retain(|&(s, _)| s != screen);
-        match (was, why) {
-            (_, Some(why)) => {
-                log::debug!("graphics pipeline: screen {screen} waits: {why}");
-                self.held.push((screen, why));
-            }
-            (Some(was), None) => {
-                log::debug!("graphics pipeline: screen {screen} goes on after: {was}")
-            }
-            (None, None) => {}
-        }
-    }
-
-    fn held(&self, screen: usize) -> Option<&'static str> {
-        self.held.iter().find(|&&(s, _)| s == screen).map(|&(_, why)| why)
-    }
-
     fn surface(&self, screen: usize) -> Option<u16> {
         let surfaces = self.surfaces.as_ref()?;
         let surface = surfaces.made.iter().find(|m| m.screen == screen)?;
@@ -497,35 +454,6 @@ impl GfxServerFactory for Factory {
     }
 }
 
-/// The bytes of a capability set IronRDP doesn't model that [`offered`] writes out.
-const UNKNOWN_DATA_SHOWN: usize = 64;
-
-/// The journal line naming every capability set in `pdu`: its version, its first four bytes as
-/// flags, its length and, for a version IronRDP doesn't model, its bytes.
-fn offered(pdu: &CapabilitiesAdvertisePdu) -> String {
-    let sets: Vec<String> = (pdu.0.iter().chain(&pdu.1))
-        .map(|set| {
-            let flags = match set.data.first_chunk::<4>() {
-                Some(flags) => format!("{:#010x}", u32::from_le_bytes(*flags)),
-                None => "-".into(),
-            };
-            let mut line =
-                format!("{:#010x} flags {flags} len {}", u32::from(set.version), set.data.len());
-            if !set.version.is_known() {
-                line.push_str(" data ");
-                for byte in set.data.iter().take(UNKNOWN_DATA_SHOWN) {
-                    line.push_str(&format!("{byte:02x}"));
-                }
-                if set.data.len() > UNKNOWN_DATA_SHOWN {
-                    line.push_str("...");
-                }
-            }
-            line
-        })
-        .collect();
-    format!("client offers graphics capabilities: {}", sets.join("; "))
-}
-
 /// Logs the negotiation, counts advertisements and tells the display it is done. Runs with the
 /// pipeline server locked, so it never takes [`Gfx::link`].
 struct Handler {
@@ -539,7 +467,6 @@ struct Handler {
 
 impl GraphicsPipelineHandler for Handler {
     fn capabilities_advertise(&mut self, pdu: &CapabilitiesAdvertisePdu) {
-        log::info!("{}", offered(pdu));
         self.advertised.fetch_add(1, Ordering::Relaxed);
         self.declined.store(false, Ordering::Relaxed);
         self.client = pdu.0.iter().filter_map(|raw| raw.parsed().ok().flatten()).collect();
@@ -580,18 +507,6 @@ impl GraphicsPipelineHandler for Handler {
         self.ready.notify_waiters();
         self.opens.send_modify(|n| *n += 1);
     }
-
-    fn on_cache_import_offer(&mut self, offer: &CacheImportOfferPdu) -> Vec<u16> {
-        log::debug!(
-            "graphics pipeline: the client offers {} cached bitmaps; none are imported",
-            offer.cache_entries.len()
-        );
-        Vec::new()
-    }
-
-    fn on_close(&mut self) {
-        log::debug!("graphics pipeline: the client closed the channel");
-    }
 }
 
 /// IronRDP's handler defaults, for [`Handler::preferred_capabilities`] to filter.
@@ -629,8 +544,8 @@ pub(crate) mod tests {
     use super::*;
     use ironrdp_dvc::DvcProcessor;
     use ironrdp_egfx::pdu::{
-        CapabilitiesV8Flags, CapabilityVersion, Codec1Type, FrameAcknowledgePdu, GfxPdu,
-        QueueDepth, RawCapabilitySet, WireToSurface1Pdu, encode_avc420_bitmap_stream,
+        CapabilitiesV8Flags, Codec1Type, FrameAcknowledgePdu, GfxPdu, QueueDepth,
+        WireToSurface1Pdu, encode_avc420_bitmap_stream,
     };
     use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     use ironrdp_pdu::geometry::ExclusiveRectangle;
@@ -825,34 +740,6 @@ pub(crate) mod tests {
         gfx.negotiated().await;
         assert!(start.elapsed() < NEGOTIATION, "waiting screens go on at the decline");
         assert!(!gfx.negotiating(), "a declined pipeline is not negotiating");
-    }
-
-    #[test]
-    fn the_offered_line_names_each_set_extended_ones_last_and_the_bytes_of_an_unknown_one() {
-        let mut pdu = CapabilitiesAdvertisePdu::from_typed(&[CapabilitySet::V10_7 {
-            flags: CapabilitiesV107Flags::SMALL_CACHE,
-        }]);
-        let hevc = [0x00, 0x04, 0x00, 0x00];
-        pdu.0.push(RawCapabilitySet::new(CapabilityVersion(0x000B_0200), hevc.to_vec()));
-        pdu.1.push(RawCapabilitySet::new(
-            CapabilityVersion(0x0001_0000),
-            vec![0x02, 0x00, 0x00, 0x10, 0xab],
-        ));
-        assert_eq!(
-            offered(&pdu),
-            "client offers graphics capabilities: \
-             0x000a0701 flags 0x00000002 len 4; \
-             0x000b0200 flags 0x00000400 len 4 data 00040000; \
-             0x00010000 flags 0x10000002 len 5 data 02000010ab"
-        );
-    }
-
-    #[test]
-    fn the_offered_line_cuts_unknown_data_at_64_bytes() {
-        let mut pdu = CapabilitiesAdvertisePdu(Vec::new(), Vec::new());
-        pdu.0.push(RawCapabilitySet::new(CapabilityVersion(0x0001_0000), vec![0xee; 70]));
-        let line = offered(&pdu);
-        assert!(line.ends_with(&format!("len 70 data {}...", "ee".repeat(64))), "{line}");
     }
 
     #[test]
