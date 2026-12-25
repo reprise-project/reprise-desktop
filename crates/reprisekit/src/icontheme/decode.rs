@@ -121,26 +121,6 @@ pub(crate) fn png_rgba(buf: &[u8], color_type: png::ColorType) -> Option<Cow<'_,
     })
 }
 
-fn decode_png(path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
-    match png_to_canvas(bytes, MAX_ICON_DIMENSION) {
-        Ok(c) => Some(fit_raster(c, px)),
-        Err(e) => {
-            log::warn!("icon {}: {e}", path.display());
-            None
-        }
-    }
-}
-
-fn decode_jpeg(path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
-    match jpeg_to_canvas(bytes, MAX_ICON_DIMENSION) {
-        Ok(c) => Some(fit_raster(c, px)),
-        Err(e) => {
-            log::warn!("icon {}: {e}", path.display());
-            None
-        }
-    }
-}
-
 /// Refuses a side past `max_side` before sizing the buffer.
 fn jpeg_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
@@ -160,12 +140,12 @@ fn jpeg_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
 }
 
 /// `c` at `px` square, shape kept: cropped to its ink when bigger, grown when smaller.
-fn fit_raster(c: Canvas, px: u32) -> Canvas {
+fn fit_raster(c: &Canvas, px: u32) -> Canvas {
     let (w, h) = (c.width, c.height);
     if (w, h) == (px, px) {
-        c
+        c.clone()
     } else if w > px || h > px {
-        shrink_to_ink(&c, px)
+        shrink_to_ink(c, px)
     } else {
         let (tw, th) = fitted(w, h, px);
         centred(c.resample_box(tw, th), px)
@@ -319,7 +299,7 @@ pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
             return None;
         }
     };
-    decode_read(path, &bytes, px, true)
+    decode_bytes(path, &bytes, px, true)
 }
 
 pub fn is_icon_file(path: &Path) -> bool {
@@ -330,10 +310,10 @@ pub fn is_icon_file(path: &Path) -> bool {
 /// For an icon file a peer named, read elsewhere within [`MAX_ICON_BYTES`]. An SVG embedding a
 /// raster image is refused unless `images`.
 pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
-    decode_read(path, bytes, px, images)
+    decode_bytes_at(path, bytes, &[px], images).pop().flatten()
 }
 
-/// An SVG is drawn at all of `sizes` in one go.
+/// Decoded once for all of `sizes`.
 pub fn decode_bytes_at(
     path: &Path,
     bytes: &[u8],
@@ -341,26 +321,25 @@ pub fn decode_bytes_at(
     images: bool,
 ) -> Vec<Option<Canvas>> {
     let fits = |px: &u32| (1..=MAX_ICON_DIMENSION).contains(px);
-    if bytes.starts_with(PNG_SIGNATURE) || bytes.starts_with(JPEG_SIGNATURE) {
-        return (sizes.iter()).map(|&px| decode_read(path, bytes, px, images)).collect();
-    }
     let fitting: Vec<u32> = sizes.iter().copied().filter(fits).collect();
-    let mut drawn = decode_svg(path, bytes, &fitting, images).into_iter();
-    (sizes.iter()).map(|px| if fits(px) { drawn.next().flatten() } else { None }).collect()
-}
-
-fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
-    if px == 0 || px > MAX_ICON_DIMENSION {
-        return None;
-    }
     // Not the extension: themes ship PNGs named `.svg`.
-    if bytes.starts_with(PNG_SIGNATURE) {
-        decode_png(path, bytes, px)
+    let raster = if bytes.starts_with(PNG_SIGNATURE) {
+        Some(png_to_canvas(bytes, MAX_ICON_DIMENSION))
     } else if bytes.starts_with(JPEG_SIGNATURE) {
-        decode_jpeg(path, bytes, px)
+        Some(jpeg_to_canvas(bytes, MAX_ICON_DIMENSION))
     } else {
-        decode_svg(path, bytes, &[px], images).pop().flatten()
-    }
+        None
+    };
+    let drawn = match raster {
+        Some(Ok(c)) => fitting.iter().map(|&px| Some(fit_raster(&c, px))).collect(),
+        Some(Err(e)) => {
+            log::warn!("icon {}: {e}", path.display());
+            Vec::new()
+        }
+        None => decode_svg(path, bytes, &fitting, images),
+    };
+    let mut drawn = drawn.into_iter();
+    (sizes.iter()).map(|px| if fits(px) { drawn.next().flatten() } else { None }).collect()
 }
 
 /// As [`IconCache::get`](super::IconCache::get) loads it, for a host that reads files off its loop
