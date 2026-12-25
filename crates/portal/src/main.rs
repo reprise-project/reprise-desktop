@@ -682,7 +682,7 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
 /// Called once a call stored session `key` for `owner`: when `owner` no longer owns `FRONTEND`,
 /// `watch_frontends` may have swept before the session landed, so `owner`'s sessions end here
 /// and `key`'s object goes. True when they did.
-pub(crate) async fn frontend_left(
+async fn frontend_left(
     conn: &zbus::Connection,
     frontend: &Frontend,
     sessions: &Sessions,
@@ -3188,18 +3188,20 @@ mod tests {
         zbus::block_on(async {
             let conn = crate::lockmode::tests::connect(&bus).await;
             let sessions: Sessions = Arc::default();
-            let session = |owner: &str| {
-                SessionData::new(owner.into(), SessionKind::ScreenCast(CastState::default()))
-            };
+            let kind = || SessionKind::ScreenCast(CastState::default());
             let key = |n: u32| format!("{SESSION_PREFIX}1_1/s{n}");
-            for (n, owner) in [(1, ":1.5"), (2, ":1.5"), (3, ":1.9")] {
-                sessions.lock().unwrap().insert(key(n), session(owner));
-            }
+            sessions.lock().unwrap().insert(key(1), SessionData::new(":1.5".into(), kind()));
             let frontend = Frontend::default();
             frontend.set(Some(":1.9".into()));
-            assert!(!frontend_left(&conn, &frontend, &sessions, ":1.9", &key(3)).await);
-            assert_eq!(sessions.lock().unwrap().len(), 3);
-            assert!(frontend_left(&conn, &frontend, &sessions, ":1.5", &key(2)).await);
+            let open = async |n, owner| {
+                let call = zbus::Message::method_call(PATH, "CreateSession").sender(owner);
+                let call = call.build(&()).unwrap();
+                let handle = ObjectPath::try_from(key(n)).unwrap();
+                frontend.open_session(&conn, &sessions, &call.header(), &handle, kind()).await
+            };
+            assert_eq!(open(3, ":1.9").await.unwrap(), RESPONSE_OK);
+            assert_eq!(sessions.lock().unwrap().len(), 2);
+            assert_eq!(open(2, ":1.5").await.unwrap(), RESPONSE_OTHER);
             let left: Vec<String> = sessions.lock().unwrap().keys().cloned().collect();
             assert_eq!(left, [key(3)], "only the live frontend's session stays");
         });
