@@ -856,11 +856,7 @@ impl State {
             win.activate_on_map = ask.or(win.activate_on_map);
             return;
         }
-        log::info!(
-            "activation of {w:?} ({:?}): {}",
-            win.app_id(),
-            if trusted { "focused" } else { "attention" }
-        );
+        log::info!("activation of {w:?} ({:?}): trusted {trusted}", win.app_id());
         let focused = self.focused == Some(w);
         if trusted && !focused && !over_prompt && self.held_under_prompt(w) {
             self.wait_under_prompt(w);
