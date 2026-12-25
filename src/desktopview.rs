@@ -6,7 +6,6 @@
 mod commands;
 mod desks;
 mod drives;
-mod iconfiles;
 mod layout;
 mod menus;
 mod pictures;
@@ -147,10 +146,8 @@ pub struct DesktopView {
     /// ([`State::desktop_rename_started`]). An Undo asked meanwhile waits in `queued_undo`.
     pub(crate) renaming: usize,
     stale: bool,
-    /// The icon sizes the last read decoded the icon files at, one per draw scale, and the icon
-    /// cache's `file_drops` after it: a change in either means a read again.
-    icons_read: (Vec<i32>, u64),
-    icon_reads: std::sync::Arc<iconfiles::IconReads>,
+    /// A read of the folder has landed.
+    icons_read: bool,
     /// Cells answers pinned since the last read finished, which `cells` does not show yet.
     landed: Vec<DeskCell>,
     pub(crate) send_to: Vec<reprisefs::sendto::SendToRow>,
@@ -468,8 +465,7 @@ fn create_with(
         rescan_again: false,
         renaming: 0,
         stale: false,
-        icons_read: (Vec::new(), 0),
-        icon_reads: Default::default(),
+        icons_read: false,
         landed: Vec::new(),
         send_to: Vec::new(),
         send_dirs: sendto::Dirs::default(),

@@ -729,7 +729,7 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
 
 /// A failed decode put in is a miss and stays.
 #[test]
-fn a_file_dropped_at_the_file_cap_shows_in_file_drops() {
+fn the_file_cap_drops_every_file_and_no_miss() {
     let root = fixture("test", INDEX, &[]);
     let pic = root.join("cover.png");
     write_png(&pic, 1, 1, &[255, 0, 0, 255]);
@@ -738,15 +738,12 @@ fn a_file_dropped_at_the_file_cap_shows_in_file_drops() {
     let name = pic.to_str().unwrap();
     cache.put_file(name, 16, decode_file(&pic, 16, cache.scale()));
     cache.put_file("/nowhere/broken.png", 16, None);
-    let drops = cache.file_drops();
     for px in 17..20 {
         cache.put_file(name, px, decode_file(&pic, px, cache.scale()));
     }
     assert!(cache.file_put(name, 16).flatten().is_some());
-    assert_eq!(cache.file_drops(), drops, "under the cap");
     cache.put_file(name, 20, decode_file(&pic, 20, cache.scale()));
     assert_eq!(cache.file_put(name, 16), None);
-    assert_eq!(cache.file_drops(), drops + 1);
     assert_eq!(cache.file_put("/nowhere/broken.png", 16), Some(None));
     fs::remove_dir_all(&root).unwrap();
 }
@@ -767,13 +764,11 @@ fn a_read_past_the_file_cap_keeps_every_file() {
         (16..22).all(|px| cache.file_put(name, px).flatten().is_some()),
         "every file of the read is in"
     );
-    let drops = cache.file_drops();
     let icon = Arc::new(decode_file(&pic, 16, 1).unwrap());
     for i in 0..=HIT_CAP {
         cache.insert((format!("app{i}"), 16, 1), Some(icon.clone()));
     }
     assert!((16..22).all(|px| cache.file_put(name, px).flatten().is_some()));
-    assert_eq!(cache.file_drops(), drops);
     fs::remove_dir_all(&root).unwrap();
 }
 

@@ -171,11 +171,8 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     );
     let dirs: Vec<(&str, bool)> = entries.iter().map(|e| (e.name.as_str(), e.is_dir)).collect();
     assert_eq!(dirs, [("Art", true), ("Art link", true), ("notes.txt", false)]);
-    let art = std::sync::Arc::new(iconfiles::IconReads::default()).read(&entries, &[32], None);
-    assert_eq!(art.len(), 1, "one file for the folder and its link");
-    assert_eq!(art[0].0, pic.to_str().unwrap());
-    let decoded = art[0].2.as_ref().expect("the picture");
-    assert_eq!((decoded.width, decoded.get(8, 8)), (32, 0xff20_a040));
+    let icons: Vec<&str> = entries[..2].iter().map(|e| e.icon.as_str()).collect();
+    assert_eq!(icons, [pic.to_str().unwrap(); 2]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4326,7 +4323,7 @@ fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_sele
     h.state.rename_paste("b");
     h.state.desktop.as_mut().unwrap().scanning = true;
     h.state.commit_rename();
-    h.state.desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
+    h.state.desktop_scanned(before, None);
     let i = icon(&h, "b.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(!view.entries.iter().any(|e| e.name == "a.txt"), "a.txt is gone");
@@ -4402,7 +4399,7 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
     h.state.desktop.as_mut().unwrap().scanning = true;
     ctrl_z(&mut h);
     assert!(desk.join("a.txt").exists(), "the rename undone");
-    h.state.desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
+    h.state.desktop_scanned(before, None);
     let i = icon(&h, "a.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(!view.entries.iter().any(|e| e.name == "b.txt"), "b.txt is gone");
@@ -5023,17 +5020,9 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
     let shown = |s: &crate::compositor::State, name: &str| {
         (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
     };
-    // One under way still has the reader it started with.
-    h.until("the first reads", |s| shown(s, "a.txt") && !s.desktop.as_ref().unwrap().scanning);
-    let reads = iconfiles::IconReads::new(Duration::from_millis(50), |file, px| {
-        while !file.with_extension("go").exists() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        reprisekit::icontheme::decode_file(file, px, 1)
-    });
-    h.state.desktop.as_mut().unwrap().icon_reads = std::sync::Arc::new(reads);
+    h.until("the first read", |s| shown(s, "a.txt") && !s.desktop.as_ref().unwrap().scanning);
+    let late = |h: &mut crate::harness::Harness, on| h.state.fsjobs.hold(Queue::Icons, on);
     let picture = crate::harness::scratch().join("late-picture.png");
-    let answers = picture.with_extension("go");
     let paint = |rgb: [u8; 3]| {
         let [r, g, b] = rgb;
         let filled = image::RgbaImage::from_pixel(64, 64, image::Rgba([r, g, b, 0xff]));
@@ -5054,13 +5043,14 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
         picture.display()
     );
     reprisefs::apps::write_launcher(&desk.join("l.desktop"), &launcher).unwrap();
+    late(&mut h, true);
     h.state.rescan_desktop();
     h.until("the launcher", |s| shown(s, "l.desktop"));
     assert!(!wears(&h.state, green), "its picture is still out");
-    std::fs::write(&answers, "").unwrap();
+    late(&mut h, false);
     h.until("the late picture", |s| wears(s, green));
 
-    std::fs::remove_file(&answers).unwrap();
+    late(&mut h, true);
     paint([0xc0, 0x20, 0x20]);
     for name in ["b.txt", "c.txt"] {
         std::fs::write(desk.join(name), "").unwrap();
@@ -5068,7 +5058,7 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
         h.until("a read while the picture is out", |s| shown(s, name));
         assert!(wears(&h.state, green), "{name}: the picture stays");
     }
-    std::fs::write(&answers, "").unwrap();
+    late(&mut h, false);
     h.until("the new picture", |s| wears(s, red));
 }
 
