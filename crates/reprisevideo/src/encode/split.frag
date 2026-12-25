@@ -8,11 +8,10 @@ uniform highp sampler2D src;
 uniform ivec2 size;
 // Where an unscaled picture starts in the frame.
 uniform ivec2 origin;
-// colour.rs's matrix rows in 16.16 fixed point, and the luma of black.
+// colour.rs's matrix rows in 16.16 fixed point.
 uniform vec3 ky;
 uniform vec3 ku;
 uniform vec3 kv;
-uniform float y_offset;
 // Where clients read a v1 auxiliary view; elsewhere it repeats the main view.
 uniform ivec4 read_rect;
 // The views' width.
@@ -37,7 +36,7 @@ float row(float offset, vec3 k, vec3 c) {
 }
 
 float luma(vec3 c) {
-    return row(y_offset, ky, c);
+    return row(0.0, ky, c);
 }
 
 vec2 uv(vec3 c) {

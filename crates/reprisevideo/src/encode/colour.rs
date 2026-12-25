@@ -4,19 +4,11 @@
 use ffmpeg::color::Range;
 
 /// Limited range would show black as 16 and white as 235 on a client.
-pub const FULL_RANGE: bool = true;
-
-pub const RANGE: Range = if FULL_RANGE { Range::JPEG } else { Range::MPEG };
-
-/// The luma of black.
-pub const Y_OFFSET: i32 = if FULL_RANGE { 0 } else { 16 };
-const LUMA_GAIN: f64 = if FULL_RANGE { 1.0 } else { 219.0 / 255.0 };
-const CHROMA_GAIN: f64 = if FULL_RANGE { 1.0 } else { 224.0 / 255.0 };
+pub const RANGE: Range = Range::JPEG;
 
 /// Rows of the RGB to YUV matrix in 16.16 fixed point. G's chroma weight is minus the other
 /// two, so a grey has U and V of exactly 128.
-pub const Y: [i32; 3] =
-    [fixed(0.2126 * LUMA_GAIN), fixed(0.7152 * LUMA_GAIN), fixed(0.0722 * LUMA_GAIN)];
+pub const Y: [i32; 3] = [fixed(0.2126), fixed(0.7152), fixed(0.0722)];
 pub const U: [i32; 3] = chroma(-0.2126 / 1.8556, 0.5);
 pub const V: [i32; 3] = chroma(0.5, -0.0722 / 1.5748);
 
@@ -25,7 +17,7 @@ const fn fixed(k: f64) -> i32 {
 }
 
 const fn chroma(r: f64, b: f64) -> [i32; 3] {
-    let (r, b) = (fixed(r * CHROMA_GAIN), fixed(b * CHROMA_GAIN));
+    let (r, b) = (fixed(r), fixed(b));
     [r, -r - b, b]
 }
 
@@ -35,12 +27,12 @@ pub fn yuv(r: u8, g: u8, b: u8) -> [u8; 3] {
         let value = offset + ((kr * r + kg * g + kb * b + (1 << 15)) >> 16);
         value.clamp(0, 255) as u8
     };
-    [row(Y_OFFSET, Y), row(128, U), row(128, V)]
+    [row(0, Y), row(128, U), row(128, V)]
 }
 
 /// The exact luma of an RGB pixel, for checking a conversion.
 pub fn luma(r: f64, g: f64, b: f64) -> f64 {
-    f64::from(Y_OFFSET) + LUMA_GAIN * (0.2126 * r + 0.7152 * g + 0.0722 * b)
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 #[cfg(test)]

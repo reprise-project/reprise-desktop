@@ -7,7 +7,7 @@ use super::colour;
 use super::cuda;
 use super::gl::{self, Gl, gl_err};
 use super::hwmap::{self, Devices, Gpu, Ref, Rescale};
-use crate::stream::{DRM_FORMAT_MOD_LINEAR, Frame, FrameBuffer, Plane, Rect};
+use crate::stream::{ABGR8888, DRM_FORMAT_MOD_LINEAR, Frame, FrameBuffer, Plane, Rect};
 use ffmpeg::ffi;
 use ffmpeg::format::Pixel;
 use ffmpeg::frame;
@@ -19,8 +19,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 const NV12: u32 = u32::from_le_bytes(*b"NV12");
-/// R, G, B, A in memory: the view planes' bytes four at a time.
-const ABGR8888: u32 = u32::from_le_bytes(*b"AB24");
 
 /// One picture's views and which of its macroblocks the main view alone shows exactly.
 pub struct Split {
@@ -588,7 +586,6 @@ unsafe fn program(
             let (r, g, b) = fixed(k);
             gl.uniform_3_f32(at(name).as_ref(), r, g, b);
         }
-        gl.uniform_1_f32(at("y_offset").as_ref(), colour::Y_OFFSET as f32);
         gl.uniform_1_i32(at("src").as_ref(), 0);
         Ok(program)
     }
@@ -683,6 +680,7 @@ unsafe fn dmabuf_view(gl: &Gl, size: (u32, u32)) -> Result<View, EncodeError> {
     let planes = layout.planes(bo.stride())?;
     let objects = std::slice::from_ref(&fd);
     let texture = |plane: &Plane, size: (u32, u32)| {
+        // R, G, B, A in memory: the plane's bytes four at a time.
         let image = gl.import(objects, ABGR8888, modifier, std::slice::from_ref(plane), size)?;
         // SAFETY: GL calls on the caller's current context.
         unsafe {
