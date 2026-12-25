@@ -35,15 +35,15 @@ fn program() -> Program {
     Program { path: bin_path(), arg0: "reprise-docview".into(), lead: Vec::new() }
 }
 
-fn args() -> Args {
-    Args { limits: LIMITS, faces: Vec::new() }
+fn args(file: &[u8]) -> Args {
+    Args { limits: Limits { file: file.len() as u64, ..LIMITS }, faces: Vec::new() }
 }
 
 /// A renderer with a 200 x 100 point page open; its blue box spans x 20..120 and y 20..70 up
 /// from the bottom edge.
 fn session() -> Session {
     let file = fixture::pages(&[(200, 100)]);
-    Session::open(&program(), &args(), &file, DEADLINES).unwrap()
+    Session::open(&program(), &args(&file), &file, DEADLINES).unwrap()
 }
 
 const WHOLE: Ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 200, 100], turn: Turn::UP };
@@ -88,7 +88,10 @@ fn spawned_an_allocation_past_the_address_space_ends_the_renderer_at_once() {
 #[test]
 fn spawned_the_renderer_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
     let mut c = helper::command(program().path.as_ref());
-    c.args(args().to_args()).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.args(Args { limits: LIMITS, faces: Vec::new() }.to_args())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let mut child = helper::spawn(c).unwrap();
     let pid = child.id();
     let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
@@ -170,7 +173,7 @@ fn spawned_the_confined_renderer_cannot_open_a_socket_or_start_a_thread() {
 #[test]
 fn spawned_a_thumbnail_is_the_first_page_fitted_in_its_square() {
     let file = fixture::pages(&[(200, 100), (100, 400)]);
-    let c = reprise_docview::thumbnail::first_page(&program(), &args(), &file, 64).unwrap();
+    let c = reprise_docview::thumbnail::first_page(&program(), &args(&file), &file, 64).unwrap();
     assert_eq!((c.width, c.height), (64, 32), "the first page, 200 x 100 points");
     assert_eq!(c.pixels[(32 - 10) * 64 + 16], 0xFF00_00FF, "inside the box");
     assert_eq!(c.pixels[3 * 64 + 48], 0xFFFF_FFFF, "the page's white");
@@ -182,7 +185,7 @@ fn spawned_a_protected_file_opens_confined_with_its_password() {
     let open = |typed: &str| {
         let password = Password::new(typed.to_string().into());
         let stop = std::sync::atomic::AtomicBool::new(false);
-        Session::open_unless(&program(), &args(), &file, &password, DEADLINES, &stop)
+        Session::open_unless(&program(), &args(&file), &file, &password, DEADLINES, &stop)
     };
     assert_eq!(open("olive").err(), Some(OpenError::Encrypted));
     assert_eq!(open(fixture::PASSWORD).unwrap().doc.pages.len(), 1);

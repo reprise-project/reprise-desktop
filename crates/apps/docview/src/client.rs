@@ -140,7 +140,7 @@ impl Session {
             lost: false,
             spent: false,
         };
-        let hello = proto::hello(file.len() as u64, password);
+        let hello = proto::hello(password);
         let sent = nonblocking(s.input.as_raw_fd())
             .and_then(|()| write_until(&mut s.input, &hello, end, stop))
             .and_then(|()| write_until(&mut s.input, file, end, stop));

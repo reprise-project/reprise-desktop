@@ -26,11 +26,13 @@ fn test_ctx() -> Ctx {
     .with_size((560, 400))
 }
 
-const LIMITS: Limits = Limits { file: 1 << 20, cpu_seconds: 60 };
+fn limits(file: &[u8]) -> Limits {
+    Limits { file: file.len() as u64, cpu_seconds: 60 }
+}
 
 /// The renderer's replies to opening `file` and to `jobs`, from one run of [`render::serve`].
 fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
-    let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
+    let mut input = proto::hello(&Password::default()).to_vec();
     input.extend_from_slice(file);
     for j in jobs {
         let request = match *j {
@@ -40,7 +42,7 @@ fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
         input.extend(request.to_bytes());
     }
     let mut out = Vec::new();
-    render::serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+    render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
     out
 }
 
@@ -2593,10 +2595,10 @@ fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
 
 /// The answer to the open under way: `file` read with the password the viewer gave it.
 fn answer(v: &mut Viewer, file: &[u8]) {
-    let mut input = proto::hello(file.len() as u64, v.lock.tried()).to_vec();
+    let mut input = proto::hello(v.lock.tried()).to_vec();
     input.extend_from_slice(file);
     let mut out = Vec::new();
-    render::serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+    render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
     let doc = proto::read_opened(&mut out.as_slice()).unwrap();
     v.handle(Msg::Opened {
         generation: v.generation,

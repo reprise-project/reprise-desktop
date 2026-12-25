@@ -25,6 +25,7 @@ mod glyphs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
+    /// The file's length.
     pub file: u64,
     /// Over the renderer's life; the viewer kills it sooner when one ask runs long.
     pub cpu_seconds: u64,
@@ -116,17 +117,14 @@ pub fn serve(
     limits: Limits,
     fonts: Mapped,
 ) -> io::Result<()> {
-    let (len, password) = match proto::read_hello(input)? {
-        Ok(hello) => hello,
+    let password = match proto::read_hello(input)? {
+        Ok(password) => password,
         Err(other) => {
             let why = format!("asked in protocol {other}, it speaks {}", proto::PROTOCOL);
             return proto::write_not_opened(output, &NotOpened::Unreadable(why));
         }
     };
-    if len > limits.file {
-        let why = format!("{len} bytes, past the {} byte limit", limits.file);
-        return proto::write_not_opened(output, &NotOpened::Unreadable(why));
-    }
+    let len = limits.file;
     let mut bytes = Vec::new();
     if bytes.try_reserve_exact(len as usize).is_err() {
         let why = format!("no memory for {len} bytes");
@@ -304,28 +302,30 @@ mod tests {
     use crate::turn::Turn;
     use repriseapp::print::pdf::{Content, Copied, Page, Writer};
 
-    const LIMITS: Limits = Limits { file: 1 << 20, cpu_seconds: 60 };
+    fn limits(file: &[u8]) -> Limits {
+        Limits { file: file.len() as u64, cpu_seconds: 60 }
+    }
 
     fn run(file: &[u8], asks: &[Ask]) -> Vec<u8> {
-        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
+        let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(file);
         for a in asks {
             input.extend(a.to_bytes());
         }
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+        serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
         out
     }
 
     #[test]
     fn a_text_ask_gets_the_page_glyphs_and_one_past_the_last_page_fails() {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
-        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
+        let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(&file);
         input.extend(Request::Text(1).to_bytes());
         input.extend(Request::Text(2).to_bytes());
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+        serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let glyphs = proto::read_glyphs(&mut r, (100.0, 300.0)).unwrap().unwrap();
@@ -353,12 +353,12 @@ mod tests {
     #[test]
     fn a_copy_ask_copies_its_pages_into_a_job_that_reads_their_text() {
         let file = fixture::annotated(&[(200, 100), (100, 300), (50, 50)], 2);
-        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
+        let mut input = proto::hello(&Password::default()).to_vec();
         input.extend_from_slice(&file);
         let copy = Request::Copy { from: 1, to: 4, first: 3 };
         input.extend(copy.to_bytes());
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+        serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let copied = proto::read_copied(&mut r, 3).unwrap().unwrap();
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn the_arguments_read_back_as_written() {
         let args = Args {
-            limits: LIMITS,
+            limits: limits(b"%PDF"),
             faces: vec![Face { slot: 3, index: 1, path: "/a b/c.ttc".into() }],
         };
         let written = args.to_args();
@@ -447,17 +447,10 @@ mod tests {
     }
 
     #[test]
-    fn an_encrypted_a_malformed_and_an_oversized_file_each_say_why() {
+    fn an_encrypted_and_a_malformed_file_each_say_why() {
         let opened = |file: &[u8]| proto::read_opened(&mut run(file, &[]).as_slice()).unwrap();
         assert_eq!(opened(&fixture::encrypted()), Err(NotOpened::Encrypted));
         assert!(matches!(opened(b"%PDF-1.7\nnot really"), Err(NotOpened::Unreadable(_))));
-        let input = proto::hello(LIMITS.file + 1, &Password::default()).to_vec();
-        let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
-        assert!(matches!(
-            proto::read_opened(&mut out.as_slice()).unwrap(),
-            Err(NotOpened::Unreadable(why)) if why.contains("past the")
-        ));
     }
 
     #[test]
@@ -474,11 +467,11 @@ mod tests {
         let file = fixture::protected();
         let replies = |password: &str, request: &[u8]| {
             let password = Password::new(zeroize::Zeroizing::new(password.into()));
-            let mut input = proto::hello(file.len() as u64, &password).to_vec();
+            let mut input = proto::hello(&password).to_vec();
             input.extend_from_slice(&file);
             input.extend_from_slice(request);
             let mut out = Vec::new();
-            serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+            serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
             out
         };
         for wrong in ["", "olive", "Olive-42"] {

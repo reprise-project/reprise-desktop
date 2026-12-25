@@ -44,7 +44,7 @@ fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
 /// Ends a renderer of a 4-byte file with no password once it has read its first ask: ending
 /// sooner breaks the pipe the ask goes to.
 fn exits_on_ask() -> String {
-    let hello = proto::hello(4, &Password::default()).len();
+    let hello = proto::hello(&Password::default()).len();
     let read = hello + 4 + ASK.to_bytes().len();
     format!("head -c {read} >/dev/null; exit 0")
 }
