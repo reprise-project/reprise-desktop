@@ -176,32 +176,6 @@ fn entry_of(key_: &str) -> Option<(&'static Entry, Option<&str>)> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refused {
-    NotToml(String),
-    NotABundle,
-    NewerVersion(i64),
-    UnknownFile(String),
-    BadConfig(String),
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Refused::NotToml(e) => write!(f, "The file is not a Reprise settings file: {e}"),
-            Refused::NotABundle => write!(f, "The file is not a Reprise settings file."),
-            Refused::NewerVersion(v) => write!(
-                f,
-                "The file was exported by a newer Reprise (format {v}); this one reads format {VERSION}."
-            ),
-            Refused::UnknownFile(k) => {
-                write!(f, "The file holds {k}, which Reprise does not import.")
-            }
-            Refused::BadConfig(e) => write!(f, "The file's config.toml does not parse: {e}"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bundle {
     files: BTreeMap<String, String>,
@@ -256,36 +230,41 @@ impl Bundle {
         doc.to_string()
     }
 
-    pub fn parse(text: &str) -> Result<Bundle, Refused> {
-        let doc =
-            text.parse::<DocumentMut>().map_err(|e| Refused::NotToml(e.message().to_string()))?;
+    /// Err is the error box's text.
+    pub fn parse(text: &str) -> Result<Bundle, String> {
+        let foreign = || tr!("backup-not-a-settings-file");
+        let unknown = |k: &str| tr!("backup-unknown-file", file = k.to_string());
+        let doc = text
+            .parse::<DocumentMut>()
+            .map_err(|e| tr!("backup-not-a-settings-file-why", why = e.message().to_string()))?;
         let version = doc
             .get(HEADER)
             .and_then(|h| h.get("version"))
             .and_then(Item::as_integer)
-            .ok_or(Refused::NotABundle)?;
+            .ok_or_else(foreign)?;
         if version > VERSION {
-            return Err(Refused::NewerVersion(version));
+            return Err(tr!(
+                "backup-newer",
+                version = version.to_string(),
+                ours = VERSION.to_string()
+            ));
         }
-        let table = doc.get(FILES).and_then(Item::as_table).ok_or(Refused::NotABundle)?;
+        let table = doc.get(FILES).and_then(Item::as_table).ok_or_else(foreign)?;
         let mut files = BTreeMap::new();
         for (k, item) in table.iter() {
-            let text = item
-                .as_str()
-                .filter(|_| entry_of(k).is_some())
-                .ok_or_else(|| Refused::UnknownFile(k.to_string()))?;
+            let text = item.as_str().filter(|_| entry_of(k).is_some()).ok_or_else(|| unknown(k))?;
             files.insert(k.to_string(), text.to_string());
         }
         if let Some(config) = files.get(&key(&ENTRIES[0], None)) {
             config
                 .parse::<DocumentMut>()
-                .map_err(|e| Refused::BadConfig(e.message().to_string()))?;
+                .map_err(|e| tr!("backup-config-does-not-parse", why = e.message().to_string()))?;
         }
         let mut absent = BTreeSet::new();
         for item in doc.get(ABSENT).and_then(Item::as_array).into_iter().flatten() {
             let k = item.as_str().unwrap_or_default();
             if !ENTRIES.iter().any(|e| absent_key(e) == k) {
-                return Err(Refused::UnknownFile(k.to_string()));
+                return Err(unknown(k));
             }
             absent.insert(k.to_string());
         }
@@ -462,7 +441,7 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
     let text = std::fs::read_to_string(path).map_err(|e| {
         tr!("backup-cannot-read", path = path.display().to_string(), why = e.to_string())
     })?;
-    Bundle::parse(&text).map_err(|e| e.to_string())
+    Bundle::parse(&text)
 }
 
 /// Asks the compositor to reread the remembered places; it rereads `config.toml` on its own.
@@ -762,18 +741,17 @@ mod tests {
             |k: &str| format!("absent = [{k:?}]\n[reprise_settings]\nversion = 1\n[files]\n");
         assert_eq!(Bundle::parse(&with("state/displays.toml")).map(|b| b.removes().len()), Ok(1));
         for k in ["config/quicklaunch", "state/state.toml", "config/../x"] {
-            assert_eq!(Bundle::parse(&with(k)), Err(Refused::UnknownFile(k.into())), "{k}");
+            assert!(Bundle::parse(&with(k)).is_err_and(|why| why.contains(k)), "{k}");
         }
     }
 
     #[test]
     fn a_corrupt_or_foreign_file_is_refused() {
-        assert!(matches!(Bundle::parse("not = [toml"), Err(Refused::NotToml(_))));
-        assert_eq!(Bundle::parse("[taskbar]\nauto_hide = true\n"), Err(Refused::NotABundle));
-        assert_eq!(
-            Bundle::parse("[reprise_settings]\nversion = 2\n[files]\n"),
-            Err(Refused::NewerVersion(2))
-        );
+        let bad = "[reprise_settings]\nversion = 1\n[files]\n\"config/config.toml\" = \"[x\"\n";
+        let newer = "[reprise_settings]\nversion = 2\n[files]\n";
+        for text in ["not = [toml", "[taskbar]\nauto_hide = true\n", newer, bad] {
+            assert!(Bundle::parse(text).is_err(), "{text}");
+        }
         for k in [
             "config/../../.bashrc",
             "config/quicklaunch/../config.toml",
@@ -783,10 +761,8 @@ mod tests {
             "config/config.toml/x",
         ] {
             let text = format!("[reprise_settings]\nversion = 1\n[files]\n{k:?} = \"x\"\n");
-            assert_eq!(Bundle::parse(&text), Err(Refused::UnknownFile(k.into())), "{k}");
+            assert!(Bundle::parse(&text).is_err_and(|why| why.contains(k)), "{k}");
         }
-        let bad = "[reprise_settings]\nversion = 1\n[files]\n\"config/config.toml\" = \"[x\"\n";
-        assert!(matches!(Bundle::parse(bad), Err(Refused::BadConfig(_))));
     }
 
     #[test]
