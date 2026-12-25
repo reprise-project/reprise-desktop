@@ -25,12 +25,8 @@ const RESTORE_TAG: &str = "remote-desktop";
 pub(crate) struct RemoteSession {
     devices: u32,
     persist: u32,
-    /// The id in [`crate::grants::Grants`] of the remembered grant restored.
-    restored: Option<String>,
-    /// The remembered grant restored shares the clipboard.
-    restored_clipboard: bool,
-    /// The remembered grant restored lets the session answer permission prompts.
-    restored_prompts: bool,
+    /// The remembered grant that SelectDevices named.
+    restored: Option<OurGrant>,
     /// The session may answer permission prompts: the person ticked it, now or as they remembered
     /// the grant, and took it back by no Forget since.
     pub(crate) prompts: bool,
@@ -144,16 +140,13 @@ impl RemoteDesktop {
         if let Some(p) = options.get("persist_mode").and_then(|v| u32::try_from(v).ok()) {
             s.persist = p;
         }
-        s.restored = restored.as_ref().map(|g| g.id.clone());
-        let mask = restored.as_ref().map_or(0, |g| g.mask);
-        s.restored_clipboard = mask & GRANT_CLIPBOARD != 0;
-        s.restored_prompts = mask & GRANT_PROMPTS != 0;
-        if restored.is_some() {
-            s.devices &= mask;
+        if let Some(g) = &restored {
+            s.devices &= g.mask;
         }
         // The frontend passes a token only here, so the picture it remembers is restored here too.
-        s.screencast.restore =
-            restored.and_then(|g| Some(crate::Restore::Remembered(g.target?, g.id)));
+        s.screencast.restore = (restored.as_ref())
+            .and_then(|g| Some(crate::Restore::Remembered(g.target.clone()?, g.id.clone())));
+        s.restored = restored;
         log::info!(
             "RemoteDesktop.SelectDevices devices={} persist={} restored={}",
             s.devices,
@@ -355,15 +348,7 @@ impl RemoteDesktop {
             None => None,
         };
         let trusted = trust.is_some();
-        let (
-            devices,
-            mut grant_id,
-            mut requested,
-            asks_clipboard,
-            restored_clipboard,
-            restored_prompts,
-            target,
-        ) = {
+        let (devices, remembered, mut requested, asks_clipboard) = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&key).and_then(SessionData::remote_mut) else {
                 return (RESPONSE_OTHER, StartResults::default());
@@ -373,20 +358,11 @@ impl RemoteDesktop {
             }
             s.trusted = trusted;
             let asks = matches!(s.clipboard, crate::clipboard::Access::Asked);
-            let target = match &s.screencast.restore {
-                Some(crate::Restore::Remembered(t, _)) => Some(t.clone()),
-                _ => None,
-            };
-            (
-                s.devices,
-                s.restored.clone(),
-                s.persist,
-                asks,
-                s.restored_clipboard,
-                s.restored_prompts,
-                target,
-            )
+            (s.devices, s.restored.clone(), s.persist, asks)
         };
+        let mask = remembered.as_ref().map_or(0, |g| g.mask);
+        let restored_clipboard = mask & GRANT_CLIPBOARD != 0;
+        let restored_prompts = mask & GRANT_PROMPTS != 0;
         // The server's own session syncs the clipboard itself.
         let offer_clipboard =
             asks_clipboard && !trusted && live(&self.link).is_some_and(Link::has_clipboard);
@@ -414,14 +390,15 @@ impl RemoteDesktop {
         // The person's Stop leaves the permission remembered, and this start asks for it again.
         let link = live(&self.link);
         let mut stops = link.map_or(0, |l| l.stops().count(&app_id));
-        let restored = grant_id.is_some();
+        let restored = remembered.is_some();
         let asked_again = match link {
             Some(l) if restored && !trusted => l.asks_again(Kind::Control, &app_id).await,
             _ => false,
         };
         let restored = restored && !asked_again;
-        let shared = if restored_clipboard { GRANT_CLIPBOARD } else { 0 };
-        let whole = grant(devices | shared, target.as_ref());
+        let target = remembered.as_ref().and_then(|g| g.target.as_ref());
+        let whole = grant(devices | mask & GRANT_CLIPBOARD, target);
+        let mut grant_id = remembered.map(|g| g.id);
         // The frontend dropped the token as this start used it, so a Stop on the way leaves the
         // permission here, without the leave to answer prompts: the next start asks for it anew.
         let hold_stopped = |link: Option<&Link>| {
@@ -846,7 +823,7 @@ pub(crate) fn parse_grant(grant: &str) -> Option<(u32, Option<Target>)> {
     Some((mask, target))
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct OurGrant {
     id: String,
     mask: u32,
