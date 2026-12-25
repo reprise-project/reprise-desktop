@@ -12,7 +12,7 @@ use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
 use reprisekit::elide::shorten;
 use reprisekit::icon::IconSource;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -78,9 +78,9 @@ impl Senders {
 }
 
 /// Programs that sent notifications this session as (key, name), in the order they first came, for
-/// Settings; then the keys whose `desktop-entry` hint came before the first app index.
+/// Settings.
 #[derive(Default)]
-pub(super) struct Programs(pub(super) Vec<(String, String)>, HashSet<String>);
+pub(super) struct Programs(pub(super) Vec<(String, String)>);
 
 impl Programs {
     const MAX: usize = 200;
@@ -95,27 +95,6 @@ impl Programs {
             None if !full => self.0.push((key.to_string(), name.to_string())),
             None => {}
         }
-    }
-
-    /// `key`, a `desktop-entry` hint, came while the app index was still empty.
-    pub(super) fn owe(&mut self, key: &str) {
-        if self.0.iter().any(|(k, _)| k == key) {
-            self.1.insert(key.to_string());
-        }
-    }
-
-    /// The owed keys `apps` names, each renamed here; none is owed after.
-    pub(super) fn named(&mut self, apps: &[AppEntry]) -> Vec<(String, String)> {
-        let mut named = Vec::new();
-        for key in std::mem::take(&mut self.1) {
-            let Some(entry) = desktop_entry(apps, &key) else {
-                continue;
-            };
-            let name = shown_line(&entry.name, APP_CHARS);
-            self.saw(&key, &name);
-            named.push((key, name));
-        }
-        named
     }
 }
 
@@ -207,17 +186,8 @@ impl Notifications {
                 ),
             })
         });
-        // Held until the notice is sent, so a first index landing meanwhile renames it after.
-        let mut programs = lock(&self.kept.programs);
-        let hinted = hints.desktop_entry.as_deref() == Some(key.as_str());
-        let index =
-            (entry.is_none() && apps.is_empty() && hinted).then(|| lock(&self.kept.apps).clone());
-        let entry = entry.or_else(|| desktop_entry(index.as_deref()?, &key));
         let app = shown_line(&entry.map_or(app_name, |e| e.name), APP_CHARS);
-        programs.saw(&key, &app);
-        if index.is_some_and(|apps| apps.is_empty()) {
-            programs.owe(&key);
-        }
+        lock(&self.kept.programs).saw(&key, &app);
         self.kept.events.emit(TrayEvent::Notify(Notification {
             id,
             app,
@@ -241,7 +211,6 @@ impl Notifications {
             sound,
             art: hints.art,
         }));
-        drop(programs);
         id
     }
 

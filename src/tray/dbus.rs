@@ -799,17 +799,12 @@ impl Loop {
         }
     }
 
-    /// Items read and notifications sent before the first index named no program: they are named
-    /// with it.
+    /// Items read before the first index named no program: they are read again with it.
     fn take_apps(&mut self, apps: Arc<[reprisefs::apps::AppEntry]>) {
         let first = !apps.is_empty() && lock(&self.kept.apps).is_empty();
         *lock(&self.kept.apps) = apps.clone();
         if !first {
             return;
-        }
-        let named = lock(&self.kept.programs).named(&apps);
-        if !named.is_empty() {
-            self.emit(TrayEvent::NotifyNames(named));
         }
         let keys: Vec<String> = (self.items.keys().chain(self.fetching.keys()))
             .filter(|key| !self.muted.contains(*key))

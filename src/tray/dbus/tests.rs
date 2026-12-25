@@ -1309,49 +1309,6 @@ fn the_session_programs_keep_first_order_and_take_the_latest_name() {
 }
 
 #[test]
-fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
-    let entry = reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: "Software Updates".into(),
-        exec_line: "reprise-updates".into(),
-        terminal: false,
-        id: "reprise-updates.desktop".parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
-    };
-    let apps: Arc<[reprisefs::apps::AppEntry]> = Arc::new([entry]);
-    let (tx, events) = test_events();
-    let named = zbus::block_on(async {
-        let (ours, _theirs) = peers(Duration::from_secs(10)).await;
-        let mut lp = test_loop(ours, tx);
-        {
-            let mut programs = lock(&lp.kept.programs);
-            programs.saw("reprise-updates", "reprise-updates");
-            programs.owe("reprise-updates");
-            programs.saw("chat", "chat");
-        }
-        lp.take_apps(apps.clone());
-        lp.take_apps(apps.clone());
-        lock(&lp.kept.programs).0.clone()
-    });
-    let renamed = ("reprise-updates".to_string(), "Software Updates".to_string());
-    assert_eq!(named, [renamed.clone(), ("chat".into(), "chat".into())]);
-    let sent: Vec<_> = events.try_iter().collect();
-    assert!(
-        matches!(&sent[..], [TrayEvent::NotifyNames(n)] if *n == [renamed]),
-        "one rename, for the first index: {sent:?}"
-    );
-}
-
-#[test]
 fn a_session_deferring_to_another_takes_only_free_names_and_replaces_none() {
     use zbus::fdo::RequestNameFlags;
     let deferring = name_flags(true);
