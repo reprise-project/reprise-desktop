@@ -1,6 +1,5 @@
 use super::{blurred_stripes, cued};
 use crate::interfaces;
-use crate::write_preview;
 use reprisekit::controls::iconview::{self, CellMark};
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::{
@@ -14,6 +13,11 @@ use reprisekit::schemes;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, FontConfig, Theme};
+
+pub fn render_glass_notify(mode: reprisekit::glass::Mode, n: i32) -> Canvas {
+    let settings = reprisekit::glass::Settings { mode, ..Default::default() };
+    render_glass_notify_sheets(&cued(interfaces::glass(&settings)).scaled(n))
+}
 
 /// Lozenge, Halo and Droplet, each in its states and in a stack with its chip.
 pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
@@ -880,10 +884,16 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
     }
 }
 
+/// As a program draws: logical lengths on a canvas `n` device px each, the look's parts at `n`.
+fn at_output(look: Interface, n: i32) -> Theme {
+    let theme = cued(interfaces::theme_for(look));
+    Theme { look: theme.look.at_scale(n), ..theme }
+}
+
 /// Each meter fell from a louder peak whose hold still shows; mpv's greys as it is muted.
-fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
+pub fn render_volume_popup_meters(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
+    let theme = &at_output(look, n);
     let mut c = Canvas::with_scale(620, 460, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let m = volumepopup::Mix { metered: true, ..sample_mix(4) };
@@ -906,10 +916,9 @@ fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
 
 /// Seven programs scrolled by one with a player's strip, two running past 100 % with mpv's output
 /// list open, and the Output list open.
-fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
+pub fn render_volume_popup(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    // As a program draws: logical lengths on a canvas `n` device px each, the look's parts at `n`.
-    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
+    let theme = &at_output(look, n);
     let mut c = Canvas::with_scale(950, 930, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let edge = reprisekit::taskbar::Edge::Bottom;
@@ -948,9 +957,9 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
 }
 
 /// The pointer rests on a cut name with its tip up.
-fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
+pub fn render_volume_popup_stream_tip(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
+    let theme = &at_output(look, n);
     let mut c = Canvas::with_scale(520, 460, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let mut m = sample_mix(2);
@@ -970,9 +979,9 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
 }
 
 /// Its border drawn translucent, as over glass.
-fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
+pub fn render_volume_popup_blurred(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
+    let theme = &at_output(Interface::Glass, n);
     let mut c = Canvas::with_scale(360, 380, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let vp = volumepopup::VolumePopup::new(&sample_mix(1));
@@ -980,30 +989,6 @@ fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
     let lay = volumepopup::layout(&vp, theme, &text, (180, 376), edge, c.bounds());
     volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::Blurred);
     c
-}
-
-pub fn write_volume_popups(n: i32) {
-    let at = if n == 1 { String::new() } else { format!("-x{n}") };
-    for (name, look) in
-        [("", Interface::Classic), ("-blue", Interface::Blue), ("-glass", Interface::Glass)]
-    {
-        write_preview(
-            || render_volume_popup(&cued(interfaces::theme_for(look)), n),
-            &format!("reprisekit-gallery-volume-popup{name}{at}.png"),
-        );
-        write_preview(
-            || render_volume_popup_stream_tip(&cued(interfaces::theme_for(look)), n),
-            &format!("reprisekit-gallery-volume-popup-stream-tip{name}{at}.png"),
-        );
-        write_preview(
-            || render_volume_popup_meters(&cued(interfaces::theme_for(look)), n),
-            &format!("reprisekit-gallery-volume-popup-meters{name}{at}.png"),
-        );
-    }
-    write_preview(
-        || render_volume_popup_blurred(&cued(interfaces::theme_for(Interface::Glass)), n),
-        &format!("reprisekit-gallery-volume-popup-blurred-glass{at}.png"),
-    );
 }
 
 /// At `s` device px per icon px.

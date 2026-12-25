@@ -239,9 +239,9 @@ blue-variants.png "Steel: task pane" x1
 blue-variants.png "Steel: toolbar" x1
 blue-variants.png "Steel: tooltip" x1
 blue-variants.png "Type" x40
-desk-widgets@1.png "Memory 42%" x1
-fonts@1.png "48" x8
-fonts@1.png "72" x8
+desk-widgets.png "Memory 42%" x1
+fonts.png "48" x8
+fonts.png "72" x8
 glass-contrast-controls.png "(None)" x20
 glass-contrast-controls.png "10" x8
 glass-contrast-controls.png "Default" x4
@@ -389,6 +389,7 @@ list-tree.png "38,212 K" x2
 list-tree.png "4,096 K" x2
 list-tree.png "5,120 K" x2
 list-tree.png "61,404 K" x2
+page-column.png "This page could..." x2
 reprisekit-gallery.png "#0A246A" x1
 reprisekit-gallery.png "00" x1
 reprisekit-gallery.png "1 KB" x1
