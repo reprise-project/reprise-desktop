@@ -950,16 +950,11 @@ fn items_registering_in_another_order_take_the_cells_of_the_last_session() {
 }
 
 #[test]
-fn a_full_order_drops_its_oldest_unregistered_key() {
-    let keys: Vec<String> = (0..64).map(|i| format!("k{i}")).collect();
-    let mut order = Order::new(keys);
-    assert!(order.move_key("k63", Some("k0"), None));
+fn a_full_order_drops_its_leftmost_unregistered_key() {
+    let mut order = Order::new((0..64).map(|i| format!("k{i}")).collect());
     assert!(order.note("new", false, |k| k == "k0"));
     assert_eq!(order.keys().len(), 64);
-    assert_eq!(order.keys()[0], "k63", "k63 is the newest: it stays, leftmost");
-    assert_eq!(order.keys()[1], "k0", "k0 is registered: it stays");
-    assert!(!order.keys().contains(&"k1".to_string()), "k1 went");
-    assert_eq!(order.seen()[..2], ["k0", "k2"]);
+    assert_eq!(order.keys()[..2], ["k0", "k2"], "k0 is registered: it stays, and k1 went");
     assert!(!order.note("new", false, |_| false), "a known key changes nothing");
 }
 
@@ -1019,38 +1014,6 @@ fn a_moved_item_that_comes_back_takes_its_moved_place() {
 
 fn strings(keys: &[&str]) -> Vec<String> {
     keys.iter().map(|k| k.to_string()).collect()
-}
-
-#[test]
-fn an_order_saved_before_the_row_moves_reprise_items_right_once() {
-    let first_seen = ["reprise-sound", "nm-applet", "reprise-network", "chat"];
-    let p = crate::state::Persisted { tray_order: strings(&first_seen), ..Default::default() };
-    let (order, normalised) = Order::saved(&p);
-    assert!(normalised, "the file is written back with its row");
-    assert_eq!(keys(&order), ["nm-applet", "chat", "reprise-sound", "reprise-network"]);
-    assert_eq!(order.seen(), first_seen, "the first-seen order stays");
-    let p = crate::state::Persisted::default();
-    assert!(!Order::saved(&p).1, "a file with no order has nothing to move");
-}
-
-#[test]
-fn a_saved_row_loads_as_it_was_with_a_reprise_item_on_the_left() {
-    let row = ["reprise-sound", "nm-applet", "reprise-network"];
-    let p = crate::state::Persisted {
-        tray_order: strings(&["nm-applet", "reprise-sound", "reprise-network"]),
-        tray_row: Some(strings(&row)),
-        ..Default::default()
-    };
-    let (order, normalised) = Order::saved(&p);
-    assert!(!normalised);
-    assert_eq!(keys(&order), row);
-    let mut bar = vec![
-        item("reprise-network", false),
-        item("nm-applet", false),
-        item("reprise-sound", false),
-    ];
-    order.sort(&mut bar);
-    assert_eq!(ids(&bar), row);
 }
 
 #[test]

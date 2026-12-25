@@ -73,11 +73,8 @@ pub struct Persisted {
     pub jump_pins: BTreeMap<String, Vec<String>>,
     /// The tray Customize dialog's choices, by tray item key.
     pub tray_icons: BTreeMap<String, crate::tray::Remembered>,
-    /// Tray item keys in the order the tray first saw them; the oldest absent key goes first at
-    /// the cap. A file without `tray_row` sorts the row by it (`tray::Order::saved`).
-    pub tray_order: Vec<String>,
-    /// Left to right, as the user arranged it.
-    pub tray_row: Option<Vec<String>>,
+    /// Tray item keys left to right, as the user arranged them.
+    pub tray_row: Vec<String>,
     /// The filter `color-filter` turns back on, by its config name.
     pub color_filter_last: Option<String>,
     /// Set at lock, cleared at unlock: a restart after a crash while it is set starts locked.
@@ -378,12 +375,8 @@ pub fn save_tray_order(_: Read, order: &crate::tray::Order) {
 }
 
 fn tray_order_keys(order: &crate::tray::Order) -> toml::Table {
-    let list =
-        |keys: &[String]| toml::Value::Array(keys.iter().map(|k| k.as_str().into()).collect());
-    toml::Table::from_iter([
-        ("tray_row".to_string(), list(order.keys())),
-        ("tray_order".to_string(), list(order.seen())),
-    ])
+    let row = order.keys().iter().map(|k| k.as_str().into()).collect();
+    toml::Table::from_iter([("tray_row".to_string(), toml::Value::Array(row))])
 }
 
 pub fn save_system_names(names: &BTreeMap<String, String>) {
@@ -823,17 +816,14 @@ mod tests {
         let dir = scratch("tray-order");
         let path = dir.join("state.toml");
         std::fs::write(&path, "[tray_icons.nm-applet]\nbehaviour = \"hide\"\n").unwrap();
-        assert!(load_from(&path).tray_order.is_empty());
-        assert_eq!(load_from(&path).tray_row, None);
-        let keys = vec!["nm-applet".to_string(), "reprise-sound".into()];
-        let mut order = crate::tray::Order::new(keys.clone());
+        assert!(load_from(&path).tray_row.is_empty());
+        let mut order = crate::tray::Order::new(vec!["nm-applet".into(), "reprise-sound".into()]);
         order.move_key("reprise-sound", Some("nm-applet"), None);
         let p = path.clone();
         run_in_order(move || patch(&p, tray_order_keys(&order)));
         flush();
         let back = load_from(&path);
-        assert_eq!(back.tray_order, keys);
-        assert_eq!(back.tray_row, Some(vec!["reprise-sound".into(), "nm-applet".into()]));
+        assert_eq!(back.tray_row, ["reprise-sound", "nm-applet"]);
         assert_eq!(back.tray_icons.len(), 1, "the choices stay");
     }
 
