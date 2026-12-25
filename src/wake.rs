@@ -879,7 +879,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("o", 800, 600);
         let (mut c, _) = window(&mut h, None, "org.example.Editor");
-        let vp = c.virtual_pointer();
+        let vp = c.virtual_pointer(None);
         vp.button(0, LEFT, Button::Pressed);
         vp.destroy();
         h.roundtrip(&mut c);
@@ -893,13 +893,13 @@ mod tests {
         let mut h = Harness::new();
         h.output("o", 800, 600);
         let (mut c, _) = window(&mut h, None, "org.example.Editor");
-        let vp = c.virtual_pointer();
+        let vp = c.virtual_pointer(None);
         crate::idle::screen_off(&mut h.state);
         vp.button(0, LEFT, Button::Pressed);
         vp.destroy();
         h.roundtrip(&mut c);
         assert_eq!(c.side.buttons, [], "the waking press is swallowed");
-        let vp = c.virtual_pointer();
+        let vp = c.virtual_pointer(None);
         vp.button(0, RIGHT, Button::Pressed);
         vp.button(0, RIGHT, Button::Released);
         h.roundtrip(&mut c);

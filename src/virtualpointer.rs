@@ -1,5 +1,5 @@
 //! wlr-virtual-pointer-unstable-v1: pointers a client drives (wlrctl, remote desktop servers), fed
-//! to `State::process_input_from` like a real mouse's.
+//! through `State::device_moved_by` and its kind like a real mouse's.
 //!
 //! Follows niri's `src/protocols/virtual_pointer.rs` (GPL-3.0-or-later), with the handler folded
 //! into `State`, an early scroll source kept for the frame (wheel if none, as wlroots does),
@@ -8,11 +8,7 @@
 use std::sync::Mutex;
 
 use smithay::{
-    backend::input::{
-        AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Device,
-        DeviceCapability, Event, InputBackend, InputEvent, InputTime, PointerAxisEvent,
-        PointerButtonEvent, PointerMotionAbsoluteEvent, PointerMotionEvent, UnusedEvent,
-    },
+    backend::input::{Axis, AxisSource, ButtonState, InputTime},
     input::pointer::AxisFrame,
     output::Output,
     reexports::{
@@ -25,10 +21,11 @@ use smithay::{
             protocol::wl_pointer,
         },
     },
+    utils::Point,
     wayland::{Dispatch2, GlobalDispatch2},
 };
 
-use crate::{compositor::State, inputproto::InputSource, raster::Rect};
+use crate::{compositor::State, inputproto::InputSource};
 
 const VERSION: u32 = 2;
 
@@ -71,24 +68,6 @@ impl PendingAxis {
         let source = self.source.take().unwrap_or(AxisSource::Wheel);
         self.frame.take().map(|f| f.source(source))
     }
-}
-
-/// A position on `target` as a fraction of `layout`, the box `process_input_from` maps absolute
-/// events over. None for an empty extent or layout.
-pub fn layout_fraction(
-    (x, y): (u32, u32),
-    (x_extent, y_extent): (u32, u32),
-    target: Rect,
-    layout: Rect,
-) -> Option<(f64, f64)> {
-    if x_extent == 0 || y_extent == 0 || layout.width <= 0 || layout.height <= 0 {
-        return None;
-    }
-    let lx = f64::from(target.x - layout.x)
-        + f64::from(x) / f64::from(x_extent) * f64::from(target.width);
-    let ly = f64::from(target.y - layout.y)
-        + f64::from(y) / f64::from(y_extent) * f64::from(target.height);
-    Some((lx / f64::from(layout.width), ly / f64::from(layout.height)))
 }
 
 impl GlobalDispatch2<ZwlrVirtualPointerManagerV1, State> for ManagerGlobal {
@@ -154,32 +133,32 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        let pointer = VirtualPointer(resource.clone());
+        let device = || format!("wlr virtual pointer {}", resource.id());
         match request {
             zwlr_virtual_pointer_v1::Request::Motion { time, dx, dy } => {
-                let event = MotionEvent { pointer, time, dx, dy };
-                state.process_input_from(
-                    InputSource::Other,
-                    InputEvent::<VirtualPointerBackend>::PointerMotion { event },
-                );
+                let delta = (dx, dy).into();
+                state.with_source(InputSource::Other, |s| {
+                    crate::idle::notify_activity(s);
+                    s.device_moved_by(delta, delta, InputTime::from_millis(time));
+                });
             }
             zwlr_virtual_pointer_v1::Request::MotionAbsolute { time, x, y, x_extent, y_extent } => {
-                let layout = state.layout_box(None);
-                let target = self
-                    .output
-                    .as_ref()
+                if x_extent == 0 || y_extent == 0 {
+                    return;
+                }
+                let r = (self.output.as_ref())
                     .map(|o| state.layout_box(Some(o)))
                     .filter(|r| r.width > 0)
-                    .unwrap_or(layout);
-                let Some((x, y)) = layout_fraction((x, y), (x_extent, y_extent), target, layout)
-                else {
-                    return;
+                    .unwrap_or_else(|| state.layout_box(None));
+                let across = |at: u32, extent: u32, length: i32| {
+                    f64::from(at) / f64::from(extent) * f64::from(length)
                 };
-                let event = MotionAbsoluteEvent { pointer, time, x, y };
-                state.process_input_from(
-                    InputSource::Other,
-                    InputEvent::<VirtualPointerBackend>::PointerMotionAbsolute { event },
-                );
+                let pos = Point::from((r.x, r.y)).to_f64()
+                    + Point::from((across(x, x_extent, r.width), across(y, y_extent, r.height)));
+                state.with_source(InputSource::Other, |s| {
+                    crate::idle::notify_activity(s);
+                    s.device_moved_to(pos, device(), InputTime::from_millis(time));
+                });
             }
             zwlr_virtual_pointer_v1::Request::Button { time, button, state: pressed } => {
                 // wlroots reads the state as a C boolean: anything but released presses.
@@ -200,11 +179,13 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                     held.push(button);
                 }
                 drop(held);
-                let event = ButtonEvent { pointer, time, button, state: pressed };
-                state.process_input_from(
-                    InputSource::Other,
-                    InputEvent::<VirtualPointerBackend>::PointerButton { event },
-                );
+                state.with_source(InputSource::Other, |s| {
+                    s.settle_pointer();
+                    s.flush_motion();
+                    crate::idle::notify_activity(s);
+                    s.handle_button(button, pressed, InputTime::from_millis(time));
+                    crate::access::touch(s);
+                });
             }
             zwlr_virtual_pointer_v1::Request::Axis { time, axis, value } => {
                 if let Some(axis) = axis_of(resource, axis) {
@@ -245,11 +226,19 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
             zwlr_virtual_pointer_v1::Request::Frame => {
                 let frame = self.pending.lock().unwrap().finish();
                 if let Some(frame) = frame {
-                    let event = AxisEvent { pointer, frame };
-                    state.process_input_from(
-                        InputSource::Other,
-                        InputEvent::<VirtualPointerBackend>::PointerAxis { event },
-                    );
+                    let v120 = frame.v120.map(|(h, v)| [h.into(), v.into()]);
+                    state.with_source(InputSource::Other, |s| {
+                        s.settle_pointer();
+                        s.flush_motion();
+                        crate::idle::notify_activity(s);
+                        s.device_scrolled(
+                            device(),
+                            frame.source.unwrap_or(AxisSource::Wheel),
+                            [Some(frame.axis.0), Some(frame.axis.1)],
+                            [v120.map(|v| v[0]), v120.map(|v| v[1])],
+                            frame.time,
+                        );
+                    });
                 }
             }
             zwlr_virtual_pointer_v1::Request::Destroy => {}
@@ -267,234 +256,23 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
     }
 }
 
-pub struct VirtualPointerBackend;
-
-#[derive(Clone, Debug, Hash, Eq, PartialEq)]
-pub struct VirtualPointer(ZwlrVirtualPointerV1);
-
-impl Device for VirtualPointer {
-    fn id(&self) -> String {
-        format!("wlr virtual pointer {}", self.0.id())
-    }
-
-    fn name(&self) -> String {
-        String::from("virtual pointer")
-    }
-
-    fn has_capability(&self, capability: DeviceCapability) -> bool {
-        matches!(capability, DeviceCapability::Pointer)
-    }
-
-    fn usb_id(&self) -> Option<(u32, u32)> {
-        None
-    }
-
-    fn syspath(&self) -> Option<std::path::PathBuf> {
-        None
-    }
-}
-
-pub struct MotionEvent {
-    pointer: VirtualPointer,
-    time: u32,
-    dx: f64,
-    dy: f64,
-}
-
-impl Event<VirtualPointerBackend> for MotionEvent {
-    fn time(&self) -> InputTime {
-        InputTime::from_millis(self.time)
-    }
-
-    fn device(&self) -> VirtualPointer {
-        self.pointer.clone()
-    }
-}
-
-impl PointerMotionEvent<VirtualPointerBackend> for MotionEvent {
-    fn delta_x(&self) -> f64 {
-        self.dx
-    }
-
-    fn delta_y(&self) -> f64 {
-        self.dy
-    }
-
-    fn delta_x_unaccel(&self) -> f64 {
-        self.dx
-    }
-
-    fn delta_y_unaccel(&self) -> f64 {
-        self.dy
-    }
-}
-
-/// An absolute position as a fraction of the layout box.
-pub struct MotionAbsoluteEvent {
-    pointer: VirtualPointer,
-    time: u32,
-    x: f64,
-    y: f64,
-}
-
-impl Event<VirtualPointerBackend> for MotionAbsoluteEvent {
-    fn time(&self) -> InputTime {
-        InputTime::from_millis(self.time)
-    }
-
-    fn device(&self) -> VirtualPointer {
-        self.pointer.clone()
-    }
-}
-
-impl AbsolutePositionEvent<VirtualPointerBackend> for MotionAbsoluteEvent {
-    fn x(&self) -> f64 {
-        self.x
-    }
-
-    fn y(&self) -> f64 {
-        self.y
-    }
-
-    fn x_transformed(&self, width: i32) -> f64 {
-        self.x * f64::from(width)
-    }
-
-    fn y_transformed(&self, height: i32) -> f64 {
-        self.y * f64::from(height)
-    }
-}
-
-impl PointerMotionAbsoluteEvent<VirtualPointerBackend> for MotionAbsoluteEvent {}
-
-pub struct ButtonEvent {
-    pointer: VirtualPointer,
-    time: u32,
-    button: u32,
-    state: ButtonState,
-}
-
-impl Event<VirtualPointerBackend> for ButtonEvent {
-    fn time(&self) -> InputTime {
-        InputTime::from_millis(self.time)
-    }
-
-    fn device(&self) -> VirtualPointer {
-        self.pointer.clone()
-    }
-}
-
-impl PointerButtonEvent<VirtualPointerBackend> for ButtonEvent {
-    fn button_code(&self) -> u32 {
-        self.button
-    }
-
-    fn state(&self) -> ButtonState {
-        self.state
-    }
-}
-
-pub struct AxisEvent {
-    pointer: VirtualPointer,
-    frame: AxisFrame,
-}
-
-impl Event<VirtualPointerBackend> for AxisEvent {
-    fn time(&self) -> InputTime {
-        self.frame.time
-    }
-
-    fn device(&self) -> VirtualPointer {
-        self.pointer.clone()
-    }
-}
-
-fn of_axis<T>((h, v): (T, T), axis: Axis) -> T {
-    match axis {
-        Axis::Horizontal => h,
-        Axis::Vertical => v,
-    }
-}
-
-impl PointerAxisEvent<VirtualPointerBackend> for AxisEvent {
-    fn amount(&self, axis: Axis) -> Option<f64> {
-        Some(of_axis(self.frame.axis, axis))
-    }
-
-    fn amount_v120(&self, axis: Axis) -> Option<f64> {
-        self.frame.v120.map(|v| f64::from(of_axis(v, axis)))
-    }
-
-    fn source(&self) -> AxisSource {
-        self.frame.source.unwrap_or(AxisSource::Wheel)
-    }
-
-    fn relative_direction(&self, axis: Axis) -> AxisRelativeDirection {
-        of_axis(self.frame.relative_direction, axis)
-    }
-}
-
-impl InputBackend for VirtualPointerBackend {
-    type Device = VirtualPointer;
-
-    type KeyboardKeyEvent = UnusedEvent;
-    type PointerAxisEvent = AxisEvent;
-    type PointerButtonEvent = ButtonEvent;
-    type PointerMotionEvent = MotionEvent;
-    type PointerMotionAbsoluteEvent = MotionAbsoluteEvent;
-
-    type GestureSwipeBeginEvent = UnusedEvent;
-    type GestureSwipeUpdateEvent = UnusedEvent;
-    type GestureSwipeEndEvent = UnusedEvent;
-    type GesturePinchBeginEvent = UnusedEvent;
-    type GesturePinchUpdateEvent = UnusedEvent;
-    type GesturePinchEndEvent = UnusedEvent;
-    type GestureHoldBeginEvent = UnusedEvent;
-    type GestureHoldEndEvent = UnusedEvent;
-
-    type TouchDownEvent = UnusedEvent;
-    type TouchUpEvent = UnusedEvent;
-    type TouchMotionEvent = UnusedEvent;
-    type TouchCancelEvent = UnusedEvent;
-    type TouchFrameEvent = UnusedEvent;
-    type TabletToolAxisEvent = UnusedEvent;
-    type TabletToolProximityEvent = UnusedEvent;
-    type TabletToolTipEvent = UnusedEvent;
-    type TabletToolButtonEvent = UnusedEvent;
-    type TabletPadButtonEvent = UnusedEvent;
-    type TabletPadRingEvent = UnusedEvent;
-    type TabletPadStripEvent = UnusedEvent;
-
-    type SwitchToggleEvent = UnusedEvent;
-
-    type SpecialEvent = UnusedEvent;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const LEFT: Rect = Rect::new(0, 0, 1920, 1080);
-    const RIGHT: Rect = Rect::new(1920, 0, 1280, 1024);
-    const LAYOUT: Rect = Rect::new(0, 0, 3200, 1080);
-
     #[test]
-    fn an_unbound_pointer_spans_the_layout() {
-        assert_eq!(layout_fraction((50, 25), (100, 100), LAYOUT, LAYOUT), Some((0.5, 0.25)));
-    }
-
-    #[test]
-    fn an_output_bound_pointer_lands_on_its_output() {
-        let (fx, fy) = layout_fraction((640, 512), (1280, 1024), RIGHT, LAYOUT).unwrap();
-        assert_eq!((fx * 3200.0, fy * 1080.0), (2560.0, 512.0));
-        let (fx, _) = layout_fraction((0, 0), (1, 1), LEFT, LAYOUT).unwrap();
-        assert_eq!(fx, 0.0);
-    }
-
-    #[test]
-    fn an_empty_extent_moves_nothing() {
-        assert_eq!(layout_fraction((1, 1), (0, 10), LAYOUT, LAYOUT), None);
-        assert_eq!(layout_fraction((1, 1), (10, 10), LAYOUT, Rect::default()), None);
+    fn an_absolute_move_spans_the_output_it_is_bound_to_or_the_layout() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1920, 1080);
+        h.output("TEST-2", 1280, 1024);
+        let mut c = h.connect();
+        for (output, at) in [(Some(1), (2560.0, 512.0)), (None, (1600.0, 540.0))] {
+            let vp = c.virtual_pointer(output);
+            vp.motion_absolute(0, 640, 512, 1280, 1024);
+            vp.motion_absolute(0, 1, 1, 0, 1024);
+            h.roundtrip(&mut c);
+            assert_eq!(h.state.pointer_location(), at.into(), "output {output:?}");
+        }
     }
 
     #[test]

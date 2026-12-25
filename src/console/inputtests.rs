@@ -332,7 +332,7 @@ fn a_button_held_under_the_console_lock_is_released_when_lock_mode_starts() {
 fn in_lock_mode_a_wlr_virtual_pointer_moves_the_remote_pointer_not_the_console() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let mut c = h.connect();
-    let vp = c.virtual_pointer();
+    let vp = c.virtual_pointer(None);
     let seat = h.state.pointer_location();
     let console = h.state.console.pointer;
     vp.motion(0, 50.0, 20.0);

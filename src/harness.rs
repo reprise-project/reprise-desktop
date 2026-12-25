@@ -1744,7 +1744,7 @@ impl TestClient {
                     self.side.vk_manager = Some(registry.bind(name, 1, &qh, ()));
                 }
                 "zwlr_virtual_pointer_manager_v1" => {
-                    self.side.vp_manager = Some(registry.bind(name, 1, &qh, ()));
+                    self.side.vp_manager = Some(registry.bind(name, 2, &qh, ()));
                 }
                 "zwlr_layer_shell_v1" => {
                     self.side.layer_shell = Some(registry.bind(name, version.min(4), &qh, ()));
@@ -2112,12 +2112,17 @@ impl TestClient {
         self.side.vks.len() - 1
     }
 
-    /// A wlr virtual pointer on the seat, bound to no output.
-    pub fn virtual_pointer(&mut self) -> ZwlrVirtualPointerV1 {
+    /// A wlr virtual pointer on the seat, bound to that of `outputs` or to none.
+    pub fn virtual_pointer(&mut self, output: Option<usize>) -> ZwlrVirtualPointerV1 {
         let qh = self.qh();
         (self.side.vp_manager.as_ref())
             .expect("zwlr_virtual_pointer_manager_v1")
-            .create_virtual_pointer(Some(self.seat()), &qh, ())
+            .create_virtual_pointer_with_output(
+                Some(self.seat()),
+                output.map(|i| &self.side.outputs[i]),
+                &qh,
+                (),
+            )
     }
 
     /// A virtual keyboard under keymap `text` (xkb text format); its index in `vks`.
