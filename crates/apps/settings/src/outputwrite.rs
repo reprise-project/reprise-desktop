@@ -29,41 +29,8 @@ pub struct OutputKeys {
     pub icc_profile: Option<Option<PathBuf>>,
 }
 
-/// As `repriseconf::config::MAX_POSITION`.
-const MAX_POSITION: i32 = 1 << 24;
-
 fn mode_text((w, h, mhz): (i32, i32, i32)) -> String {
     if mhz > 0 { format!("{w}x{h}@{}", hz_string(mhz)) } else { format!("{w}x{h}") }
-}
-
-/// Err for a value the compositor's parser would refuse, which would make it reject the whole file on reload.
-fn check_keys(keys: &OutputKeys) -> Result<(), String> {
-    if let Some((w, h, mhz)) = keys.mode
-        && (w <= 0 || h <= 0 || !(0..=1_000_000).contains(&mhz))
-    {
-        return Err(tr!(
-            "outputwrite-mode-out-of-range",
-            w = w.to_string(),
-            h = h.to_string(),
-            mhz = mhz.to_string()
-        ));
-    }
-    if let Some(s) = keys.scale
-        && !(1.0..=4.0).contains(&s)
-    {
-        return Err(tr!("outputwrite-scale-out-of-range", s = s.to_string()));
-    }
-    if let Some((x, y)) = keys.position
-        && [x, y].iter().any(|v| v.abs() > MAX_POSITION)
-    {
-        return Err(tr!("outputwrite-position-out-of-range", x = x.to_string(), y = y.to_string()));
-    }
-    if let Some(Some(p)) = &keys.icc_profile
-        && (!p.is_absolute() || p.to_str().is_none())
-    {
-        return Err(tr!("outputwrite-not-absolute-path", path = p.display().to_string()));
-    }
-    Ok(())
 }
 
 pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
@@ -150,7 +117,13 @@ pub fn write_wallpapers(
 
 /// Updates the entry called `name`, or adds it at the end. `doc` is unchanged on Err.
 pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Result<(), String> {
-    check_keys(keys)?;
+    let profile = match &keys.icc_profile {
+        Some(Some(p)) => Some(Some(p.to_str().filter(|_| p.is_absolute()).ok_or_else(|| {
+            tr!("outputwrite-not-absolute-path", path = p.display().to_string())
+        })?)),
+        Some(None) => Some(None),
+        None => None,
+    };
     check_outputs(doc)?;
     let table = entry_mut(doc, name);
     if let Some(m) = keys.mode {
@@ -172,8 +145,8 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
         Some(VrrPolicy::Fullscreen) => table["adaptive_sync"] = value("fullscreen"),
         None => {}
     }
-    match &keys.icc_profile {
-        Some(Some(p)) => table["icc_profile"] = value(p.to_str().expect("checked above")),
+    match profile {
+        Some(Some(p)) => table["icc_profile"] = value(p),
         Some(None) => {
             table.remove("icc_profile");
         }
@@ -440,25 +413,10 @@ mod tests {
     }
 
     #[test]
-    fn values_the_compositor_refuses_are_not_written() {
-        let text = "[[outputs]]\nname = \"DP-1\"\n";
-        let bad = |k: OutputKeys| set_output(text, "DP-1", &k).unwrap_err();
-        bad(OutputKeys { scale: Some(5.0), ..keys() });
-        bad(OutputKeys { scale: Some(f64::NAN), ..keys() });
-        bad(OutputKeys { mode: Some((0, 800, 60_000)), ..keys() });
-        bad(OutputKeys { mode: Some((1920, 1080, 1_000_001)), ..keys() });
-    }
-
-    #[test]
     fn an_error_leaves_the_doc_as_it_was() {
         let text = "# top\noutputs = [1]\n# end\n";
         let mut doc: DocumentMut = text.parse().unwrap();
         assert!(set_output_in(&mut doc, "DP-1", &keys()).is_err());
-        assert_eq!(doc.to_string(), text);
-        let text = "[idle]\nlock_after = 0\n# end\n";
-        let mut doc: DocumentMut = text.parse().unwrap();
-        let bad = OutputKeys { scale: Some(9.0), ..keys() };
-        assert!(set_output_in(&mut doc, "DP-1", &bad).is_err());
         assert_eq!(doc.to_string(), text);
     }
 
@@ -512,8 +470,6 @@ mod tests {
             set_output("", "DP-1", &at).unwrap(),
             "[[outputs]]\nname = \"DP-1\"\nposition = [-1280, 56]\n"
         );
-        let far = OutputKeys { position: Some((1 << 25, 0)), ..OutputKeys::default() };
-        assert!(set_output("", "DP-1", &far).is_err());
     }
 
     #[test]

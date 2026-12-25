@@ -803,9 +803,6 @@ monitordlg-reverting = Reverting in { $left } { $left ->
     }
 
 outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
-outputwrite-mode-out-of-range = mode { $w }x{ $h }@{ $mhz }mHz is out of range
-outputwrite-scale-out-of-range = scale must be between 1 and 4, got { $s }
-outputwrite-position-out-of-range = position [{ $x }, { $y }] is out of range
 outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path
 outputwrite-not-saved-why = The display setting was not saved: { $why }.
 
