@@ -10,7 +10,7 @@ use crate::logon::{
     Window, media, message_lines, wrapped_rows,
 };
 use crate::paint::{self, Paint};
-use crate::pointer::Interaction;
+use crate::pointer::{Interaction, Lit, lit_of};
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
 use crate::shape::{
@@ -836,13 +836,17 @@ pub fn plan(change: Change, m: &Logon, l: &LogonLayout, s: i32) -> Plan {
     }
 }
 
-fn face(m: &Logon, part: Part) -> Face {
-    match m.lit {
-        Some((p, Interaction::Pressed)) if p == part => Face::Pressed,
-        Some((p, Interaction::Hot)) if p == part => Face::Hot,
-        _ if m.focus == part => Face::Focused,
-        _ => Face::Rest,
+fn face_of<P: PartialEq + Copy>(lit: Lit<P>, part: P, focus: P) -> Face {
+    match lit_of(lit, part) {
+        Interaction::Pressed => Face::Pressed,
+        Interaction::Hot => Face::Hot,
+        Interaction::Idle if part == focus => Face::Focused,
+        Interaction::Idle => Face::Rest,
     }
+}
+
+fn face(m: &Logon, part: Part) -> Face {
+    face_of(m.lit, part, m.focus)
 }
 
 fn user_of(m: &Logon, part: Part) -> Option<&LogonUser> {

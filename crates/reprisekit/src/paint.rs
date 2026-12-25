@@ -36,37 +36,9 @@ impl Look {
         self.style().map(|s| s.controls).unwrap_or_default()
     }
 
-    /// Whether any control has a Hot or Pressed frame; a host redraws for hover only then.
+    /// Whether controls light under the pointer; a host redraws for hover only then.
     pub fn lights_pointer(&self) -> bool {
-        use crate::style::{Part, State};
-        const LIT: [Part; 19] = [
-            Part::PushButton,
-            Part::CheckBox,
-            Part::Radio,
-            Part::ComboDrop,
-            Part::SpinUp,
-            Part::SpinDown,
-            Part::TrackbarThumb,
-            Part::TrackbarThumbV,
-            Part::TabItem,
-            Part::ScrollArrowUp,
-            Part::ScrollArrowDown,
-            Part::ScrollArrowLeft,
-            Part::ScrollArrowRight,
-            Part::ScrollThumbV,
-            Part::ScrollThumbH,
-            Part::ScrollTrackV,
-            Part::ScrollTrackH,
-            Part::HelpButton,
-            Part::HeaderItem,
-        ];
-        self.style().is_some_and(|st| {
-            LIT.iter().any(|&part| {
-                st.part(part).is_some_and(|p| {
-                    p.states.iter().any(|s| matches!(s, State::Hot | State::Pressed))
-                })
-            })
-        })
+        self.style().is_some()
     }
 }
 

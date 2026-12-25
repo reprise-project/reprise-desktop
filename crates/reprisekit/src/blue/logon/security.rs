@@ -7,11 +7,11 @@ use super::{
     cached_band, design_px, draw_logo, draw_tile_button, draw_tile_focus, frame, lines, words_w,
 };
 use crate::blue::Tone;
-use crate::blue::powerpanel::{self, Hue, Mark, TileState};
+use crate::blue::powerpanel::{self, Hue, Mark, state_of};
 use crate::blue::scheme::{LIT_INK, Scheme};
-use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::security::{Item, Part, Security, SecurityLayout};
+use crate::style::State;
 use crate::text::{TextRenderer, split_mnemonic};
 use crate::theme::{Color, Theme};
 
@@ -63,18 +63,6 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
     SecurityLayout { output, dialog: None, parts }
 }
 
-fn state_of(m: &Security, part: Part) -> TileState {
-    if !m.live(part) {
-        return TileState::Disabled;
-    }
-    match m.lit {
-        Some((p, Interaction::Pressed)) if p == part => TileState::Pressed,
-        Some((p, Interaction::Hot)) if p == part => TileState::Hot,
-        _ if m.focus == part => TileState::Focus,
-        _ => TileState::Normal,
-    }
-}
-
 /// The words of an item the machine cannot do: halfway from the text to the field.
 fn greyed(sc: &Scheme) -> Color {
     let (a, b) = (LIT_INK, sc.welcome_field);
@@ -107,12 +95,11 @@ pub fn draw(
             Part::Power => (Hue::Red, Mark::Off, tr!("logon-turn-off")),
             Part::Cancel | Part::PowerMenu => continue,
         };
-        let state = state_of(m, part);
+        let state = state_of(m.live(part), m.lit, part, m.focus == part);
         let row = match part {
             Part::Item(_) => {
                 let at = pen.at(r);
-                let banded =
-                    matches!(state, TileState::Focus | TileState::Hot | TileState::Pressed);
+                let banded = matches!(state, State::Focused | State::Hot | State::Pressed);
                 if banded && c.reaches(at) {
                     c.blit_over(at.x, at.y, &cached_band(sc, r.width, r.height, s));
                 }
@@ -121,11 +108,11 @@ pub fn draw(
             _ => r,
         };
         pen.ink = match state {
-            TileState::Disabled => greyed(sc),
+            State::Disabled => greyed(sc),
             _ => LIT_INK,
         };
         draw_tile_button(c, (hue, mark, state), &words, Some(m.underlined), row, &pen);
-        if part == Part::Power && state == TileState::Focus {
+        if part == Part::Power && state == State::Focused {
             draw_tile_focus(c, &split_mnemonic(&words).0, row, &pen);
         }
     }

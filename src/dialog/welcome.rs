@@ -2,7 +2,6 @@ use super::*;
 use crate::raster::Canvas;
 use crate::text::{Align, split_mnemonic};
 use crate::theme::TextUnits;
-use reprisekit::blue::powerpanel::TileState;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, draw_label};
 use reprisekit::controls::form::{Event as FormEvent, Form, Key};
 use reprisekit::controls::powerbox::{self, Answer};
@@ -11,6 +10,7 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_button;
 use reprisekit::pointer::{Interaction, Lit};
 use reprisekit::powerpanel::{self, Event, Part, Updates, UpdatesBox};
+use reprisekit::style::State;
 
 impl DialogLayout {
     /// The Blue panel: `powerpanel`'s layout, with its cells, Cancel, Restart Into... and the Install
@@ -491,7 +491,7 @@ pub(super) fn draw_icon_button(
     let Some(choice) = b.choice else {
         return;
     };
-    let icon = &reprisekit::blue::powerpanel::icon(choice, TileState::Normal, powerpanel::ICON, s);
+    let icon = &reprisekit::blue::powerpanel::icon(choice, State::Normal, powerpanel::ICON, s);
     let cell_h = GLASS_WELCOME_CELL.1;
     let (icon_y, label) = welcome_cell(r, cell_h, cell_h - WELCOME_LABEL_Y - 4, theme.text, s);
     let at = (r.x + (r.width - icon_px) / 2, icon_y);
