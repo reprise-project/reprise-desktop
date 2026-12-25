@@ -37,14 +37,11 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 const FAILED: i32 = 1;
 /// The recorder's exit status for a recording that ended by itself; its last stderr line says why.
 const ENDED_EARLY: i32 = 3;
-/// The recorder's exit status for a recording saved whole whose sound stopped; its last stderr
-/// line says why.
-const SOUND_STOPPED: i32 = 4;
+/// The recorder's exit status for a recording saved whole without all of its sound; its last
+/// stderr line is the notice's line.
+const SAVED_WITH_NOTE: i32 = 4;
 /// The recorder's exit status when it was stopped before it wrote anything.
 const STOPPED_UNSTARTED: i32 = 5;
-/// The recorder's exit status for a recording saved whole whose microphone stopped; its last
-/// stderr line is the notice's line.
-const MICROPHONE_STOPPED: i32 = 6;
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
 
@@ -445,13 +442,8 @@ impl State {
                     Some(&tr!("recording-cut-short")),
                 );
             }
-            Ended::Exited { made, status: Some(SOUND_STOPPED), last_line, .. } => {
-                log::warn!("screen recording lost its sound: {last_line}");
-                let note = tr!("recording-sound-stopped", reason = last_line);
-                saved_notice(self, &tr!("recording-saved"), &made.path, Some(&note));
-            }
-            Ended::Exited { made, status: Some(MICROPHONE_STOPPED), last_line, .. } => {
-                log::warn!("screen recording lost its microphone: {last_line}");
+            Ended::Exited { made, status: Some(SAVED_WITH_NOTE), last_line, .. } => {
+                log::warn!("screen recording saved without all of its sound: {last_line}");
                 saved_notice(self, &tr!("recording-saved"), &made.path, Some(&last_line));
             }
             Ended::Exited { made, status, last_line, held: Held::Pictures, .. } => {
@@ -1166,31 +1158,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-record-sound-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Screencast.mp4");
-        for (status, why, body) in [
-            (
-                SOUND_STOPPED,
-                "The sink went away.",
-                "Screencast.mp4\nThe sound stopped: The sink went away.",
-            ),
-            (
-                MICROPHONE_STOPPED,
-                "The microphone was disconnected; the rest of the recording has only what played.",
-                "Screencast.mp4\nThe microphone was disconnected; the rest of the recording has \
-                 only what played.",
-            ),
-            (
-                MICROPHONE_STOPPED,
-                "No microphone was found.",
-                "Screencast.mp4\nNo microphone was found.",
-            ),
+        for note in [
+            "The sound stopped: The sink went away.",
+            "The microphone was disconnected; the rest of the recording has only what played.",
+            "No microphone was found.",
         ] {
             let file = std::fs::File::create(&path).unwrap();
             let made = Made::of(&file, path.clone()).unwrap();
             let ended = Ended::Exited {
                 made,
                 ok: false,
-                status: Some(status),
-                last_line: why.into(),
+                status: Some(SAVED_WITH_NOTE),
+                last_line: note.into(),
                 killed: false,
                 held: Held::Pictures,
             };
@@ -1198,7 +1177,7 @@ mod tests {
             assert!(path.exists(), "kept");
             let n = &h.state.notify.log.get(crate::notifyview::last_own(&h.state)).unwrap().n;
             assert_eq!(n.summary, "Screen recording saved");
-            assert_eq!(n.body, body);
+            assert_eq!(n.body, format!("Screencast.mp4\n{note}"));
             assert!(n.actions.iter().any(|(key, _)| key == "folder"));
         }
         std::fs::remove_dir_all(&dir).unwrap();

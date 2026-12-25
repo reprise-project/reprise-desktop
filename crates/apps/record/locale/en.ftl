@@ -10,6 +10,7 @@ no-audio-encoder = No { $codec } encoder works here.
 
 ## While recording
 no-picture = No picture of the screen came.
+sound-stopped = The sound stopped: { $reason }
 capture-ended = PipeWire ended the capture.
 no-sound-output = No sound output was found.
 sound-output-lost = The sound output went away.
