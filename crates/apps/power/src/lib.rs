@@ -468,13 +468,13 @@ impl PowerApp {
         };
         let ok = written.is_some();
         if let Some((settings, commands)) = written {
+            if let Some(s) = &mut self.sheet {
+                s.accept();
+            }
             self.take_settings(settings, commands);
             self.push_state();
             self.check_saver();
         } else {
-            if let Some(s) = &mut self.sheet {
-                s.unapplied(&self.settings);
-            }
             self.fail(tr!("write-failed", path = self.path.display().to_string()));
         }
         ok
@@ -974,6 +974,32 @@ mod tests {
         app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
         assert!(app.hidden);
         assert!(!app.sheet.unwrap().dirty());
+    }
+
+    #[test]
+    fn an_apply_that_is_not_written_leaves_the_values_pending() {
+        let path = std::env::temp_dir().join(format!("reprise-power-ok-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let mut ctx = ctx(Theme::default());
+        let mut app = PowerApp { path: path.clone(), ..PowerApp::default() };
+        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        let s = app.sheet.as_mut().unwrap();
+        s.open_tab(sheet::TAB_ADVANCED);
+        let advanced = s.sheet.tabs.open;
+        s.sheet.pages[advanced].set_check("show_icon", true);
+        s.event(propsheet::Event::Page(advanced, form::Event::Changed("show_icon")));
+        let ok = |app: &mut PowerApp| {
+            let out = app.sheet.as_mut().unwrap().event(propsheet::Event::Ok);
+            app.outcome(out);
+            app.sheet.as_ref().unwrap().dirty()
+        };
+        assert!(ok(&mut app), "a folder stands at the file's name");
+        assert!(!app.hidden && app.error.shown().is_some());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(!ok(&mut app));
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(app.hidden && app.settings.always_show_icon, "{written}");
     }
 
     #[test]
