@@ -267,6 +267,8 @@ pub struct Reading {
     pub oom_score: Option<u32>,
     pub threads: Got<Vec<Thread>>,
     pub files: Got<Vec<OpenFile>>,
+    /// The helper left some out.
+    pub files_cut: bool,
     /// In clock ticks since boot, read next to the threads, whose share it gives between two
     /// readings.
     pub cpu_total: u64,
@@ -368,6 +370,7 @@ impl Reader {
             oom_score,
             threads,
             files,
+            files_cut: false,
             cpu_total,
         })
     }

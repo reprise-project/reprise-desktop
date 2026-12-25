@@ -49,6 +49,7 @@ fn reading() -> Reading {
             file(3, FdKind::File, "/home/u/notes.txt"),
             file(9, FdKind::Other, "anon_inode:[eventfd]"),
         ]),
+        files_cut: false,
         cpu_total: 10_000,
     }
 }
@@ -187,11 +188,14 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
     let facts = reprise_taskmgr_helper::proto::Facts {
         exe: Some(b"/usr/bin/evil\n\xe2\x80\xaeexe.txt".to_vec()),
         cwd: Some(b"/srv/\x1b[31mred".to_vec()),
-        files: Some(vec![reprise_taskmgr_helper::proto::Open {
-            fd: 4,
-            target: b"/var/log/a\xe2\x80\xa8b".to_vec(),
-            file_type: libc::S_IFREG,
-        }]),
+        files: Some(reprise_taskmgr_helper::proto::Files {
+            open: vec![reprise_taskmgr_helper::proto::Open {
+                fd: 4,
+                target: b"/var/log/a\xe2\x80\xa8b".to_vec(),
+                file_type: libc::S_IFREG,
+            }],
+            cut: true,
+        }),
         ..Default::default()
     };
     crate::elevated::with_facts(&mut r, facts, None);
@@ -203,6 +207,25 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
     };
     assert_eq!(files[0].target, "/var/log/a\u{fffd}b");
     assert_eq!(files[0].kind, FdKind::File);
+    assert!(r.files_cut);
+}
+
+#[test]
+fn a_cut_list_of_files_ends_above_a_line_that_says_so() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &Reading { files_cut: true, ..reading() });
+    assert_eq!(text(&s, Tab::Files, "cut"), "Not all open files are listed.");
+    let line = s.sheet.on_page(lists::CUT);
+    assert!(s.list_rect().bottom() < line.y);
+    open_tab(&mut s, Tab::Threads);
+    assert_eq!(s.list_rect(), s.sheet.on_page(lists::LIST), "the threads are all there");
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &reading());
+    assert_eq!(
+        (text(&s, Tab::Files, "cut"), s.list_rect()),
+        ("".into(), s.sheet.on_page(lists::LIST))
+    );
 }
 
 #[test]

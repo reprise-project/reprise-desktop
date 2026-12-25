@@ -147,6 +147,13 @@ pub struct Open {
     pub file_type: u32,
 }
 
+/// `cut`: [`MAX_FILES`] or the helper's time left some out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    pub open: Vec<Open>,
+    pub cut: bool,
+}
+
 /// None where the process has none or it was not asked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -155,7 +162,7 @@ pub struct Facts {
     /// A raw link target, drawn as [`Open::target`] is, as `cwd` is.
     pub exe: Option<Vec<u8>>,
     pub cwd: Option<Vec<u8>>,
-    pub files: Option<Vec<Open>>,
+    pub files: Option<Files>,
 }
 
 /// Gone once the process has ended.
@@ -252,9 +259,13 @@ impl Parse<'_> {
         &mut self,
         get: impl FnOnce(&mut Self) -> io::Result<T>,
     ) -> io::Result<Option<T>> {
+        if self.flag()? { get(self).map(Some) } else { Ok(None) }
+    }
+
+    fn flag(&mut self) -> io::Result<bool> {
         match self.u8()? {
-            0 => Ok(None),
-            1 => get(self).map(Some),
+            0 => Ok(false),
+            1 => Ok(true),
             _ => Err(bad()),
         }
     }
@@ -281,8 +292,9 @@ impl FactsReply {
         b.present(&f.exe, |b, p| b.bytes(p));
         b.present(&f.cwd, |b, p| b.bytes(p));
         b.present(&f.files, |b, files| {
-            b.u32(files.len() as u32);
-            for o in files {
+            b.u8(u8::from(files.cut));
+            b.u32(files.open.len() as u32);
+            for o in &files.open {
                 b.u32(o.fd);
                 b.bytes(&o.target);
                 b.u32(o.file_type);
@@ -305,11 +317,12 @@ impl FactsReply {
             exe: p.present(|p| p.bytes(MAX_PATH))?,
             cwd: p.present(|p| p.bytes(MAX_PATH))?,
             files: p.present(|p| {
+                let cut = p.flag()?;
                 let n = p.u32()? as usize;
                 if n > MAX_FILES {
                     return Err(bad());
                 }
-                (0..n)
+                let open = (0..n)
                     .map(|_| {
                         Ok(Open {
                             fd: p.u32()?,
@@ -319,7 +332,8 @@ impl FactsReply {
                             })?,
                         })
                     })
-                    .collect()
+                    .collect::<io::Result<_>>()?;
+                Ok(Files { open, cut })
             })?,
         };
         p.end()?;
@@ -445,10 +459,13 @@ mod tests {
             memory: Some(Memory { rss: 10, pss: 9, private: 7, shared: 3 }),
             exe: Some(b"/usr/bin/sshd".to_vec()),
             cwd: None,
-            files: Some(vec![
-                Open { fd: 0, target: b"/dev/null".to_vec(), file_type: libc::S_IFCHR },
-                Open { fd: 3, target: b"socket:[1234]".to_vec(), file_type: 0 },
-            ]),
+            files: Some(Files {
+                open: vec![
+                    Open { fd: 0, target: b"/dev/null".to_vec(), file_type: libc::S_IFCHR },
+                    Open { fd: 3, target: b"socket:[1234]".to_vec(), file_type: 0 },
+                ],
+                cut: true,
+            }),
         }
     }
 
@@ -477,7 +494,7 @@ mod tests {
         let long = [&body[..], &[0]].concat();
         assert!(FactsReply::decode(&long).is_err());
         let mut f = facts();
-        f.files.as_mut().unwrap()[0].file_type = libc::S_IFCHR | 0o644;
+        f.files.as_mut().unwrap().open[0].file_type = libc::S_IFCHR | 0o644;
         let moded = FactsReply::Found(Box::new(f)).encode();
         assert!(FactsReply::decode(&moded).is_err(), "a file type carries no permission bits");
         assert!(Ended::decode(&[3, 0, 0, 0, 0]).is_err(), "a failure with no errno");

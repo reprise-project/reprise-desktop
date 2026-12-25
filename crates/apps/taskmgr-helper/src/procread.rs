@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::proto::{
-    Facts, FactsReply, Fields, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open, SocketOwner,
+    Facts, FactsReply, Fields, Files, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open,
+    SocketOwner,
 };
 
 pub const IO: &str = "io";
@@ -112,11 +113,12 @@ impl Pinned {
     }
 
     /// Up to [`MAX_FILES`] descriptors, until `late` says the time is up.
-    fn files(&self, mut late: impl FnMut() -> bool) -> Option<Vec<Open>> {
+    fn files(&self, mut late: impl FnMut() -> bool) -> Option<Files> {
         self.note(FD);
-        let mut open = Vec::new();
+        let (mut open, mut cut) = (Vec::new(), false);
         for e in std::fs::read_dir(self.path.join(FD)).ok()?.flatten() {
             if open.len() == MAX_FILES || late() {
+                cut = true;
                 break;
             }
             let Some(fd) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
@@ -133,8 +135,8 @@ impl Pinned {
             };
             open.push(Open { fd, target, file_type });
         }
-        open.sort_by_key(|o| o.fd);
-        Some(open)
+        open.sort_by_key(|o: &Open| o.fd);
+        Some(Files { open, cut })
     }
 
     /// False once the process is gone or its pid is another's.
@@ -307,8 +309,9 @@ mod tests {
         assert_eq!(f.memory, Some(Memory { rss: 2048, pss: 1024, private: 512, shared: 34 }));
         assert_eq!(f.exe.as_deref(), Some(root.path().join("sshd").as_os_str().as_bytes()));
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
-        let fds: Vec<(u32, &[u8], u32)> =
-            (f.files.iter().flatten()).map(|o| (o.fd, &o.target[..], o.file_type)).collect();
+        let fds: Vec<(u32, &[u8], u32)> = (f.files.iter().flat_map(|f| &f.open))
+            .map(|o| (o.fd, &o.target[..], o.file_type))
+            .collect();
         assert_eq!(
             fds,
             [(0, &b"/dev/null"[..], libc::S_IFCHR), (3, b"socket:[777]", 0), (4, b"pipe:[778]", 0)]
@@ -357,7 +360,10 @@ mod tests {
         std::fs::write(d.join("smaps_rollup"), "").unwrap();
         assert_eq!(
             facts(root.path(), 2, Fields::ALL),
-            FactsReply::Found(Box::new(Facts { files: Some(Vec::new()), ..Facts::default() }))
+            FactsReply::Found(Box::new(Facts {
+                files: Some(Files::default()),
+                ..Facts::default()
+            }))
         );
     }
 
@@ -424,11 +430,12 @@ mod tests {
     }
 
     #[test]
-    fn a_processs_open_files_stop_once_their_time_is_up() {
+    fn a_processs_open_files_stop_once_their_time_is_up_and_say_so() {
         let root = six_and_two();
         let d = Pinned::open(root.path(), 10).unwrap();
-        assert_eq!(d.files(|| false).unwrap().len(), 6);
-        assert_eq!(d.files(after(2)).unwrap().len(), 2);
+        let read = |f: Files| (f.open.len(), f.cut);
+        assert_eq!(d.files(|| false).map(read), Some((6, false)));
+        assert_eq!(d.files(after(2)).map(read), Some((2, true)));
     }
 
     #[test]

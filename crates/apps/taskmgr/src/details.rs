@@ -66,7 +66,8 @@ impl Tab {
             Tab::General => general_page(),
             Tab::Performance => performance_page(),
             // The page's list is drawn over it ([`lists`]).
-            Tab::Threads | Tab::Files => Form::new(Vec::new()),
+            Tab::Threads => Form::new(Vec::new()),
+            Tab::Files => Form::new(vec![Item::label("cut", lists::CUT, "")]),
         }
     }
 }
@@ -94,6 +95,8 @@ pub struct Sheet {
     /// At the last reading, for the rates.
     io: Option<(Instant, Io)>,
     lists: lists::Lists,
+    /// [`Reading::files_cut`].
+    files_cut: bool,
 }
 
 impl Sheet {
@@ -113,6 +116,7 @@ impl Sheet {
             parent: None,
             io: None,
             lists: lists::Lists::new(),
+            files_cut: false,
         };
         for page in &mut s.sheet.pages {
             page.focus_id(form::OK);
@@ -251,6 +255,9 @@ impl Sheet {
         p.set_text("disk_write", &io(|io| io.write_bytes, write_rate));
         let oom = r.oom_score.map(|s| crate::count_text(u64::from(s)));
         p.set_text("oom", &oom.unwrap_or_default());
+        self.files_cut = r.files_cut;
+        let cut = if r.files_cut { tr!("details-files-cut") } else { String::new() };
+        self.page(Tab::Files).set_text("cut", &cut);
         let open = self.list_tab();
         (self.lists).put(&r.threads, &r.files, r.cpu_total, open);
     }
