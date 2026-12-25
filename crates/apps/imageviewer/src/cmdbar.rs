@@ -12,24 +12,12 @@ use reprisekit::textedit::keysym;
 /// its place in [`COMMANDS`].
 type Command = (fn() -> String, Option<(usize, usize)>, &'static [Option<(usize, usize)>]);
 
-fn file() -> String {
-    tr!("command-file")
-}
-
-fn print() -> String {
-    tr!("command-print")
-}
-
-fn edit() -> String {
-    tr!("command-edit")
-}
-
 /// File's Exit, which the » menu keeps last.
 const FILE_EXIT: Option<(usize, usize)> = Some((title::FILE, row::EXIT));
 
 const COMMANDS: [Command; 3] = [
     (
-        file,
+        || tr!("command-file"),
         None,
         &[
             Some((title::FILE, row::OPEN)),
@@ -46,11 +34,11 @@ const COMMANDS: [Command; 3] = [
         ],
     ),
     (
-        print,
+        || tr!("command-print"),
         Some((title::FILE, row::PRINT)),
         &[Some((title::FILE, row::PREVIEW)), Some((title::FILE, row::PAGE_SETUP))],
     ),
-    (edit, Some((title::FILE, row::EDIT_PICTURE)), &[]),
+    (|| tr!("command-edit"), Some((title::FILE, row::EDIT_PICTURE)), &[]),
 ];
 
 pub(crate) fn new_bar() -> Bar {
