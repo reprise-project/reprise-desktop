@@ -622,19 +622,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ("ask_undo_erase", Dialog::ask_undo_erase("Delete it?".into(), entry)),
         ("error", Dialog::error("Run", "Not found.".into())),
         ("notice", Dialog::notice("Start Menu", "Added.".into())),
-        (
-            "power_anyway",
-            Dialog::power_anyway(
-                "Restart Computer",
-                "Do you want to restart the computer anyway?".into(),
-                "&Restart Anyway",
-                crate::sessionend::Again {
-                    act: crate::sessionend::Act::Restart,
-                    cmd: "true".into(),
-                    updates: reprisekit::powerpanel::Updates::Leave,
-                },
-            ),
-        ),
         ("run_not_found", Dialog::run_not_found("nothing")),
         ("run_other_computer", Dialog::run_other_computer("file://nas/share", "smb://nas/share")),
         ("not_utf8_program", Dialog::not_utf8_program("Run", &tool)),
@@ -1145,7 +1132,6 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_undo_erase",
         "error",
         "notice",
-        "power_anyway",
         "run_not_found",
         "run_other_computer",
         "not_utf8_program",

@@ -614,19 +614,6 @@ impl Dialog {
         message(reprisefs::program::ask_title(), Some("dialog-warning"), t, answers)
     }
 
-    /// A restart target held a power action back (`text`): `go` goes ahead with `again` anyway.
-    pub fn power_anyway(
-        title: &str,
-        text: String,
-        go: &str,
-        again: crate::sessionend::Again,
-    ) -> Dialog {
-        let buttons = vec![go.to_string(), kit_tr!("cancel")];
-        let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
-        let answers = vec![Outcome::PowerAnyway(again), Outcome::Close];
-        message(title, Some("dialog-warning"), t, answers)
-    }
-
     pub fn error(title: &str, text: String) -> Dialog {
         let t = TemplateBox::new(Template::MessageBox, text, vec![kit_tr!("ok")], 0);
         message(title, Some("dialog-error"), t, vec![Outcome::Close])

@@ -1,8 +1,6 @@
 //! Restart Into: the boot loader entries logind lists (`BootLoaderEntries`) and firmware setup,
 //! offered when logind can set them. A pick restarts through [`crate::sessionend::begin_into`],
-//! which clears a target of the other kind logind still holds, sets the one-shot target just before
-//! the reboot and clears it when the reboot does not happen; any other power action but Stand By
-//! first clears what logind still holds ([`aimed`]).
+//! which sets the one-shot target just before the reboot and clears it when that does not happen.
 //!
 //! logind lists entry ids only. A type #1 entry's title is read from its file on the boot partition
 //! when the user may read it; anything else shows its id tidied up ([`pretty`]).
@@ -45,37 +43,6 @@ pub struct BootTarget {
 impl BootTarget {
     pub(crate) fn firmware(password: bool) -> BootTarget {
         BootTarget { entry: None, title: tr!("pow-firmware-setup"), password }
-    }
-
-    pub fn kind(&self) -> Kind {
-        match self.entry {
-            Some(_) => Kind::Entry,
-            None => Kind::Firmware,
-        }
-    }
-}
-
-/// logind holds one one-shot target of each kind; a set firmware flag wins over a set entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Entry,
-    Firmware,
-}
-
-/// What logind holds for the next boot, per kind.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Aimed {
-    Set(BootTarget),
-    /// logind could not say.
-    Unknown(Kind),
-}
-
-impl Aimed {
-    pub fn kind(&self) -> Kind {
-        match self {
-            Aimed::Set(t) => t.kind(),
-            Aimed::Unknown(k) => *k,
-        }
     }
 }
 
@@ -121,87 +88,40 @@ pub(crate) async fn manager(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy
         .await
 }
 
-/// One-shot, for the next reboot.
+/// Set `target` for the next boot only, or clear it when not `set`.
 pub async fn aim(
     conn: &zbus::Connection,
     target: &BootTarget,
+    set: bool,
     interactive: bool,
 ) -> zbus::Result<()> {
     let proxy = manager(conn).await?;
-    let auth = auth(interactive);
-    let call = async {
-        match &target.entry {
-            Some(id) => {
-                (proxy.call_with_flags::<_, _, ()>("SetRebootToBootLoaderEntry", auth, &(id,)))
-                    .await
-            }
-            None => {
-                (proxy.call_with_flags::<_, _, ()>("SetRebootToFirmwareSetup", auth, &(true,)))
-                    .await
-            }
-        }
+    let firmware =
+        async |on: bool| ask(&proxy, "SetRebootToFirmwareSetup", &(on,), interactive).await;
+    let Some(id) = &target.entry else {
+        return firmware(set).await;
     };
-    reprisebus::polkit::asking(ASK_TIMEOUT, interactive, call).await?;
-    Ok(())
+    // logind starts firmware setup over any entry.
+    if set && proxy.get_property("RebootToFirmwareSetup").await? {
+        firmware(false).await?;
+    }
+    let id = if set { id.as_str() } else { "" };
+    ask(&proxy, "SetRebootToBootLoaderEntry", &(id,), interactive).await
 }
 
-pub async fn unaim(conn: &zbus::Connection, kind: Kind, interactive: bool) -> zbus::Result<()> {
-    let proxy = manager(conn).await?;
-    let auth = auth(interactive);
-    let call = async {
-        match kind {
-            Kind::Entry => {
-                (proxy.call_with_flags::<_, _, ()>("SetRebootToBootLoaderEntry", auth, &("",)))
-                    .await
-            }
-            Kind::Firmware => {
-                (proxy.call_with_flags::<_, _, ()>("SetRebootToFirmwareSetup", auth, &(false,)))
-                    .await
-            }
-        }
-    };
-    reprisebus::polkit::asking(ASK_TIMEOUT, interactive, call).await?;
-    Ok(())
-}
-
-fn auth(interactive: bool) -> zbus::proxy::MethodFlags {
-    match interactive {
+async fn ask<B: serde::Serialize + zbus::zvariant::DynamicType>(
+    proxy: &zbus::Proxy<'_>,
+    method: &str,
+    body: &B,
+    interactive: bool,
+) -> zbus::Result<()> {
+    let auth = match interactive {
         true => zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
         false => zbus::proxy::MethodFlags::empty(),
-    }
-}
-
-/// What logind holds for the next boot, whoever set it, and the kinds it could not say about.
-pub async fn aimed(conn: &zbus::Connection) -> Vec<Aimed> {
-    let unknown = vec![Aimed::Unknown(Kind::Entry), Aimed::Unknown(Kind::Firmware)];
-    let proxy = match manager(conn).await {
-        Ok(p) => p,
-        Err(e) => {
-            log::warn!("restart into: logind: {e}");
-            return unknown;
-        }
     };
-    let mut out = Vec::new();
-    match proxy.get_property::<String>("RebootToBootLoaderEntry").await {
-        Ok(id) if id.is_empty() => {}
-        Ok(id) => out.push(Aimed::Set(BootTarget {
-            title: title_under(&ENTRY_ROOTS.map(PathBuf::from), &id).unwrap_or_else(|| pretty(&id)),
-            entry: Some(id),
-            password: false,
-        })),
-        Err(e) => {
-            log::warn!("restart into: RebootToBootLoaderEntry: {e}");
-            out.push(Aimed::Unknown(Kind::Entry));
-        }
-    }
-    match proxy.get_property::<bool>("RebootToFirmwareSetup").await {
-        Ok(on) => out.extend(on.then(|| Aimed::Set(BootTarget::firmware(false)))),
-        Err(e) => {
-            log::warn!("restart into: RebootToFirmwareSetup: {e}");
-            out.push(Aimed::Unknown(Kind::Firmware));
-        }
-    }
-    out
+    let call = proxy.call_with_flags::<_, _, ()>(method, auth, body);
+    reprisebus::polkit::asking(ASK_TIMEOUT, interactive, call).await?;
+    Ok(())
 }
 
 /// `ids` as targets, titled from their files under `roots`; titles two entries share carry the id.
