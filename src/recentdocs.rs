@@ -49,16 +49,12 @@ pub struct RecentDocs {
     statting: Arc<Mutex<HashSet<PathBuf>>>,
     /// The checks in flight: one at a time until it is stuck, then a newer one may start.
     checks: Reads,
-    /// Check again when one answers or may start.
+    /// Check again when one answers.
     recheck: bool,
-    /// For the check `recheck` asks for.
-    retry_armed: bool,
     /// From `user-dirs.dirs` with their icon names, whether or not they exist.
     dirs: Vec<(PathBuf, &'static str)>,
     /// As the last check read it.
     user_dirs: UserDirs,
-    /// For `user-dirs.dirs`, the document folders and the files open lists show (`recentwatch`).
-    pub(crate) folder_watch: Option<crate::dirwatch::DirWatch>,
     /// Wakes for `recently-used.xbel` being replaced (`recentwatch`).
     pub(crate) xbel_watch: crate::dirwatch::JobWatch,
 }
@@ -81,10 +77,8 @@ impl RecentDocs {
             statting: Arc::default(),
             checks: Reads::default(),
             recheck: false,
-            retry_armed: false,
             dirs: Vec::new(),
             user_dirs: UserDirs::default(),
-            folder_watch: None,
             xbel_watch: Default::default(),
         }
     }
@@ -123,11 +117,6 @@ impl RecentDocs {
     /// Not those found missing; none before the first check.
     pub fn document_dirs(&self) -> Vec<(PathBuf, &'static str)> {
         self.found_dirs(self.dirs.clone())
-    }
-
-    /// Found or not.
-    pub fn document_dir_paths(&self) -> Vec<PathBuf> {
-        self.dirs.iter().map(|(d, _)| d.clone()).collect()
     }
 
     /// The loop never reads them itself, as the home folder may be on a mount that does not answer.
@@ -336,9 +325,6 @@ impl State {
         let (files, now) = (self.config.recent_files, Instant::now());
         let Some((id, paths)) = self.recent.start_check(now, files) else {
             self.recent.recheck = true;
-            if let Some(wait) = self.recent.checks.retry_in(now) {
-                self.recheck_recent_in(wait);
-            }
             return;
         };
         let (found, statting) = (self.recent.found.clone(), self.recent.statting.clone());
@@ -364,19 +350,6 @@ impl State {
                 s.relist_recent();
                 s.relist_start_places();
             })
-        });
-    }
-
-    /// `wait`: until the running checks may be stuck.
-    fn recheck_recent_in(&mut self, wait: std::time::Duration) {
-        if std::mem::replace(&mut self.recent.retry_armed, true) {
-            return;
-        }
-        crate::timers::once(&self.handle, wait, |state| {
-            state.recent.retry_armed = false;
-            if std::mem::take(&mut state.recent.recheck) {
-                state.check_recent();
-            }
         });
     }
 
@@ -430,7 +403,6 @@ impl State {
             self.redraw_menu(depth - 1);
         }
         self.relist_start_jumps();
-        crate::recentwatch::follow_recent(self);
     }
 }
 

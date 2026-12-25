@@ -569,9 +569,6 @@ impl State {
         self.schedule_menu_hover(None);
         crate::tray::menus_closed_above(self, depth);
         crate::tooltip::menus_closed_above(self, depth);
-        if self.menus.len() > depth + 1 {
-            crate::recentwatch::lists_closed(self);
-        }
         while self.menus.len() > depth + 1 {
             if let Some(m) = self.menus.pop() {
                 self.menu_leaves(m, self.menus.len());
@@ -613,7 +610,6 @@ impl State {
             crate::tooltip::menus_closed(self);
             self.menus_emptied();
         } else {
-            crate::recentwatch::lists_closed(self);
             crate::tray::menus_closed_above(self, self.menus.len() - 1);
             crate::tooltip::menus_closed_above(self, self.menus.len() - 1);
             crate::access::touch(self);
@@ -634,7 +630,6 @@ impl State {
     }
 
     fn menus_emptied(&mut self) {
-        crate::recentwatch::lists_closed(self);
         self.menu_keys = false;
         self.drop_menu_closed();
         let held = self.start_panel_bar();
