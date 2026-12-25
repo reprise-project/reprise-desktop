@@ -2,7 +2,6 @@ use super::summary::SUM_COMMENTS;
 use super::*;
 use crate::controls::fingerprints::tests::hash_form;
 use crate::controls::form::Key;
-use crate::look::classic_paint;
 use crate::text::TextRenderer;
 use crate::theme::{FontConfig, TextUnits, Theme};
 
@@ -551,30 +550,6 @@ fn the_archive_and_index_boxes_are_live_over_what_was_read() {
 }
 
 #[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_set_sheet() {
-    for (name, theme) in [
-        ("filesheet-set.png", Theme { access_keys: true, ..Theme::default() }),
-        (
-            "filesheet-set-blue.png",
-            crate::theme::Theme {
-                access_keys: true,
-                ..crate::interfaces::theme_for(crate::interface::Interface::Blue)
-            },
-        ),
-    ] {
-        let t = text();
-        let (page, height) = set_page(true);
-        let sheet =
-            crate::controls::propsheet::PropSheet::new(&["General"], vec![page], (SHEET_W, height));
-        let mut c = Canvas::new(SHEET_W as u32, height as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &sheet, true, px());
-        crate::raster::write_preview(&c, name);
-    }
-}
-
-#[test]
 fn a_page_opens_on_its_name_field_with_the_name_selected() {
     let focused = |f: &Form| f.focus().map(|i| f.items[i].id);
     for (p, _) in [page(false), page(true)] {
@@ -799,62 +774,6 @@ fn a_launchers_change_icon_box_takes_a_picture_and_a_folders_does_not() {
 }
 
 #[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_shortcut_page() {
-    let t = text();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let (general, height) = page(false);
-    let s = sheet(general, height, &sheet_tabs(Over::Launcher), |_| {
-        shortcut_page(&shortcut_facts(), None)
-    });
-    let mut c = Canvas::new(SHEET_W as u32, s.size.1 as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &s, true, px());
-    crate::raster::write_preview(&c, "filesheet-shortcut.png");
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_link_pages() {
-    let t = text();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let pages: [(Over, Form, &str); 2] = [
-        (
-            Over::Symlink { runs: false },
-            shortcut_page(&symlink_facts(), None),
-            "filesheet-symlink.png",
-        ),
-        (Over::WebLink, web_page(&web_facts(), None), "filesheet-web.png"),
-    ];
-    for (over, own, file) in pages {
-        let (general, height) = page(false);
-        let mut own = Some(own);
-        let s = sheet(general, height, &sheet_tabs(over), |_| own.take().expect("one own page"));
-        let mut c = Canvas::new(SHEET_W as u32, s.size.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &s, true, px());
-        crate::raster::write_preview(&c, file);
-    }
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_summary_page() {
-    let t = text();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let (general, _) = page(false);
-    let values: [String; 6] = ["Report", "", "Ann", "", "q3", "first\nsecond"].map(String::from);
-    let mut s = sheet(general, 478, &[Tab::Summary], |_| {
-        summary_page(Some(&values), &PhotoFacts::default())
-    });
-    s.open_tab(1);
-    let mut c = Canvas::new(SHEET_W as u32, s.size.1 as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &s, true, px());
-    crate::raster::write_preview(&c, "filesheet-summary.png");
-}
-
-#[test]
 fn a_sheet_is_as_tall_as_its_tallest_page() {
     let (general, _) = page(true);
     let s = sheet(general.clone(), 424, &[Tab::Sharing], |_| Form::new(vec![]));
@@ -888,36 +807,6 @@ fn the_sharing_and_compatibility_pages_have_nothing_to_use_and_fit_their_text() 
             }
         }
     }
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_tab_pages() {
-    let t = text();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let (general, _) = page(true);
-    let mut s = sheet(general, 424, &[Tab::Sharing, Tab::Compatibility], |_| Form::new(vec![]));
-    for (i, name) in [(1, "filesheet-sharing.png"), (2, "filesheet-compat.png")] {
-        s.open_tab(i);
-        let mut c = Canvas::new(SHEET_W as u32, s.size.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &s, true, px());
-        crate::raster::write_preview(&c, name);
-    }
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_file_sheet() {
-    let t = text();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let (page, height) = page(false);
-    let sheet =
-        crate::controls::propsheet::PropSheet::new(&["General"], vec![page], (SHEET_W, height));
-    let mut c = Canvas::new(SHEET_W as u32, height as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    crate::controls::propsheet::draw(&mut c, &t, &theme.paint(), &sheet, true, px());
-    crate::raster::write_preview(&c, "filesheet-file.png");
 }
 
 #[test]
@@ -1090,30 +979,6 @@ fn a_bin_items_page_fits_its_text() {
             .into()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_bin_item_sheet() {
-    let theme = Theme::default();
-    let t = text();
-    let page = bin_page(&bin_facts(), "New Rich Text Document", None);
-    let sheet = crate::controls::propsheet::PropSheet::new(
-        &["General"],
-        vec![page],
-        (SHEET_W, BIN_SHEET_H),
-    );
-    let mut c = Canvas::new(SHEET_W as u32, BIN_SHEET_H as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    crate::controls::propsheet::draw(
-        &mut c,
-        &t,
-        &classic_paint(&theme.colors, 1),
-        &sheet,
-        true,
-        px(),
-    );
-    crate::raster::write_preview(&c, "filesheet-bin.png");
 }
 
 #[test]
