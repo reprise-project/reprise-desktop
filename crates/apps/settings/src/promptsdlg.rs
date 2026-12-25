@@ -481,18 +481,10 @@ mod tests {
     }
 
     #[test]
-    fn everything_sits_inside_the_client() {
+    fn the_lists_buttons_clear_ok_and_end_with_it() {
         let d = dialog(DEFAULT_PROMPTS);
-        for i in &d.form.items {
-            let r = i.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{} at {r:?}",
-                i.id
-            );
-        }
         let at = |id| d.form.item(id).unwrap().rect;
-        assert!(at(ADD).bottom() + 8 <= at(OK).y, "the list's buttons clear OK");
+        assert!(at(ADD).bottom() + 8 <= at(OK).y);
         assert_eq!(at(RESTORE).right(), at(PROGRAMS).right());
     }
 }

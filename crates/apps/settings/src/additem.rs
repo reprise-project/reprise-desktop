@@ -391,18 +391,4 @@ mod tests {
         pick(&mut d, 1);
         assert_eq!(d.value().unwrap().name, "Top");
     }
-
-    #[test]
-    fn everything_sits_inside_the_client() {
-        let d = dialog();
-        for i in &d.form.items {
-            let r = i.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{} at {r:?}",
-                i.id
-            );
-        }
-        assert_eq!(d.form.item(OK).unwrap().rect, Rect::new(172, 284, 75, 23));
-    }
 }

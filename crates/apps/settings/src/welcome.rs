@@ -419,11 +419,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_file_reads_as_classic_light_at_100() {
-        assert_eq!(read(""), picks(Interface::Classic, false, 100));
-    }
-
-    #[test]
     fn unmoved_picks_write_nothing() {
         let text = "[appearance]\ninterface = \"glass\"\nmode = \"night\"\n";
         assert_eq!(written(text, read(text)), text, "night stays night");

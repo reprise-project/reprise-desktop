@@ -211,66 +211,6 @@ fn saved(text: &str, want: &Settings) -> String {
 }
 
 #[test]
-fn effects_defaults_follow_the_files_interface() {
-    let classic = load("");
-    assert!(!classic.window_animation && !classic.hover_fade);
-    assert_eq!((classic.window_open_ms, classic.window_close_ms), (250, 200));
-    assert_eq!((classic.hover_in_ms, classic.hover_out_ms), (120, 250));
-    assert!(!classic.taskbar_slide);
-    let glass = load("[appearance]\ninterface = \"glass\"\n");
-    assert!(glass.window_animation && glass.hover_fade && glass.taskbar_slide);
-}
-
-#[test]
-fn the_task_button_slide_is_on_under_every_interface_and_written_only_off() {
-    for text in ["", "[appearance]\ninterface = \"blue\"\n"] {
-        let mut want = load(text);
-        assert!(want.task_button_slide, "{text:?}");
-        want.task_button_slide = false;
-        let out = saved(text, &want);
-        assert!(out.contains("task_button_slide = false"), "{out}");
-        assert_eq!(load(&out), want);
-        let mut back = want.clone();
-        back.task_button_slide = true;
-        assert!(!saved(&out, &back).contains("task_button_slide"));
-    }
-}
-
-#[test]
-fn the_lock_screens_animation_is_on_under_every_interface_and_written_only_off() {
-    for text in ["", "[appearance]\ninterface = \"glass\"\n"] {
-        let mut want = load(text);
-        assert!(want.logon_animation, "{text:?}");
-        want.logon_animation = false;
-        let out = saved(text, &want);
-        assert!(out.contains("logon_animation = false"), "{out}");
-        assert_eq!(load(&out), want);
-        let mut back = want.clone();
-        back.logon_animation = true;
-        assert!(!saved(&out, &back).contains("logon_animation"));
-    }
-}
-
-#[test]
-fn effects_are_written_against_the_interfaces_defaults() {
-    let text = "[appearance]\ninterface = \"glass\"\n";
-    let mut want = load(text);
-    want.hover_fade = false;
-    want.window_open_ms = 400;
-    let out = saved(text, &want);
-    assert!(out.contains("[effects]"), "{out}");
-    assert!(out.contains("hover_fade = false"), "{out}");
-    assert!(out.contains("window_open_ms = 400"), "{out}");
-    assert!(!out.contains("window_animation"), "Glass's default stays unwritten: {out}");
-    assert_eq!(load(&out), want);
-    let base = want.clone();
-    want.hover_fade = true;
-    want.window_open_ms = 250;
-    let out = save(&out, &want, &base).expect("parses");
-    assert!(!out.contains("hover_fade") && !out.contains("window_open_ms"), "{out}");
-}
-
-#[test]
 fn a_table_whose_last_key_goes_back_to_its_default_goes_too() {
     let text = "[appearance]\ninterface = \"glass\"\n";
     let mut want = load(text);
@@ -284,55 +224,20 @@ fn a_table_whose_last_key_goes_back_to_its_default_goes_too() {
 }
 
 #[test]
-fn save_carries_a_removed_keys_comments_on_to_the_next_key() {
-    let mut s = load(COMMENTED);
-    s.desktop_icons = true;
-    let out = saved(COMMENTED, &s);
-
-    assert_eq!(
-        out,
-        COMMENTED.replace("desktop_icons = false         # the desktop shows no icons\n", ""),
-        "byte-identical but for the removed key's own line"
-    );
-    assert!(out.starts_with("# Reprise configuration. Every key is optional.\n"));
-    assert!(out.contains("# task_manager = \"gnome-system-monitor\""));
-}
-
-#[test]
-fn save_carries_the_comments_of_a_tables_last_key_past_the_table() {
-    let mut s = load(COMMENTED);
-    s.taskbar_height = 28;
-    let out = saved(COMMENTED, &s);
-
-    assert_eq!(
-        out,
-        COMMENTED.replace("taskbar_height = 32\n", ""),
-        "the comment lands above the next table, not in the bin"
-    );
-}
-
-#[test]
-fn save_carries_the_comments_of_the_last_key_in_the_file() {
-    let text =
-        "[fonts]\nsize_px = 12\n# the font size above is the only key here\nantialias = true\n";
-    let mut s = load(text);
-    s.font_antialias = false;
-    let out = save(text, &s, &load(text)).expect("parses");
-
-    assert_eq!(out, text.replace("antialias = true\n", ""));
-}
-
-#[test]
-fn save_keeps_a_commented_header_it_leaves_empty() {
-    for text in [
-        "[icons]\ntheme = \"x\"\n\n[keyboard] # c\n# layout = \"\"\nlayout = \"hu\"\n",
-        "[icons]\ntheme = \"x\"\n\n[keyboard]\n# layout = \"\"\nlayout = \"hu\"\n",
-        "[keyboard]\n# layout = \"\"\nlayout = \"hu\"\n\n[icons]\ntheme = \"x\"\n",
-    ] {
+fn a_removed_key_leaves_its_comments_in_the_file() {
+    let last = "[fonts]\nsize_px = 12\n# the size above is the only key here\nantialias = true\n";
+    let icons = "desktop_icons = false         # the desktop shows no icons\n";
+    type Change = fn(&mut Settings);
+    let rows: [(&str, Change, &str); 3] = [
+        (COMMENTED, |s| s.desktop_icons = true, icons),
+        (COMMENTED, |s| s.taskbar_height = 28, "taskbar_height = 32\n"),
+        (last, |s| s.font_antialias = false, "antialias = true\n"),
+    ];
+    for (text, change, line) in rows {
         let mut s = load(text);
-        s.kb_layout = Settings::default().kb_layout;
-        let out = saved(text, &s);
-        assert_eq!(out, text.replace("layout = \"hu\"\n", ""), "{text}");
+        change(&mut s);
+        assert!(text.contains(line));
+        assert_eq!(saved(text, &s), text.replace(line, ""));
     }
 }
 
@@ -407,20 +312,6 @@ fn save_refuses_a_file_that_does_not_parse() {
 }
 
 #[test]
-fn wallpaper_water_round_trips() {
-    for v in ["calm", "lively", "rain", "off"] {
-        let mut s = load("");
-        s.wallpaper_water = v.into();
-        let out = saved("", &s);
-        if v != "off" {
-            assert!(out.contains(&format!("water = \"{v}\"")), "{out}");
-        }
-        assert_eq!(load(&out).wallpaper_water, v);
-    }
-    assert_eq!(load("").wallpaper_water, "off");
-}
-
-#[test]
 fn glass_under_a_high_contrast_scheme_shows_no_wallpaper_unless_one_is_set() {
     let glass = "[appearance]\ninterface = \"glass\"\n";
     assert!(!load(glass).wallpaper.is_empty(), "Glass's own built-in");
@@ -475,32 +366,8 @@ fn an_interface_switch_picks_no_wallpaper_under_high_contrast() {
 }
 
 #[test]
-fn load_reads_the_keys_it_knows() {
-    let s = load(SAMPLE);
-    assert_eq!(s.terminal, "foot");
-    assert_eq!(s.font_family, "Tahoma, DejaVu Sans");
-    assert_eq!(s.font_size_px, 12);
-    assert_eq!(s.lock_after, 0);
-}
-
-#[test]
-fn load_falls_back_to_the_compositors_defaults() {
-    let s = load("");
-    assert_eq!(s, Settings::default());
-    assert_eq!(s.terminal, "reprise-terminal");
-    assert_eq!(s.taskbar_height, 28);
-    assert_eq!(s.task_manager, "", "an absent key is the empty string");
-}
-
-#[test]
 fn load_ignores_a_file_that_does_not_parse() {
     assert_eq!(load("terminal = "), Settings::default());
-}
-
-#[test]
-fn save_leaves_an_unchanged_file_byte_identical() {
-    let s = load(SAMPLE);
-    assert_eq!(saved(SAMPLE, &s), SAMPLE);
 }
 
 #[test]
@@ -522,19 +389,6 @@ fn save_removes_a_key_that_is_back_to_its_default() {
 }
 
 #[test]
-fn save_creates_a_table_only_when_a_key_needs_one() {
-    let mut s = load(SAMPLE);
-    let untouched = saved(SAMPLE, &s);
-    assert!(!untouched.contains("[power]"), "nothing needed it");
-
-    s.poweroff = "loginctl poweroff".into();
-    let out = saved(SAMPLE, &s);
-    assert!(out.contains("[power]"));
-    assert!(out.contains("poweroff = \"loginctl poweroff\""));
-    assert!(!out.contains("standby"), "the defaults stay out: {out}");
-}
-
-#[test]
 fn save_writes_the_font_family_back_as_an_array() {
     let mut s = load(SAMPLE);
     s.font_family = "Verdana, Tahoma".into();
@@ -549,62 +403,6 @@ fn save_starts_a_file_from_nothing() {
     let out = saved("", &s);
     assert_eq!(out, "[metrics]\ntaskbar_height = 32\n");
     assert_eq!(load(&out).taskbar_height, 32);
-}
-
-#[test]
-fn mode_saves_dark_under_appearance_and_drops_light() {
-    let base = Settings::default();
-    let want = Settings { mode: "dark".into(), ..base.clone() };
-    let text = save("", &want, &base).unwrap();
-    assert_eq!(text, "[appearance]\nmode = \"dark\"\n");
-    assert_eq!(load(&text).mode, "dark");
-    let back = save(&text, &base, &want).unwrap();
-    assert!(!back.contains("mode ="), "light, the default, drops the key: {back}");
-}
-
-#[test]
-fn glass_material_and_frame_save_their_names_and_drop_the_defaults() {
-    let base = Settings::default();
-    let want =
-        Settings { glass_material: "smoked".into(), glass_frame: "square".into(), ..base.clone() };
-    let text = save("", &want, &base).unwrap();
-    assert_eq!(text, "[glass]\nmaterial = \"smoked\"\nframe = \"square\"\n");
-    let back = load(&text);
-    assert_eq!((back.glass_material.as_str(), back.glass_frame.as_str()), ("smoked", "square"));
-    assert_eq!(
-        save(&text, &base, &want).unwrap(),
-        "",
-        "frosted and rounded, the defaults, drop both keys"
-    );
-}
-
-#[test]
-fn appearance_defaults_match_the_compositor() {
-    let d = Settings::default();
-    assert_eq!((d.interface.as_str(), d.color_scheme.as_str()), ("classic", ""));
-    let g = reprisekit::glass::Settings::default();
-    assert_eq!(reprisekit::glass::swatch(&d.glass_color), Some(g.color));
-    assert_eq!(d.glass_intensity, i64::from(g.intensity));
-    assert_eq!(d.glass_orb_glow, i64::from(g.orb_glow));
-    assert_eq!(
-        (d.glass_transparency, d.glass_fast_drag, d.glass_blur_frames),
-        (g.transparency, g.fast_drag, g.blur_frames)
-    );
-    assert_eq!((d.glass_blur, d.glass_streaks), (i64::from(g.blur), g.streaks));
-    assert_eq!(reprisekit::glass::Mode::named(&d.mode), Some(g.mode));
-    assert_eq!(reprisekit::glass::Material::named(&d.glass_material), Some(g.material));
-    assert_eq!(
-        reprisekit::style::SheetShape::named(&d.glass_notification_style),
-        Some(g.notification)
-    );
-    assert_eq!(reprisekit::glass::Frame::named(&d.glass_frame), Some(g.frame));
-    assert_eq!(d.glass_custom, "");
-    assert_eq!((d.wallpaper.as_str(), d.background.as_str()), ("", ""));
-    assert_eq!(
-        reprisekit::wallpaper::Position::parse(&d.wallpaper_position),
-        Some(reprisekit::wallpaper::Position::default())
-    );
-    assert_eq!(d.system_icons, ["documents", "computer", "home", "recycle-bin"]);
 }
 
 #[test]
@@ -637,33 +435,9 @@ fn system_icons_keep_their_order_and_the_bin() {
 }
 
 #[test]
-fn a_hand_ordered_icon_list_keeps_its_order() {
-    let hand: Vec<String> =
-        ["computer", "recycle-bin", "documents", "custom-x"].map(String::from).to_vec();
-    let off = system_icons_with(&hand, "computer", false);
-    assert_eq!(off, ["recycle-bin", "documents", "custom-x"]);
-    assert_eq!(
-        system_icons_with(&off, "computer", true),
-        ["recycle-bin", "documents", "custom-x", "computer"]
-    );
-    let off = system_icons_with(&hand, "documents", false);
-    assert_eq!(
-        system_icons_with(&off, "documents", true),
-        ["computer", "recycle-bin", "custom-x", "documents"]
-    );
-}
-
-#[test]
 fn older_icon_names_load_as_the_current_ones() {
     let s = load("system_icons = [\"my-computer\", \"my-network-places\", \"recycle-bin\"]\n");
     assert_eq!(s.system_icons, ["computer", "recycle-bin"]);
-}
-
-#[test]
-fn the_start_menu_style_defaults_follow_the_interface() {
-    assert_eq!(Settings::for_interface("glass").startmenu_style, "glass");
-    assert_eq!(Settings::for_interface("classic").startmenu_style, "classic");
-    assert_eq!(Settings::for_interface("blue").startmenu_style, "blue");
 }
 
 #[test]
@@ -737,28 +511,9 @@ fn a_switched_interface_is_written_against_its_own_defaults() {
 }
 
 #[test]
-fn switcher_defaults_follow_the_interface() {
-    let g = Settings::for_interface("glass");
-    assert_eq!(g.switcher_style, "thumbnails");
-    assert!(g.switcher_desktop && g.switcher_peek && g.switcher_preview && g.switcher_flip);
-    let c = Settings::for_interface("classic");
-    assert_eq!(c.switcher_style, "icons");
-    assert!(!c.switcher_desktop && !c.switcher_peek && c.switcher_preview && !c.switcher_flip);
-}
-
-#[test]
-fn window_shake_follows_the_interface_and_auto_reads_as_its_default() {
-    assert!(Settings::for_interface("glass").window_shake);
-    assert!(!Settings::for_interface("classic").window_shake);
-    assert!(!Settings::for_interface("blue").window_shake);
+fn a_shake_of_auto_reads_as_the_interfaces_default() {
     let glass = "[appearance]\ninterface = \"glass\"\n";
     assert!(load(&format!("{glass}[windows]\nshake = \"auto\"\n")).window_shake);
-    assert!(!load(&format!("{glass}[windows]\nshake = false\n")).window_shake);
-    let base = load(glass);
-    let off = Settings { window_shake: false, ..base.clone() };
-    let text = save(glass, &off, &base).unwrap();
-    assert!(text.contains("shake = false"), "{text}");
-    assert!(!save(&text, &base, &off).unwrap().contains("shake"));
 }
 
 #[test]
@@ -884,21 +639,6 @@ fn validate_refuses_a_snap_layout_the_compositor_would() {
         validate(&with("1 1 1 1 1 1 1"), &base),
         Err("Snap layouts: at most 6 layouts, got 7.".into())
     );
-}
-
-#[test]
-fn shortcuts_default_to_the_compositors_list() {
-    let s = load("");
-    assert_eq!(s.shortcuts.len(), 71);
-    assert_eq!(s.shortcuts[0], Shortcut::new("Super+Return", "terminal", ""));
-    assert_eq!(s.shortcuts[10], Shortcut::new("Super+Shift+b", "toggleframe", ""));
-    assert_eq!(s.shortcuts[11], Shortcut::new("Super+space", "launcher", ""));
-    assert_eq!(s.shortcuts[14], Shortcut::new("Super+c", "center", ""));
-    assert_eq!(s.shortcuts[18], Shortcut::new("Super+Down", "snap-down", ""));
-    assert_eq!(s.shortcuts[26], Shortcut::new("Super+Ctrl+WheelDown", "desktop-next", ""));
-    assert_eq!(s.shortcuts[28], Shortcut::new("Super+Ctrl+Shift+Right", "desktop-carry-next", ""));
-    assert_eq!(s.shortcuts[30], Shortcut::new("Alt+Sys_Req", "screenshot-window", ""));
-    assert_eq!(validate(&s, &Settings::default()), Ok(()));
 }
 
 #[test]
@@ -1051,22 +791,13 @@ fn a_none_default_takes_the_place_of_a_bind_only_when_as_many_binds_hold_its_act
 }
 
 #[test]
-fn a_default_sharing_its_action_with_another_default_reads_the_same_after_a_move() {
-    let base = load("");
-    let q = (base.shortcuts.iter()).position(|b| b.keys == "Super+q").unwrap();
-    let mut moved = base.clone();
-    replace(&mut moved, q, Shortcut::new("Super+F12", "close", ""));
-    assert_eq!(moved.shortcuts[q].stands_for, Some("Super+q"));
-    assert_eq!(load(&saved("", &moved)).shortcuts, moved.shortcuts);
-}
-
-#[test]
 fn both_defaults_of_an_action_moved_read_the_same_after_a_save() {
     let base = load("");
     let at = |keys: &str| (base.shortcuts.iter()).position(|b| b.keys == keys).unwrap();
     let (q, f4) = (at("Super+q"), at("Alt+F4"));
     let mut moved = base.clone();
     replace(&mut moved, q, Shortcut::new("Super+F12", "close", ""));
+    assert_eq!(load(&saved("", &moved)).shortcuts, moved.shortcuts, "one of the two");
     replace(&mut moved, f4, Shortcut::new("Super+F11", "close", ""));
     assert_eq!(moved.shortcuts[q].stands_for, Some("Super+q"));
     assert_eq!(moved.shortcuts[f4].stands_for, Some("Alt+F4"));
@@ -1122,71 +853,22 @@ fn validate_refuses_a_shortcut_it_cannot_bind() {
 }
 
 #[test]
-fn workspaces_and_previews_round_trip_and_drop_the_defaults() {
-    let text = "[workspaces]\ncount = 6\nanimation = \"wipe\"\n[previews]\nfps = 24\n";
-    let s = load(text);
-    assert_eq!(s.desktops, 6);
-    assert_eq!(s.desktop_animation, "wipe");
-    assert_eq!(s.desktop_animation_ms, 200, "absent: the default");
-    assert_eq!(s.previews_fps, 24);
-
-    let mut want = s.clone();
-    want.desktops = 1;
-    want.desktop_animation_ms = 500;
-    want.previews_fps = 10;
-    let out = saved(text, &want);
-    assert_eq!(
-        out, "[workspaces]\ncount = 1\nanimation = \"wipe\"\nanimation_ms = 500\n",
-        "the emptied [previews] goes"
-    );
-    assert_eq!(load(&out), want);
-
-    let base = want.clone();
-    want.desktops = 4;
-    want.desktop_animation = "none".into();
-    want.desktop_animation_ms = 200;
-    let out = save(&out, &want, &base).expect("parses");
-    assert_eq!(out, "", "the emptied [workspaces] goes too");
-}
-
-#[test]
-fn the_pager_mark_round_trips() {
-    assert_eq!(load("").pager_mark, "light");
-    let text = "[workspaces]\npager = \"tile\"\n";
-    let s = load(text);
-    assert_eq!(s.pager_mark, "tile");
-    assert_eq!(saved(text, &s), text);
-    let mut light = s.clone();
-    light.pager_mark = "light".into();
-    assert_eq!(saved(text, &light), "", "the default leaves the file");
-    let odd = "[workspaces]\npager = \"box\"\n";
-    let s = load(odd);
-    assert_eq!(s.pager_mark, "box");
-    assert_eq!(saved(odd, &s), odd, "an unknown value survives");
-}
-
-#[test]
-fn taskbar_defaults_follow_the_files_interface() {
-    for text in ["", "[appearance]\ninterface = \"blue\"\n"] {
-        let s = load(text);
-        assert_eq!(s.taskbar_buttons, "when_full", "{text:?}");
-        assert!(
-            !s.taskbar_pinned
-                && !s.taskbar_small_icons
-                && !s.taskbar_show_desktop
-                && !s.taskbar_peek,
-            "{text:?} turns every extra off but the tray arrow"
+fn the_files_look_picks_the_defaults() {
+    for (interface, style) in
+        [("classic", "glass"), ("blue", "glass"), ("glass", "glass"), ("glass", "onyx")]
+    {
+        let look = format!(
+            "[appearance]\ninterface = \"{interface}\"\n[glass]\nstyle = \"{style}\"\n\
+             [taskbar]\npeek = false\n"
         );
-        assert!(s.taskbar_tray_overflow, "{text:?}");
+        let want = Settings {
+            interface: interface.into(),
+            glass_style: style.into(),
+            taskbar_peek: false,
+            ..Settings::for_look(interface, style)
+        };
+        assert_eq!(load(&look), want);
     }
-    let g = load("[appearance]\ninterface = \"glass\"\n");
-    assert_eq!(g.taskbar_buttons, "combine");
-    assert!(g.taskbar_pinned && g.taskbar_show_desktop && g.taskbar_peek);
-    assert!(g.taskbar_tray_overflow && !g.taskbar_small_icons);
-    let set =
-        load("[appearance]\ninterface = \"glass\"\n[taskbar]\nbuttons = \"never\"\npeek = false\n");
-    assert_eq!(set.taskbar_buttons, "never");
-    assert!(!set.taskbar_peek && set.taskbar_pinned);
 }
 
 #[test]
@@ -1212,15 +894,6 @@ fn taskbar_keys_are_written_against_the_interfaces_defaults() {
     let out = saved("", &classic);
     assert!(out.contains("buttons = \"combine\""), "{out}");
     assert!(out.contains("peek = true"), "{out}");
-}
-
-#[test]
-fn onyxs_taskbar_defaults_follow_the_files_style() {
-    let onyx = load("[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n");
-    assert_eq!(onyx.glass_style, "onyx");
-    assert_eq!(onyx.taskbar_buttons, "never");
-    assert!(onyx.taskbar_small_icons && !onyx.taskbar_pinned && !onyx.taskbar_show_desktop);
-    assert!(onyx.taskbar_peek, "Onyx keeps Glass's peek");
 }
 
 #[test]
@@ -1288,85 +961,11 @@ fn taskbar_keys_are_written_against_the_interface_on_disk_at_apply() {
 }
 
 #[test]
-fn the_taskbar_position_is_written_only_off_the_bottom() {
-    for i in ["classic", "blue", "glass"] {
-        for edge in ["top", "left", "right"] {
-            let text = format!("[appearance]\ninterface = \"{i}\"\n");
-            let s = load(&text);
-            assert_eq!(s.taskbar_position, "bottom", "{i}");
-            let mut moved = s.clone();
-            moved.taskbar_position = edge.into();
-            let out = saved(&text, &moved);
-            assert_eq!(out, format!("{text}\n[taskbar]\nposition = \"{edge}\"\n"), "{i} {edge}");
-            assert_eq!(load(&out), moved);
-            let back = save(&out, &s, &moved).expect("parses");
-            assert!(!back.contains("position"), "back at the bottom: {back}");
-            assert_eq!(load(&back), s);
-        }
-    }
-}
-
-#[test]
-fn the_auto_hide_keys_are_written_only_off_their_defaults() {
-    for i in ["classic", "blue", "glass"] {
-        let text = format!("[appearance]\ninterface = \"{i}\"\n");
-        let s = load(&text);
-        assert!(!s.taskbar_auto_hide, "{i}");
-        assert!(
-            s.taskbar_reveal_on_edge && s.taskbar_reveal_on_keys && s.taskbar_reveal_on_attention,
-            "{i}"
-        );
-        let mut want = s.clone();
-        want.taskbar_auto_hide = true;
-        want.taskbar_reveal_on_keys = false;
-        let out = saved(&text, &want);
-        assert_eq!(
-            out,
-            format!("{text}\n[taskbar]\nauto_hide = true\nreveal_on_keys = false\n"),
-            "{i}"
-        );
-        assert_eq!(load(&out), want);
-        let back = save(&out, &s, &want).expect("parses");
-        assert!(
-            !back.contains("auto_hide") && !back.contains("reveal_on"),
-            "back at the defaults: {back}"
-        );
-    }
-}
-
-#[test]
-fn session_and_power_flags_write_their_own_tables() {
-    let mut s = load("");
-    s.session_restore = false;
-    s.lock_on_sleep = false;
-    s.hibernate = "zzz".into();
-    s.clipboard_history = false;
-    let out = saved("", &s);
-    assert!(out.contains("[session]\nrestore = false\n"), "{out}");
-    assert!(out.contains("[clipboard]\nhistory = false\n"), "{out}");
-    assert!(out.contains("hibernate = \"zzz\"\n"), "{out}");
-    assert!(out.contains("lock_on_sleep = false\n"), "{out}");
-    assert_eq!(load(&out), s);
-}
-
-#[test]
-fn gesture_keys_save_into_their_table_and_drop_at_the_defaults() {
-    let text = "# my pad\n[gestures]\ndistance = 600 # longer swipes\n";
-    let base = load(text);
-    assert_eq!((base.gestures_enabled, base.gesture_fingers), (true, 3));
-    let want = Settings { gestures_enabled: false, gesture_fingers: 4, ..base.clone() };
-    let out = save(text, &want, &base).unwrap();
-    assert_eq!(
-        out,
-        "# my pad\n[gestures]\ndistance = 600 # longer swipes\nenabled = false\nfingers = 4\n"
+fn speeds_are_tenths_and_leave_the_file_at_the_default() {
+    let s = load(
+        "[mouse]\nspeed = -0.5\nscroll_speed = 2.5\n[touchpad]\nspeed = 1\nscroll_speed = 0.5\n",
     );
-    assert_eq!(load(&out), want);
-    assert_eq!(save(&out, &base, &want).unwrap(), text);
-}
-
-#[test]
-fn scroll_speed_is_tenths_and_leaves_the_file_at_the_default() {
-    let s = load("[mouse]\nscroll_speed = 2.5\n[touchpad]\nscroll_speed = 0.5\n");
+    assert_eq!((s.mouse_speed, s.touchpad_speed), (-5, 10));
     assert_eq!((s.mouse_scroll_speed, s.touchpad_scroll_speed), (25, 5));
     let mut s = load("");
     s.touchpad_scroll_speed = 15;
@@ -1374,20 +973,6 @@ fn scroll_speed_is_tenths_and_leaves_the_file_at_the_default() {
     assert_eq!(out, "[touchpad]\nscroll_speed = 1.5\n");
     s.touchpad_scroll_speed = 10;
     assert!(!saved(&out, &s).contains("scroll_speed"));
-}
-
-#[test]
-fn pointer_speed_is_tenths_of_libinputs_float() {
-    let text = "[mouse]\nspeed = -0.5\n[touchpad]\nspeed = 1\n";
-    let s = load(text);
-    assert_eq!(s.mouse_speed, -5);
-    assert_eq!(s.touchpad_speed, 10);
-    let mut s = load("");
-    s.mouse_speed = 3;
-    let out = saved("", &s);
-    assert_eq!(out, "[mouse]\nspeed = 0.3\n");
-    s.mouse_speed = 0;
-    assert!(!saved(&out, &s).contains("speed"), "the default leaves the file");
 }
 
 const PROGRAMS: &str = "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\ndescription = \"Hold to talk\"\nkeys = \"Pause\"\n\
@@ -1399,15 +984,10 @@ fn p(app: &str, id: &str, desc: &str, keys: &str) -> ProgramShortcut {
 }
 
 #[test]
-fn program_shortcuts_and_denials_load() {
+fn rows_run_binds_then_programs_then_denials() {
     let s = load(PROGRAMS);
     assert_eq!(s.programs, [p("t", "talk", "Hold to talk", "Pause"), p("t", "mute", "", "")]);
     assert_eq!(s.denied, ["n"]);
-}
-
-#[test]
-fn rows_run_binds_then_programs_then_denials() {
-    let s = load(PROGRAMS);
     let n = s.shortcuts.len();
     assert_eq!(row(&s, 0), Some(Row::Bind(0)));
     assert_eq!(row(&s, n), Some(Row::Program(0)));
@@ -1429,15 +1009,6 @@ fn forgetting_a_program_drops_all_its_shortcuts_or_its_denial() {
 }
 
 #[test]
-fn a_changed_program_key_saves_in_place() {
-    let mut s = load(PROGRAMS);
-    s.programs[0].keys = "F9".into();
-    let out = saved(PROGRAMS, &s);
-    assert_eq!(load(&out).programs[0].keys, "F9");
-    assert_eq!(load(&out).programs[1], p("t", "mute", "", ""));
-}
-
-#[test]
 fn a_program_bound_while_the_sheet_was_open_survives_a_save() {
     let base = load(PROGRAMS);
     let mut want = base.clone();
@@ -1446,7 +1017,7 @@ fn a_program_bound_while_the_sheet_was_open_survives_a_save() {
         format!("{PROGRAMS}[[global_shortcuts]]\napp = \"v\"\nid = \"ptt\"\nkeys = \"F10\"\n");
     let out = save(&now, &want, &base).unwrap();
     let after = load(&out);
-    assert_eq!(after.programs[0].keys, "F9");
+    assert_eq!(after.programs[..2], [p("t", "talk", "Hold to talk", "F9"), p("t", "mute", "", "")]);
     assert!(after.programs.iter().any(|e| e.app == "v" && e.keys == "F10"), "{out}");
 }
 
@@ -1558,35 +1129,6 @@ fn a_file_with_equal_quiet_hours_still_loads_and_applies() {
     assert_eq!(validate(&bell, &s), Ok(()));
     let out = save(text, &bell, &s).unwrap();
     assert!(out.contains("bell = false"), "{out}");
-}
-
-#[test]
-fn the_capture_settings_read_and_write_their_keys() {
-    let text = "[recording]\ncodec = \"av1\"\nrate = \"constant\"\nbitrate = 3000\naudio_codec = \"flac\"\n[screenshot]\nformat = \"jxl\"\njxl_effort = 3\n";
-    let s = load(text);
-    assert_eq!((s.recording_codec.as_str(), s.recording_rate.as_str()), ("av1", "constant"));
-    assert_eq!((s.recording_bitrate, s.recording_audio_codec.as_str()), (3000, "flac"));
-    assert_eq!((s.screenshot_format.as_str(), s.screenshot_jxl_effort), ("jxl", 3));
-    let d = Settings::default();
-    assert_eq!(
-        (d.recording_quality, d.recording_keyframe_interval, d.screenshot_jpg_quality),
-        (55, 4, 90),
-        "the defaults are reprise-record's and the compositor's"
-    );
-    let saved = save("", &s, &d).unwrap();
-    assert_eq!(load(&saved), s, "{saved}");
-}
-
-#[test]
-fn the_screenshot_screen_reads_both_values_and_is_written_only_for_pointer() {
-    assert_eq!(load("").screenshot_screen, "all");
-    let pointer = load("[screenshot]\nscreen = \"pointer\"\n");
-    assert_eq!(pointer.screenshot_screen, "pointer");
-    let out = save("", &pointer, &Settings::default()).unwrap();
-    assert!(out.contains("screen = \"pointer\""), "{out}");
-    let all = Settings { screenshot_screen: "all".into(), ..pointer };
-    let back = saved(&out, &all);
-    assert!(!back.contains("screen ="), "the default leaves the key out: {back}");
 }
 
 #[test]

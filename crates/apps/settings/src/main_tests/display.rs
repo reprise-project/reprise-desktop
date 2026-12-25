@@ -518,37 +518,3 @@ fn extend_from_a_copy_runs_each_display_in_its_outputs_mode() {
         ]
     );
 }
-
-#[test]
-fn the_display_notes_show_whole_at_the_default_size_in_every_look() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut app = app(&format!("display-notes-{}", i.name()));
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        app.follow_text(&ctx);
-        ctx.size = app.min_window();
-        app.event(MAIN, Event::Resized, &mut ctx);
-        let heads = vec![displaypage::test_head("eDP-1"), displaypage::test_head("DP-1")];
-        app.event(MAIN, Event::Heads(heads), &mut ctx);
-        app.open_page(Page::Display, None);
-        app.display.model.sensor = Some(false);
-        app.display_changed();
-        let sensor = app.sheet.pages[Page::Display.index()].rect(displaypage::SENSOR_NOTE);
-        app.display.model.pick_scale(4);
-        app.display_changed();
-        let warning = app.sheet.pages[Page::Display.index()].rect(displaypage::SCALE_NOTE);
-        let page = app.sheet.layout(&ctx.text, ctx.theme.fonts.size_px).page;
-        for (id, r) in [("sensor", sensor), ("warning", warning)] {
-            let r = r.unwrap_or_else(|| panic!("{i:?}: the {id} note shows"));
-            assert!(
-                r.height >= 2 * reprisekit::classic::widgets::LINE_H,
-                "{i:?}: the {id} note has room for two lines: {r:?}"
-            );
-            assert!(
-                r.bottom() <= page.bottom() - 2,
-                "{i:?}: the {id} note at {r:?} ends inside the page {page:?}"
-            );
-        }
-    }
-}

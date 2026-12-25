@@ -247,20 +247,6 @@ mod tests {
     }
 
     #[test]
-    fn the_zoom_note_names_the_default_keys() {
-        let binds: Vec<Shortcut> =
-            (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
-        let sentence = "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x";
-        assert_eq!(
-            zoom_note(&binds),
-            (
-                format!("{sentence}. The Shortcuts page changes these keys."),
-                Some(format!("{sentence}."))
-            )
-        );
-    }
-
-    #[test]
     fn the_reader_note_names_its_keys() {
         let binds: Vec<Shortcut> =
             (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
@@ -275,6 +261,11 @@ mod tests {
             Shortcut::new("Super+KP_Add", "zoom-in", ""),
             Shortcut::new("Ctrl+Alt+Home", "zoom-reset", ""),
         ];
+        let defaults: Vec<Shortcut> =
+            (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
+        let short = "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x.";
+        let long = format!("{short} The Shortcuts page changes these keys.");
+        assert_eq!(zoom_note(&defaults), (long, Some(short.to_string())));
         assert_eq!(
             zoom_note(&binds).0,
             "Ctrl+Alt++ or Super+KP Add zooms in, up to 8x and Ctrl+Alt+Home goes back to 1x. \

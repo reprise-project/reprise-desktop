@@ -81,25 +81,6 @@ fn the_sheet_reopens_on_the_page_it_shows() {
 }
 
 #[test]
-fn focus_on_a_control_that_left_power_opens_its_page() {
-    let args = |v: &[&str]| page_arg(v.iter().map(|s| s.to_string())).map(|a| a.0);
-    assert_eq!(args(&["--page", "power", "--focus", "standby"]), Some(Entry::Page(Page::Advanced)));
-    assert_eq!(
-        args(&["--page", "power", "--focus", "low_space_percent"]),
-        Some(Entry::Page(Page::Advanced))
-    );
-    assert_eq!(
-        args(&["--page", "power", "--focus", "lock_after"]),
-        Some(Entry::Page(Page::ScreenSaverLock))
-    );
-    assert_eq!(
-        args(&["--page", "power", "--focus", "screen_off_after"]),
-        Some(Entry::Program("reprise-power.desktop")),
-        "screen off is Power Options' own"
-    );
-}
-
-#[test]
 fn help_and_unknown_arguments_get_the_usage_instead_of_a_window() {
     let args = |v: &[&str]| usage_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     assert_eq!(args(&["--help"]), Some(Usage::Help));
@@ -156,6 +137,15 @@ fn focus_on_a_moved_control_opens_its_new_page() {
         Some((Entry::Page(Page::Shortcuts), Some("sc_add".into()))),
         "the shortcut list's controls left the Keyboard page"
     );
+    for (id, entry) in [
+        ("standby", Entry::Page(Page::Advanced)),
+        ("low_space_percent", Entry::Page(Page::Advanced)),
+        ("lock_after", Entry::Page(Page::ScreenSaverLock)),
+        ("screen_off_after", Entry::Program("reprise-power.desktop")),
+    ] {
+        let got = args(&["--page", "power", "--focus", id]).map(|a| a.0);
+        assert_eq!(got, Some(entry), "{id} left the Power page");
+    }
     let mut a = app("moved-focus");
     a.open_page(Page::Privacy, Some("clipboard_history"));
     let page = a.sheet.open();

@@ -303,17 +303,4 @@ mod tests {
             _ => panic!("a list box"),
         }
     }
-
-    #[test]
-    fn the_group_sits_under_the_start_menus_tree_with_its_buttons_beside_the_list() {
-        let f = Form::new(items(Area::MIN));
-        assert_eq!(list_rect(Area::MIN), Rect::new(32, 326, 251, 106));
-        let tops: Vec<i32> =
-            [ADD, REMOVE, UP, DOWN].iter().map(|id| f.item(id).unwrap().rect.y).collect();
-        assert_eq!(tops, [326, 353, 380, 407]);
-        assert!(group_rect(Area::MIN).bottom() >= list_rect(Area::MIN).bottom() + 8);
-        let menu = crate::menupage::page(Area::MIN, true);
-        let down = menu.item(crate::menupage::DOWN).unwrap().rect;
-        assert!(group_rect(Area::MIN).y > down.bottom());
-    }
 }

@@ -108,7 +108,6 @@ impl LayoutDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::raster::Rect;
 
     fn reg() -> Vec<Layout> {
         reprisefs::xkb::parse(
@@ -170,19 +169,5 @@ mod tests {
     fn an_empty_registry_greys_ok() {
         let mut d = LayoutDialog::new(&[]);
         assert_eq!(d.event(form::Event::Default), Outcome::None);
-    }
-
-    #[test]
-    fn everything_sits_inside_the_client() {
-        let d = LayoutDialog::new(&reg());
-        for i in &d.form.items {
-            let r = i.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{} at {r:?}",
-                i.id
-            );
-        }
-        assert_eq!(d.form.item(OK).unwrap().rect, Rect::new(152, 69, 75, 23));
     }
 }

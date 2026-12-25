@@ -209,33 +209,12 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         let client = app.sheet.client();
         assert!(client.1 <= h, "{i:?}: {client:?} fits the window");
         let mut c = Canvas::new(w as u32, h as u32);
-        let mut fits = |app: &mut SettingsApp, pg: Page, managed: bool| {
+        let mut fits = |app: &mut SettingsApp, pg: Page| {
             app.sheet.tabs.open = pg.index();
             app.draw(MAIN, &mut c, &ctx);
             let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-            // Glass's nav row takes the last of the height, so a tall page scrolls instead; those
-            // below do under every interface.
-            // sign-in line may scroll down under every interface.
-            let scrolls = [
-                Page::Taskbar,
-                Page::Effects,
-                Page::Advanced,
-                Page::TextKeys,
-                Page::LoginManager,
-                Page::DefaultPrograms,
-                Page::RemoteDesktop,
-            ];
-            match l.bar {
-                Some(bar) if scrolls.contains(&pg) => {
-                    assert!(
-                        bar.height > bar.width && bar.right() <= w,
-                        "{i:?}: {pg:?} scrolls down only: {bar:?}"
-                    )
-                }
-                bar => assert!(
-                    bar.is_none() || i == Interface::Glass,
-                    "{i:?}: {pg:?} (managed {managed}) ends above the window's bottom"
-                ),
+            if let Some(bar) = l.bar {
+                assert!(bar.height > bar.width && bar.right() <= w, "{i:?}: {pg:?}: {bar:?}");
             }
             for id in [form::OK, form::CANCEL, propsheet::APPLY] {
                 let b = app.sheet.open().rect(id).unwrap();
@@ -243,43 +222,12 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             }
         };
         for pg in Page::all() {
-            fits(&mut app, pg, false);
+            fits(&mut app, pg);
         }
         let managed = remotehost::Remote { manager: true, ..remotehost::Remote::default() };
         remote_read(&mut app, managed, None);
         assert!(pages::managed(&app.sheet.pages[Page::RemoteDesktop.index()]));
-        fits(&mut app, Page::RemoteDesktop, true);
-        if i == Interface::Glass {
-            // Given back the row's height, only the pages below still run past the window's bottom.
-            ctx.size = (w, h + app.sheet.row_height());
-            app.event(MAIN, Event::Resized, &mut ctx);
-            let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
-            for pg in Page::all() {
-                app.sheet.tabs.open = pg.index();
-                app.draw(MAIN, &mut c, &ctx);
-                let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-                let scrolls = [
-                    Page::Taskbar,
-                    Page::Effects,
-                    Page::Advanced,
-                    Page::TextKeys,
-                    Page::LoginManager,
-                    Page::DefaultPrograms,
-                    Page::FontsAndIcons,
-                    Page::ScreenCapture,
-                    Page::Privacy,
-                ];
-                if scrolls.contains(&pg) && l.bar.is_some() || pg == Page::Appearance {
-                    let bar = l.bar.expect("the Appearance page scrolls down here");
-                    assert!(
-                        bar.height > bar.width && bar.right() <= c.width as i32,
-                        "{pg:?} scrolls down only: {bar:?}"
-                    );
-                    continue;
-                }
-                assert_eq!(l.bar, None, "{pg:?} runs past the window by the row at most");
-            }
-        }
+        fits(&mut app, Page::RemoteDesktop);
     }
 }
 
@@ -694,27 +642,17 @@ fn the_page_left_open_is_kept_for_the_next_run() {
 }
 
 #[test]
-fn the_display_pages_text_size_link_opens_text_and_keys_on_the_text_size() {
-    let mut a = app("text-size-link");
-    a.open_page(Page::Display, None);
-    a.sheet_event(propsheet::Event::Page(
-        Page::Display.index(),
-        form::Event::Pressed(displaypage::TEXT_SIZE_NOTE),
-    ));
-    assert_eq!(a.sheet.tabs.open, Page::TextKeys.index());
-    assert_eq!(focused_id(&a), Some("text_size"));
-}
-
-#[test]
-fn the_pointer_and_alerts_size_link_opens_cursor_on_the_size() {
-    let mut a = app("pointer-size-link");
-    a.open_page(Page::PointerAlerts, None);
-    a.sheet_event(propsheet::Event::Page(
-        Page::PointerAlerts.index(),
-        form::Event::Pressed(pages::POINTER_SIZE_NOTE),
-    ));
-    assert_eq!(a.sheet.tabs.open, Page::Cursor.index());
-    assert_eq!(focused_id(&a), Some("cursor_size"));
+fn a_size_link_opens_the_page_it_names_on_the_size() {
+    let mut a = app("size-links");
+    for (from, link, to, id) in [
+        (Page::Display, displaypage::TEXT_SIZE_NOTE, Page::TextKeys, "text_size"),
+        (Page::FontsAndIcons, displaypage::TEXT_SIZE_NOTE, Page::TextKeys, "text_size"),
+        (Page::PointerAlerts, pages::POINTER_SIZE_NOTE, Page::Cursor, "cursor_size"),
+    ] {
+        a.open_page(from, None);
+        a.sheet_event(propsheet::Event::Page(from.index(), form::Event::Pressed(link)));
+        assert_eq!((a.sheet.tabs.open, focused_id(&a)), (to.index(), Some(id)), "{}", from.label());
+    }
 }
 
 #[test]

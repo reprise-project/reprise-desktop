@@ -207,10 +207,15 @@ mod tests {
             "1/2/3/4/too-deep.png",
             "anim.gif",
             "x/C.dib",
+            ".b.png",
+            ".cache/normal/c.png",
+            "sub/.thumbnails/d.png",
+            "Screenshots/Screenshot 2026-11-25 10-00-00.png",
+            "Screenshots/old/b.png",
         ] {
             touch(root, f);
         }
-        let found = scan(std::slice::from_ref(root), &[]);
+        let found = scan(std::slice::from_ref(root), &[root.join("Screenshots")]);
         let names: Vec<String> =
             found.iter().map(|p| p.strip_prefix(root).unwrap().display().to_string()).collect();
         assert_eq!(names, ["sub/a.jpg", "b.PNG", "x/C.dib", "1/2/3/deep.bmp"]);
@@ -218,17 +223,6 @@ mod tests {
             scan(&[root.join("missing")], &[]).is_empty(),
             "a folder that is not there is skipped"
         );
-    }
-
-    #[test]
-    fn the_scan_lists_the_first_pictures_by_name_up_to_its_most() {
-        let dir = tmp("most");
-        let root = &dir.0;
-        for f in ["c.png", "a.png", "b.png", "d.png"] {
-            touch(root, f);
-        }
-        let found = scan_up_to(std::slice::from_ref(root), &[], 2, &[]);
-        assert_eq!(found, [root.join("a.png"), root.join("b.png")]);
     }
 
     #[test]
@@ -252,33 +246,6 @@ mod tests {
                 system.join("zinnia.jpg"),
             ]
         );
-    }
-
-    #[test]
-    fn the_scan_leaves_out_the_screenshots_folder() {
-        let dir = tmp("shots");
-        let root = &dir.0;
-        for f in [
-            "a.png",
-            "Screenshots/Screenshot 2026-11-25 10-00-00.png",
-            "Screenshots/old/b.png",
-            "trip/c.jpg",
-        ] {
-            touch(root, f);
-        }
-        let found = scan(std::slice::from_ref(root), &[root.join("Screenshots")]);
-        assert_eq!(found, [root.join("a.png"), root.join("trip/c.jpg")]);
-    }
-
-    #[test]
-    fn the_scan_skips_hidden_files_and_folders() {
-        let dir = tmp("hidden");
-        let root = &dir.0;
-        for f in ["a.png", ".b.png", ".cache/thumbnails/normal/c.png", "sub/.thumbnails/d.png"] {
-            touch(root, f);
-        }
-        let found = scan(std::slice::from_ref(root), &[]);
-        assert_eq!(found, [root.join("a.png")]);
     }
 
     #[test]

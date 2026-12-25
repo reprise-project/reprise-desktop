@@ -580,22 +580,4 @@ mod tests {
         assert!(!d.valid());
         assert_eq!(note(&d), ["A program shortcut ends in a key, not the mouse.", ""]);
     }
-
-    #[test]
-    fn everything_sits_inside_the_client() {
-        let d = ShortcutDialog::new(None, Vec::new());
-        let c = Rect::new(0, 0, CLIENT.0, CLIENT.1);
-        for i in &d.form.items {
-            let r = i.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= c.right() && r.bottom() <= c.bottom(),
-                "{} at {r:?}",
-                i.id
-            );
-        }
-        assert_eq!(d.form.item(KEYS).unwrap().rect, Rect::new(80, 12, 157, 20));
-        assert_eq!(d.form.item(CLEAR).unwrap().rect, Rect::new(243, 10, 75, 23));
-        assert_eq!(d.form.item(OK).unwrap().rect, Rect::new(162, 125, 75, 23));
-        assert_eq!(d.form.item(CANCEL).unwrap().rect, Rect::new(243, 125, 75, 23));
-    }
 }

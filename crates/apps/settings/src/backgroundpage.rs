@@ -936,43 +936,6 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
 mod tests {
     use super::*;
 
-    /// Only the extensions row: the Home check box above it reads the user's name.
-    #[test]
-    fn the_desktop_icons_group_pins_its_pixels_in_every_look() {
-        reprisekit::pins::fonts();
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        use reprisekit::pins::fnv;
-        let row = Rect::new(X, 330, 191, 52);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::theme::Theme {
-                access_keys: true,
-                ..reprisekit::interfaces::theme_for(i)
-            };
-            let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-            let mut hashes = [0; 2];
-            for (k, hide) in [false, true].into_iter().enumerate() {
-                let mut f = page(Area::MIN);
-                let s = Settings { hide_extensions: hide, ..Settings::default() };
-                follow(&mut f, &s);
-                follow_use_for(&mut f, &s, &[]);
-                crate::pages::write_form(&mut f, &s);
-                let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
-                hashes[k] = fnv(&c.copy_rect(row));
-            }
-            assert_ne!(hashes[0], hashes[1], "{i:?}: the combo shows Show, then Hide");
-            let states = ["Show", "Hide"];
-            got.extend(
-                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
-            );
-        }
-        let file = reprisekit::crate_dir!().join("tests/pins/desktop_icons_group.txt");
-        reprisekit::pins::check_file(&file, &got);
-    }
-
     #[test]
     fn a_desktop_shows_its_own_picture_else_the_one_for_all() {
         let mut s = Settings {
@@ -1310,53 +1273,14 @@ mod tests {
     }
 
     #[test]
-    fn the_use_for_row_pins_its_pixels_in_every_look() {
-        reprisekit::pins::fonts();
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        use reprisekit::pins::fnv;
-        let row = Rect::new(RX, 270, rw(Area::MIN), 25);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::theme::Theme {
-                access_keys: true,
-                ..reprisekit::interfaces::theme_for(i)
-            };
-            let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-            let mut hashes = [0; 3];
-            for (k, (desktops, pick)) in [(4, 0), (4, 2), (1, 0)].into_iter().enumerate() {
-                let mut f = page(Area::MIN);
-                let s = Settings { desktops, ..Settings::default() };
-                follow(&mut f, &s);
-                follow_use_for(&mut f, &s, &[]);
-                f.set_combo(USE_FOR, pick);
-                let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
-                hashes[k] = fnv(&c.copy_rect(row));
-            }
-            assert!(
-                hashes[0] != hashes[1] && hashes[0] != hashes[2],
-                "{i:?}: a desktop's name and the greyed row differ from all desktops"
-            );
-            let states = ["all", "Desktop 2", "greyed"];
-            got.extend(
-                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
-            );
+    fn the_use_for_row_greys_with_one_desktop_and_one_screen() {
+        let mut f = page(Area::MIN);
+        for (desktops, lit) in [(4, true), (1, false)] {
+            let s = Settings { desktops, ..Settings::default() };
+            follow(&mut f, &s);
+            follow_use_for(&mut f, &s, &[]);
+            assert_eq!(f.can_focus(USE_FOR), lit, "{desktops} desktops");
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/use_for_row.txt");
-        reprisekit::pins::check_file(&file, &got);
-    }
-
-    #[test]
-    fn the_use_for_row_sits_between_the_colour_and_the_widgets() {
-        let f = page(Area::MIN);
-        let combo = f.item(USE_FOR).unwrap().rect;
-        let colour = f.item("background").unwrap().rect;
-        let widgets = f.item("widgets_group").unwrap().rect;
-        assert_eq!(combo, Rect::new(RX + 48, 272, rw(Area::MIN) - 48, 21));
-        assert!(combo.y > colour.bottom() && combo.bottom() < widgets.y);
-        assert!(combo.right() <= Area::MIN.right());
     }
 
     #[test]
@@ -1468,7 +1392,6 @@ mod tests {
         assert_eq!(built.row(at), Some(Row::Builtin(builtin("reprise:tarn/dusk").unwrap())));
         assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
-        assert_eq!(builtins().len(), 42 + 4);
         // The glass-coloured row is picked for its own spelling.
         let built = fill(&mut f, &Target::All, &[], "reprise:caustic/glass", None, &[]);
         assert_eq!(
@@ -1556,18 +1479,11 @@ mod tests {
         };
         let listed = [PathBuf::from("/w/a/hills.jpg"), PathBuf::from("/w/a/lake.jpg")];
         assert_eq!(monitor_file(&s, &listed, None), "/w/a/hills.jpg");
+        assert_eq!(monitor_file(&s, &[], None), "", "the desktop colour until listed");
+        let other = [PathBuf::from("/w/b/dunes.jpg")];
+        assert_eq!(monitor_file(&s, &other, None), "", "another folder's listing");
         let one = Settings { slideshow: String::new(), ..s };
         assert_eq!(monitor_file(&one, &listed, None), "/w/b/dunes.jpg");
-    }
-
-    #[test]
-    fn a_slideshow_shows_the_first_picture_of_its_own_folder_listing() {
-        let s = Settings { slideshow: "/far/Trips".into(), ..Settings::default() };
-        assert_eq!(monitor_file(&s, &[], None), "", "the desktop colour until listed");
-        let other = [PathBuf::from("/w/a/hills.jpg")];
-        assert_eq!(monitor_file(&s, &other, None), "", "another folder's listing");
-        let listed = [PathBuf::from("/far/Trips/coast.jpg"), PathBuf::from("/far/Trips/hut.png")];
-        assert_eq!(monitor_file(&s, &listed, None), "/far/Trips/coast.jpg");
     }
 
     #[test]

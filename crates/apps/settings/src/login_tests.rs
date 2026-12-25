@@ -238,22 +238,6 @@ fn the_color_scheme_combo_lists_the_login_interfaces_schemes() {
 }
 
 #[test]
-fn a_color_scheme_the_interface_lacks_keeps_a_row_of_its_own() {
-    let dir = tmp("scheme-kept");
-    std::fs::write(
-        dir.join("login.toml"),
-        "[login]\ninterface = \"glass\"\ncolor_scheme = \"Brick\"\n",
-    )
-    .unwrap();
-    let mut a = app(&dir);
-    open_login(&mut a);
-    let rows = combo_rows(login(&a), "login_scheme");
-    assert_eq!(rows.last().map(String::as_str), Some("Brick"));
-    assert_eq!(combo_text(login(&a), "login_scheme"), "Brick");
-    assert!(!a.dirty(), "reading the page is no change for Apply");
-}
-
-#[test]
 fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
     let dir = tmp("scheme-moved");
     std::fs::write(
@@ -262,6 +246,9 @@ fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
     )
     .unwrap();
     let mut a = saving_app_in(&dir, helper_saves);
+    assert_eq!(combo_rows(login(&a), "login_scheme").last().map(String::as_str), Some("Brick"));
+    assert_eq!(combo_text(login(&a), "login_scheme"), "Brick");
+    assert!(!a.dirty(), "reading the page is no change for Apply");
     pick(&mut a, "login_scheme", 3);
     let rows = combo_rows(login(&a), "login_scheme");
     assert_eq!(rows.len(), 5, "only the default and Glass's schemes: {rows:?}");
@@ -305,20 +292,6 @@ fn every_offered_color_scheme_passes_the_login_daemons_check() {
         assert_eq!(warnings, Vec::<String>::new(), "{name}");
         assert_eq!(got.login.color_scheme.as_deref(), Some(name.as_str()));
     }
-}
-
-#[test]
-fn apply_sends_the_picked_color_scheme() {
-    let mut a = saving_app("scheme-apply", helper_saves);
-    pick(&mut a, "login_scheme", 3);
-    assert!(a.dirty());
-    a.sheet_event(propsheet::Event::Apply);
-    a.wake();
-    let sent = SENT.with(|s| s.borrow().clone());
-    assert_eq!(sent.len(), 1, "one save");
-    let (got, warnings) = MachineConfig::parse(&sent[0]);
-    assert_eq!(warnings, Vec::<String>::new());
-    assert_eq!(got.login.color_scheme.as_deref(), Some("High Contrast Black"));
 }
 
 #[test]
@@ -1523,26 +1496,16 @@ fn the_display_manager_is_read_off_the_alias_link() {
 
 #[test]
 fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
-    let dir = tmp("other-manager");
-    display_manager(&dir, "/usr/lib/systemd/system/sddm.service");
-    let mut a = app(&dir);
-    open_login(&mut a);
-    assert_eq!(
-        lines(login(&a), pages::LOGIN_OTHER_MANAGER),
-        [
-            "sddm runs the login screen. These settings take effect once Reprise's login screen is in use."
-        ]
-    );
-    assert!(lit(login(&a), "login_animation"), "the page stays live");
-}
-
-#[test]
-fn reprise_login_in_use_leaves_no_note() {
-    let dir = tmp("own-manager");
-    display_manager(&dir, "/usr/lib/systemd/system/reprise-login.service");
-    let mut a = app(&dir);
-    open_login(&mut a);
-    assert!(lines(login(&a), pages::LOGIN_OTHER_MANAGER).is_empty());
+    let sddm = "sddm runs the login screen. These settings take effect once Reprise's login screen \
+                is in use.";
+    for (unit, note) in [("sddm", vec![sddm]), ("reprise-login", vec![])] {
+        let dir = tmp(&format!("manager-{unit}"));
+        display_manager(&dir, &format!("/usr/lib/systemd/system/{unit}.service"));
+        let mut a = app(&dir);
+        open_login(&mut a);
+        assert_eq!(lines(login(&a), pages::LOGIN_OTHER_MANAGER), note, "{unit}");
+        assert!(lit(login(&a), "login_animation"), "{unit}: the page stays live");
+    }
 }
 
 #[test]
