@@ -2771,12 +2771,16 @@ fn test_shell(events: Events, proc: &std::path::Path) -> Shell {
     Shell { kept: Arc::new(test_kept(events)), host_only: HostOnly::under(proc) }
 }
 
-/// The tray serving `shell` on `bus`, its unique name, and a peer.
-async fn serving(bus: &reprisebus::testbus::Bus, shell: Shell) -> (Connection, String, Connection) {
+/// The tray serving `object` at `path` on `bus`, its unique name, and a peer.
+async fn serving(
+    bus: &reprisebus::testbus::Bus,
+    path: &str,
+    object: impl zbus::object_server::Interface,
+) -> (Connection, String, Connection) {
     let connect = || zbus::connection::Builder::address(bus.1.as_str());
     // `ObjectServer::at` on a live connection drops a call that comes in before its first task has
     // run.
-    let tray = connect().serve_at(reprisebus::tray::PATH, shell).build().await.unwrap();
+    let tray = connect().serve_at(path, object).build().await.unwrap();
     let peer = connect().method_timeout(CEILING).build().await.unwrap();
     let name = tray.unique_name().unwrap().to_string();
     (tray, name, peer)
@@ -2805,20 +2809,20 @@ fn empty_of<'s>(fields: impl Iterator<Item = &'s zbus::Signature>) -> zbus::Stru
     all.build().unwrap()
 }
 
-/// Calls each method that the interface lists with empty arguments, the tray reading processes
-/// under `proc`. The error name of each (None for a reply), and how many events came of them.
-fn shell_calls(
+/// Calls each method that `object` lists for its interface with empty arguments. The error name of
+/// each (None for a reply), and how many `events` came of them.
+fn calls_of<I: zbus::object_server::Interface>(
     bus: &reprisebus::testbus::Bus,
-    proc: &std::path::Path,
+    path: &str,
+    object: I,
+    events: Receiver<TrayEvent>,
 ) -> (HashMap<String, Option<String>>, usize) {
-    let (tx, events) = test_events();
-    let shell = test_shell(tx, proc);
     // An event dropped here ends its question without an answer.
     let counter = std::thread::spawn(move || events.iter().count());
     let errors = zbus::block_on(async {
-        let (_tray, to, peer) = serving(bus, shell).await;
-        let (to, path) = (Some(to.as_str()), reprisebus::tray::PATH);
-        let iface = reprisebus::tray::INTERFACE;
+        let (_tray, to, peer) = serving(bus, path, object).await;
+        let (to, name) = (Some(to.as_str()), I::name());
+        let iface = name.as_str();
         let introspect = Some("org.freedesktop.DBus.Introspectable");
         let xml = peer.call_method(to, path, introspect, "Introspect", &()).await.unwrap();
         let xml: String = xml.body().deserialize().unwrap();
@@ -2861,18 +2865,30 @@ fn a_sandboxed_peer_is_refused_by_every_method() {
         names.sort();
         names.into_iter().cloned().collect::<Vec<_>>()
     };
-    let (host, sent) = shell_calls(&bus, std::path::Path::new("/proc"));
+    let shell = |proc: &std::path::Path| {
+        let (tx, events) = test_events();
+        calls_of(&bus, reprisebus::tray::PATH, test_shell(tx, proc), events)
+    };
+    let view = |proc: &std::path::Path| {
+        let (tx, events) = test_events();
+        let (kept, host_only) = (Arc::new(test_kept(tx)), HostOnly::under(proc));
+        calls_of(&bus, reprisebus::view::PATH, view::ViewObject { kept, host_only }, events)
+    };
+    let (host, sent) = shell(std::path::Path::new("/proc"));
     assert_eq!(
         denied(&host),
         ["ActivationFor", "Launch", "TypedPasswordInto"],
         "a program outside a sandbox reaches all but those for one program of ours"
     );
     assert!(sent > 0, "and the compositor hears of it");
-    let (sandboxed, sent) = shell_calls(&bus, &flatpak_proc("shell", "org.reprise.Tray"));
-    let mut all: Vec<_> = sandboxed.keys().cloned().collect();
-    all.sort();
-    assert_eq!(denied(&sandboxed), all);
-    assert_eq!(sent, 0, "no event");
+    let flatpak = flatpak_proc("shell", "org.reprise.Tray");
+    for (sandboxed, sent) in [shell(&flatpak), view(&flatpak)] {
+        let mut all: Vec<_> = sandboxed.keys().cloned().collect();
+        all.sort();
+        assert!(all.len() > 2);
+        assert_eq!(denied(&sandboxed), all);
+        assert_eq!(sent, 0, "no event");
+    }
 }
 
 /// While the compositor answers `windows`, or (None) has stopped taking events.
@@ -2895,7 +2911,7 @@ fn task_windows_call(
         None => drop(received),
     }
     zbus::block_on(async {
-        let (_tray, to, peer) = serving(bus, shell).await;
+        let (_tray, to, peer) = serving(bus, reprisebus::tray::PATH, shell).await;
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
         let reply = peer.call_method(Some(to.as_str()), path, iface, "TaskWindows", &()).await;
         match reply {
@@ -2969,7 +2985,7 @@ fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program(
     let shell = test_shell(events, std::path::Path::new("/proc"));
     let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };
     let refused = zbus::block_on(async {
-        let (_tray, to, caller) = serving(&bus, shell).await;
+        let (_tray, to, caller) = serving(&bus, reprisebus::tray::PATH, shell).await;
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
         let to = Some(to.as_str());
         let start = start.wire();
