@@ -101,8 +101,8 @@ impl Ribbon {
         if self.tips != Tips::Off {
             return self.tip_key(l, k, cx);
         }
-        if self.focus.is_some() {
-            return self.focus_key(l, k, cx);
+        if let Some(f) = self.focus {
+            return self.focus_key(f, l, k, cx);
         }
         if k == Key::Escape && self.drawer.take().is_some() {
             self.pressed = None;
@@ -252,10 +252,7 @@ impl Ribbon {
         out
     }
 
-    fn focus_key(&mut self, l: &Layout, k: Key, cx: &MenuCtx) -> Action {
-        let Some(f) = self.focus else {
-            return Action::None;
-        };
+    fn focus_key(&mut self, f: Target, l: &Layout, k: Key, cx: &MenuCtx) -> Action {
         let stops = self.stops(l);
         let at = stops.iter().position(|&t| t == f);
         let step = |d: isize| -> Option<Target> {
@@ -275,7 +272,7 @@ impl Ribbon {
                     && l.panel.is_none()
                 {
                     self.current = i;
-                    return self.enter(l, cx);
+                    return self.enter(f, l, cx);
                 }
                 stops.iter().copied().find(|t| !self.top_row(*t)).or(Some(f))
             }
@@ -292,7 +289,7 @@ impl Ribbon {
                 return self.activate(l, t, true, cx);
             }
             Key::Down => step(1),
-            Key::Enter | Key::Char(' ') => return self.enter(l, cx),
+            Key::Enter | Key::Char(' ') => return self.enter(f, l, cx),
             Key::Escape => {
                 if let Some(d) = self.drawer.take() {
                     self.pressed = None;
@@ -309,10 +306,7 @@ impl Ribbon {
     }
 
     /// Enter on the focus: it is pressed as its key tip would; a drawer it opens takes the focus.
-    fn enter(&mut self, l: &Layout, cx: &MenuCtx) -> Action {
-        let Some(f) = self.focus else {
-            return Action::None;
-        };
+    fn enter(&mut self, f: Target, l: &Layout, cx: &MenuCtx) -> Action {
         let out = self.activate(l, f, true, cx);
         if self.drawer.is_some() && matches!(f, Target::Group(_) | Target::Tab(_)) {
             self.focus = self.stops(l).first().copied();

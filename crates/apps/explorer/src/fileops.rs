@@ -2202,8 +2202,8 @@ impl Explorer {
     /// no Recycle Bin, or already in one, are erased (the latter always asked about). Each item's
     /// fate is read on a listing thread: it stats the item and its mount.
     pub fn confirm_delete(&mut self, erase: bool, ctx: &mut Ctx) -> Reply {
-        if self.zip_view().is_some() {
-            return self.confirm_zip_delete(ctx);
+        if let Some((zip, _)) = self.zip_view() {
+            return self.confirm_zip_delete(zip.to_path_buf(), ctx);
         }
         if let Some(zip) = self.locked_zip_view()
             && !self.sv.selection.is_empty()
@@ -2295,11 +2295,7 @@ impl Explorer {
     /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded as a
     /// plain removal that Undo takes back, led by why Undo cannot when the listing shows it cannot
     /// ([`reprisefs::zipwrite::delete_undo`]). Yes rewrites the zip without the selection.
-    fn confirm_zip_delete(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some((zip, _)) = self.zip_view() else {
-            return Reply::none();
-        };
-        let zip = zip.to_path_buf();
+    fn confirm_zip_delete(&mut self, zip: PathBuf, ctx: &mut Ctx) -> Reply {
         // `picked` leaves a compressed folder's entries out, as they are not on disk.
         let paths = self.selection_paths();
         let roots: Vec<PathBuf> = (paths.iter())
