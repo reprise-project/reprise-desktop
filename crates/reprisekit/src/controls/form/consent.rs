@@ -185,11 +185,6 @@ impl Form {
         }
     }
 
-    /// [`Arm::is_open`]; always true on a form that is not armed.
-    pub fn arm_open(&self, now: Instant) -> bool {
-        self.arm.as_ref().is_none_or(|a| a.is_open(now))
-    }
-
     /// [`Arm::press`]; always true on a form that is not armed.
     pub fn consent_press(&self, now: Instant) -> bool {
         self.arm.as_ref().is_none_or(|a| a.press(now))

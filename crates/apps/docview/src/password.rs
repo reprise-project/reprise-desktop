@@ -106,8 +106,7 @@ impl Viewer {
         let Some(u) = &mut self.lock.unlock else {
             return Reply::none();
         };
-        let clip = repriseapp::keys::form_clipboard(u.form.focused_edit(), &ev);
-        let reply = match u.input(ev, ctx) {
+        match u.input(ev, ctx) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => self.password_cancelled(),
@@ -115,8 +114,7 @@ impl Viewer {
                 self.try_password(typed);
                 Reply::redraw()
             }
-        };
-        reply.with_clipboard(clip)
+        }
     }
 
     /// The box stays up until the renderer answers.

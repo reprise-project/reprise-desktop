@@ -35,7 +35,7 @@ use std::rc::Rc;
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
 use repriseapp::asks::{Answer, Asks};
-use repriseapp::keys::{form_clipboard, form_input, sheet_input};
+use repriseapp::keys::{form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
@@ -1586,13 +1586,7 @@ impl Terminal {
         let Some(o) = &mut self.options else {
             return Reply::none();
         };
-        let edit = match win {
-            PROFILE => o.editing.as_ref().map(|p| &p.form),
-            FONT => o.font_box.as_ref().map(|b| &b.form),
-            _ => Some(o.sheet.open()),
-        };
-        let clip = form_clipboard(edit.and_then(|f| f.focused_edit()), &ev);
-        let reply = if win == PROFILE {
+        if win == PROFILE {
             match &ev {
                 Event::CloseRequest => {
                     o.profile_event(form::Event::Cancel);
@@ -1643,8 +1637,7 @@ impl Terminal {
                     Reply::redraw_all()
                 }
             }
-        };
-        Reply { copy: clip.copy, paste: clip.paste, ..reply }
+        }
     }
 
     fn access_options(&self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

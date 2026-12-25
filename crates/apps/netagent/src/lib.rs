@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
+use repriseapp::keys::{form_holds_back, form_input};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
@@ -353,11 +353,7 @@ impl App for NetAgent {
                 self.wake();
                 Reply { quit: self.closed, ..Reply::redraw_all() }
             }
-            (win, ev) if Some(win) == shown => {
-                let field = self.shown.as_ref().and_then(|(_, b)| b.form().focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.box_event(ev, ctx).with_clipboard(clip)
-            }
+            (win, ev) if Some(win) == shown => self.box_event(ev, ctx),
             (_, Event::CloseRequest) => Reply::redraw(),
             _ => Reply::none(),
         };

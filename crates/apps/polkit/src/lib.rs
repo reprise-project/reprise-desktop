@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
+use repriseapp::keys::{form_holds_back, form_input};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::asker::Asker;
@@ -494,14 +494,7 @@ impl App for PolkitApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = match (win, ev) {
             (_, Event::Wake) => self.wake(ctx),
-            (win, ev) if win == self.runas() => {
-                // A paste key the box's wait refuses asks for no clipboard.
-                let field = (self.active.as_ref())
-                    .filter(|a| a.dialog.form.arm_open(std::time::Instant::now()))
-                    .and_then(|a| a.dialog.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
-                self.dialog_event(ev, ctx).with_clipboard(clip)
-            }
+            (win, ev) if win == self.runas() => self.dialog_event(ev, ctx),
             (_, Event::CloseRequest) => Reply::redraw(),
             _ => Reply::none(),
         };
@@ -1308,7 +1301,7 @@ mod tests {
             if reply.drop_pastes {
                 self.wait.forget();
             }
-            if reply.paste {
+            if repriseapp::keys::take_clipboard_for_tests().paste {
                 self.asked.push(self.wait.begin(win));
             }
         }
