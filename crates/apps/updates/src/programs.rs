@@ -476,7 +476,7 @@ fn first_icon(entries: &startplace::Entries, shown: &HashMap<PathBuf, AppEntry>)
 }
 
 fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Result<Vec<Program>, crate::model::Failure> {
-    Ok((snap::programs()?.into_iter())
+    Ok((snap::installed()?.into_iter().filter(|s| s.starts))
         .map(|s| Program {
             icon: s.files.iter().find_map(|f| shown.get(f)?.icon.clone()),
             name: s.title,

@@ -159,13 +159,6 @@ fn result<T: for<'de> Deserialize<'de>>(e: Envelope) -> Result<T, Failure> {
 }
 
 #[derive(Deserialize)]
-struct Installed {
-    name: String,
-    #[serde(default)]
-    version: String,
-}
-
-#[derive(Deserialize)]
 struct Found {
     name: String,
     #[serde(default)]
@@ -186,9 +179,13 @@ struct Publisher {
     username: String,
 }
 
-fn parse_installed(body: &[u8]) -> Result<HashMap<String, String>, Failure> {
-    let snaps: Vec<Installed> = result(envelope(body)?)?;
-    Ok(snaps.into_iter().map(|s| (s.name, s.version)).collect())
+impl Publisher {
+    fn name(self) -> String {
+        match self.display_name.is_empty() {
+            true => self.username,
+            false => self.display_name,
+        }
+    }
 }
 
 /// snapd answers a search that found nothing with `snap-not-found`.
@@ -203,10 +200,7 @@ fn parse_refreshes(
     Ok(found
         .into_iter()
         .map(|f| {
-            let publisher = match f.publisher.display_name.as_str() {
-                "" => f.publisher.username,
-                d => d.to_string(),
-            };
+            let publisher = f.publisher.name();
             let size = reprisefs::props::short_size(f.download_size);
             let summary = match (publisher.as_str(), f.download_size) {
                 ("", 0) => String::new(),
@@ -230,12 +224,10 @@ fn parse_refreshes(
 /// snapd asks the store for them.
 pub fn updates() -> Result<Vec<Update>, String> {
     let read = || -> Result<Vec<Update>, Failure> {
-        let socket = Path::new(SOCKET);
-        let installed =
-            request(socket, "GET", "/v2/snaps", None, TIMEOUT).map_err(Failure::Text)?;
-        let installed = parse_installed(&installed)?;
-        let found = request(socket, "GET", "/v2/find?select=refresh", None, FIND_TIMEOUT)
-            .map_err(Failure::Text)?;
+        let installed = installed()?.into_iter().map(|s| (s.name, s.version)).collect();
+        let found =
+            request(Path::new(SOCKET), "GET", "/v2/find?select=refresh", None, FIND_TIMEOUT)
+                .map_err(Failure::Text)?;
         parse_refreshes(&found, &installed)
     };
     read().map_err(|e| match e {
@@ -382,55 +374,20 @@ fn install_on(
     })
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Info {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snap {
+    pub name: String,
+    pub title: String,
     pub version: String,
     /// On disk, in bytes.
     pub size: Option<u64>,
     pub publisher: String,
-    /// It has a service, which runs in the background.
-    pub runs_by_itself: bool,
-}
-
-#[derive(Deserialize)]
-struct Details {
-    #[serde(default)]
-    version: String,
-    #[serde(default, rename = "installed-size")]
-    size: Option<u64>,
-    #[serde(default)]
-    publisher: Publisher,
-    #[serde(default)]
-    apps: Vec<HeldApp>,
-}
-
-fn parse_info(body: &[u8]) -> Result<Info, Failure> {
-    let d: Details = result(envelope(body)?)?;
-    Ok(Info {
-        runs_by_itself: d.apps.iter().any(|a| a.daemon.is_some()),
-        version: d.version,
-        size: d.size,
-        publisher: match d.publisher.display_name.is_empty() {
-            true => d.publisher.username,
-            false => d.publisher.display_name,
-        },
-    })
-}
-
-pub fn info(name: &str) -> Result<Info, Failure> {
-    let path = format!("/v2/snaps/{name}");
-    let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Failure::Text)?;
-    parse_info(&body)
-}
-
-/// An installed snap that holds a program somebody starts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Program {
-    pub name: String,
-    pub title: String,
-    pub size: Option<u64>,
     /// The desktop files snapd wrote for it.
     pub files: Vec<PathBuf>,
+    /// It has a service, which runs in the background.
+    pub runs_by_itself: bool,
+    /// False for snapd, its bases and what only serves other snaps.
+    pub starts: bool,
 }
 
 #[derive(Deserialize)]
@@ -440,8 +397,12 @@ struct Held {
     title: String,
     #[serde(default, rename = "type")]
     kind: String,
+    #[serde(default)]
+    version: String,
     #[serde(default, rename = "installed-size")]
     size: Option<u64>,
+    #[serde(default)]
+    publisher: Publisher,
     #[serde(default)]
     apps: Vec<HeldApp>,
 }
@@ -454,26 +415,28 @@ struct HeldApp {
     daemon: Option<String>,
 }
 
-/// Leaves out snapd, its bases and what only serves other snaps.
-fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Failure> {
+fn parse_installed(body: &[u8]) -> Result<Vec<Snap>, Failure> {
     let snaps: Vec<Held> = result(envelope(body)?)?;
     Ok((snaps.into_iter())
-        .filter(|s| s.kind == "app" && s.apps.iter().any(|a| a.daemon.is_none()))
         .map(|s| {
             let title = if s.title.is_empty() { &s.name } else { &s.title };
-            Program {
+            Snap {
                 title: reprisefs::names::shown_line(title, 60),
                 name: s.name,
+                version: s.version,
                 size: s.size,
+                publisher: s.publisher.name(),
+                runs_by_itself: s.apps.iter().any(|a| a.daemon.is_some()),
+                starts: s.kind == "app" && s.apps.iter().any(|a| a.daemon.is_none()),
                 files: s.apps.into_iter().filter_map(|a| a.file).collect(),
             }
         })
         .collect())
 }
 
-pub fn programs() -> Result<Vec<Program>, Failure> {
+pub fn installed() -> Result<Vec<Snap>, Failure> {
     let body = request(Path::new(SOCKET), "GET", "/v2/snaps", None, TIMEOUT);
-    parse_programs(&body.map_err(Failure::Text)?)
+    parse_installed(&body.map_err(Failure::Text)?)
 }
 
 pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Failure> {

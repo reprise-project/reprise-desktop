@@ -439,14 +439,26 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
     }
     let plan = match reprisefs::software::remover_of(file) {
         Remover::Flatpak(at) => match reprisefs::software::flatpak_app(&text, file) {
-            Some(app) => read_flatpak(app, None, at, &mut found),
+            Some(app) => {
+                let listed = flatpak::apps(install_of(at));
+                match flatpak_of(listed, &app, &text, &mut found) {
+                    Some(a) => read_flatpak(a, at, &mut found),
+                    None => Plan::Nothing,
+                }
+            }
             None => {
                 found.note = tr!("installer-bad-app-id");
                 Plan::Nothing
             }
         },
         Remover::Snap => match reprisefs::software::snap_name(&text, file) {
-            Some(name) => read_snap(name, file, &mut found),
+            Some(name) => {
+                let listed = snap::installed().map_err(snap_text);
+                match known(listed, |s| s.name == name, &mut found) {
+                    Some(s) => read_snap(s, file, &mut found),
+                    None => Plan::Nothing,
+                }
+            }
             None => {
                 found.note = tr!("installer-note-no-owner");
                 Plan::Nothing
@@ -477,19 +489,46 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
     (found, plan)
 }
 
-fn read_flatpak(app: String, reference: Option<&str>, at: Installation, found: &mut Found) -> Plan {
-    match flatpak::info(install_of(at), reference.unwrap_or(&app)) {
-        Ok(info) => {
-            found.programs.add(&startplace::of_app(at, &app));
-            found.programs.add_app(&app);
-            found.settings = (info.is_some()).then(|| own_settings(&app)).flatten();
-            flatpak_plan(app, reference, info, at, found)
-        }
-        Err(e) => {
-            found.note = e;
-            Plan::Nothing
-        }
+/// The installed app that the entry `text` starts. Flatpak exports one entry for all branches of an
+/// app, which names its own in `Exec`; without that, one of several is not guessed.
+fn flatpak_of(
+    listed: Result<Vec<flatpak::AppOf>, String>,
+    app: &str,
+    text: &str,
+    found: &mut Found,
+) -> Option<flatpak::AppOf> {
+    let kv = reprisefs::apps::desktop_entry_kv(text);
+    let mut args = kv.get("Exec").map(|e| e.split_whitespace()).into_iter().flatten();
+    let branch = args.find_map(|a| a.strip_prefix("--branch="));
+    let is = |a: &flatpak::AppOf| {
+        a.id == app && branch.is_none_or(|b| a.reference.rsplit('/').next() == Some(b))
+    };
+    if listed.as_ref().is_ok_and(|all| all.iter().filter(|a| is(a)).count() > 1) {
+        found.note = tr!("installer-note-branches");
+        return None;
     }
+    known(listed, is, found)
+}
+
+fn read_flatpak(a: flatpak::AppOf, at: Installation, found: &mut Found) -> Plan {
+    found.programs.add(&startplace::of_app(at, &a.id));
+    found.programs.add_app(&a.id);
+    found.settings = own_settings(&a.id);
+    found.note = tr!("installer-note-kept-files");
+    let source = tr!(
+        "installer-source-flatpak-install",
+        origin = a.origin.as_str(),
+        install = install_of(at).label()
+    );
+    found.facts = vec![
+        fact(&tr!("installer-fact-app-id"), a.id),
+        fact(&tr!("installer-fact-version"), a.version),
+        fact(&tr!("installer-fact-size"), size_text(a.size)),
+        fact(&tr!("installer-fact-source"), source),
+    ];
+    found.ready = true;
+    let args = vec!["uninstall".into(), at.flag().into(), format!("app/{}", a.reference)];
+    Plan::Flatpak { at, args }
 }
 
 fn read_named(target: &Target, conn: Option<&Connection>) -> (Found, Plan) {
@@ -497,26 +536,25 @@ fn read_named(target: &Target, conn: Option<&Connection>) -> (Found, Plan) {
     let mut found = Found { programs: Programs::new("", &name), name, ..Found::default() };
     let plan = match target {
         Target::Flatpak(at, reference) => {
-            let app = reference.split('/').next().unwrap_or_default().to_string();
-            let apps = flatpak::apps(install_of(*at));
-            match known(apps, |a| a.reference == *reference, &mut found) {
+            let listed = flatpak::apps(install_of(*at));
+            match known(listed, |a| a.reference == *reference, &mut found) {
                 Some(a) => {
-                    found.programs = Programs::new(&app, &a.name);
-                    found.icon = Some(app.clone());
-                    found.name = a.name;
-                    read_flatpak(app, Some(reference), *at, &mut found)
+                    found.programs = Programs::new(&a.id, &a.name);
+                    found.icon = Some(a.id.clone());
+                    found.name = a.name.clone();
+                    read_flatpak(a, *at, &mut found)
                 }
                 None => Plan::Nothing,
             }
         }
         Target::Snap(name) => {
-            let snaps = snap::programs().map_err(snap_text);
-            match known(snaps, |p| p.name == *name, &mut found) {
-                Some(p) => {
-                    found.programs = Programs::new("", &p.title);
-                    found.name = p.title;
-                    let file = p.files.into_iter().next().unwrap_or_default();
-                    read_snap(p.name, &file, &mut found)
+            let listed = snap::installed().map_err(snap_text);
+            match known(listed, |s| s.starts && s.name == *name, &mut found) {
+                Some(s) => {
+                    found.programs = Programs::new("", &s.title);
+                    found.name = s.title.clone();
+                    let file = s.files.first().cloned().unwrap_or_default();
+                    read_snap(s, &file, &mut found)
                 }
                 None => Plan::Nothing,
             }
@@ -654,74 +692,23 @@ fn own_settings(app: &str) -> Option<Settings> {
     Settings::of(app, &std::env::home_dir()?, &installs)
 }
 
-/// Without `info` the note says so, and it goes by its `reference`, or its id without one.
-fn flatpak_plan(
-    app: String,
-    reference: Option<&str>,
-    info: Option<flatpak::Info>,
-    at: Installation,
-    found: &mut Found,
-) -> Plan {
-    let kept = tr!("installer-note-kept-files");
-    found.note = match info {
-        Some(_) => kept,
-        None => format!("{} {kept}", tr!("installer-note-no-details")),
+/// snapd wrote the entries of its programs beside `file`.
+fn read_snap(snap: snap::Snap, file: &Path, found: &mut Found) -> Plan {
+    found.programs.snap = Some(snap.name.clone());
+    found.programs.add(&startplace::of_snap(file, &snap.name));
+    let source = match snap.publisher.as_str() {
+        "" => tr!("installer-source-snap"),
+        p => tr!("installer-source-snap-by", publisher = p),
     };
-    let info = info.unwrap_or_else(|| flatpak::Info {
-        version: unknown(),
-        origin: unknown(),
-        size: unknown(),
-        ..flatpak::Info::default()
-    });
-    let source = tr!(
-        "installer-source-flatpak-install",
-        origin = info.origin.as_str(),
-        install = install_of(at).label()
-    );
-    let size = pkgfile::size_bytes(&info.size);
     found.facts = vec![
-        fact(&tr!("installer-fact-app-id"), app.clone()),
-        fact(&tr!("installer-fact-version"), info.version),
-        fact(&tr!("installer-fact-size"), size.map_or(info.size, |b| size_text(Some(b)))),
+        fact(&tr!("installer-fact-package"), &snap.name),
+        fact(&tr!("installer-fact-version"), snap.version),
+        fact(&tr!("installer-fact-size"), size_text(snap.size)),
         fact(&tr!("installer-fact-source"), source),
     ];
+    found.note = snap_note(&snap.name, snap.runs_by_itself);
     found.ready = true;
-    let r = match (info.reference.is_empty(), reference) {
-        (false, _) => info.reference,
-        (true, Some(r)) => format!("app/{r}"),
-        (true, None) => app,
-    };
-    let args = vec!["uninstall".into(), at.flag().into(), r];
-    Plan::Flatpak { at, args }
-}
-
-/// snapd wrote the entries of its programs beside `file`.
-fn read_snap(name: String, file: &Path, found: &mut Found) -> Plan {
-    found.programs.snap = Some(name.clone());
-    found.programs.add(&startplace::of_snap(file, &name));
-    match snap::info(&name) {
-        Ok(info) => {
-            found.facts = vec![
-                fact(&tr!("installer-fact-package"), &name),
-                fact(&tr!("installer-fact-version"), info.version),
-                fact(&tr!("installer-fact-size"), size_text(info.size)),
-                fact(
-                    &tr!("installer-fact-source"),
-                    match info.publisher.as_str() {
-                        "" => tr!("installer-source-snap"),
-                        p => tr!("installer-source-snap-by", publisher = p),
-                    },
-                ),
-            ];
-            found.note = snap_note(&name, info.runs_by_itself);
-            found.ready = true;
-            Plan::Snap(name)
-        }
-        Err(e) => {
-            found.note = snap_text(e);
-            Plan::Nothing
-        }
-    }
+    Plan::Snap(snap.name)
 }
 
 fn snap_note(name: &str, runs_by_itself: bool) -> String {
@@ -2516,23 +2503,6 @@ mod tests {
     }
 
     #[test]
-    fn a_flatpak_whose_details_cannot_be_read_uninstalls_by_its_id() {
-        let mut found = Found::default();
-        let plan = flatpak_plan("org.a.App".into(), None, None, Installation::User, &mut found);
-        let args = ["uninstall", Installation::User.flag(), "org.a.App"].map(String::from);
-        let at = Installation::User;
-        assert_eq!(plan, Plan::Flatpak { at, args: args.into() });
-        assert!(found.ready);
-        assert_eq!(
-            found.note,
-            "Flatpak could not read its version, size and source. Its settings and files in your \
-             home folder are kept."
-        );
-        let facts: Vec<&str> = found.facts.iter().map(|(_, v)| v.as_str()).collect();
-        assert_eq!(facts[..3], ["org.a.App", "Unknown", "Unknown"]);
-    }
-
-    #[test]
     fn without_packagekit_the_note_speaks_of_what_was_asked() {
         assert_eq!(
             no_packagekit(Verb::Uninstall),
@@ -3115,23 +3085,30 @@ mod tests {
     }
 
     #[test]
-    fn a_flatpak_that_cannot_be_read_still_goes_by_its_whole_reference() {
-        let reference = "org.example.App/x86_64/beta";
-        let went_by = |reference, info| {
-            let app = "org.example.App".into();
-            let at = Installation::User;
-            match flatpak_plan(app, reference, info, at, &mut Found::default()) {
-                Plan::Flatpak { args, .. } => args.last().unwrap().clone(),
+    fn an_entry_uninstalls_the_branch_it_names_and_none_of_several_by_guess() {
+        let of = |branches: &[&str], exec: &str| {
+            let app = |b: &&str| flatpak::AppOf {
+                id: "org.a.App".into(),
+                name: "App".into(),
+                reference: format!("org.a.App/x86_64/{b}"),
+                size: None,
+                version: String::new(),
+                origin: "flathub".into(),
+            };
+            let text = format!("[Desktop Entry]\nName=App\nExec=flatpak run {exec} org.a.App\n");
+            let mut found = Found::default();
+            let listed = Ok(branches.iter().map(app).collect());
+            let a = flatpak_of(listed, "org.a.App", &text, &mut found).ok_or(found.note.clone())?;
+            match read_flatpak(a, Installation::User, &mut found) {
+                Plan::Flatpak { args, .. } => Ok(args.join(" ")),
                 plan => panic!("{plan:?}"),
             }
         };
-        assert_eq!(went_by(Some(reference), None), format!("app/{reference}"));
-        let info = flatpak::Info {
-            reference: "app/org.example.App/x86_64/stable".into(),
-            ..flatpak::Info::default()
-        };
-        assert_eq!(went_by(None, Some(info.clone())), info.reference);
-        assert_eq!(went_by(None, None), "org.example.App");
+        let goes = |branch: &str| Ok(format!("uninstall --user app/org.a.App/x86_64/{branch}"));
+        assert_eq!(of(&["stable", "beta"], "--branch=beta --command=app"), goes("beta"));
+        assert_eq!(of(&["stable"], ""), goes("stable"));
+        assert_eq!(of(&["stable", "beta"], ""), Err(tr!("installer-note-branches")));
+        assert_eq!(of(&["stable"], "--branch=beta"), Err(tr!("installer-note-not-there")));
     }
 
     #[test]
