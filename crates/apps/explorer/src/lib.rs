@@ -4523,17 +4523,15 @@ impl Explorer {
             reply.redraw |= self.cmdbar.focus.take().is_some();
         }
         // The pointer or the keyboard came to or left the navigation pane, or its fade ticked.
-        // A file waits in the preview pane behind a read out, or that read stalled.
         // The Search field's text narrows the folder once it holds still. Ticks time them all: a
         // blink draws the caret alone and would show what they changed late.
         if win == MAIN && !blink {
             let (faded, fading) = self.nav_fade();
-            let (stalled, waiting) = self.pane_stall(std::time::Instant::now());
-            reply.redraw |= stalled || faded && !passing;
+            reply.redraw |= faded && !passing;
             if faded {
                 reply.changed.extend(self.layout(ctx).tree);
             }
-            reply.tick |= fading || waiting;
+            reply.tick |= fading;
             let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
             reply = reply.and(narrowed);
             reply.tick |= typing;

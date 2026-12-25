@@ -1,7 +1,5 @@
 //! Glass's preview pane right of the view. One read is out at a time: while it is, a selection
-//! change only notes the file now wanted, whose read starts once the one out answers. A file
-//! waiting behind a read out longer than [`STALLED`] says it has no preview until its own read
-//! answers.
+//! change only notes the file now wanted, whose read starts once the one out answers.
 
 use crate::Explorer;
 use crate::panereader::{Held, Key, Parts, Reader, Request};
@@ -15,14 +13,11 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::tr;
-use std::time::{Duration, Instant};
 
 /// The text box's face size at 100%, as Space's preview sets it.
 const MONO_PX: u32 = 13;
 /// How many times the pane's size a picture is read at, so a wider pane still draws it whole.
 const READ_ROOM: i32 = 2;
-/// How long a read is out before the file waiting behind it says it has no preview.
-pub(crate) const STALLED: Duration = Duration::from_secs(1);
 /// The least the view keeps beside the panes, and the preview pane's own least width.
 pub(crate) const VIEW_MIN_W: i32 = 200;
 pub(crate) const PANE_MIN_W: i32 = reprisekit::controls::explorerbar::MIN_W;
@@ -32,8 +27,7 @@ pub(crate) struct Pane {
     /// The file it shows, or is waiting to show.
     shown: Option<Key>,
     reader: Reader,
-    /// The file the read out reads, and when it was asked for.
-    read: Option<(Key, Instant)>,
+    read: bool,
     mono: TextRenderer,
     metrics: Metrics,
     /// Reads started, for tests.
@@ -62,7 +56,7 @@ impl Pane {
             qv: FilePreview::new(empty_facts(), None),
             shown: None,
             reader: Reader::spawn(parts, ctx.wake.clone()),
-            read: None,
+            read: false,
             mono,
             metrics,
             #[cfg(test)]
@@ -96,7 +90,7 @@ impl Pane {
 
     #[cfg(test)]
     pub fn reading(&self) -> bool {
-        self.read.is_some()
+        self.read
     }
 
     #[cfg(test)]
@@ -144,7 +138,7 @@ impl Explorer {
     pub(crate) fn sync_pane(&mut self, ctx: &mut Ctx) {
         if !self.pane_on() {
             match self.pane.as_mut() {
-                Some(p) if p.read.is_some() => p.note(String::new()),
+                Some(p) if p.read => p.note(String::new()),
                 _ => self.pane = None,
             }
             return;
@@ -157,7 +151,7 @@ impl Explorer {
             },
         };
         let frame = self.shell_layout(ctx).and_then(|sl| sl.preview);
-        let busy = self.pane.as_ref().is_some_and(|p| p.read.is_some());
+        let busy = self.pane.as_ref().is_some_and(|p| p.read);
         let pane = self.pane.get_or_insert_with(|| Pane::new(ctx));
         let (it, facts) = match want {
             Err(text) => return pane.note(text),
@@ -186,9 +180,7 @@ impl Explorer {
             _ => None,
         };
         let max = (room(w), room(h));
-        if pane.reader.ask(Request { key: key.clone(), route, max, scale, entry }) {
-            pane.read = Some((key, Instant::now()));
-        }
+        pane.read = pane.reader.ask(Request { key, route, max, scale, entry });
         #[cfg(test)]
         {
             pane.started += 1;
@@ -212,32 +204,12 @@ impl Explorer {
         }
     }
 
-    /// A file waiting blank behind a read out ([`STALLED`]) says it has no preview once that read
-    /// has been out that long at `now`. Whether the pane changed, and whether it still waits.
-    pub(crate) fn pane_stall(&mut self, now: Instant) -> (bool, bool) {
-        let Some(p) = self.pane.as_mut() else {
-            return (false, false);
-        };
-        let Some((read, asked)) = &p.read else {
-            return (false, false);
-        };
-        let behind = p.shown.as_ref().is_some_and(|k| k != read);
-        if !behind || !matches!(p.qv.body(), Body::Note(t) if t.is_empty()) {
-            return (false, false);
-        }
-        if now.saturating_duration_since(*asked) < STALLED {
-            return (false, true);
-        }
-        p.qv.set_body(Body::Note(tr!("preview-pane-none")));
-        (true, false)
-    }
-
     /// The pane's read answered: it shows the file when that is still the one wanted, else the
     /// read for the one wanted now starts. Some when the pane changed.
     pub(crate) fn take_pane(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let pane = self.pane.as_mut()?;
         let (key, landed) = pane.reader.take()?;
-        pane.read = None;
+        pane.read = false;
         if !self.pane_on() {
             self.pane = None;
             return Some(Reply::none());
@@ -248,13 +220,8 @@ impl Explorer {
             return Some(Reply::redraw());
         }
         if pane.shown.is_some() {
-            let noted = !matches!(pane.qv.body(), Body::Note(t) if t.is_empty());
             pane.shown = None;
             self.sync_pane(ctx);
-            // A file that already said it has no preview keeps saying so while its own read runs.
-            if let Some(p) = self.pane.as_mut().filter(|p| noted && p.shown.is_some()) {
-                p.qv.set_body(Body::Note(tr!("preview-pane-none")));
-            }
         }
         Some(Reply::none())
     }
