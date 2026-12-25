@@ -22,6 +22,8 @@ run-as-retype = Some keys were typed before this box was ready, so the password 
 ## Helper status
 polkit-helper-unreachable = Cannot reach the polkit helper
 polkit-helper-not-started = The polkit helper could not be started.
+# polkit is older than 125, or its socket unit is off.
+polkit-helper-no-socket = This box needs polkit 125 or later, with polkit-agent-helper.socket started.
 
 ## Task Manager's requests
 # End Process on another user's process. $name is the process's name, $user the account it runs
