@@ -1274,9 +1274,8 @@ impl Daemon {
         }
     }
 
-    /// Login-service sessions of `uid` (of the name `user` when None) on a VT the table lacks:
-    /// closing ones stop so none runs beside a new one, a live one on seat0 joins the table,
-    /// but for one whose start is still in flight.
+    /// Of `uid`'s sessions (`user`'s when None) that the table lacks, ends the closing ones and
+    /// takes a live one on seat0 in, unless a start in flight has its VT.
     fn take_leftovers(
         &mut self,
         world: &World,
