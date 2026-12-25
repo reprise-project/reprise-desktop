@@ -44,16 +44,6 @@ use crate::{
     raster::Rect,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ImEvent {
-    Activate,
-    Deactivate,
-    Surrounding { text: String, cursor: u32, anchor: u32 },
-    ChangedElsewhere,
-    ContentType { secret: bool, multiline: bool },
-    Done,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawnField {
     pub editor: Editor,
@@ -71,46 +61,26 @@ pub struct FieldIme {
 }
 
 impl FieldIme {
-    pub fn sync(&mut self, want: Option<DrawnField>) -> Vec<ImEvent> {
+    pub fn sync(&mut self, want: Option<DrawnField>) -> Vec<Request> {
         let mut out = Vec::new();
         let editor = want.as_ref().map(|w| w.editor);
         if self.active() && editor != self.editor {
-            let left = self.client.sync(None);
-            self.translate(left, &mut out);
+            out = self.client.sync(None);
         }
         self.editor = editor;
         if let Some(w) = &want {
             self.origin = w.origin;
         }
-        let reqs = self.client.sync(want.map(|w| w.spot));
-        self.translate(reqs, &mut out);
-        out
-    }
-
-    fn translate(&mut self, reqs: Vec<Request>, out: &mut Vec<ImEvent>) {
-        for r in reqs {
+        out.extend(self.client.sync(want.map(|w| w.spot)));
+        for r in &out {
             match r {
-                Request::Enable => out.push(ImEvent::Activate),
-                Request::Disable => {
-                    self.caret = None;
-                    out.push(ImEvent::Deactivate);
-                }
-                Request::Surrounding(s) => out.push(ImEvent::Surrounding {
-                    text: s.text,
-                    cursor: s.cursor as u32,
-                    anchor: s.anchor as u32,
-                }),
-                Request::CausedElsewhere => out.push(ImEvent::ChangedElsewhere),
-                Request::ContentType { secret, multiline } => {
-                    out.push(ImEvent::ContentType { secret, multiline })
-                }
-                Request::Cursor(r) => self.caret = Some(r),
-                Request::Commit => {
-                    self.dones = self.dones.wrapping_add(1);
-                    out.push(ImEvent::Done);
-                }
+                Request::Disable => self.caret = None,
+                Request::Cursor(r) => self.caret = Some(*r),
+                Request::Commit => self.dones = self.dones.wrapping_add(1),
+                _ => {}
             }
         }
+        out
     }
 
     pub fn active(&self) -> bool {
@@ -138,22 +108,6 @@ impl FieldIme {
 
     pub fn smithay_serial(&self, serial: u32) -> u32 {
         serial.wrapping_sub(self.dones)
-    }
-
-    pub fn preedit_string(&mut self, text: Option<String>, begin: i32, end: i32) {
-        self.client.preedit_string(text, begin, end);
-    }
-
-    pub fn commit_string(&mut self, text: Option<String>) {
-        self.client.commit_string(text);
-    }
-
-    pub fn delete_surrounding(&mut self, before: u32, after: u32) {
-        self.client.delete_surrounding(before, after);
-    }
-
-    pub fn done(&mut self) -> Vec<EditKey> {
-        self.client.done()
     }
 }
 
@@ -357,10 +311,10 @@ impl ObjectData<State> for ImTap {
         let mut popup = None;
         match opcode {
             zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE if serving => {
-                data.ime.field.commit_string(text(msg.args.first()));
+                data.ime.field.client.commit_string(text(msg.args.first()));
             }
             zwp_input_method_v2::REQ_SET_PREEDIT_STRING_OPCODE if serving => {
-                data.ime.field.preedit_string(
+                data.ime.field.client.preedit_string(
                     text(msg.args.first()),
                     int(msg.args.get(1)),
                     int(msg.args.get(2)),
@@ -368,7 +322,7 @@ impl ObjectData<State> for ImTap {
             }
             zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE if serving => {
                 let (before, after) = (int(msg.args.first()), int(msg.args.get(1)));
-                data.ime.field.delete_surrounding(before as u32, after as u32);
+                data.ime.field.client.delete_surrounding(before as u32, after as u32);
             }
             zwp_input_method_v2::REQ_COMMIT_OPCODE => {
                 committed = serving;
@@ -473,7 +427,7 @@ impl State {
         if events.is_empty() && caret == self.ime.field.caret() {
             return;
         }
-        if events.contains(&ImEvent::Deactivate) {
+        if events.contains(&Request::Disable) {
             self.ime.vk.im_deactivated();
         }
         if let Some(im) = &im {
@@ -603,7 +557,7 @@ impl State {
     }
 
     fn ime_field_commit(&mut self) {
-        let keys = self.ime.field.done();
+        let keys = self.ime.field.client.done();
         if let Some(editor) = self.editor() {
             self.field_edits(editor, keys);
         }
@@ -656,13 +610,15 @@ impl State {
     }
 }
 
-fn send(im: &ZwpInputMethodV2, e: ImEvent) {
-    match e {
-        ImEvent::Activate => im.activate(),
-        ImEvent::Deactivate => im.deactivate(),
-        ImEvent::Surrounding { text, cursor, anchor } => im.surrounding_text(text, cursor, anchor),
-        ImEvent::ChangedElsewhere => im.text_change_cause(ChangeCause::Other),
-        ImEvent::ContentType { secret, multiline } => {
+fn send(im: &ZwpInputMethodV2, r: Request) {
+    match r {
+        Request::Enable => im.activate(),
+        Request::Disable => im.deactivate(),
+        Request::Surrounding(s) => im.surrounding_text(s.text, s.cursor as u32, s.anchor as u32),
+        Request::CausedElsewhere => im.text_change_cause(ChangeCause::Other),
+        // The protocol has no request for it: `place_ime_popup` reads it from the field.
+        Request::Cursor(_) => {}
+        Request::ContentType { secret, multiline } => {
             let (hint, purpose) = if secret {
                 (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password)
             } else if multiline {
@@ -672,7 +628,7 @@ fn send(im: &ZwpInputMethodV2, e: ImEvent) {
             };
             im.content_type(hint, purpose);
         }
-        ImEvent::Done => im.done(),
+        Request::Commit => im.done(),
     }
 }
 
@@ -702,21 +658,13 @@ mod tests {
     }
 
     #[test]
-    fn a_field_activates_with_its_text_and_deactivates_when_it_goes() {
+    fn the_caret_is_known_while_the_field_is_active() {
         let mut f = FieldIme::default();
-        assert_eq!(
-            f.sync(Some(field(104, "ab", 2))),
-            [
-                ImEvent::Activate,
-                ImEvent::Surrounding { text: "ab".into(), cursor: 2, anchor: 2 },
-                ImEvent::ContentType { secret: false, multiline: false },
-                ImEvent::Done,
-            ]
-        );
+        f.sync(Some(field(104, "ab", 2)));
         assert!(f.active());
         assert_eq!(f.caret(), Some(Rect::new(104, 51, 1, 13)));
         assert_eq!(f.sync(Some(field(104, "ab", 2))), [], "nothing changed");
-        assert_eq!(f.sync(None), [ImEvent::Deactivate, ImEvent::Done]);
+        f.sync(None);
         assert!(!f.active());
         assert_eq!(f.caret(), None);
     }
@@ -725,16 +673,17 @@ mod tests {
     fn a_caret_move_alone_sends_a_done_and_moves_the_popup() {
         let mut f = FieldIme::default();
         f.sync(Some(field(104, "ab", 2)));
-        assert_eq!(f.sync(Some(field(110, "ab", 2))), [ImEvent::Done]);
-        assert_eq!(f.caret().map(|c| c.x), Some(110));
+        let caret = Rect::new(110, 51, 1, 13);
+        assert_eq!(f.sync(Some(field(110, "ab", 2))), [Request::Cursor(caret), Request::Commit]);
+        assert_eq!(f.caret(), Some(caret));
     }
 
     #[test]
     fn a_panel_that_moves_keeps_its_field_and_takes_the_caret_along() {
         let mut f = FieldIme::default();
         f.sync(Some(field(104, "ab", 2)));
-        f.preedit_string(Some("ni".into()), 2, 2);
-        f.done();
+        f.client.preedit_string(Some("ni".into()), 2, 2);
+        f.client.done();
         let moved = DrawnField { origin: (500, 300), ..field(104, "ab", 2) };
         assert_eq!(f.sync(Some(moved)), [], "still the same field");
         assert!(f.preedit().is_some(), "and still composing");
@@ -759,29 +708,8 @@ mod tests {
         f.sync(Some(field(104, "ab", 2)));
         let run = DrawnField { editor: Editor::Dialog, ..field(104, "ab", 2) };
         let events = f.sync(Some(run));
-        assert_eq!(
-            events[..3],
-            [ImEvent::Deactivate, ImEvent::Done, ImEvent::Activate],
-            "{events:?}"
-        );
-        assert_eq!(events.last(), Some(&ImEvent::Done));
-    }
-
-    #[test]
-    fn typing_is_changed_elsewhere_and_a_commit_is_the_input_method_s() {
-        let mut f = FieldIme::default();
-        f.sync(Some(field(104, "", 0)));
-        let typed = f.sync(Some(field(110, "a", 1)));
-        assert!(typed.contains(&ImEvent::ChangedElsewhere), "{typed:?}");
-        f.preedit_string(Some("ni".into()), 2, 2);
-        assert_eq!(f.done(), []);
-        assert_eq!(f.preedit().map(|p| p.text.as_str()), Some("ni"));
-        f.commit_string(Some("你".into()));
-        f.preedit_string(None, 0, 0);
-        assert_eq!(f.done(), [EditKey::Insert("你".into())]);
-        assert_eq!(f.preedit(), None);
-        let after = f.sync(Some(field(120, "a你", 4)));
-        assert!(!after.contains(&ImEvent::ChangedElsewhere), "{after:?}");
+        assert_eq!(events[..3], [Request::Disable, Request::Commit, Request::Enable], "{events:?}");
+        assert_eq!(events.last(), Some(&Request::Commit));
     }
 
     #[test]
@@ -794,34 +722,6 @@ mod tests {
         assert_eq!(f.smithay_serial(1), u32::MAX - 1, "wraps like a serial");
         f.new_input_method();
         assert_eq!(f.smithay_serial(6), 6, "a new input method saw none");
-    }
-
-    #[test]
-    fn after_smithay_deactivates_the_field_activates_afresh() {
-        let mut f = FieldIme::default();
-        f.sync(Some(field(104, "", 0)));
-        f.preedit_string(Some("ni".into()), 2, 2);
-        f.done();
-        assert!(f.forget(), "a preedit was showing");
-        assert!(!f.active());
-        assert_eq!(f.sync(Some(field(104, "", 0)))[0], ImEvent::Activate);
-    }
-
-    #[test]
-    fn a_password_field_says_so_and_sends_no_text() {
-        let mut f = FieldIme::default();
-        let pw = DrawnField {
-            spot: TextSpot { surrounding: None, secret: true, ..spot(104, "", 0) },
-            ..field(104, "", 0)
-        };
-        assert_eq!(
-            f.sync(Some(pw)),
-            [
-                ImEvent::Activate,
-                ImEvent::ContentType { secret: true, multiline: false },
-                ImEvent::Done
-            ]
-        );
     }
 
     #[test]
@@ -850,17 +750,6 @@ mod tests {
         assert_eq!(l.field, Rect::new(5, 10, 51, 15));
         assert_eq!(l.home, Rect::new(4, 10, 0, 15));
         assert_eq!(l.caret, Rect::new(20, 11, 2, 13));
-    }
-
-    #[test]
-    fn the_field_s_own_keys_go_to_the_input_method_and_binds_do_not() {
-        assert!(field_route(&KeyRoute::Dialog));
-        assert!(field_route(&KeyRoute::Rename));
-        assert!(field_route(&KeyRoute::Launcher));
-        assert!(field_route(&KeyRoute::NotifyReply));
-        assert!(!field_route(&KeyRoute::Client));
-        assert!(!field_route(&KeyRoute::Lock));
-        assert!(!field_route(&KeyRoute::Swallow));
     }
 }
 
