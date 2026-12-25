@@ -32,8 +32,6 @@ fn defaults() {
         MenuEntry::Item { target: MenuTarget::Action(Action::LogOff), .. }
     ));
     assert_eq!(c.power, PowerConfig::default());
-    assert_eq!(c.quicklaunch.len(), 3);
-    assert_eq!(c.quicklaunch[1].action, Action::ShowDesktop);
 }
 
 #[test]
@@ -73,27 +71,6 @@ fn the_desktops_have_their_binds() {
             "{keys} runs {action:?}"
         );
     }
-}
-
-#[test]
-fn quicklaunch_entries_parse_and_an_empty_list_hides_the_toolbar() {
-    let c = Config::parse(
-        "[[quicklaunch]]\nlabel = \"Files\"\nicon = \"folder\"\ncommand = \"nautilus\"\n\n[[quicklaunch]]\nlabel = \"Desk\"\naction = \"showdesktop\"\n",
-    )
-    .unwrap();
-    assert_eq!(
-        c.quicklaunch,
-        vec![
-            QuickLaunchEntry {
-                label: "Files".into(),
-                icon: Some("folder".into()),
-                action: Action::Spawn("nautilus".into()),
-            },
-            QuickLaunchEntry { label: "Desk".into(), icon: None, action: Action::ShowDesktop },
-        ]
-    );
-    assert!(Config::parse("quicklaunch = []\n").unwrap().quicklaunch.is_empty());
-    assert!(Config::parse("[[quicklaunch]]\nlabel = \"Nothing\"\n").is_err());
 }
 
 #[test]
@@ -358,11 +335,12 @@ fn load_drops_only_the_keys_that_fail() {
                 [idle]\nlock_after = 0\n\
                 [power]\nlid_close = \"standby\"\nnewer_key = true\n\
                 [[outputs]]\nname = \"Virtual-1\"\nmode = \"1920x1080@60\"\n\
+                [[quicklaunch]]\nlabel = \"Files\"\ncommand = \"nautilus\"\n\
                 [[keybinds]]\nkeys = \"Super+x\"\naction = \"dance\"\n";
     assert!(Config::parse(text).is_err());
     let (c, dropped) = Config::parse_lenient(text).unwrap();
     let keys: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["future_key", "keybinds", "power.newer_key"]);
+    assert_eq!(keys, ["future_key", "keybinds", "power.newer_key", "quicklaunch"]);
     assert_eq!(c.terminal, "foot");
     assert_eq!(c.idle.lock_after, 0);
     assert_eq!(c.outputs.len(), 1, "outputs keeps Virtual-1");
@@ -376,7 +354,7 @@ fn load_drops_only_the_keys_that_fail() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(loaded, c);
     let notice = notice.expect("dropped keys get a notice").body;
-    assert!(notice.contains("future_key, keybinds, power.newer_key"), "{notice}");
+    assert!(notice.contains(&keys.join(", ")), "{notice}");
 }
 
 #[test]

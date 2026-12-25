@@ -405,9 +405,7 @@ impl Config {
         .expect("an interface alone is a valid file")
     }
 
-    /// `file` validated. The keys whose types are the compositor's (`keybinds`,
-    /// `global_shortcuts`, `startmenu`, `startmenu_changes`, `quicklaunch`, `window_rules`,
-    /// `tablet_pads`) are left to it.
+    /// `file` validated. The keys whose types are the compositor's are left to it.
     pub fn from_file(file: FileConfig) -> Result<Config, String> {
         let mut cfg = Config {
             keyboard: file.keyboard.0,

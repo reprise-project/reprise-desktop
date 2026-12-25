@@ -25,7 +25,6 @@ pub struct Config {
     pub keybinds: Vec<Keybind>,
     pub global_shortcuts: Vec<GlobalShortcut>,
     pub startmenu: Vec<MenuEntry>,
-    pub quicklaunch: Vec<QuickLaunchEntry>,
     pub window_rules: Vec<WindowRule>,
     pub tablet_pads: Vec<crate::tabletpad::PadConfig>,
 }
@@ -42,7 +41,6 @@ impl Default for Config {
                 .collect(),
             global_shortcuts: Vec::new(),
             startmenu: default_startmenu(),
-            quicklaunch: default_quicklaunch(),
             window_rules: Vec::new(),
             tablet_pads: Vec::new(),
         }

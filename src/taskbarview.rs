@@ -301,7 +301,9 @@ pub fn load_quicklaunch(
         return Ok(Default::default());
     };
     let seeded = match std::fs::metadata(&dir) {
-        Err(e) if e.kind() == NotFound => crate::quicklaunch::seed(&dir, &config.quicklaunch),
+        Err(e) if e.kind() == NotFound => {
+            crate::quicklaunch::seed(&dir, &crate::config::default_quicklaunch())
+        }
         found => found.map(|_| None)?,
     };
     let stored = crate::quicklaunch::try_read_order(&dir)?;

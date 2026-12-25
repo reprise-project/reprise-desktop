@@ -1,6 +1,5 @@
 //! The Quick Launch folder (`reprisefs::quicklaunch`): one `.desktop` file per button and the order
-//! file. The config's `[[quicklaunch]]` entries only seed it the first time; after that the folder
-//! is the truth. Pure file work; the compositor holds the loaded list.
+//! file. Pure file work; the compositor holds the loaded list.
 
 use crate::config::{Action, QuickLaunchEntry};
 use reprisefs::apps;
