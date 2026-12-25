@@ -103,10 +103,7 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     };
     assert!(f.io.is_some() && f.memory.is_some());
     let exe = f.exe.unwrap();
-    assert!(exe.path.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
-    let file = std::fs::metadata(bin_path()).unwrap();
-    use std::os::unix::fs::MetadataExt;
-    assert_eq!((exe.dev, exe.ino), (file.dev(), file.ino()), "the program file's own");
+    assert!(exe.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
     let held = [format!("/proc/{pid}"), format!("/proc/{pid}/fd")].map(String::into_bytes);
     let fds: Vec<u32> =
         (f.files.unwrap().iter()).filter(|o| !held.contains(&o.target)).map(|o| o.fd).collect();
@@ -147,7 +144,7 @@ fn inspecting_reads_another_processs_facts() {
         panic!("the sleeper is running");
     };
     assert!(f.io.is_some(), "its io");
-    assert!(f.exe.unwrap().path.ends_with(b"/sleep"), "its exe");
+    assert!(f.exe.unwrap().ends_with(b"/sleep"), "its exe");
 }
 
 #[test]

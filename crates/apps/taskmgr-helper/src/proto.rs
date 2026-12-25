@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 
 /// Holds the protocol's version, on which both sides agree when they come from one build.
-pub const GREETING: [u8; 8] = *b"RTMH\x04\0\0\0";
+pub const GREETING: [u8; 8] = *b"RTMH\x05\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
 /// The kernel's `PATH_MAX`.
@@ -158,22 +158,13 @@ pub struct Open {
     pub file_type: u32,
 }
 
-/// The `exe` link's raw target, drawn as [`Open::target`] is, and the device and inode of the file,
-/// which change on an exec into another file whatever its path.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Exe {
-    pub path: Vec<u8>,
-    pub dev: u64,
-    pub ino: u64,
-}
-
 /// None where the process has none or it was not asked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub io: Option<Io>,
     pub memory: Option<Memory>,
-    pub exe: Option<Exe>,
-    /// A raw link target, drawn as [`Open::target`] is.
+    /// A raw link target, drawn as [`Open::target`] is, as `cwd` is.
+    pub exe: Option<Vec<u8>>,
     pub cwd: Option<Vec<u8>>,
     pub files: Option<Vec<Open>>,
 }
@@ -373,11 +364,7 @@ impl FactsReply {
         b.u8(1);
         b.present(&f.io, |b, io| io.fields().into_iter().for_each(|v| b.u64(v)));
         b.present(&f.memory, |b, m| m.fields().into_iter().for_each(|v| b.u64(v)));
-        b.present(&f.exe, |b, e| {
-            b.bytes(&e.path);
-            b.u64(e.dev);
-            b.u64(e.ino);
-        });
+        b.present(&f.exe, |b, p| b.bytes(p));
         b.present(&f.cwd, |b, p| b.bytes(p));
         b.present(&f.files, |b, files| {
             b.u32(files.len() as u32);
@@ -399,8 +386,7 @@ impl FactsReply {
         let facts = Facts {
             io: p.present(|p| u64s(p).map(Io::from_fields))?,
             memory: p.present(|p| u64s(p).map(Memory::from_fields))?,
-            exe: p
-                .present(|p| Ok(Exe { path: p.bytes(MAX_PATH)?, dev: p.u64()?, ino: p.u64()? }))?,
+            exe: p.present(|p| p.bytes(MAX_PATH))?,
             cwd: p.present(|p| p.bytes(MAX_PATH))?,
             files: p.present(|p| {
                 let n = p.u32()? as usize;
@@ -551,7 +537,7 @@ mod tests {
                 cancelled_write_bytes: 7,
             }),
             memory: Some(Memory { rss: 10, pss: 9, swap: 3, ..Memory::default() }),
-            exe: Some(Exe { path: b"/usr/bin/sshd".to_vec(), dev: 0x10303, ino: u64::MAX - 1 }),
+            exe: Some(b"/usr/bin/sshd".to_vec()),
             cwd: None,
             files: Some(vec![
                 Open { fd: 0, target: b"/dev/null".to_vec(), file_type: libc::S_IFCHR },

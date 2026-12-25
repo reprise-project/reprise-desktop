@@ -7,12 +7,12 @@ use std::fs::File;
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::proto::{
-    Exe, Facts, FactsReply, Fields, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open, SocketOwner,
+    Facts, FactsReply, Fields, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open, SocketOwner,
 };
 
 pub const IO: &str = "io";
@@ -50,24 +50,19 @@ fn link(path: &Path) -> Option<Vec<u8>> {
     (target.len() <= MAX_PATH).then_some(target)
 }
 
-/// From the kernel's cache, so a stopped network or FUSE mount is never asked; None unless it gave
-/// `mask`. `dir` is `AT_FDCWD` for the working directory.
-fn statx_cached(dir: i32, path: &std::ffi::CStr, flags: i32, mask: u32) -> Option<libc::statx> {
-    // SAFETY: an all-zero statx is a valid value for statx to fill.
-    let mut st: libc::statx = unsafe { std::mem::zeroed() };
-    // SAFETY: statx takes a directory fd, a nul-terminated path and a statx to fill.
-    let r =
-        unsafe { libc::statx(dir, path.as_ptr(), flags | libc::AT_STATX_DONT_SYNC, mask, &mut st) };
-    (r == 0 && st.stx_mask & mask == mask).then_some(st)
-}
-
-/// The `S_IFMT` bits; 0 where the cache does not say.
+/// The `S_IFMT` bits; 0 where the kernel's cache does not say, so a stopped network or FUSE mount is
+/// never asked.
 fn file_type(path: &Path) -> u32 {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return 0;
     };
-    statx_cached(libc::AT_FDCWD, &path, 0, libc::STATX_TYPE)
-        .map_or(0, |st| u32::from(st.stx_mode) & libc::S_IFMT)
+    let (flags, mask) = (libc::AT_STATX_DONT_SYNC, libc::STATX_TYPE);
+    // SAFETY: an all-zero statx is a valid value for statx to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: statx takes a directory fd, a nul-terminated path and a statx to fill.
+    let r = unsafe { libc::statx(libc::AT_FDCWD, path.as_ptr(), flags, mask, &mut st) };
+    let known = r == 0 && st.stx_mask & mask == mask;
+    if known { u32::from(st.stx_mode) & libc::S_IFMT } else { 0 }
 }
 
 #[cfg(test)]
@@ -106,22 +101,9 @@ impl Pinned {
         link(&self.path.join(name))
     }
 
-    /// The name, device and inode come from one descriptor, opened as a path only, so all three are
-    /// of the one file though the process execs meanwhile. None for a target that is no absolute
-    /// path.
-    fn exe(&self) -> Option<Exe> {
-        self.note(EXE);
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_PATH)
-            .open(self.path.join(EXE))
-            .ok()?;
-        let path = link(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))?;
-        if path.first() != Some(&b'/') {
-            return None;
-        }
-        let st = statx_cached(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH, libc::STATX_INO)?;
-        Some(Exe { path, dev: libc::makedev(st.stx_dev_major, st.stx_dev_minor), ino: st.stx_ino })
+    /// None for a target that is no absolute path.
+    fn exe(&self) -> Option<Vec<u8>> {
+        self.link(EXE).filter(|target| target.first() == Some(&b'/'))
     }
 
     fn file_type(&self, name: &str) -> u32 {
@@ -359,11 +341,7 @@ mod tests {
         );
         let m = f.memory.unwrap();
         assert_eq!((m.rss, m.pss, m.pss_anon, m.swap), (2048, 1024, 512, 64));
-        let program = std::fs::canonicalize(root.path().join("sshd")).unwrap();
-        let meta = std::fs::metadata(&program).unwrap();
-        let exe = f.exe.as_ref().unwrap();
-        assert_eq!(exe.path, program.as_os_str().as_bytes());
-        assert_eq!((exe.dev, exe.ino), (meta.dev(), meta.ino()), "the file's own");
+        assert_eq!(f.exe.as_deref(), Some(root.path().join("sshd").as_os_str().as_bytes()));
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
         let fds: Vec<(u32, &[u8], u32)> =
             (f.files.iter().flatten()).map(|o| (o.fd, &o.target[..], o.file_type)).collect();
