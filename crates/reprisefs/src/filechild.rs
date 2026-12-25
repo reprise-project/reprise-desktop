@@ -59,6 +59,8 @@ pub struct Input {
     /// SaveFiles' names, as bytes with their trailing NUL.
     pub files: Vec<Vec<u8>>,
     pub choices: Vec<Choice>,
+    /// Said in a box over the dialog as it opens; empty for none.
+    pub refused: String,
     /// Every file with an execute bit wears the program icon (`application-x-executable`).
     pub exec_icon: bool,
 }
