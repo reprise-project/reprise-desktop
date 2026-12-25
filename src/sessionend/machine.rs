@@ -78,8 +78,6 @@ pub(super) enum Event {
         held: bool,
         unchecked: bool,
     },
-    /// The poll did not start, so no report will come.
-    NoReports,
     /// The stage's deadline passed.
     Deadline,
     /// A window or program came or went; `done`: the stage waits on none any more, in Parting on
@@ -187,7 +185,6 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             true => parting(),
             false => (Stage::Asking { prompted, clear: true, unchecked: false }, vec![]),
         },
-        (Stage::Asking { .. }, Event::NoReports) => parting(),
         (Stage::Asking { prompted, clear, unchecked }, Event::Deadline) => {
             match (prompted, unchecked) {
                 (true, _) => stay(vec![]),
@@ -214,9 +211,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         (Stage::Parting { .. }, Event::Report { held: true, .. }) => {
             (Stage::Parting { prompted: true }, vec![AskWindows, Prompt])
         }
-        (Stage::Parting { .. }, Event::Report { held: false, .. } | Event::NoReports) => {
-            stay(vec![AskWindows])
-        }
+        (Stage::Parting { .. }, Event::Report { held: false, .. }) => stay(vec![AskWindows]),
         (Stage::Parting { .. }, Event::Tick { done: true }) => closing(Mode::Waiting),
         (Stage::Parting { prompted }, Event::Tick { done: false }) => {
             stay(prompted.then_some(Prompt).into_iter().collect())
@@ -240,7 +235,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             let s = Stage::Closing { since, mode: Mode::Prompted };
             (s, vec![AskAgain, Prompt])
         }
-        (Stage::Closing { .. }, Event::Report { .. } | Event::NoReports) => stay(vec![AskWindows]),
+        (Stage::Closing { .. }, Event::Report { .. }) => stay(vec![AskWindows]),
         (Stage::Closing { since, mode }, Event::Deadline) => match mode {
             Mode::Waiting => {
                 let s = Stage::Closing { since, mode: Mode::Prompted };
@@ -274,13 +269,12 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
 mod tests {
     use super::*;
 
-    const EVENTS: [Event; 11] = [
+    const EVENTS: [Event; 10] = [
         Event::Start { critical: false },
         Event::Start { critical: true },
         Event::Report { held: true, unchecked: false },
         Event::Report { held: false, unchecked: false },
         Event::Report { held: false, unchecked: true },
-        Event::NoReports,
         Event::Deadline,
         Event::Tick { done: true },
         Event::Tick { done: false },
@@ -333,40 +327,39 @@ mod tests {
     #[test]
     fn every_stage_answers_every_event() {
         let now = Instant::now();
-        // The stage, then: Start, Start critical, Report held, clear and unchecked, NoReports,
+        // The stage, then: Start, Start critical, Report held, clear and unchecked,
         // Deadline, Tick done, Tick left, End Now, Cancel.
         let table = "
-            I | A arm5 | Cc close arm5 | I | I | I | I
-              | I | I | I | I | I;
-            A | A | Cc close arm5 | Ap prompt | Ac | Au | Pw part arm5
-              | Pw part arm5 | A | A | Pw overrule part arm5 | I stop;
-            Ac | Ac | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Pw part arm5
-               | Pw part arm5 | Ac | Ac | Pw overrule part arm5 | I stop;
-            Ap | Ap prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Pw part arm5
-               | Ap | Ap prompt | Ap prompt | Pw overrule part arm5 | I stop;
-            Apc | Apc prompt | Ccp close arm5 prompt | Ap prompt | Pw part arm5 | Apu prompt
-                | Pw part arm5 | Apc | Apc | Apc | Pw overrule part arm5 | I stop;
-            Au | Au | Cc close arm5 | Ap prompt | Ac | Au | Pw part arm5
-               | Apu prompt | Au | Au | Pw part arm5 | I stop;
-            Apu | Apu prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Pw part arm5
-                | Apu | Apu prompt | Apu prompt | Pw part arm5 | I stop;
-            Acu | Acu | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Pw part arm5
-                | Apcu prompt | Acu | Acu | Pw part arm5 | I stop;
+            I | A arm5 | Cc close arm5 | I | I | I | I | I | I | I | I;
+            A | A | Cc close arm5 | Ap prompt | Ac | Au | Pw part arm5 | A | A
+              | Pw overrule part arm5 | I stop;
+            Ac | Ac | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Pw part arm5 | Ac | Ac
+               | Pw overrule part arm5 | I stop;
+            Ap | Ap prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Ap | Ap prompt
+               | Ap prompt | Pw overrule part arm5 | I stop;
+            Apc | Apc prompt | Ccp close arm5 prompt | Ap prompt | Pw part arm5 | Apu prompt | Apc
+                | Apc | Apc | Pw overrule part arm5 | I stop;
+            Au | Au | Cc close arm5 | Ap prompt | Ac | Au | Apu prompt | Au | Au | Pw part arm5
+               | I stop;
+            Apu | Apu prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Apu
+                | Apu prompt | Apu prompt | Pw part arm5 | I stop;
+            Acu | Acu | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Apcu prompt | Acu | Acu
+                | Pw part arm5 | I stop;
             Apcu | Apcu prompt | Ccp close arm5 prompt | Ap prompt | Pw part arm5 | Apu prompt
-                 | Pw part arm5 | Apcu | Apcu | Apcu | Pw part arm5 | I stop;
-            Pw | Pp again prompt | Cc close arm5 | Pp ask prompt | Pw ask | Pw ask | Pw ask
-               | Pp prompt | Cw close arm5 | Pw | Cw overrule endlisted close arm5 | I stop;
-            Pp | Pp again prompt | Ccp close arm5 prompt | Pp ask prompt | Pp ask | Pp ask | Pp ask
+                 | Apcu | Apcu | Apcu | Pw part arm5 | I stop;
+            Pw | Pp again prompt | Cc close arm5 | Pp ask prompt | Pw ask | Pw ask | Pp prompt
+               | Cw close arm5 | Pw | Cw overrule endlisted close arm5 | I stop;
+            Pp | Pp again prompt | Ccp close arm5 prompt | Pp ask prompt | Pp ask | Pp ask
                | Pp prompt | Cw close arm5 | Pp prompt | Cw overrule endlisted close arm5 | I stop;
-            Cw | Cp again prompt | Cc arm3 | Cw ask | Cw ask | Cw ask | Cw ask
-               | Cp prompt | E finish | Cw | E endlisted finish | I stop;
-            Cp | Cp again prompt | Ccp arm3 prompt | Cp ask | Cp ask | Cp ask | Cp ask
-               | Cp | E finish | Cp prompt | E endlisted finish | I stop;
-            Cc | Cc | Cc | Cc ask | Cc ask | Cc ask | Cc ask
-               | E endall finish! | E finish! | Cc | E endall finish! | Cc;
-            Ccp | Ccp | Ccp | Ccp ask | Ccp ask | Ccp ask | Ccp ask
-                | E endall finish! | E finish! | Ccp prompt | E endall finish! | Ccp;
-            E | E | E | E | E | E | E | E | E | E | E | E";
+            Cw | Cp again prompt | Cc arm3 | Cw ask | Cw ask | Cw ask | Cp prompt | E finish | Cw
+               | E endlisted finish | I stop;
+            Cp | Cp again prompt | Ccp arm3 prompt | Cp ask | Cp ask | Cp ask | Cp | E finish
+               | Cp prompt | E endlisted finish | I stop;
+            Cc | Cc | Cc | Cc ask | Cc ask | Cc ask | E endall finish! | E finish! | Cc
+               | E endall finish! | Cc;
+            Ccp | Ccp | Ccp | Ccp ask | Ccp ask | Ccp ask | E endall finish! | E finish!
+                | Ccp prompt | E endall finish! | Ccp;
+            E | E | E | E | E | E | E | E | E | E | E";
         let rows = table.split(';').map(|row| row.split('|').map(str::trim).collect::<Vec<_>>());
         let rows: Vec<_> = rows.collect();
         for stage in every_stage(now - Duration::from_secs(2)) {

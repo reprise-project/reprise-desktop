@@ -400,7 +400,6 @@ fn start(
         Some(_) => spawn_poll(tx, ask_portal),
         None => None,
     };
-    let no_reports = poll.is_none();
     state.ending = Some(Ending {
         goal,
         cmd,
@@ -417,18 +416,11 @@ fn start(
         stage: Stage::Idle,
         password,
         unasked: Vec::new(),
-        parting: Parting { own_first: !ask_portal || no_reports, ..Parting::default() },
+        parting: Parting { own_first: !ask_portal, ..Parting::default() },
     });
     feed(state, Event::Start { critical });
-    if ask_portal && !critical && !no_reports {
+    if ask_portal && !critical {
         unchecked_until_asked(state);
-    }
-    if no_reports {
-        // Without the thread nothing is known to hold the session.
-        if let Some(e) = state.ending.as_mut() {
-            e.holders = Some(Vec::new());
-        }
-        feed(state, Event::NoReports);
     }
 }
 
