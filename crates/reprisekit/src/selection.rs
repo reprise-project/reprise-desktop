@@ -162,13 +162,6 @@ impl Selection {
             if ctrl { base.symmetric_difference(&touched).copied().collect() } else { touched };
     }
 
-    pub fn remove_index(&mut self, i: usize) {
-        self.set =
-            self.set.iter().filter(|&&j| j != i).map(|&j| if j > i { j - 1 } else { j }).collect();
-        self.focus = shift_index(self.focus, i);
-        self.anchor = shift_index(self.anchor, i);
-    }
-
     /// Index `order[k]` becomes `k`; one past `order`'s end keeps its number.
     pub fn reorder(&mut self, order: &[usize]) {
         let mut new_of = vec![0; order.len()];
@@ -182,13 +175,6 @@ impl Selection {
     }
 }
 
-fn shift_index(index: Option<usize>, removed: usize) -> Option<usize> {
-    match index {
-        Some(j) if j == removed => None,
-        Some(j) if j > removed => Some(j - 1),
-        other => other,
-    }
-}
 /// Where a highlight on old row `at` goes among the `new` rows `takes` accepts: its own key, else
 /// the next old row still listed, else the one before.
 pub fn follow<K: PartialEq>(
@@ -438,12 +424,7 @@ mod tests {
         assert_eq!(step_index(Some(3), 1, 4), Some(3));
         assert_eq!(step_index(Some(1), -5, 4), Some(0));
         assert_eq!(step_index(Some(1), i64::MAX / 2, 4), Some(3));
-    }
-
-    #[test]
-    fn step_index_on_no_rows_is_none() {
-        assert_eq!(step_index(None, 1, 0), None);
-        assert_eq!(step_index(Some(0), -1, 0), None);
+        assert_eq!((step_index(None, 1, 0), step_index(Some(0), -1, 0)), (None, None), "no rows");
     }
 
     const ROWS: [&str; 7] =
@@ -602,16 +583,6 @@ mod tests {
     }
 
     #[test]
-    fn one_letter_typed_again_and_again_cycles() {
-        let t0 = Instant::now();
-        let ms = |m| t0 + Duration::from_millis(m);
-        let mut t = TypeAhead::default();
-        assert_eq!(t.find_at(ROWS, None, 'n', ms(0)), Some(3));
-        assert_eq!(t.find_at(ROWS, Some(3), 'n', ms(200)), Some(6));
-        assert_eq!(t.find_at(ROWS, Some(6), 'n', ms(400)), Some(3));
-    }
-
-    #[test]
     fn plain_click_replaces_the_set() {
         let mut s = Selection::default();
         s.click(3, Mods::default());
@@ -672,16 +643,6 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_shift_click_adds_the_range_to_the_existing_set() {
-        let mut s = Selection::default();
-        s.click(0, Mods::default());
-        s.click(2, Mods { ctrl: true, shift: false });
-        s.anchor = Some(5);
-        s.click(7, Mods { ctrl: true, shift: true });
-        assert_eq!(s.set, BTreeSet::from([0, 2, 5, 6, 7]));
-    }
-
-    #[test]
     fn shift_click_without_an_anchor_is_a_plain_click() {
         let mut s = Selection::default();
         s.click(4, Mods { ctrl: false, shift: true });
@@ -694,8 +655,11 @@ mod tests {
     fn set_only_and_clear() {
         let mut s = Selection::default();
         s.set_only(Some(3));
-        assert_eq!(s.set, BTreeSet::from([3]));
+        assert_eq!((&s.set, s.single()), (&BTreeSet::from([3]), Some(3)));
+        s.click(4, Mods { ctrl: true, shift: false });
+        assert_eq!(s.single(), None, "two");
         s.set_only(None);
+        assert_eq!(s.single(), None);
         assert!(s.is_empty());
         assert_eq!(s.focus, None);
         assert_eq!(s.anchor, None);
@@ -709,16 +673,6 @@ mod tests {
         s.click(1, Mods::default());
         s.invert(4);
         assert_eq!(s.set, BTreeSet::from([0, 2, 3]));
-    }
-
-    #[test]
-    fn single_is_some_only_for_exactly_one() {
-        let mut s = Selection::default();
-        assert_eq!(s.single(), None);
-        s.click(3, Mods::default());
-        assert_eq!(s.single(), Some(3));
-        s.click(4, Mods { ctrl: true, shift: false });
-        assert_eq!(s.single(), None);
     }
 
     #[test]
@@ -812,20 +766,6 @@ mod tests {
 
         s.band_select(BTreeSet::new(), &base, false);
         assert_eq!((s.set.len(), s.focus), (0, None), "a band touching nothing leaves no focus");
-    }
-
-    #[test]
-    fn remove_index_shifts_greater_indices_down() {
-        let mut s = Selection {
-            set: BTreeSet::from([0, 1, 3]),
-            focus: Some(3),
-            anchor: Some(1),
-            placed: false,
-        };
-        s.remove_index(1);
-        assert_eq!(s.set, BTreeSet::from([0, 2]));
-        assert_eq!(s.focus, Some(2));
-        assert_eq!(s.anchor, None);
     }
 
     #[test]

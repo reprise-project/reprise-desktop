@@ -150,17 +150,6 @@ pub enum Fill {
     /// Stretched, each target px taking the source px under its centre, so a sharp edge lands where
     /// it scales to.
     StretchCentred,
-    /// Tiled across, stretched down.
-    TileAcross,
-}
-
-impl Fill {
-    pub(super) fn axes(self) -> (Fill, Fill) {
-        match self {
-            Fill::TileAcross => (Fill::Tile, Fill::Stretch),
-            f => (f, f),
-        }
-    }
 }
 
 /// One axis's margins, shrunk in proportion when `len` is too short for both.
@@ -211,8 +200,7 @@ pub(super) fn nine_axis(
         } else {
             let (q, ml) = (off / k, ((mid_len + k - 1) / k).max(1));
             match fill {
-                // `Fill::axes` splits `TileAcross` before it gets here; as one axis it stretches.
-                Fill::Stretch | Fill::TileAcross => k * (q * mid_src / (k * ml)),
+                Fill::Stretch => k * (q * mid_src / (k * ml)),
                 Fill::Tile => off % mid_src,
                 Fill::StretchCentred => k * ((2 * q + 1) * mid_src / (2 * k * ml)),
             }
@@ -238,10 +226,8 @@ pub fn nine_source(
     if !to.contains(x, y) {
         return None;
     }
-    let (fill_x, fill_y) = fill.axes();
-    let (sx, mid_x) = nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill_x, k);
-    let (sy, mid_y) =
-        nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill_y, k);
+    let (sx, mid_x) = nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill, k);
+    let (sy, mid_y) = nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill, k);
     if border_only && mid_x && mid_y {
         return None;
     }
