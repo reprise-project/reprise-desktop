@@ -375,7 +375,7 @@ impl Paint {
         for q in 1..=view::MOST_OVER {
             self.zoom = Zoom::over(q);
             let l = self.lay(ctx);
-            if l.vbar.is_none() && l.hbar.is_none() {
+            if l.frame.bars() == (false, false) {
                 break;
             }
         }
@@ -391,8 +391,8 @@ impl Paint {
         let l = self.lay(ctx);
         let unit = l.map.unit();
         let on = |v: i32| (f64::from(v) * unit).round() as i32;
-        self.hscroll.top = view::MARGIN + on(at.0) - l.view.width / 2;
-        self.vscroll.top = view::MARGIN + on(at.1) - l.view.height / 2;
+        self.scroll.across.top = view::MARGIN + on(at.0) - l.view.width / 2;
+        self.scroll.down.top = view::MARGIN + on(at.1) - l.view.height / 2;
         self.hold_scroll(ctx);
     }
 }

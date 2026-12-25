@@ -45,7 +45,7 @@ use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menubar::Bar;
-use reprisekit::controls::scrollbar::PageScroll;
+use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::sizehandles;
 use reprisekit::look::Paint as Look;
 use reprisekit::pointer::{DoubleClick, Interaction};
@@ -162,8 +162,7 @@ struct Paint {
     magnify: i32,
     grid: bool,
     status_bar: bool,
-    hscroll: PageScroll,
-    vscroll: PageScroll,
+    scroll: ScrollView,
     bar: Bar,
     /// The button held down on the picture and the picture pixel it last reached.
     held: Option<(u32, (i32, i32))>,
@@ -300,8 +299,7 @@ impl Paint {
             magnify: 4,
             grid: true,
             status_bar: true,
-            hscroll: PageScroll::across(),
-            vscroll: PageScroll::default(),
+            scroll: ScrollView::default(),
             bar: Bar::new(menu::menus()),
             ribbon: reprisekit::controls::ribbon::Ribbon::new(
                 String::new(),

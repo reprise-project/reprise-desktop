@@ -243,8 +243,8 @@ impl Paint {
         self.stamp = None;
         self.zip_entry = None;
         self.locked_zip = None;
-        self.hscroll.top = 0;
-        self.vscroll.top = 0;
+        self.scroll.across.top = 0;
+        self.scroll.down.top = 0;
     }
 
     fn run(&mut self, then: Then) -> Reply {

@@ -6,16 +6,13 @@ use crate::doc::{FillStyle, TOOLS};
 use crate::mapping::{self, Map, Zoom};
 use crate::shapes::{Brush, Tip};
 use reprisekit::access::ROOT;
-use reprisekit::classic::widgets::{BarHit, ScrollParts, bar_hit};
 use reprisekit::controls::colordlg;
 use reprisekit::controls::menubar;
 use reprisekit::controls::palette::{self, Palette};
-use reprisekit::controls::scrollbar;
+use reprisekit::controls::scrollview::{self, Frame, Hit};
 use reprisekit::controls::statusbar::{self, Panel, Slider, StatusBar};
 use reprisekit::controls::toolbox::{self, Choice, ToolBox};
-use reprisekit::look::widgets::{
-    draw_hscrollbar, draw_picture_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
-};
+use reprisekit::look::widgets::{draw_picture_marquee, draw_scroll_corner, draw_workspace};
 use reprisekit::textedit::TextSpot;
 use reprisekit::theme::Color;
 use reprisekit::trackbar::TrackBar;
@@ -97,8 +94,8 @@ pub struct Lay {
     pub tools: Rect,
     /// The part of `area` the picture shows in.
     pub view: Rect,
-    pub vbar: Option<Rect>,
-    pub hbar: Option<Rect>,
+    pub frame: Frame,
+    pub bars: scrollview::Layout,
     pub colors: Rect,
     pub status: Option<Rect>,
     /// The picture's top-left corner on the window.
@@ -222,28 +219,22 @@ impl Paint {
         let area = Rect::new(tools.right(), top, w - tools.right(), colors.y - top);
         let area = self.below_fonts(area, ctx);
         let (pw, ph) = self.extent();
-        let bar = cm.scroll;
-        let mut vbar = ph > area.height;
-        let hbar = pw > area.width - if vbar { bar } else { 0 };
-        vbar |= hbar && ph > area.height - bar;
-        let view = Rect::new(
-            area.x,
-            area.y,
-            area.width - if vbar { bar } else { 0 },
-            area.height - if hbar { bar } else { 0 },
-        );
-        let left = scrollbar::held(self.hscroll.top, view.width, pw);
-        let up = scrollbar::held(self.vscroll.top, view.height, ph);
+        let frame =
+            Frame { inside: area, reach: (area.x + pw, area.y + ph), bar: cm.scroll, edge: 0 };
+        let bars = scrollview::layout(&frame, area, cm.scroll);
+        let view = bars.clip;
+        let ((left, up), (across, down)) = (self.scroll.offset(), frame.range());
+        let origin = (view.x + MARGIN - left.clamp(0, across), view.y + MARGIN - up.clamp(0, down));
         Lay {
             ribbon,
             tools,
             view,
-            vbar: vbar.then(|| Rect::new(view.right(), view.y, bar, view.height)),
-            hbar: hbar.then(|| Rect::new(view.x, view.bottom(), view.width, bar)),
+            frame,
+            bars,
             colors,
             status: (status_h > 0).then(|| Rect::new(0, h - status_h, w, status_h)),
-            origin: (view.x + MARGIN - left, view.y + MARGIN - up),
-            map: Map::new(self.d(), self.zoom, (view.x + MARGIN - left, view.y + MARGIN - up)),
+            origin,
+            map: Map::new(self.d(), self.zoom, origin),
         }
     }
 
@@ -276,8 +267,8 @@ impl Paint {
             0 => 0,
             _ => MARGIN + (f64::from(top - MARGIN) * ratio).round() as i32,
         };
-        self.hscroll.top = keep(self.hscroll.top);
-        self.vscroll.top = keep(self.vscroll.top);
+        self.scroll.across.top = keep(self.scroll.across.top);
+        self.scroll.down.top = keep(self.scroll.down.top);
     }
 
     /// The zoomed picture, or the size a sizing drag would give it where that is larger, with its
@@ -305,25 +296,9 @@ impl Paint {
         l.map.logical_rect(r)
     }
 
-    pub(crate) fn hbar_parts(&self, bar: Rect, l: &Lay, ctx: &Ctx) -> ScrollParts {
-        let cm = ctx.theme.controls();
-        self.hscroll.parts(bar, l.view.width, self.extent().0, cm.thumb_min)
-    }
-
-    pub(crate) fn vbar_parts(&self, bar: Rect, l: &Lay, ctx: &Ctx) -> ScrollParts {
-        let cm = ctx.theme.controls();
-        self.vscroll.parts(bar, l.view.height, self.extent().1, cm.thumb_min)
-    }
-
-    /// True for the horizontal bar.
-    pub(crate) fn bar_at(&self, l: &Lay, x: i32, y: i32, ctx: &Ctx) -> Option<(bool, BarHit)> {
-        if let Some(b) = l.hbar.filter(|b| b.contains(x, y)) {
-            return Some((true, bar_hit(&self.hbar_parts(b, l, ctx), x, y, true)));
-        }
-        if let Some(b) = l.vbar.filter(|b| b.contains(x, y)) {
-            return Some((false, bar_hit(&self.vbar_parts(b, l, ctx), x, y, false)));
-        }
-        None
+    pub(crate) fn bar_at(&self, l: &Lay, x: i32, y: i32, ctx: &Ctx) -> Option<Hit> {
+        let thumb_min = ctx.theme.controls().thumb_min;
+        self.scroll.hit(&l.frame, &l.bars, thumb_min, x, y)
     }
 
     /// In logical px, for the access tree.
@@ -347,10 +322,9 @@ impl Paint {
 
     /// Holds both scroll offsets to their range after a zoom, resize or picture change.
     pub(crate) fn hold_scroll(&mut self, ctx: &Ctx) {
-        let l = self.lay(ctx);
-        let (pw, ph) = self.extent();
-        self.hscroll.top = scrollbar::held(self.hscroll.top, l.view.width, pw);
-        self.vscroll.top = scrollbar::held(self.vscroll.top, l.view.height, ph);
+        let (f, (left, top)) = (self.lay(ctx).frame, self.scroll.offset());
+        self.scroll.scroll_across(&f, left);
+        self.scroll.scroll_to(&f, top);
     }
 
     /// The text's whole step, less while the window is too short for the whole tool box or too
@@ -579,16 +553,8 @@ impl Paint {
             let play = palette::layout(&pal, l.colors);
             c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
         }
-        let (pw, ph) = self.extent();
-        if let Some(b) = l.vbar {
-            let (top, vis) = (self.vscroll.top as usize, l.view.height as usize);
-            draw_scrollbar(c, &paint, b, top, vis, ph as usize, self.vscroll.lit());
-        }
-        if let Some(b) = l.hbar {
-            let (left, vis) = (self.hscroll.top as usize, l.view.width as usize);
-            draw_hscrollbar(c, &paint, b, left, vis, pw as usize, self.hscroll.lit());
-        }
-        if let (Some(v), Some(h)) = (l.vbar, l.hbar) {
+        self.scroll.draw(c, &paint, &l.frame, &l.bars);
+        if let (Some(v), Some(h)) = (l.bars.bar, l.bars.hbar) {
             draw_scroll_corner(c, &paint, Rect::new(v.x, h.y, v.width, h.height), false);
         }
         if let Some((bar, r)) = self.status(&l, ctx) {
