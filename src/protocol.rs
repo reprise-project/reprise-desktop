@@ -31,3 +31,34 @@ macro_rules! server_protocol {
     };
 }
 pub(crate) use server_protocol;
+
+/// For an object of whose requests only destroy counts. The closure runs once it is gone, with its
+/// data, the desktop's state and the object.
+macro_rules! no_requests {
+    ($data:ty, $iface:ty $(, |$me:pat_param, $state:pat_param, $obj:pat_param| $gone:expr)?) => {
+        impl smithay::wayland::Dispatch2<$iface, $crate::compositor::State> for $data {
+            fn request(
+                &self,
+                _: &mut $crate::compositor::State,
+                _: &smithay::reexports::wayland_server::Client,
+                _: &$iface,
+                _: <$iface as smithay::reexports::wayland_server::Resource>::Request,
+                _: &smithay::reexports::wayland_server::DisplayHandle,
+                _: &mut smithay::reexports::wayland_server::DataInit<'_, $crate::compositor::State>,
+            ) {
+            }
+            $(
+                fn destroyed(
+                    &self,
+                    $state: &mut $crate::compositor::State,
+                    _: smithay::reexports::wayland_server::backend::ClientId,
+                    $obj: &$iface,
+                ) {
+                    let $me = self;
+                    $gone
+                }
+            )?
+        }
+    };
+}
+pub(crate) use no_requests;

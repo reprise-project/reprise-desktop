@@ -16,7 +16,7 @@ use smithay::{
             zwlr_output_configuration_v1::{self, ZwlrOutputConfigurationV1},
             zwlr_output_head_v1::{self, AdaptiveSyncState, ZwlrOutputHeadV1},
             zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
-            zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
+            zwlr_output_mode_v1::ZwlrOutputModeV1,
         },
         wayland_server::{
             Client, DataInit, DisplayHandle, New, Resource, WEnum, backend::ClientId,
@@ -726,18 +726,7 @@ impl Dispatch2<ZwlrOutputHeadV1, State> for HeadData {
     }
 }
 
-impl Dispatch2<ZwlrOutputModeV1, State> for ModeData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _mode: &ZwlrOutputModeV1,
-        _request: zwlr_output_mode_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-}
+crate::protocol::no_requests!(ModeData, ZwlrOutputModeV1);
 
 fn finish_head(data: &mut ClientData, name: &str) {
     if let Some((head, modes)) = data.heads.remove(name) {

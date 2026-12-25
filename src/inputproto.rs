@@ -18,7 +18,7 @@ use crate::globalshortcuts::ShortcutsId;
 use crate::inputcapture::{Added, Barrier, CaptureId};
 use crate::remotekeys::KeysId;
 
-use proto::reprise_active_window_v1::{self, RepriseActiveWindowV1};
+use proto::reprise_active_window_v1::RepriseActiveWindowV1;
 use proto::reprise_area_pick_v1::{self, RepriseAreaPickV1};
 use proto::reprise_color_pick_v1::{self, RepriseColorPickV1};
 use proto::reprise_eis_client_v1::{self, RepriseEisClientV1};
@@ -26,10 +26,10 @@ use proto::reprise_input_capture_v1::{self, RepriseInputCaptureV1};
 use proto::reprise_input_v1::{self, RepriseInputV1};
 use proto::reprise_keys_v1::{self, RepriseKeysV1};
 use proto::reprise_lock_screen_v1::{self, RepriseLockScreenV1};
-use proto::reprise_prompt_v1::{self, ReprisePromptV1};
-use proto::reprise_sandboxed_v1::{self, RepriseSandboxedV1};
-use proto::reprise_shortcuts_v1::{self, RepriseShortcutsV1};
-use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
+use proto::reprise_prompt_v1::ReprisePromptV1;
+use proto::reprise_sandboxed_v1::RepriseSandboxedV1;
+use proto::reprise_shortcuts_v1::RepriseShortcutsV1;
+use proto::reprise_x11_export_v1::RepriseX11ExportV1;
 
 crate::protocol::server_protocol!("protocols/reprise-input-v1.xml");
 
@@ -543,22 +543,9 @@ impl Dispatch2<RepriseInputCaptureV1, State> for CaptureData {
 
 pub struct ShortcutsData(ShortcutsId);
 
-impl Dispatch2<RepriseShortcutsV1, State> for ShortcutsData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &RepriseShortcutsV1,
-        _request: reprise_shortcuts_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-
-    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &RepriseShortcutsV1) {
-        state.inputproto.shortcuts.destroy(self.0);
-    }
-}
+crate::protocol::no_requests!(ShortcutsData, RepriseShortcutsV1, |data, state, _| {
+    state.inputproto.shortcuts.destroy(data.0);
+});
 
 pub struct KeysData(KeysId);
 
@@ -662,75 +649,25 @@ pub struct PromptData {
     app: String,
 }
 
-impl Dispatch2<ReprisePromptV1, State> for PromptData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &ReprisePromptV1,
-        _request: reprise_prompt_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-
-    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ReprisePromptV1) {
-        state.inputproto.prompts.retain(|p| p != resource);
-    }
-}
+crate::protocol::no_requests!(PromptData, ReprisePromptV1, |_, state, resource| {
+    state.inputproto.prompts.retain(|p| p != resource);
+});
 
 pub struct ActiveWindowData;
 
-impl Dispatch2<RepriseActiveWindowV1, State> for ActiveWindowData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &RepriseActiveWindowV1,
-        _request: reprise_active_window_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-}
+crate::protocol::no_requests!(ActiveWindowData, RepriseActiveWindowV1);
 
 /// An export_x11_window answer: the handle it gave, if any, until the portal destroys it.
 pub struct X11ExportData(Option<String>);
 
-impl Dispatch2<RepriseX11ExportV1, State> for X11ExportData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &RepriseX11ExportV1,
-        _request: reprise_x11_export_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
+crate::protocol::no_requests!(X11ExportData, RepriseX11ExportV1, |data, state, _| {
+    if let Some(handle) = &data.0 {
+        state.unexport_foreign(handle);
     }
-
-    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &RepriseX11ExportV1) {
-        if let Some(handle) = &self.0 {
-            state.unexport_foreign(handle);
-        }
-    }
-}
+});
 
 pub struct SandboxedData;
 
-impl Dispatch2<RepriseSandboxedV1, State> for SandboxedData {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &RepriseSandboxedV1,
-        _request: reprise_sandboxed_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-
-    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &RepriseSandboxedV1) {
-        state.toplevels.sandbox_watchers.retain(|w| w != resource);
-    }
-}
+crate::protocol::no_requests!(SandboxedData, RepriseSandboxedV1, |_, state, resource| {
+    state.toplevels.sandbox_watchers.retain(|w| w != resource);
+});
