@@ -766,6 +766,7 @@ fn finish(
     crate::wake::rendered(state, output, drawn, empty);
     crate::sessionfade::rendered(state, output, empty);
     crate::power::rendered(state, output, drawn, empty);
+    crate::mirror::rendered(state, output, ended);
     if drawn {
         crate::shaders::rendered(state);
     }
