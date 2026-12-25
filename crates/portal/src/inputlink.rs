@@ -541,7 +541,7 @@ impl Link {
                     // Its unit restarts a portal that ends with a failure.
                     std::process::exit(match crate::owner::compositor() {
                         Ok(_) => {
-                            log::error!("input link: connection lost; exiting for a restart");
+                            log::error!("connection lost; exiting for a restart");
                             1
                         }
                         Err(e) => {
@@ -1839,9 +1839,8 @@ pub(crate) mod tests {
         assert!(compositor.join().unwrap(), "dropping the handle destroys the object");
     }
 
-    /// A compositor that answers the first `pick_area` with `area` (cancelled when None) and
-    /// the first `active_window` with `window`; returns the app name `pick_area` carried and
-    /// whether both objects were destroyed.
+    /// Answers the first `pick_area` with `area` (cancelled when None) and `active_window` with
+    /// `window`; returns the app name `pick_area` carried and whether both objects were destroyed.
     pub(crate) fn fake_answers(
         mut theirs: UnixStream,
         area: Option<[i32; 4]>,
