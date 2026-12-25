@@ -32,9 +32,7 @@ use reprisekit::controls::listbox;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::welcome::{self, Face, Link, Outcome, Page, Picks, Wallpapers, Welcome};
 use reprisekit::interface::Interface;
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
+use reprisekit::raster::Canvas;
 use reprisekit::wallpapers::Builtin;
 use reprisexdg::worker::Worker;
 use std::collections::HashMap;
@@ -149,10 +147,6 @@ struct WelcomeApp {
     /// Built at the first event, with the window's text renderer.
     welcome: Option<Welcome>,
     error: NoticeBox,
-    /// The renderer and forms theme the box is sized with: `children` has no `Ctx`.
-    dialog: Option<(Rc<TextRenderer>, Theme)>,
-    /// The client size last asked for the main window.
-    asked: (i32, i32),
     /// [`repriseapp::session_dark`] as the picks were last read: a schedule turning changes them.
     session_dark: bool,
     /// Clears the first login's flag, reads the links' entries and reads and writes the config
@@ -249,8 +243,6 @@ impl WelcomeApp {
             importing: false,
             welcome: None,
             error: NoticeBox::default(),
-            dialog: None,
-            asked: welcome::CLIENT,
             session_dark: repriseapp::session_dark(),
             home,
             finder: waking("welcome-import", &home_wake),
@@ -915,8 +907,8 @@ impl App for WelcomeApp {
         "reprise.welcome".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        repriseapp::start_forms().text.size(welcome::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(welcome::CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -947,7 +939,6 @@ impl App for WelcomeApp {
         if self.closing {
             return Reply::none();
         }
-        self.dialog = Some((ctx.text.clone(), ctx.forms()));
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
@@ -962,23 +953,13 @@ impl App for WelcomeApp {
             self.error.show(&title, text, None);
             return Reply::redraw();
         }
-        let mut reply = self.dispatch(ev, ctx);
-        let size = ctx.forms().text.size(welcome::CLIENT);
-        reply.ask_size(&mut self.asked, size);
-        reply
+        self.dispatch(ev, ctx)
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         if self.error.owns(win) {
             self.error.draw(c, &forms, &ctx.text);
-            return;
-        }
-        if win == BROWSE {
-            if let Some((_, d)) = &self.browse {
-                let r = Rect::new(0, 0, d.client().0, d.client().1);
-                d.draw(c, &ctx.text, &forms.paint(), r, forms.fonts.size_px);
-            }
             return;
         }
         let p = forms.paint();
@@ -1032,13 +1013,6 @@ impl repriseapp::Extended for WelcomeApp {
         let forms = ctx.forms();
         if self.error.owns(win) {
             self.error.access(tree, &ctx.text, &forms);
-            return;
-        }
-        if win == BROWSE {
-            if let Some((_, d)) = &self.browse {
-                let r = Rect::new(0, 0, d.client().0, d.client().1);
-                d.access(tree, r, &ctx.text, forms.fonts.size_px);
-            }
             return;
         }
         self.welcome(ctx).access(tree, &ctx.text, forms.fonts.size_px);
@@ -1429,22 +1403,6 @@ mod tests {
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("interface = \"glass\""), "{text}");
         assert!(text.contains("text_size = 150"), "{text}");
-    }
-
-    #[test]
-    fn the_window_follows_the_text_size() {
-        let mut app = WelcomeApp::new(scratch("size").join("config.toml"), home(), None);
-        let mut ctx = test_ctx(100);
-        ctx.size = ctx.forms().text.size(welcome::CLIENT);
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, None, "at 100% the window is the wizard's size");
-        ctx.text_size = 150;
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        let grown = ctx.forms().text.size(welcome::CLIENT);
-        assert_ne!(grown, welcome::CLIENT);
-        assert_eq!(reply.size, Some(grown), "150% grows it");
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, None, "a window held at its old size is not asked again");
     }
 
     #[test]
