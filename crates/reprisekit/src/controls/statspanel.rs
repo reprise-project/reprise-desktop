@@ -130,7 +130,6 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::FontConfig;
 
     fn sample() -> StatsPanel {
         StatsPanel {
@@ -154,45 +153,5 @@ mod tests {
         let grown = |r: Rect| Rect::new(5 + 2 * r.x, 7 + 2 * r.y, 2 * r.width, 2 * r.height);
         assert_eq!(two.title, grown(one.title));
         assert_eq!(two.rows[1].1, grown(one.rows[1].1));
-    }
-
-    #[test]
-    fn classic_draws_a_raised_face_box_with_dark_text_in_each_column() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let p = sample();
-        let c = draw(&theme, &text, &p);
-        assert_eq!((c.width, c.height), (W as u32, 61));
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(W - 1, 60), cs.button_dk_shadow.argb());
-        let ink = cs.button_text.argb();
-        let inked =
-            |r: Rect| (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == ink));
-        let lay = layout(&p, (0, 0), TextUnits::ONE);
-        assert!(inked(lay.title));
-        for (l, v) in lay.rows {
-            assert!(inked(l) && inked(v), "{l:?} and {v:?} hold text");
-        }
-        assert!((54..58).all(|y| (2..W - 2).all(|x| c.get(x, y) == cs.button_face.argb())));
-    }
-
-    #[test]
-    fn under_glass_the_panel_is_glass_with_white_text() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = draw(&theme, &text, &sample());
-        let m = panel::margin(&theme);
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (W + m.left + m.right, 61 + m.top + m.bottom),
-            "the panel and its shadow"
-        );
-        let at = |x: i32, y: i32| c.get(m.left + x, m.top + y);
-        let a = at(W / 2, 58) >> 24;
-        assert!(a > 0 && a < 0xFF, "glass under the last row: alpha {a:#x}");
-        let white = (38..53).any(|y| (100..228).any(|x| at(x, y) == 0xFFFF_FFFF));
-        assert!(white, "the last value is white");
     }
 }

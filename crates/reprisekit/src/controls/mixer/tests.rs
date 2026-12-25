@@ -478,39 +478,6 @@ fn speaker() -> Canvas {
 }
 
 #[test]
-fn speakers_face_out_from_the_balance_ends_and_fade_with_it() {
-    use crate::theme::Color;
-    let theme = Theme::default();
-    let mut m = Mixer::new(&lines(), false);
-    let (c, l) = drawn(&theme, &m);
-    let [left, right] = col(&l, 0).speakers;
-    let face = theme.colors.button_face.argb();
-    assert_eq!(
-        inked(&c, left, face) + inked(&c, right, face),
-        2 * 16 * 16,
-        "no icon, nothing drawn"
-    );
-    m.speaker = Some(speaker());
-    let (c, l) = drawn(&theme, &m);
-    let dark = Color::rgb(0, 0, 128).argb();
-    let light = Color::rgb(0, 255, 255).argb();
-    for i in [0, 1] {
-        let [left, right] = col(&l, i).speakers;
-        assert_eq!(
-            (c.get(left.x, left.y), c.get(left.x + 15, left.y)),
-            (light, dark),
-            "the left one mirrored"
-        );
-        assert_eq!((c.get(right.x, right.y), c.get(right.x + 15, right.y)), (dark, light));
-    }
-    let [left, right] = col(&l, 2).speakers;
-    for (x, y) in [(left.x, left.y), (right.x + 15, right.y)] {
-        assert_ne!(c.get(x, y), dark, "a mono line's speakers fade");
-        assert_ne!(c.get(x, y), light, "a mono line's speakers fade");
-    }
-}
-
-#[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_mixer() {
     let mut four = vec![

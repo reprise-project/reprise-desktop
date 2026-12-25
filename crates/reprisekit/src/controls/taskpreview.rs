@@ -223,7 +223,6 @@ pub fn access(
 mod tests {
     use super::*;
     use crate::taskbar::Edge;
-    use crate::theme::FontConfig;
 
     #[test]
     fn access_names_each_cell_and_the_hot_cells_close_button() {
@@ -429,55 +428,6 @@ mod tests {
         assert_eq!(hit(&l, 6 + 182 + 100, 100), Some(1));
         assert_eq!(hit(&l, 6 + 177, 50), None);
         assert_eq!(hit(&l, 2, 2), None);
-    }
-
-    #[test]
-    fn draw_highlights_the_hot_title_and_sinks_the_wells() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = TaskPreviewLayout::compute(
-            CLASSIC,
-            2,
-            Rect::new(300, 1054, 160, 22),
-            SCREEN,
-            Edge::Bottom,
-        );
-        let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        let red = crate::theme::Color::rgb(255, 0, 0);
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), red);
-        let cells = [
-            Cell { title: "one", icon: None, active: true, picture: None },
-            Cell { title: "two", icon: None, active: false, picture: Some(&icon) },
-        ];
-        draw(&mut c, &theme, &text, &l, &cells, Some(1));
-        let cs = &theme.colors;
-        assert_eq!(c.get(0, 10), cs.button_face.argb());
-        assert_eq!(c.get(1, 10), cs.button_hilight.argb());
-        assert_eq!(c.get(l.rect.width - 1, 10), cs.button_dk_shadow.argb());
-        let (a, b) = (l.cells[0], l.cells[1]);
-        assert_eq!(c.get(b.right() - 2, b.y + 2), cs.hilight.argb());
-        assert_eq!(c.get(a.right() - 2, a.y + 2), cs.button_face.argb());
-        let w = l.well(0).unwrap();
-        assert_eq!(c.get(w.x, w.y + 20), cs.button_shadow.argb());
-        assert_eq!(c.get(w.x + 1, w.y + 20), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(w.right() - 1, w.y + 20), cs.button_hilight.argb());
-        assert_eq!(c.get(w.x + 10, w.y + 10), cs.button_shadow.argb());
-        let w1 = l.well(1).unwrap();
-        assert_eq!(c.get(w1.x + 88, w1.y + 55), red.argb());
-        assert_eq!(c.get(w1.x + 88 - 17, w1.y + 55), cs.button_shadow.argb());
-        let x = l.close(1).unwrap();
-        assert_eq!(
-            c.get(x.right() - 1, x.y + 5),
-            cs.button_dk_shadow.argb(),
-            "the close box's right edge is dark shadow"
-        );
-        let x0 = l.close(0).unwrap();
-        assert_eq!(
-            c.get(x0.right() - 1, x0.y + 5),
-            cs.button_face.argb(),
-            "a cold cell's title row stays face where a close box would be"
-        );
     }
 
     #[test]

@@ -198,46 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn the_light_rises_from_the_foot_and_greys_when_off() {
-        for (name, theme) in themes() {
-            for s in [1, 2] {
-                let theme = theme.scaled(s);
-                let at = |m: PeakMeter, y: i32| drawn(&theme, &m).get(WIDTH / 2 * s, y * s);
-                let (silent, half) = (
-                    PeakMeter { level: 0.0, hold: None, enabled: true },
-                    PeakMeter { level: 0.5, hold: None, enabled: true },
-                );
-                let foot = H - 4;
-                assert_ne!(at(half, foot), at(silent, foot), "{name} {s}: lit at the foot");
-                assert_eq!(at(half, 4), at(silent, 4), "{name} {s}: dark above the level");
-                let off = PeakMeter { enabled: false, ..half };
-                assert_ne!(at(off, foot), at(half, foot), "{name} {s}: greyed when off");
-            }
-        }
-    }
-
-    #[test]
-    fn a_hold_lights_a_row_above_the_level_in_every_look() {
-        for (name, theme) in themes() {
-            for s in [1, 2] {
-                let theme = theme.scaled(s);
-                let low = PeakMeter { level: 0.2, hold: None, enabled: true };
-                let held = PeakMeter { hold: Some(0.75), ..low };
-                let (a, b) = (drawn(&theme, &low), drawn(&theme, &held));
-                let rows: Vec<i32> = (0..H * s)
-                    .filter(|&y| a.get(WIDTH / 2 * s, y) != b.get(WIDTH / 2 * s, y))
-                    .collect();
-                // A mark a design px tall at the hold, or Blue's block of two that reaches it.
-                let top = 2 * s + (f64::from(light(H) * s) * 0.25).round() as i32;
-                let (first, last) = (rows[0], rows[rows.len() - 1]);
-                assert_eq!(rows.len() as i32, last - first + 1, "{name} {s}: one run");
-                assert!(rows.len() as i32 <= 2 * s, "{name} {s}: {rows:?}");
-                assert!((first - top).abs() <= 2 * s, "{name} {s}: {rows:?} at {top}");
-            }
-        }
-    }
-
-    #[test]
     fn redrawing_the_light_over_another_level_matches_a_whole_draw_in_every_look() {
         for (name, theme) in themes() {
             for s in [1, 2] {

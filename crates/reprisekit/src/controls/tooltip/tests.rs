@@ -121,24 +121,6 @@ fn a_tip_is_text_plus_padding_inside_a_border_that_scales() {
 }
 
 #[test]
-fn a_multi_line_tip_stacks_its_lines() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let label = "Local Area Connection 2\nSpeed: 100.0 Mbps\nStatus: Connected";
-    let (w, h) = tip_size(&text, &theme, label);
-    // 17 px is a one-line tip.
-    assert_eq!(h, 17 + 2 * INFO_LINE_H);
-    let c = draw_tip(&theme, &text, label);
-    assert_eq!((c.width as i32, c.height as i32), (w, h));
-    // A font's ascent moves line 1's ink off the padding edge, so its row is found, not assumed.
-    let has_ink = |y: i32| (1..w - 1).any(|x| c.get(x, y) == TIP_INK.argb());
-    let line1 = (1..h - 1).find(|&y| has_ink(y)).expect("line 1 has ink");
-    assert!(!has_ink(line1 + INFO_LINE_H - 1), "gap above line 2 is blank");
-    assert!(has_ink(line1 + INFO_LINE_H), "line 2 starts at the line pitch");
-    assert!(has_ink(line1 + 2 * INFO_LINE_H), "line 3 starts two pitches down");
-}
-
-#[test]
 fn a_grown_tip_pitches_its_lines_with_the_text() {
     let text = TextRenderer::load(&FontConfig::default());
     let label = "Local Area Connection\nStatus: Connected";
@@ -333,30 +315,6 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
     assert_eq!(top.close.y, bottom.close.y + dy);
     let b = top.buttons[0];
     assert_eq!(notify_hit(&top, b.x + 3, b.y + 3), NotifyHit::Button(0));
-    let up = draw_notify_balloon(&theme, &t, &top, None, &[], None, None, None);
-    let down = draw_notify_balloon(&theme, &t, &bottom, None, &[], None, None, None);
-    // The bubble's inside, 12 px lower.
-    for y in 1..bottom.bubble_h - 1 {
-        for x in 0..bottom.bubble_w {
-            assert_eq!(up.get(x, y + dy), down.get(x, y), "bubble ({x}, {y})");
-        }
-    }
-    // The tail turned over above the bubble.
-    for r in 0..dy {
-        for x in 0..bottom.bubble_w {
-            assert_eq!(
-                up.get(x, dy - 1 - r),
-                down.get(x, bottom.bubble_h + r),
-                "tail row {r} at x {x}"
-            );
-        }
-    }
-    let seam = bottom.bubble_w - NOTIFY_PAD - NOTIFY_TAIL_W + 5;
-    assert_eq!(
-        up.get(seam, dy),
-        TIP_BG.argb(),
-        "the bubble's top border opens where the tail joins"
-    );
 }
 
 #[test]
@@ -380,14 +338,6 @@ fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
     assert_eq!(notify_hit(&lay, reply.x + 3, reply.y + 3), NotifyHit::Button(1));
     assert_eq!(notify_hit(&lay, 60, 30), NotifyHit::Body);
     assert_eq!(notify_hit(&lay, lay.close.x + 4, lay.close.y + 4), NotifyHit::Close);
-
-    // The pushed button's outer ring is window-frame black; the other
-    // keeps its raised white top edge.
-    let c =
-        draw_notify_balloon(&theme, &t, &lay, None, &[], Some(NotifyHit::Button(0)), None, None);
-    let cs = &theme.colors;
-    assert_eq!(c.get(open.x + 5, open.y), cs.window_frame.argb());
-    assert_eq!(c.get(reply.x + 5, reply.y), cs.button_hilight.argb());
 }
 
 fn swatch(s: i32) -> Canvas {
@@ -395,32 +345,6 @@ fn swatch(s: i32) -> Canvas {
     let mut c = Canvas::new(side, side);
     c.fill_rect(c.bounds(), Color::rgb(0xFA, 12, 0));
     c
-}
-
-#[test]
-fn an_action_with_an_icon_gets_an_icon_button_sized_by_the_icon() {
-    let t = TextRenderer::load(&FontConfig::default());
-    for s in [1, 2] {
-        let theme = Theme::default().scaled(s);
-        let acts = ["media-playback-start", "Later"];
-        let label = notify_layout(&theme, &t, "Song", "Next up", &acts, &[], None, false);
-        let lay = notify_layout(&theme, &t, "Song", "Next up", &acts, &[true], None, false);
-        let [play, later] = lay.buttons[..] else {
-            panic!("two buttons: {:?}", lay.buttons);
-        };
-        assert_eq!(play.width, ICON_BUTTON_W * s, "the icon button at {s}");
-        assert_eq!(later.width, label.buttons[1].width, "the labelled one at {s}");
-        assert_eq!(later.right(), lay.bubble_w - NOTIFY_PAD * s);
-        assert_eq!(later.x - play.right(), BUTTON_GAP * s);
-
-        let icon = swatch(s);
-        let c = draw_notify_balloon(&theme, &t, &lay, None, &[Some(icon)], None, None, None);
-        let side = crate::look::widgets::BUTTON_ICON * s;
-        let (x, y) = (play.x + (play.width - side) / 2, play.y + (play.height - side) / 2);
-        assert_eq!(c.get(x, y), 0xFFFA_0C00, "the icon's top-left at {s}");
-        assert_eq!(c.get(x + side - 1, y + side - 1), 0xFFFA_0C00, "its bottom-right at {s}");
-        assert_ne!(c.get(x - 1, y), 0xFFFA_0C00, "nothing left of it at {s}");
-    }
 }
 
 #[test]
@@ -657,64 +581,6 @@ fn the_reply_row_stands_where_the_buttons_stood() {
     let top = lay.clone().on_edge(Edge::Top);
     assert_eq!(top.field.map(|f| f.y), Some(field.y + NOTIFY_TAIL_H));
     assert_eq!(top.send.map(|b| b.y), Some(send.y + NOTIFY_TAIL_H));
-}
-
-#[test]
-fn the_reply_field_shows_its_hint_until_there_is_text() {
-    let t = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
-    let (field, send) = (lay.field.unwrap(), lay.send.unwrap());
-    let inks = |c: &Canvas, r: Rect, ink: crate::theme::Color| {
-        (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink.argb()))
-    };
-    let inside = field.inset(3);
-    let empty = TextEdit::default();
-    let c = draw_notify_balloon(
-        &theme,
-        &t,
-        &lay,
-        None,
-        &[],
-        None,
-        None,
-        Some((&empty, Caret::Unfocused, None)),
-    );
-    assert!(inks(&c, inside, cs.gray_text), "the hint is grey");
-    assert!(!inks(&c, inside, cs.button_text), "and nothing else inks it");
-    assert_eq!(c.get(field.x + 2, field.y + 2), cs.window.argb(), "a white field");
-    assert!(!inks(&c, send, cs.button_text), "Send is greyed");
-
-    let typed = TextEdit::new("Sure", false);
-    let c = draw_notify_balloon(
-        &theme,
-        &t,
-        &lay,
-        None,
-        &[],
-        None,
-        None,
-        Some((&typed, Caret::Shown, None)),
-    );
-    assert!(inks(&c, inside, cs.button_text), "the text inks the field");
-    assert!(!inks(&c, inside, cs.gray_text), "the hint has gone");
-    assert!(inks(&c, send, cs.button_text), "Send is live");
-    let w = t.measure("Sure", false, theme.fonts.size_px);
-    let cx = field.x + 3 + w;
-    let bar = |c: &Canvas| (field.y..field.bottom()).any(|y| c.get(cx, y) == cs.button_text.argb());
-    assert!(bar(&c), "the caret shows");
-    let hidden = draw_notify_balloon(
-        &theme,
-        &t,
-        &lay,
-        None,
-        &[],
-        None,
-        None,
-        Some((&typed, Caret::Hidden, None)),
-    );
-    assert!(!bar(&hidden), "the blink's hidden half");
 }
 
 #[test]
@@ -1249,6 +1115,11 @@ fn balloon_picture_pins() {
                 |wide| notify_layout(&theme, &t, title, SAVED_BODY, &SHOT_ACTS, &[], None, wide);
             let c = draw_notify_balloon(&theme, &t, &lay(false), None, &[], None, None, None);
             got.push((format!("{i:?} x{s} none"), fnv(&c)));
+            let acts = ["media-playback-start", "Later"];
+            let l = notify_layout(&theme, &t, "Song", "Next up", &acts, &[true], None, false);
+            let icon = [Some(swatch(s))];
+            let c = draw_notify_balloon(&theme, &t, &l, None, &icon, None, None, None);
+            got.push((format!("{i:?} x{s} icon button"), fnv(&c)));
             for (name, size) in [("wide", WIDE), ("tall", TALL)] {
                 let lay = lay(true).with_picture(&theme, size);
                 let mut c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);

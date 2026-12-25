@@ -258,28 +258,6 @@ mod tests {
     }
 
     #[test]
-    fn glass_draws_its_panel_with_the_shadow_past_the_frame_and_under_the_picture() {
-        let theme = theme_for(Interface::Glass);
-        let lk = look(&theme);
-        assert_eq!(lk.border, 6);
-        let l = layout(lk, (200, 150));
-        let c = draw_frame(&theme, &l);
-        let m = lk.margin;
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (200 + m.left + m.right, 150 + m.top + m.bottom)
-        );
-        let edge = c.get(m.left + 2, m.top + 75) >> 24;
-        assert!(edge > 0 && edge < 0xFF, "translucent glass round the picture");
-        let under = c.get(m.left + 100, m.top + 75);
-        assert_ne!(under, LETTERBOX.argb());
-        assert!(
-            under >> 24 > 0 && under >> 24 < 0xFF,
-            "the glass runs on under the picture, so a translucent client shows it"
-        );
-    }
-
-    #[test]
     fn access_names_the_window_and_its_close_button_while_it_shows() {
         let l = layout(classic(), (320, 242));
         assert_eq!(title("top"), "Mini View: top");

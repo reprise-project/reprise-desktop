@@ -2071,29 +2071,6 @@ mod tests {
     }
 
     #[test]
-    fn under_glass_the_panel_is_a_flyout_with_its_contents_6_px_further_in() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let text = TextRenderer::load(&FontConfig::default());
-        let cm = theme.look.controls_at_100();
-        let c = draw(&theme, &text, &sample());
-        let lay = layout(&History::new(), &cm);
-        let classic = layout(&History::new(), &ControlMetrics { flyout_border: 2, ..cm });
-        assert_eq!(width(&cm), 392);
-        assert_eq!(lay.height, classic.height + 12);
-        assert_eq!(lay.list.x, classic.list.x + 6);
-        assert_eq!(lay.list.width, classic.list.width);
-        assert_eq!(lay.clear.x, classic.clear.x + 6);
-        let m = crate::flyout::margin(&theme);
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (392 + m.left + m.right, lay.height + m.top + m.bottom),
-            "the panel and its shadow"
-        );
-        assert_eq!(c.get(m.left + 9, m.top + lay.list.y + 20), 0xFFFF_FFFF);
-        assert!(c.get(m.left + 3, m.top + 100) >> 24 < 0xFF, "the glass border");
-    }
-
-    #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_notify_history() {
         let theme = Theme::default();

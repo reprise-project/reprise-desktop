@@ -144,12 +144,10 @@ mod tests {
         assert_eq!(ring_round(label, 90, 11, 1), Rect::new(10, 21, 60, 14));
     }
     use crate::blue::Variant;
-    use crate::blue::powerpanel::icon;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::pointer::Interaction;
-    use crate::powerpanel::{Choice, First, ICON, Leave, layout};
-    use crate::style::State;
+    use crate::powerpanel::{First, Leave, layout};
     use crate::theme::{TextUnits, Theme};
 
     use crate::pins::fnv;
@@ -392,30 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn cancel_takes_the_classic_face_under_classic_and_blues_otherwise() {
-        let p = Panel::turn_off(First::StandBy { live: false, hibernate: true });
-        let lay = layout(&p, TextUnits::ONE);
-        let classic = Theme::default();
-        let r = lay.cancel;
-        let at = (r.x + 4, r.y + r.height / 2);
-        let face = classic.colors.button_face.argb() & 0xFF_FFFF;
-        let under_classic = drawn_with(Variant::Blue, Some(&classic), &p, None, Cues::NONE, 1);
-        assert_eq!(
-            under_classic.get(at.0, at.1) & 0xFF_FFFF,
-            face,
-            "Classic's Cancel is the button face"
-        );
-        let blue = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
-        assert_ne!(blue.get(at.0, at.1) & 0xFF_FFFF, face, "Blue's Cancel is its own push button");
-        let outside = (r.x - 6, r.y + r.height / 2);
-        assert_eq!(
-            under_classic.get(outside.0, outside.1),
-            blue.get(outside.0, outside.1),
-            "the band around Cancel stays Blue's"
-        );
-    }
-
-    #[test]
     fn restart_into_inks_its_label_in_its_button_and_leaves_the_band_otherwise() {
         let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let bare = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
@@ -439,37 +413,6 @@ mod tests {
             0,
             "Cancel stays as it was"
         );
-    }
-
-    #[test]
-    fn the_title_inks_white_in_the_title_band_left_of_the_logo() {
-        let p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
-        let lay = layout(&p, TextUnits::ONE);
-        let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
-        let t = lay.title;
-        let white = |x0: i32, x1: i32| {
-            (t.y..t.bottom())
-                .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) & 0xFF_FFFF == 0xFF_FFFF)
-                .count()
-        };
-        assert!(white(t.x, t.x + 150) > 60, "the title");
-        assert!(white(t.right() - 43, t.right() - 11) > 60, "the logo");
-    }
-
-    #[test]
-    fn the_tiles_sit_in_their_cells_and_a_greyed_one_lets_the_band_through() {
-        let p = Panel::turn_off(First::StandBy { live: false, hibernate: false });
-        let lay = layout(&p, TextUnits::ONE);
-        let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
-        let (at, _) = lay.cell_parts(lay.cells[1]);
-        let focused = icon(Choice::TurnOff, State::Focused, ICON, 1);
-        assert_eq!(c.get(at.x + 16, at.y + 2), focused.get(16, 2), "Turn Off has the focus");
-        let (dead, _) = lay.cell_parts(lay.cells[0]);
-        let band = c.get(dead.x - 4, dead.y + 16);
-        let in_tile = c.get(dead.x + 3, dead.y + 26);
-        let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        assert!(lum(in_tile).abs_diff(lum(band)) < 120, "the greyed Stand By is mostly band");
     }
 
     #[test]

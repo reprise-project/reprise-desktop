@@ -2759,12 +2759,6 @@ impl TextRenderer {
         h
     }
 
-    /// At scale 1; a highlight from that pen then widens a pixel left of it.
-    #[cfg(test)]
-    pub(crate) fn inks_at_pen(&self, ch: char, px: u32) -> bool {
-        self.with_glyph(ch, false, px, 1, |g| g.ink_span()).flatten().is_some_and(|(l, _)| l == 0)
-    }
-
     /// Draws `h`'s selected glyphs in `color` where their ink passes `h.rect` into `h.dev`. Only
     /// they draw there, so a neighbour's ink keeps the text colour.
     pub fn draw_overhang(&self, c: &mut Canvas, h: &Highlight, clip: Rect, color: Color) {

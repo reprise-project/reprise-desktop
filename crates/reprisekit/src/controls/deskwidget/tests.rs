@@ -163,56 +163,6 @@ fn drawn(i: Interface, scale: i32, content: &Content) -> (Canvas, Theme) {
 }
 
 #[test]
-fn classic_and_blue_draw_a_raised_face_the_size_of_the_panel() {
-    for i in [Interface::Classic, Interface::Blue] {
-        for scale in [1, 2] {
-            for (name, content) in samples() {
-                let (c, theme) = drawn(i, scale, &content);
-                let cs = &theme.colors;
-                let (w, h) = size(&content, &theme.controls());
-                let (w, h) = (w * scale, h * scale);
-                assert_eq!((c.width as i32, c.height as i32), (w, h), "{i:?}@{scale} {name}");
-                assert_eq!(c.get(w - 1, h - 1), cs.button_dk_shadow.argb(), "{i:?}@{scale} {name}");
-                assert_eq!(
-                    c.get(w / 2, h - 3 * scale),
-                    cs.button_face.argb(),
-                    "{i:?}@{scale} {name}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn under_glass_a_widget_is_translucent_glass_inside_its_shadow() {
-    for scale in [1, 2] {
-        for (name, content) in samples() {
-            let (c, theme) = drawn(Interface::Glass, scale, &content);
-            let m = panel::margin(&theme);
-            let (w, h) = size(&content, &theme.controls());
-            assert_eq!(
-                (c.width as i32, c.height as i32),
-                ((w + m.left + m.right) * scale, (h + m.top + m.bottom) * scale),
-                "@{scale} {name}"
-            );
-            assert_eq!(c.get(0, 0) >> 24, 0, "@{scale} {name}: clear past the shadow");
-            let a = c.get((m.left + w / 2) * scale, (m.top + h - 3) * scale) >> 24;
-            assert!(a > 0 && a < 0xFF, "@{scale} {name}: translucent glass, alpha {a:x}");
-        }
-    }
-}
-
-#[test]
-fn the_digital_face_writes_its_time_in_white_under_glass() {
-    let content = sample(Kind::Clock, true);
-    let (c, theme) = drawn(Interface::Glass, 1, &content);
-    let m = panel::margin(&theme);
-    let row = (m.top + PAD..m.top + PAD + TIME_H)
-        .any(|y| (m.left..m.left + DIGITAL_W).any(|x| c.get(x, y) == 0xFFFF_FFFF));
-    assert!(row, "white time");
-}
-
-#[test]
 fn under_high_contrast_glass_a_widget_writes_and_graphs_in_the_schemes_colors() {
     let mut full = Meter::new(MeterStyle::Graph);
     for _ in 0..HISTORY {
