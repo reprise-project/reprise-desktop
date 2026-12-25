@@ -126,13 +126,14 @@ fn making_room_never_walks_a_linked_files() {
         info: d.root.join("info/keep.txt.trashinfo"),
         deleted: Some(1_000_000),
     };
-    let before = crate::bincap::before(&d.root);
-    crate::bincap::took(&d.root, &keep, 4, before);
+    crate::bincap::took(&d.root, &keep, 4, 0);
     assert_eq!(crate::bincap::used(&d.root), 4);
     let none = std::ffi::OsStr::new("");
-    let bins = Bins::new(d.t.path().join("Trash"), vec![d.top.clone()]);
-    let clearing = crate::bincap::Clearing::start(&bins, &d.root).unwrap();
-    let _ = clearing.make_room(1, none, |room| room.oldest().is_some() && room.take());
+    let bin = super::BinDir::open(&d.root).unwrap();
+    let seen = crate::bincap::stamp(&d.root);
+    let _ = crate::bincap::make_room((&d.root, &bin), seen, 1, none, |room| {
+        room.oldest().is_some() && room.take()
+    });
     victim_whole(&d);
 }
 
@@ -168,13 +169,15 @@ fn an_expunged_that_is_a_link_or_a_file_takes_nothing_and_goes_with_an_empty() {
             true => symlink(&d.victim, &stray).unwrap(),
             false => fs::write(&stray, "x").unwrap(),
         }
-        let bins = Bins::new(d.t.path().join("Trash"), vec![d.top.clone()]);
-        let clearing = crate::bincap::Clearing::start(&bins, &d.root).unwrap();
+        let bin = super::BinDir::open(&d.root).unwrap();
+        assert!(bin.left_aside().is_empty());
         let none = std::ffi::OsStr::new("");
-        let went = clearing.make_room(1, none, |room| room.oldest().is_some() && room.take());
+        let seen = crate::bincap::stamp(&d.root);
+        let went = crate::bincap::make_room((&d.root, &bin), seen, 1, none, |room| {
+            room.oldest().is_some() && room.take()
+        });
         assert!(went.is_empty() && item.exists(), "the item stays whole");
         victim_whole(&d);
-        drop(clearing);
         assert_eq!(trash::empty_in(&d.root).unwrap(), 1);
         assert!(fs::symlink_metadata(&stray).is_err(), "the stray goes");
         victim_whole(&d);

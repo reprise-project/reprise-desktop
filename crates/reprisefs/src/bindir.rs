@@ -1,7 +1,6 @@
 //! A trash's folders reached by descriptor, no link followed: every listing, erase, purge and drive
 //! Restore of a Recycle Bin goes through here.
 
-use crate::flock::Locked;
 use crate::ops::Mount;
 use crate::ops::at::{c_name, c_path, cwd, open_at, open_dir, rename_free, stat_at, stat_fd};
 use crate::progress::Meter;
@@ -145,13 +144,6 @@ impl BinDir {
         crate::ops::unlink_at(fd.as_fd(), &c_name(name)?, 0)
     }
 
-    /// Keeps every other clearing of this trash off, in any process, until dropped; `WouldBlock`
-    /// while one runs.
-    pub(crate) fn clear_alone(&self) -> io::Result<Locked> {
-        let root = open_dir(self.root.as_fd(), c".", false)?;
-        Locked::try_new(root.into(), libc::LOCK_EX)
-    }
-
     /// Moves `files/NAME` into `expunged/` while it is the item `is` knows, then drops its record;
     /// returns its name there. No list, Restore, Undo or Empty looks there, so they find the item
     /// whole or not at all.
@@ -204,13 +196,10 @@ impl BinDir {
         crate::ops::erase_wholly_at(self.expunged()?.as_fd(), &c_name(aside)?)
     }
 
-    /// Returns what stays, with why. Only for the holder of [`BinDir::clear_alone`].
-    pub(crate) fn erase_left_aside(&self) -> Vec<(OsString, io::Error)> {
-        let left = (self.expunged())
-            .map_or_else(|_| Vec::new(), |fd| names(&Sub::Dir(fd)).unwrap_or_default());
-        (left.into_iter())
-            .filter_map(|aside| self.erase_aside(&aside).err().map(|e| (aside, e)))
-            .collect()
+    /// What a killed clearing left; also an item that [`BinDir::set_aside`] is about to put back,
+    /// unless every clearing is kept off.
+    pub(crate) fn left_aside(&self) -> Vec<OsString> {
+        (self.expunged()).map_or_else(|_| Vec::new(), |fd| names(&Sub::Dir(fd)).unwrap_or_default())
     }
 
     fn expunged(&self) -> io::Result<OwnedFd> {
@@ -228,8 +217,6 @@ impl BinDir {
         let Sub::Dir(fd) = &self.info else {
             return Err(io::ErrorKind::NotFound.into());
         };
-        #[cfg(test)]
-        INFO_READS.set(INFO_READS.get() + 1);
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
         let file = std::fs::File::from(open_at(fd.as_fd(), &c_name(name)?, flags)?);
         let bytes = crate::ops::read_opened(&file, INFO_MAX)?;
@@ -541,8 +528,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     /// Tests: how many records [`write_record`] handed to the drive on this thread.
     pub(crate) static RECORDS_HANDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Tests: how many records [`BinDir::read_info`] read on this thread.
-    pub(crate) static INFO_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -552,8 +537,8 @@ type OnClearing = Option<Box<dyn Fn(ClearingStep)>>;
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClearingStep {
-    /// Its bin is off the list of those that wait, and no item was looked at.
-    Taken,
+    /// It is in the clearing's list, with no look taken yet.
+    Listed,
     /// It is to go, and still whole in the bin.
     Found,
     /// It is aside, its record not gone yet.

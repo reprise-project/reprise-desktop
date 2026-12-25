@@ -396,7 +396,6 @@ impl RemoveJob {
         reprisebus::thread::start("reprisefs-remove", move || {
             #[cfg(test)]
             crate::netshare::silent::ROOT.set(gvfs);
-            let _batch = crate::bincap::batch();
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
             let finish = |holds: Option<Filled>| {

@@ -2,14 +2,13 @@
 //! [`the_other_process`].
 
 use super::*;
-use crate::bincap::DEAD;
 use crate::bindir::{CLEARING, ClearingStep};
 use crate::removal::{Removal, RemoveEvent, RemoveJob};
 use crate::trash;
 use std::process::{Child, Command, Stdio};
 
 const STEPS: [ClearingStep; 5] = [
-    ClearingStep::Taken,
+    ClearingStep::Listed,
     ClearingStep::Found,
     ClearingStep::Moved,
     ClearingStep::Unlisted,
@@ -81,13 +80,6 @@ impl Seen {
             .unwrap_or_default();
         all.sort();
         all
-    }
-
-    /// The files left of what is aside.
-    fn left_aside(&self) -> usize {
-        let aside = self.dir.join("Trash/expunged");
-        let folders = std::fs::read_dir(aside).into_iter().flatten().flatten();
-        folders.flat_map(|e| std::fs::read_dir(e.path())).flatten().count()
     }
 
     /// Whether the job of `item` alone fails.
@@ -179,7 +171,7 @@ fn the_other_process() {
 }
 
 #[test]
-fn a_delete_beside_a_clearing_erases_nothing_and_that_one_clears_for_it_too() {
+fn a_delete_beside_a_clearing_clears_too_and_keeps_its_own_item() {
     let t = tempfile::tempdir().unwrap();
     let (seen, _) = Seen::full(t.path());
     seen.file("one", 5);
@@ -187,10 +179,9 @@ fn a_delete_beside_a_clearing_erases_nothing_and_that_one_clears_for_it_too() {
     let other = Other::deletes(t.path(), "one", ClearingStep::Erasing);
     assert_eq!(seen.names("files"), ["one"]);
     let two = seen.delete("two");
-    assert_eq!(seen.names("files"), ["one", "two"]);
-    assert_eq!(seen.left_aside(), 2, "the other one erases that");
-    other.goes_on();
     assert_eq!(seen.names("files"), ["two"], "the last Delete's item stays");
+    other.goes_on();
+    assert_eq!(seen.names("files"), ["two"]);
     assert_eq!(seen.names("info"), ["two.trashinfo"]);
     assert!(seen.names("expunged").is_empty());
     assert!(seen.undo().is_none(), "the last Delete is on top");
@@ -206,7 +197,7 @@ fn an_item_on_its_way_out_of_the_bin_is_whole_or_gone_for_everyone_else() {
         let folder = t.path().join("folder");
         std::fs::create_dir(&folder).unwrap();
         let other = Other::deletes(t.path(), "one", step);
-        let whole = matches!(step, ClearingStep::Taken | ClearingStep::Found);
+        let whole = matches!(step, ClearingStep::Listed | ClearingStep::Found);
         assert_eq!(old.files.exists(), whole, "{step:?}");
         if whole {
             continue;
@@ -223,10 +214,8 @@ fn an_item_on_its_way_out_of_the_bin_is_whole_or_gone_for_everyone_else() {
             assert!(seen.refuses(restore(record, Some(&folder))), "{step:?}");
         }
         assert!(!old.original.exists() && !folder.join("old").exists());
-        let left = seen.left_aside();
         trash::empty_in(&seen.bins.home).unwrap();
         assert!(seen.names("files").is_empty());
-        assert_eq!(seen.left_aside(), left, "{step:?}: the other one's work");
         other.goes_on();
         for of in ["files", "info", "expunged"] {
             assert!(seen.names(of).is_empty(), "{step:?}: {of}");
@@ -242,7 +231,7 @@ fn a_clearing_killed_at_any_step_leaves_no_part_of_an_item_and_the_next_one_ends
         seen.file("one", 5);
         seen.file("two", 6);
         drop(Other::deletes(t.path(), "one", step));
-        if matches!(step, ClearingStep::Taken | ClearingStep::Found) {
+        if matches!(step, ClearingStep::Listed | ClearingStep::Found) {
             assert_eq!(std::fs::read_dir(&old.files).unwrap().count(), 3);
             assert_eq!(trash::trashed(&old.files).unwrap(), old);
         } else {
@@ -305,28 +294,15 @@ fn a_clearing_takes_nothing_while_an_undo_holds_the_run_file_alone() {
     seen.delete("one");
     assert_eq!(seen.names("files"), ["old", "one"]);
     drop(run);
-    seen.history.make_all_room(&seen.bins, Filled::default());
-    assert_eq!(seen.names("files"), ["old", "one"], "the history needs it");
     seen.file("two", 1);
     seen.delete("two");
     assert_eq!(seen.names("files"), ["one", "two"]);
 }
 
-/// Each look of a clearing waits while another job is open.
 #[test]
 fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
     let t = tempfile::tempdir().unwrap();
     let (seen, _) = Seen::full(t.path());
-    let job = seen.history.hold_bins();
-    let start = Instant::now();
-    let mut trashing = trash::Trashing::into(Some(seen.bins.clone()));
-    for n in 0..30 {
-        trashing.trash(&seen.file(&format!("{n}"), 0), None).unwrap();
-    }
-    drop(trashing);
-    assert!(start.elapsed() < PATIENCE * 15, "{:?}", start.elapsed());
-    drop(job);
-    assert!(seen.bins.home.join("files/old").exists());
     let mut trashing = trash::Trashing::into(Some(seen.bins.clone()));
     trashing.trash(&seen.file("last", 5), None).unwrap();
     assert!(seen.bins.home.join("files/old").exists());
@@ -334,20 +310,47 @@ fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
     assert!(!seen.bins.home.join("files/old").exists());
 }
 
-/// The first Delete's item is what its clearing was to keep.
 #[test]
-fn a_delete_that_ends_before_a_clearing_looks_at_the_bin_keeps_its_item() {
+fn a_clearing_erases_nothing_after_someone_else_changed_the_bin() {
     let t = tempfile::tempdir().unwrap();
-    let (seen, _) = Seen::full(t.path());
+    let (seen, old) = Seen::full(t.path());
     seen.file("one", 5);
-    seen.file("two", 6);
-    let other = Other::deletes(t.path(), "one", ClearingStep::Taken);
-    let two = seen.delete("two");
-    assert_eq!(seen.names("files"), ["old", "one", "two"]);
-    other.goes_on();
-    assert_eq!(seen.names("files"), ["two"]);
+    let other = Other::deletes(t.path(), "one", ClearingStep::Listed);
     assert!(seen.undo().is_none());
-    assert!(two.original.exists());
+    assert_eq!(seen.names("files"), ["old"]);
+    other.goes_on();
+    assert_eq!(seen.names("files"), ["old"]);
+    assert!(seen.undo().is_none());
+    assert!(old.original.exists());
+
+    // A Delete at home and on a stick, and a put onto the stick while the home trash is erased.
+    let t = tempfile::tempdir().unwrap();
+    let (mut seen, old) = Seen::full(t.path());
+    std::fs::create_dir(t.path().join("stick")).unwrap();
+    seen.bins.mounts = vec![t.path().join("stick")];
+    let mut delete = seen.history.hold_bins();
+    for name in ["one", "stick/two"] {
+        let gone = seen.bins.trash_only(&seen.file(name, 6), None).unwrap();
+        delete.deleted(&gone.files);
+        seen.history.push(Undoable::Trash(gone));
+    }
+    let put = std::rc::Rc::new(std::cell::OnceCell::new());
+    let (at, window, told) = (seen.file("stick/x", 6), Seen::new(t.path()), put.clone());
+    let bins = seen.bins.clone();
+    CLEARING.set(Some(Box::new(move |step| {
+        if step == ClearingStep::Erasing && told.get().is_none() {
+            let mut put = window.history.hold_bins();
+            let replaced = bins.trash_only(&at, None).unwrap();
+            put.add([replaced.files.clone()]);
+            window.history.push(Undoable::Trash(replaced.clone()));
+            window.history.make_room(&bins, put);
+            told.set(replaced).unwrap();
+        }
+    })));
+    seen.history.make_room(&seen.bins, delete);
+    CLEARING.set(None);
+    assert!(!old.files.exists());
+    assert!(put.get().expect("the put ran").files.exists());
 }
 
 #[test]
@@ -376,8 +379,10 @@ fn nothing_beside_a_bin_is_erased_when_the_folder_that_holds_the_bin_is_named_fi
             filled.add([old.files.clone()]);
             drop(filled);
             seen.file("one", 5);
-            seen.bins.trash_only(&folder.join("one"), None).unwrap();
-            seen.history.make_all_room(&seen.bins, Filled::default());
+            let one = seen.bins.trash_only(&folder.join("one"), None).unwrap();
+            let mut put = seen.history.hold_bins();
+            put.add([one.files]);
+            seen.history.make_room(&seen.bins, put);
         } else {
             seen.file("one", 5);
             seen.delete("one");
@@ -388,92 +393,6 @@ fn nothing_beside_a_bin_is_erased_when_the_folder_that_holds_the_bin_is_named_fi
         assert!(root.join("files/one").exists());
         assert!(!old.files.exists(), "the oldest goes");
     }
-}
-
-#[test]
-fn the_list_of_the_bins_that_wait_reads_back_whatever_the_names_in_it() {
-    let t = tempfile::tempdir().unwrap();
-    let path = t.path().join("putting");
-    let roots = ["/home/u/files/Trash", "/media/a\nb/.Trash/1000", "/media/files/.Trash-1000"];
-    for keep in [None, Some("files"), Some("a\nb"), Some("Trash")] {
-        std::fs::write(&path, "neither\0\0").unwrap();
-        let bins = roots.map(|root| (Path::new(root), keep.map(OsStr::new)));
-        list_waiting(&path, bins);
-        let file = (OpenOptions::new().read(true).write(true).open(&path)).unwrap();
-        let all = bins.map(|(root, keep)| (root.to_path_buf(), keep.map(OsStr::to_os_string)));
-        assert_eq!(waiting(&file).unwrap(), BTreeMap::from(all.clone()));
-        assert_eq!(take_waiting(&file, &all[0].0).unwrap(), all[0].1);
-        assert_eq!(waiting(&file).unwrap(), all[1..].iter().cloned().collect());
-    }
-}
-
-#[test]
-fn no_folder_is_cleared_but_the_home_trash_and_this_users_at_the_top_of_a_drive() {
-    let t = tempfile::tempdir().unwrap();
-    let bins = Bins::new(t.path().join("files/Trash"), vec![t.path().join("stick")]);
-    let uid = bins.uid;
-    let clears = |root: &str| {
-        let root = t.path().join(root);
-        std::fs::create_dir_all(root.join("expunged/in")).unwrap();
-        let _ = Clearing::start(&bins, &root);
-        !root.join("expunged/in").exists()
-    };
-    assert!(clears("files/Trash"));
-    assert!(clears(&format!("stick/.Trash-{uid}")));
-    for other in [
-        ".",
-        "files",
-        "files/Trash/files",
-        "stick",
-        "stick/.Trash",
-        &format!("stick/.Trash-{}", uid + 1),
-        &format!("stick/in/.Trash-{uid}"),
-        &format!("other/.Trash-{uid}"),
-    ] {
-        assert!(!clears(other), "{other}");
-    }
-    assert!(bins.is_root(&t.path().join(format!("stick/.Trash/{uid}"))));
-}
-
-#[test]
-fn a_bin_whose_drive_stopped_answering_holds_up_no_other_bin() {
-    let t = tempfile::tempdir().unwrap();
-    let (mut seen, _) = Seen::full(t.path());
-    std::fs::create_dir(t.path().join("stick")).unwrap();
-    seen.bins.mounts = vec![t.path().join("stick")];
-    let on_stick = seen.bins.trash_only(&seen.file("stick/x", 1), None);
-    let on_stick = on_stick.unwrap().files;
-    let dead = trash::bin_root(&on_stick).unwrap();
-    // Its job is killed.
-    seen.history.hold_bins().add([on_stick.clone()]);
-    DEAD.lock().unwrap().insert(dead.into());
-    seen.file("one", 5);
-    seen.delete("one");
-    assert_eq!(seen.names("files"), ["one"], "a Delete outside Explorer");
-    let in_explorer = |name: &str, tenths: u64| {
-        let mut filled = seen.history.hold_bins();
-        let gone = seen.bins.trash_only(&seen.file(name, tenths), None);
-        filled.deleted(&gone.unwrap().files);
-        let (bins, history) = (seen.bins.clone(), seen.history.clone());
-        std::thread::spawn(move || history.make_all_room(&bins, filled))
-    };
-    let until = |what: &str, done: &dyn Fn() -> bool| {
-        let start = Instant::now();
-        while !done() {
-            assert!(start.elapsed() < Duration::from_secs(30), "{what}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
-    let first = in_explorer("two", 6);
-    until("the home trash is cut back", &|| seen.names("files") == ["two"]);
-    let second = in_explorer("three", 5);
-    until("the next job ends", &|| second.is_finished());
-    assert_eq!(seen.names("files"), ["three"]);
-    assert!(!first.is_finished(), "it hangs on the drive");
-    DEAD.lock().unwrap().remove(dead);
-    first.join().unwrap();
-    let putting = File::open(t.path().join("reprise-undo.putting")).unwrap();
-    assert!(waiting(&putting).unwrap().is_empty());
 }
 
 /// Each rewrite of a long history takes its time, with the bins held.
