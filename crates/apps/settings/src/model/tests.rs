@@ -288,13 +288,10 @@ fn rebase_takes_the_files_values_and_keeps_the_ones_the_sheet_moved() {
 }
 
 #[test]
-fn rebase_takes_the_colours_and_glass_optics_the_sheet_only_shows() {
+fn rebase_takes_the_colours_the_sheet_only_shows() {
     let base = load("[appearance]\ninterface = \"glass\"\n");
     let mut want = base.clone();
-    let fresh = load(
-        "[appearance]\ninterface = \"glass\"\n[colors]\nactive_title = \"#102030\"\n\
-         [glass]\ntransmission = [80, 90, 100]\ninactive_lift = 20\n",
-    );
+    let fresh = load("[appearance]\ninterface = \"glass\"\n[colors]\nactive_title = \"#102030\"\n");
     assert_ne!(base, fresh);
     rebase(&mut want, &base, &fresh);
     assert_eq!(want, fresh, "nothing is left to apply");
@@ -330,18 +327,6 @@ fn save_keeps_glass_blur_rate_when_it_writes_the_glass_table() {
     assert!(out.contains("fast_drag = false"), "{out}");
     assert!(out.contains("blur_frames = false"), "{out}");
     assert!(!load(&out).glass_blur_frames, "it reads back off");
-}
-
-#[test]
-fn the_sample_takes_the_glass_transmission_and_lift_and_save_keeps_them() {
-    let text = "[appearance]\ninterface = \"glass\"\n\n[glass]\ntransmission = [80, 90, 100]\ninactive_lift = 20\n";
-    let mut want = load(text);
-    let g = crate::appearancepage::glass(&want);
-    assert_eq!((g.transmission, g.inactive_lift), ([80, 90, 100], 20));
-    want.glass_intensity = 75;
-    let out = saved(text, &want);
-    assert!(out.contains("transmission = [80, 90, 100]\n"), "{out}");
-    assert!(out.contains("inactive_lift = 20\n"), "{out}");
 }
 
 #[test]
@@ -846,8 +831,6 @@ fn save_round_trips_every_field() {
         glass_blur_frames: false,
         glass_opaque_max: false,
         glass_orb_glow: 35,
-        glass_transmission: reprisekit::glass::TRANSMISSION,
-        glass_inactive_lift: reprisekit::glass::INACTIVE_LIFT,
         wallpaper: "/usr/share/backgrounds/a.png".into(),
         wallpaper_position: "tile".into(),
         wallpaper_water: "rain".into(),

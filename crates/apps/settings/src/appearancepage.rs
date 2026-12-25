@@ -85,8 +85,6 @@ pub fn glass(s: &Settings) -> glass::Settings {
         transparency: s.glass_transparency,
         fast_drag: s.glass_fast_drag,
         blur_frames: s.glass_blur_frames,
-        transmission: s.glass_transmission,
-        inactive_lift: s.glass_inactive_lift,
         contrast: (interface(s) == Interface::Glass)
             .then(|| glass::contrast::Contrast::named(&s.color_scheme))
             .flatten(),

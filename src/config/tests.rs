@@ -336,11 +336,23 @@ fn load_drops_only_the_keys_that_fail() {
                 [power]\nlid_close = \"standby\"\nnewer_key = true\n\
                 [[outputs]]\nname = \"Virtual-1\"\nmode = \"1920x1080@60\"\n\
                 [[quicklaunch]]\nlabel = \"Files\"\ncommand = \"nautilus\"\n\
+                [glass]\nintensity = 40\ntransmission = [80, 90, 100]\ninactive_lift = 20\n\
                 [[keybinds]]\nkeys = \"Super+x\"\naction = \"dance\"\n";
     assert!(Config::parse(text).is_err());
     let (c, dropped) = Config::parse_lenient(text).unwrap();
     let keys: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["future_key", "keybinds", "power.newer_key", "quicklaunch"]);
+    assert_eq!(
+        keys,
+        [
+            "future_key",
+            "glass.inactive_lift",
+            "glass.transmission",
+            "keybinds",
+            "power.newer_key",
+            "quicklaunch"
+        ]
+    );
+    assert_eq!(c.glass.intensity, 40, "glass keeps the key beside them");
     assert_eq!(c.terminal, "foot");
     assert_eq!(c.idle.lock_after, 0);
     assert_eq!(c.outputs.len(), 1, "outputs keeps Virtual-1");
