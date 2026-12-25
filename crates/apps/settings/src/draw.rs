@@ -68,7 +68,7 @@ impl SettingsApp {
         }
         if win == SHORTCUT_WIN {
             c.fill_rect(c.bounds(), cs.button_face);
-            if let Some(d) = &self.shortcut {
+            if let Some((d, _)) = &self.shortcut {
                 form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &d.form, true, form_px);
             }
             return;
@@ -190,7 +190,7 @@ impl SettingsApp {
                 }
             }
             SHORTCUT_WIN => {
-                if let Some(d) = &self.shortcut {
+                if let Some((d, _)) = &self.shortcut {
                     oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
                 }
             }

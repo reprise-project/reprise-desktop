@@ -438,13 +438,13 @@ struct SettingsApp {
     list: ListView<IconRows>,
 
     shortcuts: ListView<IconRows>,
-    shortcut: Option<shortcutdlg::ShortcutDialog>,
+    /// With the row it edits.
+    shortcut: Option<(shortcutdlg::ShortcutDialog, Option<model::Row>)>,
     /// With the page and the colour button it sets.
     color_dlg: Option<(repriseapp::colordlg::ColorDialog, usize, &'static str)>,
     custom_colors: [reprisekit::theme::Color; reprisekit::controls::colordlg::CUSTOM],
     /// The state file had not answered at start: what the sheet changed in it since.
     state_unread: Option<homeread::StateEdits>,
-    shortcut_target: Option<model::Row>,
     app_names: HashMap<String, String>,
     app_dirs: Vec<PathBuf>,
     links: linkhost::Links,
@@ -955,7 +955,6 @@ impl SettingsApp {
             custom_colors: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
             state_unread: None,
-            shortcut_target: None,
             app_names: HashMap::new(),
             app_dirs: reprisefs::apps::default_dirs(),
             links: linkhost::Links::default(),
@@ -1242,7 +1241,7 @@ impl App for SettingsApp {
         if let Some((d, ..)) = &self.color_dlg {
             kids.push(d.child(COLOR_WIN, self.units));
         }
-        if let Some(d) = &self.shortcut {
+        if let Some((d, _)) = &self.shortcut {
             kids.push(Child::modal(
                 SHORTCUT_WIN,
                 d.title.clone(),
@@ -1511,7 +1510,7 @@ impl repriseapp::Extended for SettingsApp {
     }
 
     fn shortcuts_inhibited(&self) -> Option<WinId> {
-        self.shortcut.as_ref().filter(|d| d.capturing()).map(|_| SHORTCUT_WIN)
+        self.shortcut.as_ref().filter(|(d, _)| d.capturing()).map(|_| SHORTCUT_WIN)
     }
 
     fn output_management(&self) -> bool {
@@ -1521,7 +1520,7 @@ impl repriseapp::Extended for SettingsApp {
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         let form = match win {
             repriseapp::MAIN => self.sheet.open_mut(),
-            SHORTCUT_WIN => &mut self.shortcut.as_mut()?.form,
+            SHORTCUT_WIN => &mut self.shortcut.as_mut()?.0.form,
             ADD_ITEM_WIN => &mut self.add_item.as_mut()?.form,
             RENAME_WIN => &mut self.rename.as_mut()?.form,
             SAVER_WIN => &mut self.saver_dlg.as_mut()?.form,

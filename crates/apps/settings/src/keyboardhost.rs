@@ -81,8 +81,7 @@ impl SettingsApp {
         let target = row.map(model::Row::Bind);
         let sc = row.and_then(|i| self.want.shortcuts.get(i));
         let others = self.taken_keys(target);
-        self.shortcut = Some(shortcutdlg::ShortcutDialog::new(sc, others));
-        self.shortcut_target = target;
+        self.shortcut = Some((shortcutdlg::ShortcutDialog::new(sc, others), target));
     }
 
     pub(crate) fn edit_shortcut(&mut self) -> Reply {
@@ -94,8 +93,8 @@ impl SettingsApp {
             Some(r @ model::Row::Program(j)) => {
                 let others = self.taken_keys(Some(r));
                 let keys = &self.want.programs[j].keys;
-                self.shortcut = Some(shortcutdlg::ShortcutDialog::for_program(keys, others));
-                self.shortcut_target = Some(r);
+                let dialog = shortcutdlg::ShortcutDialog::for_program(keys, others);
+                self.shortcut = Some((dialog, Some(r)));
             }
             Some(model::Row::Denied(_)) | None => return Reply::none(),
         }
@@ -105,7 +104,7 @@ impl SettingsApp {
     /// Replaces the row the dialog was opened on or goes after the binds; a "none" row on its chord
     /// goes. Returns its list row.
     pub(crate) fn accept_shortcut(&mut self, sc: model::Shortcut) -> usize {
-        let target = self.shortcut_target.take();
+        let target = self.shortcut.take().and_then(|(_, row)| row);
         let freed = (self.want.shortcuts.iter().enumerate()).position(|(i, o)| {
             target != Some(model::Row::Bind(i))
                 && o.action == repriseconf::keybind::NONE
@@ -133,7 +132,6 @@ impl SettingsApp {
                 self.want.shortcuts.len() - 1
             }
         };
-        self.shortcut = None;
         self.fill_shortcuts();
         row
     }
@@ -171,7 +169,7 @@ impl SettingsApp {
 
     pub(crate) fn shortcut_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = {
-            let Some(d) = self.shortcut.as_mut() else {
+            let Some((d, _)) = self.shortcut.as_mut() else {
                 return Reply::none();
             };
             match ev {
@@ -191,7 +189,6 @@ impl SettingsApp {
             shortcutdlg::Outcome::Redraw => Reply::redraw(),
             shortcutdlg::Outcome::Cancel => {
                 self.shortcut = None;
-                self.shortcut_target = None;
                 Reply::redraw_all()
             }
             shortcutdlg::Outcome::Accept(sc) => {
