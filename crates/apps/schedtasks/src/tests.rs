@@ -1126,16 +1126,16 @@ fn drawn() -> Vec<(String, Canvas)> {
         w.app.draw_main(&mut c, &ctx);
         out.push((format!("window {i:?}"), c));
         let mut c = Canvas::new(props::CLIENT.0 as u32, props::CLIENT.1 as u32);
-        w.app.draw_props(&mut c, &test_ctx(theme.clone(), props::CLIENT));
+        w.app.draw(PROPS, &mut c, &test_ctx(theme.clone(), props::CLIENT));
         out.push((format!("properties {i:?}"), c));
         let mut c = Canvas::new(output::CLIENT.0 as u32, output::CLIENT.1 as u32);
-        w.app.draw_output(&mut c, &test_ctx(theme.clone(), output::CLIENT));
+        w.app.draw(OUTPUT, &mut c, &test_ctx(theme.clone(), output::CLIENT));
         out.push((format!("output {i:?}"), c));
         let mut c = Canvas::new(newtask::CLIENT.0 as u32, newtask::CLIENT.1 as u32);
-        w.app.draw_new_task(&mut c, &test_ctx(theme.clone(), newtask::CLIENT));
+        w.app.draw(NEW_TASK, &mut c, &test_ctx(theme.clone(), newtask::CLIENT));
         out.push((format!("new task {i:?}"), c));
         let mut c = Canvas::new(datepick::CLIENT.0 as u32, datepick::CLIENT.1 as u32);
-        w.app.draw_date(&mut c, &test_ctx(theme, datepick::CLIENT));
+        w.app.draw(DATE, &mut c, &test_ctx(theme, datepick::CLIENT));
         out.push((format!("date {i:?}"), c));
     }
     out
