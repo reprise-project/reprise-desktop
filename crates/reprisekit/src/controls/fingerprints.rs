@@ -166,34 +166,21 @@ pub enum Action {
 }
 
 pub fn section(f: &Facts) -> Section {
-    let mut s = Section {
+    let alone = |note| Section {
         yours: f.yours,
         reader: None,
         fingers: Vec::new(),
         add: false,
         delete: false,
-        note: None,
+        note: Some(note),
     };
-    if !f.yours {
-        s.note = Some(not_yours());
-        return s;
-    }
     let (name, fingers) = match &f.reader {
-        Reader::Looking => {
-            return Section { note: Some(looking()), ..s };
-        }
-        Reader::NoService => {
-            return Section { note: Some(no_service()), ..s };
-        }
-        Reader::NoReader => {
-            return Section { note: Some(tr!("fingerprints-no-reader")), ..s };
-        }
-        Reader::NotAuthorized => {
-            return Section { note: Some(not_authorized()), ..s };
-        }
-        Reader::Silent => {
-            return Section { note: Some(silent()), ..s };
-        }
+        _ if !f.yours => return alone(not_yours()),
+        Reader::Looking => return alone(looking()),
+        Reader::NoService => return alone(no_service()),
+        Reader::NoReader => return alone(tr!("fingerprints-no-reader")),
+        Reader::NotAuthorized => return alone(not_authorized()),
+        Reader::Silent => return alone(silent()),
         Reader::Found { name, fingers } => (name, fingers),
     };
     let note = match fingers.len() {
@@ -202,12 +189,12 @@ pub fn section(f: &Facts) -> Section {
         _ => None,
     };
     Section {
+        yours: true,
         reader: Some(name.clone()),
         fingers: fingers.clone(),
         add: !f.busy && fingers.len() < Finger::ALL.len(),
         delete: !f.busy && !fingers.is_empty(),
         note,
-        ..s
     }
 }
 
@@ -256,9 +243,9 @@ fn cut_short(name: &str) -> std::borrow::Cow<'_, str> {
 /// `s` laid out from `(x, y)`, `w` wide, as form items, and the bottom of the last.
 pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     if !s.yours {
-        let note = s.note.clone().unwrap_or_else(not_yours);
+        let note = s.note.as_deref().unwrap_or_default();
         let r = Rect::new(x, y, w, NOTE_LINES * LINE_H);
-        return (vec![Item::lines(NOTE, r, &[&note]).enabled(false)], r.bottom());
+        return (vec![Item::lines(NOTE, r, &[note]).enabled(false)], r.bottom());
     }
     let mut out = vec![Item::lines(INTRO, Rect::new(x, y, w, ABOUT_LINES * LINE_H), &[&about()])];
     let mut cy = y + ABOUT_LINES * LINE_H + GAP;

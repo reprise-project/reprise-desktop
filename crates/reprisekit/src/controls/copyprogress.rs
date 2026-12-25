@@ -342,10 +342,6 @@ impl CopyProgress {
             self.graphed += 1;
             self.samples[self.graphed] = rate as f32;
         }
-        let first_known = self.samples.iter().position(|&s| s > 0.0).unwrap_or(0);
-        for i in 0..first_known {
-            self.samples[i] = self.samples[first_known];
-        }
     }
 
     pub fn remaining(&self) -> String {
@@ -706,21 +702,16 @@ impl CopyProgress {
     /// The header up to its folders: "Copying 12 items (1.2 GB) from".
     fn lead(&self) -> String {
         match self.status.phase {
-            _ if self.kind.by_items() => tr!(
-                "copyprogress-lead",
-                verb = self.verb().as_str(),
-                items = self.items_text().as_str()
-            ),
-            Phase::Preparing | Phase::Waiting => tr!(
-                "copyprogress-lead",
-                verb = self.verb().as_str(),
-                items = self.items_text().as_str()
-            ),
-            _ => tr!(
+            Phase::Copying | Phase::Finishing if !self.kind.by_items() => tr!(
                 "copyprogress-lead-size",
                 verb = self.verb().as_str(),
                 items = self.items_text().as_str(),
                 size = crate::i18n::short_size(self.status.total_bytes).as_str()
+            ),
+            _ => tr!(
+                "copyprogress-lead",
+                verb = self.verb().as_str(),
+                items = self.items_text().as_str()
             ),
         }
     }
@@ -765,7 +756,6 @@ impl CopyProgress {
         let face = shape::mix(premul_of(p.cs.window), premul_of(p.cs.button_face), 0.5);
         let ink = premul_of(p.cs.window_text);
         let up = self.details;
-        let n = side * d;
         let s = f64::from(side);
         let chevron: Vec<(f64, f64)> = {
             let (a, b) = if up { (0.62, 0.40) } else { (0.40, 0.62) };
@@ -779,7 +769,6 @@ impl CopyProgress {
             let base = shape::shares(&[(ring, outer - inner), (face, inner)]);
             shape::over(shape::scale(ink, mark), base)
         });
-        debug_assert_eq!(art.width as i32, n);
         c.blit_over(r.x * p.s, r.y * p.s, &art.at_scale(c.scale()));
         let label = if self.details {
             tr!("copyprogress-fewer-details")
