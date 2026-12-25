@@ -191,7 +191,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     };
     let grips = |lie: Lie| {
         let f = &s.scroll_grip_v;
-        let faces = [Some(&f.normal), Some(&f.hot), Some(&f.pressed), f.disabled.as_ref()];
+        let faces = [Some(&f.normal), Some(&f.hot), Some(&f.hot), f.disabled.as_ref()];
         atlas(&faces.map(|f| grip(f, lie, d)), &STATES, d)
     };
     let tracks = |f: &ScrollTrackFaces, lie: Lie| {
@@ -326,7 +326,7 @@ mod tests {
             }
             let (tv, th) = (&s.scroll_thumb_v, &s.scroll_thumb_h);
             let g = &s.scroll_grip_v;
-            let grip = [g.hot != g.normal, g.pressed != g.hot, g.disabled != Some(g.normal)];
+            let grip = [g.hot != g.normal, false, g.disabled != Some(g.normal)];
             for (p, own) in [
                 (
                     Part::ScrollThumbV,

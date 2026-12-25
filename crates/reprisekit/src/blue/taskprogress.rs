@@ -21,7 +21,7 @@ fn grey((a, [r, g, b]): Px) -> Px {
 }
 
 pub(super) fn painter(v: Tone) -> ProgressPainter {
-    let running = stops(v.scheme().progress_chunk.normal.down);
+    let running = stops(v.scheme().progress_chunk.down);
     let paused = running.iter().map(|&(t, px)| (t, grey(px))).collect::<Vec<_>>();
     Arc::new(move |p, cs, w, h, d| paint(p, cs, w, h, d, &running, &paused))
 }

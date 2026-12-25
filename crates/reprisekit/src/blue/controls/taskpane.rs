@@ -253,13 +253,9 @@ pub(crate) fn grown_marks(v: Tone, d: i32, g: f64) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
     let light = disc_light(v);
     let h = band_h(v);
-    let c = &s.task_collapse;
-    let collapse = Canvas::stacked(&[
-        grown_mark(&c.normal, light, &UP, h, g, d),
-        grown_mark(&c.hot, light, &UP, h, g, d),
-        grown_mark(&c.pressed, light, &UP, h, g, d),
-    ]);
-    let expand = grown_mark(&c.normal, light, &DOWN, h, g, d);
+    let (rest, hot) = (&s.task_collapse, &s.task_collapse_hot);
+    let collapse = Canvas::stacked(&[rest, hot, hot].map(|f| grown_mark(f, light, &UP, h, g, d)));
+    let expand = grown_mark(rest, light, &DOWN, h, g, d);
     let image =
         |a: Canvas, states: &[State]| PartImage::new(a, states, Layout::Vertical).at_scale(d);
     vec![
@@ -286,15 +282,11 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         if (1.0..2.0).contains(&mx) && my < 1.0 { fill } else { edge }
     });
 
-    let c = &s.task_collapse;
+    let (rest, hot) = (&s.task_collapse, &s.task_collapse_hot);
     let collapse = |backed| {
-        Canvas::stacked(&[
-            button(&band, &c.normal, light, &UP, backed, d),
-            button(&band, &c.hot, light, &UP, backed, d),
-            button(&band, &c.pressed, light, &UP, backed, d),
-        ])
+        Canvas::stacked(&[rest, hot, hot].map(|f| button(&band, f, light, &UP, backed, d)))
     };
-    let expand = |backed| button(&band, &c.normal, light, &DOWN, backed, d);
+    let expand = |backed| button(&band, rest, light, &DOWN, backed, d);
     let fold_states = [State::Normal, State::Hot, State::Pressed];
 
     let image =
@@ -436,7 +428,7 @@ mod tests {
                     frame(&part(v, d, Part::TaskCollapseMark), 0),
                 );
                 assert_eq!(mark.get(0, 0) >> 24, 0, "{v:?} at {d}: clear behind");
-                let ink = shape::pack(solid(v.scheme().task_collapse.normal.mark.unwrap()));
+                let ink = shape::pack(solid(v.scheme().task_collapse.mark.unwrap()));
                 let inked = |c: &Canvas| -> Vec<usize> {
                     (0..c.pixels.len()).filter(|&i| c.pixels[i] == ink).collect()
                 };
@@ -449,7 +441,7 @@ mod tests {
     fn taskpane_chevrons_hold_solid_pixels_at_scale_1() {
         for v in Variant::ALL {
             let s = v.scheme();
-            let ink = shape::pack(solid(s.task_collapse.normal.mark.unwrap()));
+            let ink = shape::pack(solid(s.task_collapse.mark.unwrap()));
             let fold = frame(&part(v, 1, Part::TaskCollapse), 0);
             for chevron in UP {
                 for arm in chevron.windows(2) {
@@ -481,7 +473,7 @@ mod tests {
         }
         for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let s = v.scheme();
-            let rim = shape::pack(solid(s.task_collapse.normal.rim));
+            let rim = shape::pack(solid(s.task_collapse.rim));
             let fold = frame(&part(v, 2, Part::TaskCollapse), 0);
             let (cx, cy) = (2.0 * DISC_X, 2.0 * DISC_Y);
             let mixed = (0..64).any(|i| {
@@ -499,7 +491,7 @@ mod tests {
     fn taskpane_disc_edge_has_no_dark_fringe() {
         let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
         for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let rim = shape::pack(solid(v.scheme().task_collapse.normal.rim));
+            let rim = shape::pack(solid(v.scheme().task_collapse.rim));
             for d in [1, 2] {
                 let fold = frame(&part(v, d, Part::TaskCollapse), 0);
                 let k = f64::from(d);

@@ -355,8 +355,7 @@ macro_rules! night {
 
 night! {
     FrameFaces { normal; inactive inactive }
-    CaptionButtonFaces { normal, hot, pressed, disabled; inactive inactive }
-    HelpButtonFaces { normal, hot, pressed; inactive inactive }
+    CaptionButtonFaces { normal, hot, pressed; inactive inactive }
     TaskButtonFaces { normal, hot, checked, checked_hot }
 }
 
@@ -559,10 +558,10 @@ macro_rules! darken {
 darken! {
     LitFaces { normal, hot, pressed }
     RestFaces { normal }
-    PushButtonFaces { normal, hot, pressed, default, focused; greyed disabled }
+    PushButtonFaces { normal, hot, pressed, default; greyed disabled }
     CheckBoxFaces {
         normal, hot, pressed, normal_checked, hot_checked, pressed_checked, normal_mixed,
-        hot_mixed, pressed_mixed; greyed disabled, disabled_checked, disabled_mixed
+        hot_mixed; greyed disabled, disabled_checked
     }
     RadioFaces {
         normal, hot, pressed, normal_checked, hot_checked, pressed_checked;
@@ -570,7 +569,7 @@ darken! {
     }
     GreyedFaces { normal; greyed disabled }
     LitGreyedFaces { normal, hot, pressed; greyed disabled }
-    ScrollGripFaces { normal, hot, pressed; maybe disabled }
+    ScrollGripFaces { normal, hot; maybe disabled }
     ScrollTrackFaces { normal, pressed; greyed disabled }
     ToolbarFaces { hot, pressed, checked, checked_hot }
 }
@@ -598,7 +597,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         },
         tint: t,
     };
-    let c = &s.task_collapse;
     let m = &s.start_menu;
     Scheme {
         system: System {
@@ -673,7 +671,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         push_button: s.push_button.darken(p(RAISED)),
         check_box: s.check_box.darken(p(WELL)),
         radio: s.radio.darken(p(WELL)),
-        group_box: s.group_box.darken(p(LINE)),
+        group_box: face(&s.group_box, p(LINE)),
         scroll_arrow_up: arrow(&s.scroll_arrow_up, t),
         scroll_arrow_left: arrow(&s.scroll_arrow_left, t),
         scroll_thumb_v: s.scroll_thumb_v.darken(p(RAISED)),
@@ -690,11 +688,11 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             checked: tab(&s.tab_item.checked, p(PANE)),
         },
         tab_pane: s.tab_pane.darken(p(PANE)),
-        progress_bar: s.progress_bar.darken(p(WELL)),
-        progress_chunk: s.progress_chunk.darken(p(RAISED)),
-        trackbar_track: s.trackbar_track.darken(p(TRACK)),
+        progress_bar: face(&s.progress_bar, p(WELL)),
+        progress_chunk: face(&s.progress_chunk, p(RAISED)),
+        trackbar_track: face(&s.trackbar_track, p(TRACK)),
         trackbar_thumb: s.trackbar_thumb.darken(p(RAISED)),
-        trackbar_track_v: s.trackbar_track_v.darken(p(TRACK)),
+        trackbar_track_v: face(&s.trackbar_track_v, p(TRACK)),
         trackbar_thumb_v: s.trackbar_thumb_v.darken(p(RAISED)),
         spin_up: arrow(&s.spin_up, t),
         spin_down: arrow(&s.spin_down, t),
@@ -713,11 +711,8 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         task_pane: RestFaces { normal: deep_face(&s.task_pane.normal, h) },
         task_group_header: RestFaces { normal: deep_face(&s.task_group_header.normal, h) },
         task_group_body: RestFaces { normal: deep_face(&s.task_group_body.normal, h) },
-        task_collapse: LitFaces {
-            normal: disc(&c.normal, h, TASK_INK),
-            hot: disc(&c.hot, h, TASK_INK_HOT),
-            pressed: disc(&c.pressed, h, TASK_INK_HOT),
-        },
+        task_collapse: disc(&s.task_collapse, h, TASK_INK),
+        task_collapse_hot: disc(&s.task_collapse_hot, h, TASK_INK_HOT),
         places_bar: s.places_bar.darken(p(SUNK)),
         start_menu: StartMenu {
             band: d.grad(m.band, false),
@@ -947,7 +942,6 @@ mod tests {
         for (lf, df, accent) in [
             (&light.push_button.hot, &dark.push_button.hot, orange),
             (&light.push_button.default, &dark.push_button.default, blue),
-            (&light.push_button.focused, &dark.push_button.focused, blue),
         ] {
             let (_, got) = pairs(lf, df)
                 .find(|&(a, _)| a == accent)
@@ -995,7 +989,7 @@ mod tests {
                 ("check box", d.check_box.normal.rim),
                 ("radio", d.radio.normal.rim),
                 ("edit", d.edit_border.normal.rim),
-                ("group box", d.group_box.normal.rim),
+                ("group box", d.group_box.rim),
                 ("tab page", d.tab_pane.normal.rim),
             ] {
                 assert!(
@@ -1059,10 +1053,10 @@ mod tests {
         }
         assert!(l(i.task_link_hot) > l(i.task_link), "a lit link brightens");
         let c = &d.task_collapse;
-        assert!(l(c.normal.inner) > l(header.across[0].1), "the disc stands on its band");
-        assert!(l(c.normal.rim) > l(c.normal.inner), "the disc's rim is lit");
-        assert_eq!(c.normal.mark, Some(i.task_title));
-        assert_eq!(c.hot.mark, Some(i.task_title_hot));
+        assert!(l(c.inner) > l(header.across[0].1), "the disc stands on its band");
+        assert!(l(c.rim) > l(c.inner), "the disc's rim is lit");
+        assert_eq!(c.mark, Some(i.task_title));
+        assert_eq!(d.task_collapse_hot.mark, Some(i.task_title_hot));
     }
 
     #[test]
