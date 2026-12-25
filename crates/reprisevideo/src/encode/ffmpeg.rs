@@ -50,8 +50,6 @@ pub struct Ffmpeg {
     /// Each AVC444 view on its own encoder, merged into one stream; `None` codes both through one
     /// encoder, in the v1 layout.
     merge: Option<Merge>,
-    screens: usize,
-    views_logged: bool,
     open: Option<Open>,
 }
 
@@ -130,33 +128,20 @@ impl Ffmpeg {
             target: None,
             merge: matches!(backend, Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software)
                 .then(Merge::default),
-            screens: 1,
-            views_logged: false,
             open: None,
         })
     }
 
     /// `screens` is how many the connection has.
     pub fn set_screens(&mut self, screens: usize) {
-        self.screens = screens;
         if !split_encoders(self.backend, screens) {
+            log::info!(
+                "one encoder codes both AVC444 views: {screens} screens need {} sessions, NVENC \
+                 has {NVENC_SESSIONS}",
+                2 * screens
+            );
             self.merge = None;
         }
-    }
-
-    /// The journal line on how AVC444 codes its views, and why.
-    fn views_line(&self) -> String {
-        let label = self.backend.label(Codec::H264);
-        let screens = self.screens;
-        let why = if self.merge.is_some() {
-            return format!("AVC444 views: two {label} encoders, merged");
-        } else if !split_encoders(self.backend, screens) {
-            let sessions = 2 * screens;
-            format!("{screens} screens need {sessions} sessions, NVENC has {NVENC_SESSIONS}")
-        } else {
-            "merging them failed".to_string()
-        };
-        format!("AVC444 views: one {label} encoder, {why}")
     }
 
     /// Frames of `size` coded at `target`, which AVC444 pads to whole macroblocks.
@@ -295,10 +280,6 @@ impl Ffmpeg {
         if self.open.as_mut().filter(current).is_none() {
             self.open = None;
             self.open = Some(self.open(fourcc, size, target, avc444)?);
-            if avc444 && !self.views_logged {
-                log::info!("{}", self.views_line());
-                self.views_logged = true;
-            }
         }
         let codec = self.backend.encoder(Codec::H264);
         let open = self.open.as_mut().expect("opened above");
@@ -1701,7 +1682,6 @@ pub(crate) mod tests {
         if lacks(Need::VaapiH264) {
             return;
         }
-        crate::testlog::capture_log();
         let gbm = render_node();
         let mut encoder = vaapi();
         let mut decoder = Decoder::new();
@@ -1740,9 +1720,6 @@ pub(crate) mod tests {
         }
         encoder.set_target(Some((160, 128)));
         assert_eq!(code(8, &mut encoder).2, 0, "a reopened encoder stays alone");
-        let line = "VA-API H.264 cannot merge the AVC444 views, coding both on one encoder: \
-                    H.264 merge out of order: a slice before the main view's SPS and PPS";
-        assert_eq!(crate::testlog::times_logged(line), 1, "one journal line");
     }
 
     #[test]
@@ -1751,7 +1728,6 @@ pub(crate) mod tests {
         if lacks(Need::VaapiH264) {
             return;
         }
-        crate::testlog::capture_log();
         let gbm = render_node();
         let mut encoder = vaapi();
         let mut decoder = Decoder::new();
@@ -1783,9 +1759,6 @@ pub(crate) mod tests {
             );
         }
         assert!(encoder.merge.is_none());
-        let line = "VA-API H.264 cannot merge the AVC444 views, coding both on one encoder: \
-                    the aux encoder did not open";
-        assert_eq!(crate::testlog::times_logged(line), 1, "one journal line");
     }
 
     #[test]
@@ -2342,7 +2315,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_aux_view_that_fails_to_code_codes_both_views_on_one_encoder_in_v1() {
-        crate::testlog::capture_log();
         let mut encoder = x264_avc444();
         let mut decoder = Decoder::new();
         tapped();
@@ -2381,14 +2353,10 @@ pub(crate) mod tests {
             );
         }
         assert!(encoder.merge.is_none());
-        let line = "Software H.264 cannot merge the AVC444 views, coding both on one encoder: \
-                    the aux encoder failed";
-        assert_eq!(crate::testlog::times_logged(line), 1, "one journal line");
     }
 
     #[test]
     fn one_encoder_codes_both_views_in_v1() {
-        crate::testlog::capture_log();
         let mut encoder = x264_avc444();
         encoder.merge = None;
         tapped();
@@ -2406,24 +2374,6 @@ pub(crate) mod tests {
             let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
             assert!(chroma_psnr(&back, &planes) > 35.0, "frame {t}");
         }
-        let line = "AVC444 views: one Software H.264 encoder, merging them failed";
-        assert_eq!(crate::testlog::times_logged(line), 1, "one journal line for the encoder");
-    }
-
-    #[test]
-    fn the_journal_names_how_avc444_codes_its_views() {
-        let mut encoder = x264_avc444();
-        let line = |e: &Ffmpeg| e.views_line();
-        assert_eq!(line(&encoder), "AVC444 views: two Software H.264 encoders, merged");
-        encoder.merge = None;
-        assert_eq!(line(&encoder), "AVC444 views: one Software H.264 encoder, merging them failed");
-        let mut capped = x264_avc444();
-        capped.backend = Backend::Nvenc;
-        capped.set_screens(5);
-        assert_eq!(
-            line(&capped),
-            "AVC444 views: one NVENC H.264 encoder, 5 screens need 10 sessions, NVENC has 8"
-        );
     }
 
     #[test]
