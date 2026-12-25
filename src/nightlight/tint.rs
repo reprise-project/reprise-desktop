@@ -10,7 +10,7 @@ use smithay::{
         Color32F,
         element::{Element, Id, RenderElement},
         gles::{GlesError, GlesFrame, GlesRenderer, ffi},
-        utils::{CommitCounter, DamageSet, OpaqueRegions},
+        utils::CommitCounter,
     },
     output::Output,
     utils::{Buffer, Physical, Point, Rectangle, Scale},
@@ -76,22 +76,6 @@ impl Element for TintElement {
 
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
         self.geo
-    }
-
-    fn damage_since(
-        &self,
-        scale: Scale<f64>,
-        commit: Option<CommitCounter>,
-    ) -> DamageSet<i32, Physical> {
-        if commit == Some(self.commit) {
-            DamageSet::default()
-        } else {
-            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
-        }
-    }
-
-    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        OpaqueRegions::default()
     }
 }
 

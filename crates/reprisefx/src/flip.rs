@@ -11,11 +11,11 @@ use std::cell::Cell;
 
 use reprisekit::flip::{self, Homography};
 use smithay::backend::renderer::Texture;
-use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
+use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, ffi,
 };
-use smithay::backend::renderer::utils::{CommitCounter, DamageSet, OpaqueRegions};
+use smithay::backend::renderer::utils::CommitCounter;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Rectangle, Scale, Transform};
 
@@ -207,27 +207,8 @@ impl Element for FlipCardElement {
         self.geometry
     }
 
-    fn damage_since(
-        &self,
-        scale: Scale<f64>,
-        commit: Option<CommitCounter>,
-    ) -> DamageSet<i32, Physical> {
-        if commit == Some(self.commit) {
-            return DamageSet::default();
-        }
-        DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
-    }
-
-    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        OpaqueRegions::default()
-    }
-
     fn alpha(&self) -> f32 {
         self.alpha
-    }
-
-    fn kind(&self) -> Kind {
-        Kind::Unspecified
     }
 }
 
@@ -285,9 +266,5 @@ impl RenderElement<GlesRenderer> for FlipCardElement {
             frame.with_context(|gl| unsafe { gl.BindSampler(0, 0) })?;
         }
         drawn
-    }
-
-    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        None
     }
 }
