@@ -1953,10 +1953,7 @@ impl ImageCopyCaptureHandler for State {
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
         let size = match shown(source)? {
-            Shown::Output(o) => {
-                let size = reprisescene::shown_size(&o);
-                (size.w, size.h).into()
-            }
+            Shown::Output(o) => reprisescene::shown_size(&o),
             Shown::Window(w) => window_size(self, w, framed(source))?,
         };
         Some(constraints(self, size))

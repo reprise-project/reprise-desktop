@@ -257,6 +257,9 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
         }
     }
     let inked: Vec<usize> = (0..w).filter(|&x| any[x]).collect();
+    if inked.is_empty() {
+        return vec![0u8; w * h];
+    }
     let mut band = Vec::with_capacity(inked.len() * h);
     for row in img.chunks_exact(w.max(1)) {
         band.extend(inked.iter().map(|&x| row[x]));
@@ -265,7 +268,7 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     for &r in &radii {
         tmp.box_down(&mut band, inked.len(), r);
     }
-    for (y, row) in band.chunks_exact(inked.len().max(1)).enumerate() {
+    for (y, row) in band.chunks_exact(inked.len()).enumerate() {
         for (&x, &v) in inked.iter().zip(row) {
             img[y * w + x] = v;
         }
@@ -346,7 +349,7 @@ impl Lines {
 
     /// [`Lines::dilate`] down the columns of `img`, a row at a time.
     fn dilate_down(&mut self, img: &mut [f32], w: usize, r: usize) {
-        if r == 0 || w == 0 {
+        if r == 0 {
             return;
         }
         let h = img.len() / w;
@@ -393,9 +396,6 @@ impl Lines {
     /// Averages each value over the 2r+1 down its column, 0 past the ends, with one running sum per
     /// column.
     fn box_down(&mut self, img: &mut [f32], w: usize, r: usize) {
-        if w == 0 {
-            return;
-        }
         let h = img.len() / w;
         let (src, sum) = (&mut self.a, &mut self.b);
         src.clear();
@@ -427,9 +427,6 @@ impl Lines {
 
     /// [`Lines::box_down`] along rows. [`LANES`] rows run side by side, so no sum waits on another.
     fn box_across(&mut self, img: &mut [f32], w: usize, rows: std::ops::Range<usize>, r: usize) {
-        if w == 0 {
-            return;
-        }
         let src = &mut self.a;
         for y0 in rows.clone().step_by(LANES) {
             let n = LANES.min(rows.end - y0);

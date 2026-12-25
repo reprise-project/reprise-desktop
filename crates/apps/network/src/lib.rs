@@ -1148,20 +1148,18 @@ impl NetApp {
     }
 
     fn props_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(p) = self.props.as_mut() else {
-                return Reply::none();
-            };
-            if p.saving() && !passes_saving(&ev, |x, y| on_form_cancel(&p.form, x, y, ctx)) {
-                return Reply::none();
-            }
-            match ev {
-                Event::CloseRequest => wifiprops::Outcome::Cancel,
-                ev => match form_input(&mut p.form, &ev, ctx) {
-                    Some(ev) => p.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(p) = self.props.as_mut() else {
+            return Reply::none();
+        };
+        if p.saving() && !passes_saving(&ev, |x, y| on_form_cancel(&p.form, x, y, ctx)) {
+            return Reply::none();
+        }
+        let out = match ev {
+            Event::CloseRequest => wifiprops::Outcome::Cancel,
+            ev => match form_input(&mut p.form, &ev, ctx) {
+                Some(ev) => p.event(ev),
+                None => return Reply::none(),
+            },
         };
         match out {
             wifiprops::Outcome::None => Reply::none(),
@@ -1171,9 +1169,6 @@ impl NetApp {
                 Reply::redraw_all()
             }
             wifiprops::Outcome::Save { autoconnect, remember, key } => {
-                let Some(p) = self.props.as_mut() else {
-                    return Reply::none();
-                };
                 p.set_saving(true);
                 let cmd = nm::Cmd::SaveWifi {
                     device: p.device.clone(),

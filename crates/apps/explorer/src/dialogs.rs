@@ -1134,11 +1134,8 @@ impl Explorer {
         }
     }
 
-    fn confirm_layout(&self) -> Option<dlgtemplate::Layout> {
-        let Some(Dialog::Confirm(c)) = self.dialogs.up() else {
-            return None;
-        };
-        Some(c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text))
+    fn confirm_layout(&self, c: &Confirm) -> dlgtemplate::Layout {
+        c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text)
     }
 
     /// `client` in px; the focus is on the button its keys left it on.
@@ -1147,7 +1144,7 @@ impl Explorer {
         let (text, px, u) = (&self.dialog_text, self.forms.fonts.size_px, self.forms.text);
         let mut f = match d {
             Dialog::Confirm(c) => {
-                let lay = self.confirm_layout()?;
+                let lay = self.confirm_layout(c);
                 let mut f =
                     dlgtemplate::form(&lay, c.icon.icon(), &c.buttons(), c.default_button());
                 if c.consent.is_some() {
@@ -1266,9 +1263,7 @@ impl Explorer {
                     Dialog::Login(b) => u.size(reprisekit::controls::netconnect::login_client(
                         b.form.item(reprisekit::controls::netconnect::DOMAIN).is_some(),
                     )),
-                    Dialog::Confirm(_) => {
-                        u.size(self.confirm_layout().expect("a delete prompt is up").size)
-                    }
+                    Dialog::Confirm(c) => u.size(self.confirm_layout(c).size),
                     Dialog::Message { .. } | Dialog::Question { .. } => {
                         unreachable!("box_fields answers it")
                     }
