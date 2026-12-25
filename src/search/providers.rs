@@ -570,35 +570,32 @@ mod tests {
 
     #[test]
     fn a_running_provider_picked_opens_a_new_window_in_front_until_the_user_turns() {
-        for (pid, turn) in [(i32::MAX - 502, false), (i32::MAX - 503, true)] {
+        for (pid, sandboxed, turn) in [
+            (i32::MAX - 502, false, false),
+            (i32::MAX - 503, false, true),
+            (i32::MAX - 504, true, false),
+            (i32::MAX - 506, true, true),
+        ] {
             let mut h = chars_desk();
-            let c = h.connect_as(pid);
-            assert_eq!(opens_in_front(h, c, Some(Some(pid)), turn), !turn, "turn {turn}");
-        }
-    }
-
-    #[test]
-    fn a_running_sandboxed_provider_picked_opens_a_new_window_in_front_until_the_user_turns() {
-        for (pid, turn) in [(i32::MAX - 504, false), (i32::MAX - 506, true)] {
-            let mut h = chars_desk();
-            let c = h.connect_in_flatpak_as("org.example.Chars", pid);
-            let proxy = Some(Some(pid - 1));
-            assert_eq!(opens_in_front(h, c, proxy, turn), !turn, "turn {turn}");
+            let (c, owner) = if sandboxed {
+                (h.connect_in_flatpak_as("org.example.Chars", pid), pid - 1)
+            } else {
+                (h.connect_as(pid), pid)
+            };
+            let front = opens_in_front(h, c, Some(Some(owner)), turn);
+            assert_eq!(front, !turn, "sandboxed {sandboxed}, turn {turn}");
         }
     }
 
     #[test]
     fn a_provider_the_pick_started_opens_its_first_window_in_front_after_a_turn() {
-        let mut h = chars_desk();
-        let c = h.connect_as(i32::MAX - 508);
-        assert!(opens_in_front(h, c, Some(None), true));
-    }
-
-    #[test]
-    fn a_provider_whose_owner_the_bus_did_not_tell_opens_its_first_window_behind_after_a_turn() {
-        let mut h = chars_desk();
-        let c = h.connect_as(i32::MAX - 510);
-        assert!(!opens_in_front(h, c, None, true));
+        for (pid, owner, front) in
+            [(i32::MAX - 508, Some(None), true), (i32::MAX - 510, None, false)]
+        {
+            let mut h = chars_desk();
+            let c = h.connect_as(pid);
+            assert_eq!(opens_in_front(h, c, owner, true), front, "the bus told {owner:?}");
+        }
     }
 
     #[test]
