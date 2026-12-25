@@ -40,7 +40,6 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use client::{DEADLINES, OpenError, PageError, Program};
@@ -50,7 +49,7 @@ use repriseapp::about::AboutBox;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::NoticeBox;
+use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Waker, WinId};
@@ -70,8 +69,6 @@ use reprisekit::controls::updown::UpDown;
 use reprisekit::look::Paint;
 use reprisekit::pointer::{ClickCount, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use select::{Copying, Hits, Seek, Selection};
 use text::{PageText, Texts};
@@ -245,13 +242,6 @@ struct Viewer {
     error: NoticeBox,
     open: Option<FileDlg>,
     host: Host,
-    dialog_text: Rc<TextRenderer>,
-    forms: Theme,
-    warn_icon: Option<Canvas>,
-    info_icon: Option<Canvas>,
-    app_icon: Option<Canvas>,
-    /// The icon scale the pictures above were fetched at.
-    icons_scale: i32,
     about: AboutBox,
     recent: Recent,
     /// Where each document's place is kept; None keeps none.
@@ -331,12 +321,6 @@ impl Viewer {
             error: NoticeBox::default(),
             open: None,
             host: Host::default(),
-            dialog_text: repriseapp::start_text(),
-            forms: Theme::default(),
-            warn_icon: None,
-            info_icon: None,
-            app_icon: None,
-            icons_scale: 0,
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
             places: None,
@@ -515,17 +499,6 @@ impl Viewer {
         changed
     }
 
-    fn prime(&mut self, ctx: &mut Ctx) {
-        self.forms = ctx.forms();
-        self.dialog_text = ctx.text.clone();
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-            self.app_icon = ctx.icons.get("x-office-document", 32);
-        }
-        self.host.icons.prime(&mut ctx.icons);
-    }
-
     /// The page the program was started at goes before the kept one.
     fn find_place(&mut self, doc: &Doc) {
         self.kept_place(doc);
@@ -598,14 +571,14 @@ impl App for Viewer {
             kids.push(Child::sheet(
                 FIND,
                 reprisekit::kit_tr!("find-title"),
-                self.forms.text.size(reprisekit::controls::finddlg::FIND_CLIENT),
+                ctx.form_units().size(reprisekit::controls::finddlg::FIND_CLIENT),
             ));
         }
         if let Some(d) = &self.open {
             kids.push(Child::resizable(OPEN, tr!("title-open"), d.client()));
         }
         kids.extend(self.about.child(ctx));
-        kids.extend(self.password_child());
+        kids.extend(self.password_child(ctx));
         kids
     }
 
@@ -613,15 +586,15 @@ impl App for Viewer {
         if let Event::Handoff(h) = &ev {
             self.printing.handoff(h.clone());
         }
-        self.prime(ctx);
+        self.host.icons.prime(&mut ctx.icons);
         if win == MAIN {
             self.fit_field(ctx);
         }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
-            w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
-            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
+            w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &ctx.forms()),
+            w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             OPEN => self.open_event(ev, ctx),
             FIND => self.find_event(ev, ctx),
             PASSWORD => self.password_event(ev, ctx),
@@ -636,26 +609,16 @@ impl App for Viewer {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = ctx.text.clone();
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
-            w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
-            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
-            FIND => self.draw_find(c),
-            PASSWORD => self.draw_password(c, ctx),
-            OPEN => {
-                if let Some(d) = &self.open {
-                    let (w, h) = d.client();
-                    let paint = self.forms.paint();
-                    d.draw(
-                        c,
-                        &self.dialog_text,
-                        &paint,
-                        Rect::new(0, 0, w, h),
-                        self.forms.fonts.size_px,
-                    );
+            w if self.error.owns(w) => self.error.draw(c, &ctx.forms(), &ctx.text),
+            w if self.about.owns(w) => self.about.draw(c, &ctx.forms(), &ctx.text),
+            FIND => {
+                if let Some(f) = &self.find {
+                    oneshot::draw_form(c, f, ctx);
                 }
             }
+            PASSWORD => self.draw_password(c, ctx),
             _ => self.draw_main(c, ctx),
         }
     }
@@ -749,19 +712,16 @@ impl Extended for Viewer {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let (dt, forms) = (&self.dialog_text, &self.forms);
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
-            w if self.error.owns(w) => self.error.access(tree, dt, forms),
-            w if self.about.owns(w) => self.about.access(tree, dt, forms),
-            FIND => self.access_find(tree),
-            PASSWORD => self.access_password(tree, ctx),
-            OPEN => {
-                if let Some(d) = &self.open {
-                    let (w, h) = d.client();
-                    d.access(tree, Rect::new(0, 0, w, h), dt, forms.fonts.size_px);
+            w if self.error.owns(w) => self.error.access(tree, &ctx.text, &ctx.forms()),
+            w if self.about.owns(w) => self.about.access(tree, &ctx.text, &ctx.forms()),
+            FIND => {
+                if let Some(f) = &self.find {
+                    oneshot::access_form(f, tree, &ctx.text, ctx.form_units().px(ctx.base_px()));
                 }
             }
+            PASSWORD => self.access_password(tree, ctx),
             _ => self.access_main(tree, ctx),
         }
     }
@@ -794,7 +754,6 @@ pub fn main(args: Vec<OsString>) {
     let start = args.into_iter().next().map(started_with);
     let mut viewer = Viewer::new(start.as_ref().map(|(path, _)| path.clone()));
     viewer.start_at = start.and_then(|(path, page)| Some((path, page?)));
-    viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
     viewer.places = Some(place::Store::session());
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());

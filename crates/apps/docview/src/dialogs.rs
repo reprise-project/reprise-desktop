@@ -7,7 +7,7 @@ use reprisekit::controls::filedlg::{DlgMode, Fields};
 
 impl Viewer {
     pub(crate) fn fail(&mut self, text: &str) {
-        let icon = self.warn_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         self.error.show(&tr!("name"), text.into(), icon);
     }
 
@@ -20,7 +20,7 @@ impl Viewer {
             multiple: false,
             filters: vec![tr!("filter-pdf"), reprisekit::kit_tr!("filter-all-files")],
         };
-        let units = self.forms.text;
+        let units = repriseapp::start_forms().text;
         let dir = self.path.as_deref().and_then(Path::parent);
         let home = || std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         self.open = Some(self.host.open_at(dir, home, fields, units));
