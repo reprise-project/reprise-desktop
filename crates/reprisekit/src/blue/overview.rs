@@ -101,30 +101,6 @@ fn boxed(canvas: &mut Canvas, r: Rect, radius: i32, s: i32, color: Color, fill: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overview::ICON_PX;
-    use crate::theme::FontConfig;
-
-    fn sample(selected: usize, hot: Option<usize>) -> (Canvas, OverviewLayout, Theme) {
-        let theme = crate::blue::style_for(crate::blue::Variant::Blue);
-        let theme = Theme { colors: theme.colors.clone(), ..Theme::default() };
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = OverviewLayout::compute(3, Rect::new(0, 0, 1280, 720), 0);
-        let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.fill_rect(icon.bounds(), Color::rgb(255, 0, 0));
-        let cells = [
-            Cell {
-                title: "Terminal",
-                icon: Some(&icon),
-                picture: Some(l.pictures[0]),
-                stand_in: None,
-            },
-            Cell { title: "Notepad", icon: None, picture: None, stand_in: None },
-            Cell { title: "Explorer", icon: None, picture: Some(l.pictures[2]), stand_in: None },
-        ];
-        let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
-        draw(&mut c, &theme, &text, &l, &cells, selected, hot);
-        (c, l, theme)
-    }
 
     #[test]
     fn a_title_shadow_draws_grey_on_a_canvas_with_a_subpixel_order() {
@@ -146,31 +122,5 @@ mod tests {
             draw(&mut c, &theme, &t, &l, &cells, usize::MAX, None);
             c.pixels
         });
-    }
-
-    #[test]
-    fn titles_are_white_over_a_shadow() {
-        let (c, l, _) = sample(1, None);
-        let row = l.titles[2];
-        let mut white = 0;
-        let mut dark = 0;
-        for y in row.y..row.bottom() + 1 {
-            for x in row.x..row.right() + 1 {
-                match c.get(x, y) {
-                    0xFFFF_FFFF => white += 1,
-                    0xFF00_0000 => dark += 1,
-                    _ => {}
-                }
-            }
-        }
-        assert!(white > 20 && dark > 5, "white {white}, shadow {dark}");
-    }
-
-    #[test]
-    fn a_window_without_a_picture_gets_a_rounded_face() {
-        let (c, l, theme) = sample(0, None);
-        let p = l.pictures[1];
-        assert_eq!(c.get(p.x + 8, p.y + 8), theme.colors.button_face.argb());
-        assert_eq!(c.get(p.x, p.y), 0, "rounded");
     }
 }

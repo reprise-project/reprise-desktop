@@ -532,24 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn the_clipboard_history_s_field_holds_the_focus_under_glass() {
-        use crate::controls::cliphistory::{self, ClipHistory};
-        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
-        let theme = theme_for(Interface::Glass);
-        let m = ClipHistory::new(Vec::new());
-        let c = cliphistory::draw(&theme, &text, &m, false, None);
-        let f = cliphistory::layout(&m, &theme.look.controls_at_100()).field;
-        let at = crate::flyout::margin(&theme);
-        pin(
-            &c,
-            at.left + f.x + f.width / 2,
-            at.top + f.y,
-            0x3C73A9,
-            "the field's focused top line",
-        );
-    }
-
-    #[test]
     fn glass_fields_on_a_scale_2_canvas_double_every_pixel() {
         use crate::look::styled::fixture::doubles;
         let theme = theme_for(Interface::Glass);

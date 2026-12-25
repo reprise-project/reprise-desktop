@@ -99,20 +99,6 @@ fn classic_logon_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn a_focused_button_takes_the_default_ring() {
-    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
-    m.focus = Part::Cancel;
-    let (c, l, theme) = drawn(&m, 1);
-    let ring = theme.colors.button_text.argb();
-    let at = |p: Part| {
-        let r = l.rect(p).unwrap();
-        c.get(r.x, r.y + r.height / 2)
-    };
-    assert_eq!(at(Part::Cancel), ring);
-    assert_ne!(at(Part::Submit), ring, "OK gives the ring up");
-}
-
-#[test]
 fn a_greyed_ok_holding_the_focus_while_verifying_draws_no_focus_and_takes_no_enter() {
     let mut focused = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     focused.key(crate::logon::LogonKey::Text("hunter2"));

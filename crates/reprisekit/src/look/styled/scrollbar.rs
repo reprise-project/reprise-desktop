@@ -169,14 +169,6 @@ mod tests {
         art(Part::ScrollTrackV, State::Normal, 8, 0)
     }
 
-    fn held_edge() -> u32 {
-        art(Part::ScrollTrackV, State::Pressed, 0, 0)
-    }
-
-    fn held_middle() -> u32 {
-        art(Part::ScrollTrackV, State::Pressed, 8, 0)
-    }
-
     #[test]
     fn a_classic_look_paints_the_classic_scrollbars_whatever_the_pointer_does() {
         let theme = theme_for(Interface::Classic);
@@ -266,26 +258,25 @@ mod tests {
     }
 
     #[test]
-    fn a_held_page_draws_the_track_pressed_up_to_the_thumb() {
-        let rest = vbar(17, 120, 8, 5);
-        let thumb_y = (17..103).find(|&y| rest.get(8, y) != rest.get(8, 17)).expect("the thumb");
-        let back = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageBack, Interaction::Pressed)));
-        for y in [17, 30, thumb_y - 1] {
-            assert_eq!(back.get(0, y), held_edge(), "row {y}: the pressed edge");
-            assert_eq!(back.get(8, y), held_middle(), "row {y}: the pressed middle");
-            assert_eq!(back.get(16, y), held_edge(), "row {y}: the pressed edge");
+    fn a_held_page_pins_in_each_look_and_direction() {
+        let mut got = Vec::new();
+        for (look, hit) in [Interface::Blue, Interface::Glass]
+            .into_iter()
+            .flat_map(|l| [(l, ScrollHit::PageBack), (l, ScrollHit::PageForward)])
+        {
+            for s in [1, 2] {
+                let theme = theme_for(look).scaled(s);
+                let lit = Some((hit, Interaction::Pressed));
+                let (w, h) = (17 * s, 120 * s);
+                let mut c = Canvas::new(w as u32, h as u32);
+                draw_scrollbar(&mut c, &theme.paint(), Rect::new(0, 0, w, h), 8, 5, 20, lit);
+                got.push((format!("{look:?} {hit:?} upright {s}"), crate::pins::fnv(&c)));
+                let mut c = Canvas::new(h as u32, w as u32);
+                draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, h, w), 8, 5, 20, lit);
+                got.push((format!("{look:?} {hit:?} flat {s}"), crate::pins::fnv(&c)));
+            }
         }
-        for y in [thumb_y, 100, 102] {
-            assert_eq!(back.get(8, y), rest.get(8, y), "row {y}: as at rest");
-        }
-        let forward = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageForward, Interaction::Pressed)));
-        assert_eq!(forward.get(8, 102), held_middle(), "the page below the thumb");
-        assert_eq!(forward.get(8, 17), rest.get(8, 17), "the page above: at rest");
-        let hot = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageBack, Interaction::Hot)));
-        assert!(hot == rest, "the track has no hot look");
-        let h = hbar_lit(120, 17, 8, 5, Some((ScrollHit::PageBack, Interaction::Pressed)));
-        assert_eq!(h.get(17, 0), held_edge(), "the pressed edge row");
-        assert_eq!(h.get(17, 8), held_middle(), "the pressed middle row");
+        crate::pins::check("look/scrollbar_held_page", &got);
     }
 
     #[test]
