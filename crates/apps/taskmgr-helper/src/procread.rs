@@ -50,8 +50,7 @@ fn link(path: &Path) -> Option<Vec<u8>> {
     (target.len() <= MAX_PATH).then_some(target)
 }
 
-/// The `S_IFMT` bits; 0 where the kernel's cache does not say, so a stopped network or FUSE mount is
-/// never asked.
+/// The `S_IFMT` bits; 0 where the kernel's cache does not say. A stopped mount is never asked.
 fn file_type(path: &Path) -> u32 {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return 0;
@@ -235,9 +234,8 @@ fn fd_count(fd: &Path) -> u64 {
     std::fs::metadata(fd).map_or(0, |m| m.size())
 }
 
-/// Reads the processes holding the fewest descriptors (`count`) first, then lowest pids, until
-/// `late` says the time is up: a process holding millions of them is cut, rather than hiding every
-/// process after it.
+/// Until `late`. The fewest descriptors (`count`) come first, then the lowest pids, so a process
+/// holding millions of them hides no other.
 fn sockets_within(
     root: &Path,
     per_process: usize,
