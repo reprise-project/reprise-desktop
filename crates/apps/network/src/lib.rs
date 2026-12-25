@@ -47,7 +47,7 @@ use repriseapp::{
 };
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
-use reprisekit::controls::filedlg::{self, DlgMode, Fields, FileDlg};
+use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use reprisekit::controls::form::{self, CANCEL};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview;
@@ -281,12 +281,11 @@ struct NetApp {
     /// The VPN sheets opened so far: the number of the one in `vpn`.
     vpn_opened: u64,
     vpn_opened_with: Option<VpnValues>,
-    import: Option<FileDlg>,
+    /// With the field a Browse... opened it for; none for Import.
+    import: Option<(FileDlg, Option<Browse>)>,
     import_host: Host,
     /// The file being read ([`NetApp::import_file`]).
     importing: Option<(PathBuf, Job<ReadFile>)>,
-    /// The file dialog is a Browse... for this field, not Import.
-    browse_for: Option<Browse>,
     hotspot: Option<hotspot::HotspotDialog>,
     keys: Option<savedkeys::SavedKeys>,
     notices: Asks<Notice>,
@@ -491,10 +490,10 @@ impl NetApp {
     }
 
     fn browse_over(&self) -> Option<WinId> {
-        match self.browse_for {
-            Some(Browse::Ovpn { sheet, .. }) => self.window_of(&Over::Vpn(sheet)),
-            Some(Browse::Eap(_)) => self.eap.as_ref().map(|_| EAP),
-            None => Some(repriseapp::MAIN),
+        match self.import {
+            Some((_, Some(Browse::Ovpn { sheet, .. }))) => self.window_of(&Over::Vpn(sheet)),
+            Some((_, Some(Browse::Eap(_)))) => self.eap.as_ref().map(|_| EAP),
+            _ => Some(repriseapp::MAIN),
         }
     }
 
@@ -611,8 +610,7 @@ impl NetApp {
     }
 
     fn open_import(&mut self, u: TextUnits) -> Reply {
-        self.browse_for = None;
-        self.import = Some(self.import_host.open_last(
+        let dlg = self.import_host.open_last(
             home_dir,
             Fields {
                 title: tr!("network-import-title"),
@@ -622,7 +620,8 @@ impl NetApp {
                 filters: vec![tr!("network-filter-vpn"), kit_tr!("filter-all-files")],
             },
             u,
-        ));
+        );
+        self.import = Some((dlg, None));
         Reply::redraw_all()
     }
 
@@ -639,7 +638,6 @@ impl NetApp {
             },
         };
         let start = current.and_then(|p| p.parent().map(PathBuf::from));
-        self.browse_for = Some(to);
         let fields = Fields {
             title: tr!("network-choose-file-title"),
             accept_label: tr!("network-open"),
@@ -647,16 +645,9 @@ impl NetApp {
             multiple: false,
             filters: vec![tr!("network-filter-keys"), kit_tr!("filter-all-files")],
         };
-        self.import = Some((self.import_host).open_at(start.as_deref(), home_dir, fields, u));
+        let dlg = self.import_host.open_at(start.as_deref(), home_dir, fields, u);
+        self.import = Some((dlg, Some(to)));
         Reply::redraw_all()
-    }
-
-    fn file_title(&self) -> String {
-        if self.browse_for.is_some() {
-            tr!("network-choose-file-title")
-        } else {
-            tr!("network-import-title")
-        }
     }
 
     /// The interface names in use: those of the saved VPNs and the kernel's, whose bridges and
@@ -1386,7 +1377,7 @@ impl NetApp {
     }
 
     fn import_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(d) = &mut self.import else {
+        let Some((d, _)) = &mut self.import else {
             return Reply::none();
         };
         let (text, forms) = (ctx.text.clone(), ctx.forms());
@@ -1400,8 +1391,7 @@ impl NetApp {
     }
 
     fn picked(&mut self, picked: Option<PathBuf>) {
-        self.import = None;
-        match (picked, self.browse_for.take()) {
+        match (picked, self.import.take().and_then(|(_, browse)| browse)) {
             (Some(path), Some(Browse::Ovpn { field, sheet })) => {
                 if let Some(VpnWin::OpenVpn(s)) = &mut self.vpn
                     && sheet == self.vpn_opened
@@ -1796,12 +1786,8 @@ impl App for NetApp {
         if let Some(w) = &self.vpn {
             out.push(Child::sheet(VPN, w.title(), u.size(w.sheet().size)));
         }
-        if self.import.is_some() {
-            out.push(Child::resizable(
-                IMPORT,
-                self.file_title(),
-                self.import.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
-            ));
+        if let Some((d, _)) = &self.import {
+            out.push(Child::resizable(IMPORT, d.title().into(), d.client()));
         }
         if let Some(h) = &self.hotspot {
             out.push(Child::sheet(
@@ -1928,7 +1914,7 @@ impl App for NetApp {
                 }
             }
             IMPORT => {
-                if let Some(d) = &self.import {
+                if let Some((d, _)) = &self.import {
                     d.draw(
                         c,
                         &ctx.text,
@@ -2002,7 +1988,7 @@ impl repriseapp::Extended for NetApp {
     /// Under the shell layout the folder keeps its nav row whole.
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
         match &self.import {
-            Some(d) if win == IMPORT => Some(d.min_client()),
+            Some((d, _)) if win == IMPORT => Some(d.min_client()),
             _ if win == repriseapp::MAIN => self.shell_min_w.map(|w| (w, 1)),
             _ => None,
         }
@@ -2067,7 +2053,7 @@ impl repriseapp::Extended for NetApp {
                 }
             }
             IMPORT => {
-                if let Some(d) = &self.import {
+                if let Some((d, _)) = &self.import {
                     let r = Rect::new(0, 0, d.client().0, d.client().1);
                     d.access(tree, r, &ctx.text, forms.fonts.size_px);
                 }
@@ -2107,7 +2093,7 @@ impl repriseapp::Extended for NetApp {
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
         (win == IMPORT)
-            .then_some(FileDrop { dlg: self.import.as_mut()?, host: &mut self.import_host })
+            .then_some(FileDrop { dlg: &mut self.import.as_mut()?.0, host: &mut self.import_host })
     }
 }
 
