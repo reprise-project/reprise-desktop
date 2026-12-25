@@ -129,8 +129,8 @@ struct Notepad {
     /// Percent (View > Zoom).
     zoom: u32,
     goto: Option<Form>,
-    find: Option<Form>,
-    replace: Option<Form>,
+    /// Find ([`FIND`]) or Replace ([`REPLACE_WIN`]).
+    finder: Option<(WinId, Form)>,
     /// Format > Font while it is open.
     font: Option<Form>,
     font_sample: Option<repriseapp::fontdlg::Sample>,
@@ -298,8 +298,7 @@ impl Notepad {
             status_bar: false,
             zoom: 100,
             goto: None,
-            find: None,
-            replace: None,
+            finder: None,
             font: None,
             font_sample: None,
             last_query: None,
@@ -396,22 +395,18 @@ impl Notepad {
 
     /// The edit's own window, or its Find or Replace window, holds the keyboard.
     fn edit_focused(&self) -> bool {
-        self.focused || self.find_focused.is_some_and(|w| self.find_form(w).is_some())
+        self.focused || self.find_focused.is_some_and(|w| self.finder_form(w).is_some())
     }
 
-    fn find_form(&self, win: WinId) -> Option<&Form> {
-        match win {
-            FIND => self.find.as_ref(),
-            REPLACE_WIN => self.replace.as_ref(),
-            _ => None,
-        }
+    fn finder_form(&self, win: WinId) -> Option<&Form> {
+        self.finder.as_ref().filter(|(w, _)| *w == win).map(|(_, f)| f)
     }
 
     /// The form that is all `win` draws.
     fn fields_form(&self, win: WinId) -> Option<&Form> {
         match win {
             GOTO => self.goto.as_ref(),
-            _ => self.find_form(win),
+            _ => self.finder_form(win),
         }
     }
 
@@ -472,19 +467,12 @@ impl App for Notepad {
         if self.goto.is_some() {
             kids.push(Child::modal(GOTO, tr!("title-go-to"), self.forms.text.size(GOTO_CLIENT)));
         }
-        if self.find.is_some() {
-            kids.push(Child::sheet(
-                FIND,
-                reprisekit::kit_tr!("find-title"),
-                self.forms.text.size(finddlg::FIND_CLIENT),
-            ));
-        }
-        if self.replace.is_some() {
-            kids.push(Child::sheet(
-                REPLACE_WIN,
-                tr!("title-replace"),
-                self.forms.text.size(finddlg::REPLACE_CLIENT),
-            ));
+        if let Some((win, _)) = self.finder {
+            let (title, client) = match win {
+                FIND => (reprisekit::kit_tr!("find-title"), finddlg::FIND_CLIENT),
+                _ => (tr!("title-replace"), finddlg::REPLACE_CLIENT),
+            };
+            kids.push(Child::sheet(win, title, self.forms.text.size(client)));
         }
         if self.font.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
@@ -593,8 +581,7 @@ impl App for Notepad {
         };
         let reply = match win {
             GOTO => self.goto_event(ev, ctx),
-            FIND => self.find_event(ev, ctx),
-            REPLACE_WIN => self.replace_event(ev, ctx),
+            FIND | REPLACE_WIN => self.finder_event(win, ev, ctx),
             FONT => self.font_event(ev, ctx),
             w if self.zip_save.owns(w) => self.zip_save.event(&ev, ctx),
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
@@ -662,7 +649,7 @@ impl App for Notepad {
             }
             FIND | REPLACE_WIN => {
                 c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(f) = self.find_form(win) {
+                if let Some(f) = self.finder_form(win) {
                     form::draw(
                         c,
                         &ctx.text,
@@ -730,7 +717,7 @@ impl Extended for Notepad {
         }
         let open = |w: WinId| match w {
             GOTO => self.goto.is_some(),
-            FIND | REPLACE_WIN => self.find_form(w).is_some(),
+            FIND | REPLACE_WIN => self.finder_form(w).is_some(),
             FONT => self.font.is_some(),
             OPEN => self.open.is_some(),
             SAVEAS => self.saveas.is_some(),
@@ -756,8 +743,10 @@ impl Extended for Notepad {
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         let (form, px) = match win {
             GOTO => (self.goto.as_mut()?, None),
-            FIND => (self.find.as_mut()?, Some(self.forms.fonts.size_px)),
-            REPLACE_WIN => (self.replace.as_mut()?, Some(self.forms.fonts.size_px)),
+            FIND | REPLACE_WIN => {
+                let px = self.forms.fonts.size_px;
+                (self.finder_form_mut(win)?, Some(px))
+            }
             FONT => (self.font.as_mut()?, Some(self.forms.fonts.size_px)),
             w if self.printing.owns(w) => return self.printing.drop_form(w),
             _ => return None,
@@ -786,7 +775,7 @@ impl Extended for Notepad {
                 }
             }
             FIND | REPLACE_WIN => {
-                if let Some(f) = self.find_form(win) {
+                if let Some(f) = self.finder_form(win) {
                     oneshot::access_form(f, tree, &ctx.text, fpx);
                 }
             }
