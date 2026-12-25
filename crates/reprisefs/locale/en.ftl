@@ -598,29 +598,17 @@ bin-settings-unread = The Recycle Bin settings in config.toml cannot be read: { 
 bin-settings-empty = the file is empty
 bin-settings-bad-line = line { NUMBER($line, useGrouping: "false") } is not valid
 bin-settings-bad-value = the value of { $key } is not valid
-# Leads a Delete's box when it takes files of other people of this computer. $people is delete-others-people; $least is yes when there may be more than were counted.
+# Leads a Delete's box when it takes files of other people of this computer. $people is delete-others-people.
 delete-others-file = This file belongs to { $people }.
 delete-others-folder = This folder belongs to { $people }.
 delete-others-folders = Some of these folders belong to { $people }.
-delete-others-in-folder = { $least ->
-    [yes] { $count ->
-        [one] At least 1 file in this folder belongs to { $people }.
-       *[other] At least { $count } files in this folder belong to { $people }.
-    }
-   *[no] { $count ->
-        [one] 1 file in this folder belongs to { $people }.
-       *[other] { $count } files in this folder belong to { $people }.
-    }
+delete-others-in-folder = { $count ->
+    [one] 1 file in this folder belongs to { $people }.
+   *[other] { $count } files in this folder belong to { $people }.
 }
-delete-others-among = { $least ->
-    [yes] { $count ->
-        [one] At least 1 file among these items belongs to { $people }.
-       *[other] At least { $count } files among these items belong to { $people }.
-    }
-   *[no] { $count ->
-        [one] 1 file among these items belongs to { $people }.
-       *[other] { $count } files among these items belong to { $people }.
-    }
+delete-others-among = { $count ->
+    [one] 1 file among these items belongs to { $people }.
+   *[other] { $count } files among these items belong to { $people }.
 }
 # Folders of theirs deeper in what goes, with no file of theirs found. $many is yes for several items.
 delete-others-inside = { $many ->
