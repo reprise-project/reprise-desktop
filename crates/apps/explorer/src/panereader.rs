@@ -6,22 +6,16 @@
 //! compressed folder's entry does so on its archive ([`reprisefs::archive::read_head`]). Everything
 //! after works from those bytes: a font's sampler and a picture helper never get the path on the
 //! mount.
-//!
-//! An open that misses the deadline marks the selection's folder slow for [`MARK_FOR`], and later
-//! files in it answer at once with no preview. A read that was only slow after the open, or a call
-//! refused untried because earlier ones have not returned, marks nothing.
 
 use crate::preview::{self, Loaded};
 use repriseapp::Waker;
 use reprisekit::controls::filepreview::{self, Route, SNIFF_BYTES, TEXT_BYTES};
 use reprisekit::raster::Canvas;
-use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// A file as the pane tells it apart: its path, size, time and
 /// [`changed`](reprisefs::listing::Item::changed), so a changed file is read again.
@@ -29,7 +23,6 @@ pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
 
 /// A font file larger than this has no preview.
 const FONT_BYTES: u64 = 32 << 20;
-pub(crate) const MARK_FOR: Duration = Duration::from_secs(30);
 
 /// What the reader is asked: a file, how to read it, and the device px and scale a picture fits.
 pub(crate) struct Request {
@@ -48,12 +41,10 @@ pub(crate) struct Held {
 }
 
 pub(crate) type Fetched = (std::fs::Metadata, Vec<u8>);
-/// The file at a path opened and read up to a cap, setting the flag once the open is done.
-pub(crate) type Fetch = Arc<dyn Fn(&Path, u64, &AtomicBool) -> io::Result<Fetched> + Send + Sync>;
-/// An entry's bytes up to a cap, given up at the deadline, setting the flag once its archive's
-/// open is done.
-pub(crate) type FetchHeld =
-    Arc<dyn Fn(&Held, u64, Instant, &AtomicBool) -> io::Result<Vec<u8>> + Send + Sync>;
+/// The file at a path opened and read up to a cap.
+pub(crate) type Fetch = Arc<dyn Fn(&Path, u64) -> io::Result<Fetched> + Send + Sync>;
+/// An entry's bytes up to a cap, given up at the deadline.
+pub(crate) type FetchHeld = Arc<dyn Fn(&Held, u64, Instant) -> io::Result<Vec<u8>> + Send + Sync>;
 /// What a call under the guard reads: a file's metadata (none for an entry) and its bytes.
 pub(crate) type Got = (Option<std::fs::Metadata>, Vec<u8>);
 pub(crate) type Call = Box<dyn FnOnce() -> io::Result<Got> + Send>;
@@ -76,17 +67,14 @@ pub(crate) struct Parts {
 impl Parts {
     pub(crate) fn installed() -> Parts {
         Parts {
-            fetch: Arc::new(|path, cap, opened| {
+            fetch: Arc::new(|path, cap| {
                 let f = reprisefs::ops::open_regular(path)?;
                 let meta = f.metadata()?;
-                opened.store(true, Ordering::SeqCst);
                 let mut bytes = Vec::new();
                 f.take(cap).read_to_end(&mut bytes)?;
                 Ok((meta, bytes))
             }),
-            fetch_held: Arc::new(|held, cap, end, opened| {
-                drop(reprisefs::ops::open_regular(&held.archive)?);
-                opened.store(true, Ordering::SeqCst);
+            fetch_held: Arc::new(|held, cap, end| {
                 let archive = (held.archive.as_path(), held.key.as_ref());
                 reprisefs::archive::read_head(archive, &held.entry, cap, end)
                     .map_err(io::Error::other)
@@ -111,22 +99,6 @@ impl Parts {
     }
 }
 
-/// Folders whose open missed the deadline, and when.
-#[derive(Default)]
-pub(crate) struct Marks(HashMap<PathBuf, Instant>);
-
-impl Marks {
-    pub(crate) fn mark(&mut self, dir: PathBuf, at: Instant) {
-        self.0.insert(dir, at);
-    }
-
-    /// A mark past [`MARK_FOR`] is dropped.
-    pub(crate) fn holds(&mut self, dir: &Path, now: Instant) -> bool {
-        self.0.retain(|_, at| now.saturating_duration_since(*at) < MARK_FOR);
-        self.0.contains_key(dir)
-    }
-}
-
 pub(crate) struct Reader {
     ask: Sender<Request>,
     answers: Receiver<(Key, Loaded)>,
@@ -139,11 +111,9 @@ impl Reader {
         let (ask, asked) = channel::<Request>();
         let (tell, answers) = channel();
         reprisebus::thread::start("preview-pane", move || {
-            let mut marks = Marks::default();
             for req in asked {
-                let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    read(&parts, &mut marks, &req)
-                }));
+                let read =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(&parts, &req)));
                 let loaded = read.unwrap_or(Loaded::Nothing);
                 if tell.send((req.key, loaded)).is_err() {
                     break;
@@ -164,44 +134,28 @@ impl Reader {
     }
 }
 
-/// Marks the file's folder (an entry's archive's) in `marks` when the open missed the deadline.
-pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
+pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
     let path = &req.key.0;
     let opens = req.entry.as_ref().map_or(path, |h| &h.archive);
-    let dir = opens.parent().unwrap_or(opens).to_path_buf();
-    if marks.holds(&dir, Instant::now()) {
-        return Loaded::Nothing;
-    }
     let cap = match req.route {
         Route::Text | Route::Other => TEXT_BYTES as u64,
         Route::Picture => repriseapp::decode::Budget::THUMBNAIL.file,
         Route::Font => FONT_BYTES,
     };
-    let opened = Arc::new(AtomicBool::new(false));
-    let flag = opened.clone();
     let call: Call = match &req.entry {
         None => {
             let (fetch, p) = (parts.fetch.clone(), path.clone());
-            Box::new(move || fetch(&p, cap, &flag).map(|(meta, bytes)| (Some(meta), bytes)))
+            Box::new(move || fetch(&p, cap).map(|(meta, bytes)| (Some(meta), bytes)))
         }
         Some(held) => {
             let (fetch, held) = (parts.fetch_held.clone(), held.clone());
             // The guard's own deadline starts now, so bsdtar stops when the guard gives up.
             let end = Instant::now() + repriseapp::thumbs::WITHIN;
-            Box::new(move || fetch(&held, cap, end, &flag).map(|bytes| (None, bytes)))
+            Box::new(move || fetch(&held, cap, end).map(|bytes| (None, bytes)))
         }
     };
-    let (meta, bytes) = match (parts.guard)(opens, call) {
-        Ok(read) => read,
-        Err(e) => {
-            let stalled_open = e.kind() == io::ErrorKind::TimedOut
-                && !repriseapp::thumbs::budget_full(&e)
-                && !opened.load(Ordering::SeqCst);
-            if stalled_open {
-                marks.mark(dir, Instant::now());
-            }
-            return Loaded::Nothing;
-        }
+    let Ok((meta, bytes)) = (parts.guard)(opens, call) else {
+        return Loaded::Nothing;
     };
     let whole = meta.as_ref().map_or(req.key.1, |m| m.len()) <= cap;
     let found = match req.route {
