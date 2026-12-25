@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const COBALT: Scheme = Scheme {
-    name: "cobalt",
     system: ColorScheme {
         active_title: Color::rgb(0x00, 0x33, 0x7C),
         gradient_active_title: Color::rgb(0x54, 0x8A, 0xDF),

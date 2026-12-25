@@ -84,7 +84,7 @@ impl std::fmt::Debug for Look {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Look::Classic => f.write_str("Classic"),
-            Look::Styled(s) => write!(f, "Styled({})", s.name),
+            Look::Styled(s) => write!(f, "Styled({} {})", s.name, s.key),
         }
     }
 }

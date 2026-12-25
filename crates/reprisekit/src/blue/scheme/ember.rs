@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const EMBER: Scheme = Scheme {
-    name: "ember",
     system: ColorScheme {
         active_title: Color::rgb(0x34, 0x34, 0x34),
         gradient_active_title: Color::rgb(0x74, 0x74, 0x74),

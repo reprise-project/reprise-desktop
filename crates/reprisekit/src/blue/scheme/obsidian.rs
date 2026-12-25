@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const OBSIDIAN: Scheme = Scheme {
-    name: "obsidian",
     system: ColorScheme {
         active_title: Color::rgb(0x54, 0x74, 0xA9),
         gradient_active_title: Color::rgb(0x70, 0xB1, 0xEB),

@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const OLIVE: Scheme = Scheme {
-    name: "olive",
     system: ColorScheme {
         active_title: Color::rgb(0x68, 0x7B, 0x4F),
         gradient_active_title: Color::rgb(0xC2, 0xD1, 0x9F),

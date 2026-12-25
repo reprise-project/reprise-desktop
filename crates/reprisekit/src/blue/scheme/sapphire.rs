@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const SAPPHIRE: Scheme = Scheme {
-    name: "sapphire",
     system: ColorScheme {
         active_title: Color::rgb(0x33, 0x5E, 0xA8),
         gradient_active_title: Color::rgb(0x70, 0xB1, 0xEB),

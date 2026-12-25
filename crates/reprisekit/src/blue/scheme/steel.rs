@@ -2,7 +2,6 @@ use super::*;
 use crate::theme::Color;
 
 pub const STEEL: Scheme = Scheme {
-    name: "steel",
     system: ColorScheme {
         active_title: Color::rgb(0x60, 0x74, 0x89),
         gradient_active_title: Color::rgb(0x77, 0x88, 0x9B),
