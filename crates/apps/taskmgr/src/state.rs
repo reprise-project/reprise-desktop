@@ -14,18 +14,15 @@ pub struct State {
     pub per_core: bool,
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub page: Page,
-    /// By [`crate::columns::Spec::key`], in order; None shows the defaults.
+    /// As the other lists', by [`crate::columns::Spec::key`], in order; None shows the defaults.
     pub columns: Option<Vec<String>>,
     /// Processes column widths the user set, in 100% px, by key.
     pub widths: BTreeMap<String, i32>,
-    /// As `columns`.
     pub app_columns: Option<Vec<String>>,
-    /// As `columns`.
     pub svc_columns: Option<Vec<String>>,
     /// Services column widths the user set, in 100% px, by key.
     pub svc_widths: BTreeMap<String, i32>,
     pub system_services: bool,
-    /// As `columns`.
     pub net_columns: Option<Vec<String>>,
     pub net_options: crate::netpage::Options,
     pub app_sort: Option<Sort>,
