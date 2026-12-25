@@ -1278,7 +1278,7 @@ mod tests {
         assert!(placed.scrolls());
         let clip = placed.view.clip;
         assert_eq!(clip.width, w, "the columns keep their width beside the bar");
-        let check = v.mixer_layout(&ctx).columns[0].as_ref().unwrap().check;
+        let check = v.mixer_layout(&ctx).columns[0].check;
         assert!(check.y > clip.bottom(), "{check:?} lies below {clip:?}");
 
         let press = |x, y| {
