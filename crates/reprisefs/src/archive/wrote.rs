@@ -486,7 +486,7 @@ fn bin(dir: &Path, name: &OsStr, m: &Metadata) -> io::Result<()> {
     let documents = crate::places::user_dir("DOCUMENTS", "Documents")
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let free = crate::names::first_free(name, |n| documents.join(n).symlink_metadata().is_ok());
-    let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
+    let bins = crate::trash::Bins::system().ok_or_else(crate::trash::no_trash)?;
     let held = super::open_dir(dir).ok_or_else(io::Error::last_os_error)?;
     let item = (held.as_fd(), &*at::c_name(name)?);
     bins.trash_as(item, &documents.join(free), (m.dev(), m.ino()))?;

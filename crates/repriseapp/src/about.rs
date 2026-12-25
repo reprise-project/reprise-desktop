@@ -194,10 +194,7 @@ impl SystemFacts {
         use reprisefs::sysinfo as si;
         let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
         let facts = si::read();
-        let os_text = std::fs::read_to_string("/etc/os-release")
-            .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-            .unwrap_or_default();
-        let os = si::pretty_name(&os_text).unwrap_or_else(|| {
+        let os = si::pretty_name(&si::os_release_text()).unwrap_or_else(|| {
             let v = facts.os.version.as_deref().unwrap_or("");
             format!("{} {v}", facts.os.name).trim().to_string()
         });

@@ -82,7 +82,7 @@ pub fn recyclable(path: &Path) -> bool {
 
 /// [`Bins::trash_measured`] into the session's trashes.
 pub fn trash(path: &Path, known: Option<bincap::Measured>) -> io::Result<(Trashed, Vec<PathBuf>)> {
-    Bins::system().ok_or_else(NoTrash::error)?.trash_measured(path, known)
+    Bins::system().ok_or_else(no_trash)?.trash_measured(path, known)
 }
 
 /// A Delete of several files into the session's trashes, which makes their room once, when it is
@@ -104,7 +104,7 @@ impl Trashing {
 
     /// [`Bins::trash_measured`] of `path`, but for the room.
     pub fn trash(&mut self, path: &Path, known: Option<bincap::Measured>) -> io::Result<Trashed> {
-        let bins = self.bins.as_ref().ok_or_else(NoTrash::error)?;
+        let bins = self.bins.as_ref().ok_or_else(no_trash)?;
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
@@ -122,22 +122,9 @@ impl Drop for Trashing {
 
 /// Why nothing could go to the Recycle Bin: the session has none ([`Bins::system`] found no home
 /// trash). Its text ends a sentence.
-#[derive(Debug)]
-pub struct NoTrash;
-
-impl NoTrash {
-    pub fn error() -> io::Error {
-        io::Error::new(io::ErrorKind::NotFound, NoTrash)
-    }
+pub(crate) fn no_trash() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, tr!("no-trash"))
 }
-
-impl std::fmt::Display for NoTrash {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&tr!("no-trash"))
-    }
-}
-
-impl std::error::Error for NoTrash {}
 
 /// Every trash a session uses: the home trash, and the one each other
 /// mounted drive keeps at its top. A path goes to the home trash when it
@@ -2407,14 +2394,6 @@ mod tests {
         ] {
             assert_eq!(crate::ops::gadget_folder(Path::new(dir), root), gadget, "{dir}");
         }
-    }
-
-    #[test]
-    fn no_recycle_bin_is_said_in_words_and_reads_as_not_found() {
-        let e = NoTrash::error();
-        assert_eq!(e.kind(), io::ErrorKind::NotFound);
-        assert_eq!(e.to_string(), "your Recycle Bin cannot be found");
-        assert!(e.get_ref().is_some_and(|i| i.is::<NoTrash>()));
     }
 
     #[test]

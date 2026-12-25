@@ -496,25 +496,14 @@ fn fuseblk_fixed_modes(path: &Path) -> bool {
 pub(crate) fn fuseblk(path: &Path) -> Option<(String, String)> {
     use std::os::unix::fs::MetadataExt;
     let dev = std::fs::metadata(path).ok()?.dev();
-    let info = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-    fuseblk_mount(&info, libc::major(dev), libc::minor(dev))
+    fuseblk_mount(&std::fs::read("/proc/self/mountinfo").ok()?, dev)
 }
 
-/// The source and mount point of the `fuseblk` mount of device `major:minor` in `mountinfo`.
-fn fuseblk_mount(mountinfo: &str, major: u32, minor: u32) -> Option<(String, String)> {
-    let dev = format!("{major}:{minor}");
-    mountinfo.lines().find_map(|line| {
-        let (head, tail) = line.split_once(" - ")?;
-        let head: Vec<&str> = head.split(' ').collect();
-        let mut tail = tail.split(' ');
-        let (fstype, source) = (tail.next()?, tail.next()?);
-        if head.get(2) != Some(&dev.as_str()) || fstype != "fuseblk" {
-            return None;
-        }
-        let unescape =
-            |f: &str| String::from_utf8(crate::places::unescape_mount(f.as_bytes())).ok();
-        Some((unescape(source)?, unescape(head.get(4)?)?))
-    })
+/// The source and mount point of the `fuseblk` mount of device `dev` in `info`; None for a name
+/// that is not UTF-8.
+fn fuseblk_mount(info: &[u8], dev: u64) -> Option<(String, String)> {
+    let mount = crate::places::mountinfo(info).find(|m| m.dev == dev && m.fs == b"fuseblk")?;
+    Some((mount.source().into_string().ok()?, mount.point().into_os_string().into_string().ok()?))
 }
 
 /// Whether `args` is an ntfs-3g mounting `source` on `target` with `permissions` or `acl`.

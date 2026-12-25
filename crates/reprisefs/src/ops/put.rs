@@ -105,7 +105,7 @@ impl Replace<'_> {
     /// The bin the file goes to and the path it records, with the file's own name and not the new
     /// one's, looked up before anything moves.
     fn bin(&self) -> io::Result<(PathBuf, PathBuf)> {
-        let bins = self.bins.ok_or_else(crate::trash::NoTrash::error)?;
+        let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
         let (dir, name) = held_at(self.dest)?;
         let (root, from) = bins.place_for((dir.as_fd(), &name), self.shown)?;
         Ok((root, from.with_file_name(crate::trash::own_name(self.dest))))
@@ -141,8 +141,7 @@ impl Replace<'_> {
             if let Some(then) = AFTER_SWAP.get() {
                 then(self.shown, now)?;
             }
-            let (bins, (root, from)) =
-                (self.bins.zip(bin)).ok_or_else(crate::trash::NoTrash::error)?;
+            let (bins, (root, from)) = (self.bins.zip(bin)).ok_or_else(crate::trash::no_trash)?;
             let (dir, name) = held_at(now)?;
             (bins.trash_beneath(root, (dir.as_fd(), &name), from, self.expect))
                 .map_err(crate::trash::off_drive)
@@ -170,7 +169,7 @@ impl Replace<'_> {
             let name = self.dest.file_name().unwrap_or_default();
             nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0))
         };
-        let bins = self.bins.ok_or_else(crate::trash::NoTrash::error)?;
+        let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
         let mut back = false;
         let put = |old: &Trashed| {
             #[cfg(test)]

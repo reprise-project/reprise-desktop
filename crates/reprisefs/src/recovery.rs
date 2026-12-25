@@ -247,7 +247,7 @@ pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
     use std::os::fd::AsFd;
     use std::os::unix::fs::MetadataExt;
     let binned = || {
-        let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
+        let bins = crate::trash::Bins::system().ok_or_else(crate::trash::no_trash)?;
         if bins.fate(file) == crate::bincap::Fate::RemoveImmediately {
             return std::fs::remove_file(file);
         }

@@ -30,18 +30,22 @@ pub struct Facts {
     pub pretty: String,
 }
 
+/// Empty without one, as os-release(5) allows.
+pub fn os_release_text() -> String {
+    std::fs::read_to_string("/etc/os-release")
+        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+        .unwrap_or_default()
+}
+
 pub fn read() -> Facts {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-    let os = std::fs::read_to_string("/etc/os-release")
-        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-        .unwrap_or_default();
     let cpuinfo = read("/proc/cpuinfo");
     let max_khz = read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
     // SAFETY: getuid cannot fail and touches no memory.
     let uid = unsafe { libc::getuid() };
     let user = full_name(uid).or_else(|| std::env::var("USER").ok()).unwrap_or_default();
     Facts {
-        os: os_release(&os),
+        os: os_release(&os_release_text()),
         kernel: read("/proc/sys/kernel/osrelease").trim().to_string(),
         arch: std::env::consts::ARCH.to_string(),
         user,
@@ -109,14 +113,9 @@ pub fn family_of(os_release: &str) -> Family {
 /// Read once.
 pub fn family() -> Family {
     static FAMILY: std::sync::OnceLock<Family> = std::sync::OnceLock::new();
-    *FAMILY.get_or_init(|| {
-        let text = std::fs::read_to_string("/etc/os-release")
-            .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-            .unwrap_or_default();
-        match family_of(&text) {
-            Family::Arch if std::path::Path::new("/etc/debian_version").exists() => Family::Debian,
-            f => f,
-        }
+    *FAMILY.get_or_init(|| match family_of(&os_release_text()) {
+        Family::Arch if std::path::Path::new("/etc/debian_version").exists() => Family::Debian,
+        f => f,
     })
 }
 

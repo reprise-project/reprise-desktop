@@ -1,7 +1,7 @@
 //! Whether a cache may hold what was made of a file: nothing of an encrypted drive goes to storage
 //! that is not encrypted itself, where it could be read once the drive is locked.
 
-use crate::places::{mount_by_id, mount_parent_by_id, mount_type_by_id};
+use crate::places::mount_by_id;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::Metadata;
@@ -55,9 +55,8 @@ fn mounts() -> Option<Vec<u8>> {
 /// holds. Any other tmpfs (`/tmp`) is still there, and readable, once the drive is locked. So is
 /// this one once an encrypted folder is, which takes no mount away.
 fn goes_first(info: &[u8], cache: u64, files: [MountOf; 2]) -> bool {
-    mount_type_by_id(info, cache).is_some_and(|(fs, _)| fs == "tmpfs")
-        && mount_parent_by_id(info, cache)
-            .is_some_and(|on| files.iter().all(|f| f.id == on && !f.encrypted))
+    mount_by_id(info, cache)
+        .is_some_and(|m| m.fs == b"tmpfs" && files.iter().all(|f| f.id == m.parent && !f.encrypted))
 }
 
 /// Whether what is made of a file on mounts of which `file` says whether each is encrypted may go
@@ -129,17 +128,18 @@ struct Host<'a> {
 impl Host<'_> {
     /// [`encrypted`] for the mount with id `id`, looking through `depth` devices.
     fn mount(&self, id: u64, depth: usize) -> Option<bool> {
-        let (fs, source) = mount_type_by_id(self.info, id)?;
-        if ENCRYPTED_FS.contains(&fs.as_str()) {
+        let mount = mount_by_id(self.info, id)?;
+        if ENCRYPTED_FS.iter().any(|fs| fs.as_bytes() == mount.fs) {
             return Some(true);
         }
+        let source = mount.source().to_string_lossy().into_owned();
         if !source.starts_with('/') {
             return Some(false);
         }
         // The table's own number is the file system's, which on btrfs is no device's.
         let device = match (self.number)(&source) {
             Some(device) => device,
-            None => mount_by_id(self.info, id)?.0,
+            None => mount.dev,
         };
         let (major, minor) = (libc::major(device), libc::minor(device));
         let device = self.devices.join(format!("{major}:{minor}"));

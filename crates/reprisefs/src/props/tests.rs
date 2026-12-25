@@ -1233,18 +1233,18 @@ fn the_executable_box_greys_off_the_users_files_and_on_mounts_that_cannot_take_i
 
 #[test]
 fn a_fuseblk_mount_is_found_by_its_device_with_its_source_and_mount_point() {
-    let info = "\
+    let info = b"\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
 40 22 7:0 / /run/media/u/My\\040Disk rw,relatime shared:20 - fuseblk /dev/loop0 rw,user_id=0
 42 22 0:54 / /srv/ssh rw,relatime shared:22 - fuse.sshfs h:/ rw,user_id=1000,group_id=1000
 ";
     assert_eq!(
-        fuseblk_mount(info, 7, 0),
+        fuseblk_mount(info, libc::makedev(7, 0)),
         Some(("/dev/loop0".into(), "/run/media/u/My Disk".into()))
     );
-    assert_eq!(fuseblk_mount(info, 0, 54), None, "sshfs");
-    assert_eq!(fuseblk_mount(info, 259, 2), None, "ext4");
-    assert_eq!(fuseblk_mount(info, 0, 99), None, "a device not listed");
+    assert_eq!(fuseblk_mount(info, libc::makedev(0, 54)), None, "sshfs");
+    assert_eq!(fuseblk_mount(info, libc::makedev(259, 2)), None, "ext4");
+    assert_eq!(fuseblk_mount(info, libc::makedev(0, 99)), None, "a device not listed");
 }
 
 #[test]
