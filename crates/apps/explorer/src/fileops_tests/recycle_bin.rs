@@ -441,7 +441,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
 }
 
 #[test]
-fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
+fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
     use reprisefs::udisks::{Snapshot, Volume};
     use std::os::unix::fs::MetadataExt;
     let _guard = lock(&TRASH_ENV);
@@ -460,30 +460,31 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
     let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
     assert!(ex.items.is_empty());
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.name == "d.txt");
-    let stick = |mounts: Vec<PathBuf>, label: &str| Snapshot {
-        filesystems: Vec::new(),
+    let stick = Snapshot {
         volumes: vec![Volume {
             path: "/block/sdx1".into(),
             device: "/dev/sdx1".into(),
-            label: Some(label.into()),
             filesystem: true,
-            mounts,
+            mounts: vec![drive.clone()],
             ..Default::default()
         }],
         ..Default::default()
     };
 
-    ex.volumes_changed(stick(Vec::new(), "STICK"), &mut ctx);
+    let remounted = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.mounts_moved.store(true, std::sync::atomic::Ordering::Release);
+        ex.wake(ctx);
+    };
     std::fs::write(&table, format!("{home_row}/dev/sdx1 {} vfat rw 0 0\n", drive.display()))
         .expect("write");
-    ex.volumes_changed(stick(vec![drive.clone()], "STICK"), &mut ctx);
+    remounted(&mut ex, &mut ctx);
     assert!(listed(&ex), "the stick's trashed file is listed once it mounts");
 
     std::fs::write(&table, &home_row).expect("write");
-    ex.volumes_changed(stick(vec![drive.clone()], "RENAMED"), &mut ctx);
+    ex.volumes_changed(stick, &mut ctx);
     assert!(listed(&ex), "a change that moves no mount re-lists nothing");
 
-    ex.volumes_changed(stick(Vec::new(), "RENAMED"), &mut ctx);
+    remounted(&mut ex, &mut ctx);
     assert!(!listed(&ex), "its file goes once the stick unmounts");
 }
 

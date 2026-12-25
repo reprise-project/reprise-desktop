@@ -43,19 +43,12 @@ impl Explorer {
         Some(self.volumes_changed(snap, ctx))
     }
 
-    /// Computer and its Folders node re-list when `snap` differs from what they show, the Recycle
-    /// Bin when a volume mounted or unmounted (for the drive's trash); elsewhere the drives are
-    /// re-read if the mounts moved.
+    /// Computer and its Folders node re-list when `snap` differs from what they show. The mounts
+    /// themselves are followed by the mount table ([`Explorer::rescan`]).
     pub(crate) fn volumes_changed(&mut self, snap: Snapshot, ctx: &mut Ctx) -> Reply {
         if snap == self.volumes {
             return Reply::none();
         }
-        let mounts = |s: &Snapshot| -> Vec<std::path::PathBuf> {
-            let mut m: Vec<_> = s.volumes.iter().flat_map(|v| v.mounts.clone()).collect();
-            m.sort();
-            m
-        };
-        let moved = mounts(&snap) != mounts(&self.volumes);
         self.volumes = snap;
         let gone = self.props.as_ref().is_some_and(|p| p.volume.is_some())
             && self.sheet_volume().is_none();
@@ -77,14 +70,10 @@ impl Explorer {
         if let Some(r) = self.leave_drive(ctx) {
             return closed.and(r);
         }
-        if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {
-            return closed.and(self.refresh(ctx));
-        }
-        let r = match self.sync_drives(ctx) {
-            true => self.relist_links(ctx),
-            false => Reply::redraw(),
-        };
-        closed.and(r)
+        closed.and(match self.place {
+            Place::Computer => self.rescan(ctx),
+            _ => Reply::redraw(),
+        })
     }
 
     pub(crate) fn selected_unmounted(&self) -> Option<Volume> {
@@ -573,14 +562,13 @@ impl Explorer {
         Reply::redraw()
     }
 
-    fn rescan(&mut self, ctx: &mut Ctx) -> Reply {
-        if self.place == Place::Computer {
-            return self.refresh(ctx);
-        }
-        self.mounts_seen.clear();
-        match self.sync_drives(ctx) {
-            true => self.relist_links(ctx),
-            false => Reply::redraw(),
+    /// The drives are read again, and with them a place that shows what is mounted.
+    pub(crate) fn rescan(&mut self, ctx: &mut Ctx) -> Reply {
+        let landed = self.scan_drives(ctx);
+        match self.place {
+            Place::Computer | Place::RecycleBin => self.refresh(ctx),
+            _ if landed => self.relist_links(ctx),
+            _ => Reply::redraw(),
         }
     }
 

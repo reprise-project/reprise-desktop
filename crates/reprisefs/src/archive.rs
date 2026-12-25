@@ -1822,12 +1822,15 @@ fn sweep_locked() -> bool {
     store::left_behind(&base)
 }
 
-/// Runs [`sweep_locked`] and `then` at each change of the mount table, on a thread that lives as
-/// long as the program. Any unmount shows there, also one UDisks2 knows nothing of.
+/// Runs [`sweep_locked`] now, and both it and `then` at each change of the mount table, on a
+/// thread that lives as long as the program. Any mount shows there, also one UDisks2 does not know.
 pub fn sweep_at_unmounts(then: impl Fn() + Send + 'static) {
+    let mut started = false;
     let sweep = move || {
         let left = sweep_locked();
-        then();
+        if std::mem::replace(&mut started, true) {
+            then();
+        }
         left
     };
     reprisebus::thread::start("archive-sweep", || {
