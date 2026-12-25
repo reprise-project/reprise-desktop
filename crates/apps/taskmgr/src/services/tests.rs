@@ -124,7 +124,8 @@ fn a_read_is_posted_only_when_it_changes_the_list_and_a_failed_one_keeps_the_row
     let failed = || Err("no reply".to_string());
     use Status::{Running, Stopped};
     // Whether the files are read too, each manager's answer, and the statuses posted.
-    let rows: [(&str, bool, [Result<Vec<Service>, String>; 2], Option<Vec<Status>>); 7] = [
+    type Case = (&'static str, bool, [Result<Vec<Service>, String>; 2], Option<Vec<Status>>);
+    let rows: [Case; 7] = [
         ("nothing read yet", true, [failed(), failed()], Some(vec![])),
         ("still nothing", false, [failed(), failed()], None),
         ("the first rows", false, [user(Running), system()], Some(vec![Running, Running])),

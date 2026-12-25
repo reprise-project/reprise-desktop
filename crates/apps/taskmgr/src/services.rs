@@ -162,7 +162,6 @@ fn from_autostart(name: &str) -> bool {
 
 /// The loaded services and, as stopped, each file not loaded, which `describe` reads. Templates,
 /// aliases, units whose file is missing and the autostart generator's units are left out.
-/// `instance` gives the state of a service made from a template, which has no file of its own.
 pub fn rows(
     m: Manager,
     loaded: &[Loaded],
@@ -185,6 +184,7 @@ pub fn rows(
             status: Status::of(&u.active, &u.sub),
             startup: match states.get(&u.name) {
                 Some(state) => Startup::of(state),
+                // The files name only its template.
                 None if u.name.contains('@') => Startup::of(&instance(&u.name)),
                 None => Startup::OnDemand,
             },
@@ -350,7 +350,7 @@ fn news(
         }
         rows.extend(kept.get(&m).into_iter().flatten().cloned());
     }
-    changed.then(|| match failed && rows.is_empty() {
+    changed.then_some(match failed && rows.is_empty() {
         true => Msg::Unread,
         false => Msg::Listed { rows, system: ask.system, manage_system },
     })
