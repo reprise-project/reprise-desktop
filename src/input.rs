@@ -6,7 +6,8 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, Device as _, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     input::pointer::AxisFrame,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -435,15 +436,7 @@ pub fn clamp_to(pos: Point<f64, Logical>, area: Rectangle<i32, Logical>) -> Poin
 impl State {
     /// One event of the computer's own devices.
     pub fn process_input<B: InputBackend>(&mut self, event: InputEvent<B>) {
-        self.process_input_from(InputSource::Physical, event);
-    }
-
-    pub fn process_input_from<B: InputBackend>(
-        &mut self,
-        source: InputSource,
-        event: InputEvent<B>,
-    ) {
-        self.with_source(source, |s| s.process_event(event));
+        self.with_source(InputSource::Physical, |s| s.process_event(event));
     }
 
     fn process_event<B: InputBackend>(&mut self, event: InputEvent<B>) {
@@ -484,23 +477,12 @@ impl State {
                 crate::console::pointer::to(self, pos);
             }
             InputEvent::PointerMotion { event } => {
-                if self.capture_motion(event.delta()) {
-                    return;
-                }
-                let delta = self.zoom_motion(event.delta());
-                self.pointer_moved(delta, (delta, event.delta_unaccel()), Event::time(&event));
+                self.device_moved_by(event.delta(), event.delta_unaccel(), Event::time(&event));
             }
             InputEvent::PointerMotionAbsolute { event } => {
                 let area = self.output_area();
                 let pos = event.position_transformed(area.size) + area.loc.to_f64();
-                if self.capture_absolute(clamp_to(pos, area)) {
-                    return;
-                }
-                // As a relative move, so a locked or confined pointer holds
-                // for absolute devices (a VM's tablet) too.
-                let delta = self.zoom_absolute(pos) - self.pointer_location();
-                let step = self.pointers.absolute.step(Event::device(&event).id(), pos);
-                self.pointer_moved(delta, (step, step), Event::time(&event));
+                self.device_moved_to(pos, Event::device(&event).id(), Event::time(&event));
             }
             InputEvent::PointerButton { event } => {
                 let time = Event::time(&event);
@@ -510,38 +492,14 @@ impl State {
             // Before `capture_axis`: in lock mode no input capture hears the computer's wheel either.
             InputEvent::PointerAxis { .. } if crate::console::physical(self) => {}
             InputEvent::PointerAxis { event } => {
-                let source = event.source();
-                // Before `capture_axis`, as a waking button is before `capture_button`.
-                if crate::wake::swallows_wheel(self, Some(source)) {
-                    return;
-                }
-                let speed = crate::pointers::scroll_speed(&self.config, source);
-                let mut frame = AxisFrame::new(Event::time(&event)).source(source);
-                for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
-                    let v120 = event.amount_v120(axis).map(|v| v * speed);
-                    let amount = event
-                        .amount(axis)
-                        .map(|a| a * speed)
-                        .unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
-                    if amount != 0.0 {
-                        frame = frame.value(axis, amount);
-                        if let Some(v120) = v120 {
-                            let rest = &mut self.pointers.v120[i];
-                            frame = frame.v120(axis, crate::pointers::whole_120ths(rest, v120));
-                        }
-                    } else if source == AxisSource::Finger {
-                        frame = frame.stop(axis);
-                    }
-                }
-                if self.capture_axis(&frame) {
-                    return;
-                }
-                let turn = [Axis::Horizontal, Axis::Vertical]
-                    .map(|axis| event.amount_v120(axis).unwrap_or(0.0));
-                let device = Some(Event::device(&event).id());
-                if let Some(frame) = self.wheel_binds(device, frame, turn) {
-                    self.handle_axis(frame);
-                }
+                let axes = [Axis::Horizontal, Axis::Vertical];
+                self.device_scrolled(
+                    Event::device(&event).id(),
+                    event.source(),
+                    axes.map(|a| event.amount(a)),
+                    axes.map(|a| event.amount_v120(a)),
+                    Event::time(&event),
+                );
             }
             event @ (InputEvent::GestureSwipeBegin { .. }
             | InputEvent::GestureSwipeUpdate { .. }
@@ -567,6 +525,73 @@ impl State {
                 crate::power::switch_toggled(self, event.switch(), event.state())
             }
             _ => {}
+        }
+    }
+
+    pub(crate) fn device_moved_by(
+        &mut self,
+        delta: Point<f64, Logical>,
+        unaccel: Point<f64, Logical>,
+        time: InputTime,
+    ) {
+        if self.capture_motion(delta) {
+            return;
+        }
+        let delta = self.zoom_motion(delta);
+        self.pointer_moved(delta, (delta, unaccel), time);
+    }
+
+    /// As a relative move, so a locked or confined pointer holds for absolute devices (a VM's
+    /// tablet) too. `device` tells the trails of two apart.
+    pub(crate) fn device_moved_to(
+        &mut self,
+        pos: Point<f64, Logical>,
+        device: String,
+        time: InputTime,
+    ) {
+        if self.capture_absolute(clamp_to(pos, self.output_area())) {
+            return;
+        }
+        let delta = self.zoom_absolute(pos) - self.pointer_location();
+        let step = self.pointers.absolute.step(device, pos);
+        self.pointer_moved(delta, (step, step), time);
+    }
+
+    /// `amount` and `v120` are (horizontal, vertical), before `scroll_speed`.
+    pub(crate) fn device_scrolled(
+        &mut self,
+        device: String,
+        source: AxisSource,
+        amount: [Option<f64>; 2],
+        v120: [Option<f64>; 2],
+        time: InputTime,
+    ) {
+        // Before `capture_axis`, as a waking button is before `capture_button`.
+        if crate::wake::swallows_wheel(self, Some(source)) {
+            return;
+        }
+        let speed = crate::pointers::scroll_speed(&self.config, source);
+        let mut frame = AxisFrame::new(time).source(source);
+        for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
+            let v120 = v120[i].map(|v| v * speed);
+            let amount =
+                amount[i].map(|a| a * speed).unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
+            if amount != 0.0 {
+                frame = frame.value(axis, amount);
+                if let Some(v120) = v120 {
+                    let rest = &mut self.pointers.v120[i];
+                    frame = frame.v120(axis, crate::pointers::whole_120ths(rest, v120));
+                }
+            } else if source == AxisSource::Finger {
+                frame = frame.stop(axis);
+            }
+        }
+        if self.capture_axis(&frame) {
+            return;
+        }
+        let turn = v120.map(Option::unwrap_or_default);
+        if let Some(frame) = self.wheel_binds(Some(device), frame, turn) {
+            self.handle_axis(frame);
         }
     }
 
