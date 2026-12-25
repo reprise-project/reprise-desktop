@@ -731,9 +731,9 @@ mod tests {
         assert_eq!(note(form(&p)), tr!("scan-opening-camera"));
         land(&mut p, &mut ctx);
         assert!(p.dialog.is_none() && p.scan.is_none(), "the dialog closes");
-        let open = p.open.as_ref().expect("Open's dialog shows the camera");
+        let (open, pastes) = p.open.as_ref().expect("Open's dialog shows the camera");
         assert_eq!(open.title(), tr!("title-open"));
-        assert!(!p.paste_from);
+        assert!(!pastes);
     }
 
     #[test]

@@ -605,7 +605,8 @@ mod tests {
             );
             answer(&mut p, Some(0));
         }
-        p.copy_to = Some(p.doc.img.clone());
+        p.saveas_dialog();
+        p.saveas.as_mut().unwrap().1 = Some(p.doc.img.clone());
         let elsewhere = dir.path().join("copy.png");
         p.saveas_driven(Driven::Picked(elsewhere.clone()));
         assert!(elsewhere.exists(), "a save to another file waits for nothing");

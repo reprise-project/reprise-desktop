@@ -102,22 +102,19 @@ impl Paint {
 
     pub(crate) fn open_dialog_files(&mut self) -> Reply {
         let fields = self.picture_fields(tr!("title-open"));
-        self.open = Some(self.dialog_at(fields));
-        self.paste_from = false;
+        self.open = Some((self.dialog_at(fields), false));
         Reply::redraw_all()
     }
 
     pub(crate) fn open_dialog_in(&mut self, dir: &Path) {
         let fields = self.picture_fields(tr!("title-open"));
-        self.open = Some(self.dialog_in(Some(dir), fields));
-        self.paste_from = false;
+        self.open = Some((self.dialog_in(Some(dir), fields), false));
     }
 
     /// The pick floats on the picture as a paste does.
     pub(crate) fn paste_from_dialog(&mut self) {
         let fields = self.picture_fields(tr!("title-paste-from"));
-        self.open = Some(self.dialog_at(fields));
-        self.paste_from = true;
+        self.open = Some((self.dialog_at(fields), true));
     }
 
     fn picture_fields(&self, title: String) -> Fields {
@@ -150,8 +147,7 @@ impl Paint {
         let untitled = || PathBuf::from(format!("{}.png", tr!("untitled")));
         let path = self.path.clone().unwrap_or_else(untitled);
         saveas::start_on(&mut dlg, &path, self.quality);
-        self.saveas = Some(dlg);
-        self.copy_to = None;
+        self.saveas = Some((dlg, None));
         Reply::redraw_all()
     }
 
@@ -168,8 +164,7 @@ impl Paint {
             filters: saveas::filters(),
         });
         saveas::add_quality_row(&mut dlg, self.quality);
-        self.saveas = Some(dlg);
-        self.copy_to = Some(pic);
+        self.saveas = Some((dlg, Some(pic)));
     }
 
     /// Edits, an open step, or text in the Text tool's box.
@@ -443,11 +438,9 @@ impl Paint {
 
     /// Its JPEG quality is kept for the next save.
     pub(crate) fn close_saveas(&mut self) {
-        if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
+        if let Some(q) = self.saveas.take().and_then(|(dlg, _)| saveas::quality(&dlg)) {
             self.quality = q;
         }
-        self.saveas = None;
-        self.copy_to = None;
     }
 
     /// The picture's file is saved first when it has changes or is of a type the background cannot
@@ -603,7 +596,7 @@ impl Paint {
     }
 
     pub(crate) fn open_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(dlg) = self.open.as_mut() else {
+        let Some((dlg, _)) = self.open.as_mut() else {
             return Reply::none();
         };
         let driven = (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx);
@@ -615,7 +608,9 @@ impl Paint {
     pub(crate) fn open_driven(&mut self, driven: Driven, ctx: &Ctx) -> Reply {
         match driven {
             Driven::Reply(r) => *r,
-            Driven::Picked(path) if self.paste_from => self.paste_picked(&path, ctx),
+            Driven::Picked(path) if matches!(self.open, Some((_, true))) => {
+                self.paste_picked(&path, ctx)
+            }
             Driven::Picked(path) => {
                 self.commit_text();
                 self.doc.finish();
@@ -626,7 +621,6 @@ impl Paint {
             }
             Driven::Cancelled => {
                 self.open = None;
-                self.paste_from = false;
                 self.discarding = None;
                 Reply::redraw_all()
             }
@@ -645,7 +639,6 @@ impl Paint {
             Ok(read) => {
                 if self.paste_picture(read.doc.img, ctx) {
                     self.open = None;
-                    self.paste_from = false;
                 }
             }
             Err(why) => self.open_failed(path, why),
@@ -741,7 +734,7 @@ impl Paint {
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(dlg) = self.saveas.as_mut() else {
+        let Some((dlg, _)) = self.saveas.as_mut() else {
             return Reply::none();
         };
         let driven = (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx);
@@ -754,18 +747,18 @@ impl Paint {
             Driven::Picked(path) => path,
             Driven::Cancelled => {
                 self.saveas = None;
-                self.copy_to = None;
                 self.after_save = None;
                 return Reply::redraw_all();
             }
         };
-        let (path, how) = saveas::picked(self.saveas.as_ref(), path, self.quality);
+        let (path, how) =
+            saveas::picked(self.saveas.as_ref().map(|(dlg, _)| dlg), path, self.quality);
         self.saveas_write(path, how, true)
     }
 
     /// The picture, or for Copy To its selection. `taken`: asks before it replaces a file.
     fn saveas_write(&mut self, path: PathBuf, how: Still, taken: bool) -> Reply {
-        let to = match self.copy_to.clone() {
+        let to = match self.saveas.as_ref().and_then(|(_, pic)| pic.clone()) {
             Some(pic) => Dest::Copy(path, pic),
             None => Dest::File(path, After::SaveAs),
         };

@@ -1680,7 +1680,7 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     p.wait = std::time::Duration::ZERO;
     p.doc.dirty = true;
     p.saveas_dialog();
-    p.saveas.as_mut().unwrap().set_filter(2);
+    p.saveas.as_mut().unwrap().0.set_filter(2);
     p.saveas_driven(Driven::Picked(dir.path().join("cat")));
     assert!(p.saving.is_some(), "a JPEG XL encodes on a worker");
     land_save(&mut p, &mut ctx);
@@ -1800,7 +1800,7 @@ fn a_close_and_a_log_off_wait_until_the_box_of_a_failed_copy_of_an_unchanged_pic
             let path = dir.path().join(name);
             if dialog {
                 p.saveas_dialog();
-                p.copy_to = copy;
+                p.saveas.as_mut().unwrap().1 = copy;
                 p.saveas_driven(Driven::Picked(path));
             } else {
                 p.path = Some(path);
@@ -1834,7 +1834,7 @@ fn a_quoted_save_as_name_is_written_as_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = Paint::new(None);
     p.saveas_dialog();
-    p.saveas.as_mut().unwrap().type_file_name("\"cat\"");
+    p.saveas.as_mut().unwrap().0.type_file_name("\"cat\"");
     let path = dir.path().join("cat");
     p.saveas_driven(Driven::Picked(path.clone()));
     assert!(path.exists(), "cat is written");
@@ -1895,7 +1895,7 @@ fn a_heic_opens_and_saves_under_a_new_name_and_one_without_its_library_names_the
     p.path = Some(path.clone());
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 2));
     p.save();
-    let dlg = p.saveas.as_ref().expect("Save As opens");
+    let (dlg, _) = p.saveas.as_ref().expect("Save As opens");
     assert_eq!(dlg.file_name(), "IMG_2002.png");
     p.saveas_driven(Driven::Picked(dir.path().join("IMG_2002.png")));
     assert!(dir.path().join("IMG_2002.png").exists());
@@ -1913,7 +1913,7 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
     assert_eq!(p.path.as_deref(), Some(gif.as_path()), "the GIF opens");
     p.save();
     assert_eq!(std::fs::read(&gif).unwrap(), bytes, "the GIF is untouched");
-    let dlg = p.saveas.as_ref().expect("Save As opens");
+    let (dlg, _) = p.saveas.as_ref().expect("Save As opens");
     assert_eq!(dlg.file_name(), "party.png");
     assert_eq!(dlg.filter(), 0, "Save as type is PNG");
     assert!(p.after_save.is_none());
@@ -1976,19 +1976,19 @@ fn save_as_starts_on_the_pictures_name_and_type() {
     let mut p = Paint::new(Some(photo));
     p.doc.dirty = true;
     p.saveas_dialog();
-    let dlg = p.saveas.as_ref().expect("Save As opens");
+    let (dlg, _) = p.saveas.as_ref().expect("Save As opens");
     assert_eq!((dlg.file_name(), dlg.filter()), ("DSC_0001.jpg", 1));
 
     let card = dir.path().join("summer-card.jpg");
     p.saveas_driven(Driven::Picked(card.clone()));
     assert_eq!(p.path.as_deref(), Some(card.as_path()));
     p.saveas_dialog();
-    let dlg = p.saveas.as_ref().expect("Save As opens again");
+    let (dlg, _) = p.saveas.as_ref().expect("Save As opens again");
     assert_eq!((dlg.file_name(), dlg.filter()), ("summer-card.jpg", 1));
 
     let mut p = Paint::new(None);
     p.saveas_dialog();
-    let dlg = p.saveas.as_ref().unwrap();
+    let (dlg, _) = p.saveas.as_ref().unwrap();
     assert_eq!((dlg.file_name(), dlg.filter()), ("Untitled.png", 0));
 }
 
@@ -2013,13 +2013,13 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
     drag(&mut p, &mut ctx, (2, 2), (4, 3), BTN_LEFT);
     assert!(enabled(&p));
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
-    let dlg = p.saveas.as_ref().expect("Copy To opens Save As");
+    let (dlg, _) = p.saveas.as_ref().expect("Copy To opens Save As");
     assert_eq!((dlg.title(), dlg.file_name()), ("Copy To", ""));
     assert_eq!(p.children().last().unwrap().title, "Copy To");
 
     let part = dir.path().join("part.png");
     p.saveas_driven(Driven::Picked(dir.path().join("part")));
-    assert!(p.saveas.is_none() && p.copy_to.is_none());
+    assert!(p.saveas.is_none());
     let copied = file::load(&part).unwrap();
     assert_eq!((copied.w, copied.h), (3, 2));
     assert!(copied.px.iter().all(|&c| c == 0xFF12_3456));
@@ -2048,7 +2048,7 @@ fn a_jpeg_xl_copy_to_encodes_the_selection_on_the_worker() {
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (2, 2), (5, 3), BTN_LEFT);
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
-    p.saveas.as_mut().unwrap().set_filter(2);
+    p.saveas.as_mut().unwrap().0.set_filter(2);
     p.saveas_driven(Driven::Picked(dir.path().join("part")));
     assert!(p.saving.is_some());
     land_save(&mut p, &mut ctx);
@@ -2064,7 +2064,7 @@ fn paste_from_floats_the_picked_picture_at_the_view_s_top_left() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
-    let dlg = p.open.as_ref().expect("Paste From opens a file dialog");
+    let (dlg, _) = p.open.as_ref().expect("Paste From opens a file dialog");
     assert_eq!(dlg.title(), "Paste From");
     p.open_driven(Driven::Cancelled, &ctx);
     assert!(p.open.is_none() && p.doc.sel.is_none());
@@ -2187,7 +2187,7 @@ fn a_copy_to_onto_the_pictures_own_file_is_no_change_from_outside() {
     file::save(&Bitmap::new(6, 4, WHITE), &path, &PNG).unwrap();
     let mut p = Paint::new(Some(path.clone()));
     p.saveas_dialog();
-    p.copy_to = Some(Bitmap::new(2, 2, BLACK));
+    p.saveas.as_mut().unwrap().1 = Some(Bitmap::new(2, 2, BLACK));
     p.saveas_driven(Driven::Picked(path.clone()));
     answer(&mut p, Some(0));
     assert_eq!(file::load(&path).unwrap().w, 2);
@@ -2262,7 +2262,7 @@ fn a_copy_to_that_cannot_write_keeps_save_as_up_and_the_picture_as_it_was() {
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
     p.saveas_driven(Driven::Picked(dir.path().join("missing").join("part.png")));
     assert!(prompt_text(&p).is_some(), "the failed write shows a box");
-    assert!(p.saveas.is_some() && p.copy_to.is_some());
+    assert!(matches!(p.saveas, Some((_, Some(_)))));
     assert!(p.path.is_none() && !p.doc.dirty);
 }
 
@@ -3750,7 +3750,7 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
     assert!(prompt_text(&p).is_some_and(|t| t.starts_with("dunes.bmp is read-only.\n")));
     p.prompt.close();
     p.answered(what, Some(0));
-    let dlg = p.saveas.as_ref().expect("OK opens Save As");
+    let (dlg, _) = p.saveas.as_ref().expect("OK opens Save As");
     assert_eq!((dlg.file_name(), dlg.filter()), ("dunes.bmp", 3));
     assert_eq!(p.after_save, Some(Then::Quit));
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
@@ -3801,7 +3801,7 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
     );
     p.prompt.close();
     p.answered(what, Some(1));
-    let dlg = p.saveas.as_ref().expect("No opens Save As");
+    let (dlg, _) = p.saveas.as_ref().expect("No opens Save As");
     assert_eq!(dlg.file_name(), "dunes.bmp");
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
 }
@@ -3974,7 +3974,7 @@ fn save_as_keeps_its_jpeg_quality_only_once_the_file_is_written() {
     let fifty = 3;
     for (answer, quality) in [(1, repriseapp::saveas::DEFAULT_QUALITY), (0, 50)] {
         p.saveas_dialog();
-        let dlg = p.saveas.as_mut().unwrap();
+        let (dlg, _) = p.saveas.as_mut().unwrap();
         dlg.set_filter(1);
         dlg.extra_mut().unwrap().set_combo("quality", fifty);
         p.saveas_driven(Driven::Picked(jpg.clone()));
@@ -5369,7 +5369,7 @@ fn a_photo_cropped_and_saved_keeps_its_date_taken_upright_at_its_new_size() {
 
     for (filter, name) in [(1, "copy.jpg"), (0, "copy.png")] {
         p.saveas_dialog();
-        p.saveas.as_mut().unwrap().set_filter(filter);
+        p.saveas.as_mut().unwrap().0.set_filter(filter);
         p.saveas_driven(Driven::Picked(dir.path().join(name)));
         assert_eq!(stated(&dir.path().join(name)), want, "Save As {name}");
     }
@@ -5421,7 +5421,7 @@ fn a_recovered_photo_still_has_its_date_taken() {
     let mut next = Paint::new(None);
     next.recovered_answered(kept, Some(0));
     next.saveas_dialog();
-    next.saveas.as_mut().unwrap().set_filter(1);
+    next.saveas.as_mut().unwrap().0.set_filter(1);
     next.saveas_driven(Driven::Picked(dir.path().join("again.jpg")));
     let again = stated(&dir.path().join("again.jpg"));
     assert_eq!(again, Some((1, taken, (4, 8))));
