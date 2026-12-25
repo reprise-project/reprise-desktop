@@ -10,8 +10,9 @@
 use crate::netshare::shown_path;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
+use std::ops::Bound::{Included, Unbounded};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -320,15 +321,15 @@ impl Undoable {
         out
     }
 
-    /// Whether reversing it acts on `path`, on an item inside it or on a folder holding it. A
-    /// path inside a moved or renamed folder is not one: that folder moves back with or without it.
-    fn touches(&self, path: &Path) -> bool {
-        let near = |p: &Path| p.starts_with(path) || path.starts_with(p);
+    /// Whether reversing it acts on one of `erased`, on an item inside it or on a folder holding it.
+    /// A path inside a moved or renamed folder is not one: that moves back with or without it.
+    fn touches(&self, erased: &Erased) -> bool {
+        let near = |p: &Path| erased.holds(p) || erased.lies_in(p);
         match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
-                near(from) || to.starts_with(path)
+                near(from) || erased.holds(to)
             }
-            Undoable::Folder(p, _) | Undoable::Emptied(p, _) => p.starts_with(path),
+            Undoable::Folder(p, _) | Undoable::Emptied(p, _) => erased.holds(p),
             Undoable::Trash(t) => near(&t.original),
             Undoable::Binned { old, at } => near(&old.original) || near(at),
             Undoable::Merged { from, rel, .. } => near(&from.bin.original.join(rel)),
@@ -340,26 +341,23 @@ impl Undoable {
             | Undoable::Turned { path: p, .. }
             | Undoable::Allowed { path: p, .. } => near(p),
             Undoable::Batch(items) | Undoable::Named(_, items) => {
-                items.iter().any(|i| i.touches(path))
+                items.iter().any(|i| i.touches(erased))
             }
         }
     }
 
-    /// Rewrites `paths` as they were before this ran: one inside a moved or renamed item takes
+    /// Rewrites `erased` as it was before this ran: a path inside a moved or renamed item takes
     /// the item's old place.
-    fn follow_back(&self, paths: &mut [PathBuf]) {
+    fn follow_back(&self, erased: &mut Erased) {
         match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
-                for p in paths {
-                    if let Ok(rest) = p.strip_prefix(to)
-                        && !rest.as_os_str().is_empty()
-                    {
-                        *p = from.join(rest);
-                    }
-                }
+                let inside: Vec<PathBuf> = erased.from(to).filter(|p| *p != to).cloned().collect();
+                inside.iter().for_each(|p| _ = erased.0.remove(p));
+                let rest = |p: &PathBuf| p.strip_prefix(to).ok().map(|rest| from.join(rest));
+                erased.0.extend(inside.iter().filter_map(rest));
             }
             Undoable::Batch(items) | Undoable::Named(_, items) => {
-                items.iter().rev().for_each(|i| i.follow_back(paths))
+                items.iter().rev().for_each(|i| i.follow_back(erased))
             }
             _ => {}
         }
@@ -2007,18 +2005,39 @@ impl Default for UndoStack {
     }
 }
 
+/// Paths removed for good. A set sorts what is in a folder right behind the folder, so neither
+/// question goes through all of them.
+struct Erased(BTreeSet<PathBuf>);
+
+impl Erased {
+    /// Those at `p` and in it.
+    fn from<'a>(&'a self, p: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+        self.0.range::<Path, _>((Included(p), Unbounded)).take_while(move |e| e.starts_with(p))
+    }
+
+    /// Whether one is at `p` or in it.
+    fn lies_in(&self, p: &Path) -> bool {
+        self.from(p).next().is_some()
+    }
+
+    /// Whether one is `p` or a folder it was in.
+    fn holds(&self, p: &Path) -> bool {
+        p.ancestors().any(|a| self.0.contains(a))
+    }
+}
+
 /// The index of the newest of `entries`, oldest first, that acts on an `erased` path, as each
 /// path was before the entries after it ran.
 fn newest_hit<'a>(
     entries: impl DoubleEndedIterator<Item = &'a Undoable> + ExactSizeIterator,
     erased: &[PathBuf],
 ) -> Option<usize> {
-    let mut paths = erased.to_vec();
+    let mut erased = Erased(erased.iter().cloned().collect());
     for (i, u) in entries.enumerate().rev() {
-        if paths.iter().any(|p| u.touches(p)) {
+        if u.touches(&erased) {
             return Some(i);
         }
-        u.follow_back(&mut paths);
+        u.follow_back(&mut erased);
     }
     None
 }
@@ -2303,11 +2322,6 @@ impl UndoStack {
         self.follow();
         self.trim();
         self.entries.iter().any(|(e, _)| *e == id).then_some(id)
-    }
-
-    /// Whether the entry Undo would reverse next holds more than one item.
-    pub fn many(&self) -> bool {
-        matches!(self.entries.last(), Some((_, Undoable::Batch(items) | Undoable::Named(_, items))) if items.len() > 1)
     }
 
     /// The most recent entry reversed here, as a removal job reverses it: `None` when the stack is
@@ -2837,6 +2851,20 @@ mod tests {
         );
         u.forget_erased(&[p("Away/B/y")]);
         assert_eq!(u.entries.len(), 1, "y is the batch's own rename");
+    }
+
+    #[test]
+    fn an_erase_of_thousands_looks_through_a_batch_of_thousands_at_once() {
+        let p = |n: String| PathBuf::from("/home/u").join(n);
+        let renamed =
+            |i| Undoable::Rename { from: p(format!("{i}")), to: p(format!("new {i}")), id: None };
+        let mut u = UndoStack::default();
+        u.push_all((0..5_000).map(renamed).collect());
+        let erased: Vec<_> = (0..5_000).map(|i| p(format!("new {i}/f"))).collect();
+        let begun = std::time::Instant::now();
+        u.forget_erased(&erased);
+        assert!(begun.elapsed() < std::time::Duration::from_secs(1), "{:?}", begun.elapsed());
+        assert_eq!(u.entries.len(), 1);
     }
 
     #[test]
@@ -3414,7 +3442,6 @@ mod tests {
         );
         assert!(a.exists() && b.exists(), "nothing erased unasked");
         assert_eq!(u.label(), Some(Label::Copy), "the entry stays");
-        assert!(u.many());
 
         u.undo_in(Some(&bins), true).unwrap().unwrap();
         assert!(!a.exists() && !b.exists());
@@ -4167,7 +4194,7 @@ mod tests {
         assert!(a.exists());
         u.redo_in(None).unwrap().unwrap();
         assert!(c.exists() && !a.exists() && !b.exists());
-        assert!(u.many(), "the redone batch is one entry");
+        assert_eq!(u.entries.len(), 1, "the redone batch is one entry");
     }
 
     #[test]
