@@ -245,7 +245,7 @@ pub const GLASS_MATERIALS: &Choices = &[
     ("molten", || tr!("choices-glass-materials-molten")),
 ];
 
-/// `[glass] notification_style`, the values of `glass::NotifyStyle::as_str`.
+/// `[glass] notification_style`, the values of `reprisekit::style::SheetShape::name`.
 pub const GLASS_NOTIFY_STYLES: &Choices = &[
     ("lozenge", || tr!("choices-glass-notify-styles-lozenge")),
     ("halo", || tr!("choices-glass-notify-styles-halo")),
@@ -316,7 +316,7 @@ pub const SHOT_FORMATS: &Choices = &[
     ("jxl", || tr!("choices-shot-formats-jxl")),
 ];
 
-/// `[screenshot] png_compression`. Mirrors `PngCompression::name` in `repriseconf::config`.
+/// `[screenshot] png_compression`. Mirrors `PngLevel::name` in `reprisefs::stillfile`.
 pub const PNG_COMPRESSIONS: &Choices = &[
     ("fast", || tr!("choices-png-compressions-fast")),
     ("default", || tr!("choices-png-compressions-default")),

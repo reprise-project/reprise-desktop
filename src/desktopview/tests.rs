@@ -3889,7 +3889,7 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
 
 #[test]
 fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explorer() {
-    use reprisefs::zipwrite::Rekey;
+    use reprisekit::controls::copyprogress::Rekey;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-zip-password", &["box.zip", "lock.zip", "shut.zip"]);
     for (name, writes, locked) in

@@ -1,6 +1,6 @@
+use super::Settings;
 use super::paint::dominant_colour;
 use super::tint::{self, Surface};
-use super::{NotifyStyle, Settings};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{
@@ -108,16 +108,6 @@ const DARK_INKS: NotifyInks = NotifyInks {
     text: Color::rgb(0xE3, 0xE7, 0xEE),
     app: Color::rgb(0xA8, 0xB0, 0xBD),
 };
-
-impl NotifyStyle {
-    pub const fn shape(self) -> SheetShape {
-        match self {
-            NotifyStyle::Lozenge => SheetShape::Lozenge,
-            NotifyStyle::Halo => SheetShape::Halo,
-            NotifyStyle::Droplet => SheetShape::Droplet,
-        }
-    }
-}
 
 /// Glass a frame inks white, dark mode's or Smoked's, takes the dark sheet and its light inks.
 pub fn look(s: &Settings) -> NotifyLook {

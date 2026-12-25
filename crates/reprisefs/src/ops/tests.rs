@@ -5485,7 +5485,8 @@ impl Binned {
 
     /// A Yes to the question about `src/NAME` put into `dest` over a file.
     fn yes(&self, name: &str, op: DropOp) -> Replacing {
-        use crate::replace::{Answer, Asker, Clashes, Step, Verdict, clash_at};
+        use crate::replace::{Asker, Clashes, Step, Verdict, clash_at};
+        use reprisekit::controls::replacebox::Answer;
         let (src, dest) = (self.p("src").join(name), self.p("dest"));
         let found = vec![clash_at(&src, &dest, op, false)];
         let bins = || Some(self.bins.clone());

@@ -205,23 +205,26 @@ impl Fields {
 
 /// A button on the prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
+pub enum Answer {
     Yes,
+    /// The item asked about is put beside what holds its name, or a file inside a merge beside the
+    /// file there.
     KeepBoth,
     /// Skip.
     No,
+    /// Stop: nothing in the batch is put, not even the items that did not clash.
     Cancel,
 }
 
 /// The button a form event stands for: Enter presses Yes, Escape (and
 /// the frame's close box, which the host sends as `Event::Cancel`) is
 /// Cancel. Anything else is no answer yet.
-pub fn choice(ev: &Event) -> Option<Choice> {
+pub fn choice(ev: &Event) -> Option<Answer> {
     match ev {
-        Event::Default | Event::Pressed(YES) => Some(Choice::Yes),
-        Event::Pressed(KEEP_BOTH) => Some(Choice::KeepBoth),
-        Event::Pressed(NO) => Some(Choice::No),
-        Event::Cancel | Event::Pressed(CANCEL) => Some(Choice::Cancel),
+        Event::Default | Event::Pressed(YES) => Some(Answer::Yes),
+        Event::Pressed(KEEP_BOTH) => Some(Answer::KeepBoth),
+        Event::Pressed(NO) => Some(Answer::No),
+        Event::Cancel | Event::Pressed(CANCEL) => Some(Answer::Cancel),
         _ => None,
     }
 }
@@ -871,11 +874,11 @@ mod tests {
         assert_eq!(button_labels(&one_folder), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
         let folders = Fields { keep_both: true, for_good: false, ..folder() };
         assert_eq!(ids(folders), [YES, KEEP_BOTH, NO, CANCEL]);
-        assert_eq!(choice(&Event::Default), Some(Choice::Yes));
+        assert_eq!(choice(&Event::Default), Some(Answer::Yes));
         assert_eq!(choice(&Event::Changed(ALL)), None, "the tick answers nothing");
-        assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Choice::KeepBoth));
-        assert_eq!(choice(&Event::Pressed(NO)), Some(Choice::No));
-        assert_eq!(choice(&Event::Cancel), Some(Choice::Cancel));
+        assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Answer::KeepBoth));
+        assert_eq!(choice(&Event::Pressed(NO)), Some(Answer::No));
+        assert_eq!(choice(&Event::Cancel), Some(Answer::Cancel));
         assert_eq!(choice(&Event::Redraw), None);
     }
 

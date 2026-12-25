@@ -1,8 +1,9 @@
 //! Encodes a screenshot's file in `[screenshot] format`; the clipboard always takes the fast PNG.
 
-use repriseconf::config::{PngCompression, ScreenshotConfig, ShotFormat};
+use repriseconf::config::{ScreenshotConfig, ShotFormat};
 pub use reprisefs::stillfile::Failed;
 use reprisefs::stillfile::Pixels;
+use reprisefs::stillfile::PngLevel;
 
 use crate::raster::Canvas;
 
@@ -23,7 +24,7 @@ pub enum Plan {
 
 /// `encodes` are under way.
 pub fn plan(s: &ScreenshotConfig, encodes: usize) -> Plan {
-    if s.format == ShotFormat::Png && s.png_compression == PngCompression::Fast {
+    if s.format == ShotFormat::Png && s.png_compression == PngLevel::Fast {
         Plan::Clipboard
     } else if encodes >= MAX_ENCODES {
         Plan::Busy
@@ -102,7 +103,7 @@ mod tests {
     fn every_png_level_keeps_every_pixel() {
         let still = test_canvas(64, 48);
         let want = rgb_of(&still);
-        for png_compression in PngCompression::ALL {
+        for png_compression in PngLevel::ALL {
             let s = ScreenshotConfig { png_compression, ..Default::default() };
             let back = image::load_from_memory(&encode(&still, &s).unwrap()).unwrap();
             assert_eq!(back.color(), image::ColorType::Rgb8, "no alpha channel");
@@ -123,7 +124,7 @@ mod tests {
             ([0, 0, 0, 0], 0xFF),
             "the clipboard PNG"
         );
-        for png_compression in PngCompression::ALL {
+        for png_compression in PngLevel::ALL {
             let s = ScreenshotConfig { png_compression, ..Default::default() };
             let file = encode(&still, &s).unwrap();
             assert_eq!(clear(&file), ([0, 0, 0, 0], 0xFF), "{png_compression:?}");
@@ -140,7 +141,7 @@ mod tests {
         assert_eq!(plan(&jxl, 0), Plan::Encode);
         assert_eq!(plan(&jxl, 1), Plan::Encode, "the second waits for the first");
         assert_eq!(plan(&jxl, 2), Plan::Busy);
-        let fast = ScreenshotConfig { png_compression: PngCompression::Fast, ..Default::default() };
+        let fast = ScreenshotConfig { png_compression: PngLevel::Fast, ..Default::default() };
         assert_eq!(plan(&fast, 2), Plan::Clipboard);
         assert_eq!(
             plan(&ScreenshotConfig::default(), 0),

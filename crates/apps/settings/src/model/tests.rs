@@ -543,7 +543,7 @@ fn appearance_defaults_match_the_compositor() {
     assert_eq!(reprisekit::glass::Mode::named(&d.mode), Some(g.mode));
     assert_eq!(reprisekit::glass::Material::named(&d.glass_material), Some(g.material));
     assert_eq!(
-        reprisekit::glass::NotifyStyle::parse(&d.glass_notification_style),
+        reprisekit::style::SheetShape::named(&d.glass_notification_style),
         Some(g.notification)
     );
     assert_eq!(reprisekit::glass::Frame::named(&d.glass_frame), Some(g.frame));
@@ -1875,15 +1875,16 @@ fn the_screenshot_screen_reads_both_values_and_is_written_only_for_pointer() {
 
 #[test]
 fn the_capture_tables_list_each_value_in_the_configs_order() {
-    use repriseconf::config::{PngCompression, ShotFormat};
+    use repriseconf::config::ShotFormat;
     use repriseconf::recording::{AudioCodec, Codec, RateMode};
     use repriseconf::remote::EncoderChoice;
+    use reprisefs::stillfile::PngLevel;
     let values = |c: &Choices| c.iter().map(|r| r.0).collect::<Vec<_>>();
     assert_eq!(values(VIDEO_CODECS), Codec::ALL.map(Codec::name));
     assert_eq!(values(AUDIO_CODECS), AudioCodec::ALL.map(AudioCodec::name));
     assert_eq!(values(RATE_MODES), RateMode::ALL.map(RateMode::name));
     assert_eq!(values(SHOT_FORMATS), ShotFormat::ALL.map(ShotFormat::name));
-    assert_eq!(values(PNG_COMPRESSIONS), PngCompression::ALL.map(PngCompression::name));
+    assert_eq!(values(PNG_COMPRESSIONS), PngLevel::ALL.map(PngLevel::name));
     assert_eq!(
         values(ENCODERS),
         EncoderChoice::ALL[..5].iter().map(|e| e.name()).collect::<Vec<_>>()

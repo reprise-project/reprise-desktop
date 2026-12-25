@@ -40,24 +40,17 @@ pub enum Kind {
     /// Who can open everything inside a folder.
     Rights,
     /// A zip written again with its password changed.
-    Password(Lock),
+    Password(Rekey),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lock {
-    Add,
-    Remove,
-    Change,
-}
-
-impl Lock {
-    /// The `$doing` selector of its messages.
-    pub fn word(self) -> &'static str {
-        match self {
-            Lock::Add => "add",
-            Lock::Remove => "remove",
-            Lock::Change => "change",
-        }
+reprisexdg::names! {
+    /// What a password job does to a zip's password, by its word on Explorer's `--zip-password`
+    /// command line and in the `$doing` selector of its messages.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Rekey {
+        Add = "add",
+        Remove = "remove",
+        Change = "change",
     }
 }
 
@@ -233,8 +226,8 @@ pub fn ended_note(
             tr!("copyprogress-done-rights", items = items),
             tr!("copyprogress-done-rotate-body", what = named, from = from),
         ),
-        Kind::Password(lock) => {
-            (tr!("copyprogress-done-password", doing = lock.word()), to.to_string())
+        Kind::Password(rekey) => {
+            (tr!("copyprogress-done-password", doing = rekey.name()), to.to_string())
         }
         Kind::Empty => {
             (tr!("copyprogress-done-empty"), tr!("copyprogress-done-delete", items = items))
@@ -277,7 +270,7 @@ impl CopyProgress {
             Kind::Shortcut => tr!("copyprogress-title-shortcut"),
             Kind::Rotate => tr!("copyprogress-title-rotate"),
             Kind::Rights => tr!("copyprogress-title-rights"),
-            Kind::Password(lock) => tr!("copyprogress-title-password", doing = lock.word()),
+            Kind::Password(rekey) => tr!("copyprogress-title-password", doing = rekey.name()),
         }
     }
 
@@ -428,7 +421,7 @@ impl CopyProgress {
             Kind::Shortcut => tr!("copyprogress-verb-shortcut"),
             Kind::Rotate => tr!("copyprogress-verb-rotate"),
             Kind::Rights => tr!("copyprogress-verb-rights"),
-            Kind::Password(lock) => tr!("copyprogress-verb-password", doing = lock.word()),
+            Kind::Password(rekey) => tr!("copyprogress-verb-password", doing = rekey.name()),
         }
     }
 
@@ -1049,9 +1042,9 @@ mod tests {
     #[test]
     fn a_password_job_says_what_it_does_to_the_password() {
         for (lock, title, done) in [
-            (Lock::Add, "Adding a password...", "Password added"),
-            (Lock::Remove, "Removing the password...", "Password removed"),
-            (Lock::Change, "Changing the password...", "Password changed"),
+            (Rekey::Add, "Adding a password...", "Password added"),
+            (Rekey::Remove, "Removing the password...", "Password removed"),
+            (Rekey::Change, "Changing the password...", "Password changed"),
         ] {
             let kind = Kind::Password(lock);
             let cp = CopyProgress::new(kind, "Documents", "a.zip", SKY);
@@ -1088,7 +1081,7 @@ mod tests {
 
     #[test]
     fn a_job_waiting_for_another_on_its_file_says_so() {
-        let mut cp = CopyProgress::new(Kind::Password(Lock::Add), "Documents", "a.zip", SKY);
+        let mut cp = CopyProgress::new(Kind::Password(Rekey::Add), "Documents", "a.zip", SKY);
         cp.status.phase = Phase::Waiting;
         assert_eq!(cp.name_line(), "Waiting for another change to 'a.zip' to end...");
         assert_eq!(cp.flight().stage, Stage::Preparing);

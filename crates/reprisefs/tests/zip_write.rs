@@ -5,7 +5,8 @@
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
-use reprisefs::zipwrite::{self, Adding, Bound, Over, Password, Rekey};
+use reprisefs::zipwrite::{self, Adding, Bound, Over, Password};
+use reprisekit::controls::copyprogress::Rekey;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;

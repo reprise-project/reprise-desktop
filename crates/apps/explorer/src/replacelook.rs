@@ -33,7 +33,7 @@ pub(crate) type Sames = BTreeMap<FileAt, Same>;
 
 /// The later files being compared, and the answer that waits for them.
 pub(crate) struct Comparing {
-    choice: replacebox::Choice,
+    choice: replacebox::Answer,
     job: Job<Sames>,
     done: Arc<AtomicUsize>,
     of: usize,
@@ -211,7 +211,7 @@ fn read_in_turn<T: Send + 'static>(
 impl Explorer {
     /// Carries out the answer `c` once the later files are compared, without those with the same
     /// contents.
-    pub(crate) fn compare_later(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn compare_later(&mut self, c: replacebox::Answer, ctx: &mut Ctx) -> Reply {
         let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
             return Reply::none();
         };

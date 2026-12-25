@@ -14,8 +14,7 @@ use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
-use reprisefs::zipwrite::Rekey;
-use reprisekit::controls::copyprogress::{Kind, Lock};
+use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -466,13 +465,8 @@ impl Explorer {
             }
             Batch::Password { zip, password } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
-                let lock = match password.rekey() {
-                    Rekey::Add => Lock::Add,
-                    Rekey::Remove => Lock::Remove,
-                    Rekey::Change => Lock::Change,
-                };
-                let job = ArchiveJob::password(zip, password, wake);
-                (job, Kind::Password(lock), from, to)
+                let kind = Kind::Password(password.rekey());
+                (ArchiveJob::password(zip, password, wake), kind, from, to)
             }
             Batch::DeleteInZip { zip, roots, for_good } => {
                 use reprisefs::zipwrite::Keep;

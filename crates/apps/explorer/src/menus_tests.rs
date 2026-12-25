@@ -794,7 +794,7 @@ fn compress_to_and_extract_grey_without_their_programs() {
 
 #[test]
 fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
-    use reprisefs::zipwrite::Rekey;
+    use reprisekit::controls::copyprogress::Rekey;
     let rows = |zip_password: Option<bool>| {
         let s = MenuState { extract: Some("pack/".into()), zip_password, ..MenuState::default() };
         let m = item_menu(&s, ItemKind::File, &[], &[]);

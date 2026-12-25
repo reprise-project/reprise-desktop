@@ -1,11 +1,6 @@
 use super::*;
 
 #[test]
-fn the_halo_style_draws_the_halo_shape() {
-    assert_eq!(glass::NotifyStyle::Halo.shape(), SheetShape::Halo);
-}
-
-#[test]
 fn the_halo_icon_stands_half_outside_the_sheet() {
     let lay = halo(&content("Mail", "New", "Hi"));
     assert_eq!(lay.icon, Rect::new(lay.sheet.x + 9, lay.sheet.y - 25, 50, 50));

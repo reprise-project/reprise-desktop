@@ -22,6 +22,7 @@
 //! takes ([`restore_losses`]), whose question says that they are deleted for good.
 
 use crate::ops::DropOp;
+use reprisekit::controls::replacebox::Answer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -305,17 +306,6 @@ fn losses_in<'a>(
         }
     }
     gone
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    Yes,
-    /// The item asked about is put beside what holds its name ([`Verdict::Beside`]), or a file
-    /// inside a merge beside the file there ([`Replacing::beside`]).
-    KeepBoth,
-    No,
-    /// Stop: nothing in the batch is put, not even the items that did not clash.
-    Cancel,
 }
 
 /// A file of a batch: its item's number and, inside a folder merge, its path under the folder.

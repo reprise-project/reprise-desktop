@@ -411,7 +411,7 @@ fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
     let s = Config::default().screenshot;
     assert_eq!(
         (s.format, s.png_compression, s.jpg_quality),
-        (ShotFormat::Png, PngCompression::Default, 90)
+        (ShotFormat::Png, reprisefs::stillfile::PngLevel::Default, 90)
     );
     assert_eq!((s.jxl_lossless, s.jxl_quality, s.jxl_effort), (true, 90, 7));
     let c = Config::parse("[screenshot]\nformat = \"jxl\"\njxl_lossless = false\njxl_effort = 3\n")
@@ -425,7 +425,7 @@ fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
     .screenshot;
     assert_eq!(
         (c.format, c.png_compression, c.jpg_quality, c.jxl_quality),
-        (ShotFormat::Jpg, PngCompression::Best, 75, 1)
+        (ShotFormat::Jpg, reprisefs::stillfile::PngLevel::Best, 75, 1)
     );
     assert_eq!(ShotFormat::ALL.map(ShotFormat::name), ["png", "jpg", "jxl"]);
     for bad in [

@@ -81,7 +81,7 @@ pub enum Command {
     /// Extract in a compressed folder: the selected entries into the folder holding the archive.
     ExtractEntries,
     /// The one selected zip, written again with its new password or none.
-    Password(reprisefs::zipwrite::Rekey),
+    Password(reprisekit::controls::copyprogress::Rekey),
     /// Into a new zip beside the selected items.
     Compress,
     MoveTo,

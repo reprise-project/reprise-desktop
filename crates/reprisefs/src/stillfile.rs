@@ -12,12 +12,15 @@ pub use reprise_encode::Jxl;
 use reprise_encode::{BadReply, Channels, Format, Limits, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
-/// Every level is lossless.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PngLevel {
-    Fast,
-    Default,
-    Best,
+reprisexdg::names! {
+    /// `[screenshot] png_compression`. Every level is lossless.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PngLevel {
+        Fast = "fast",
+        #[default]
+        Default = "default",
+        Best = "best",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

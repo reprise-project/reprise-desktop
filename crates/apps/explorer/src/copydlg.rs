@@ -337,7 +337,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Shortcut => tr!("copy-holds-off-creating-shortcuts"),
         Kind::Rotate => tr!("copy-holds-off-rotating-pictures"),
         Kind::Rights => tr!("copy-holds-off-changing-permissions"),
-        Kind::Password(lock) => tr!("copy-holds-off-password", doing = lock.word()),
+        Kind::Password(rekey) => tr!("copy-holds-off-password", doing = rekey.name()),
     }
 }
 

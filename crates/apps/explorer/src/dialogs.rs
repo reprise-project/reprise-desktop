@@ -1934,7 +1934,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         if !self.answers_unasked(&pending) {
-            asker.answer(reprisefs::replace::Answer::Cancel);
+            asker.answer(replacebox::Answer::Cancel);
         }
         self.ask_replace(pending, asker, ctx)
     }
@@ -1953,15 +1953,15 @@ impl Explorer {
 
     /// Takes the prompt's answer `c`, once the later files are compared where it asks to skip the
     /// same ones. Till then only Cancel counts.
-    pub(crate) fn replace_answered(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn replace_answered(&mut self, c: replacebox::Answer, ctx: &mut Ctx) -> Reply {
         if let Some(Dialog::Replace(r)) = self.dialogs.up()
-            && c != replacebox::Choice::Cancel
+            && c != replacebox::Answer::Cancel
         {
             if r.comparing.is_some() {
                 return Reply::none();
             }
             // Skip for all leaves the later files out whatever they hold.
-            let skips_all = c == replacebox::Choice::No && r.fields.for_all == Some(true);
+            let skips_all = c == replacebox::Answer::No && r.fields.for_all == Some(true);
             if r.fields.skip_same.is_some_and(|s| s.ticked) && !skips_all {
                 return self.compare_later(c, ctx);
             }
@@ -1972,28 +1972,21 @@ impl Explorer {
     /// `same` are the later files to skip as the same.
     pub(crate) fn replace_decided(
         &mut self,
-        c: replacebox::Choice,
+        c: replacebox::Answer,
         same: Option<crate::replacelook::Sames>,
         ctx: &mut Ctx,
     ) -> Reply {
-        use reprisefs::replace::Answer;
         let Some(Dialog::Replace(r)) = self.take_up() else {
             return Reply::none();
         };
         self.end_look();
         let ReplaceAsk { mut asker, pending, fields, .. } = *r;
-        let answer = match c {
-            replacebox::Choice::Yes => Answer::Yes,
-            replacebox::Choice::KeepBoth => Answer::KeepBoth,
-            replacebox::Choice::No => Answer::No,
-            replacebox::Choice::Cancel => Answer::Cancel,
-        };
         if let Some(same) = same {
             asker.skip_same(same);
         }
         match fields.for_all {
-            Some(true) => asker.answer_all(answer),
-            _ => asker.answer(answer),
+            Some(true) => asker.answer_all(c),
+            _ => asker.answer(c),
         };
         let reply = self.ask_replace(pending, asker, ctx);
         Reply { redraw_all: true, ..reply }

@@ -1,3 +1,4 @@
+use reprisefs::stillfile::PngLevel;
 use reprisekit::interface::Interface;
 use std::str::FromStr;
 
@@ -50,36 +51,6 @@ impl FromStr for ShotFormat {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PngCompression {
-    Fast,
-    #[default]
-    Default,
-    Best,
-}
-
-impl PngCompression {
-    pub const ALL: [PngCompression; 3] =
-        [PngCompression::Fast, PngCompression::Default, PngCompression::Best];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            PngCompression::Fast => "fast",
-            PngCompression::Default => "default",
-            PngCompression::Best => "best",
-        }
-    }
-}
-
-impl FromStr for PngCompression {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        (PngCompression::ALL.into_iter()).find(|c| c.name() == s).ok_or_else(|| {
-            format!("screenshot.png_compression {s:?} is not \"fast\", \"default\" or \"best\"")
-        })
-    }
-}
-
 reprisexdg::names! {
     /// `[screenshot] screen`: what `PrtSc` takes.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,7 +76,7 @@ pub struct ScreenshotConfig {
     pub record_sound: bool,
     pub record_microphone: bool,
     pub format: ShotFormat,
-    pub png_compression: PngCompression,
+    pub png_compression: PngLevel,
     /// 1..=100.
     pub jpg_quality: u8,
     pub jxl_lossless: bool,
@@ -120,13 +91,9 @@ pub struct ScreenshotConfig {
 
 impl ScreenshotConfig {
     pub fn still(&self) -> reprisefs::stillfile::Still {
-        use reprisefs::stillfile::{PngLevel, Still};
+        use reprisefs::stillfile::Still;
         match self.format {
-            ShotFormat::Png => Still::Png(match self.png_compression {
-                PngCompression::Fast => PngLevel::Fast,
-                PngCompression::Default => PngLevel::Default,
-                PngCompression::Best => PngLevel::Best,
-            }),
+            ShotFormat::Png => Still::Png(self.png_compression),
             ShotFormat::Jpg => Still::Jpg(self.jpg_quality),
             ShotFormat::Jxl => Still::Jxl(reprisefs::stillfile::Jxl {
                 lossless: self.jxl_lossless,
@@ -147,7 +114,7 @@ impl Default for ScreenshotConfig {
             record_sound: false,
             record_microphone: false,
             format: ShotFormat::Png,
-            png_compression: PngCompression::Default,
+            png_compression: PngLevel::Default,
             jpg_quality: 90,
             jxl_lossless: true,
             jxl_quality: 90,

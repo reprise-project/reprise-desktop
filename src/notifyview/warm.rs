@@ -30,7 +30,7 @@ pub(super) fn warm_openings(state: &mut State) {
         let Some(edge) = state.notify.edge else {
             return;
         };
-        let shape = state.config.glass.notification.shape();
+        let shape = state.config.glass.notification;
         let waits = state.icons.waits();
         for i in 0..state.notify.stack.len() {
             let mut opening = std::mem::take(&mut state.notify.stack[i].opening);

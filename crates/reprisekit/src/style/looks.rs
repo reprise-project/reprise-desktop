@@ -211,12 +211,16 @@ impl BalloonShadow {
     pub const REACH: i32 = 5;
 }
 
-/// Match on it without a wildcard, so a new shape comes with its art.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SheetShape {
-    Lozenge,
-    Halo,
-    Droplet,
+reprisexdg::names! {
+    /// `[glass] notification_style`. Match on it without a wildcard, so a new shape comes with its
+    /// art.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum SheetShape {
+        #[default]
+        Lozenge = "lozenge",
+        Halo = "halo",
+        Droplet = "droplet",
+    }
 }
 
 /// A share of the well's side; a picture in the slot rounds the same.
