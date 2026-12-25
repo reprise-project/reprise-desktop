@@ -306,7 +306,26 @@ pub enum Under {
     Anywhere,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The output a frame is for.
+#[derive(Clone, Copy)]
+struct On {
+    area: Rectangle<i32, Logical>,
+    seen: Size<i32, Physical>,
+    scale: f64,
+}
+
+impl On {
+    fn of(output: &Output) -> On {
+        On {
+            area: reprisescene::output_rect(output),
+            seen: reprisescene::shown_size(output),
+            scale: output.current_scale().fractional_scale(),
+        }
+    }
+}
+
+/// Each outranks the one before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Readers {
     Nobody,
     /// Only the drawing window's own glass.
@@ -450,19 +469,17 @@ impl GlassCtx {
             self.beneath.borrow_mut().clear();
             return;
         }
-        let area = reprisescene::output_rect(output);
-        let seen = reprisescene::shown_size(output);
-        let scale = output.current_scale().fractional_scale();
+        let on @ On { area, seen, scale } = On::of(output);
         let name = output.name();
         self.find_unseen(scene, output);
         let own = match self.pass.get().settings.blur_frames {
-            true => self.drawn_beneath(scene, area, seen, scale),
+            true => self.drawn_beneath(scene, on),
             false => Vec::new(),
         };
         {
             let d = reprisefx::blur::backdrop_downscale(scale);
             let view = View::new(area, scale / f64::from(d));
-            let reads = self.reads_on(scene, area, seen, scale, &own);
+            let reads = self.reads_on(scene, on, &own);
             let needed: Vec<_> = reads.iter().flat_map(|r| r.needed.clone()).collect();
             // Only what the glass reads is drawn: what changes elsewhere (the water under Rain each
             // frame) waits until glass moves over it.
@@ -483,7 +500,7 @@ impl GlassCtx {
             };
             let whole = !walked.iter().any(|e| capturing(e) && in_cuts(e));
             let mut backdrops = self.backdrops.borrow_mut();
-            let room = whole.then(|| self.room_on(scene, area, seen, scale, &own));
+            let room = whole.then(|| self.room_on(scene, on, &own));
             let Some(b) = self.fitted(renderer, &mut backdrops, &name, room, seen, scale) else {
                 return;
             };
@@ -582,17 +599,10 @@ impl GlassCtx {
 
     /// What the glass drawn from the output's backdrop reads, so not that of `own`: only changes
     /// there are drawn and blurred; the rest wait until glass reads them.
-    fn reads_on(
-        &self,
-        scene: &DeskScene,
-        area: Rectangle<i32, Logical>,
-        seen: Size<i32, Physical>,
-        scale: f64,
-        own: &[Stacked],
-    ) -> Vec<Reads> {
+    fn reads_on(&self, scene: &DeskScene, on: On, own: &[Stacked]) -> Vec<Reads> {
         let pass = self.pass.get();
         let keep = |n: &Placed| self.sees_beside(n, own);
-        let reads = self.reads_where(scene, area, seen, scale, &pass, keep);
+        let reads = self.reads_where(scene, on, &pass, keep);
         reads.into_iter().map(|(_, r)| r).collect()
     }
 
@@ -600,43 +610,30 @@ impl GlassCtx {
         self.sees(n) && !(own.iter()).any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
     }
 
-    fn room_on(
-        &self,
-        scene: &DeskScene,
-        area: Rectangle<i32, Logical>,
-        seen: Size<i32, Physical>,
-        scale: f64,
-        own: &[Stacked],
-    ) -> Vec<Rectangle<i32, Physical>> {
+    fn room_on(&self, scene: &DeskScene, on: On, own: &[Stacked]) -> Vec<Rectangle<i32, Physical>> {
         let pass = self.pass.get();
         let keep = |n: &Placed| self.sees_beside(n, own);
-        let rooms = self
-            .panes_where(scene, area, scale, keep, |pane, at| room(pane, at, seen, scale, &pass));
+        let rooms = self.panes_where(scene, on, keep, |_, pane, at| room(pane, at, on, &pass));
         rooms.into_iter().filter_map(|(_, r)| r).collect()
     }
 
     fn reads_where(
         &self,
         scene: &DeskScene,
-        area: Rectangle<i32, Logical>,
-        seen: Size<i32, Physical>,
-        scale: f64,
+        on: On,
         pass: &Pass,
         keep: impl Fn(&Placed) -> bool,
     ) -> Vec<(*const Glass, Reads)> {
-        self.panes_where(scene, area, scale, keep, |pane, at| {
-            Reads::of(pane, at, seen, scale, pass)
-        })
+        self.panes_where(scene, on, keep, |_, pane, at| Reads::of(pane, at, on, pass))
     }
 
     /// `read` also gets where the pane lies on the output.
     fn panes_where<R>(
         &self,
         scene: &DeskScene,
-        area: Rectangle<i32, Logical>,
-        scale: f64,
+        on: On,
         keep: impl Fn(&Placed) -> bool,
-        read: impl Fn(&Pane, Point<f64, Physical>) -> R,
+        read: impl Fn(&Placed, &Pane, Point<f64, Physical>) -> R,
     ) -> Vec<(*const Glass, R)> {
         self.nodes
             .borrow()
@@ -648,9 +645,9 @@ impl GlassCtx {
                     return None;
                 };
                 let pane = n.pane.borrow();
-                Rectangle::new(at, pane.extent()).overlaps(area).then(|| {
-                    let at = (at - area.loc).to_f64().to_physical(scale);
-                    (Weak::as_ptr(&n.glass), read(&pane, at))
+                Rectangle::new(at, pane.extent()).overlaps(on.area).then(|| {
+                    let at = (at - on.area.loc).to_f64().to_physical(on.scale);
+                    (Weak::as_ptr(&n.glass), read(n, &pane, at))
                 })
             })
             .collect()
@@ -659,58 +656,37 @@ impl GlassCtx {
     /// The drawing window's own glass keeps its lookups clear of its client (its first hole,
     /// `keep_reach`), so it reads what the window draws only outside that hole.
     fn readers(&self, scene: &DeskScene, output: &Output, d: Drawn) -> Readers {
-        let area = reprisescene::output_rect(output);
-        let Some(r) = d.r.intersection(area) else {
+        let on = On::of(output);
+        let Some(r) = d.r.intersection(on.area) else {
             return Readers::Nobody;
         };
-        let seen = reprisescene::shown_size(output);
-        let scale = output.current_scale().fractional_scale();
-        let r = Rectangle::new(r.loc - area.loc, r.size).to_physical_precise_up(scale);
+        let r = Rectangle::new(r.loc - on.area.loc, r.size).to_physical_precise_up(on.scale);
         let pass = self.pass.get();
-        let mut readers = Readers::Nobody;
-        let nodes = self.nodes.borrow();
-        for n in nodes.iter() {
-            if n.glass.strong_count() == 0 || !scene.is_alive(n.node) || !self.sees(n) {
-                continue;
-            }
-            let Some((at, true)) = scene.coords(n.node) else {
-                continue;
-            };
-            let pane = n.pane.borrow();
-            if !Rectangle::new(at, pane.extent()).overlaps(area) {
-                continue;
-            }
-            let at = (at - area.loc).to_f64().to_physical(scale);
+        let sees = |n: &Placed| self.sees(n);
+        let readers = self.panes_where(scene, on, sees, |n, pane, at| {
             let own = d.window.is_some() && anchor(scene, n.node.into()) == d.window;
             // Grown a pixel, as `r` rounds out and the hole to the nearest pixel; the lookups keep
             // two texels clear of the hole's edge.
             let client = (pane.holes.first()).filter(|_| own).map(|&h| {
-                let c = physical(h, at, Scale::from(scale));
+                let c = physical(h, at, Scale::from(on.scale));
                 Rectangle::new(c.loc - Point::from((1, 1)), c.size + Size::from((2, 2)))
             });
             let read = r.subtract_rects(client);
-            let reads = Reads::of(&pane, at, seen, scale, &pass);
-            if (reads.reach.iter()).any(|x| read.iter().any(|y| x.overlaps(*y))) {
-                match own {
-                    true => readers = Readers::Own,
-                    false => return Readers::Other,
-                }
+            let reads = Reads::of(pane, at, on, &pass);
+            match (reads.reach.iter()).any(|x| read.iter().any(|y| x.overlaps(*y))) {
+                true if own => Readers::Own,
+                true => Readers::Other,
+                false => Readers::Nobody,
             }
-        }
-        readers
+        });
+        readers.into_iter().map(|(_, r)| r).max().unwrap_or(Readers::Nobody)
     }
 
     /// Glass with other glass drawn above it, or with left-out chrome beneath it, bottom first.
-    fn drawn_beneath(
-        &self,
-        scene: &DeskScene,
-        area: Rectangle<i32, Logical>,
-        seen: Size<i32, Physical>,
-        scale: f64,
-    ) -> Vec<Stacked> {
+    fn drawn_beneath(&self, scene: &DeskScene, on: On) -> Vec<Stacked> {
         let pass = self.pass.get();
         let nodes = self.nodes.borrow();
-        let shown = scene.leaves_in(area);
+        let shown = scene.leaves_in(on.area);
         let mut stacked: Vec<(usize, &Placed)> = nodes
             .iter()
             .filter(|n| self.sees(n))
@@ -728,9 +704,9 @@ impl GlassCtx {
                 };
                 let pane = n.pane.borrow();
                 let place = Rectangle::new(at, pane.extent());
-                let at = (at - area.loc).to_f64().to_physical(scale);
-                let reads = Reads::of(&pane, at, seen, scale, &pass);
-                let held = held_feed(&pane, at, seen, scale, &pass, &reads);
+                let at = (at - on.area.loc).to_f64().to_physical(on.scale);
+                let reads = Reads::of(&pane, at, on, &pass);
+                let held = held_feed(&pane, at, on, &pass, &reads);
                 Some(Stacked { glass, anchor, reads, place, held })
             })
             .collect();
@@ -749,7 +725,7 @@ impl GlassCtx {
                 });
                 drawn_above || {
                     let reach: Vec<_> =
-                        n.reads.reach.iter().map(|r| layout(*r, area.loc, scale)).collect();
+                        n.reads.reach.iter().map(|r| layout(*r, on.area.loc, on.scale)).collect();
                     scene.left_out_below(n.anchor, &reach)
                 }
             })
@@ -765,9 +741,7 @@ impl GlassCtx {
         clear: Color32F,
         own: &[Stacked],
     ) {
-        let area = reprisescene::output_rect(output);
-        let seen = reprisescene::shown_size(output);
-        let scale = output.current_scale().fractional_scale();
+        let On { area, seen, scale } = On::of(output);
         let name = output.name();
         let pass = self.pass.get();
         let mut beneath = self.beneath.borrow_mut();
@@ -1188,12 +1162,10 @@ impl GlassCtx {
         output: &Output,
         beneath: &HashMap<BeneathKey, Beneath>,
     ) -> Vec<(Option<BeneathKey>, Reads)> {
-        let area = reprisescene::output_rect(output);
-        let seen = reprisescene::shown_size(output);
-        let scale = output.current_scale().fractional_scale();
+        let on = On::of(output);
         let name = output.name();
         let pass = Pass { lead: 0, ..self.pass.get() };
-        let reads = self.reads_where(scene, area, seen, scale, &pass, |n| self.sees(n));
+        let reads = self.reads_where(scene, on, &pass, |n| self.sees(n));
         (reads.into_iter())
             .map(|(glass, reads)| {
                 let key = (name.clone(), glass);
@@ -1416,13 +1388,8 @@ struct Reads {
 }
 
 impl Reads {
-    fn of(
-        pane: &Pane,
-        at: Point<f64, Physical>,
-        seen: Size<i32, Physical>,
-        scale: f64,
-        pass: &Pass,
-    ) -> Reads {
+    fn of(pane: &Pane, at: Point<f64, Physical>, on: On, pass: &Pass) -> Reads {
+        let On { seen, scale, .. } = on;
         let s = &pass.settings;
         let to = |r: Rect| physical(r, at, Scale::from(scale));
         let holes: Vec<_> = pane.holes.iter().map(|&h| to(h)).collect();
@@ -1473,8 +1440,7 @@ fn lead(quality: Quality, scale: f64) -> i32 {
 fn held_feed(
     pane: &Pane,
     at: Point<f64, Physical>,
-    seen: Size<i32, Physical>,
-    scale: f64,
+    on: On,
     pass: &Pass,
     reads: &Reads,
 ) -> Option<Rectangle<i32, Physical>> {
@@ -1485,8 +1451,8 @@ fn held_feed(
         Quality::Full => Quality::Coarse,
         Quality::Coarse => Quality::Full,
     };
-    let other = Pass { quality, lead: lead(quality, scale), ..*pass };
-    let feeds = [reads.feed, Reads::of(pane, at, seen, scale, &other).feed];
+    let other = Pass { quality, lead: lead(quality, on.scale), ..*pass };
+    let feeds = [reads.feed, Reads::of(pane, at, on, &other).feed];
     feeds.into_iter().flatten().reduce(|a, b| a.merge(b))
 }
 
@@ -1495,17 +1461,16 @@ fn held_feed(
 fn room(
     pane: &Pane,
     at: Point<f64, Physical>,
-    seen: Size<i32, Physical>,
-    scale: f64,
+    on: On,
     pass: &Pass,
 ) -> Option<Rectangle<i32, Physical>> {
-    let size = pane.extent().to_f64().to_physical(scale);
+    let (size, seen) = (pane.extent().to_f64().to_physical(on.scale), on.seen);
     let onto = |v: f64, len: f64, most: i32| v.min(f64::from(most) - len).max(0.0);
     let slid = Point::from((onto(at.x, size.w, seen.w), onto(at.y, size.h, seen.h)));
     ([at, slid].into_iter())
         .filter_map(|at| {
-            let reads = Reads::of(pane, at, seen, scale, pass);
-            held_feed(pane, at, seen, scale, pass, &reads)
+            let reads = Reads::of(pane, at, on, pass);
+            held_feed(pane, at, on, pass, &reads)
         })
         .reduce(|a, b| a.merge(b))
 }
@@ -1660,17 +1625,8 @@ impl Pane {
 }
 
 pub fn frame_pane(geom: &FrameGeometry, corner: &'static [i32], maximized: bool) -> Pane {
-    Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(0, 0, geom.total.0, geom.total.1),
-            corner: if maximized { &[] } else { corner },
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: vec![geom.client],
-    }
+    let corner = if maximized { &[] } else { corner };
+    Pane { holes: vec![geom.client], ..sheet_pane(geom.total, corner) }
 }
 
 pub fn sheet_pane(size: (i32, i32), corner: &'static [i32]) -> Pane {
@@ -1689,17 +1645,7 @@ pub fn sheet_pane(size: (i32, i32), corner: &'static [i32]) -> Pane {
 
 fn flyout_pane(size: (i32, i32), border: i32, corner: &'static [i32]) -> Pane {
     let all = Rect::new(0, 0, size.0, size.1);
-    Pane {
-        shapes: vec![PaneShape {
-            rect: all,
-            corner,
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: vec![all.inset(border)],
-    }
+    Pane { holes: vec![all.inset(border)], ..sheet_pane(size, corner) }
 }
 
 pub fn flyout_glass(config: &Config, size: (i32, i32)) -> Option<Pane> {
