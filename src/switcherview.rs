@@ -1207,12 +1207,8 @@ mod tests {
             for (what, step) in steps {
                 crate::backend::take_asks();
                 step(&mut h.state);
-                let asked = crate::backend::take_asks();
-                assert!(!asked.is_empty(), "{look} {what}: a frame is asked");
-                assert!(
-                    asked.iter().all(|(o, _)| o == "TEST-1"),
-                    "{look} {what}: only TEST-1, the switcher's output: {asked:?}"
-                );
+                let asked = crate::backend::take_asked_outputs();
+                assert_eq!(asked, ["TEST-1"], "{look} {what}: only the switcher's output");
             }
         }
     }

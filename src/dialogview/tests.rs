@@ -330,13 +330,7 @@ fn a_dialog_asks_for_frames_only_on_the_outputs_it_covers() {
     h.output("TEST-2", 1024, 768);
     h.pointer_to(500.0, 400.0);
     h.state.open_dialog(Dialog::run(&[]));
-    let outputs = || {
-        let mut asked: Vec<String> =
-            crate::backend::take_asks().into_iter().map(|(o, _)| o).collect();
-        asked.sort();
-        asked.dedup();
-        asked
-    };
+    let outputs = crate::backend::take_asked_outputs;
     outputs();
     h.state.blink_dialog();
     assert_eq!(outputs(), vec!["TEST-1"], "a caret blink");

@@ -1460,10 +1460,7 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
         let mut drag = |to: (f64, f64)| {
             crate::backend::take_asks();
             h.state.drag_marquee(to.0, to.1);
-            let mut asked: Vec<String> =
-                crate::backend::take_asks().into_iter().map(|(o, _)| o).collect();
-            asked.dedup();
-            asked
+            crate::backend::take_asked_outputs()
         };
         assert_eq!(drag((600.0, 500.0)), ["TEST-1"], "{look}: a band on TEST-1");
         assert_eq!(drag((1100.0, 500.0)), ["TEST-1", "TEST-2"], "{look}: a band reaching TEST-2");
@@ -1471,9 +1468,7 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
         assert_eq!(drag((650.0, 450.0)), ["TEST-1"], "{look}: back on TEST-1");
         crate::backend::take_asks();
         h.state.end_marquee();
-        let asked = crate::backend::take_asks();
-        assert!(!asked.is_empty(), "{look}: the band's end asks for a frame");
-        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "{look}: only TEST-1: {asked:?}");
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"], "{look}: the band's end");
     }
 }
 

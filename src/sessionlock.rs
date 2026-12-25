@@ -578,12 +578,7 @@ mod tests {
         surface.destroy();
         h.roundtrip(&mut c);
         assert!(client(&mut h.state).is_some_and(|c| c.surfaces.is_empty()));
-        let asked = crate::backend::take_asks();
-        let scene: Vec<&str> = (asked.iter())
-            .filter(|(_, a)| *a == crate::backend::Ask::Scene)
-            .map(|(o, _)| o.as_str())
-            .collect();
-        assert_eq!(scene, ["TEST-1"], "{asked:?}");
+        assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"]);
     }
 
     #[test]
