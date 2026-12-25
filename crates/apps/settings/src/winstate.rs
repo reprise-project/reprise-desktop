@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
-use toml_edit::{Array, DocumentMut, value};
+use toml_edit::{Array, DocumentMut, Item, value};
 
 /// Before the sheet was ever resized.
 pub const DEFAULT: (i32, i32) = (760, 680);
@@ -54,11 +54,25 @@ impl Default for Saved {
 
 impl Saved {
     fn of(doc: Option<&DocumentMut>) -> Saved {
+        let get = |key: &str| doc?.get(key);
+        let text = |key: &str| get(key)?.as_str();
+        let size = |i: usize| i32::try_from(get("window")?.as_array()?.get(i)?.as_integer()?).ok();
+        let text_size = get("text_size").and_then(Item::as_integer);
+        let mut custom_colors = [Color::rgb(0xFF, 0xFF, 0xFF); CUSTOM];
+        let colors = get("custom_colors").and_then(Item::as_array);
+        for (slot, v) in custom_colors.iter_mut().zip(colors.into_iter().flatten()) {
+            if let Some(c) = v.as_str().and_then(Color::parse) {
+                *slot = c;
+            }
+        }
         Saved {
-            page: page_in(doc),
-            kept: kept_in(doc),
-            slideshow: slideshow_in(doc),
-            custom_colors: custom_colors_in(doc),
+            kept: Kept {
+                size: size(0).zip(size(1)).unwrap_or(DEFAULT),
+                text_size: text_size.and_then(|n| u32::try_from(n).ok()),
+            },
+            page: text("page").and_then(repriseconf::pages::Page::opened_by),
+            slideshow: text("slideshow").unwrap_or_default().into(),
+            custom_colors,
         }
     }
 }
@@ -68,25 +82,8 @@ pub fn read_all(path: &Path) -> Saved {
 }
 
 #[cfg(test)]
-pub fn kept(path: &Path) -> Kept {
-    kept_in(read(path).as_ref())
-}
-
-fn kept_in(doc: Option<&DocumentMut>) -> Kept {
-    let size = doc
-        .and_then(|doc| {
-            let a = doc.get("window")?.as_array()?;
-            let side = |i: usize| i32::try_from(a.get(i)?.as_integer()?).ok();
-            Some((side(0)?, side(1)?))
-        })
-        .unwrap_or(DEFAULT);
-    let text_size = doc.and_then(|doc| u32::try_from(doc.get("text_size")?.as_integer()?).ok());
-    Kept { size, text_size }
-}
-
-#[cfg(test)]
 pub fn load(path: &Path, min: (i32, i32), text_size: u32) -> (i32, i32) {
-    kept(path).at(text_size, min)
+    read_all(path).kept.at(text_size, min)
 }
 
 /// Written together by [`write`]; a key set twice keeps its last value.
@@ -124,73 +121,15 @@ impl Edits {
     }
 }
 
-#[cfg(test)]
-pub fn save(path: &Path, size: (i32, i32), text_size: u32) {
-    let mut e = Edits::default();
-    e.window(size, text_size);
-    write(path, &e).expect("write the state file");
-}
-
-/// None for no page or one no longer known.
-#[cfg(test)]
-pub fn page(path: &Path) -> Option<repriseconf::pages::Page> {
-    page_in(read(path).as_ref())
-}
-
-fn page_in(doc: Option<&DocumentMut>) -> Option<repriseconf::pages::Page> {
-    repriseconf::pages::Page::opened_by(doc?.get("page")?.as_str()?)
-}
-
-#[cfg(test)]
-pub fn save_page(path: &Path, page: repriseconf::pages::Page) {
-    let mut e = Edits::default();
-    e.page(page);
-    write(path, &e).expect("write the state file");
-}
-
-/// Empty for none.
-#[cfg(test)]
-pub fn slideshow(path: &Path) -> String {
-    slideshow_in(read(path).as_ref())
-}
-
-fn slideshow_in(doc: Option<&DocumentMut>) -> String {
-    doc.and_then(|doc| Some(doc.get("slideshow")?.as_str()?.to_string())).unwrap_or_default()
-}
-
-#[cfg(test)]
-pub fn save_slideshow(path: &Path, folder: &str) -> std::io::Result<()> {
-    let mut e = Edits::default();
-    e.slideshow(folder);
-    write(path, &e)
-}
-
 fn read(path: &Path) -> Option<DocumentMut> {
     std::fs::read_to_string(path).ok()?.parse().ok()
 }
 
-/// White where the file keeps none or one does not read.
 #[cfg(test)]
-pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
-    custom_colors_in(read(path).as_ref())
-}
-
-fn custom_colors_in(doc: Option<&DocumentMut>) -> [Color; CUSTOM] {
-    let mut out = [Color::rgb(0xFF, 0xFF, 0xFF); CUSTOM];
-    let kept = doc.and_then(|d| d.get("custom_colors")?.as_array().cloned());
-    for (slot, v) in out.iter_mut().zip(kept.iter().flatten()) {
-        if let Some(c) = v.as_str().and_then(Color::parse) {
-            *slot = c;
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
+pub fn put(path: &Path, edit: impl FnOnce(&mut Edits)) -> std::io::Result<()> {
     let mut e = Edits::default();
-    e.custom_colors(colors);
-    write(path, &e).expect("write the state file");
+    edit(&mut e);
+    write(path, &e)
 }
 
 /// Keeps whatever else the file holds. A file that is there but does not read is left as it is.
@@ -217,31 +156,21 @@ mod tests {
         let path = dir.join("reprise").join("settings.toml");
         let min = (544, 528);
         assert_eq!(load(&path, min, 100), DEFAULT, "no file yet");
-        save(&path, (900, 700), 100);
+        put(&path, |e| e.window((900, 700), 100)).unwrap();
         assert_eq!(load(&path, min, 100), (900, 700));
-        save(&path, (100, 100), 100);
+        put(&path, |e| e.window((100, 100), 100)).unwrap();
         assert_eq!(load(&path, min, 100), min, "never under the smallest");
         std::fs::write(&path, "window = \"big\"\n").unwrap();
         assert_eq!(load(&path, min, 100), DEFAULT);
         let mut colors = [Color::rgb(0xFF, 0xFF, 0xFF); CUSTOM];
         colors[2] = Color::rgb(0x12, 0x34, 0x56);
-        save_custom_colors(&path, &colors);
-        save(&path, (900, 700), 100);
-        assert_eq!(custom_colors(&path), colors, "kept beside the window size");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_slideshow_folder_round_trips_beside_the_window_size() {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-winstate-slides-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("settings.toml");
-        assert_eq!(slideshow(&path), "", "no file yet");
-        save(&path, (900, 700), 100);
-        save_slideshow(&path, "~/Pictures/Trips").expect("write");
-        assert_eq!(slideshow(&path), "~/Pictures/Trips");
-        assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
+        put(&path, |e| e.custom_colors(&colors)).unwrap();
+        put(&path, |e| e.window((900, 700), 100)).unwrap();
+        put(&path, |e| e.slideshow("~/Pictures/Trips")).unwrap();
+        let saved = read_all(&path);
+        assert_eq!(saved.kept.size, (900, 700));
+        assert_eq!(saved.custom_colors, colors, "kept beside the window size");
+        assert_eq!(saved.slideshow, "~/Pictures/Trips");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -252,14 +181,14 @@ mod tests {
             std::env::temp_dir().join(format!("reprise-winstate-page-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.toml");
-        assert_eq!(page(&path), None, "no file yet");
-        save(&path, (900, 700), 100);
-        save_page(&path, Page::TextKeys);
-        assert_eq!(page(&path), Some(Page::TextKeys));
+        assert_eq!(read_all(&path).page, None, "no file yet");
+        put(&path, |e| e.window((900, 700), 100)).unwrap();
+        put(&path, |e| e.page(Page::TextKeys)).unwrap();
+        assert_eq!(read_all(&path).page, Some(Page::TextKeys));
         assert!(std::fs::read_to_string(&path).unwrap().contains("page = \"text-and-keys\""));
         assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
         std::fs::write(&path, "page = \"gone\"\n").unwrap();
-        assert_eq!(page(&path), None, "a page no longer known");
+        assert_eq!(read_all(&path).page, None, "a page no longer known");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -270,13 +199,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.toml");
         let min = (544, 528);
-        save(&path, (1088, 1056), 200);
+        put(&path, |e| e.window((1088, 1056), 200)).unwrap();
         assert_eq!(load(&path, min, 100), DEFAULT, "200% to 100%: the opening size");
         assert_eq!(load(&path, (816, 792), 150), (816, 792), "150%: its smallest");
         assert_eq!(load(&path, (1088, 1056), 200), (1088, 1056), "the same size");
-        save(&path, (1800, 1000), 200);
+        put(&path, |e| e.window((1800, 1000), 200)).unwrap();
         assert_eq!(load(&path, min, 100), (900, 680), "halved, no less than the opening size");
-        save(&path, (900, 700), 100);
+        put(&path, |e| e.window((900, 700), 100)).unwrap();
         assert_eq!(
             load(&path, (1088, 1056), 200),
             (1088, 1056),
@@ -297,7 +226,7 @@ mod tests {
         let path = dir.join("settings.toml");
         std::fs::write(&path, "page = \"display\"\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let written = save_slideshow(&path, "/tmp/pictures");
+        let written = put(&path, |e| e.slideshow("/tmp/pictures"));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(written.is_err(), "the write says it did not happen");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
