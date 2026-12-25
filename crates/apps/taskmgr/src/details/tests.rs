@@ -374,6 +374,32 @@ fn alt_enter() -> Event {
 }
 
 #[test]
+fn a_list_on_a_page_cut_short_draws_and_takes_the_pointer_on_the_page_only() {
+    let ctx = ctx();
+    let px = ctx.forms().fonts.size_px;
+    let mut s = notepad();
+    let threads = (0..40).map(|i| thread(40 + i, "worker", 'S', 1000)).collect();
+    s.show(Instant::now(), &Reading { threads: Got::Value(threads), ..reading() });
+    open_tab(&mut s, Tab::Threads);
+    s.sheet.fit((s.sheet.size.0, 300));
+    let clip = s.sheet.page_clip(&ctx.text, px).expect("the page scrolls");
+    let r = s.list_rect();
+    assert!(r.bottom() > clip.bottom() + 40, "the list runs past the page");
+
+    let mut c = Canvas::new(s.sheet.size.0 as u32, r.bottom() as u32);
+    s.draw_list(&mut c, &ctx, &ctx.forms().paint(), px);
+    let drawn = |y: i32| (r.x..r.right()).any(|x| c.get(x, y) != 0);
+    assert!(drawn(clip.bottom() - 1) && !(clip.bottom()..r.bottom()).any(drawn));
+
+    let mut wheel = |y| {
+        let ev = PointerInput::Scroll { x: r.x + 20, y, rows: 1 };
+        s.list_input(&Event::Pointer(ev), &ctx)
+    };
+    assert_eq!(wheel(clip.bottom() + 10), Took::Pass { redraw: false }, "over Close");
+    assert_eq!(wheel(clip.bottom() - 10), Took::Taken { redraw: true });
+}
+
+#[test]
 fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
