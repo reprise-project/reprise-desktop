@@ -2,9 +2,6 @@
 //! input waits here for at most [`PASTE_HOLD`] and then goes on in the order it came. Drawing,
 //! timers, focus and drags go on; a drop re-checks the modal gate when its data arrives.
 //!
-//! A key or commit typed ahead for a window that a box opened by replayed input now gates goes to
-//! that box; pointer input keeps its window, and the gate.
-//!
 //! Key repeats are dropped and a motion replaces the one before it, so a slow source cannot flood
 //! the queue.
 
@@ -39,12 +36,6 @@ pub struct PasteWait {
     landed: Vec<(PasteId, WinId, Event)>,
     held: VecDeque<(WinId, Held)>,
     next: u64,
-    /// The boxes input replayed in this wait opened, still open.
-    boxes: Vec<WinId>,
-    /// The keysyms [`PasteWait::aim`] sent down to a box, and that box, until they come up.
-    downs: Vec<(u32, WinId)>,
-    /// What [`PasteWait::pop`] last handed on was held input, not a landed paste.
-    replayed: bool,
 }
 
 impl PasteWait {
@@ -123,42 +114,6 @@ impl PasteWait {
         None
     }
 
-    /// Where `ev` goes on, `gate` being the box that gates `win` (None for input that did not
-    /// wait). A key's release goes where its press went, also once the wait is over.
-    pub fn aim(&mut self, win: WinId, ev: &Event, gate: Option<WinId>) -> WinId {
-        match ev {
-            Event::Key(k) | Event::SuperKey(k) => match gate.filter(|g| self.boxes.contains(g)) {
-                Some(b) => {
-                    if k.sym != 0 {
-                        self.downs.push((k.sym, b));
-                    }
-                    b
-                }
-                None => win,
-            },
-            Event::KeyUp(k) => match self.downs.iter().position(|d| d.0 == k.sym) {
-                Some(i) => self.downs.remove(i).1,
-                None => win,
-            },
-            _ => win,
-        }
-    }
-
-    /// A press that is no repeat: a release still owed to a box for an earlier one never comes.
-    pub fn pressed(&mut self, sym: u32) {
-        self.downs.retain(|d| d.0 != sym);
-    }
-
-    /// A box that replayed input opened takes the keys typed ahead ([`PasteWait::aim`]). A box that
-    /// a landed paste opens does not: those keys were typed before it was asked for.
-    pub fn opened(&mut self, before: &[WinId], after: &[WinId]) {
-        self.boxes.retain(|b| after.contains(b));
-        if self.replayed {
-            let new = after.iter().filter(|b| !before.contains(b));
-            self.boxes.extend(new);
-        }
-    }
-
     /// A landed paste waits for every earlier one that still holds input; held input goes last.
     pub fn pop(&mut self) -> Option<(WinId, Held)> {
         let holder = self.out.iter().filter(|o| o.holds).map(|o| o.id).min();
@@ -168,18 +123,12 @@ impl PasteWait {
             .map(|(i, _)| i);
         if let Some(i) = first {
             let (_, win, ev) = self.landed.remove(i);
-            self.replayed = false;
             return Some((win, Held::Event(ev)));
         }
-        let next = match holder {
+        match holder {
             None => self.held.pop_front(),
             Some(_) => None,
-        };
-        self.replayed = next.is_some();
-        if next.is_none() && !self.holding() {
-            self.boxes.clear();
         }
-        next
     }
 }
 
@@ -221,13 +170,12 @@ mod tests {
     }
 
     /// Ctrl+V asks for the clipboard, Ctrl+O raises a box, Ctrl+S or a paste of "clash" opens a
-    /// modal BOX over MAIN that Escape closes.
+    /// modal BOX over MAIN.
     #[derive(Default)]
     struct Prog {
         handled: Vec<String>,
         box_up: bool,
         modal: bool,
-        closed: bool,
     }
 
     impl Prog {
@@ -244,13 +192,7 @@ mod tests {
                     self.modal = true;
                     "Ctrl+S".into()
                 }
-                Held::Event(Event::Key(k)) if win == BOX && k.sym == keysym::ESCAPE => {
-                    self.modal = false;
-                    self.closed = true;
-                    "Escape".into()
-                }
                 Held::Event(Event::Key(k)) => name(k),
-                Held::Event(Event::SuperKey(k)) => format!("Super+{}", name(k)),
                 Held::Event(Event::KeyUp(k)) => format!("{} up", name(k)),
                 Held::Event(Event::Pasted(t)) if t == "clash" => {
                     self.modal = true;
@@ -284,31 +226,16 @@ mod tests {
             }
         }
 
-        fn gate(&self, win: WinId) -> Option<WinId> {
-            (win == MAIN && self.prog.modal).then_some(BOX)
-        }
-
-        fn boxes(&self) -> Vec<WinId> {
-            self.gate(MAIN).into_iter().collect()
-        }
-
         fn deliver(&mut self, win: WinId, input: Held) {
-            let key =
-                matches!(input, Held::Event(Event::Key(_) | Event::SuperKey(_) | Event::KeyUp(_)));
-            if key && (self.gate(win).is_some() || (win == BOX && self.prog.closed)) {
-                return;
+            let key = matches!(input, Held::Event(Event::Key(_) | Event::KeyUp(_)));
+            if !(key && win == MAIN && self.prog.modal) {
+                self.send(win, input);
             }
-            self.send(win, input);
         }
 
-        /// As the host takes it: a press clears a release owed to a box.
         fn input(&mut self, win: WinId, ev: Event) {
-            if let Event::Key(k) | Event::SuperKey(k) = &ev {
-                self.wait.pressed(k.sym);
-            }
             if let Some(ev) = self.wait.hold(win, ev) {
-                let to = self.wait.aim(win, &ev, None);
-                self.deliver(to, Held::Event(ev));
+                self.deliver(win, Held::Event(ev));
             }
         }
 
@@ -323,13 +250,7 @@ mod tests {
 
         fn go_on(&mut self) {
             while let Some((win, input)) = self.wait.pop() {
-                let before = self.boxes();
-                let to = match &input {
-                    Held::Event(ev) => self.wait.aim(win, ev, self.gate(win)),
-                    Held::Reader(_) => win,
-                };
-                self.deliver(to, input);
-                self.wait.opened(&before, &self.boxes());
+                self.deliver(win, input);
             }
         }
 
@@ -497,107 +418,15 @@ mod tests {
     }
 
     #[test]
-    fn keys_typed_ahead_of_a_box_a_replayed_key_opens_go_to_that_box() {
+    fn keys_held_behind_a_box_are_dropped() {
         let mut s = Seat::new();
         s.tap(MAIN, key('v', true));
         s.tap(MAIN, key('s', true));
-        for ch in ['n', 'a'] {
-            s.tap(MAIN, key(ch, false));
-        }
+        s.tap(MAIN, key('n', false));
         s.tap(MAIN, enter());
         s.answer(0, "pasted");
-        assert_eq!(
-            s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN pasted",
-                "MAIN v up",
-                "MAIN Ctrl+S",
-                "BOX n",
-                "BOX n up",
-                "BOX a",
-                "BOX a up",
-                "BOX Enter",
-                "BOX Enter up"
-            ],
-            "the release of the key that opened the box stays behind its gate"
-        );
+        assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN pasted", "MAIN v up", "MAIN Ctrl+S"]);
         assert!(!s.wait.holding());
-    }
-
-    #[test]
-    fn a_super_chord_typed_ahead_of_a_box_a_replayed_key_opens_goes_to_that_box() {
-        let mut s = Seat::new();
-        s.tap(MAIN, key('v', true));
-        s.tap(MAIN, key('s', true));
-        let f = key('f', false);
-        s.input(MAIN, Event::SuperKey(f.clone()));
-        s.input(MAIN, Event::KeyUp(f));
-        s.answer(0, "pasted");
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN pasted", "MAIN v up", "MAIN Ctrl+S", "BOX Super+f", "BOX f up"]
-        );
-    }
-
-    #[test]
-    fn keys_after_a_paste_the_box_asks_for_still_go_to_the_box() {
-        let mut s = Seat::new();
-        s.key(MAIN, key('v', true));
-        s.key(MAIN, key('s', true));
-        s.key(MAIN, key('v', true));
-        s.key(MAIN, key('n', false));
-        s.answer(0, "one");
-        s.answer(1, "two");
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN one", "MAIN Ctrl+S", "BOX Ctrl+V", "BOX two", "BOX n"]
-        );
-    }
-
-    #[test]
-    fn a_held_escape_closes_the_box_and_the_keys_after_it_go_to_the_window_again() {
-        let mut s = Seat::new();
-        s.tap(MAIN, key('v', true));
-        s.tap(MAIN, key('s', true));
-        s.key(MAIN, key('x', false));
-        s.tap(MAIN, escape());
-        s.input(MAIN, Event::KeyUp(key('x', false)));
-        s.key(MAIN, key('y', false));
-        s.answer(0, "pasted");
-        assert_eq!(
-            s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN pasted",
-                "MAIN v up",
-                "MAIN Ctrl+S",
-                "BOX x",
-                "BOX Escape",
-                "MAIN y"
-            ],
-            "a release follows its press to the closed box, not to MAIN"
-        );
-    }
-
-    #[test]
-    fn keys_live_or_held_behind_a_box_no_replayed_key_opened_are_dropped() {
-        let mut s = Seat::new();
-        s.tap(MAIN, key('v', true));
-        s.key(MAIN, key('a', false));
-        s.prog.modal = true;
-        s.answer(0, "pasted");
-        s.tap(MAIN, key('s', true));
-        s.prog.modal = false;
-        s.key(MAIN, key('v', true));
-        s.key(MAIN, key('s', true));
-        s.answer(1, "two");
-        s.key(MAIN, key('b', false));
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN pasted", "MAIN Ctrl+V", "MAIN two", "MAIN Ctrl+S"],
-            "a box opened by something else, and live typing behind a box, keep the gate"
-        );
     }
 
     #[test]
@@ -610,51 +439,6 @@ mod tests {
             s.handled(),
             ["MAIN Ctrl+V", "MAIN clash opens the box"],
             "Enter, typed before the box was asked for, does not answer it"
-        );
-    }
-
-    #[test]
-    fn a_box_one_wait_noted_takes_no_keys_held_in_the_next() {
-        let mut s = Seat::new();
-        s.key(MAIN, key('v', true));
-        s.key(MAIN, key('s', true));
-        s.answer(0, "one");
-        s.key(BOX, key('v', true));
-        s.key(MAIN, key('k', false));
-        s.answer(1, "two");
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN one", "MAIN Ctrl+S", "BOX Ctrl+V", "BOX two"],
-            "k, typed at MAIN behind the box, is dropped"
-        );
-    }
-
-    #[test]
-    fn a_release_after_the_wait_follows_its_press_to_the_box_until_the_key_goes_down_again() {
-        let mut s = Seat::new();
-        s.tap(MAIN, key('v', true));
-        s.tap(MAIN, key('s', true));
-        s.key(MAIN, key('n', false));
-        s.key(MAIN, key('a', false));
-        s.answer(0, "pasted");
-        s.input(MAIN, Event::KeyUp(key('n', false)));
-        s.tap(BOX, escape());
-        s.tap(MAIN, key('a', false));
-        assert_eq!(
-            s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN pasted",
-                "MAIN v up",
-                "MAIN Ctrl+S",
-                "BOX n",
-                "BOX a",
-                "BOX n up",
-                "BOX Escape",
-                "MAIN a",
-                "MAIN a up"
-            ],
-            "a's first release never came; its second press comes up at MAIN"
         );
     }
 }

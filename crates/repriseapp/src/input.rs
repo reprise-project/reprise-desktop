@@ -165,12 +165,10 @@ impl Host {
         self.input(win, Event::Pointer(input));
     }
 
-    /// The user's `ev` for `win`, which waits behind a paste still out ([`crate::pastewait`]);
-    /// a key's release follows its press to a box ([`crate::PasteWait::aim`]).
+    /// The user's `ev` for `win`, which waits behind a paste still out ([`crate::pastewait`]).
     pub(crate) fn input(&mut self, win: WinId, ev: Event) {
         if let Some(ev) = self.paste_wait.hold(win, ev) {
-            let to = self.paste_wait.aim(win, &ev, None);
-            self.send(to, ev);
+            self.send(win, ev);
         }
     }
 
@@ -417,7 +415,6 @@ impl KeyboardHandler for Host {
         self.input_serial = serial;
         let sym = self.key_sym(&event);
         self.down_syms.press(event.raw_code, sym);
-        self.paste_wait.pressed(sym);
         self.key(event, false);
     }
     fn repeat_key(

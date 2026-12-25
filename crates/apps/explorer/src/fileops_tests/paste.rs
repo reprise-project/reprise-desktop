@@ -1365,10 +1365,6 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
         std::fs::write(d.join("a.txt"), body).expect("write");
     }
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let boxes = |ex: &Explorer| -> Vec<repriseapp::WinId> {
-        let kids = ex.children().into_iter();
-        kids.filter(|c| c.modal).map(|c| c.id).collect()
-    };
     let mut wait = repriseapp::PasteWait::default();
     let mut asked_for = Vec::new();
     let ctrl_v = repriseapp::KeyInput {
@@ -1391,14 +1387,10 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
         let repriseapp::Held::Event(ev) = held else {
             continue;
         };
-        let before = boxes(&ex);
-        let gate = before.last().copied().filter(|_| win == repriseapp::MAIN);
-        let to = wait.aim(win, &ev, gate);
-        let key = matches!(ev, repriseapp::Event::Key(_) | repriseapp::Event::KeyUp(_));
-        if !(key && gate.is_some() && to == repriseapp::MAIN) {
-            ex.event(to, ev, &mut ctx);
+        let gated = ex.children().iter().any(|c| c.modal);
+        if !(gated && matches!(ev, repriseapp::Event::Key(_))) {
+            ex.event(win, ev, &mut ctx);
         }
-        wait.opened(&before, &boxes(&ex));
     }
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.finish_puts(&mut ctx);
