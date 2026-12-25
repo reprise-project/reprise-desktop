@@ -547,11 +547,11 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     }
 }
 
-/// An [`end_all`] call's number, a process, and whether the helper signalled it.
-pub type Signalled = (u64, Key, bool);
+/// An [`end_all`] call's number and the processes the helper signalled.
+pub type Signalled = (u64, Vec<Key>);
 
 /// Signals `procs` off the event loop, with one helper and password prompt per [`MAX_TARGETS`], and
-/// reports each to `told`. A dismissed prompt ends the rest unsignalled.
+/// reports to `told` once, at the end. A dismissed prompt leaves the rest unsignalled.
 pub fn end_all(
     call: u64,
     procs: Vec<Key>,
@@ -563,7 +563,7 @@ pub fn end_all(
 }
 
 /// `end_set` answers whether each was signalled, or None when its prompt was dismissed. A pid the
-/// helper would refuse, or one [`gone`] right before the prompt, is told unsignalled.
+/// helper would refuse, or one [`gone`] right before the prompt, is left out.
 fn end_all_with(
     root: PathBuf,
     call: u64,
@@ -576,25 +576,12 @@ fn end_all_with(
     let signal = Signal::of(sig)?;
     Some(std::thread::spawn(move || {
         let mut seen = HashSet::new();
-        let (good, bad): (Vec<Key>, Vec<Key>) = procs
-            .into_iter()
-            .partition(|&(pid, _)| u32::try_from(pid).is_ok_and(|p| p > 1) && seen.insert(pid));
-        for key in bad {
-            let _ = told.send((call, key, false));
-        }
-        let mut left = good.into_iter();
+        let mut left = (procs.into_iter())
+            .filter(|&(pid, _)| u32::try_from(pid).is_ok_and(|p| p > 1) && seen.insert(pid));
+        let mut signalled = Vec::new();
         loop {
-            let mut set = Vec::with_capacity(MAX_TARGETS);
-            for key in left.by_ref() {
-                if gone(&root, key) {
-                    let _ = told.send((call, key, false));
-                    continue;
-                }
-                set.push(key);
-                if set.len() == MAX_TARGETS {
-                    break;
-                }
-            }
+            let running = left.by_ref().filter(|&key| !gone(&root, key));
+            let set: Vec<Key> = running.take(MAX_TARGETS).collect();
             if set.is_empty() {
                 break;
             }
@@ -604,16 +591,10 @@ fn end_all_with(
                     .map(|&(pid, start)| Target { pid: pid as u32, start })
                     .collect(),
             };
-            let Some(signalled) = end_set(&ends) else {
-                for key in set.into_iter().chain(left) {
-                    let _ = told.send((call, key, false));
-                }
-                break;
-            };
-            for (&key, s) in set.iter().zip(signalled) {
-                let _ = told.send((call, key, s));
-            }
+            let Some(each) = end_set(&ends) else { break };
+            signalled.extend(set.into_iter().zip(each).filter_map(|(key, s)| s.then_some(key)));
         }
+        let _ = told.send((call, signalled));
         wake.wake();
     }))
 }
@@ -1131,22 +1112,10 @@ pub(crate) mod tests {
             [118, 119, 121],
             "a process gone while the first prompt was up is left out of the second"
         );
-        let got: HashMap<Key, bool> = reports
-            .try_iter()
-            .map(|(call, key, s)| {
-                assert_eq!(call, 3);
-                (key, s)
-            })
-            .collect();
-        assert_eq!(got.len(), procs.len(), "every process is told of once");
-        assert!(!got[&(1, 10)], "pid 1");
-        assert!(!got[&(101, 8)], "the second entry for pid 101");
-        assert!(!got[&(104, 7)] && !got[&(105, 7)] && !got[&(120, 7)]);
-        assert_eq!((got[&(100, 7)], got[&(101, 7)]), (true, false));
-        assert!(
-            (118..140).all(|pid| !got[&(pid, 7)]),
-            "the dismissed prompt's set and the rest after it are left unsignalled"
-        );
+        let reports: Vec<Signalled> = reports.try_iter().collect();
+        let even: Vec<Key> =
+            (sets[0].iter().filter(|p| *p % 2 == 0)).map(|&p| (p as i32, 7)).collect();
+        assert_eq!(reports, [(3, even)], "nothing of the dismissed prompt's set or after it");
     }
 
     #[test]
