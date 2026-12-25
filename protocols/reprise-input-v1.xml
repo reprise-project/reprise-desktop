@@ -11,14 +11,13 @@
     </description>
 
     <enum name="kind">
-      <entry name="sender" value="1" summary="the client emulates input (RemoteDesktop)"/>
       <entry name="receiver" value="2" summary="the client receives captured input (InputCapture)"/>
       <entry name="remote_session" value="3" since="7"
              summary="a sender for Reprise's own remote desktop server"/>
     </enum>
 
     <enum name="error">
-      <entry name="invalid_kind" value="0" summary="kind is not sender or receiver"/>
+      <entry name="invalid_kind" value="0" summary="kind is not receiver or remote_session"/>
       <entry name="capture_required" value="1" summary="a receiver needs a capture object"/>
       <entry name="capture_forbidden" value="2" summary="a sender must not pass a capture object"/>
       <entry name="too_many" value="3" summary="more captures, barriers or shortcut objects than the compositor keeps"/>
@@ -43,7 +42,8 @@
         sender with someone at the other end: while it has a device, screen
         off and idle suspend wait and a shut lid only darkens the panel.
         The portal uses it for the session it starts without a dialog for
-        the remote desktop server, and plain sender for every other.
+        the remote desktop server. An app's sender comes through
+        connect_app_sender.
       </description>
       <arg name="id" type="new_id" interface="reprise_eis_client_v1"/>
       <arg name="fd" type="fd"/>
@@ -118,7 +118,7 @@
 
     <request name="connect_app_sender" since="10">
       <description summary="run an EIS server for an app's RemoteDesktop session">
-        connect_eis for a plain sender, naming the app the portal granted
+        connect_eis for an app's sender, naming the app the portal granted
         the session to: its app id from xdg-desktop-portal, empty when it
         has none. From version 10 the portal connects every app's sender
         this way. While such a sender has a device, the compositor shows
