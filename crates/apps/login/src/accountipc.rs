@@ -7,14 +7,13 @@ use std::io;
 use std::os::unix::net::UnixListener as StdListener;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use repriselogin::account::{AccountRefusal, AccountReply, AccountRequest};
 use repriselogin::frame;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::daemon::Input;
 use crate::ipc::{self, Checks, Frames, InFlight};
@@ -73,7 +72,7 @@ async fn accept(
 ) {
     let open = Rc::new(RefCell::new(Checks::new(MAX_OPEN)));
     let named = Rc::new(RefCell::new(Checks::default()));
-    let threads = Arc::new(AtomicUsize::new(0));
+    let lookups = Arc::new(Semaphore::new(MAX_LOOKUPS));
     let mut links = 0;
     loop {
         let stream = match listener.accept().await {
@@ -94,10 +93,10 @@ async fn accept(
         };
         links += 1;
         let (link, input, replies, named) = (links, input.clone(), replies.clone(), named.clone());
-        let threads = threads.clone();
+        let lookups = lookups.clone();
         tokio::task::spawn_local(async move {
             let _in_flight = in_flight;
-            let Some(user) = name_of(uid, lookup, &threads, WAIT).await else {
+            let Some(user) = name_of(uid, lookup, &lookups, WAIT).await else {
                 let refused = AccountReply::Refused { reason: AccountRefusal::Failed };
                 if let Err(why) = reply(stream, &refused).await {
                     log::info!("account socket: uid {uid}: {why}");
@@ -142,32 +141,22 @@ async fn reply(mut stream: UnixStream, reply: &AccountReply) -> Result<(), Strin
     (stream.write_all(&frame).await).map_err(|e| format!("writing the reply: {}", e.kind()))
 }
 
-/// A look-up's place among `MAX_LOOKUPS`, held by its thread until NSS returns.
-struct Thread(Arc<AtomicUsize>);
-
-impl Drop for Thread {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 /// `uid`'s account name through `lookup`, off the loop and within `wait`.
 async fn name_of(
     uid: u32,
     lookup: Lookup,
-    threads: &Arc<AtomicUsize>,
+    lookups: &Arc<Semaphore>,
     wait: Duration,
 ) -> Option<String> {
-    if threads.fetch_add(1, Ordering::SeqCst) >= MAX_LOOKUPS {
-        threads.fetch_sub(1, Ordering::SeqCst);
+    // Held by the look-up's thread until NSS returns, past `wait` too.
+    let Ok(place) = lookups.clone().try_acquire_owned() else {
         log::debug!("account socket: {MAX_LOOKUPS} look-ups still run; refusing uid {uid}");
         return None;
-    }
-    let thread = Thread(threads.clone());
+    };
     let found = tokio::time::timeout(
         wait,
         tokio::task::spawn_blocking(move || {
-            let _thread = thread;
+            let _place = place;
             lookup(uid)
         }),
     );
@@ -184,6 +173,8 @@ async fn name_of(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use tokio::io::AsyncReadExt;
 
     use super::*;
@@ -303,20 +294,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_timed_out_look_up_holds_its_place_until_nss_returns() {
-        let threads = Arc::new(AtomicUsize::new(0));
+        let lookups = Arc::new(Semaphore::new(MAX_LOOKUPS));
         let wait = Duration::from_millis(10);
         for uid in 0..MAX_LOOKUPS as u32 {
-            assert_eq!(name_of(uid, stuck, &threads, wait).await, None);
+            assert_eq!(name_of(uid, stuck, &lookups, wait).await, None);
         }
-        let past_cap = name_of(999, stuck, &threads, wait).await;
+        let past_cap = name_of(999, stuck, &lookups, wait).await;
         let calls = CALLS.load(Ordering::SeqCst);
         RELEASE.store(true, Ordering::SeqCst);
         assert_eq!(past_cap, None);
         assert_eq!(calls, MAX_LOOKUPS, "no look-up starts past the cap");
         let deadline = std::time::Instant::now() + TEST_WAIT;
-        while threads.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < deadline {
+        while lookups.available_permits() < MAX_LOOKUPS && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        assert_eq!(name_of(1, stuck, &threads, TEST_WAIT).await, Some("anna".into()));
+        assert_eq!(name_of(1, stuck, &lookups, TEST_WAIT).await, Some("anna".into()));
     }
 }

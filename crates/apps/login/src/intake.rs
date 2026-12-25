@@ -1,7 +1,6 @@
 //! Links to each user's hand-over socket, `/run/user/<uid>/reprise-rdp/handover.sock`, whose
 //! peer must run as that user: hand-overs go out with their sockets, viewer counts come back.
 
-use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::CString;
@@ -13,7 +12,7 @@ use std::os::unix::net::UnixStream as StdStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use repriselogin::fdpass::{self, FdFrameReader};
@@ -28,6 +27,7 @@ use zeroize::Zeroizing;
 
 use crate::daemon::Input;
 use crate::ipc;
+use crate::running::Running;
 
 const RUNTIME: &str = "/run/user";
 const DIR: &str = "reprise-rdp";
@@ -62,7 +62,10 @@ pub async fn open_at(dir: &Path, uid: u32) -> io::Result<UnixStream> {
     // On a thread of its own: a FUSE mount over the directory can hang the lookups and the
     // connect's permission check for good, and a caller's timeout then abandons that thread,
     // not the loop or the blocking pool.
-    let opening = Opening::begin(dir)?;
+    let Some(opening) = OPENING.hold(dir.to_owned()) else {
+        let why = format!("an earlier open of {} still runs", dir.display());
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, why));
+    };
     let (tx, rx) = oneshot::channel();
     let dir = dir.to_owned();
     std::thread::Builder::new().name("intake-open".into()).spawn(move || {
@@ -73,31 +76,9 @@ pub async fn open_at(dir: &Path, uid: u32) -> io::Result<UnixStream> {
     UnixStream::from_std(rx.await.map_err(io::Error::other)??)
 }
 
-/// The runtime directories with an open still on its thread.
-static OPENING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-
-/// A runtime directory's open on its thread. One per directory: a stalled open is abandoned
-/// with its thread and fds, so a user can strand at most one.
-struct Opening(PathBuf);
-
-impl Opening {
-    fn begin(dir: &Path) -> io::Result<Opening> {
-        let mut opening = lock(&OPENING);
-        if !opening.insert(dir.to_owned()) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                format!("an earlier open of {} still runs", dir.display()),
-            ));
-        }
-        Ok(Opening(dir.to_owned()))
-    }
-}
-
-impl Drop for Opening {
-    fn drop(&mut self) {
-        lock(&OPENING).remove(&self.0);
-    }
-}
+/// The runtime directories with an open still on its thread: a stalled one is abandoned with its
+/// thread and fds, so a user can strand at most one.
+static OPENING: LazyLock<Running<PathBuf>> = LazyLock::new(Running::default);
 
 /// An `O_PATH` fd of `dir`'s hand-over socket after checking it and both directories.
 fn socket_at(dir: &Path, uid: u32) -> io::Result<OwnedFd> {
@@ -914,7 +895,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_second_open_of_a_directory_is_refused_while_one_runs() {
         let (dir, _l) = runtime_dir();
-        let held = Opening::begin(dir.path()).unwrap();
+        let held = OPENING.hold(dir.path().to_owned()).unwrap();
         let e = open_at(dir.path(), own_uid()).await.unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::WouldBlock, "{e}");
         drop(held);

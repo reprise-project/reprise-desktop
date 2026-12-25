@@ -1,6 +1,5 @@
-use reprisebus::mutex::lock;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd};
@@ -11,8 +10,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -31,6 +28,7 @@ use reprise_login::ipc::{self, Gate, Paths, Server};
 use reprise_login::logind::{self, Ended, Inhibitor, Listing, Logind};
 use reprise_login::remembered::{Remembered, STATE_PATH};
 use reprise_login::remotepw::{self, STORE};
+use reprise_login::running::Running;
 use reprise_login::vt::{self, GREETER_VT};
 use reprise_login::worker::{FromWorker, LOG_FD, Mode, ToWorker, worker_main};
 use reprise_login::{accountwatch, pidfd, users};
@@ -249,8 +247,8 @@ async fn run() -> Result<(), String> {
         events: events.clone(),
         world: WorldCache::default(),
         users: UserList::default(),
-        listing_jobs: ListingJobs::default(),
-        name_job: OneJob::default(),
+        listing_jobs: Running::default(),
+        name_job: Running::default(),
         front: front.clone(),
         front_units: logind.front_units(),
         accounts: serve_account(input.clone()),
@@ -632,8 +630,9 @@ struct Runtime {
     events: Events,
     world: WorldCache,
     users: UserList,
-    listing_jobs: ListingJobs,
-    name_job: OneJob,
+    /// By uid.
+    listing_jobs: Running<u32>,
+    name_job: Running<()>,
     front: Rc<RefCell<Front>>,
     front_units: mpsc::UnboundedSender<FrontUnit>,
     accounts: Replies,
@@ -889,7 +888,7 @@ impl Runtime {
             }
             Effect::ResolveName { id, name } => {
                 let events = self.events.clone();
-                let Some(hold) = self.name_job.hold() else {
+                let Some(hold) = self.name_job.hold(()) else {
                     log::warn!("the last login name look-up still runs; the name counts as typed");
                     let failed = Input::Resolved { id, uid: None, failed: true };
                     let _ = events.send(Event::Input(failed));
@@ -1060,44 +1059,6 @@ impl UserList {
             Ok(users) => self.last = users,
             Err(e) => log::warn!("listing the accounts: {e}"),
         }
-    }
-}
-
-/// Uids with a look-up running, past its wait too, so a hanging NSS holds one job per user.
-#[derive(Clone, Default)]
-struct ListingJobs(Arc<Mutex<HashSet<u32>>>);
-
-impl ListingJobs {
-    fn hold(&self, uid: u32) -> Option<ListingHold> {
-        let added = lock(&self.0).insert(uid);
-        added.then(|| ListingHold(self.clone(), uid))
-    }
-}
-
-struct ListingHold(ListingJobs, u32);
-
-impl Drop for ListingHold {
-    fn drop(&mut self) {
-        lock(&self.0.0).remove(&self.1);
-    }
-}
-
-/// One job at a time, past its wait too, so NSS that hangs holds at most one thread for it.
-#[derive(Clone, Default)]
-struct OneJob(Arc<AtomicBool>);
-
-impl OneJob {
-    fn hold(&self) -> Option<OneJobHold> {
-        let free = self.0.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire);
-        free.is_ok().then(|| OneJobHold(self.clone()))
-    }
-}
-
-struct OneJobHold(OneJob);
-
-impl Drop for OneJobHold {
-    fn drop(&mut self) {
-        self.0.0.store(false, Ordering::Release);
     }
 }
 
@@ -2100,22 +2061,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_listing_look_up_runs_once_per_uid_until_its_job_ends() {
-        let jobs = ListingJobs::default();
-        let anna = jobs.hold(1001).expect("the first hold");
-        assert!(jobs.hold(1001).is_none(), "anna's job still runs");
-        let bert = jobs.hold(1002);
-        assert!(bert.is_some(), "another uid has its own");
-        drop(anna);
-        assert!(jobs.hold(1001).is_some(), "anna's job ended");
-    }
-
     #[tokio::test]
     async fn a_name_look_up_that_never_answers_counts_as_no_uid_and_holds_the_next() {
         let (release, held) = std::sync::mpsc::channel::<()>();
-        let names = OneJob::default();
-        let hold = names.hold().expect("the first hold");
+        let names = Running::default();
+        let hold = names.hold(()).expect("the first hold");
         let hung = move || {
             let _hold = hold;
             let _ = held.recv();
@@ -2125,7 +2075,7 @@ mod tests {
             resolve(7, Duration::from_millis(20), hung).await,
             Input::Resolved { id: 7, uid: None, failed: true }
         );
-        assert!(names.hold().is_none(), "the hung look-up still holds its thread");
+        assert!(names.hold(()).is_none(), "the hung look-up still holds its thread");
         assert_eq!(
             resolve(8, Duration::from_secs(5), || Ok(Some(1001))).await,
             Input::Resolved { id: 8, uid: Some(1001), failed: false }
