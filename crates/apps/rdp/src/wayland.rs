@@ -61,7 +61,7 @@ fn in_login_session(cgroup: &str, record: impl FnOnce(&str) -> String) -> Result
 }
 
 /// Connects to the session's compositor: the display [`connect_when_ready`] found, else (outside
-/// [`hand_over_mode`]) `WAYLAND_DISPLAY` or the user manager's. Blocks while it waits.
+/// [`hand_over_mode`]) `WAYLAND_DISPLAY`.
 pub fn connect() -> Result<Connection, String> {
     let found = FOUND.get().map(|f| f.display.as_str());
     connect_in(found, HAND_OVER.load(Ordering::Relaxed))
@@ -74,18 +74,7 @@ fn connect_in(found: Option<&str>, hand_over: bool) -> Result<Connection, String
     if hand_over {
         return Err(NOT_FOUND.into());
     }
-    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) {
-        return Connection::connect_to_env().map_err(|e| format!("no Wayland connection: {e}"));
-    }
-    static LEARNED: OnceLock<String> = OnceLock::new();
-    let name = match LEARNED.get() {
-        Some(name) => name.clone(),
-        None => {
-            let learned = learned_name()?;
-            LEARNED.get_or_init(|| learned).clone()
-        }
-    };
-    connect_to(&name)
+    Connection::connect_to_env().map_err(|e| format!("no Wayland connection: {e}"))
 }
 
 /// The pid of the process serving the session's display, from its socket's peer credentials.
@@ -94,8 +83,7 @@ pub fn compositor_pid() -> Result<u32, String> {
 }
 
 /// The logind session the compositor runs in; None when its cgroup names none. Kept once read, as
-/// the server ends with the display. An error while the display is not found; blocks as
-/// [`connect`] does.
+/// the server ends with the display. An error while the display is not found.
 pub fn compositor_session() -> Result<Option<String>, String> {
     static KEPT: OnceLock<Option<String>> = OnceLock::new();
     if let Some(found) = FOUND.get() {
@@ -331,32 +319,6 @@ fn retried<T>(
             }
         }
     }
-}
-
-/// The display name from the user manager's environment, read until it is there.
-fn learned_name() -> Result<String, String> {
-    let until = Instant::now() + SESSION_READY_WAIT;
-    zbus::block_on(async {
-        let bus = zbus::Connection::session().await.map_err(|e| format!("no session bus: {e}"))?;
-        loop {
-            match manager_environment(&bus).await {
-                Ok(env) => {
-                    if let Some(name) = display_name(&env) {
-                        log::info!("the session's display is {name}");
-                        return Ok(name);
-                    }
-                }
-                Err(e) => log::debug!("the user manager's environment: {e}"),
-            }
-            if Instant::now() >= until {
-                return Err(format!(
-                    "the session set no WAYLAND_DISPLAY within {} s",
-                    SESSION_READY_WAIT.as_secs()
-                ));
-            }
-            std::thread::sleep(POLL);
-        }
-    })
 }
 
 async fn manager_environment(bus: &zbus::Connection) -> zbus::Result<Vec<String>> {
