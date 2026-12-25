@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const SILVER: Scheme = Scheme {
     name: "silver",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0xBE, 0xBE, 0xBF),
         gradient_active_title: Color::rgb(0xC6, 0xC7, 0xC6),
         inactive_title: Color::rgb(0xFF, 0xFF, 0xFF),
@@ -11,29 +11,22 @@ pub const SILVER: Scheme = Scheme {
         title_text: Color::rgb(0x0D, 0x0F, 0x0F),
         inactive_title_text: Color::rgb(0xA0, 0x9F, 0x9F),
         button_face: Color::rgb(0xDF, 0xDE, 0xE3),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xF0, 0xF0, 0xE1),
         button_shadow: Color::rgb(0x9B, 0x9B, 0x9F),
         button_dk_shadow: Color::rgb(0x6E, 0x6D, 0x62),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x57, 0x55, 0x65),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0xB0, 0xB1, 0xBD),
         hilight_text: Color::rgb(0x00, 0x00, 0x00),
         gray_text: Color::rgb(0xAA, 0xA7, 0x96),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFD, 0xFF, 0xE0),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0xBA, 0xB5, 0xC5),
         menu_bar: Color::rgb(0xE0, 0xE0, 0xEA),
         hot_light: Color::rgb(0x3E, 0x5E, 0x9E),
         menu_band: Color::rgb(0x57, 0x55, 0x65),
         gradient_menu_band: Color::rgb(0x7A, 0x7A, 0x90),
         menu_band_top: Color::rgb(0x26, 0x25, 0x2E),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0x0D, 0x0F, 0x0F),

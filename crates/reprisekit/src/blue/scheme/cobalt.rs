@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const COBALT: Scheme = Scheme {
     name: "cobalt",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0x00, 0x33, 0x7C),
         gradient_active_title: Color::rgb(0x54, 0x8A, 0xDF),
         inactive_title: Color::rgb(0x71, 0x97, 0xC7),
@@ -11,29 +11,22 @@ pub const COBALT: Scheme = Scheme {
         title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         inactive_title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         button_face: Color::rgb(0xEB, 0xE9, 0xED),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xDC, 0xDF, 0xE4),
         button_shadow: Color::rgb(0xA7, 0xA6, 0xAA),
         button_dk_shadow: Color::rgb(0x85, 0x87, 0x8C),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x00, 0x00, 0x40),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0x00, 0x33, 0x7C),
         hilight_text: Color::rgb(0xFF, 0xFF, 0xFF),
         gray_text: Color::rgb(0xA7, 0xA6, 0xAA),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFF, 0xFF, 0xE1),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0x00, 0x33, 0x7C),
         menu_bar: Color::rgb(0xEB, 0xE9, 0xED),
         hot_light: Color::rgb(0x00, 0x00, 0x37),
         menu_band: Color::rgb(0x00, 0x28, 0x5F),
         gradient_menu_band: Color::rgb(0x2E, 0x64, 0xC0),
         menu_band_top: Color::rgb(0x00, 0x0F, 0x26),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),

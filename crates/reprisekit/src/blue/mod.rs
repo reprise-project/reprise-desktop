@@ -255,7 +255,7 @@ fn build(v: Tone, scale: i32) -> Style {
     let inks = v.scheme().inks;
     let style = Style::new(
         v.style_name(),
-        v.scheme().system.colors(),
+        v.scheme().system.clone(),
         metrics(v),
         caption_text(v),
         start_text(v),

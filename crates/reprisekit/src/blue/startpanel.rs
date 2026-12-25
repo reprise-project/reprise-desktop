@@ -675,7 +675,7 @@ mod tests {
             let mut p = p.clone();
             p.foot_labels = foot_labels(text, Grow::at(1));
             let l = layout(&p).scaled(1);
-            let mut s = *Variant::Blue.scheme();
+            let mut s = Variant::Blue.scheme().clone();
             (s.start_menu.band_ink, s.start_menu.band_shadow) = (ink, shadow);
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
             draw(&mut c, &s, text, &p, &l, None);

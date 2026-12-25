@@ -598,7 +598,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
     };
     let m = &s.start_menu;
     Scheme {
-        system: System {
+        system: ColorScheme {
             active_title: title.color(sys.active_title, false),
             gradient_active_title: title.color(sys.gradient_active_title, false),
             inactive_title: title.color(sys.inactive_title, true),

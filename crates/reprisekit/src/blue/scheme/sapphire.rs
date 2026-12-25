@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const SAPPHIRE: Scheme = Scheme {
     name: "sapphire",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0x33, 0x5E, 0xA8),
         gradient_active_title: Color::rgb(0x70, 0xB1, 0xEB),
         inactive_title: Color::rgb(0x6F, 0xA1, 0xD9),
@@ -11,29 +11,22 @@ pub const SAPPHIRE: Scheme = Scheme {
         title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         inactive_title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         button_face: Color::rgb(0xEB, 0xE9, 0xED),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xDC, 0xDF, 0xE4),
         button_shadow: Color::rgb(0xA7, 0xA6, 0xAA),
         button_dk_shadow: Color::rgb(0x85, 0x87, 0x8C),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x00, 0x00, 0x40),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0x33, 0x5E, 0xA8),
         hilight_text: Color::rgb(0xFF, 0xFF, 0xFF),
         gray_text: Color::rgb(0xA7, 0xA6, 0xAA),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFF, 0xFF, 0xE1),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0x33, 0x5E, 0xA8),
         menu_bar: Color::rgb(0xEB, 0xE9, 0xED),
         hot_light: Color::rgb(0x00, 0x00, 0x80),
         menu_band: Color::rgb(0x1C, 0x3A, 0x78),
         gradient_menu_band: Color::rgb(0x33, 0x5E, 0xA8),
         menu_band_top: Color::rgb(0x0A, 0x18, 0x38),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),

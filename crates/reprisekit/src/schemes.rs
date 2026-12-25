@@ -1369,8 +1369,8 @@ mod tests {
     #[test]
     fn every_blue_scheme_and_twins_text_is_4_5_to_1_on_its_fill() {
         for v in crate::blue::Tone::ALL {
-            let cs = v.scheme().system.colors();
-            for (what, ratio) in text_pairs(&cs) {
+            let cs = &v.scheme().system;
+            for (what, ratio) in text_pairs(cs) {
                 assert!(ratio >= 4.5, "{v:?}: {what} is 4.5:1 on its fill, got {ratio:.2}");
             }
         }
@@ -1379,7 +1379,7 @@ mod tests {
     #[test]
     fn every_blue_scheme_and_twins_links_are_4_5_to_1_on_the_face() {
         for v in crate::blue::Tone::ALL {
-            let cs = v.scheme().system.colors();
+            let cs = &v.scheme().system;
             let ratio = cs.hot_light.contrast(cs.button_face);
             assert!(ratio >= 4.5, "{v:?}: hot_light is 4.5:1 on the face, got {ratio:.2}");
         }

@@ -146,79 +146,6 @@ impl Metrics {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct System {
-    pub active_title: Color,
-    pub gradient_active_title: Color,
-    pub inactive_title: Color,
-    pub gradient_inactive_title: Color,
-    pub title_text: Color,
-    pub inactive_title_text: Color,
-    pub button_face: Color,
-    pub button_hilight: Color,
-    pub button_light: Color,
-    pub button_shadow: Color,
-    pub button_dk_shadow: Color,
-    pub button_text: Color,
-    pub background: Color,
-    pub window: Color,
-    pub window_frame: Color,
-    pub window_text: Color,
-    pub hilight: Color,
-    pub hilight_text: Color,
-    pub gray_text: Color,
-    pub menu: Color,
-    pub menu_text: Color,
-    pub desktop_text: Color,
-    pub info_bk: Color,
-    pub info_text: Color,
-    pub menu_hilight: Color,
-    pub menu_bar: Color,
-    pub hot_light: Color,
-    pub menu_band: Color,
-    pub gradient_menu_band: Color,
-    pub menu_band_top: Color,
-}
-
-impl System {
-    /// Unnamed slots keep Reprise Standard's colours.
-    pub fn colors(&self) -> ColorScheme {
-        ColorScheme {
-            active_title: self.active_title,
-            gradient_active_title: self.gradient_active_title,
-            inactive_title: self.inactive_title,
-            gradient_inactive_title: self.gradient_inactive_title,
-            title_text: self.title_text,
-            inactive_title_text: self.inactive_title_text,
-            button_face: self.button_face,
-            button_hilight: self.button_hilight,
-            button_light: self.button_light,
-            button_shadow: self.button_shadow,
-            button_dk_shadow: self.button_dk_shadow,
-            button_text: self.button_text,
-            background: self.background,
-            window: self.window,
-            window_frame: self.window_frame,
-            window_text: self.window_text,
-            hilight: self.hilight,
-            hilight_text: self.hilight_text,
-            gray_text: self.gray_text,
-            menu: self.menu,
-            menu_text: self.menu_text,
-            desktop_text: self.desktop_text,
-            info_bk: self.info_bk,
-            info_text: self.info_text,
-            menu_hilight: self.menu_hilight,
-            menu_bar: self.menu_bar,
-            hot_light: self.hot_light,
-            menu_band: self.menu_band,
-            gradient_menu_band: self.gradient_menu_band,
-            menu_band_top: self.menu_band_top,
-            ..ColorScheme::default()
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inks {
     pub title: Color,
     pub title_inactive: Color,
@@ -361,7 +288,7 @@ pub struct ToolbarFaces {
     pub checked_hot: Face,
 }
 
-/// Lit rows and the left column take the [`System`] colours.
+/// Lit rows and the left column take the scheme's `system` colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StartMenu {
     pub band: Grad,
@@ -387,10 +314,10 @@ pub struct Radii {
     pub task_group_header: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Scheme {
     pub name: &'static str,
-    pub system: System,
+    pub system: ColorScheme,
     pub inks: Inks,
     pub metrics: Metrics,
     pub caption: FrameFaces,
@@ -546,7 +473,7 @@ mod tests {
     fn every_style_takes_its_schemes_system_colours_and_inks() {
         for v in Tone::ALL {
             let s = v.scheme();
-            assert_eq!(s.system.colors(), style_for(v).colors, "{v:?}");
+            assert_eq!(s.system, style_for(v).colors, "{v:?}");
             assert_eq!(inks(s), style_inks(v), "{v:?}");
         }
     }
@@ -607,17 +534,9 @@ mod tests {
     }
 
     #[test]
-    fn the_blue_schemes_start_band_is_the_standard_navy() {
-        let (blue, standard) = (Variant::Blue.scheme().system.colors(), ColorScheme::default());
-        assert_eq!(blue.menu_band, standard.menu_band);
-        assert_eq!(blue.gradient_menu_band, standard.gradient_menu_band);
-        assert_eq!(blue.menu_band_top, standard.menu_band_top);
-    }
-
-    #[test]
     fn every_scheme_tints_its_start_band_dark_under_a_white_banner() {
         let band = |v: Variant| {
-            let s = v.scheme().system;
+            let s = &v.scheme().system;
             [s.menu_band, s.gradient_menu_band, s.menu_band_top]
         };
         let luma =

@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const CARBON: Scheme = Scheme {
     name: "carbon",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0xA4, 0x63, 0x13),
         gradient_active_title: Color::rgb(0xA4, 0x63, 0x13),
         inactive_title: Color::rgb(0x6F, 0xA1, 0xD9),
@@ -11,29 +11,22 @@ pub const CARBON: Scheme = Scheme {
         title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         inactive_title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         button_face: Color::rgb(0xEB, 0xE9, 0xED),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xDC, 0xDF, 0xE4),
         button_shadow: Color::rgb(0xA7, 0xA6, 0xAA),
         button_dk_shadow: Color::rgb(0x85, 0x87, 0x8C),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x18, 0x16, 0x13),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0xA4, 0x63, 0x13),
         hilight_text: Color::rgb(0xFF, 0xFF, 0xFF),
         gray_text: Color::rgb(0xA7, 0xA6, 0xAA),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFF, 0xFF, 0xE1),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0xA4, 0x63, 0x13),
         menu_bar: Color::rgb(0xEB, 0xE9, 0xED),
         hot_light: Color::rgb(0x3B, 0x1F, 0x00),
         menu_band: Color::rgb(0x24, 0x20, 0x1B),
         gradient_menu_band: Color::rgb(0xA4, 0x63, 0x13),
         menu_band_top: Color::rgb(0x00, 0x00, 0x00),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),

@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const OLIVE: Scheme = Scheme {
     name: "olive",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0x68, 0x7B, 0x4F),
         gradient_active_title: Color::rgb(0xC2, 0xD1, 0x9F),
         inactive_title: Color::rgb(0xD1, 0xD5, 0xB8),
@@ -11,29 +11,22 @@ pub const OLIVE: Scheme = Scheme {
         title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         inactive_title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         button_face: Color::rgb(0xEB, 0xEA, 0xD7),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xF0, 0xF0, 0xE1),
         button_shadow: Color::rgb(0xAA, 0xA7, 0x96),
         button_dk_shadow: Color::rgb(0x6E, 0x6D, 0x62),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x9A, 0xA8, 0xBB),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0x6C, 0x7A, 0x54),
         hilight_text: Color::rgb(0xFF, 0xFF, 0xFF),
         gray_text: Color::rgb(0xAA, 0xA7, 0x96),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFD, 0xFF, 0xE0),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0x6C, 0x7A, 0x54),
         menu_bar: Color::rgb(0xEB, 0xEA, 0xD7),
         hot_light: Color::rgb(0x06, 0x00, 0x7C),
         menu_band: Color::rgb(0x4B, 0x5A, 0x2A),
         gradient_menu_band: Color::rgb(0x6F, 0x86, 0x4E),
         menu_band_top: Color::rgb(0x1F, 0x26, 0x10),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),

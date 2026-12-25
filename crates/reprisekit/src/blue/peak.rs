@@ -66,16 +66,16 @@ mod tests {
     const H: i32 = 60;
 
     fn drawn(v: Tone, level: f64, hold: Option<f64>, enabled: bool, d: i32) -> Canvas {
-        let cs = v.scheme().system.colors();
+        let cs = &v.scheme().system;
         let pk = Peak { level, hold, enabled };
-        painter(v)(&pk, &cs, W, H, d)
+        painter(v)(&pk, cs, W, H, d)
     }
 
     const BLUE: Tone = Tone { variant: Variant::Blue, dark: false };
 
     #[test]
     fn the_ladder_lights_from_the_foot_with_paper_between_its_blocks() {
-        let paper = BLUE.scheme().system.colors().window.argb();
+        let paper = BLUE.scheme().system.window.argb();
         for d in [1, 2] {
             let c = drawn(BLUE, 0.5, None, true, d);
             let mid = W / 2 * d;
