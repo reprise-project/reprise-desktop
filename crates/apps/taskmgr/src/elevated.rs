@@ -181,8 +181,6 @@ struct SocketAsk {
     owners: HashMap<u64, Key>,
     out: Option<Receiver<Listed>>,
     took: Duration,
-    /// No thread could be started for the last ask, which is warned of once.
-    warned: bool,
 }
 
 /// The holders by inode.
@@ -571,13 +569,8 @@ impl Reader {
                 Ok(rx) => {
                     self.sockets.out = Some(rx);
                     self.sockets.looked_for = unnamed.iter().copied().collect();
-                    self.sockets.warned = false;
                 }
-                Err(e) if !self.sockets.warned => {
-                    log::warn!("no thread to ask the details helper for sockets: {e}");
-                    self.sockets.warned = true;
-                }
-                Err(_) => {}
+                Err(e) => log::warn!("no thread to ask the details helper for sockets: {e}"),
             }
         }
         let listed: HashSet<&Key> = procs.iter().collect();
