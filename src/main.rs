@@ -357,8 +357,9 @@ fn main() {
     reprisefs::malloc::pin_mmap_threshold();
     spawn::block_signals();
     // zbus logs every served call at info and Smithay its GL devices; both pass their spans to
-    // `log` under `tracing::span`. RUST_LOG turns them back on.
-    let filter = "info,zbus=warn,smithay=warn,tracing::span=warn";
+    // `log` under `tracing::span`, one with a field under its module. RUST_LOG turns them back on.
+    let filter = "info,zbus=warn,smithay=warn,smithay::wayland::output::handlers=error,\
+                  tracing::span=warn";
     reprisebus::journal::builder(filter, journal::init()).init();
     reprisebus::journal::log_panics();
     reprisekit::icontheme::set_svg_decoder(reprise_decode_protocol::svgclient::icon_decoder());
