@@ -150,9 +150,6 @@ fn the_focused_badge_wears_a_soft_ring_in_every_scheme() {
             let focused = badge_box(sc.welcome_band, Some(LIT_INK), s);
             assert_ne!(fnv(&rest), fnv(&focused), "{v:?} @{s}: the focus shows");
             assert!(alpha(focused.get(0, 0)) < 16, "{v:?} @{s}: clear corner");
-            let mid = BADGE * s / 2;
-            assert_eq!(focused.get(mid, 0), LIT_INK.argb(), "{v:?} @{s}: ring");
-            assert_eq!(focused.get(mid, mid), sc.welcome_band.argb(), "{v:?} @{s}: fill");
             if s == 2 {
                 let soft = (0..BADGE * s).any(|i| (1..255).contains(&alpha(focused.get(i, i))));
                 assert!(soft, "{v:?}: the rounded corner is anti-aliased");

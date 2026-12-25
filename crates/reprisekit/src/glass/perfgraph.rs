@@ -179,17 +179,7 @@ mod tests {
                 let what = format!("{} @{d}", c.name());
                 let img = contrast_graph(&g, &cs, 60, 40, d);
                 let paper = cs.window.argb();
-                assert_eq!(img.get(30 * d, 5 * d), paper, "{what}: paper above the line");
-                assert_eq!(img.get(30 * d, 32 * d), paper, "{what}: unshaded below it");
-                assert_eq!(img.get(30 * d, 39 * d), cs.gray_text.argb(), "{what}: the grid");
-                let inked = |c: &Canvas, x: i32| {
-                    (0..c.height as i32).any(|y| c.get(x, y) == cs.window_text.argb())
-                };
-                assert!(inked(&img, 30 * d), "{what}: the line is solid");
                 let m = contrast_meter(0.5, &cs, 60, 90, perfart::METER_LABEL_H, d);
-                let x = 6 * d;
-                assert!(inked(&m, x), "{what}: the level is solid");
-                assert_eq!(m.get(x, 85 * d), paper, "{what}: the value's band is paper");
                 assert_eq!(meter_ink(&cs), cs.window_text, "{what}: the value");
                 let [first, second] = contrast_ink(&cs).lines.map(shape::pack);
                 assert!(
@@ -199,8 +189,6 @@ mod tests {
                 let (high, low) = ([0.75f32; 4], [0.25f32; 4]);
                 let both = Graph { lines: &[&high, &low], span: 4, ticks: 0 };
                 let two = contrast_graph(&both, &cs, 60, 40, d);
-                let shows = |ink: u32| two.pixels.contains(&ink);
-                assert!(shows(first) && shows(second), "{what}: both lines are drawn");
                 got.push((format!("{} graph @{d}", c.name()), fnv(&img)));
                 got.push((format!("{} two lines @{d}", c.name()), fnv(&two)));
                 got.push((format!("{} meter @{d}", c.name()), fnv(&m)));

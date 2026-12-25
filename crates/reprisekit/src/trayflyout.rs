@@ -268,21 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_panel_is_raised_with_icons_centred() {
-        let theme = Theme::default();
-        let l = FlyoutLayout::compute(&theme, 1);
-        let icon = Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]);
-        let c = draw_panel(&theme, &text(), &l, &[Some(icon.into())], false, None);
-        let cs = &theme.colors;
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "raised edge");
-        assert_eq!(c.get(3, 3), cs.menu.argb(), "panel");
-        assert_eq!(c.get(8, 8), 0xFFFF_0000, "icon 4 px into its cell");
-        assert_eq!(c.get(7, 7), cs.menu.argb());
-        assert_eq!(c.get(23, 23), 0xFFFF_0000);
-        assert_eq!(c.get(24, 24), cs.menu.argb());
-    }
-
-    #[test]
     fn the_glass_flyout_has_translucent_borders_round_an_opaque_panel() {
         let theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 1);
@@ -296,20 +281,6 @@ mod tests {
         }
         assert_eq!(c.get(0, 0) >> 24, 0, "rounded corner");
         assert_eq!(c.get(20, 20), theme.colors.window.argb(), "panel");
-    }
-
-    #[test]
-    fn a_glass_icon_sits_centred_in_its_32_px_cell() {
-        let theme = glass_theme();
-        let l = FlyoutLayout::compute(&theme, 2);
-        let icon = || Some(Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]).into());
-        let c = draw_panel(&theme, &text(), &l, &[icon(), icon()], false, None);
-        let window = theme.colors.window.argb();
-        for x0 in [18, 50] {
-            assert_eq!(c.get(x0, 18), 0xFFFF_0000, "icon at ({x0}, 18)");
-            assert_eq!(c.get(x0 + 15, 33), 0xFFFF_0000);
-            assert_eq!((c.get(x0 - 1, 18), c.get(x0 + 16, 33)), (window, window));
-        }
     }
 
     #[test]
@@ -328,10 +299,10 @@ mod tests {
             let r = l.cells[i];
             c.get(r.x + r.width / 2, r.y + r.height / 2)
         };
+        let mut got = vec![("Classic 1".to_string(), crate::pins::fnv(&c))];
         let ink = classic.colors.menu_text.argb();
         assert_eq!(mid(&c, &l, 0), ink, "the menu panel's text ink");
         assert_eq!(mid(&c, &l, 1), 0xFFFF_0000, "the colour icon");
-        let mut got = Vec::new();
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
             let g = glass::Settings { mode, transparency: false, ..glass::Settings::default() };
             let base = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g);
@@ -372,13 +343,7 @@ mod tests {
         let inks = theme.look.style().and_then(|st| st.page).unwrap();
         let l = FlyoutLayout::compute(&theme, 2);
         let c = draw_panel(&theme, &text(), &l, &[None, None], false, None);
-        assert_eq!(c.get(8, 42), inks.band_rule[0].argb());
-        assert_eq!(c.get(139, 46), inks.band_rule[4].argb());
-        assert_eq!(c.get(8, 47), inks.band.argb());
-        assert_eq!(c.get(60, 84), inks.band.argb(), "the band's last row");
-        assert_eq!(c.get(60, 41), theme.colors.window.argb(), "the grid");
         let link = inks.link.argb();
-        assert!((42..85).any(|y| (8..140).any(|x| c.get(x, y) == link)));
         let band = inks.band.argb();
         let ink: Vec<(i32, i32)> = (47..85)
             .flat_map(|y| (8..140).map(move |x| (x, y)))

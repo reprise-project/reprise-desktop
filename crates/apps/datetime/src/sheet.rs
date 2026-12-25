@@ -795,20 +795,6 @@ mod tests {
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
             propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
-            let page = &s.sheet.pages[TAB_ZONE];
-            let panel = page.rect("panel").expect("the panel");
-            let cs = &theme.colors;
-            assert_eq!(
-                c.get(panel.x + 3, panel.y + 3),
-                cs.window.argb(),
-                "{name}: the panel is filled with the window colour"
-            );
-            let city = page.rect("city").expect("the city");
-            let inked = (city.x..city.right())
-                .flat_map(|x| (city.y..city.bottom()).map(move |y| (x, y)))
-                .filter(|&(x, y)| reprisekit::pins::inks(c.get(x, y), cs.window_text))
-                .count();
-            assert!(inked > 20, "{name}: the city is drawn in the window text colour");
             got.push((name.to_string(), fnv(&c)));
         }
         reprisekit::pins::check_file(

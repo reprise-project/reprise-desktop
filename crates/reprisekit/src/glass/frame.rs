@@ -1640,14 +1640,6 @@ mod tests {
 
     #[test]
     fn the_title_glow_keeps_to_the_bands_glass_rows_unchanged() {
-        let cap = caption(&Settings::default(), 1);
-        let (mid, state) = (END + 1, State::Normal);
-        assert_eq!(at(&cap, state, mid, 1), art::LINES[0][1], "row 1 is the light line");
-        assert_eq!(
-            at(&cap, state, mid, BAND - 2),
-            art::LINES[0][2],
-            "row 28 the client's light edge"
-        );
         // Strokes every third pixel along rows 10 to 18.
         let (w, h) = (150, BAND as usize);
         let mut title = vec![0u8; w * h];

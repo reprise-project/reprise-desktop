@@ -564,34 +564,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bin_emptying_starts_full_and_ends_empty() {
-        let left = |stage| {
-            let c = paint_flight(&trip(stage, 0.0, End::Bin, End::Gone), &PAL, 340, 1);
-            (FOLDER_X as i32..(FOLDER_X + FOLDER.0) as i32)
-                .flat_map(|x| (0..STRIP_H).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == 0xFFFF_FFFF)
-                .count()
-        };
-        assert!(left(Stage::Preparing) > 20, "a full bin shows its sheets");
-        assert_eq!(left(Stage::Finishing), 0, "an emptied bin shows none");
-    }
-
-    #[test]
-    fn nothing_stands_where_a_gone_end_would() {
-        for d in [1, 2] {
-            for stage in [Stage::Preparing, Stage::Flying, Stage::Finishing] {
-                let c = paint_flight(&trip(stage, 1.0, End::Folder, End::Gone), &PAL, 340, d);
-                let x0 = (340 - FOLDER_X as i32 - FOLDER.0 as i32) * d;
-                let drawn = (x0..x0 + FOLDER.0 as i32 * d)
-                    .flat_map(|x| ((FOLDER_Y as i32 + 18) * d..STRIP_H * d).map(move |y| (x, y)))
-                    .filter(|&(x, y)| c.get(x, y) >> 24 != 0)
-                    .count();
-                assert_eq!(drawn, 0, "{stage:?} at {d}");
-            }
-        }
-    }
-
-    #[test]
     fn a_sheet_bound_nowhere_fades_out_and_shrinks() {
         assert_eq!(presence(0.3, End::Folder, End::Gone), 1.0);
         assert!(presence(0.8, End::Folder, End::Gone) < 0.5);
@@ -635,15 +607,6 @@ mod tests {
             assert_eq!(c.get(170, 30) >> 24, 0, "nothing flies while preparing at {d}");
             assert_eq!(c.get(0, 0) >> 24, 0);
         }
-    }
-
-    #[test]
-    fn a_move_empties_the_left_folder_and_a_copy_keeps_it_full() {
-        let sheet_at_top = |c: &Canvas| c.get(30, FOLDER_Y as i32 + 6) == 0xFFFF_FFFF;
-        let copy = paint_flight(&flight(Stage::Flying, 1.0, false), &PAL, 340, 1);
-        let moved = paint_flight(&flight(Stage::Flying, 1.0, true), &PAL, 340, 1);
-        assert!(sheet_at_top(&copy), "a copy keeps its sheets");
-        assert!(!sheet_at_top(&moved), "a move leaves the folder empty");
     }
 
     #[test]

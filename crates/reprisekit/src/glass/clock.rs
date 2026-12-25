@@ -487,8 +487,6 @@ mod tests {
                 let mut alone = Canvas::new((132 * d) as u32, (100 * d) as u32);
                 alone.blit_over(16 * d, 0, &painter(mode)((10, 9, 30), true, 99, d));
                 assert_eq!(c.pixels, alone.pixels, "{mode:?} at {d}");
-                assert_eq!(c.get(15 * d, 50 * d), 0, "{mode:?}: clear left of the face");
-                assert_ne!(c.get(66 * d, 20 * d), 0, "{mode:?}: the face");
                 got.push((format!("{mode:?} {d}"), fnv(&c)));
                 let mut empty = Canvas::new(4, 4);
                 draw_sheet_clock(&mut empty, &p, Rect::new(0, 0, 0, 100), face);

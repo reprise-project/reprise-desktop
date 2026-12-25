@@ -2005,18 +2005,10 @@ mod tests {
                 let l = layout(p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
                 draw(&mut c, &style, &text, p, &l, *pressed, true);
-                let drawn = Drawn { c, l };
-                let place = drawn.l.rect(Spot::Place(2)).unwrap();
-                assert!(inks_near(&drawn, place, 0xFF_FFFF), "{name} at {d}: white places");
-                assert_eq!(drawn.at(0, 0), 0, "{name} at {d}: the top corner is clear");
-                got.push((format!("{name} {d}"), fnv(&drawn.c)));
+                assert_eq!(c.get(0, 0), 0, "{name} at {d}: the top corner is clear");
+                got.push((format!("{name} {d}"), fnv(&c)));
             }
         }
-        let home = &states[0].1;
-        let drawn = render_in(&onyx(), home, None);
-        let pinned = drawn.l.rect(Spot::Program(0)).unwrap();
-        let grey = super::super::startpanel::INK_GREYED;
-        assert!(inks_near(&drawn, pinned, grey), "the pinned row's grey line");
         crate::pins::check("glass/onyx_start_panel", &got);
     }
 

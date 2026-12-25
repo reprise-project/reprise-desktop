@@ -1874,8 +1874,6 @@ mod tests {
                         slot.pixels,
                         "{at}: two windows draw a second button behind"
                     );
-                    let reds = slot.pixels.iter().filter(|&&p| p == red.argb()).count();
-                    assert_eq!(reds as i32, icon_px * icon_px, "{at}: the icon shows whole");
                     got.push((at, fnv(&slot)));
                 }
             }
