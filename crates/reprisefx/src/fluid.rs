@@ -6,11 +6,11 @@ use std::cell::Cell;
 use reprisekit::fluid::{DYE_DIV, Force, Look, PRESSURE_ITERS, Profile, SIM_DIV};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::Texture;
-use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
+use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, ffi,
 };
-use smithay::backend::renderer::utils::{CommitCounter, DamageSet, OpaqueRegions};
+use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Rectangle, Scale, Size, Transform};
 
@@ -758,24 +758,8 @@ impl Element for FluidElement {
         self.geometry
     }
 
-    fn damage_since(
-        &self,
-        scale: Scale<f64>,
-        commit: Option<CommitCounter>,
-    ) -> DamageSet<i32, Physical> {
-        if commit == Some(self.commit) {
-            DamageSet::default()
-        } else {
-            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
-        }
-    }
-
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         OpaqueRegions::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
-    }
-
-    fn kind(&self) -> Kind {
-        Kind::Unspecified
     }
 }
 
@@ -814,10 +798,6 @@ impl RenderElement<GlesRenderer> for FluidElement {
         );
         frame.with_context(|gl| units(gl, &[0; 3]))?;
         drawn
-    }
-
-    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        None
     }
 }
 

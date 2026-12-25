@@ -8,13 +8,11 @@ use reprisekit::backdrop::Lift;
 use reprisekit::glass::tint::{self, Surface};
 use reprisekit::glass::{Material, Settings, Style, streak};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
+use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform,
 };
-use smithay::backend::renderer::utils::{
-    CommitCounter, DamageBag, DamageSet, DamageSnapshot, OpaqueRegions,
-};
+use smithay::backend::renderer::utils::{CommitCounter, DamageBag, DamageSet, DamageSnapshot};
 use smithay::backend::renderer::{Frame, FrameContext, ImportMem, Texture};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform};
@@ -477,16 +475,8 @@ impl Element for GlassElement {
         })
     }
 
-    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        OpaqueRegions::default()
-    }
-
     fn alpha(&self) -> f32 {
         self.alpha
-    }
-
-    fn kind(&self) -> Kind {
-        Kind::Unspecified
     }
 
     /// Glass over a source draws from its picture like any texture; without one it copies the frame beneath it.
@@ -700,9 +690,5 @@ impl RenderElement<GlesRenderer> for GlassElement {
             }
         }
         Ok(())
-    }
-
-    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        None
     }
 }
