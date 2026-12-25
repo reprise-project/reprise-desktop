@@ -919,13 +919,7 @@ impl Explorer {
             Ok(plan) => plan,
             Err(refused) => return self.exec_refused(&refused, ctx),
         };
-        let played = play_argvs(&app, &plan, paths, || {
-            let runtime = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
-                .filter(|d| d.is_absolute())
-                .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
-            write_playlist(&runtime, paths)
-        });
-        match played {
+        match play_argvs(&app, &plan, paths) {
             Ok(argvs) => self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name),
             Err(refused) => self.exec_refused(&refused, ctx),
         }
@@ -3776,16 +3770,12 @@ fn playlist<'a>(
     Some((mime, paths.collect()))
 }
 
-/// The command lines Play starts `app` (planned as `plan`) with on `paths`, songs in playing order.
-/// One that opens many files gets them all ([`plays_last_handed`] last first), one that opens one
-/// file at a time gets them as one list written by `list` when it takes playlists, else the first
-/// song, and one whose command takes no file starts bare, as Open starts it. An AppImage's entry is
-/// refused as [`reprisefs::apps::open_argv`] refuses it.
+/// For `paths` in playing order: [`plays_last_handed`] gets them last first, and a program that
+/// opens one file at a time the first alone.
 pub(crate) fn play_argvs(
     app: &reprisefs::apps::AppEntry,
     plan: &reprisefs::apps::LaunchPlan,
     paths: &[PathBuf],
-    list: impl FnOnce() -> std::io::Result<PathBuf>,
 ) -> Result<Vec<Vec<std::ffi::OsString>>, reprisefs::apps::ExecRefused> {
     reprisefs::apps::refuse_asking(app)?;
     let mut argvs = match plan.open_argvs(paths) {
@@ -3796,19 +3786,9 @@ pub(crate) fn play_argvs(
         let last_first: Vec<PathBuf> = paths.iter().rev().cloned().collect();
         return Ok(plan.open_argvs(&last_first));
     }
-    let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
-    if argvs.len() > 1 && !takes_lists {
-        log::info!("explorer: {} opens one file and no playlist: playing the first song", app.name);
-        argvs.truncate(1);
-    }
     if argvs.len() > 1 {
-        match list() {
-            Ok(list) => argvs = vec![plan.open_argv(&list)],
-            Err(e) => {
-                log::warn!("explorer: no playlist to play, playing the first song: {e}");
-                argvs.truncate(1);
-            }
-        }
+        log::info!("explorer: {} opens one file at a time: playing the first song", app.name);
+        argvs.truncate(1);
     }
     Ok(argvs)
 }
@@ -3824,65 +3804,4 @@ fn run_question() -> reprisefs::program::Confirm {
 fn plays_last_handed(app: &reprisefs::apps::AppEntry) -> bool {
     let program = reprisefs::recent::program_of(&reprisefs::apps::exec_argv(&app.exec_line));
     app.id.stem() == "org.gnome.Rhythmbox3" || program.as_deref() == Some("rhythmbox")
-}
-
-/// The types a program declares to take [`write_playlist`]'s list.
-const PLAYLIST_TYPES: &[&str] = &["audio/x-mpegurl", "audio/mpegurl"];
-
-/// How many of Play all's playlists stay in the runtime dir, the newest: a player started a moment
-/// ago may not have opened its list yet.
-const PLAYLISTS_KEPT: usize = 4;
-
-/// The playlist Play all hands a program that opens one file at a time and takes playlists: an
-/// M3U list of `paths` in `dir` (`$XDG_RUNTIME_DIR`), under a name of its own, so a second Play
-/// all cannot change the list a first player has yet to open; older lists are pruned
-/// ([`prune_playlists`]). A path that is not UTF-8 or holds a line break is left out, as it cannot
-/// be one line of the list; with none left, nothing is written.
-pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<PathBuf> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    static WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let lines: Vec<&str> =
-        (paths.iter().filter_map(|p| p.to_str())).filter(|p| !p.contains(['\n', '\r'])).collect();
-    if lines.is_empty() {
-        return Err(std::io::Error::other("no path fits on a playlist line"));
-    }
-    let text = format!("#EXTM3U\n{}\n", lines.join("\n"));
-    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let now = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
-        .unwrap_or_default()
-        .as_nanos();
-    let list = dir.join(format!("reprise-play-all-{now}-{}-{n}.m3u8", std::process::id()));
-    let mut file =
-        (std::fs::File::options().write(true).create_new(true).mode(0o600)).open(&list)?;
-    if let Err(e) = file.write_all(text.as_bytes()) {
-        let _ = std::fs::remove_file(&list);
-        return Err(e);
-    }
-    prune_playlists(dir, &list);
-    Ok(list)
-}
-
-/// Removes all but the [`PLAYLISTS_KEPT`] newest of [`write_playlist`]'s lists in `dir`, by their
-/// names, which lead with the time they were written, and the single list of an older build.
-/// `new`, the list just written, always stays: a clock stepped back sorts it among the oldest.
-fn prune_playlists(dir: &Path, new: &Path) {
-    let _ = std::fs::remove_file(dir.join("reprise-play-all.m3u8"));
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut lists: Vec<PathBuf> = (entries.flatten())
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("reprise-play-all-") && name.ends_with(".m3u8")
-        })
-        .map(|e| e.path())
-        .filter(|p| p != new)
-        .collect();
-    lists.sort_unstable_by(|a, b| b.cmp(a));
-    for old in lists.into_iter().skip(PLAYLISTS_KEPT - 1) {
-        let _ = std::fs::remove_file(old);
-    }
 }
