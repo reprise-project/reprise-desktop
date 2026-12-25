@@ -4,7 +4,7 @@
 //! program for with shell rules, so those get a lone command after `/usr/bin/env --`. ghostty execs
 //! whatever follows `-e`, a lone argument included.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use super::Refusal;
@@ -82,7 +82,9 @@ pub(crate) fn wrap_in(
         }
         CommandForm::ShellString(option) => {
             terminal.push(option.into());
-            terminal.push(shell_quoted(&argv));
+            // As `g_shell_parse_argv` reads it.
+            let words: Vec<_> = argv.iter().map(|a| crate::ops::shell_quoted(a)).collect();
+            terminal.push(words.join(OsStr::new(" ")));
         }
     }
     terminal
@@ -91,26 +93,6 @@ pub(crate) fn wrap_in(
 /// On its own this opens a shell in the working directory it is started in.
 pub fn terminal_argv(terminal: &str) -> Vec<OsString> {
     super::split_exec(terminal, |_| Vec::new())
-}
-
-/// For `g_shell_parse_argv`: each argument in single quotes, a quote inside one as `'\''`.
-fn shell_quoted(argv: &[OsString]) -> OsString {
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    let mut out = Vec::new();
-    for (i, arg) in argv.iter().enumerate() {
-        if i > 0 {
-            out.push(b' ');
-        }
-        out.push(b'\'');
-        for &b in arg.as_bytes() {
-            match b {
-                b'\'' => out.extend_from_slice(b"'\\''"),
-                b => out.push(b),
-            }
-        }
-        out.push(b'\'');
-    }
-    OsString::from_vec(out)
 }
 
 #[cfg(test)]

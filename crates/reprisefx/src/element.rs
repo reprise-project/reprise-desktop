@@ -347,7 +347,7 @@ impl Glass {
 }
 
 /// The target pixels `r` (output pixels) touches when each target pixel is `k` output pixels.
-fn shrink(r: Rectangle<i32, Physical>, k: i32) -> Rectangle<i32, Physical> {
+pub fn shrink(r: Rectangle<i32, Physical>, k: i32) -> Rectangle<i32, Physical> {
     let (x0, y0) = (r.loc.x.div_euclid(k), r.loc.y.div_euclid(k));
     let x1 = (r.loc.x + r.size.w + k - 1).div_euclid(k);
     let y1 = (r.loc.y + r.size.h + k - 1).div_euclid(k);

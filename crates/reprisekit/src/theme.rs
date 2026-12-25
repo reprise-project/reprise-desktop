@@ -38,6 +38,12 @@ impl Color {
         Some(Color::rgb(parts[0], parts[1], parts[2]))
     }
 
+    /// Darkened by `k`, out of 1.
+    pub(crate) fn shaded(self, k: f64) -> Color {
+        let f = |v: u8| (f64::from(v) * (1.0 - k)).round() as u8;
+        Color::rgb(f(self.r), f(self.g), f(self.b))
+    }
+
     /// What an XOR-drawn line leaves on this colour, as a focus ring's dots over the highlight.
     pub const fn inverted(self) -> Color {
         Color::rgb(255 - self.r, 255 - self.g, 255 - self.b)

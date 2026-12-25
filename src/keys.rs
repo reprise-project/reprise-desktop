@@ -1,6 +1,7 @@
 //! Key symbols and modifier bits for binds, the key route and the config.
 
 use reprisekit::chordkey::Layouts;
+pub use reprisekit::keycap::{key_char, to_lower};
 pub use smithay::input::keyboard::keysyms::*;
 use smithay::input::keyboard::{Keycode, ModifiersState, xkb};
 
@@ -26,20 +27,6 @@ pub fn mask(m: &ModifiersState) -> u32 {
     .into_iter()
     .filter(|(on, _)| *on)
     .fold(0, |acc, (_, bit)| acc | bit)
-}
-
-// A pure function on a value; xkbcommon is linked through Smithay.
-unsafe extern "C" {
-    safe fn xkb_keysym_to_lower(ks: u32) -> u32;
-}
-
-pub fn to_lower(sym: u32) -> u32 {
-    xkb_keysym_to_lower(sym)
-}
-
-/// None for a function key.
-pub fn key_char(sym: u32) -> Option<char> {
-    smithay::input::keyboard::Keysym::new(sym).key_char()
 }
 
 /// F13 to F24, for keymaps that give those keys other keysyms (evdev's F22 is XF86TouchpadOn): a

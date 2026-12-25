@@ -11,8 +11,9 @@
 //! A folder with neither (one put back from the Recycle Bin, or left by an older version) holds
 //! only the person's files.
 
-use crate::archivecopy::{cstring, get_xattr, remove_xattr, set_xattr};
+use crate::archivecopy::{get_xattr, remove_xattr, set_xattr};
 use crate::ops::at;
+use crate::ops::at::c_path;
 use std::collections::HashMap;
 use std::ffi::{CStr, OsStr, OsString};
 use std::fs::{File, Metadata};
@@ -67,7 +68,7 @@ fn boot() -> io::Result<Vec<u8>> {
 /// Marks the empty scratch folder `dir`, which only this program knows of. On a file system that
 /// takes no mark nothing in it is erased later.
 pub(super) fn begin(dir: &Path) {
-    let marked = boot().and_then(|boot| set_xattr(&cstring(dir)?, UNFINISHED, &boot));
+    let marked = boot().and_then(|boot| set_xattr(&c_path(dir)?, UNFINISHED, &boot));
     if let Err(e) = marked {
         log::warn!("archive: {} takes no mark: {e}", dir.display());
     }
@@ -75,7 +76,7 @@ pub(super) fn begin(dir: &Path) {
 
 /// Whether no program was told of the scratch folder `dir` yet, so all in it is Reprise's.
 pub(super) fn unfinished(dir: &Path) -> bool {
-    let mark = cstring(dir).ok().and_then(|d| get_xattr(&d, UNFINISHED));
+    let mark = c_path(dir).ok().and_then(|d| get_xattr(&d, UNFINISHED));
     mark.is_some_and(|m| boot().is_ok_and(|b| m.as_os_str().as_bytes() == b))
 }
 
@@ -98,7 +99,7 @@ pub(super) fn finish(dir: &Path) -> io::Result<()> {
         log::warn!("archive: no record of the copies in {}: {e}", dir.display());
         let _ = std::fs::remove_file(record_of(dir));
     }
-    remove_xattr(&cstring(dir)?, UNFINISHED)
+    remove_xattr(&c_path(dir)?, UNFINISHED)
 }
 
 /// Whether the finished scratch folder `dir` has its record.
@@ -641,9 +642,9 @@ mod tests {
                 }
                 fs::write(record_of(dir), record).unwrap();
             }
-            Mark::EarlierBoot => set_xattr(&cstring(dir).unwrap(), UNFINISHED, b"other").unwrap(),
+            Mark::EarlierBoot => set_xattr(&c_path(dir).unwrap(), UNFINISHED, b"other").unwrap(),
             Mark::Recorded => finish(dir).unwrap(),
-            Mark::Neither => remove_xattr(&cstring(dir).unwrap(), UNFINISHED).unwrap(),
+            Mark::Neither => remove_xattr(&c_path(dir).unwrap(), UNFINISHED).unwrap(),
         }
         settled_clock();
         let date = |p: &Path| fs::metadata(p).and_then(|m| m.modified());

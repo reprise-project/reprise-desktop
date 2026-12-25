@@ -91,7 +91,7 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     let mut out = Vec::new();
     let ssid = s.bytes("802-11-wireless", "ssid");
     if !ssid.is_empty() {
-        out.push((SSID, hex(ssid)));
+        out.push((SSID, reprisefs::checksum::hex(ssid)));
     }
     if s.0.contains_key(WIRELESS_SECURITY) {
         out.push((KEY_MGMT, s.text(WIRELESS_SECURITY, "key-mgmt").to_owned()));
@@ -182,17 +182,13 @@ fn group_digest(g: &Group, skip: impl Fn(&str) -> bool) -> String {
     digest(parts.iter().map(Vec::as_slice))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     for p in parts {
         h.update(p);
     }
-    hex(&h.finalize())
+    reprisefs::checksum::hex(&h.finalize())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

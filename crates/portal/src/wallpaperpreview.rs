@@ -12,6 +12,7 @@ use image::metadata::Orientation;
 
 use repriseapp::decode::{Budget, HelperDecoder, Unread};
 use reprisefs::pictures::{Format, oriented, quarter_turned};
+use reprisekit::icontheme::ADAM7;
 use reprisekit::raster::Canvas;
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 
@@ -103,18 +104,6 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     }
     Ok(oriented(shrink.canvas(), orientation))
 }
-
-/// Each Adam7 pass's column step and offset, then its row step and offset, in the order its rows
-/// are stored.
-const ADAM7: [(u32, u32, u32, u32); 7] = [
-    (8, 0, 8, 0),
-    (8, 4, 8, 0),
-    (4, 0, 8, 4),
-    (4, 2, 4, 0),
-    (2, 0, 4, 2),
-    (2, 1, 2, 0),
-    (1, 0, 2, 1),
-];
 
 /// A grey or RGB JPEG at the smallest DCT scale (1/8 to 1) covering its preview, as the desktop
 /// decodes one under Stretch, Fill or Fit; a CMYK one whole, as the desktop does.

@@ -42,6 +42,11 @@ pub fn keysym(name: &str) -> Option<u32> {
     (sym != 0).then_some(sym)
 }
 
+pub fn to_lower(sym: u32) -> u32 {
+    // SAFETY: a pure function on a value.
+    unsafe { xkb_keysym_to_lower(sym) }
+}
+
 /// None for a function key.
 pub fn key_char(sym: u32) -> Option<char> {
     // SAFETY: a pure function on a value.

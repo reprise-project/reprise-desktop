@@ -2,9 +2,9 @@
 //! convention, and a folder's look in its `.directory`. A file system without user attributes (FAT,
 //! network shares) answers `None` to every read.
 
+use crate::ops::at::c_path;
 use std::ffi::CString;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -19,11 +19,6 @@ pub const KEYWORDS: &str = "user.xdg.tags";
 pub const COMMENTS: &str = "user.xdg.comment";
 
 pub const SUMMARY_KEYS: [&str; 6] = [TITLE, SUBJECT, AUTHOR, CATEGORY, KEYWORDS, COMMENTS];
-
-fn c_path(path: &Path) -> io::Result<CString> {
-    CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
-}
 
 fn c_name(name: &str) -> io::Result<CString> {
     CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "name holds a NUL"))

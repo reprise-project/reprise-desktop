@@ -503,7 +503,7 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     ctx.begin(&output, Settings::default(), Quality::Full, Hold::No);
     let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
     let reads = ctx.reads_on(&scene, area, seen, 1.0, &[]);
-    let cuts = pieces(reads.iter().filter_map(|r| r.feed).map(|f| shrunk(f, 2)));
+    let cuts = pieces(reads.iter().filter_map(|r| r.feed).map(|f| reprisefx::shrink(f, 2)));
     assert_eq!(cuts.len(), 2, "the two glasses read apart: {cuts:?}");
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     ctx.update_backdrop(&mut renderer, &scene, &output, clear, true);
@@ -918,9 +918,10 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
         b[&("test".into(), lower)].backdrop.texture.size()
     };
     let f = held_texel(&Settings::default(), 1.0);
-    let r = shrunk(held, f);
+    let r = reprisefx::shrink(held, f);
     let snapped = Rectangle::new(r.loc.upscale(f), r.size.upscale(f));
-    let texels = shrunk(snapped.intersection(Rectangle::from_size(seen)).unwrap(), 2).size;
+    let texels =
+        reprisefx::shrink(snapped.intersection(Rectangle::from_size(seen)).unwrap(), 2).size;
     assert_eq!(
         size(&ctx),
         (texels.w, texels.h).into(),
