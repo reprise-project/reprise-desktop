@@ -467,7 +467,7 @@ pub struct CellTip {
 }
 
 /// A column title held for a move: `live` once the pointer has gone past [`MOVE_PX`], `gap` the
-/// edge it drops at ([`ListView::move_gap`]).
+/// edge it drops at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnMove {
     pub from: usize,
@@ -931,19 +931,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         true
     }
 
-    /// The whole text of the cell at (`x`, `y`) when its column cuts it short as [`draw`] shows it.
-    pub fn cell_tip(
-        &self,
-        lay: &Layout,
-        x: i32,
-        y: i32,
-        text: &TextRenderer,
-        px: u32,
-    ) -> Option<String> {
-        let (row, col) = self.cut_cell_at(lay, x, y, text, px)?;
-        Some(self.rows.cell(row, col).into_owned())
-    }
-
     /// The row and column of the text cell at (`x`, `y`), if its column cuts it short.
     fn cut_cell_at(
         &self,
@@ -1342,12 +1329,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         m.live && m != before
     }
 
-    /// The column edge, `1..=n`, a held title drops at; `None` before it goes live or where the
-    /// drop leaves it in place.
-    pub fn move_gap(&self, lay: &Layout) -> Option<usize> {
-        self.gap_for(lay, self.moving?)
-    }
-
+    /// The column edge, `1..=n`, that the held title `m` drops at; `None` before it goes live or
+    /// where the drop leaves it in place.
     fn gap_for(&self, lay: &Layout, m: ColumnMove) -> Option<usize> {
         if !m.live || lay.header.width <= 0 {
             return None;

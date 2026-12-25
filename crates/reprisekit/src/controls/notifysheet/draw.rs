@@ -9,10 +9,9 @@ use crate::shape::{pack, rounded, scale, unpack};
 use crate::style::{NotifyLook, SQUIRCLE_ROUND, SheetShape, State, Well};
 use crate::text::{Align, Cut, TextRenderer};
 use crate::textedit::{Caret, Preedit, TextEdit};
-use crate::theme::{Color, Theme};
+use crate::theme::Theme;
 
 use super::SheetLayout;
-use super::glass::SheetGlass;
 use super::layout::{BADGE_ICON_IN, PILL_PAD};
 
 /// Device px.
@@ -98,22 +97,6 @@ fn pill_state(hit: NotifyHit, pushed: Option<NotifyHit>, hot: Option<NotifyHit>)
     } else {
         State::Normal
     }
-}
-
-/// Draw `lay` with `pushed` held down and `hot` lit; while `hot` is set the rim lifts and the
-/// close button shows. `tint` is for a look that colours the sheet.
-#[expect(clippy::too_many_arguments)]
-pub fn draw_sheet(
-    theme: &Theme,
-    text: &TextRenderer,
-    lay: &SheetLayout,
-    icons: SheetIcons,
-    tint: Option<Color>,
-    pushed: Option<NotifyHit>,
-    hot: Option<NotifyHit>,
-    reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
-) -> Canvas {
-    SheetGlass::default().draw(theme, text, lay, icons, tint, pushed, hot, reply)
 }
 
 #[expect(clippy::too_many_arguments)]

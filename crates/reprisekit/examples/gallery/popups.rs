@@ -66,7 +66,8 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
             let icons =
                 SheetIcons { app: Some(&app), picture: with_pic.then_some(&picture), actions: &[] };
             let reply = typed.map(|t| (t, Caret::Shown, None));
-            notifysheet::draw_sheet(theme, &text, lay, icons, None, None, hot, reply)
+            notifysheet::SheetGlass::default()
+                .draw(theme, &text, lay, icons, None, None, hot, reply)
         };
     let rest = content("New message", "Lunch at noon? I booked the table by the window.");
     let rest_lay = lay(&rest, false);
@@ -133,7 +134,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         let icons =
             SheetIcons { app: Some(icon), picture: with_pic.then_some(&picture), actions: &[] };
         let tint = (look.colour)(icon);
-        notifysheet::draw_sheet(theme, &text, lay, icons, tint, None, None, None)
+        notifysheet::SheetGlass::default().draw(theme, &text, lay, icons, tint, None, None, None)
     };
     let singles = [
         (
@@ -208,7 +209,16 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     };
     let hot = Some(NotifyHit::Body);
     let draw_drop = |l: &SheetLayout, with_pic: bool, hot: Option<NotifyHit>| {
-        notifysheet::draw_sheet(theme, &text, l, drop_icons(with_pic), None, None, hot, None)
+        notifysheet::SheetGlass::default().draw(
+            theme,
+            &text,
+            l,
+            drop_icons(with_pic),
+            None,
+            None,
+            hot,
+            None,
+        )
     };
     let opening = notifysheet::open_layout(&drop_lay(&long, false), &drop_lay(&long, true), 0.5);
     let column: [(SheetLayout, Canvas); 4] = [

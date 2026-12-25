@@ -152,7 +152,7 @@ fn grown_text_pins() {
             };
             let lay = sheet_layout(&theme, &t, shape, &c, true).unwrap();
             let hot = Some(NotifyHit::Button(2));
-            let drawn = draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, hot, None);
+            let drawn = at_rest(&theme, &t, &lay, SheetIcons::default(), hot);
             got.push((format!("{shape:?} x{s}"), fnv(&drawn)));
         }
     }
@@ -284,8 +284,7 @@ fn droplet_long_title_pins() {
                 for expanded in [false, true] {
                     let lay = sheet_layout(&theme, &t, SheetShape::Droplet, &c, expanded).unwrap();
                     let hot = expanded.then_some(NotifyHit::Body);
-                    let drawn =
-                        draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, hot, None);
+                    let drawn = at_rest(&theme, &t, &lay, SheetIcons::default(), hot);
                     got.push((
                         format!("{name} chars {pct}% x{s} expanded {expanded}"),
                         fnv(&drawn),

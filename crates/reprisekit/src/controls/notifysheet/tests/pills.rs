@@ -120,7 +120,7 @@ fn wrapped_pill_rows_pins() {
             };
             let lay = sheet_layout(&theme, &t, shape, &c, true).unwrap();
             let hot = Some(NotifyHit::Button(2));
-            let drawn = draw_sheet(&theme, &t, &lay, SheetIcons::default(), None, None, hot, None);
+            let drawn = at_rest(&theme, &t, &lay, SheetIcons::default(), hot);
             got.push((format!("{shape:?} x{s}"), fnv(&drawn)));
         }
     }

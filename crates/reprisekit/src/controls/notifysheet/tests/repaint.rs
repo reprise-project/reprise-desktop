@@ -17,7 +17,7 @@ fn a_sheet_on_kept_glass_matches_one_drawn_whole() {
     let mut kept = SheetGlass::default();
     for hot in [None, Some(NotifyHit::Button(0)), Some(NotifyHit::Body), None] {
         let icons = SheetIcons::default();
-        let whole = draw_sheet(&theme, &t, &lay, icons, None, None, hot, None);
+        let whole = at_rest(&theme, &t, &lay, icons, hot);
         let drawn = kept.draw(&theme, &t, &lay, icons, None, None, hot, None);
         assert_eq!(fnv(&drawn), fnv(&whole), "{hot:?}");
     }
