@@ -10,26 +10,10 @@ use crate::window::WindowId;
 
 use proto::reprise_on_top_v1::{self, RepriseOnTopV1};
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod proto {
-    // The scanner macros open the XML with File::open, which leaves cargo no
-    // dependency edge; this keeps an edit to the protocol rebuilding us.
-    const _: &[u8] = include_bytes!("../protocols/reprise-on-top-v1.xml");
-
-    use smithay::reexports::wayland_protocols::xdg::shell::server::*;
-    use smithay::reexports::wayland_server;
-    use smithay::reexports::wayland_server::protocol::*;
-
-    pub mod __interfaces {
-        use smithay::reexports::wayland_protocols::xdg::shell::server::__interfaces::*;
-        use smithay::reexports::wayland_server::backend as wayland_backend;
-        use smithay::reexports::wayland_server::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-on-top-v1.xml");
-    }
-    use self::__interfaces::*;
-
-    wayland_scanner::generate_server_code!("protocols/reprise-on-top-v1.xml");
-}
+crate::protocol::server_protocol!(
+    "protocols/reprise-on-top-v1.xml",
+    wayland_protocols::xdg::shell::server
+);
 
 const VERSION: u32 = 1;
 

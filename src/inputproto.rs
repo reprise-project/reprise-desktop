@@ -31,23 +31,7 @@ use proto::reprise_sandboxed_v1::{self, RepriseSandboxedV1};
 use proto::reprise_shortcuts_v1::{self, RepriseShortcutsV1};
 use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod proto {
-    // The scanner macros give cargo no dependency edge to the XML; this adds it.
-    const _: &[u8] = include_bytes!("../protocols/reprise-input-v1.xml");
-
-    use smithay::reexports::wayland_server;
-    use smithay::reexports::wayland_server::protocol::*;
-
-    pub mod __interfaces {
-        use smithay::reexports::wayland_server::backend as wayland_backend;
-        use smithay::reexports::wayland_server::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-input-v1.xml");
-    }
-    use self::__interfaces::*;
-
-    wayland_scanner::generate_server_code!("protocols/reprise-input-v1.xml");
-}
+crate::protocol::server_protocol!("protocols/reprise-input-v1.xml");
 
 const VERSION: u32 = 18;
 const APP_STOPPED_SINCE: u32 = 17;

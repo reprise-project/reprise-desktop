@@ -13,18 +13,11 @@ use wayland_protocols_wlr::output_management::v1::client::{
 
 use super::{ClientSide, TestClient};
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod trial_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols_wlr::output_management::v1::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-output-trial-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols_wlr::output_management::v1::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-output-trial-v1.xml");
-}
+client_protocol!(
+    trial_client,
+    "protocols/reprise-output-trial-v1.xml",
+    wayland_protocols_wlr::output_management::v1::client
+);
 
 use trial_client::reprise_output_trial_manager_v1::RepriseOutputTrialManagerV1;
 use trial_client::reprise_output_trial_v1::{self, RepriseOutputTrialV1};

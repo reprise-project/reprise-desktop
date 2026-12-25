@@ -126,6 +126,7 @@ mod projection;
 mod projectorview;
 mod promptnotice;
 mod promptqueue;
+mod protocol;
 mod proxywatch;
 mod quickwatch;
 mod readback;

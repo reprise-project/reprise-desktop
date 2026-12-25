@@ -42,20 +42,12 @@ use super::input_client::reprise_input_v1::{self, RepriseInputV1};
 use crate::compositor::ClientState;
 use framed_client::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 
-#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
-pub mod framed_client {
-    pub mod __interfaces {
-        use wayland_client::backend as wayland_backend;
-        use wayland_protocols::ext::foreign_toplevel_list::v1::client::__interfaces::*;
-        use wayland_protocols::ext::image_capture_source::v1::client::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/reprise-framed-source-v1.xml");
-    }
-    use self::__interfaces::*;
-    use wayland_client;
-    use wayland_protocols::ext::foreign_toplevel_list::v1::client::*;
-    use wayland_protocols::ext::image_capture_source::v1::client::*;
-    wayland_scanner::generate_client_code!("protocols/reprise-framed-source-v1.xml");
-}
+client_protocol!(
+    framed_client,
+    "protocols/reprise-framed-source-v1.xml",
+    wayland_protocols::ext::foreign_toplevel_list::v1::client,
+    wayland_protocols::ext::image_capture_source::v1::client
+);
 
 /// x, y, width, height.
 type Damage = (u32, u32, u32, u32);
