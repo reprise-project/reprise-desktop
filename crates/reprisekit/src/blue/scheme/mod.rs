@@ -1,5 +1,5 @@
 //! Blue's colour schemes: one [`Scheme`] const each, reached through [`Variant::scheme`], and a
-//! dark twin built from it (`twin`), reached through [`scheme_in`].
+//! dark twin built from it (`twin`), reached through [`Tone::scheme`].
 
 mod carbon;
 mod cobalt;
@@ -25,35 +25,33 @@ pub use silver::SILVER;
 pub use slate::SLATE;
 pub use steel::STEEL;
 
-use super::Variant;
+use super::{Tone, Variant};
 use crate::blue::trayarrow::{
     ArrowRecipe, BEAD, BOLD, DIAGONAL, DOWN, FINE, OUTLINED, Shading, banded, lit,
 };
 use crate::theme::{Color, ColorScheme};
 use ramps::stops;
 
-pub fn scheme(v: Variant) -> &'static Scheme {
-    match v {
-        Variant::Blue => &NAVY,
-        Variant::Olive => &OLIVE,
-        Variant::Silver => &SILVER,
-        Variant::Slate => &SLATE,
-        Variant::Sapphire => &SAPPHIRE,
-        Variant::Obsidian => &OBSIDIAN,
-        Variant::Ember => &EMBER,
-        Variant::Cobalt => &COBALT,
-        Variant::Carbon => &CARBON,
-        Variant::Steel => &STEEL,
+impl Variant {
+    pub fn scheme(self) -> &'static Scheme {
+        match self {
+            Variant::Blue => &NAVY,
+            Variant::Olive => &OLIVE,
+            Variant::Silver => &SILVER,
+            Variant::Slate => &SLATE,
+            Variant::Sapphire => &SAPPHIRE,
+            Variant::Obsidian => &OBSIDIAN,
+            Variant::Ember => &EMBER,
+            Variant::Cobalt => &COBALT,
+            Variant::Carbon => &CARBON,
+            Variant::Steel => &STEEL,
+        }
     }
 }
 
-pub fn scheme_in(v: Variant, dark: bool) -> &'static Scheme {
-    if dark { twin::twin(v) } else { scheme(v) }
-}
-
-impl Variant {
+impl Tone {
     pub fn scheme(self) -> &'static Scheme {
-        scheme(self)
+        if self.dark { twin::twin(self.variant) } else { self.variant.scheme() }
     }
 }
 
@@ -390,7 +388,7 @@ pub struct Scheme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blue::{Tone, style_for};
+    use crate::blue::style_for;
     use crate::style::{Part, State};
 
     fn style_inks(v: Tone) -> Vec<Color> {

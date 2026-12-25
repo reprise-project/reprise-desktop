@@ -22,7 +22,7 @@ pub(super) fn twin(v: Variant) -> &'static Scheme {
     static TWINS: [OnceLock<Scheme>; Variant::ALL.len()] =
         [const { OnceLock::new() }; Variant::ALL.len()];
     TWINS[v as usize].get_or_init(|| {
-        let mut s = darken(scheme(v), tuning(v));
+        let mut s = darken(v.scheme(), tuning(v));
         if v == Variant::Silver {
             // The held glyph lights up.
             s.min_button.pressed.mark = Some(LIT_INK);
@@ -48,49 +48,29 @@ enum Chrome {
     Kept,
 }
 
-const NAVY_TUNING: Tuning = Tuning { chrome: Chrome::Night(1.0), tint: None };
-
-/// At more green the ground reads as army rather than olive.
-const OLIVE_TUNING: Tuning =
-    Tuning { chrome: Chrome::Night(OLIVE_CHROME), tint: Some((OLIVE_HUE, 0.8)) };
-const OLIVE_CHROME: f32 = 0.72;
 const OLIVE_HUE: Color = Color::rgb(0x68, 0x7B, 0x4F);
-
-/// The lavender at a low share keeps the ground from going neutral.
-const SILVER_TUNING: Tuning =
-    Tuning { chrome: Chrome::Night(SILVER_CHROME), tint: Some((SILVER_HUE, 0.55)) };
-const SILVER_CHROME: f32 = 0.72;
 const SILVER_HUE: Color = Color::rgb(0x8C, 0x88, 0xB0);
-
-const SAPPHIRE_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.8), tint: None };
-
-/// One share serves a deep caption and a pale taskbar.
-const COBALT_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.85), tint: None };
-
-const STEEL_TUNING: Tuning = Tuning { chrome: Chrome::Night(0.82), tint: None };
-
-const OBSIDIAN_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: None };
-
-/// The Start pill's orange at a low share makes the neutral ground a warm charcoal.
-const EMBER_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: Some((EMBER_HUE, 0.5)) };
 const EMBER_HUE: Color = Color::rgb(0xE3, 0x76, 0x33);
-
-/// At a larger share the ground turns brown.
-const CARBON_TUNING: Tuning = Tuning { chrome: Chrome::Kept, tint: Some((CARBON_HUE, 0.5)) };
 const CARBON_HUE: Color = Color::rgb(0xA4, 0x63, 0x13);
 
 fn tuning(v: Variant) -> Tuning {
-    match v {
-        Variant::Blue | Variant::Slate => NAVY_TUNING,
-        Variant::Olive => OLIVE_TUNING,
-        Variant::Silver => SILVER_TUNING,
-        Variant::Sapphire => SAPPHIRE_TUNING,
-        Variant::Obsidian => OBSIDIAN_TUNING,
-        Variant::Ember => EMBER_TUNING,
-        Variant::Cobalt => COBALT_TUNING,
-        Variant::Carbon => CARBON_TUNING,
-        Variant::Steel => STEEL_TUNING,
-    }
+    let (chrome, tint) = match v {
+        Variant::Blue | Variant::Slate => (Chrome::Night(1.0), None),
+        // At more green the ground reads as army rather than olive.
+        Variant::Olive => (Chrome::Night(0.72), Some((OLIVE_HUE, 0.8))),
+        // The lavender at a low share keeps the ground from going neutral.
+        Variant::Silver => (Chrome::Night(0.72), Some((SILVER_HUE, 0.55))),
+        Variant::Sapphire => (Chrome::Night(0.8), None),
+        Variant::Obsidian => (Chrome::Kept, None),
+        // The Start pill's orange at a low share makes the neutral ground a warm charcoal.
+        Variant::Ember => (Chrome::Kept, Some((EMBER_HUE, 0.5))),
+        // One share serves a deep caption and a pale taskbar.
+        Variant::Cobalt => (Chrome::Night(0.85), None),
+        // At a larger share the ground turns brown.
+        Variant::Carbon => (Chrome::Kept, Some((CARBON_HUE, 0.5))),
+        Variant::Steel => (Chrome::Night(0.82), None),
+    };
+    Tuning { chrome, tint }
 }
 
 /// Light to dark lightness for chrome, linear between knots.
@@ -289,14 +269,6 @@ impl Dusk {
         }
     }
 
-    fn lit(self, f: &LitFaces) -> LitFaces {
-        LitFaces {
-            normal: self.face(&f.normal, false),
-            hot: self.face(&f.hot, false),
-            pressed: self.face(&f.pressed, false),
-        }
-    }
-
     /// The glyph is kept.
     fn arrow(self, r: &ArrowRecipe) -> ArrowRecipe {
         let n = |c| self.color(c, false);
@@ -357,6 +329,7 @@ night! {
     FrameFaces { normal; inactive inactive }
     CaptionButtonFaces { normal, hot, pressed; inactive inactive }
     TaskButtonFaces { normal, hot, checked, checked_hot }
+    LitFaces { normal, hot, pressed }
 }
 
 fn ink(c: Color, t: Tint) -> Color {
@@ -573,12 +546,6 @@ darken! {
     ToolbarFaces { hot, pressed, checked, checked_hot }
 }
 
-impl<T: Darken> Darken for Option<T> {
-    fn darken(&self, p: Part) -> Self {
-        self.as_ref().map(|t| t.darken(p))
-    }
-}
-
 fn darken(s: &Scheme, k: Tuning) -> Scheme {
     let sys = &s.system;
     let i = &s.inks;
@@ -658,7 +625,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         close_button: s.close_button.night(d),
         help_button: s.help_button.night(d),
         taskbar: d.face(&s.taskbar, false),
-        start_button: d.lit(&s.start_button),
+        start_button: s.start_button.night(d),
         task_button: s.task_button.night(d),
         tray_area: d.face(&s.tray_area, false),
         tray_arrow: d.arrow(&s.tray_arrow),
@@ -740,7 +707,7 @@ mod tests {
     }
 
     fn all() -> impl Iterator<Item = (Variant, &'static Scheme, &'static Scheme)> {
-        Variant::ALL.into_iter().map(|v| (v, scheme(v), twin(v)))
+        Variant::ALL.into_iter().map(|v| (v, v.scheme(), twin(v)))
     }
 
     fn chroma(c: Color) -> f32 {
