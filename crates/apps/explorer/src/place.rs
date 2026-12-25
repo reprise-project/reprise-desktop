@@ -1593,7 +1593,7 @@ mod tests {
         assert_eq!(Place::Home.icon_name(), "user-home");
         // A listing shows the home folder with Home's icon too.
         assert_eq!(
-            reprisefs::places::special_folders().first(),
+            reprisefs::places::UserDirs::read().special_folders().first(),
             super::home().map(|h| (h, "user-home")).as_ref()
         );
     }

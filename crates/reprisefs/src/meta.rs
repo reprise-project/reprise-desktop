@@ -143,18 +143,8 @@ pub fn folder_icon(dir: &Path) -> Option<String> {
     (text.and_then(|t| entry_value(&t, ICON_KEY))).or_else(|| crate::gvfsmeta::look(dir).0)
 }
 
-/// Folder `dir`'s picture: its `.directory` [`PICTURE_KEY`] (relative to `dir` unless absolute),
-/// else gvfs metadata's [`crate::gvfsmeta::PICTURE_KEY`]. Nothing checks that the file is there.
-pub fn folder_picture(dir: &Path) -> Option<PathBuf> {
-    let text = directory_text(dir);
-    match text.and_then(|t| entry_value(&t, PICTURE_KEY)) {
-        Some(v) => picture_at(dir, &v),
-        None => crate::gvfsmeta::look(dir).1,
-    }
-}
-
-/// [`folder_icon`] and [`folder_picture`] from one read of the `.directory` and at most one gvfs
-/// metadata lookup.
+/// [`folder_icon`], and the picture from [`PICTURE_KEY`] (relative to `dir` unless absolute) or
+/// gvfs metadata, which may be gone. One read of the `.directory`, at most one of the metadata.
 pub fn folder_look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let text = directory_text(dir);
     let icon = text.as_deref().and_then(|t| entry_value(t, ICON_KEY));
@@ -478,18 +468,18 @@ mod tests {
         let set = |p: Option<&Path>| {
             set_folder_look(&d, FolderLook { picture: Some(p), ..FolderLook::default() })
         };
-        assert_eq!(folder_picture(&d), None);
+        assert_eq!(folder_look(&d).1, None);
         set(Some(&d.join(" beach.jpg"))).unwrap();
         assert_eq!(read(), "[Desktop Entry]\nX-Reprise-Picture=\\sbeach.jpg\n");
-        assert_eq!(folder_picture(&d), Some(d.join(" beach.jpg")));
+        assert_eq!(folder_look(&d).1, Some(d.join(" beach.jpg")));
         set(Some(&d.join("best/b.jpg"))).unwrap();
         assert_eq!(read(), "[Desktop Entry]\nX-Reprise-Picture=best/b.jpg\n");
         let outside = t.path().join("Trip 2/a\\b\n.png\u{a0}");
         set(Some(&outside)).unwrap();
-        assert_eq!(folder_picture(&d), Some(outside), "escaped and read back");
+        assert_eq!(folder_look(&d).1, Some(outside), "escaped and read back");
         assert!(!read().contains("a\\b\n"), "no raw newline or backslash");
         set(None).unwrap();
-        assert_eq!(folder_picture(&d), None);
+        assert_eq!(folder_look(&d).1, None);
         assert!(!d.join(DIRECTORY_FILE).exists(), "nothing left, no file");
     }
 
@@ -500,7 +490,7 @@ mod tests {
         let at = |v: &str| {
             let text = format!("[Desktop Entry]\nX-Reprise-Picture={v}\n");
             std::fs::write(d.join(DIRECTORY_FILE), text).unwrap();
-            folder_picture(d)
+            folder_look(d).1
         };
         assert_eq!(at("../Pictures/a.png"), None);
         assert_eq!(at("pics/../a.png"), None);
@@ -545,7 +535,7 @@ mod tests {
         set_folder_icon(d, None).unwrap();
         assert_eq!(folder_icon(d), None);
         assert_eq!(
-            folder_picture(d).as_deref(),
+            folder_look(d).1.as_deref(),
             Some(Path::new("/srv/cover.png")),
             "clearing the icon keeps the picture"
         );

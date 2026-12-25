@@ -116,10 +116,6 @@ impl Entry {
         !self.hidden && shown_on(&self.only_show_in, &self.not_show_in, desktops)
     }
 
-    pub fn runs_in(&self, desktop: &str) -> bool {
-        self.runs_on(std::slice::from_ref(&desktop.to_string()))
-    }
-
     /// A copy whose `OnlyShowIn` / `NotShowIn` let it start on `desktops`: `OnlyShowIn` gains the
     /// first name when it holds none of them, `NotShowIn` loses every one.
     pub fn admitted(&self, desktops: &[String]) -> Entry {
@@ -679,10 +675,10 @@ mod tests {
     #[test]
     fn runs_in_only_show_in() {
         let mut e = parse("a", "[Desktop Entry]\nExec=a\nOnlyShowIn=GNOME\n", false).unwrap();
-        assert!(e.runs_in("GNOME"));
-        assert!(!e.runs_in("KDE"));
+        assert!(e.runs_on(&["GNOME".into()]));
+        assert!(!e.runs_on(&["KDE".into()]));
         e.only_show_in.clear();
-        assert!(e.runs_in("KDE"));
+        assert!(e.runs_on(&["KDE".into()]));
     }
 
     #[test]
@@ -693,20 +689,20 @@ mod tests {
         assert_eq!(desktop_names(None), vec!["reprise"]);
         let e = parse("a", "[Desktop Entry]\nExec=a\nOnlyShowIn=wlroots\n", false).unwrap();
         assert!(e.runs_on(&desktop_names(Some("reprise:wlroots"))));
-        assert!(!e.runs_in("reprise"));
+        assert!(!e.runs_on(&["reprise".into()]));
     }
 
     #[test]
     fn runs_in_not_show_in() {
         let e = parse("a", "[Desktop Entry]\nExec=a\nNotShowIn=reprise\n", false).unwrap();
-        assert!(!e.runs_in("reprise"));
-        assert!(e.runs_in("gnome"));
+        assert!(!e.runs_on(&["reprise".into()]));
+        assert!(e.runs_on(&["gnome".into()]));
     }
 
     #[test]
     fn runs_in_never_true_when_hidden() {
         let e = parse("a", "[Desktop Entry]\nExec=a\nHidden=true\n", false).unwrap();
-        assert!(!e.runs_in("reprise"));
+        assert!(!e.runs_on(&["reprise".into()]));
     }
 
     #[test]
@@ -771,7 +767,7 @@ mod tests {
         let open = kde.admitted(&here);
         assert_eq!(open.only_show_in, ["KDE", "reprise"]);
         assert!(open.runs_on(&here));
-        assert!(!open.runs_in("GNOME"), "still fenced off other desktops");
+        assert!(!open.runs_on(&["GNOME".into()]), "still fenced off other desktops");
 
         let not = parse("n", "[Desktop Entry]\nExec=n\nNotShowIn=reprise;GNOME;\n", false).unwrap();
         assert_eq!(not.admitted(&here).not_show_in, ["GNOME"]);

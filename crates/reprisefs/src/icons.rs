@@ -105,33 +105,13 @@ pub fn pick_program_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> Stri
     }
 }
 
-/// The theme icon name a listing gives `it`: a shortcut's own icon, a folder's `.directory` icon (a
-/// theme name `has` answers for, or an image path; [`own_icon`]), the folder `specials`
-/// ([`crate::places::special_folders`]) and drive rows, a program's icon ([`pick_program_icon`]) for
-/// a program or a launcher not allowed to launch yet, else [`pick_icon`] down the MIME chain.
-pub fn item_icon(
-    it: &Item,
-    specials: &[(PathBuf, &'static str)],
-    has: &dyn Fn(&str) -> bool,
-) -> String {
-    item_icon_with(it, own_icon(it).as_deref(), specials, has)
-}
-
-/// A folder row's own icon from its `.directory`. A drive row's or mount point's top is not read:
-/// the mount may never answer, and a drive wears its drive icon.
-pub fn own_icon(it: &Item) -> Option<String> {
-    if crate::appimage::is(it) {
-        return appimage_icon(it);
-    }
-    reads_own_look(it).then(|| crate::meta::folder_icon(&it.path)).flatten()
-}
-
 fn appimage_icon(it: &Item) -> Option<String> {
     let file = crate::appimage::icon_file(&it.path)?;
     file.into_os_string().into_string().ok()
 }
 
-/// The item's own icon and a folder's picture, read as [`own_icon`] is.
+/// The item's own icon and a folder's picture from its `.directory`. A drive row's or mount point's
+/// top is not read: the mount may never answer, and a drive wears its drive icon.
 pub fn own_look(it: &Item) -> (Option<String>, Option<PathBuf>) {
     if crate::appimage::is(it) {
         return (appimage_icon(it), None);
@@ -146,7 +126,8 @@ fn reads_own_look(it: &Item) -> bool {
     it.is_dir && it.shortcut.is_none() && it.drive.is_none() && !it.mount_root
 }
 
-/// [`item_icon`] for a host that must not touch the file system: `own` is read with the listing.
+/// The theme icon name a listing gives `it`, without a read: `own` is [`own_look`]'s, `has` answers
+/// for theme names and `specials` are [`crate::places::UserDirs::special_folders`].
 pub fn item_icon_with(
     it: &Item,
     own: Option<&str>,
@@ -199,6 +180,14 @@ pub fn icon_theme_name(index: &str, id: &str, locales: &[String]) -> Option<Stri
 mod tests {
     use super::*;
     use crate::places::DriveKind;
+
+    fn icon_of(
+        it: &Item,
+        specials: &[(PathBuf, &'static str)],
+        has: &dyn Fn(&str) -> bool,
+    ) -> String {
+        item_icon_with(it, own_look(it).0.as_deref(), specials, has)
+    }
 
     #[test]
     fn an_icon_theme_is_named_in_the_language_and_only_when_it_holds_icons() {
@@ -371,7 +360,7 @@ mod tests {
     #[test]
     fn a_listing_entry_picks_its_theme_icon_by_drive_then_mime() {
         let all = |_: &str| true;
-        let icon = |it: &Item| item_icon(it, &[], &all);
+        let icon = |it: &Item| icon_of(it, &[], &all);
         assert_eq!(icon(&item(true, None, None)), "folder");
         assert_eq!(icon(&item(true, Some(DriveKind::Local), None)), "drive-harddisk");
         assert_eq!(icon(&item(true, Some(DriveKind::Optical), None)), "media-optical");
@@ -386,7 +375,7 @@ mod tests {
             Item { allow_launching: true, ..item(false, None, Some("application/x-desktop")) };
         assert_eq!(icon(&unlaunched), "application-x-executable");
         let lacks = |n: &str| n != "application-x-executable";
-        assert_eq!(item_icon(&program, &[], &lacks), "gnome-mime-application-x-executable");
+        assert_eq!(icon_of(&program, &[], &lacks), "gnome-mime-application-x-executable");
     }
 
     #[test]
@@ -431,11 +420,11 @@ mod tests {
         };
         let has = |n: &str| n == "folder-music";
         crate::meta::set_folder_icon(dir.path(), Some("folder-music")).unwrap();
-        assert_eq!(item_icon(&it, &[], &has), "folder-music");
+        assert_eq!(icon_of(&it, &[], &has), "folder-music");
         crate::meta::set_folder_icon(dir.path(), Some("/art/cover.png")).unwrap();
-        assert_eq!(item_icon(&it, &[], &has), "/art/cover.png");
+        assert_eq!(icon_of(&it, &[], &has), "/art/cover.png");
         crate::meta::set_folder_icon(dir.path(), Some("no-such-icon")).unwrap();
-        assert_eq!(item_icon(&it, &[], &has), "folder");
+        assert_eq!(icon_of(&it, &[], &has), "folder");
     }
 
     #[test]
@@ -467,7 +456,7 @@ mod tests {
             shortcut: None,
         };
         let has = |n: &str| n == "folder-music";
-        assert_eq!(item_icon(&it, &[], &has), DriveKind::Removable.icon());
+        assert_eq!(icon_of(&it, &[], &has), DriveKind::Removable.icon());
     }
 
     #[test]
@@ -498,9 +487,9 @@ mod tests {
             trashed: None,
             shortcut: None,
         };
-        assert_eq!(own_icon(&it), None, "a mount point's .directory is not read");
+        assert_eq!(own_look(&it).0, None, "a mount point's .directory is not read");
         let has = |n: &str| n == "folder-music";
-        assert_eq!(item_icon(&it, &[], &has), "folder");
+        assert_eq!(icon_of(&it, &[], &has), "folder");
     }
 
     #[test]
@@ -530,6 +519,6 @@ mod tests {
             shortcut: None,
         };
         let themed = |n: &str| n != "text-plain";
-        assert_eq!(item_icon(&it, &[], &themed), "gnome-mime-text-plain");
+        assert_eq!(icon_of(&it, &[], &themed), "gnome-mime-text-plain");
     }
 }

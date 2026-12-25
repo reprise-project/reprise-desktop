@@ -112,7 +112,8 @@ impl UserDirs {
             .collect()
     }
 
-    /// [`special_folders`] in this read.
+    /// The folders a listing gives their own icon, home (`user-home`) first: every XDG user folder,
+    /// [`UserDirs::document_dirs`] among them.
     pub fn special_folders(&self) -> Vec<(PathBuf, &'static str)> {
         let home = self.home.clone().map(|h| (h, "user-home"));
         let desktop = self.dir("DESKTOP", "Desktop").map(|d| (d, "user-desktop"));
@@ -171,13 +172,6 @@ pub fn parse_user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
         return if p.is_absolute() { Some(p) } else { None };
     }
     None
-}
-
-/// The folders a listing gives their own icon, home (`user-home`) first: every XDG user folder,
-/// [`UserDirs::document_dirs`] among them.
-/// Reads `user-dirs.dirs`, which blocks on a dead mount, so a host calls it off its loop.
-pub fn special_folders() -> Vec<(PathBuf, &'static str)> {
-    UserDirs::read().special_folders()
 }
 
 /// The name of the recently used files' place, in the places bar as in Start.
@@ -307,7 +301,7 @@ pub fn home_label() -> String {
     }
 }
 
-/// The icon names of [`dialog_places`]' tiles, in order, for a caller that needs no folders.
+/// The icon names of [`dialog_places_in`]' tiles, in order, for a caller that needs no folders.
 pub const DIALOG_PLACE_ICONS: [&str; 6] = [
     "document-open-recent",
     "user-home",
@@ -322,11 +316,6 @@ pub const DIALOG_PLACE_ICONS: [&str; 6] = [
 /// Computer (`/`). Shared by every program's dialog and the compositor's
 /// Browse. Without `recent` (`[privacy] recent_files = false`) the Recent
 /// Items tile is greyed.
-pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
-    dialog_places_in(recent, &UserDirs::read())
-}
-
-/// [`dialog_places`] with the user folders `dirs` names.
 pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
     let tiles = [
         (recent_label(), recent.then(|| PathBuf::from(RECENT))),
@@ -1743,13 +1732,14 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
 
     #[test]
     fn dialog_places_run_recent_home_desktop_documents_downloads_computer() {
-        let places = dialog_places(true);
+        let dirs = UserDirs::read();
+        let places = dialog_places_in(true, &dirs);
         let labels: Vec<&str> = places.iter().map(|p| p.label.as_str()).collect();
         assert_eq!(labels[0], "Recent Items");
         assert!(labels[1].ends_with("Home"), "the home tile is second");
         assert_eq!(labels[2..], ["Desktop", "Documents", "Downloads", "Computer"]);
         assert!(is_recent(places[0].dir.as_deref().unwrap()));
-        assert_eq!(dialog_places(false)[0].dir, None, "recent_files = false greys it");
+        assert_eq!(dialog_places_in(false, &dirs)[0].dir, None, "recent_files = false greys it");
         assert_eq!(dialog_parent(Path::new(RECENT)), None, "Up is greyed in Recent");
         assert_eq!(places[5].dir.as_deref(), Some(Path::new("/")), "Computer is /");
     }

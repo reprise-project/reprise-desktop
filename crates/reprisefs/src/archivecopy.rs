@@ -118,15 +118,6 @@ pub fn zip_origin(path: &Path) -> Option<ZipOrigin> {
     origin_entry(path).map(|(zip, entry)| ZipOrigin::Updatable(zip, entry))
 }
 
-/// The zip and the path inside it a save of the archive copy `path` can write into
-/// ([`ZipOrigin::Updatable`]).
-pub fn updatable(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    match zip_origin(path)? {
-        ZipOrigin::Updatable(zip, entry) => Some((zip, entry)),
-        ZipOrigin::Locked(_) => None,
-    }
-}
-
 /// Writes `bytes` over the read-only archive copy `copy`: a new read-only file renamed over it in
 /// its private folder, so the copy holds what its zip now holds.
 pub fn rewrite_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {

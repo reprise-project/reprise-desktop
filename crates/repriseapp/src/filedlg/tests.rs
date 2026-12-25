@@ -19,7 +19,7 @@ fn listed(
         icons.scale(),
         reprisekit::icontheme::LISTING_PX,
     );
-    let specials = reprisefs::places::special_folders();
+    let specials = reprisefs::places::UserDirs::read().special_folders();
     listing(folders, id, r, icons, [true; 4], false, &specials).folder
 }
 

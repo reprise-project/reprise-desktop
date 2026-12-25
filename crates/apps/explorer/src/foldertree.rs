@@ -119,7 +119,7 @@ pub struct World {
     pub portable: Vec<reprisefs::portable::Device>,
     pub globs: Arc<reprisefs::apps::MimeDb>,
     pub listings: reprisefs::archive::Listings,
-    /// The folders the list gives their own icons ([`reprisefs::places::special_folders`]).
+    /// The folders the list gives their own icons ([`reprisefs::places::UserDirs::special_folders`]).
     pub specials: Vec<(PathBuf, &'static str)>,
     /// A folder picker's read ([`Places::targets_only`]): compressed folders are no nodes.
     pub targets_only: bool,

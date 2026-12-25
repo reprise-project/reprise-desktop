@@ -796,7 +796,10 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     let names: Vec<&str> = ex.sv.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["notes.txt", "Terminal"], "sorted by the shown name");
     assert!(ex.sv.entries[1].link, "the shortcut arrow");
-    assert_eq!(reprisefs::icons::item_icon(&ex.items[1], &[], &|_| true), "utilities-terminal");
+    assert_eq!(
+        reprisefs::icons::item_icon_with(&ex.items[1], None, &[], &|_| true),
+        "utilities-terminal"
+    );
 
     ex.sv.selection.set_only(Some(1));
     let reply = ex.open_selected(&mut ctx);
