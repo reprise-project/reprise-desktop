@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn another_desktop_stopping_graphical_session_target_leaves_reprises_units_running() {
-        let target = unit_lines("systemd/reprise-session.target");
+        let target = unit_lines("systemd/user/reprise-session.target");
         assert!(target.contains(&"Wants=graphical-session.target".into()));
         let binds = |l: &String| {
             ["BindsTo=", "Requires=", "PartOf=", "Requisite="]
@@ -518,9 +518,9 @@ mod tests {
         };
         assert!(!target.iter().any(binds), "{target:?}");
         for unit in [
-            "portal/reprise-portal.service",
-            "systemd/reprise-file-manager.service",
-            "systemd/app-org.reprise.RemoteDesktop.service",
+            "systemd/user/reprise-portal.service",
+            "systemd/user/reprise-file-manager.service",
+            "systemd/user/app-org.reprise.RemoteDesktop.service",
         ] {
             let lines = unit_lines(unit);
             assert!(
@@ -533,7 +533,7 @@ mod tests {
 
     #[test]
     fn graphical_target_brings_graphical_session_back_and_ends_with_the_session() {
-        let lines = unit_lines(&format!("systemd/{GRAPHICAL_TARGET}"));
+        let lines = unit_lines(&format!("systemd/user/{GRAPHICAL_TARGET}"));
         for want in [
             format!("BindsTo={GRAPHICAL_SESSION}"),
             format!("PartOf={SESSION_TARGET}"),

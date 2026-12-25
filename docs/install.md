@@ -90,7 +90,7 @@ Debian 13 has no package yet: FFmpeg 7.1 blocks Remote Desktop, and Linux 6.12 b
 
 ### Install by hand
 
-On other distributions, build the workspace and copy the files from `package()` in `packaging/arch/local/PKGBUILD` out of `target/release/` and `data/` to the same paths. Keep the `/usr` prefix because the units, polkit action, portal, and `reprise-rdp` expect those paths.
+On other distributions, build the workspace and copy the files from `package()` in `packaging/arch/PKGBUILD` out of `target/release/` and `data/` to the same paths. Keep the `/usr` prefix because the units, polkit action, portal, and `reprise-rdp` expect those paths.
 
 Then run the post-install commands:
 

@@ -165,7 +165,7 @@ fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_d
     assert!(timer.contains(&want), "{timer}");
     let (plain, _) = texts(&task(), Some(Path::new(NOTIFIER))).unwrap();
     assert_eq!(service, plain);
-    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/systemd");
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/systemd/user");
     let shipped = std::fs::read_to_string(shipped.join(wait)).unwrap();
     let runs = format!("ExecStart=reprise-schedtasks {AFTER_LOG_ON}");
     for line in ["Type=oneshot", "RemainAfterExit=yes", &runs] {

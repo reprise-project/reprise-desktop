@@ -11,13 +11,13 @@ repo=$(cd "$here/../.." && pwd)
 scratch=${REPRISE_DEB_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/reprise-deb}
 root=$scratch/root
 
-# The local PKGBUILD's build() and package() hold the crate list and the file
-# list, so the .deb runs them as they are.
+# The PKGBUILD's build() and package() hold the crate list and the file list, so
+# the .deb runs them as they are.
 srcdir=$scratch
 pkgdir=$root
 pkgbase=reprise
 REPRISE_REPO=$repo
-. "$repo/packaging/arch/local/PKGBUILD"
+. "$repo/packaging/arch/PKGBUILD"
 
 version=$(pkgver)
 out=${1:-$scratch/reprise_${version}_amd64.deb}
@@ -29,8 +29,7 @@ mkdir -p "$root/DEBIAN"
 # ships that link itself.
 rm -r "$root/usr/share/fontconfig/conf.default"
 install -d "$root/etc/fonts/conf.d"
-ln -s /usr/share/fontconfig/conf.avail/20-reprise-tahoma.conf "$root/etc/fonts/conf.d/20-reprise-tahoma.conf"
-ln -s /usr/share/fontconfig/conf.avail/64-reprise-cjk.conf "$root/etc/fonts/conf.d/64-reprise-cjk.conf"
+for rule in "$root"/usr/share/fontconfig/conf.avail/*; do ln -s "${rule#"$root"}" "$root/etc/fonts/conf.d/"; done
 
 "$here/pam.sh" "$root"
 install -Dm644 "$here/copyright" "$root/usr/share/doc/reprise/copyright"

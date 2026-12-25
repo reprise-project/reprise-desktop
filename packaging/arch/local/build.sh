@@ -14,7 +14,7 @@ if [ "$(cat "$scratch/target.key" 2>/dev/null)" != "$key" ]; then
     rm -rf "$scratch"/build/*/src/target
     echo "$key" >"$scratch/target.key"
 fi
-cp "$here/PKGBUILD" "$scratch/start/PKGBUILD"
+cp "$here/../PKGBUILD" "$scratch/start/PKGBUILD"
 cp "$here/../reprise.install" "$scratch/start/reprise.install"
 cd "$scratch/start"
 REPRISE_REPO="$repo" BUILDDIR="$scratch/build" PKGDEST="$scratch/pkg" exec makepkg "$@"

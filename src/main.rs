@@ -327,7 +327,7 @@ struct Cli {
     #[arg(long, hide = true, value_name = "USER")]
     rdp_password_conversation: Option<String>,
     /// Tell the user why the Remote Desktop server is off and exit (its unit's `OnFailure=`
-    /// handler, data/systemd/reprise-rdp-failed.service, starts it)
+    /// handler, data/systemd/user/reprise-rdp-failed.service, starts it)
     #[arg(long, hide = true)]
     remote_desktop_failed: bool,
     /// Start a new session after the last one crashed, the crashes of this login so far (the
