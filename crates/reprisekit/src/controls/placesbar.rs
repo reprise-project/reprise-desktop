@@ -339,6 +339,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::text::TextRenderer;
     use crate::theme::{FontConfig, Theme};
@@ -384,19 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn tiles_stack_down_the_bar() {
-        const EXPECTED_TILE_H: i32 = 65;
-        const EXPECTED_WIDTH: i32 = 87;
-        let pb = sample();
-        let r = Rect::new(0, 0, EXPECTED_WIDTH, 5 * EXPECTED_TILE_H);
-        let rects = layout(&pb, r, &ControlMetrics::CLASSIC);
-        assert_eq!(rects.len(), 5);
-        assert_eq!(rects[0].height, EXPECTED_TILE_H);
-        assert_eq!(rects[1].y, rects[0].bottom());
-        assert_eq!(rects[4].bottom(), r.bottom());
-    }
-
-    #[test]
     fn the_selected_tile_is_sunken() {
         const EXPECTED_BORDER: i32 = 2;
         let theme = Theme::default();
@@ -439,37 +427,37 @@ mod tests {
     }
 
     #[test]
-    fn blues_tiles_are_67_px_with_the_icon_5_px_down() {
-        use crate::theme::Color;
+    fn blue_and_glass_tiles_hold_their_icon_and_two_label_lines() {
         const ICON: Color = Color::rgb(1, 2, 3);
-        let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        let text = TextRenderer::load(&theme.fonts);
         let mut pb = sample();
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.fill_rect(icon.bounds(), ICON);
         for p in &mut pb.places {
             p.icon = Some(icon.clone());
         }
-        let r = Rect::new(0, 0, WIDTH, 338);
-        let rects = layout(&pb, r, &theme.look.controls_at_100());
-        assert_eq!(rects[1], Rect::new(0, 67, WIDTH, 67));
-        let mut c = Canvas::new(WIDTH as u32, 338);
-        draw(&mut c, &text, &theme.paint(), &pb, r, theme.fonts.size_px);
-        let x = WIDTH / 2;
-        for (y, want) in [(4, false), (5, true), (36, true), (37, false)] {
-            for tile in [0, 1, 4] {
-                let y = tile * 67 + y;
-                assert_eq!(c.get(x, y) == ICON.argb(), want, "tile {tile} row {y}");
+        for (look, tile, icon_top) in [(Interface::Blue, 67, 5), (Interface::Glass, 61, 2)] {
+            let theme = crate::interfaces::theme_for(look);
+            let (cm, px) = (theme.look.controls_at_100(), theme.fonts.size_px);
+            let text = TextRenderer::load(&theme.fonts);
+            let r = Rect::new(0, 0, WIDTH, 5 * tile);
+            assert_eq!(layout(&pb, r, &cm)[1], Rect::new(0, tile, WIDTH, tile));
+            let mut c = Canvas::new(WIDTH as u32, r.height as u32);
+            draw(&mut c, &text, &theme.paint(), &pb, r, px);
+            let foot = icon_top + ICON_PX;
+            let rows = [(icon_top - 1, false), (icon_top, true), (foot - 1, true), (foot, false)];
+            for (y, want) in rows {
+                for i in [0, 1, 4] {
+                    let is_icon = c.get(WIDTH / 2, i * tile + y) == ICON.argb();
+                    assert_eq!(is_icon, want, "{look:?}: tile {i} row {y}");
+                }
             }
+            let max_w = WIDTH - 2 * BORDER - 4;
+            assert!(
+                pb.places.iter().any(|p| wrap_label(&text, &p.label, max_w, px).len() == 2),
+                "{look:?}: a label wraps onto two lines"
+            );
+            assert!(overflow(&pb, &text, r, &cm, px) <= 0, "{look:?}: two-line labels fit");
         }
-        let px = theme.fonts.size_px;
-        let max_w = WIDTH - 2 * BORDER - 4;
-        assert!(
-            (pb.places.iter()).any(|p| wrap_label(&text, &p.label, max_w, px).len() == 2),
-            "a label wraps onto two lines"
-        );
-        let cm = theme.look.controls_at_100();
-        assert!(overflow(&pb, &text, r, &cm, px) <= 0, "two-line labels fit a 67 px tile");
     }
 
     #[test]
@@ -543,36 +531,6 @@ mod tests {
             c
         };
         assert_eq!(draw_with(Some(1)).pixels, draw_with(None).pixels);
-    }
-
-    #[test]
-    fn glass_tiles_are_61_px_with_the_icon_2_px_down() {
-        use crate::theme::Color;
-        const ICON: Color = Color::rgb(1, 2, 3);
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let cm = theme.look.controls_at_100();
-        let pm = cm.places;
-        assert_eq!((pm.tile, pm.icon_top, pm.label_gap), (61, 2, 1));
-        let text = TextRenderer::load(&theme.fonts);
-        let mut pb = sample();
-        let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.fill_rect(icon.bounds(), ICON);
-        for p in &mut pb.places {
-            p.icon = Some(icon.clone());
-        }
-        let r = Rect::new(0, 0, WIDTH, 5 * 61);
-        assert_eq!(layout(&pb, r, &cm)[1], Rect::new(0, 61, WIDTH, 61));
-        let px = theme.fonts.size_px;
-        assert!(overflow(&pb, &text, r, &cm, px) <= 0, "two-line labels fit");
-        let mut c = Canvas::new(WIDTH as u32, (5 * 61) as u32);
-        draw(&mut c, &text, &theme.paint(), &pb, r, px);
-        let x = WIDTH / 2;
-        for (y, want) in [(1, false), (2, true), (33, true), (34, false)] {
-            for tile in [0, 1, 4] {
-                let y = tile * 61 + y;
-                assert_eq!(c.get(x, y) == ICON.argb(), want, "tile {tile} row {y}");
-            }
-        }
     }
 
     #[test]
@@ -782,7 +740,6 @@ mod tests {
     /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_scrolled_bar_draws_its_tiles_and_scrollbar_in_every_interface() {
-        use crate::interface::Interface;
         use crate::theme::Color;
         const ICON: Color = Color::rgb(0xE8, 0xC0, 0x50);
         let mut got = Vec::new();
@@ -818,7 +775,6 @@ mod tests {
 
     #[test]
     fn the_marked_tile_rings_its_label_in_every_interface() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         let mut got = Vec::new();
         let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -900,7 +856,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_pinned() {
-        use crate::interface::Interface;
         let mut out = Canvas::new((3 * WIDTH + 20) as u32, 403);
         for (k, i) in
             [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()

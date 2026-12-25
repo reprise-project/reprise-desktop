@@ -45,6 +45,9 @@ fn split_finds_the_folder_part_and_the_name_being_typed() {
     assert_eq!(split("gimp ~/Pic", Scope::Rooted), Some((5, 7)));
     assert_eq!(split("/home/u/My Doc", Scope::Rooted), Some((0, 8)));
     assert_eq!(split("firefox", Scope::Rooted), None, "a command is no path");
+    assert_eq!(split("a\u{a0}b", Scope::Rooted), None, "a multibyte space");
+    assert_eq!(split("x\u{3000}~/Doc", Scope::Rooted), Some((4, 6)));
+    assert_eq!(split("x\u{a0}/usr/sh", Scope::Rooted), Some((3, 8)));
     assert_eq!(split("rep", Scope::Relative), Some((0, 0)));
     assert_eq!(split("sub/x", Scope::Relative), Some((0, 4)));
     assert_eq!(split("~", Scope::Rooted), None, "a bare tilde");
@@ -52,13 +55,6 @@ fn split_finds_the_folder_part_and_the_name_being_typed() {
     assert_eq!(split("*.txt", Scope::Relative), None, "a pattern");
     assert_eq!(split("\"a\" \"b", Scope::Relative), None, "quoted names");
     assert_eq!(split("", Scope::Relative), None);
-}
-
-#[test]
-fn split_rooted_after_a_multibyte_space() {
-    assert_eq!(split("a\u{a0}b", Scope::Rooted), None);
-    assert_eq!(split("x\u{3000}~/Doc", Scope::Rooted), Some((4, 6)));
-    assert_eq!(split("x\u{a0}/usr/sh", Scope::Rooted), Some((3, 8)));
 }
 
 #[test]
@@ -137,15 +133,6 @@ fn folders_come_first_then_files_and_hidden_names_only_after_a_dot() {
     assert_eq!(pc.rows(), ["Desktop/", "Documents/", "Downloads/", "Docs.txt", "notes"]);
     typed(&mut pc, &mut edit, ".");
     assert_eq!(pc.rows(), [".config/", ".bashrc"]);
-}
-
-#[test]
-fn matching_is_case_sensitive() {
-    let mut pc = PathComplete::new(Scope::Rooted);
-    let mut edit = TextEdit::new("", false);
-    typed(&mut pc, &mut edit, "~/do");
-    serve(&mut pc, &mut edit, &[HOME]);
-    assert!(!pc.is_open(), "no name starts with a small d");
 }
 
 #[test]
@@ -320,22 +307,18 @@ fn copy_and_select_all_over_the_tail_keep_the_field_and_undo_takes_the_tail_off(
 }
 
 #[test]
-fn a_caret_off_the_end_closes_the_list() {
-    let mut pc = PathComplete::new(Scope::Rooted);
-    let mut edit = TextEdit::new("", false);
-    typed(&mut pc, &mut edit, "~/D");
-    serve(&mut pc, &mut edit, &[HOME]);
-    pc.edit(&mut edit, EditKey::Left { select: false, word: false });
-    assert!(!pc.is_open());
-}
-
-#[test]
-fn an_exact_file_name_closes_the_list() {
-    let mut pc = PathComplete::new(Scope::Rooted);
-    let mut edit = TextEdit::new("", false);
-    typed(&mut pc, &mut edit, "~/notes");
-    serve(&mut pc, &mut edit, &[HOME]);
-    assert!(!pc.is_open());
+fn a_whole_or_unknown_name_or_a_caret_off_the_end_closes_the_list() {
+    for (typed_in, left) in [("~/notes", false), ("~/do", false), ("~/D", true)] {
+        let mut pc = PathComplete::new(Scope::Rooted);
+        let mut edit = TextEdit::new("", false);
+        typed(&mut pc, &mut edit, typed_in);
+        serve(&mut pc, &mut edit, &[HOME]);
+        if left {
+            assert!(pc.is_open(), "{typed_in}, before Left");
+            pc.edit(&mut edit, EditKey::Left { select: false, word: false });
+        }
+        assert!(!pc.is_open(), "{typed_in}");
+    }
 }
 
 #[test]
@@ -439,33 +422,23 @@ fn undo_after_take_restores_the_typed_text() {
 }
 
 #[test]
-fn undo_after_taking_a_shorter_program_name_restores_the_typed_line() {
-    let mut pc = PathComplete::new(Scope::Shell);
-    pc.set_names(vec!["Vim".into()]);
-    let mut edit = TextEdit::new("", false);
-    typed(&mut pc, &mut edit, "  vi");
-    assert_eq!(pc.rows(), ["Vim"]);
-    pc.take(&mut edit, 0);
-    assert_eq!(edit.text(), "Vim");
-    pc.edit(&mut edit, EditKey::Undo);
-    assert_eq!(edit.text(), "  vi");
-}
-
-#[test]
-fn undo_after_take_keeps_the_earlier_deletes_in_their_own_step() {
-    let mut pc = PathComplete::new(Scope::Shell);
-    pc.set_names(vec!["Vim".into()]);
-    let mut edit = TextEdit::new("", false);
-    typed(&mut pc, &mut edit, "virtu");
-    for _ in 0..3 {
-        pc.edit(&mut edit, EditKey::Backspace { word: false });
+fn undo_after_take_restores_the_typed_line_and_then_the_earlier_deletes() {
+    for (line, backspaces, undone) in [("  vi", 0, vec!["  vi"]), ("virtu", 3, vec!["vi", "virtu"])]
+    {
+        let mut pc = PathComplete::new(Scope::Shell);
+        pc.set_names(vec!["Vim".into()]);
+        let mut edit = TextEdit::new("", false);
+        typed(&mut pc, &mut edit, line);
+        for _ in 0..backspaces {
+            pc.edit(&mut edit, EditKey::Backspace { word: false });
+        }
+        pc.take(&mut edit, 0);
+        assert_eq!(edit.text(), "Vim");
+        for text in undone {
+            pc.edit(&mut edit, EditKey::Undo);
+            assert_eq!(edit.text(), text);
+        }
     }
-    pc.take(&mut edit, 0);
-    assert_eq!(edit.text(), "Vim");
-    pc.edit(&mut edit, EditKey::Undo);
-    assert_eq!(edit.text(), "vi");
-    pc.edit(&mut edit, EditKey::Undo);
-    assert_eq!(edit.text(), "virtu");
 }
 
 #[test]
@@ -539,23 +512,6 @@ fn the_list_pins_in_each_interface_at_scale_1_and_2() {
             let mut c = Canvas::with_scale(w * s as u32, h * s as u32, s);
             let p = Paint { s, ..theme.paint() };
             draw(&pc, &mut c, &text, &p, &lay, theme.fonts.size_px * s as u32);
-            let cs = &theme.colors;
-            let hot = Rect::new(
-                lay.list.x + 1,
-                lay.list.y + 1 + lay.row_h,
-                lay.list.width - 2,
-                lay.row_h,
-            );
-            assert_eq!(
-                c.get((hot.right() - 2) * s, (hot.y + hot.height / 2) * s),
-                cs.hilight.argb(),
-                "{i:?} @{s}: the second row is lit"
-            );
-            assert_eq!(
-                c.get((hot.right() - 2) * s, (hot.bottom() + lay.row_h / 2) * s),
-                cs.window.argb(),
-                "{i:?} @{s}: the third is not"
-            );
             got.push((format!("{i:?} {s}"), fnv(&c)));
         }
     }

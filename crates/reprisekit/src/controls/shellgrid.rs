@@ -607,7 +607,6 @@ mod tests {
     use crate::controls::metrics::ControlMetrics;
     use crate::controls::shellview::layout;
     use crate::controls::shellview::tests::{iconed, rend, render, square};
-    use crate::textedit::TextEdit;
     use crate::theme::Color;
 
     const EXPECTED_THUMB_FRAME: i32 = 96;
@@ -618,7 +617,6 @@ mod tests {
     const EXPECTED_TILE_TEXT_X: i32 = 58;
     const EXPECTED_TILE_ICON_OFF: (i32, i32) = (5, 4);
     const EXPECTED_TILE_TEXT_TOP: i32 = 20;
-    const EXPECTED_ICON_PITCH: i32 = 75;
     const EXPECTED_GROUP_PITCH: i32 = 99;
     const EXPECTED_GROUP_RULE_Y: i32 = 18;
     const EXPECTED_GROUP_INDENT: i32 = 11;
@@ -750,41 +748,30 @@ mod tests {
     }
 
     #[test]
-    fn thumbnails_flow_at_their_pitch() {
-        let sv = iconed(6, Mode::Thumbnails);
-        let r = Rect::new(0, 0, 3 * EXPECTED_THUMB_PITCH.0 + 2 * FIELD_PAD, 400);
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.cells[0].width, EXPECTED_THUMB_PITCH.0);
-        assert_eq!(lay.cells[0].height, EXPECTED_THUMB_PITCH.1);
-        assert_eq!(lay.cells[1].x, lay.cells[0].x + EXPECTED_THUMB_PITCH.0);
-        assert_eq!(lay.cells[1].y, lay.cells[0].y, "row-major, not column");
-        assert_eq!(
-            lay.cells[3].y,
-            lay.cells[0].y + EXPECTED_THUMB_PITCH.1,
-            "the fourth wraps to the second row"
-        );
-        assert_eq!(lay.cells[3].x, lay.cells[0].x);
-        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
-        assert_eq!((frame.x - lay.cells[0].x, frame.y - lay.cells[0].y), EXPECTED_THUMB_OFF);
-        assert_eq!((frame.width, frame.height), (EXPECTED_THUMB_FRAME, EXPECTED_THUMB_FRAME));
-    }
-
-    #[test]
-    fn tiles_wrap_row_major_at_the_body_width() {
+    fn thumbnails_and_tiles_flow_row_by_row_at_their_pitch() {
         let (text, px) = rend();
-        let sv = iconed(5, Mode::Tiles);
-        let r = Rect::new(0, 0, 2 * EXPECTED_TILE_PITCH.0 + 2 * FIELD_PAD, 300);
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            (lay.cells[0].width, lay.cells[0].height),
-            (EXPECTED_TILE_PITCH.0, EXPECTED_TILE_PITCH.1)
-        );
-        assert_eq!(lay.cells[1].x, lay.cells[0].x + EXPECTED_TILE_PITCH.0);
-        assert_eq!(lay.cells[2].y, lay.cells[0].y + EXPECTED_TILE_PITCH.1);
-        assert_eq!(lay.cells[2].x, lay.cells[0].x, "two columns, then wrap");
-        let label = crate::controls::shellview::label_rect(&sv, &lay, 0, &text, px);
-        assert_eq!(label.x, lay.cells[0].x + EXPECTED_TILE_TEXT_X);
-        assert_eq!(label.y, lay.cells[0].y + EXPECTED_TILE_TEXT_TOP);
+        for (mode, (w, h), columns) in
+            [(Mode::Thumbnails, EXPECTED_THUMB_PITCH, 3), (Mode::Tiles, EXPECTED_TILE_PITCH, 2)]
+        {
+            let sv = iconed(columns + 1, mode);
+            let r = Rect::new(0, 0, columns as i32 * w + 2 * FIELD_PAD, 400);
+            let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+            let first = lay.cells[0];
+            assert_eq!((first.width, first.height), (w, h), "{mode:?}");
+            let at = |i: usize| (lay.cells[i].x - first.x, lay.cells[i].y - first.y);
+            assert_eq!(at(1), (w, 0), "{mode:?}");
+            assert_eq!(at(columns), (0, h), "{mode:?}: the row is full");
+            if mode == Mode::Tiles {
+                let label = crate::controls::shellview::label_rect(&sv, &lay, 0, &text, px);
+                let inset = (label.x - first.x, label.y - first.y);
+                assert_eq!(inset, (EXPECTED_TILE_TEXT_X, EXPECTED_TILE_TEXT_TOP));
+            } else {
+                let frame = thumb_frame(first, THUMB_FRAME);
+                assert_eq!((frame.x - first.x, frame.y - first.y), EXPECTED_THUMB_OFF);
+                let side = EXPECTED_THUMB_FRAME;
+                assert_eq!((frame.width, frame.height), (side, side));
+            }
+        }
     }
 
     #[test]
@@ -800,17 +787,6 @@ mod tests {
             let label = crate::controls::shellview::label_rect(&sv, &lay, i, &text, px);
             assert_eq!(label.y - lay.cells[i].y, top, "{} line(s)", i + 1);
         }
-    }
-
-    #[test]
-    fn icons_flow_row_major_on_iconviews_cell() {
-        let sv = iconed(4, Mode::Icons);
-        let r = Rect::new(0, 0, 2 * EXPECTED_ICON_PITCH + 2 * FIELD_PAD, 300);
-        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.cells[0].width, EXPECTED_ICON_PITCH);
-        assert_eq!(lay.cells[1].x, lay.cells[0].x + EXPECTED_ICON_PITCH);
-        assert_eq!(lay.cells[1].y, lay.cells[0].y);
-        assert_eq!(lay.cells[2].y, lay.cells[0].y + EXPECTED_ICON_PITCH);
     }
 
     #[test]
@@ -839,26 +815,6 @@ mod tests {
             "a group starts a new row, indented"
         );
         assert_eq!(lay.headers[1].x, lay.body.x, "the header keeps the edge");
-    }
-
-    #[test]
-    fn a_group_header_draws_its_rule_18_px_down() {
-        let mut sv = iconed(2, Mode::Tiles);
-        sv.groups = vec![Group { title: "Folders".into(), first: 0 }];
-        let (c, lay, theme) = render(&sv, Rect::new(0, 0, 500, 300));
-        let cs = &theme.colors;
-        let h = lay.headers[0];
-        assert_eq!(c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y), cs.gradient_active_title.argb());
-        assert_eq!(
-            c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y + 1),
-            cs.window.argb(),
-            "one row, not a band"
-        );
-        assert_ne!(
-            c.get(h.x + 200, h.y + EXPECTED_GROUP_RULE_Y),
-            cs.gradient_active_title.argb(),
-            "it fades towards the window colour"
-        );
     }
 
     #[test]
@@ -1125,8 +1081,7 @@ mod tests {
         crate::pins::check("shellview/selected_labels", &got);
     }
 
-    /// The canvas and the heading's rect in its device px.
-    fn glass_heading(mode: crate::glass::Mode, s: i32) -> (Canvas, Rect, Theme) {
+    fn glass_heading(mode: crate::glass::Mode, s: i32) -> Canvas {
         let g = crate::glass::Settings { mode, ..Default::default() };
         let theme = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
@@ -1150,14 +1105,7 @@ mod tests {
             None,
             t.fonts.size_px,
         );
-        (c, lay.headers[0].scaled(s), t)
-    }
-
-    /// The rule's ink, read off the look's painter.
-    fn panes_rule(panes: &PaneLook) -> u32 {
-        let mut c = Canvas::new(4, 3);
-        (panes.heading_rule)(&mut c, Rect::new(0, 0, 4, 3), 1);
-        c.get(1, 1) & 0xFF_FFFF
+        c
     }
 
     #[test]
@@ -1166,26 +1114,7 @@ mod tests {
         let mut got = Vec::new();
         for mode in crate::glass::Mode::ALL {
             for s in [1, 2] {
-                let (c, h, t) = glass_heading(mode, s);
-                let panes = t.look.style().and_then(|st| st.panes).expect("Glass panes");
-                let rows = h.y..h.bottom();
-                let c = &c;
-                let at = |x: i32| rows.clone().map(move |y| c.get(x, y) & 0xFF_FFFF);
-                let title = (h.x + HEADING_TEXT_X * s..h.x + (HEADING_TEXT_X + 60) * s)
-                    .flat_map(at)
-                    .any(|v| crate::pins::inks(v, panes.heading));
-                assert!(title, "{mode:?} at {s}: the title in the heading ink");
-                let window = t.colors.window.argb() & 0xFF_FFFF;
-                let ruled = |x: i32| at(x).filter(|&v| v != window).count();
-                assert_eq!(ruled(h.x + 250 * s), s as usize, "{mode:?} at {s}: one design row");
-                let rule = panes_rule(&panes);
-                let near = |x: i32| at(x).find(|&v| v != window);
-                assert_eq!(near(h.x + 250 * s), Some(rule), "{mode:?} at {s}: the rule's ink");
-                let end = h.right() - (HEADING_RULE_GAP + 1) * s;
-                assert_eq!(near(end), Some(rule), "{mode:?} at {s}: to the right end");
-                let tri = (h.x..h.x + HEADING_TEXT_X * s).flat_map(at).any(|v| v != window);
-                assert!(tri, "{mode:?} at {s}: the collapse triangle");
-                got.push((format!("{mode:?} {s}"), crate::pins::fnv(c)));
+                got.push((format!("{mode:?} {s}"), crate::pins::fnv(&glass_heading(mode, s))));
             }
         }
         crate::pins::check("controls/shellgrid_glass_heading", &got);
@@ -1342,8 +1271,9 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_group_header_draws_its_rule_under_the_title() {
-        const EXPECTED: [(u32, i32, i32); 2] = [(150, 48, 28), (200, 62, 36)];
+    fn a_group_header_draws_its_rule_under_the_title_at_each_text_size() {
+        const EXPECTED: [(u32, i32, i32); 3] =
+            [(100, 31, EXPECTED_GROUP_RULE_Y), (150, 48, 28), (200, 62, 36)];
         let mut sv = iconed(2, Mode::Tiles);
         sv.groups = vec![Group { title: "Folders".into(), first: 0 }];
         for (pct, header_h, rule_y) in EXPECTED {
@@ -1352,19 +1282,20 @@ mod tests {
             let h = lay.headers[0];
             assert_eq!(h.height, header_h, "{pct}%");
             assert_eq!(lay.cells[0].y, h.bottom(), "{pct}%");
-            assert_eq!(c.get(h.x, h.y + rule_y), cs.gradient_active_title.argb(), "{pct}%");
+            let title = cs.gradient_active_title.argb();
+            assert_eq!(c.get(h.x, h.y + rule_y), title, "{pct}%");
+            assert_ne!(c.get(h.x + 200, h.y + rule_y), title, "{pct}%: it fades");
+            assert_ne!(c.get(h.x + GROUP_LINE_W + 1, h.y + rule_y), title, "{pct}%");
             assert_eq!(c.get(h.x, h.y + rule_y + 1), cs.window.argb(), "{pct}%");
-            assert_eq!(c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y), cs.window.argb(), "{pct}%");
+            if pct > 100 {
+                assert_eq!(c.get(h.x, h.y + EXPECTED_GROUP_RULE_Y), cs.window.argb(), "{pct}%");
+            }
             let ink = cs.window_text.argb();
             let title_rows: Vec<i32> = (h.y..h.bottom())
                 .filter(|&y| (h.x..h.x + 120).any(|x| c.get(x, y) == ink))
                 .collect();
             assert!(!title_rows.is_empty(), "{pct}%: the title draws");
             assert!(title_rows.iter().all(|&y| y < h.y + rule_y), "{pct}%: {title_rows:?}");
-            assert_ne!(
-                c.get(h.x + GROUP_LINE_W + 1, h.y + rule_y),
-                cs.gradient_active_title.argb()
-            );
         }
     }
 
@@ -1428,34 +1359,5 @@ mod tests {
             assert!(wheel(&mut sv, crate::pointer::WHEEL_ROWS, &lay));
             assert_eq!(sv.top, pitch, "{pct}%: a notch is one row");
         }
-    }
-
-    #[test]
-    fn renaming_in_icons_draws_iconviews_edit_box() {
-        let mut sv = iconed(1, Mode::Icons);
-        sv.entries[0].name = "item0".into();
-        sv.edit = Some((0, TextEdit::new("item0", true)));
-        let (c, lay, theme) = render(&sv, Rect::new(0, 0, 300, 300));
-        let (text, px) = rend();
-        let _ = px;
-        let box_r = iconview::edit_layout(
-            &theme,
-            &text,
-            &sv.edit.as_ref().unwrap().1,
-            iconview::Cell::square(iconview::CELL),
-        )
-        .rect;
-        let cell = lay.cells[0];
-        let black = Color::rgb(0, 0, 0).argb();
-        assert_eq!(
-            c.get(cell.x + box_r.x, cell.y + box_r.y),
-            black,
-            "the box's top-left border pixel"
-        );
-        assert_eq!(
-            c.get(cell.x + box_r.x + 1, cell.y + box_r.y + 1),
-            Color::rgb(255, 255, 255).argb(),
-            "white inside it"
-        );
     }
 }

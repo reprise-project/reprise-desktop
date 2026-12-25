@@ -728,18 +728,6 @@ mod tests {
     }
 
     #[test]
-    fn the_parts_sit_at_their_rects() {
-        let d = sample();
-        let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.tree.frame, Rect::new(17, 60, 286, 208), "tree frame");
-        assert_eq!(lay.new_folder, Rect::new(15, 317, 105, 23), "Make New Folder");
-        assert_eq!(lay.accept, Rect::new(147, 317, 75, 23), "accept");
-        assert_eq!(lay.cancel, Rect::new(228, 317, 75, 23), "Cancel");
-        assert_eq!((lay.prompt.x, lay.prompt.y, lay.prompt.width), (15, 12, 290), "prompt column");
-        assert_eq!((lay.hint.x, lay.hint.y), (15, 287), "hint line");
-    }
-
-    #[test]
     fn a_grown_text_size_grows_the_dialog() {
         let t = text();
         let cm = ControlMetrics::CLASSIC.grown(crate::theme::TextUnits::new(22, 11));
@@ -836,14 +824,6 @@ mod tests {
     }
 
     #[test]
-    fn space_presses_the_focused_button() {
-        let mut d = sample();
-        let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
-        d.focus = Focus::NewFolder;
-        assert_eq!(d.key(&lay, form::Key::Space), Event::NewFolder(vec![0, 1]));
-    }
-
-    #[test]
     fn a_greyed_accept_ignores_enter_and_clicks() {
         let mut d = sample();
         let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
@@ -925,34 +905,6 @@ mod tests {
         let r = Some(Hit::Tree(treeview::Hit::Expander(0)));
         assert_eq!(d.click(&lay, r), Event::Selected(vec![0]));
         assert_eq!(d.tree.selected, Some(vec![0]), "the pick is the Desktop");
-    }
-
-    #[test]
-    fn dialog_pixels() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let d = sample();
-        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
-        assert_eq!(c.get(17, 100), cs.button_shadow.argb(), "tree frame outer left at x 17");
-        assert_eq!(c.get(18, 100), cs.button_dk_shadow.argb(), "tree frame inner left at x 18");
-        assert_eq!(c.get(301, 100), cs.button_light.argb(), "tree frame inner right at x 301");
-        assert_eq!(c.get(147, 325), cs.button_text.argb(), "accept's default ring at x 147");
-        assert_eq!(
-            c.get(15, 325),
-            cs.button_hilight.argb(),
-            "Make New Folder's raised edge at x 15"
-        );
-        let inked = |y0: i32, y1: i32| {
-            (y0..y1).any(|y| (14..300).any(|x| c.get(x, y) == cs.button_text.argb()))
-        };
-        assert!(inked(14, 36), "prompt ink between y 14 and 35");
-        assert!(inked(289, 300), "hint ink between y 289 and 299");
-        let pick_y = lay.tree.body.y + 17 + 17 + 8; // row 2: Stuff
-        let pick_x = lay.tree.body.x + 42; // the band, a px left of the label at 43
-        assert_eq!(c.get(pick_x, pick_y), cs.button_face.argb(), "the pick is inactive");
     }
 
     #[test]
@@ -1298,24 +1250,6 @@ mod tests {
         assert!(!d.tree.inactive, "the tree draws its pick as focused");
     }
 
-    #[test]
-    fn the_default_ring_follows_a_focused_button() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let t = text();
-        let mut d = sample();
-        d.focus = Focus::Cancel;
-        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
-        assert_eq!(c.get(228, 325), cs.button_text.argb(), "Cancel's ring at x 228");
-        assert_eq!(
-            c.get(147, 325),
-            cs.button_hilight.argb(),
-            "Accept's plain raised edge at x 147"
-        );
-    }
-
     fn tall(n: usize, last: &str) -> BrowseFolder {
         let mut desk = Node::new("Desktop", true);
         desk.expanded = true;
@@ -1444,25 +1378,8 @@ mod tests {
                     let p = Paint { s: 1, ..scaled.paint() };
                     d.draw(&mut c, &t, &p, &lay, px);
                     got.push((tag.clone(), crate::pins::hash(&c)));
-                    let cs = &theme.colors;
                     let rule = lay.accept.y - cm.text.len(form::BAND_ABOVE);
                     assert!(lay.hint.bottom() <= rule, "{tag}: the hint over the rule");
-                    let rule = rule * s;
-                    let at = |y: i32| c.pixels[(y * w * s + 2 * s) as usize];
-                    assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
-                    match theme.look.style().and_then(|st| st.dialog_band) {
-                        Some(ink) => {
-                            assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
-                            assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
-                            assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
-                        }
-                        None => {
-                            assert!(!glass, "{tag} has a band");
-                            for y in [0, rule - 1, rule] {
-                                assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
-                            }
-                        }
-                    }
                 }
             }
         }

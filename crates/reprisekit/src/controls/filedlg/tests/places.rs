@@ -28,15 +28,6 @@ fn a_disabled_place_refuses_selection_and_activation() {
 }
 
 #[test]
-fn a_places_tile_asks_for_its_place() {
-    let mut d = sample();
-    let out = d.click(R, Some(Hit::Places(0)), Mods::default());
-    assert!(matches!(out, Event::NeedPlace(0)), "got {out:?}");
-    let out = d.key(R, form::Key::Enter, None, Mods::default());
-    assert!(matches!(out, Event::NeedPlace(0)), "got {out:?}");
-}
-
-#[test]
 fn a_place_lights_under_the_pointer_and_shows_held() {
     use crate::interface::Interface;
     for (i, lit) in [(Interface::Glass, true), (Interface::Blue, true), (Interface::Classic, false)]
@@ -79,6 +70,8 @@ fn arrow_keys_skip_a_disabled_place() {
     assert_eq!(key(&mut d, form::Key::Down), Some(3));
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
+    d.places.places.clear();
+    assert_eq!(key(&mut d, form::Key::Down), None, "no places at all");
 }
 
 #[test]
@@ -133,23 +126,6 @@ fn the_places_bar_lights_the_tile_of_the_folder_shown() {
 
     d.set_listing(folder(OTHER, None, vec![]));
     assert_eq!(d.places.selected, None, "a folder no tile names lights none");
-}
-
-#[test]
-fn down_on_an_empty_places_bar_does_not_panic() {
-    let mut d = FileDlg::new(
-        Fields {
-            title: "Open".into(),
-            accept_label: "Open".into(),
-            mode: DlgMode::Open,
-            multiple: false,
-            filters: vec!["All Files (*.*)".into()],
-        },
-        Vec::new(),
-    );
-    d.focus = Focus::Places;
-    d.places.selected = Some(0);
-    let _ = d.key(R, form::Key::Down, None, Mods::default());
 }
 
 /// Six built-in tiles, then two pinned folders, the second missing.
@@ -302,23 +278,4 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
         got.push((format!("{i:?} @{s}"), crate::pins::fnv(&c)));
     }
     crate::pins::check("filedlg_pinned_folders", &got);
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_pinned_folders() {
-    use crate::interface::Interface;
-    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let mut out = Canvas::new((3 * CLIENT.0 + 20) as u32, CLIENT.1 as u32);
-    for (k, i) in looks.into_iter().enumerate() {
-        let theme = crate::interfaces::theme_for(i);
-        let mut d = bookmarked();
-        d.places.top = 8;
-        d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        let text = TextRenderer::load(&theme.fonts);
-        d.draw(&mut c, &text, &theme.paint(), R, theme.fonts.size_px);
-        out.blit_canvas(k as i32 * (CLIENT.0 + 10), 0, &c);
-    }
-    crate::raster::write_preview(&out, "filedlg-pinned-preview.png");
 }

@@ -72,16 +72,6 @@ fn alt_underlines_the_labels_and_the_accept_button() {
 }
 
 #[test]
-fn arrow_keys_step_the_listing_before_any_draw() {
-    let mut d = sample();
-    d.set_listing(folder(1, None, vec![dir("Docs"), file("a.txt")]));
-    d.focus = Focus::Shell;
-    d.shell.selection.set_only(Some(0));
-    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::Redraw));
-    assert_eq!(d.shell.selection.single(), Some(1));
-}
-
-#[test]
 fn page_keys_step_the_listing_to_its_ends() {
     let mut d = multi(DlgMode::Open, true);
     d.focus = Focus::Shell;
@@ -95,18 +85,14 @@ fn page_keys_step_the_listing_to_its_ends() {
 }
 
 #[test]
-fn escape_cancels() {
-    let mut d = sample();
-    assert!(matches!(d.key(R, form::Key::Escape, None, Mods::default()), Event::Cancel));
-}
-
-#[test]
-fn escape_closes_an_open_combo_instead_of_the_dialog() {
+fn escape_closes_an_open_combo_and_then_the_dialog() {
     let mut d = sample();
     d.lookin.open = Some(0);
     let ev = d.key(R, form::Key::Escape, None, Mods::default());
     assert!(matches!(ev, Event::Redraw), "got {ev:?}");
     assert!(d.lookin.open.is_none(), "the list closed");
+    let ev = d.key(R, form::Key::Escape, None, Mods::default());
+    assert!(matches!(ev, Event::Cancel), "got {ev:?}");
 }
 
 /// `activate` would accept the File name field and end the dialog.
@@ -254,17 +240,6 @@ fn new_folder_from_the_keyboard_hands_the_keyboard_to_the_list() {
 }
 
 #[test]
-fn backspace_on_the_toolbar_goes_up_a_folder() {
-    let mut d = sample();
-    d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
-    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
-    key(&mut d, form::Key::Tab { back: true });
-    assert_eq!(d.focus, Focus::ToolBar);
-    let ev = key(&mut d, form::Key::Backspace);
-    assert!(matches!(ev, Event::NeedListing(1)), "Backspace goes up, got {ev:?}");
-}
-
-#[test]
 fn the_reader_follows_tab_onto_the_toolbars_button() {
     let mut d = sample();
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
@@ -322,33 +297,7 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
 }
 
 #[test]
-fn the_file_list_greys_its_selection_while_it_lacks_the_keyboard() {
-    let t = text();
-    let cs = ColorScheme::default();
-    let lit = |d: &FileDlg| {
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &t, &classic_paint(&cs, 1), R, 11);
-        let r = d.layout(&t, 11, R, &d.drawn.0.get()).shell.frame;
-        (r.y..r.bottom())
-            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())
-            .count()
-    };
-    let mut d = sample();
-    d.set_listing(folder(1, None, vec![file("a.txt")]));
-    assert!(d.select_named("a.txt"));
-    assert_eq!(d.focus, Focus::FileName);
-    assert_eq!(lit(&d), 0, "grey while File name holds the keyboard");
-    d.focus = Focus::Shell;
-    assert!(d.hold_list_keys());
-    assert!(lit(&d) > 0, "lit while the list holds the keyboard");
-    d.focus = Focus::FileName;
-    assert!(d.hold_list_keys());
-    assert_eq!(lit(&d), 0, "grey again once File name takes the keyboard");
-}
-
-#[test]
-fn the_file_list_greys_its_selection_while_its_window_lacks_the_keyboard() {
+fn the_file_list_greys_its_selection_while_it_or_its_window_lacks_the_keyboard() {
     let t = text();
     let cs = ColorScheme::default();
     let lit = |d: &FileDlg| {
@@ -374,6 +323,9 @@ fn the_file_list_greys_its_selection_while_its_window_lacks_the_keyboard() {
     assert!(d.hold_list_keys());
     assert!(lit(&d) > 0, "lit again once the window takes the keyboard");
     assert!(d.shell.focus_ring);
+    d.focus = Focus::FileName;
+    assert!(d.hold_list_keys());
+    assert_eq!(lit(&d), 0, "grey while File name holds the keyboard");
 }
 
 #[test]

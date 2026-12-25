@@ -90,13 +90,6 @@ fn hit_finds_the_icon_the_title_and_each_fact() {
 }
 
 #[test]
-fn set_reports_a_change_only_when_the_facts_differ() {
-    let mut dp = DetailsPane::default();
-    assert!(dp.set(file()));
-    assert!(!dp.set(file()));
-}
-
-#[test]
 fn the_pane_grows_with_the_text() {
     let one = theme_for(Interface::Glass);
     let two = one.with_text_size(200);

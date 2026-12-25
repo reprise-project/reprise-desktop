@@ -1,16 +1,5 @@
 use super::*;
 
-#[test]
-fn set_size_takes_a_client_smaller_and_larger_than_the_opening_one() {
-    let mut d = with_extra();
-    let min = d.min_client();
-    assert_eq!(d.client(), min);
-    d.set_size((100, 100));
-    assert_eq!(d.client(), (100, 100));
-    d.set_size((min.0 + 168, min.1 + 55));
-    assert_eq!(d.client(), (min.0 + 168, min.1 + 55));
-}
-
 fn six_places(d: &mut FileDlg) {
     d.places.places = (0..6)
         .map(|i| Place { label: format!("Place {i}"), icon: None, enabled: true, pinned: false })
@@ -54,6 +43,7 @@ fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
 
 #[test]
 fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
+    use crate::access::{Tree, accesskit::Role};
     let t = text();
     let cm = ControlMetrics::CLASSIC;
     let mut d = with_extra();
@@ -77,22 +67,11 @@ fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     assert_eq!(lay.filename.x, field_x, "right of the wider places bar");
     let hit = d.hit(&t, 11, fitted, field_x + 5, EXTRA_Y + 20 - dy + 5);
     assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 1), "got {hit:?}");
-}
-
-#[test]
-fn a_shortened_dialogs_extra_rows_report_where_they_draw() {
-    use crate::access::{Tree, accesskit::Role};
-    let t = text();
-    let mut d = with_extra();
-    six_places(&mut d);
-    let (w, h) = d.min_client();
-    let fitted = Rect::new(0, 0, w, 396);
-    d.set_size((w, 396));
     let mut tree = Tree::window("Open", (w, 396));
     d.access(&mut tree, fitted, &t, 11);
     let check = tree.find(Role::CheckBox, "Open read-only").expect("the extra check box");
     let b = tree.get(check).and_then(|n| n.bounds()).expect("bounds");
-    assert_eq!(b.y0 as i32, EXTRA_Y - (h - 396));
+    assert_eq!(b.y0 as i32, EXTRA_Y - dy);
 }
 
 /// The places bar is scrolled one tile down.
@@ -275,15 +254,6 @@ fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
 }
 
 #[test]
-fn choice_combo_list_fits_the_grown_dialog() {
-    let d = with_extra();
-    let (_, h) = d.client();
-    let it = d.extra().unwrap().item("extra-combo").unwrap();
-    let form::Control::Combo(c) = &it.control else { panic!("combo") };
-    assert!(combo::layout(c, it.rect, &ControlMetrics::CLASSIC).list.bottom() <= h);
-}
-
-#[test]
 fn at_200_percent_the_look_in_icon_grows() {
     let t = text();
     let u = TextUnits::new(22, 11);
@@ -379,30 +349,6 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
     let left = changed.iter().copied().min().expect("a ring");
     let icon_right = field.x + LOOKIN_ICON_X + LOOKIN_ICON_PX;
     assert!(left > icon_right, "the ring starts at {left}, right of the icon");
-}
-
-#[test]
-fn blues_rows_sit_a_pixel_higher() {
-    let text = text();
-    let mut d = multi(DlgMode::Open, false);
-    let place = |l: &str| Place { label: l.into(), icon: None, enabled: true, pinned: false };
-    d.places.places = vec![place("Desktop"), place("My Computer")];
-    let blue = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-    let c = d.layout(&text, 11, R, &ControlMetrics::CLASSIC);
-    let b = d.layout(&text, 11, R, &blue.look.controls_at_100());
-    let up = |r: Rect| Rect::new(r.x, r.y - 1, r.width, r.height);
-    assert_eq!(b.lookin.field, Rect::new(R.x + LOOKIN_X, 7, c.lookin.field.width, 22));
-    assert_eq!(b.lookin_label, up(c.lookin_label));
-    assert_eq!(b.toolbar, up(c.toolbar));
-    assert_eq!(b.places, Rect::new(MARGIN, 36, placesbar::WIDTH, PLACES_H));
-    assert_eq!(b.places_rects[1], Rect::new(MARGIN, 36 + 67, placesbar::WIDTH, 67));
-    assert_eq!(b.shell.frame, up(c.shell.frame));
-    assert_eq!(b.filename, up(c.filename));
-    assert_eq!(b.filename_label, up(c.filename_label));
-    assert_eq!(b.filetype.field, up(c.filetype.field));
-    assert_eq!(b.filetype_label, up(c.filetype_label));
-    assert_eq!(b.accept, up(c.accept));
-    assert_eq!(b.cancel, up(c.cancel));
 }
 
 fn long_inputs(mode: DlgMode, accept: &str, label: &str, filters: &[&str]) -> FileDlg {

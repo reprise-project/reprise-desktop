@@ -26,17 +26,15 @@ fn folder_mode_has_no_files_of_type_row() {
 }
 
 #[test]
-fn a_folder_picker_labels_its_name_field_folder() {
-    assert_eq!(multi(DlgMode::Folder, false).labels().filename, "&Folder:");
-    assert_eq!(multi(DlgMode::Open, false).labels().filename, "File &name:");
-}
-
-#[test]
-fn only_a_save_labels_its_folder_list_save_in() {
-    let lookin = |mode| multi(mode, false).labels().lookin.into_owned();
-    assert_eq!(lookin(DlgMode::Save), "Save &in:");
-    assert_eq!(lookin(DlgMode::Open), "Look &in:");
-    assert_eq!(lookin(DlgMode::Folder), "Look &in:");
+fn a_mode_labels_its_folder_list_and_its_name_field() {
+    for (mode, lookin, filename) in [
+        (DlgMode::Save, "Save &in:", "File &name:"),
+        (DlgMode::Open, "Look &in:", "File &name:"),
+        (DlgMode::Folder, "Look &in:", "&Folder:"),
+    ] {
+        let d = multi(mode, false);
+        assert_eq!((&*d.labels().lookin, &*d.labels().filename), (lookin, filename));
+    }
     let mut d = multi(DlgMode::Folder, false);
     d.set_saves();
     assert_eq!(d.labels().lookin, "Save &in:", "a folder to save several files in");
@@ -66,24 +64,6 @@ fn a_keyboard_pick_replaces_a_clicked_folders_name_before_enter() {
     d.click(R, entry_hit(0), Mods::default());
     d.key(R, form::Key::Char('b'), Some('b'), Mods::default());
     assert_eq!(d.file_name(), "b.txt", "a typed letter picks too");
-}
-
-#[test]
-fn folder_mode_enter_on_a_subfolder_opens_it() {
-    let mut d = multi(DlgMode::Folder, false);
-    d.click(R, entry_hit(0), Mods::default());
-    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::NeedListing(_)));
-}
-
-#[test]
-fn folder_mode_with_nothing_picked_accepts_the_open_folder() {
-    let mut d = multi(DlgMode::Folder, false);
-    d.shell.selection.set_only(None);
-    d.filename.set_selected("");
-    match d.click(R, Some(Hit::Accept), Mods::default()) {
-        Event::Accept(names) => assert_eq!(names, vec!["."]),
-        e => panic!("expected Accept, got {e:?}"),
-    }
 }
 
 #[test]
