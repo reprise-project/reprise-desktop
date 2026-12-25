@@ -29,7 +29,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
+use repriseapp::keys::{dialog_input, dialog_key, sheet_dialog_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
@@ -755,11 +755,6 @@ impl BtApp {
         let searching = w.step == addwiz::Step::Search;
         let list = w.list_rect();
         let out = match ev {
-            Event::CloseRequest => w.event(form::Event::Cancel, &text, &forms),
-            Event::Blink => {
-                w.page.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
             Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. })
                 if searching && w.on_list(x, y) =>
             {
@@ -786,10 +781,8 @@ impl BtApp {
                 {
                     return Reply::redraw();
                 }
-                match form_input(&mut w.page.form, &ev, ctx) {
-                    Some(e) => w.event(e, &text, &forms),
-                    None => addwiz::Outcome::None,
-                }
+                let e = dialog_input(&mut w.page.form, &ev, ctx);
+                w.event(e, &text, &forms)
             }
         };
         let adapter = self.adapter();
@@ -841,32 +834,13 @@ impl BtApp {
         }
     }
 
-    fn focused_edit(&self, win: WinId) -> Option<form::FocusedEdit<'_>> {
-        match win {
-            WIZARD => self.wizard.as_ref()?.page.form.focused_edit(),
-            PROPS => self.props.as_ref()?.sheet.open().focused_edit(),
-            PAIR => self.pair.as_ref()?.form.focused_edit(),
-            _ => None,
-        }
-    }
-
     fn props_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => props::Outcome::Close,
-            Event::Blink => {
-                p.sheet.open_mut().blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(e) => p.event(e),
-                None => return Reply::none(),
-            },
-        };
         let path = p.path.clone();
-        match out {
+        let e = sheet_dialog_input(&mut p.sheet, &ev, ctx);
+        match p.event(e) {
             props::Outcome::None => Reply::none(),
             props::Outcome::Redraw => Reply::redraw(),
             props::Outcome::Toggle => self.toggle(&path),
@@ -900,17 +874,8 @@ impl BtApp {
         let Some(d) = self.pair.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => d.close(),
-            Event::Blink => {
-                d.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match form_input(&mut d.form, &ev, ctx) {
-                Some(e) => d.event(e),
-                None => return Reply::none(),
-            },
-        };
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(e);
         self.pair_outcome(out)
     }
 
@@ -1155,7 +1120,6 @@ impl App for BtApp {
         if let Event::Handoff(handoff) = &ev {
             return self.run_received(handoff);
         }
-        let clip = form_clipboard(self.focused_edit(win), &ev);
         let mut reply = match win {
             WIZARD => self.wizard_event(ev, ctx),
             PROPS => self.props_event(ev, ctx),
@@ -1165,8 +1129,7 @@ impl App for BtApp {
             w if self.error.owns(w) => self.error_event(w, ev),
             OFFER => self.offer_event(ev, ctx),
             _ => self.main_event(ev, ctx),
-        }
-        .with_clipboard(clip);
+        };
         self.withdraw_orphans();
         let size = self.forms.text.size(devices::CLIENT);
         reply.ask_size(&mut self.asked, size);
@@ -2053,10 +2016,12 @@ mod tests {
             let p = a.props.as_ref().unwrap();
             p.sheet.open().edit_text("name").to_string()
         };
-        let copy = a.event(PROPS, ctrl(b'c'), &mut ctx).copy;
+        a.event(PROPS, ctrl(b'c'), &mut ctx);
+        let copy = repriseapp::keys::take_clipboard_for_tests().copy;
         assert_eq!(copy.as_deref(), Some("Cans"));
         assert_eq!(name(&a), "Cans", "a copy leaves the field");
-        let cut = a.event(PROPS, ctrl(b'x'), &mut ctx).copy;
+        a.event(PROPS, ctrl(b'x'), &mut ctx);
+        let cut = repriseapp::keys::take_clipboard_for_tests().copy;
         assert_eq!(cut.as_deref(), Some("Cans"));
         assert_eq!(name(&a), "", "a cut empties the field");
     }
