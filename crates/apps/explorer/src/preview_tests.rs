@@ -149,10 +149,8 @@ fn the_font_sample_helper_writes_the_sample_inside_the_max() {
 fn a_named_pipe_is_never_opened() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let fifo = dir.path().join("pipe");
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-    if !made.is_ok_and(|s| s.success()) {
-        return;
-    }
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo runs");
+    assert!(made.success());
     assert!(matches!(read_at(&fifo, Route::Text), Loaded::Nothing));
 }
 

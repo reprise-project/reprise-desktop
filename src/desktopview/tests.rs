@@ -1597,10 +1597,8 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
     use crate::dialog::Outcome;
     use reprisefs::program::Confirm;
     let mime = reprisefs::apps::mime_globs().mime_of_name("stick.img");
-    if !mime.is_some_and(|m| reprisefs::udisks::is_disk_image(&m)) {
-        eprintln!("SKIPPED: shared-mime-info gives .img no disk image type here");
-        return;
-    }
+    let image = mime.as_deref().is_some_and(reprisefs::udisks::is_disk_image);
+    assert!(image, "shared-mime-info gives .img {mime:?}");
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1716,10 +1714,8 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     let exe = dir.join("setup.exe");
     std::fs::write(&exe, b"MZ").unwrap();
     let mime = reprisefs::apps::mime_globs().mime_of_name("setup.exe");
-    if !mime.is_some_and(|m| reprisefs::program::runs_in_its_program(&m)) {
-        eprintln!("SKIPPED: shared-mime-info gives .exe no runnable type here");
-        return;
-    }
+    let runs = mime.as_deref().is_some_and(reprisefs::program::runs_in_its_program);
+    assert!(runs, "shared-mime-info gives .exe {mime:?}");
     h.state.app_index = wine_index("application/x-msdownload;application/x-dosexec");
     h.state.open_document(&exe, None, Confirm::Ask, true);
     match &asked(&h)[..] {
@@ -1752,10 +1748,7 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
         ("x.hta", "application/hta"),
     ] {
         let mime = reprisefs::apps::mime_globs().mime_of_name(name);
-        if mime.as_deref() != Some(want) {
-            eprintln!("SKIPPED: shared-mime-info gives {name} {mime:?} here, not {want}");
-            continue;
-        }
+        assert_eq!(mime.as_deref(), Some(want), "shared-mime-info's type for {name}");
         let file = dir.join(name);
         std::fs::write(&file, b"plain").unwrap();
         h.state.app_index = wine_index(want);
