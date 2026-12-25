@@ -1,12 +1,9 @@
 //! Scanning through SANE's `scanimage`. Every run blocks up to a deadline, so callers run these off
 //! the event loop; they word [`Error`] themselves.
 
-use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use reprisefs::subprocess;
 use reprisekit::tr;
@@ -17,9 +14,6 @@ pub const PROGRAM: &str = "scanimage";
 const ASK_WITHIN: Duration = Duration::from_secs(45);
 /// A scan: a slow scanner at a high resolution takes minutes.
 const SCAN_WITHIN: Duration = Duration::from_secs(10 * 60);
-const POLL: Duration = Duration::from_millis(100);
-/// How long stderr gets to reach its end once the program is gone.
-const DRAIN: Duration = Duration::from_millis(250);
 const MAX_DEVICES: usize = 64;
 /// Fits a dialog's note.
 pub const MAX_ERROR_CHARS: usize = 120;
@@ -269,6 +263,21 @@ pub enum Error {
     TooLarge,
 }
 
+impl From<subprocess::Error> for Error {
+    fn from(e: subprocess::Error) -> Error {
+        match e {
+            subprocess::Error::Spawn(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Error::Missing
+            }
+            subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => {
+                Error::Failed(e.to_string())
+            }
+            subprocess::Error::Timeout => Error::Timeout,
+            subprocess::Error::TooMuch => Error::TooLarge,
+        }
+    }
+}
+
 pub fn list() -> Result<Vec<Device>, Error> {
     ask(&["--formatted-device-list", LIST_FORMAT]).map(|out| parse_devices(&out))
 }
@@ -281,14 +290,10 @@ pub fn caps(device: &str) -> Result<Caps, Error> {
 fn ask(args: &[&str]) -> Result<String, Error> {
     let mut cmd = Command::new(PROGRAM);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    match subprocess::run(&mut cmd, ASK_WITHIN) {
-        Ok(ran) if ran.status.success() => Ok(ran.stdout),
-        Ok(ran) => Err(Error::Failed(last_line(&ran.stderr))),
-        Err(subprocess::Error::Spawn(e)) => Err(spawn_error(e)),
-        Err(subprocess::Error::Timeout) => Err(Error::Timeout),
-        Err(e @ (subprocess::Error::Wait(_) | subprocess::Error::TooMuch)) => {
-            Err(Error::Failed(e.to_string()))
-        }
+    let ran = subprocess::run(&mut cmd, ASK_WITHIN)?;
+    match ran.status.success() {
+        true => Ok(ran.stdout),
+        false => Err(Error::Failed(last_line(&ran.stderr))),
     }
 }
 
@@ -299,104 +304,21 @@ pub fn scan(req: &Request, cap: usize, cancel: &AtomicBool) -> Result<Vec<u8>, E
     run_capped(cmd, cap, SCAN_WITHIN, cancel)
 }
 
-/// Reads stdout up to `cap` bytes until `cmd` ends, `within` passes or `cancel` is set, then kills
-/// its process group with whatever it left running.
 fn run_capped(
     mut cmd: Command,
     cap: usize,
     within: Duration,
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, Error> {
-    let end = Instant::now() + within;
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-    subprocess::die_with_thread(&mut cmd);
-    let mut child = cmd.spawn().map_err(spawn_error)?;
-    let group = child.id() as libc::pid_t;
-    let (tx, stderr) = std::sync::mpsc::channel();
-    if let Some(mut e) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let mut tail = Vec::new();
-            let mut buf = [0u8; 4096];
-            while let Ok(n @ 1..) = e.read(&mut buf) {
-                tail.extend_from_slice(&buf[..n]);
-                let over = tail.len().saturating_sub(4096);
-                tail.drain(..over);
-            }
-            let _ = tx.send(String::from_utf8_lossy(&tail).into_owned());
-        });
-    }
-    let read = match child.stdout.take() {
-        Some(out) => read_out(out, cap, end, cancel),
-        None => Ok(Vec::new()),
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let ran = match subprocess::run_until(&mut cmd, within, cap as u64, &cancelled) {
+        Err(subprocess::Error::Timeout) if cancelled() => return Err(Error::Cancelled),
+        ran => ran?,
     };
-    // The program gets until the deadline to exit. Unreaped, its pid still names its group; once
-    // reaped, the group may be another's.
-    let (mut exited, mut ours) = (false, true);
-    while read.is_ok() && Instant::now() < end {
-        match subprocess::ended(group) {
-            Some(false) => std::thread::sleep(POLL / 5),
-            Some(true) => {
-                exited = true;
-                break;
-            }
-            None => {
-                (exited, ours) = (true, false);
-                break;
-            }
-        }
-    }
-    if ours {
-        subprocess::kill_group(group);
-    }
-    let status = child.wait();
-    if !exited {
-        read?;
-        return Err(Error::Timeout);
-    }
-    let errors = stderr.recv_timeout(DRAIN).unwrap_or_default();
-    let bytes = read?;
-    match status {
-        Ok(s) if s.success() => Ok(bytes),
-        Ok(_) => Err(Error::Failed(last_line(&errors))),
-        Err(e) => Err(Error::Failed(e.to_string())),
-    }
-}
-
-fn read_out(
-    mut out: std::process::ChildStdout,
-    cap: usize,
-    end: Instant,
-    cancel: &AtomicBool,
-) -> Result<Vec<u8>, Error> {
-    let mut bytes = Vec::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
-        }
-        if Instant::now() >= end {
-            return Err(Error::Timeout);
-        }
-        let mut pfd = libc::pollfd { fd: out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
-        let n = unsafe { libc::poll(&mut pfd, 1, POLL.as_millis() as i32) };
-        if n <= 0 {
-            continue;
-        }
-        match out.read(&mut buf) {
-            Ok(0) => return Ok(bytes),
-            Ok(n) if bytes.len() + n > cap => return Err(Error::TooLarge),
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(Error::Failed(e.to_string())),
-        }
-    }
-}
-
-fn spawn_error(e: std::io::Error) -> Error {
-    match e.kind() {
-        std::io::ErrorKind::NotFound => Error::Missing,
-        _ => Error::Failed(e.to_string()),
+    match ran.status.success() {
+        true => Ok(ran.stdout),
+        false => Err(Error::Failed(last_line(&String::from_utf8_lossy(&ran.stderr)))),
     }
 }
 
@@ -409,6 +331,7 @@ fn last_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     const TEST_BACKEND: &str = "All options specific to device `test:0':
   Scan Mode:
@@ -528,12 +451,12 @@ mod tests {
         assert_eq!(out, Ok(b"png".to_vec()));
         let failed = run_capped(
             sh("echo one >&2; echo 'scanimage: no device' >&2; exit 1"),
-            16,
+            64,
             SCAN_WITHIN,
             &never,
         );
         assert_eq!(failed, Err(Error::Failed("scanimage: no device".into())));
-        let big = run_capped(sh("head -c 64 /dev/zero"), 16, SCAN_WITHIN, &never);
+        let big = run_capped(sh("head -c 128 /dev/zero"), 64, SCAN_WITHIN, &never);
         assert_eq!(big, Err(Error::TooLarge));
     }
 
