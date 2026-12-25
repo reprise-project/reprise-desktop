@@ -1,0 +1,158 @@
+#!/usr/bin/env -S python3 -I
+"""Usage: scripts/affected-crates COMMIT | --changed FILE...
+What the changes between COMMIT and the working tree (untracked files count), or a change of each
+FILE, can break, for scripts/affected-tests and scripts/pixels-unchanged.sh. One fact per line:
+
+all FILE             every member is affected, for FILE changed ("-": they depend on what changed)
+affected NAME DIR    a member that changed, reads a changed file or depends on one that does
+spared NAME DIR      any other member
+scanner NAME TEST    a test target of a spared member that reads a changed file
+
+A member reads what its Rust sources and symlinks lead to outside its folder. Such a path is written
+with "..", from the source file or from CARGO_MANIFEST_DIR; one that ends above the members reads
+the whole tree. Any other file that no member holds affects them all, but for UNBUILT.
+An uncommitted change under .cargo/ is this checkout's own build settings and counts as none.
+"""
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# No member is built from these: a change reaches only what names the file.
+UNBUILT = ("docs/", "README.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", ".gitignore",
+           ".github/ISSUE_TEMPLATE/", ".github/dependabot.yml")
+ROOT_CRATE = ("src/", "tests/", "examples/", "benches/", "locale/", "build.rs")
+NAMES_ITS_FOLDER = re.compile(r"CARGO_MANIFEST_DIR|\bcrate_dir!|\binclude\w*!\s*\(\s*concat!")
+# From every quote on: a quote in a char literal would pair up wrong.
+LITERAL = re.compile(r'(?="([^"\\\n]+))')
+PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+
+
+def git(*args):
+    out = subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE).stdout
+    return [os.fsdecode(f) for f in out.split(b"\0") if f]
+
+
+def covers(pattern, path):
+    return path.startswith(pattern + "/") or fnmatch.fnmatchcase(path, pattern)
+
+
+class Workspace:
+    def __init__(self):
+        packages = json.loads(subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"],
+            check=True, cwd=ROOT, stdout=subprocess.PIPE).stdout)["packages"]
+
+        def rel(path):
+            return os.path.relpath(path, ROOT)
+        self.dirs = {p["name"]: rel(os.path.dirname(p["manifest_path"])) for p in packages}
+        self.users = {n: set() for n in self.dirs}
+        for p in packages:
+            for d in p["dependencies"]:
+                if d.get("path") is not None and d["name"] in self.dirs:
+                    self.users[d["name"]].add(p["name"])
+        self.tests = {rel(t["src_path"]): t["name"] for p in packages for t in p["targets"]
+                      if t["kind"] == ["test"]}
+
+    def owner(self, path):
+        """None for a file outside every member."""
+        hits = [n for n, d in self.dirs.items() if path.startswith(d + "/")]
+        if hits:
+            return max(hits, key=lambda n: len(self.dirs[n]))
+        if path.startswith(ROOT_CRATE):
+            return next((n for n, d in self.dirs.items() if d == "."), None)
+        return None
+
+    def leads(self, source, own):
+        """Patterns of the paths that `source`, a file of the member in `own`, leads to outside it,
+        "." for the whole tree, and of the names it can give to a file of the tree."""
+        path = os.path.join(ROOT, source)
+        if os.path.islink(path):
+            return {os.path.normpath(os.path.join(os.path.dirname(source), os.readlink(path)))}, set()
+        if not source.endswith(".rs") or not os.path.exists(path):
+            return set(), set()
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        names_folder = NAMES_ITS_FOLDER.search(text)
+        if ".." not in text and not names_folder:
+            return set(), set()
+        texts, paths = set(LITERAL.findall(text)), set()
+        for t in texts:
+            t = PLACEHOLDER.sub("*", t)
+            if ".." not in t.split("/"):
+                continue
+            for start in (os.path.dirname(source), own):
+                to = os.path.normpath(os.path.join(start, t.removeprefix("*").lstrip("/")))
+                # Steps up alone go on in another text: anywhere.
+                if names_folder and not to.startswith("..") and not t.strip("./"):
+                    to = "."
+                folder = to.partition("*")[0].rstrip("/") or "."
+                above = folder == "." or any(d.startswith(folder + "/") for d in self.dirs.values())
+                # A bare ".." is mostly a file name under test.
+                if to != own and not to.startswith("..") and (names_folder or not above):
+                    paths.add(to)
+        if "." not in paths and not (own == "." and names_folder):
+            return paths, set()
+        # What begins with a placeholder names no file from here, nor does a glob in the root crate,
+        # where most of the texts have nothing to do with this tree.
+        elsewhere = ("{", "*") if own == "." else "{"
+        return paths, {PLACEHOLDER.sub("*", t) for t in texts
+                       if not t.startswith(elsewhere) and re.search(r"\w\w", t)}
+
+
+def changed_files(commit):
+    # Without renames, a file moved to another crate also counts for the crate it left.
+    diff = ("diff", "--name-only", "--no-renames", "-z", commit)
+    return sorted({*git(*diff, "--", ".", ":(exclude).cargo"), *git(*diff, "HEAD", "--", ".cargo"),
+                   *git("ls-files", "-o", "--exclude-standard", "-z", "--", ".",
+                        ":(exclude).cargo")})
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--changed"] and len(args) > 1:
+        files = args[1:]
+    elif len(args) == 1 and not args[0].startswith("-"):
+        files = changed_files(args[0])
+    else:
+        sys.exit("usage: scripts/affected-crates COMMIT | --changed FILE...")
+    ws = Workspace()
+    owners = {f: ws.owner(f) for f in files}
+    unowned = [f for f in files if owners[f] is None]
+    unbuilt = {f for f in unowned if f.startswith(UNBUILT) or f.endswith(".local.md")}
+    everything = next((f for f in unowned if f not in unbuilt and not f.startswith("packaging/")),
+                      None)
+
+    affected, scanners = {o for o in owners.values() if o}, set()
+    for source in git("ls-files", "-co", "--exclude-standard", "-z"):
+        crate = ws.owner(source)
+        if crate is None or crate in affected:
+            continue
+        paths, names = ws.leads(source, ws.dirs[crate])
+        if any(covers(p, f) for f in files for p in paths | names) or \
+                "." in paths and any(f not in unbuilt for f in files):
+            if source in ws.tests:
+                scanners.add((crate, ws.tests[source]))
+            else:
+                affected.add(crate)
+
+    todo = list(affected)
+    while todo:
+        for user in ws.users[todo.pop()] - affected:
+            affected.add(user)
+            todo.append(user)
+    if everything or len(affected) == len(ws.dirs):
+        affected = set(ws.dirs)
+        print("all", everything or "-")
+    for name, folder in sorted(ws.dirs.items()):
+        print("affected" if name in affected else "spared", name, folder)
+    for name, test in sorted(scanners):
+        if name not in affected:
+            print("scanner", name, test)
+
+
+main()

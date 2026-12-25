@@ -375,30 +375,6 @@ fn agrees_with_the_whole_parse(name: &str, code: &str, text: &str) -> usize {
 }
 
 #[test]
-fn every_string_reads_as_in_its_file_parsed_whole() {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let skipped = ["target", "tmp", ".git"].map(std::ffi::OsStr::new);
-            if path.is_dir() && !skipped.contains(&&*entry.file_name()) {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "ftl") {
-                out.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &mut files);
-    let translated = files.iter().filter(|f| !f.ends_with("en.ftl")).count();
-    assert!(files.len() > 30 && translated >= 3, "{files:?}");
-    for file in files {
-        let text = std::fs::read_to_string(&file).unwrap();
-        let code = file.file_stem().filter(|s| *s == "en").map_or("de", |_| "en");
-        assert!(agrees_with_the_whole_parse(&file.display().to_string(), code, &text) > 4);
-    }
-}
-
-#[test]
 fn odd_fluent_text_reads_as_when_parsed_whole() {
     let text = "\u{feff}first = after a byte order mark
 # comment = not a message

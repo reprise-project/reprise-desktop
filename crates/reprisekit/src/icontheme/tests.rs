@@ -2504,7 +2504,7 @@ const ADWAITA_50: &[&str] = &[
 
 #[test]
 fn every_program_entry_icon_draws_with_only_adwaita_50_and_the_shipped_icons() {
-    let repo = crate::crate_dir!().join("../..");
+    let data = crate::crate_dir!().join("../../data");
     let root = scratch();
     let dirs = "Directories=16x16/apps,24x24/apps,32x32/apps,48x48/apps,scalable/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n\n[24x24/apps]\nSize=24\nType=Fixed\n\n[32x32/apps]\nSize=32\nType=Fixed\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
     for (theme, inherits) in [("hicolor", ""), ("Adwaita", "Inherits=hicolor\n")] {
@@ -2516,9 +2516,9 @@ fn every_program_entry_icon_draws_with_only_adwaita_50_and_the_shipped_icons() {
         let file = root.join(format!("Adwaita/32x32/apps/{name}.png"));
         write_png(&file, 32, 32, &[0x80; 32 * 32 * 4]);
     }
-    let roots = [root.clone(), repo.join("data/icons")];
+    let roots = [root.clone(), data.join("icons")];
     let theme = IconTheme::load("hicolor", &roots);
-    let mut entries: Vec<_> = fs::read_dir(repo.join("data/apps"))
+    let mut entries: Vec<_> = fs::read_dir(data.join("apps"))
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
