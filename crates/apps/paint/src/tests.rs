@@ -755,6 +755,23 @@ fn a_pick_in_the_fonts_bar_gives_the_keyboard_back_and_loses_no_typing() {
 }
 
 #[test]
+fn tab_in_the_untouched_fonts_bar_goes_on_from_the_tool_that_opened_it() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.tool_focus = Tool::Text as usize;
+    p.event(MAIN, key(keysym::SPACE, false), &mut ctx);
+    assert!(p.fonts.is_some(), "Space picks the text tool");
+    for at in [KeysIn::Options, KeysIn::Colors] {
+        p.event(FONTS, key(keysym::TAB, false), &mut ctx);
+        assert_eq!(p.keys_in, at);
+        assert_eq!(p.fonts.as_ref().unwrap().focus(), None);
+    }
+    p.event(FONTS, key(keysym::TAB, false), &mut ctx);
+    assert!(p.fonts.as_ref().unwrap().focus().is_some(), "the bar comes after the swatches");
+}
+
+#[test]
 fn a_second_click_on_an_arrow_of_the_fonts_bar_gives_the_keyboard_back() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
