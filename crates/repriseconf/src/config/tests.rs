@@ -6,6 +6,94 @@ use std::path::{Path, PathBuf};
 mod appearance;
 mod outputs;
 
+/// Every `key = value` line of config.example.toml, commented out or not, as (`section.key`, the
+/// value, a file of that line alone). Entries of lists and tables of other readers are left out.
+fn example_lines() -> Vec<(String, &'static str, String)> {
+    let (mut lines, mut section) = (Vec::new(), "");
+    for line in include_str!("../../../../config.example.toml").lines() {
+        let line = line.strip_prefix("# ").unwrap_or(line);
+        if let Some((name, _)) = line.strip_prefix('[').and_then(|l| l.split_once(']')) {
+            section = name;
+            continue;
+        }
+        // A blank line ends a table; prose about the binds follows the last one.
+        if line.is_empty() && !section.is_empty() {
+            section = "[";
+        }
+        let Some((key, value)) = line.split_once(" = ") else { continue };
+        let word = |k: &str| k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        if section.starts_with('[') || section.starts_with("recycle_bin") || !word(key) {
+            continue;
+        }
+        let value = value.split(" #").next().unwrap().trim_end();
+        lines.push(match section {
+            "" => (key.into(), value, format!("{line}\n")),
+            _ => (format!("{section}.{key}"), value, format!("[{section}]\n{line}\n")),
+        });
+    }
+    lines
+}
+
+/// Lines of config.example.toml that show a use of the key, which is unset by default.
+const SAMPLES: [&str; 20] = [
+    "task_manager",
+    "desktop_widgets",
+    "appearance.color_scheme",
+    "appearance.dark_color_scheme",
+    "wallpaper.image",
+    "wallpaper.desktops",
+    "wallpaper.slideshow",
+    "glass.onyx_menu",
+    "touchscreen.output",
+    "power.locker",
+    "lock.away_device",
+    "screensaver.folder",
+    "idle.battery.screen_off_after",
+    "idle.battery.suspend_after",
+    "display.gpu",
+    "workspaces.names",
+    "accessibility.high_contrast_scheme",
+    "accessibility.high_contrast_restore",
+    "session.exclude",
+    "window_snapping.layouts",
+];
+
+#[test]
+fn every_line_of_the_example_is_a_default_and_every_switch_works() {
+    let looks = [Interface::Classic, Interface::Glass].map(|i| {
+        let head = format!("[appearance]\ninterface = \"{}\"\n", i.name());
+        let default = Config::parse(&head).unwrap();
+        (head, default)
+    });
+    let mut turned: Vec<(String, Config)> = vec![(String::new(), Config::default())];
+    for (key, value, line) in example_lines() {
+        // Refused alone: the two go together.
+        if matches!(key.as_str(), "night_light.latitude" | "night_light.longitude") {
+            continue;
+        }
+        let is_default = looks.iter().any(|(head, default)| {
+            let text = match line.strip_prefix("[appearance]\n") {
+                _ if key == "appearance.interface" => line.clone(),
+                Some(rest) => format!("{head}{rest}"),
+                None => format!("{line}{head}"),
+            };
+            Config::parse(&text).unwrap_or_else(|e| panic!("{line}{e}")) == *default
+        });
+        assert_eq!(is_default, !SAMPLES.contains(&key.as_str()), "{line}");
+        let other = match value {
+            "true" => "false",
+            "false" => "true",
+            _ => continue,
+        };
+        let c = Config::parse(&line.replacen(value, other, 1)).unwrap();
+        // Under Classic a switch that is on under Glass is off already: the line itself turns it.
+        let c = if c == turned[0].1 { Config::parse(&line).unwrap() } else { c };
+        let same = turned.iter().find(|(_, t)| *t == c);
+        assert!(same.is_none(), "{key} does the same as {:?}", same.unwrap().0);
+        turned.push((key, c));
+    }
+}
+
 #[test]
 fn tables_other_programs_read_parse() {
     assert!(Config::parse("[portal]\nshortcuts_denied = [\"com.example.App\"]\n").is_ok());
