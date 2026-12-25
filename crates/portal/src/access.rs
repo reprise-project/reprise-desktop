@@ -162,7 +162,8 @@ pub fn icon_names(icon: Option<&str>) -> Vec<String> {
     names
 }
 
-/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]), so every button has an access key ([`dialog::key_row`]).
+/// The size is at 100%, for text set at `px` that grows by `u`. Deny has the focus, so Enter never
+/// grants by accident, but in a prompt with [`Input::more`] Allow has it.
 pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> (Form, (i32, i32)) {
     let mut labels = vec![
         (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic),

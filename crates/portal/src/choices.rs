@@ -44,16 +44,14 @@ pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
         .collect()
 }
 
-/// How the file dialog labels its rows: each label takes an access key outside `taken`, and a
-/// combo's label ends in a colon in the column from `x`, its combo at the rows' x as the fields are.
+/// The column of the combos' labels starts at `x`; `taken` holds the access keys in use.
 pub struct Labels {
     pub x: i32,
     pub taken: Vec<char>,
 }
 
 impl Labels {
-    /// `label` with an access key outside those taken, which then takes it too; plain text
-    /// stays as it is.
+    /// `label` with an access key outside `taken`, which then holds it too.
     fn keyed(&mut self, label: String) -> String {
         let label = filedlg::key_around(label, &self.taken).into_owned();
         self.taken.extend(access_key(&label));
@@ -61,10 +59,8 @@ impl Labels {
     }
 }
 
-/// The rows for `choices` stacked from `(x, y)`, and the y under the last row, in 100% units for
-/// text set at `px` that grows by `u`. The combos end `w` px from `x`, or `room` px (at least
-/// `w`) for one whose widest option needs it; the form's text may run `room` px from `x`. Labels
-/// keep their whole text for the form to cut and tip.
+/// The rows and the y under the last one, in 100% units. A combo ends `w` px from `x`, or `room` px
+/// (at least `w`) when its widest option needs it.
 pub fn labelled_rows(
     choices: &[Choice],
     (x, y): (i32, i32),
