@@ -21,8 +21,6 @@ pub struct GreeterLink {
     stream: UnixStream,
 }
 
-pub struct GreeterLinkTx(UnixStream);
-
 impl GreeterLink {
     pub fn connect(path: &Path) -> io::Result<GreeterLink> {
         UnixStream::connect(path).map(GreeterLink::from_stream)
@@ -33,28 +31,21 @@ impl GreeterLink {
     }
 
     /// The one reply must be the greeting.
-    pub fn hello(&mut self, timeout: Duration) -> io::Result<Greeting> {
+    pub fn hello(&mut self, timeout: Duration) -> Result<Greeting, Box<dyn Error>> {
         self.stream.set_read_timeout(Some(timeout))?;
-        self.send(&GreeterRequest::Hello)?;
-        let reply = frame::read_msg(&mut self.stream).map_err(io_error)?;
+        frame::write_msg(&mut self.stream, &GreeterRequest::Hello)?;
+        let reply = frame::read_msg(&mut self.stream)?;
         self.stream.set_read_timeout(None)?;
         match reply {
             GreeterReply::Greeting(g) => Ok(g),
-            _ => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the login manager answered hello with something else",
-            )),
+            _ => Err("the login manager answered hello with something else".into()),
         }
     }
 
-    pub fn send(&mut self, req: &GreeterRequest) -> io::Result<()> {
-        frame::write_msg(&mut self.stream, req).map_err(io_error)
-    }
-
-    pub fn tx(&self) -> io::Result<GreeterLinkTx> {
+    pub fn tx(&self) -> io::Result<UnixStream> {
         let stream = self.stream.try_clone()?;
         stream.set_write_timeout(Some(SEND_TIMEOUT))?;
-        Ok(GreeterLinkTx(stream))
+        Ok(stream)
     }
 
     /// The link's end, or a frame that breaks the protocol, goes to `greeterview::lost`.
@@ -94,17 +85,11 @@ pub fn send(state: &mut State, req: &GreeterRequest) {
     let Some(tx) = state.greeter_link.as_mut() else {
         return;
     };
-    if let Err(e) = tx.send(req) {
+    if let Err(e) = frame::write_msg(tx, req) {
         log::warn!("greeter: sending to the login manager failed: {e}");
-        let _ = tx.0.shutdown(Shutdown::Both);
+        let _ = tx.shutdown(Shutdown::Both);
         state.greeter_link = None;
         crate::greeterview::lost(state);
-    }
-}
-
-impl GreeterLinkTx {
-    fn send(&mut self, req: &GreeterRequest) -> io::Result<()> {
-        frame::write_msg(&mut self.0, req).map_err(io_error)
     }
 }
 
@@ -117,14 +102,6 @@ fn gone(state: &mut State, error: Option<FrameError>) -> PostAction {
     }
     crate::greeterview::lost(state);
     PostAction::Remove
-}
-
-fn io_error(e: FrameError) -> io::Error {
-    match e {
-        FrameError::Io(kind) => kind.into(),
-        FrameError::Closed => io::ErrorKind::UnexpectedEof.into(),
-        e => io::Error::new(io::ErrorKind::InvalidData, e.to_string()),
-    }
 }
 
 #[cfg(test)]
@@ -217,9 +194,9 @@ mod tests {
     #[test]
     fn a_send_that_times_out_loses_the_link() {
         let (mut h, mut daemon) = linked();
-        let tx = &h.state.greeter_link.as_ref().unwrap().0;
+        let mut tx = h.state.greeter_link.as_ref().unwrap();
         tx.set_nonblocking(true).unwrap();
-        while (&*tx).write(&[0; 4096]).is_ok() {}
+        while tx.write(&[0; 4096]).is_ok() {}
         tx.set_nonblocking(false).unwrap();
         send(&mut h.state, &GreeterRequest::StartSession);
         assert!(h.state.greeter.lost);

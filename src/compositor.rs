@@ -541,7 +541,7 @@ pub struct State {
     pub(crate) host: Host,
     pub greeter: crate::greeterview::GreeterView,
     /// The write half of reprise-login's link, under `Host::Greeter`.
-    pub greeter_link: Option<crate::greeterlink::GreeterLinkTx>,
+    pub greeter_link: Option<UnixStream>,
     /// The link to reprise-login, set when the session runs under it (`loginlink`).
     pub login_link: Option<crate::loginlink::LoginLink>,
     pub launcher: Option<crate::launcherview::LauncherView>,
