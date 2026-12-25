@@ -361,9 +361,6 @@ pub struct Explorer {
     pub(crate) spaces: space::Spaces,
     pub(crate) statvfs: space::Statvfs,
     pub(crate) folder_free: space::FolderFree,
-    /// What Play all plays in a Music or Videos folder that holds only subfolders
-    /// ([`Explorer::read_playable_below`]).
-    pub(crate) playable_below: fileops::PlayableBelow,
     pub(crate) scanning: Option<Job<Vec<reprisefs::places::Drive>>>,
     /// The mounts changed while [`Explorer::scanning`] was read.
     scan_again: bool,
@@ -1342,7 +1339,6 @@ impl Explorer {
             // A test's numbers are its own: the host's disks would land at any moment.
             statvfs: if cfg!(test) { |_| None } else { reprisefs::places::statvfs_totals },
             folder_free: Default::default(),
-            playable_below: Default::default(),
             scanning: None,
             scan_again: false,
             volumes: reprisefs::udisks::Snapshot::default(),
@@ -2343,22 +2339,20 @@ impl Explorer {
         reply
     }
 
+    /// [`Explorer::refresh`] the user asked for: F5, View > Refresh, and Enter on the address
+    /// already shown. It also reads the shown songs' tags and Computer's drives again.
+    pub(crate) fn refresh_asked(&mut self, ctx: &mut Ctx) -> Reply {
+        self.media.stale(&self.items);
+        if self.place == Place::Computer {
+            self.scan_drives(ctx);
+        }
+        self.refresh(ctx)
+    }
+
     /// Re-list the current place, keeping the selection by path and leaving the
     /// history alone. The Folders tree reads the place's node again. A closed window lists
     /// nothing.
     pub fn refresh(&mut self, ctx: &mut Ctx) -> Reply {
-        self.relist(false, ctx)
-    }
-
-    /// [`Explorer::refresh`] the user asked for: F5, View > Refresh, and Enter on the address
-    /// already shown. Its listing also reads the shown songs' tags and walks what plays
-    /// below a Music or Videos folder again.
-    pub(crate) fn refresh_asked(&mut self, ctx: &mut Ctx) -> Reply {
-        self.media.stale(&self.items);
-        self.relist(true, ctx)
-    }
-
-    fn relist(&mut self, asked: bool, ctx: &mut Ctx) -> Reply {
         if self.closing {
             return Reply::none();
         }
@@ -2372,12 +2366,6 @@ impl Explorer {
             return Reply::none();
         }
         let here = self.place.clone();
-        if asked && here == Place::Computer {
-            self.scan_drives(ctx);
-        }
-        if asked {
-            self.playable_below.rewalk();
-        }
         if let Some(reply) = self.leave_drive(ctx) {
             return reply;
         }
@@ -2730,7 +2718,6 @@ impl Explorer {
             self.read_space(ctx);
         }
         self.read_folder_free(ctx);
-        self.read_playable_below(ctx);
 
         let icon = self.address_icon(ctx);
         // A relist of the place shown (the folder watch fires them unasked) leaves the field

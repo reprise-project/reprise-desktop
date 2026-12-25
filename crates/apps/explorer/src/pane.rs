@@ -91,7 +91,7 @@ impl Plays {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayTasks {
     pub plays: Plays,
-    /// The folder, or one below it, holds a file to play: Play all is live.
+    /// The folder holds a file to play, or a subfolder that may: Play all is live.
     pub any: bool,
     /// Two or more of them are picked: Play selection shows.
     pub picked: bool,
@@ -498,7 +498,8 @@ impl Explorer {
         let plays = Plays::of(&self.roots, &self.place)?;
         Some(PlayTasks {
             plays,
-            any: self.playable(plays).next().is_some() || self.playable_below_here().is_some(),
+            any: self.items.iter().any(|it| it.is_folder())
+                || self.playable(plays).next().is_some(),
             picked: self.picked_playable(plays).nth(1).is_some(),
         })
     }
