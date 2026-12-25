@@ -217,21 +217,9 @@ async fn read(conn: &Connection) -> Snapshot {
         Ok(objects) => fold(&objects),
         Err(e) => {
             log::debug!("no BlueZ objects ({e})");
-            Snapshot { no_bluez: !present(conn, NAME).await, ..Snapshot::default() }
+            Snapshot { no_bluez: !reprisebus::startable(conn, NAME).await, ..Snapshot::default() }
         }
     }
-}
-
-/// Whether `name` has an owner or a service file that starts one.
-pub(super) async fn present(conn: &Connection, name: &str) -> bool {
-    const DBUS: &str = "org.freedesktop.DBus";
-    if reprisebus::name_owner(conn, name).await.is_some() {
-        return true;
-    }
-    conn.call_method(Some(DBUS), "/org/freedesktop/DBus", Some(DBUS), "ListActivatableNames", &())
-        .await
-        .and_then(|m| m.body().deserialize::<Vec<String>>())
-        .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
 fn quiet(cmd: &Cmd) -> bool {

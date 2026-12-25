@@ -48,7 +48,7 @@ where
 async fn read_system(conn: &zbus::Connection) -> zbus::Result<System> {
     let cfg = repriseconf::current();
     let (auto_zone, location) = (cfg.auto_time_zone, cfg.location);
-    let geoclue = activatable(conn, GEOCLUE).await;
+    let geoclue = reprisebus::startable(conn, GEOCLUE).await;
     let allowed = reprisebus::polkit::allowed_without_password(conn, SET_TIMEZONE).await;
     Ok(System {
         zone: property(conn, TIMEZONE).await?,
@@ -57,20 +57,6 @@ async fn read_system(conn: &zbus::Connection) -> zbus::Result<System> {
         auto_zone,
         auto_blocked: Blocked::first(geoclue, location, allowed),
     })
-}
-
-/// The bus starts `name` on demand: its service is installed.
-async fn activatable(conn: &zbus::Connection, name: &str) -> bool {
-    conn.call_method(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        Some("org.freedesktop.DBus"),
-        "ListActivatableNames",
-        &(),
-    )
-    .await
-    .and_then(|m| m.body().deserialize::<Vec<String>>())
-    .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
 /// The zone list is empty when the call is missing (an old systemd): the sheet then offers only the

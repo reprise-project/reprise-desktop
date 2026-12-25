@@ -12,7 +12,7 @@ use futures_util::stream::StreamExt;
 use zbus::message::Header;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant};
 
-use super::bus::{Poster, SET_TIMEOUT, error_of, present};
+use super::bus::{Poster, SET_TIMEOUT, error_of};
 use super::{BzMsg, Cmd, Objects, Offer, Transfer, device_at, label};
 use reprisebus::prop;
 use reprisekit::tr;
@@ -319,7 +319,7 @@ async fn serve(conn: Connection, bluez: Connection, poster: Poster) -> Option<Ob
         return None;
     }
     let obex = Obex { conn, shared };
-    poster.post(BzMsg::Obex(present(&obex.conn, NAME).await));
+    poster.post(BzMsg::Obex(reprisebus::startable(&obex.conn, NAME).await));
     // Before the agent registers: a file accepted meanwhile would count as left behind.
     if let Some(cache) = reprisexdg::cache_home() {
         sweep(&obex.conn, &cache.join("obexd"), &poster).await;
@@ -411,7 +411,7 @@ impl Obex {
                 r.err().map(|e| refusal(&e))
             }
             _ => {
-                poster.post(BzMsg::Obex(present(&self.conn, NAME).await));
+                poster.post(BzMsg::Obex(reprisebus::startable(&self.conn, NAME).await));
                 None
             }
         };

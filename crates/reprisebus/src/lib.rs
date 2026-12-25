@@ -218,6 +218,16 @@ pub async fn on_bus(conn: &Connection, name: &str) -> Option<bool> {
     asked.and_then(|m| m.body().deserialize()).ok()
 }
 
+/// Whether `name` runs or a service file can start it.
+pub async fn startable(conn: &Connection, name: &str) -> bool {
+    if on_bus(conn, name).await == Some(true) {
+        return true;
+    }
+    (conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "ListActivatableNames", &()).await)
+        .and_then(|m| m.body().deserialize::<Vec<String>>())
+        .is_ok_and(|names| names.iter().any(|n| n == name))
+}
+
 pub async fn process_id(conn: &Connection, name: &str) -> zbus::Result<u32> {
     let method = "GetConnectionUnixProcessID";
     let reply = conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), method, &(name,)).await?;
