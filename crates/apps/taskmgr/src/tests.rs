@@ -1,7 +1,8 @@
 use super::*;
+use crate::columns::{Cols, at, spec};
 use crate::procfs::MemInfo;
 use crate::scopes::Scope;
-use crate::selectcols::PickCol;
+use crate::svcpage::SvcCol;
 use repriseapp::{Extended, MAIN, Mods};
 use reprisebus::services::{Failed, Manager, Reread};
 use reprisekit::interface::Interface;
@@ -715,16 +716,17 @@ fn titles(t: &TaskMgr) -> Vec<String> {
 }
 
 fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
-    t.set_cols(Page::Processes, cols.into_iter().map(PickCol::Proc).collect(), ctx);
+    t.set_cols(Page::Processes, cols.into_iter().map(at).collect(), ctx);
 }
 
 pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
-    let cols: Vec<PickCol> =
-        (keys.iter()).map(|k| PickCol::Proc(columns::by_key(k).expect("a column key"))).collect();
+    let cols: Vec<usize> = (keys.iter())
+        .map(|k| at::<ProcColumn>(columns::by_key(k).expect("a column key")))
+        .collect();
     tick_columns(t, ctx, &cols);
 }
 
-pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[PickCol]) {
+pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[usize]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens");
     for &c in cols {
@@ -750,8 +752,8 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns: Processes");
     let rows = t.pick.as_mut().unwrap().rows();
-    assert_eq!(rows[0], (PickCol::Proc(ProcColumn::Name), true, None));
-    assert!(rows.contains(&(PickCol::Proc(ProcColumn::CommandLine), false, None)));
+    assert_eq!(rows[0], (at(ProcColumn::Name), true, None));
+    assert!(rows.contains(&(at(ProcColumn::CommandLine), false, None)));
     let mut tree = Tree::window("Select Columns", t.pick.as_ref().unwrap().size());
     Extended::access(&mut t, PICK, &mut tree, &ctx);
     let option = reprisekit::access::accesskit::Role::ListBoxOption;
@@ -817,7 +819,7 @@ fn the_disk_column_turns_the_io_reading_on_and_off() {
     t.take(s, &mut ctx);
     assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    set_proc_columns(&mut t, &mut ctx, columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
     assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
     open(&mut t, &mut ctx, Page::Applications);
     assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)]);
@@ -840,7 +842,7 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     assert_eq!(t.procs.view.columns[5].title, "GPU");
     assert_eq!(t.procs.view.rows[0].cells[5], "25");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
-    set_proc_columns(&mut t, &mut ctx, columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
     assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
 }
 
@@ -881,7 +883,7 @@ fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
     assert_eq!(titles(&t)[5..], ["Disk Write/s", "Disk Read Total"]);
     assert_eq!(t.procs.view.rows[0].cells[5..], ["3 KB/s", "5,120 K"]);
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    set_proc_columns(&mut t, &mut ctx, columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
     assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
 }
 
@@ -900,11 +902,11 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
         ProcColumn::Pid => pid_width(&ctx),
         _ => columns::spec(c).width,
     };
-    let own: Vec<i32> = t.columns.iter().map(|&c| own_width(c)).collect();
+    let own: Vec<i32> = t.columns.order.iter().map(|&c| own_width(c)).collect();
     let before = widths(&t);
     assert_eq!(before[1..], own[1..], "every column but Image Name keeps its own width");
     assert!(before[0] > own[0], "Image Name takes the rest: {before:?}");
-    let last = t.columns.len() - 1;
+    let last = t.columns.order.len() - 1;
     let edge = edges(&t, &l)[last];
     let y = l.header.y + 4;
     press_at(&mut t, &mut ctx, (edge, y));
@@ -914,7 +916,11 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
     let after = widths(&t);
     assert_eq!(after[last], own[last] - 10, "the drag holds");
     assert_eq!(after[0], before[0] + 10, "Image Name takes what it gave up");
-    assert_eq!(t.widths.get(&t.columns[last]), Some(&(own[last] - 10)), "and it is kept");
+    assert_eq!(
+        t.columns.widths.get(&t.columns.order[last]),
+        Some(&(own[last] - 10)),
+        "and it is kept"
+    );
 }
 
 #[test]
@@ -924,8 +930,8 @@ fn a_column_dragged_to_its_own_width_under_a_wider_title_stays_there() {
     let mut t = loaded(&mut ctx);
     t.restore(dir.path().join("taskmgr.toml"));
     open(&mut t, &mut ctx, Page::Processes);
-    let last = t.columns.len() - 1;
-    let own = columns::spec(t.columns[last]).width;
+    let last = t.columns.order.len() - 1;
+    let own = columns::spec(t.columns.order[last]).width;
     t.procs.view.columns[last].title = "A title far wider than the column".into();
     t.refit = true;
     pages::follow_form(&mut t, &ctx);
@@ -961,7 +967,7 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
     let row = described(&mut t, &ctx, "Ark");
     assert!(row.contains("CPU: 12%"), "{row}");
     open(&mut t, &mut ctx, Page::Processes);
-    let cpu = t.columns.iter().position(|&c| c == ProcColumn::Cpu).unwrap();
+    let cpu = t.columns.order.iter().position(|&c| c == ProcColumn::Cpu).unwrap();
     assert_eq!(t.procs.view.rows[0].cells[cpu], "12");
     let row = described(&mut t, &ctx, "ark");
     assert!(row.contains("CPU: 12%") && row.contains("PID: 41"), "{row}");
@@ -982,12 +988,12 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
     let mut ctx = themed_ctx(Theme::default().with_text_size(125));
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
-    let hidden: Vec<&str> = (columns::SPECS.iter())
+    let hidden: Vec<&str> = (ProcColumn::SPECS.iter())
         .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
         .map(|s| s.key)
         .collect();
     pick_columns(&mut t, &mut ctx, &hidden);
-    let last = *t.columns.last().unwrap();
+    let last = *t.columns.order.last().unwrap();
     let col = t.procs.view.columns.last().unwrap();
     let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
     let title = listview::title_width(&col.title, &ctx.text, &p, px, u);
@@ -1018,12 +1024,12 @@ fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_ar
     let mut ctx = themed_ctx(Theme::default().with_text_size(125));
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
-    let hidden: Vec<&str> = (columns::SPECS.iter())
+    let hidden: Vec<&str> = (ProcColumn::SPECS.iter())
         .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
         .map(|s| s.key)
         .collect();
     pick_columns(&mut t, &mut ctx, &hidden);
-    let last = t.columns.len() - 1;
+    let last = t.columns.order.len() - 1;
     t.sort_by(last);
     pages::follow_form(&mut t, &ctx);
     let r = pages::layout(&t, &ctx).list_area;
@@ -1045,7 +1051,7 @@ fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
     let mut t = mgr();
     t.take(s, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    let col = |t: &TaskMgr, c| t.app_cols.iter().position(|&x| x == c).unwrap();
+    let col = |t: &TaskMgr, c| t.app_cols.order.iter().position(|&x| x == c).unwrap();
     let memory = col(&t, TreeCol::Memory);
     t.sort_apps(memory, &mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -1059,7 +1065,7 @@ fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
     let width = t.apps.view.columns[pid].width;
     assert!(width >= need, "Applications: PID is {width} wide and its cells need {need}");
     open(&mut t, &mut ctx, Page::Processes);
-    let pid = t.columns.iter().position(|&c| c == ProcColumn::Pid).unwrap();
+    let pid = t.columns.order.iter().position(|&c| c == ProcColumn::Pid).unwrap();
     let need = listview::cells_width(&t.procs.view.rows, pid, &ctx.text, px, u);
     let width = t.procs.view.columns[pid].width;
     assert!(width >= need, "Processes: PID is {width} wide and its cells need {need}");
@@ -1113,8 +1119,8 @@ fn a_kept_image_name_width_is_dropped_so_image_name_fills() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.restore(path);
-    assert_eq!(t.widths.get(&ProcColumn::Name), None);
-    assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&78));
+    assert_eq!(t.columns.widths.get(&ProcColumn::Name), None);
+    assert_eq!(t.columns.widths.get(&ProcColumn::Pid), Some(&78));
 }
 
 /// Drags title `from` to column `edge`'s right edge, dropping it there when `drop`.
@@ -1142,18 +1148,18 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
     t.sort_by(4);
-    let sorted = t.sort;
+    let sorted = t.columns.sort;
     drag_title(&mut t, &mut ctx, 4, 1, true);
     assert_eq!(titles(&t), ["Image Name", "PID", "Mem Usage", "User Name", "CPU"]);
-    assert_eq!(t.sort, sorted, "the release sorts nothing");
+    assert_eq!(t.columns.sort, sorted, "the release sorts nothing");
     assert_eq!(t.procs.view.sort, Some((2, sorted.1)), "the sort follows Mem Usage");
     let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
     t.act(Act::SelectColumns);
-    let shown: Vec<PickCol> =
+    let shown: Vec<usize> =
         (t.pick.as_mut().unwrap().rows().into_iter()).take_while(|r| r.1).map(|r| r.0).collect();
-    let shown: Vec<ProcColumn> = shown.into_iter().filter_map(PickCol::proc).collect();
-    assert_eq!(shown, t.columns, "Select Columns lists the dragged order");
+    let shown: Vec<ProcColumn> = shown.into_iter().map(|i| ProcColumn::SPECS[i].col).collect();
+    assert_eq!(shown, t.columns.order, "Select Columns lists the dragged order");
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
     let mut again = loaded(&mut ctx);
     again.restore(path);
@@ -1177,11 +1183,11 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     open(&mut t, &mut ctx, Page::Processes);
     t.act(Act::SelectColumns);
     let p = t.pick.as_mut().unwrap();
-    p.select(PickCol::Proc(ProcColumn::Cpu));
+    p.select(at(ProcColumn::Cpu));
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
     let p = t.pick.as_mut().unwrap();
-    p.select(PickCol::Proc(ProcColumn::Pid));
+    p.select(at(ProcColumn::Pid));
     t.event(PICK, Event::Key(alt_key('d')), &mut ctx);
     t.pick.as_mut().unwrap().form.focus_id(selectcols::LIST);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
@@ -1201,7 +1207,7 @@ fn a_state_file_in_table_order_loads_as_before() {
     let mut t = loaded(&mut ctx);
     t.restore(path);
     assert_eq!(
-        t.columns,
+        t.columns.order,
         [ProcColumn::Name, ProcColumn::Pid, ProcColumn::Threads, ProcColumn::CommandLine]
     );
 }
@@ -2269,7 +2275,7 @@ fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
     pages::follow_form(&mut t, ctx);
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
     let whole = listview::cells_width(&t.svc.list.view.rows, 0, &ctx.text, px, u);
-    assert!(whole > SvcCol::Name.width(), "the name runs past 150: {whole}");
+    assert!(whole > spec(SvcCol::Name).width, "the name runs past 150: {whole}");
     (t, whole)
 }
 
@@ -2285,11 +2291,11 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
     let narrow = svc_widths(&t);
     assert_eq!(
         narrow[1],
-        SvcCol::Description.width(),
+        spec(SvcCol::Description).width,
         "Description keeps its own width: {narrow:?}"
     );
     assert!(
-        narrow[0] > SvcCol::Name.width() && narrow[0] < whole,
+        narrow[0] > spec(SvcCol::Name).width && narrow[0] < whole,
         "Name takes the room past it: {narrow:?}"
     );
     ctx.size = (1900, 1000);
@@ -2298,7 +2304,7 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
     let wide = svc_widths(&t);
     assert_eq!(wide[0], whole, "Name shows the long unit whole: {wide:?}");
     assert!(
-        wide[1] >= SvcCol::Description.width(),
+        wide[1] >= spec(SvcCol::Description).width,
         "Description keeps at least its own width: {wide:?}"
     );
     assert_eq!(wide[2..], narrow[2..], "the rest keep their widths");
@@ -2323,7 +2329,7 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
         pages::follow_form(&mut t, &ctx);
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
         for c in [SvcCol::Status, SvcCol::Startup, SvcCol::Group] {
-            let at = t.svc.cols.iter().position(|&k| k == c).unwrap();
+            let at = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
             let width = t.svc.list.view.columns[at].width;
             for v in c.values() {
                 let need = listview::cell_width(&v, &ctx.text, px, u);
@@ -2347,7 +2353,7 @@ fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interf
         for col in &mut t.svc.list.view.columns {
             col.title = format!("{0} {0}", col.title);
         }
-        for k in 0..t.svc.cols.len() {
+        for k in 0..t.svc.cols.order.len() {
             t.sort_services(k);
             pages::follow_form(&mut t, &ctx);
             let lay = t.svc.list.layout(pages::layout(&t, &ctx).svc().list, &ctx);
@@ -2356,7 +2362,7 @@ fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interf
             assert!(
                 over.is_empty(),
                 "{i:?} sorted by {:?}: every title fits: {over:?}",
-                t.svc.cols[k]
+                t.svc.cols.order[k]
             );
         }
     }
@@ -3060,7 +3066,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
         open(&mut t, &mut ctx, Page::Applications);
         let app_net = [TreeCol::Name, TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];
-        t.set_cols(Page::Applications, app_net.map(PickCol::App).into(), &mut ctx);
+        t.set_cols(Page::Applications, app_net.map(at).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
@@ -3083,7 +3089,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             NetCol::SendQueue,
             NetCol::RecvQueue,
         ];
-        t.set_cols(Page::Networking, optional.map(PickCol::Net).into(), &mut ctx);
+        t.set_cols(Page::Networking, optional.map(at).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
@@ -3352,7 +3358,7 @@ fn a_covered_window_lets_go_of_a_held_thumb_and_divider() {
         t.procs.view.columns[1].width, dragged,
         "PID stays where the drag left it before the cover"
     );
-    assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&dragged), "and it is kept");
+    assert_eq!(t.columns.widths.get(&ProcColumn::Pid), Some(&dragged), "and it is kept");
 }
 
 #[test]
@@ -4386,7 +4392,7 @@ fn a_column_title_sorts_the_programs_and_each_level_under_them() {
         .find(|&x| t.apps.view.hit(&l, x, l.header.y + 3) == listview::Hit::Header(2))
         .unwrap();
     click(&mut t, &mut ctx, (cpu + 2, l.header.y + 3));
-    assert_eq!(t.app_sort, (TreeCol::Cpu, false));
+    assert_eq!(t.app_cols.sort, (TreeCol::Cpu, false));
     assert_eq!(app_names(&t), ["Ark", "Notepad", "mystery", "bash"]);
     assert_eq!(t.apps.view.sort, Some((2, false)));
 }
@@ -4507,14 +4513,14 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens on Applications");
     let rows = p.rows();
-    assert_eq!(rows[0], (PickCol::App(TreeCol::Name), true, None));
+    assert_eq!(rows[0], (at(TreeCol::Name), true, None));
     assert_eq!(
         rows.last(),
-        Some(&(PickCol::App(TreeCol::CommandLine), false, None)),
+        Some(&(at(TreeCol::CommandLine), false, None)),
         "Command Line starts hidden"
     );
-    p.tick(PickCol::App(TreeCol::CommandLine), true);
-    p.tick(PickCol::App(TreeCol::Swap), false);
+    p.tick(at(TreeCol::CommandLine), true);
+    p.tick(at(TreeCol::Swap), false);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
     assert!(t.pick.is_none(), "OK closes it");
     let titles = |t: &TaskMgr| -> Vec<String> {

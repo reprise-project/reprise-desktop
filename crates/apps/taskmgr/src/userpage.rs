@@ -11,6 +11,7 @@ use reprisekit::controls::listview::{self, Column};
 
 use reprisekit::tr;
 
+use crate::columns::turned;
 use crate::users::{self, Allowed, Job, May, Msg, Post, Route, Row, Verb};
 use crate::{Ask, Page, Reach, TaskMgr};
 
@@ -128,12 +129,8 @@ impl TaskMgr {
     }
 
     pub(crate) fn sort_users(&mut self, col: usize) {
-        let ascending = match self.users.sort {
-            (old, asc) if old == col => !asc,
-            _ => true,
-        };
-        self.users.sort = (col, ascending);
-        self.users.list.view.sort = Some((col, ascending));
+        self.users.sort = turned(self.users.sort, col, true);
+        self.users.list.view.sort = Some(self.users.sort);
         let keep = self.selected_session().map(|r| r.session.id.clone());
         self.show_users(keep);
         self.persist();

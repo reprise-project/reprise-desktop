@@ -2,19 +2,21 @@
 //! post back.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use repriseapp::detailslist::List;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::services::{Failed, Manager, Reread, Verb};
-use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
 
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
+use crate::columns::Kind::Text;
+use crate::columns::{Cols, Shown, Spec, spec};
 use crate::servicelog::{self, Log};
 use crate::services::{self, Job, Msg, Post, Read, Service};
 use crate::{Act, Ask, Page, Reach, TaskMgr};
@@ -26,8 +28,7 @@ pub struct Svc {
     pub shown: Vec<usize>,
     pub filter: String,
     pub failed_only: bool,
-    pub cols: Vec<SvcCol>,
-    pub sort: (SvcCol, bool),
+    pub cols: Shown<SvcCol>,
     pub system: bool,
     /// polkit may let this user manage system services.
     pub manage_system: bool,
@@ -43,8 +44,6 @@ pub struct Svc {
     pub post: Option<Post>,
     pub following: bool,
     pub log: Option<Log>,
-    /// The widths the user gave the columns, but for the filler ([`Svc::filler`]).
-    pub widths: HashMap<SvcCol, i32>,
     /// The widths [`Svc::fit`] last left, so one that differs is the user's.
     pub fitted: Vec<i32>,
 }
@@ -63,8 +62,7 @@ impl Svc {
             shown: Vec::new(),
             filter: String::new(),
             failed_only: false,
-            cols: SvcCol::ALL.to_vec(),
-            sort: (SvcCol::Name, true),
+            cols: Shown::new(),
             system: false,
             manage_system: true,
             busy: HashSet::new(),
@@ -77,7 +75,6 @@ impl Svc {
             post: None,
             following: false,
             log: None,
-            widths: HashMap::new(),
             fitted: Vec::new(),
         };
         svc.show_columns();
@@ -85,24 +82,12 @@ impl Svc {
     }
 
     fn cells(&self, s: &Service) -> Vec<String> {
-        self.cols.iter().map(|c| c.text(s)).collect()
+        self.cols.order.iter().map(|c| c.text(s)).collect()
     }
 
-    /// The sort falls back to Name when its column goes. The rows take their cells at the next
-    /// [`TaskMgr::show_services`].
+    /// The rows take their cells at the next [`TaskMgr::show_services`].
     pub fn show_columns(&mut self) {
-        if !self.cols.contains(&self.sort.0) {
-            self.sort = (SvcCol::Name, true);
-        }
-        let v = &mut self.list.view;
-        v.columns = (self.cols.iter())
-            .map(|c| {
-                let width = self.widths.get(c).copied().unwrap_or(c.width());
-                Column::new(&c.title(), width)
-            })
-            .collect();
-        let at = self.cols.iter().position(|&c| c == self.sort.0);
-        v.sort = at.map(|i| (i, self.sort.1));
+        self.cols.show(&mut self.list.view);
         self.fitted.clear();
     }
 
@@ -110,10 +95,10 @@ impl Svc {
     pub fn note_widths(&mut self) -> bool {
         let (filler, _) = self.filler();
         let mut noted = false;
-        let cols = self.cols.iter().zip(&self.list.view.columns);
+        let cols = self.cols.order.iter().zip(&self.list.view.columns);
         for (i, ((c, col), was)) in cols.zip(&self.fitted).enumerate() {
             if i != filler && col.width != *was {
-                self.widths.insert(*c, col.width);
+                self.cols.widths.insert(*c, col.width);
                 noted = true;
             }
         }
@@ -123,8 +108,8 @@ impl Svc {
     /// The column that takes the room the others leave, by index, and its own width: Description,
     /// or Name without it.
     pub fn filler(&self) -> (usize, i32) {
-        let desc = self.cols.iter().position(|&c| c == SvcCol::Description);
-        desc.map_or((0, SvcCol::Name.width()), |i| (i, SvcCol::Description.width()))
+        let desc = self.cols.order.iter().position(|&c| c == SvcCol::Description);
+        desc.map_or((0, spec(SvcCol::Name).width), |i| (i, spec(SvcCol::Description).width))
     }
 
     /// Every column fits its title, and Status, Startup and Group their widest value. Name fits its
@@ -134,7 +119,7 @@ impl Svc {
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
         self.note_widths();
-        let name_sized = self.widths.contains_key(&SvcCol::Name);
+        let name_sized = self.cols.widths.contains_key(&SvcCol::Name);
         let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
         let v = &self.list.view;
         let title = |k: usize| {
@@ -144,9 +129,9 @@ impl Svc {
             let arrow = sorted.then(|| listview::sorted_title_width(col, &ctx.text, &p, px, u));
             plain.max(arrow.unwrap_or(0))
         };
-        let (own, name_floor) = (own.max(title(i)), SvcCol::Name.width().max(title(0)));
+        let (own, name_floor) = (own.max(title(i)), spec(SvcCol::Name).width.max(title(0)));
         (self.list.view).fit_titles(&ctx.text, &p, px, u);
-        for (c, col) in self.cols.iter().zip(&mut self.list.view.columns) {
+        for (c, col) in self.cols.order.iter().zip(&mut self.list.view.columns) {
             let widest =
                 (c.values().iter()).map(|v| listview::cell_width(v, &ctx.text, px, u)).max();
             col.width = col.width.max(widest.unwrap_or(0));
@@ -167,39 +152,28 @@ impl Svc {
     }
 }
 
-reprisekit::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub enum SvcCol {
-        Name = "name",
-        Description = "description",
-        Status = "status",
-        Startup = "startup",
-        Group = "group",
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SvcCol {
+    Name,
+    Description,
+    Status,
+    Startup,
+    Group,
+}
+
+/// The widths are the least, which [`Svc::fit`] widens.
+impl Cols for SvcCol {
+    const SPECS: &'static [Spec<Self>] = &[
+        Spec::new(Self::Name, "name", 150, Text, || tr!("details-col-name")).shown(),
+        Spec::new(Self::Description, "description", 190, Text, || tr!("col-svc-description"))
+            .shown(),
+        Spec::new(Self::Status, "status", 70, Text, || tr!("column-status")).shown(),
+        Spec::new(Self::Startup, "startup", 75, Text, || tr!("col-svc-startup")).shown(),
+        Spec::new(Self::Group, "group", 60, Text, || tr!("col-svc-group")).shown(),
+    ];
 }
 
 impl SvcCol {
-    pub fn title(self) -> String {
-        match self {
-            SvcCol::Name => tr!("details-col-name"),
-            SvcCol::Description => tr!("col-svc-description"),
-            SvcCol::Status => tr!("column-status"),
-            SvcCol::Startup => tr!("col-svc-startup"),
-            SvcCol::Group => tr!("col-svc-group"),
-        }
-    }
-
-    /// 100% px: the least, which [`Svc::fit`] widens.
-    pub(crate) fn width(self) -> i32 {
-        match self {
-            SvcCol::Name => 150,
-            SvcCol::Description => 190,
-            SvcCol::Status => 70,
-            SvcCol::Startup => 75,
-            SvcCol::Group => 60,
-        }
-    }
-
     /// Every text a column of a fixed set of values shows, empty for the others.
     pub(crate) fn values(self) -> Vec<String> {
         match self {
@@ -256,7 +230,7 @@ impl TaskMgr {
 
     /// `keep` stays selected.
     fn show_services(&mut self, keep: Option<(Manager, String)>) {
-        let (col, ascending) = self.svc.sort;
+        let (col, ascending) = self.svc.cols.sort;
         let text = |s: &Service| col.text(s).to_lowercase();
         let rows = &mut self.svc.rows;
         if ascending {
@@ -280,15 +254,7 @@ impl TaskMgr {
     }
 
     pub(crate) fn sort_services(&mut self, col: usize) {
-        let Some(&c) = self.svc.cols.get(col) else {
-            return;
-        };
-        let ascending = match self.svc.sort {
-            (old, asc) if old == c => !asc,
-            _ => true,
-        };
-        self.svc.sort = (c, ascending);
-        self.svc.list.view.sort = Some((col, ascending));
+        self.svc.cols.sort_by(col, &mut self.svc.list.view);
         let keep = self.selected_key();
         self.show_services(keep);
         self.persist();
