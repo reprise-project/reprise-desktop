@@ -268,9 +268,4 @@ impl JobBox {
             cp.access(tree, &ctx.text, &forms.paint(), forms.fonts.size_px);
         }
     }
-
-    /// For a test to cancel or wait on.
-    pub fn meter(&self) -> Option<&std::sync::Arc<reprisefs::progress::Meter>> {
-        self.0.as_ref().map(|r| r.job.meter())
-    }
 }

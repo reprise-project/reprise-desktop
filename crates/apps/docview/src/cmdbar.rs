@@ -182,12 +182,11 @@ impl Viewer {
         self.commands.bar.hot.take().is_some()
     }
 
-    /// The bar's first command, or its last when `back`. False without a bar.
-    pub(crate) fn focus_commands(&mut self, back: bool, ctx: &Ctx) -> bool {
-        let Some(l) = self.cmdbar_layout(ctx) else {
-            return false;
-        };
-        self.commands.take_focus(&l, back)
+    /// The bar's first command, or its last when `back`.
+    pub(crate) fn focus_commands(&mut self, back: bool, ctx: &Ctx) {
+        if let Some(l) = self.cmdbar_layout(ctx) {
+            self.commands.take_focus(&l, back);
+        }
     }
 
     /// Escape hands the keyboard back to the pages. `None` for the keys left to the window.

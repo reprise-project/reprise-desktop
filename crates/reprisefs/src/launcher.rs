@@ -1,6 +1,4 @@
-use crate::apps::{
-    desktop_entry_kv, document_file, escape_value, exec_argv, label_value, read_desktop_file,
-};
+use crate::apps::{desktop_entry_kv, document_file, escape_value, exec_argv, label_value};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -25,15 +23,6 @@ impl Key {
             Key::Icon => "Icon",
             Key::Url => "URL",
             Key::Link => "",
-        }
-    }
-
-    pub fn field(self) -> Option<usize> {
-        match self {
-            Key::Exec | Key::Url | Key::Link => Some(0),
-            Key::Path => Some(1),
-            Key::Comment => Some(2),
-            Key::Icon => None,
         }
     }
 }
@@ -101,14 +90,8 @@ impl Launcher {
         })
     }
 
-    /// None when `link` is no symlink. A target that is gone has the type "Not found".
-    pub fn symlink(link: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
-        Launcher::symlink_typed(link, db, |to, is_dir, mime| {
-            crate::listing::kind_text_in(db, to, is_dir, mime)
-        })
-    }
-
-    /// [`Launcher::symlink`] with the target's type text from `kind` (path, is a folder, type).
+    /// None when `link` is no symlink. `kind` gives the type text of a target that is there (path,
+    /// is a folder, type).
     fn symlink_typed(
         link: &Path,
         db: &crate::apps::MimeDb,
@@ -132,19 +115,8 @@ impl Launcher {
         [self.target.clone(), self.path.clone(), self.comment.clone()]
     }
 
-    pub fn read(path: &Path) -> Option<Launcher> {
-        Launcher::parse(&read_desktop_file(path).ok()?)
-    }
-
-    /// The trusted launcher (by the text the trust check read), Start menu entry of the user's own
-    /// ([`crate::apps::own_entry_text`]) or symlink at `path`.
-    pub fn at(path: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
-        Launcher::at_typed(path, db, |to, is_dir, mime| {
-            crate::listing::kind_text_in(db, to, is_dir, mime)
-        })
-    }
-
-    /// `kind` gives a symlink's or document shortcut's target type text (path, is a folder, type).
+    /// Only a trusted launcher, a Start menu entry of the user's own or a symlink. `kind` gives a
+    /// symlink's or document shortcut's target type text (path, is a folder, type).
     pub fn at_typed(
         path: &Path,
         db: &crate::apps::MimeDb,
@@ -231,16 +203,6 @@ impl Launcher {
             out.push((Key::Icon, icon.unwrap_or_default()));
         }
         out
-    }
-
-    pub fn set(&mut self, key: Key, value: &str) {
-        let value = value.to_string();
-        match key {
-            Key::Exec | Key::Url | Key::Link => self.target = value,
-            Key::Path => self.path = value,
-            Key::Comment => self.comment = value,
-            Key::Icon => self.icon = Some(value).filter(|v| !v.is_empty()),
-        }
     }
 }
 
@@ -447,6 +409,13 @@ pub fn icon_names(apps: &[crate::apps::AppEntry], has: impl Fn(&str) -> bool) ->
 mod tests {
     use super::*;
 
+    fn at(path: &Path) -> Option<Launcher> {
+        let db = crate::apps::MimeDb::empty();
+        Launcher::at_typed(path, &db, |to, is_dir, mime| {
+            crate::listing::kind_text_in(&db, to, is_dir, mime)
+        })
+    }
+
     const FIREFOX: &str = "\
 # a comment
 [Desktop Entry]
@@ -600,8 +569,7 @@ Exec=firefox --new-window %u
         )
         .unwrap();
         let bin = Some(PathBuf::from("/bin"));
-        assert_eq!(Launcher::read(&path).unwrap().folder(&path), bin);
-        let typed = Launcher::at(&path, &crate::apps::MimeDb::empty()).unwrap();
+        let typed = at(&path).unwrap();
         assert_eq!(typed.folder(&path), bin);
         assert_eq!(typed.location, bin, "found by the reader");
     }
@@ -638,7 +606,7 @@ Exec=firefox --new-window %u
     #[test]
     fn a_start_menu_entry_of_ones_own_is_a_launcher_by_its_place_alone() {
         use std::os::unix::fs::symlink;
-        let at = |p: &Path| Launcher::at(p, &crate::apps::MimeDb::empty()).map(|l| l.kind);
+        let at = |p: &Path| at(p).map(|l| l.kind);
         let entry = "[Desktop Entry]\nType=Application\nName=Shell\nExec=/bin/sh\n";
         let own = reprisexdg::data_home().unwrap().join("applications");
         let dir = tempfile::tempdir().unwrap();
@@ -692,8 +660,7 @@ Exec=firefox --new-window %u
         std::fs::create_dir(&docs).unwrap();
         let link = dir.path().join("to-docs");
         std::os::unix::fs::symlink("docs", &link).unwrap();
-        let db = crate::apps::MimeDb::empty();
-        let l = Launcher::symlink(&link, &db).expect("a symlink");
+        let l = at(&link).expect("a symlink");
         assert_eq!((l.kind, l.target.as_str()), (Kind::Symlink, "docs"));
         assert_eq!(l.target_type, "File Folder");
         assert!(!l.runs);
@@ -706,7 +673,7 @@ Exec=firefox --new-window %u
             l.edits(&[(0, "/tmp".into())], Some(Some("folder".into()))),
             [(Key::Link, "/tmp".to_string())]
         );
-        assert_eq!(Launcher::symlink(&docs, &db), None, "a folder is no symlink");
+        assert_eq!(at(&docs), None, "a folder is no symlink");
 
         use std::os::unix::fs::PermissionsExt;
         let tool = dir.path().join("tool");
@@ -714,9 +681,9 @@ Exec=firefox --new-window %u
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = dir.path().join("run");
         std::os::unix::fs::symlink(&tool, &run).unwrap();
-        assert!(Launcher::symlink(&run, &db).unwrap().runs, "a link to a program");
+        assert!(at(&run).unwrap().runs, "a link to a program");
         std::fs::remove_file(&tool).unwrap();
-        assert_eq!(Launcher::symlink(&run, &db).unwrap().target_type, "Not found");
+        assert_eq!(at(&run).unwrap().target_type, "Not found");
     }
 
     #[test]
@@ -725,12 +692,11 @@ Exec=firefox --new-window %u
         let real = std::fs::canonicalize(dir.path()).unwrap();
         let link = real.join("to-docs");
         std::os::unix::fs::symlink("docs", &link).unwrap();
-        let db = crate::apps::MimeDb::empty();
-        let l = Launcher::symlink(&link, &db).unwrap();
+        let l = at(&link).unwrap();
         assert_eq!(l.folder(&link), Some(real.clone()));
         let etc = real.join("to-etc");
         std::os::unix::fs::symlink("/etc", &etc).unwrap();
-        let l = Launcher::symlink(&etc, &db).unwrap();
+        let l = at(&etc).unwrap();
         assert_eq!(l.folder(&etc), Some(PathBuf::from("/")));
         let prog = Launcher { target: "/usr/lib/firefox/firefox %u".into(), ..Launcher::default() };
         assert_eq!(prog.folder(&link), Some(PathBuf::from("/usr/lib/firefox")));
@@ -761,17 +727,18 @@ Exec=firefox --new-window %u
         let path = dir.path().join("ex.desktop");
         let text = "[Desktop Entry]\nType=Link\nName=Ex\nIcon=text-html\nURL=https://example.org\n";
         std::fs::write(&path, text).unwrap();
-        let l = Launcher::read(&path).unwrap();
+        let read = || Launcher::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let l = read();
         let edits = l.edits(&[(0, "https://example.com/a b".into())], None);
         assert_eq!(edits, [(Key::Url, "https://example.com/a b".to_string())]);
         assert!(write_keys(&path, &edits).is_err(), "a space is no web address");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         write_keys(&path, &[(Key::Url, "https://example.com/")]).unwrap();
-        let back = Launcher::read(&path).unwrap();
+        let back = read();
         assert_eq!(back.target, "https://example.com/");
         assert_eq!(back.icon.as_deref(), Some("text-html"));
         let mut l = l;
-        l.set(Key::Url, "https://example.com/");
+        l.target = "https://example.com/".into();
         assert_eq!(l, back);
     }
 }

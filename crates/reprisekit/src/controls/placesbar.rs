@@ -147,11 +147,6 @@ impl PlacesBar {
         self.scroll_to(top as isize, r, cm)
     }
 
-    /// Holds `top` inside the tiles after they or `r` changed.
-    pub fn clamp(&mut self, r: Rect, cm: &ControlMetrics) {
-        self.scroll_to(self.top as isize, r, cm);
-    }
-
     pub fn bar_press(&mut self, hit: BarHit, r: Rect, cm: &ControlMetrics) -> bool {
         let (pm, _, _) = fitted(self, r, cm);
         let page = in_view(&pm, r) as i64;
@@ -718,8 +713,6 @@ mod tests {
             Rect::new(0, 0, WIDTH, 65),
             "unpinned down to the built-in tiles, the bar shows from the first again"
         );
-        pb.clamp(BAR, &cm);
-        assert_eq!(pb.top, 0, "nothing to scroll once they fit");
         let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let blue = blue.look.controls_at_100();
         assert!(

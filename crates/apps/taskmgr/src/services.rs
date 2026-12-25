@@ -320,7 +320,7 @@ fn reader(rx: &Receiver<Read>, post: &Post) {
             }
         }
         if ask.system && ask.files {
-            manage_system = reprisebus::services::may_manage_system();
+            manage_system = reprisebus::sessions::may(reprisebus::services::MANAGE_UNITS);
         }
         post.send(Msg::Listed { rows, system: ask.system, manage_system });
     }

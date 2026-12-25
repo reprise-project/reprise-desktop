@@ -92,7 +92,7 @@ fn a_new_font_keeps_the_block_and_pick_it_has() {
     let mut map = sample();
     let arrows = map.blocks.iter().position(|b| b.name == "Arrows");
     map.set_block(arrows);
-    map.pick_char('→');
+    map.selected = map.shown.iter().position(|&c| c == '→');
     map.set_chars(['a', '←', '→', '↑']);
     assert_eq!(map.block, Some(1));
     assert_eq!(map.picked(), Some('→'));
@@ -143,7 +143,7 @@ fn the_form_follows_the_blocks_and_the_pick() {
     assert_eq!(combo(&f, FONT), (2, 1));
     assert_eq!(combo(&f, BLOCK), (map.blocks.len() + 1, 0), "All blocks first");
     map.set_block(Some(3));
-    map.pick_char('€');
+    map.selected = map.shown.iter().position(|&c| c == '€');
     follow(&mut f, &map);
     assert_eq!(combo(&f, BLOCK).1, 4);
     assert_eq!(picked_block(&f), Some(3));
@@ -181,7 +181,7 @@ fn character_map_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let fonts = vec![FontConfig::default().family[0].clone()];
     let mut all = sample();
-    all.pick_char('A');
+    all.selected = all.shown.iter().position(|&c| c == 'A');
     let mut f_all = form(&fonts, 0, &all);
     append(&mut f_all, 'é');
     let mut search = sample();

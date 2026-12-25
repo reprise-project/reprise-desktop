@@ -198,16 +198,6 @@ impl CharMap {
         self.shown.get(self.selected?).copied()
     }
 
-    pub fn pick_char(&mut self, c: char) -> bool {
-        match self.shown.iter().position(|&s| s == c) {
-            Some(i) => {
-                self.selected = Some(i);
-                true
-            }
-            None => false,
-        }
-    }
-
     pub fn rows(&self) -> usize {
         self.shown.len().div_ceil(COLS)
     }

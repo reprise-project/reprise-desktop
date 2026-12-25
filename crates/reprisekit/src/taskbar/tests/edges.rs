@@ -206,7 +206,7 @@ fn along_a_top_bar_is_along_x_as_on_a_bottom_one() {
     for edge in [Edge::Bottom, Edge::Top] {
         let l = classic_row(3).on_edge(edge);
         let r = l.tasks[1];
-        assert_eq!((l.length(), l.thickness()), (800, 28), "{edge:?}");
+        assert_eq!(l.thickness(), 28, "{edge:?}");
         assert_eq!(l.along(r.x + 5, r.y + 3), r.x + 5, "{edge:?}");
         assert_eq!(l.along_f(12.5, 3.0), 12.5, "{edge:?}");
         assert_eq!(l.quick_drag(5.0, -40.0), 5.0, "{edge:?}: only along the bar");

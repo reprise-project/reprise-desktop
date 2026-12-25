@@ -20,9 +20,6 @@ pub const CANCEL: &str = "cancel";
 pub fn connect_title() -> String {
     tr!("netconnect-connect-title")
 }
-pub fn login_title() -> String {
-    tr!("netconnect-login-title")
-}
 pub fn connect_message() -> String {
     tr!("netconnect-connect-message")
 }

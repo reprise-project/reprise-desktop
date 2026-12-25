@@ -105,7 +105,7 @@ pub fn charmap(s: i32) -> Canvas {
     let label_w = 90;
     let mut map =
         CharMap::new(('!'..='~').chain('\u{a0}'..='\u{24f}').chain('\u{2190}'..='\u{21ff}'));
-    map.pick_char('&');
+    map.selected = map.shown.iter().position(|&c| c == '&');
     let fonts = vec![FontConfig::default().family[0].clone()];
     let mut f = charmap::form(&fonts, 0, &map);
     charmap::append(&mut f, 'é');

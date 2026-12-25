@@ -279,10 +279,6 @@ impl Terms {
         t
     }
 
-    pub fn narrows(&self) -> bool {
-        !self.kinds.is_empty() || self.size.is_some() || self.modified.is_some()
-    }
-
     /// `folder` is how the entry lists, whatever its `kind`.
     pub fn admits(
         &self,

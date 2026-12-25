@@ -393,10 +393,6 @@ impl VolumePopup {
         self.synced(lay)
     }
 
-    pub fn dragging(&self) -> bool {
-        matches!(self.ptr.held(), Some(Part::Thumb(_)))
-    }
-
     /// Every column a layout of any width can show.
     fn shown_at(&self) -> impl Iterator<Item = usize> + use<> {
         let count = self.columns.len();

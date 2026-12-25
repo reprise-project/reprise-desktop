@@ -48,13 +48,12 @@ impl Progress {
     }
 
     /// A job held on a failure box waits for the answer, so the dialog never maps over the box.
-    fn show(&mut self) -> bool {
+    fn show(&mut self) {
         if self.shown.is_some() || self.started.elapsed() < SHOW_AFTER || self.meter.asking() {
-            return false;
+            return;
         }
         let cp = CopyProgress::new(self.kind, &self.from, &self.to, accent());
         self.shown = Some(Shown { cp, focused: false });
-        true
     }
 
     fn tick(&mut self, waiting: usize) -> bool {
@@ -154,12 +153,12 @@ impl Explorer {
         }
     }
 
-    pub(crate) fn show_progress_dialogs(&mut self) -> bool {
-        let mut shown = false;
+    pub(crate) fn show_progress_dialogs(&mut self) {
         for win in [COPY, REMOVE, EXTRACT] {
-            shown |= self.progress_mut(win).is_some_and(Progress::show);
+            if let Some(p) = self.progress_mut(win) {
+                p.show();
+            }
         }
-        shown
     }
 
     pub(crate) fn progress_children(&self) -> Vec<Child> {

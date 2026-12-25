@@ -125,15 +125,15 @@ impl<K: PartialEq> CoverWait<K> {
     }
 }
 
-/// Holds the built-in screen back while the locker starts. False when none did.
-pub fn start_locker(state: &mut State) -> bool {
+/// Holds the built-in screen back while the locker starts.
+pub fn start_locker(state: &mut State) {
     let cmd = state.config.power.locker.trim().to_string();
     if cmd.is_empty() || !state.console_locked() {
-        return false;
+        return;
     }
     let bare = crate::spawn::Launch::bare(state.turns.at_act());
     if !crate::spawn::spawn(&cmd, &state.env, Some(&bare)) {
-        return false;
+        return;
     }
     if let Some(l) = state.lock.console.as_mut() {
         l.awaiting = true;
@@ -145,7 +145,6 @@ pub fn start_locker(state: &mut State) -> bool {
         locker_timed_out(state);
     }));
     crate::lockview::redraw(state);
-    true
 }
 
 #[derive(Clone, Copy)]

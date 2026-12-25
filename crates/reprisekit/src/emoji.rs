@@ -132,7 +132,6 @@ pub fn catalog(font: Option<&EmojiFont>) -> Vec<Entry> {
 pub struct EmojiFont {
     shaper: Option<harfrust::Font>,
     face: Face<FontBytes>,
-    family: String,
     cache: RefCell<Squares>,
     /// As [`EmojiFont::glyph`] finds them.
     sequences: RefCell<HashMap<Box<str>, Option<u32>>>,
@@ -184,16 +183,11 @@ impl EmojiFont {
             Some(EmojiFont {
                 shaper: harfrust::Font::new(data.shared(), face.index),
                 face: ft,
-                family: family.to_string(),
                 cache: RefCell::new(HashMap::new()),
                 sequences: RefCell::new(HashMap::new()),
                 stray: crate::text::stray_note(path, family, || "emoji".into()),
             })
         })
-    }
-
-    pub fn family(&self) -> &str {
-        &self.family
     }
 
     fn shaper(&self) -> Option<harfrust::ShaperFont<'_, '_>> {
@@ -441,7 +435,7 @@ mod tests {
             return;
         };
         for e in ["😀", "👍", "❤️", "👨‍👩‍👧", "🇭🇺", "#️⃣"] {
-            assert!(font.glyph(e).is_some(), "{e} in {}", font.family());
+            assert!(font.glyph(e).is_some(), "{e}");
         }
         assert_eq!(font.glyph("ab"), None);
         let sq = font.render("😀", 24, Color::rgb(0, 0, 0)).unwrap();

@@ -168,10 +168,6 @@ impl EmojiPicker {
         self.edit.settle_pick()
     }
 
-    pub fn shown(&self) -> impl Iterator<Item = &Entry> {
-        self.shown.iter().map(|&i| &self.entries[i])
-    }
-
     pub fn len(&self) -> usize {
         self.shown.len()
     }
@@ -182,10 +178,6 @@ impl EmojiPicker {
 
     pub fn selected_entry(&self) -> Option<&Entry> {
         self.selected.map(|i| &self.entries[self.shown[i]])
-    }
-
-    pub fn tabs(&self) -> &[Tab] {
-        &self.tabs
     }
 
     /// The tab last jumped to while the grid stays there, else the category of the grid's top-left
@@ -797,7 +789,7 @@ mod tests {
     }
 
     fn shown(m: &EmojiPicker) -> Vec<&'static str> {
-        m.shown().map(|e| e.emoji).collect()
+        m.shown.iter().map(|&i| m.entries[i].emoji).collect()
     }
 
     #[test]
@@ -1000,7 +992,7 @@ mod tests {
     }
 
     fn categories(m: &EmojiPicker) -> Vec<Category> {
-        m.tabs().iter().map(|t| t.category).collect()
+        m.tabs.iter().map(|t| t.category).collect()
     }
 
     #[test]
@@ -1022,15 +1014,15 @@ mod tests {
                 Category::Group(G::Flags),
             ]
         );
-        assert_eq!(m.tabs()[1].first, 1, "the catalog starts after the recent pick");
+        assert_eq!(m.tabs[1].first, 1, "the catalog starts after the recent pick");
         let m = EmojiPicker::new(Vec::new(), catalog(None));
         assert_eq!(
             categories(&m)[0],
             Category::Group(G::SmileysAndEmotion),
             "no recent picks, no tab"
         );
-        assert_eq!(m.tabs().len(), 9);
-        for t in m.tabs() {
+        assert_eq!(m.tabs.len(), 9);
+        for t in &m.tabs {
             assert_eq!(Category::Group(m.entries[t.first].group), t.category);
         }
     }
@@ -1046,7 +1038,7 @@ mod tests {
         let press = hit(&m, at.x + 3, at.y + 3, &cm);
         assert_eq!(press, Hit::Tab(food));
         assert_eq!(m.click(press), Event::None);
-        let first = m.tabs()[food].first;
+        let first = m.tabs[food].first;
         assert_eq!(m.top, first / COLS, "its first row at the top");
         assert_eq!(m.selected, Some(first));
         assert_eq!(m.selected_entry().unwrap().group, emojis::Group::FoodAndDrink);
@@ -1054,7 +1046,7 @@ mod tests {
         m.scroll(-1);
         assert_eq!(m.lit_tab(), Some(food - 1), "the group above scrolls in");
         m.scroll(1_000_000);
-        assert_eq!(m.lit_tab(), Some(m.tabs().len() - 1));
+        assert_eq!(m.lit_tab(), Some(m.tabs.len() - 1));
         let beyond = Rect::new(lay.tabs.right() - 1, lay.tabs.y + 3, 1, 1);
         let m = EmojiPicker::new(Vec::new(), catalog(None));
         assert_eq!(hit(&m, beyond.x, beyond.y, &cm), Hit::Panel, "past the nine tabs");
@@ -1080,7 +1072,7 @@ mod tests {
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         m.key(Key::Tab);
         m.key(Key::Char(EditKey::End { select: false }));
-        assert_eq!(m.on_tab, Some(m.tabs().len() - 1));
+        assert_eq!(m.on_tab, Some(m.tabs.len() - 1));
         assert_eq!(m.lit_tab(), m.on_tab, "the grid follows");
         m.key(Key::Char(EditKey::Home { select: false }));
         assert_eq!(m.on_tab, Some(0));
@@ -1107,7 +1099,7 @@ mod tests {
         m.key(Key::Right);
         assert_eq!(m.key(Key::Down), Event::None);
         assert_eq!(m.on_tab, None, "Down goes back");
-        let smileys = m.tabs()[1].first;
+        let smileys = m.tabs[1].first;
         assert_eq!(m.selected, Some(smileys));
         m.key(Key::Right);
         assert_eq!(m.selected, Some(smileys + 1), "the arrows move the highlight again");

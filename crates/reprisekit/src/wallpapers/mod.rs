@@ -238,7 +238,8 @@ thread_local! {
     static THREADS: Cell<usize> = const { Cell::new(0) };
 }
 
-pub fn with_threads<T>(n: usize, f: impl FnOnce() -> T) -> T {
+#[cfg(test)]
+fn with_threads<T>(n: usize, f: impl FnOnce() -> T) -> T {
     let was = THREADS.with(|t| t.replace(n));
     let out = f();
     THREADS.with(|t| t.set(was));

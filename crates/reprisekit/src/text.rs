@@ -1277,10 +1277,6 @@ impl TextRenderer {
         }
     }
 
-    pub fn has_shell_dlg(&self) -> bool {
-        self.faces().shell_dlg.is_some()
-    }
-
     /// A faceless renderer for tests: printable ASCII glyphs are `advance(ch)` px wide and ink one
     /// pixel at the pen.
     #[doc(hidden)]

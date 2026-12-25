@@ -468,18 +468,18 @@ fn the_wheel_scrolls_a_list_with_more_matches_than_rows_and_keys_bring_the_highl
     serve(&mut pc, &mut edit, &[("/tmp/", &names)]);
     assert!(!pc.wheel(10, 3), "every row shows: nothing to scroll");
     assert!(pc.wheel(4, 3));
-    assert_eq!(pc.top(4), 3);
+    assert_eq!(pc.list.top(4), 3);
     assert!(pc.wheel(4, 30));
-    assert_eq!(pc.top(4), 6, "no further than the last row");
+    assert_eq!(pc.list.top(4), 6, "no further than the last row");
     let cm = Theme::default().controls();
     let field = Rect::new(0, 0, 200, 21);
     let lay = layout(&pc, field, Some(Rect::new(0, 0, 200, 21 + 4 * cm.combo_row + 2)), &cm);
     assert_eq!(lay.rows, 4);
     assert_eq!(hit(&pc, &lay, 20, lay.list.y + 1), Some(6), "the top row in view");
     pc.nav(&mut edit, Key::Down);
-    assert_eq!((pc.hot(), pc.top(4)), (Some(0), 0), "Down brings row 0 back in view");
+    assert_eq!((pc.hot(), pc.list.top(4)), (Some(0), 0), "Down brings row 0 back in view");
     assert!(pc.wheel(4, -3), "up at the top still takes the wheel");
-    assert_eq!(pc.top(4), 0);
+    assert_eq!(pc.list.top(4), 0);
     pc.close();
     assert!(!pc.wheel(4, 3), "a closed list leaves it");
 }

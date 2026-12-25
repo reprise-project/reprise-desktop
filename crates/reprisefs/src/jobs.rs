@@ -13,7 +13,7 @@
 #[cfg(test)]
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
-use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
+use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals, drive_of};
 use crate::replace::{Replacing, Same};
 use crate::trash::Bins;
 use crate::undo::{Filled, SharedUndo, Undoable};
@@ -803,25 +803,8 @@ impl PutJob {
         PutJob { events, meter, finished: false, settled, landed: Vec::new(), order, filled }
     }
 
-    /// Stops the put between two chunks of a file; what that file had written is removed.
-    pub fn cancel(&self) {
-        self.meter.cancel();
-    }
-
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
-    }
-
-    pub fn set_paused(&self, on: bool) {
-        self.meter.set_paused(on);
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.meter.cancelled()
-    }
-
-    pub fn progress(&self) -> Snapshot {
-        self.meter.snapshot()
     }
 
     /// The events since the last poll. The watch gives up on an item as the item's call returns
@@ -1719,7 +1702,7 @@ mod tests {
     #[test]
     fn a_cancel_once_a_photo_moved_ends_the_sort_after_its_files() {
         let (t, items) = photos(&[]);
-        let cancel = |job: &PutJob| job.cancel();
+        let cancel = |job: &PutJob| job.meter().cancel();
         let got = sort_and(t.path(), items, cancel, Decision::Skip);
         let (sorted, left) = after(t.path());
         assert_eq!(sorted, ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"], "{got:?}");
@@ -1756,7 +1739,7 @@ mod tests {
             let lose = |job: &PutJob| {
                 std::fs::remove_file(&raw).unwrap();
                 if cancelled {
-                    job.cancel();
+                    job.meter().cancel();
                 }
             };
             let got = sort_and(t.path(), items, lose, pick);
@@ -2214,7 +2197,7 @@ mod tests {
             let _ = wtx.send(());
         });
         dead::reached("same", &src.join("a.txt"));
-        job.cancel();
+        job.meter().cancel();
         dead::let_go("same", &src.join("a.txt"));
         let got = run(job, woke);
         assert!(
@@ -3219,7 +3202,7 @@ mod tests {
         let (shm, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
         for answer in
             [(|job: &PutJob| job.meter().decide(Decision::Abort)) as fn(&PutJob), |job: &PutJob| {
-                job.cancel()
+                job.meter().cancel()
             }]
         {
             let (shm, t) = (shm.path().join("run"), t.path().join("run"));
@@ -3441,7 +3424,7 @@ mod tests {
                 let _ = wtx.send(());
             },
         );
-        job.cancel();
+        job.meter().cancel();
         let got = run(job, woke);
         assert!(matches!(got.last(), Some(PutEvent::Finished)));
         assert!(got.len() <= 2);
@@ -4133,7 +4116,7 @@ mod tests {
         }
         clock.advance(deadline * 3);
         std::thread::sleep(deadline * 3);
-        job.set_paused(false);
+        job.meter().set_paused(false);
         let got = run(job, woke);
         assert!(
             matches!(

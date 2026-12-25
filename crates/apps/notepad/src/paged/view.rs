@@ -278,7 +278,7 @@ impl Notepad {
     }
 
     /// The other pages had no match: the page shown from its other end.
-    fn find_around(&mut self, query: &str, opts: &FindOpts) -> bool {
+    fn find_around(&mut self, query: &str, opts: &FindOpts) {
         let lines = self.edit.lines();
         let around = match opts.down {
             true => Pos::default(),
@@ -286,11 +286,10 @@ impl Notepad {
         };
         if let Some((s, e)) = multiedit::find(lines, query, around, opts) {
             self.edit.select(s, e);
-            return true;
+            return;
         }
         let b = self.notfound_box(query);
         self.ask(b, Ask::NotFound);
-        false
     }
 
     /// `line` is 1-based from the file's start. Whether Go To closed now; else the walk's end

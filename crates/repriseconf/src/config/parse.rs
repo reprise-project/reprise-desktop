@@ -393,10 +393,6 @@ impl Config {
         lenient(text, Config::from_file)
     }
 
-    pub fn default_for(interface: Interface) -> Config {
-        Config::default_for_style(interface, reprisekit::glass::Style::Glass)
-    }
-
     /// The defaults of a file naming `interface` and `[glass] style` and nothing else.
     pub fn default_for_style(interface: Interface, style: reprisekit::glass::Style) -> Config {
         Config::from_file(FileConfig {

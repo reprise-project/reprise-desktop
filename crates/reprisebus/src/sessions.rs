@@ -120,15 +120,10 @@ pub fn read() -> zbus::Result<Vec<Session>> {
     crate::wait(list(&conn))
 }
 
-/// Whether polkit may let this user take `action` on others' sessions, at once or after a password.
-/// True when polkit does not answer, so logind itself says no.
+/// Whether polkit may let this user take `action`, at once or after a password. True when polkit
+/// does not answer, so the service itself says no.
 pub fn may(action: &str) -> bool {
-    match crate::system() {
-        Ok(conn) => {
-            crate::wait(crate::polkit::verdict(&conn, action)) != crate::polkit::Verdict::Refused
-        }
-        Err(_) => true,
-    }
+    crate::system().map_or(true, |conn| crate::wait(crate::polkit::may_ask(&conn, action)))
 }
 
 /// Calls `changed` once subscribed and then each time a session starts, ends or changes state,

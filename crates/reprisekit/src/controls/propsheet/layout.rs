@@ -447,11 +447,6 @@ impl PropSheet {
         (self.origin.0 + u.len(STRIP.0), self.origin.1 + u.len(STRIP.1))
     }
 
-    /// The part of [`PropSheet::layout`] that needs no text: the strip's top-left and the page.
-    pub fn frame(&self) -> ((i32, i32), Rect) {
-        (self.strip(), self.page(1))
-    }
-
     pub fn layout(&self, text: &TextRenderer, px: u32) -> Layout {
         let page = self.page(self.tab_rows(text, px));
         let u = self.units();

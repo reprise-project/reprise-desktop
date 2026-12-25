@@ -885,7 +885,7 @@ mod tests {
             vec![crate::controls::form::Form::new(Vec::new())],
             (398, 317),
         );
-        let page = sheet.frame().1;
+        let page = sheet.layout(&text, 11).page;
         let lay = layout(Rect::new(27, 90, W, H), &ControlMetrics::CLASSIC);
         let f = lay.frame;
         let body = (lay.inner.x, lay.band.bottom() + 20);

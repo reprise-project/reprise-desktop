@@ -244,18 +244,6 @@ impl Glow {
     pub fn of(&self, b: CaptionButton) -> f32 {
         self.0[b as usize]
     }
-
-    pub fn single(&self) -> Option<CaptionButton> {
-        let mut lit = CaptionButton::ALL.into_iter().filter(|&b| self.of(b) > 0.0);
-        match (lit.next(), lit.next()) {
-            (Some(b), None) if self.of(b) >= 1.0 => Some(b),
-            _ => None,
-        }
-    }
-
-    pub fn is_dark(&self) -> bool {
-        self.0.iter().all(|&l| l <= 0.0)
-    }
 }
 
 pub struct FrameState<'a> {

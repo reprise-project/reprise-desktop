@@ -113,28 +113,6 @@ pub struct Secrets {
     arm: Option<Arming>,
 }
 
-/// Whether a Secret Service is running or can be started on the session bus.
-pub fn available() -> bool {
-    let Ok(conn) = crate::session() else {
-        return false;
-    };
-    let call = |method: &str| -> Option<zbus::Message> {
-        crate::wait(conn.call_method(
-            Some("org.freedesktop.DBus"),
-            "/org/freedesktop/DBus",
-            Some("org.freedesktop.DBus"),
-            method,
-            &(),
-        ))
-        .ok()
-    };
-    ["ListNames", "ListActivatableNames"].iter().any(|m| {
-        call(m)
-            .and_then(|r| r.body().deserialize::<Vec<String>>().ok())
-            .is_some_and(|names| names.iter().any(|n| n == NAME))
-    })
-}
-
 /// Whether the default collection exists and is unlocked, so a store needs no prompt. False too
 /// when a call fails or takes longer than [`CALL`].
 pub async fn default_unlocked(conn: &Connection) -> bool {

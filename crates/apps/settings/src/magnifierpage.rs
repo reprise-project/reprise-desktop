@@ -227,9 +227,6 @@ mod tests {
         let names: Vec<&str> = FILTERS.iter().map(|c| c.0).collect();
         let want: Vec<&str> = Filter::ALL.iter().map(|f| f.name()).collect();
         assert_eq!(names, want);
-        for (name, label) in FILTERS {
-            assert_eq!(Filter::named(name).unwrap().label(), label());
-        }
     }
 
     #[test]

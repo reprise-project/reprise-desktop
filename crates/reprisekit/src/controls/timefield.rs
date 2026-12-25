@@ -75,9 +75,9 @@ impl TimeField {
         moved
     }
 
-    pub fn move_part(&mut self, delta: i32) -> bool {
+    pub fn move_part(&mut self, delta: i32) {
         let k = (self.part as i32 + delta).clamp(0, self.parts() as i32 - 1);
-        self.select(k as usize)
+        self.select(k as usize);
     }
 
     /// In 12-hour time the hour wraps inside its half of the day.
