@@ -682,19 +682,26 @@ fn localed_unread_is_read_again_when_the_page_opens_again() {
 }
 
 #[test]
-fn ok_after_a_language_change_closes_once_accountsservice_has_it() {
+fn ok_after_a_language_change_hides_the_sheet_until_accountsservice_has_it() {
     use crate::regionpage::LANGUAGE;
-    let mut a = app("region-ok");
-    a.region_conf = tmp("region-ok-conf").join("locale.conf");
-    let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
-    region_ready(&mut a, english, "en_US.UTF-8");
-    let p = Page::RegionLanguage.index();
-    a.sheet.pages[p].set_combo(LANGUAGE, 0);
-    a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(LANGUAGE)));
-    a.sheet_event(propsheet::Event::Ok);
-    let mut ctx = test_ctx();
-    assert!(!a.event(MAIN, Event::Blink, &mut ctx).quit, "OK waits for AccountsService");
-    assert!(a.wake().quit, "the call ended: the sheet closes");
+    for started_again in [false, true] {
+        let mut a = app("region-ok");
+        a.region_conf = tmp("region-ok-conf").join("locale.conf");
+        let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
+        region_ready(&mut a, english, "en_US.UTF-8");
+        let p = Page::RegionLanguage.index();
+        a.sheet.pages[p].set_combo(LANGUAGE, 0);
+        a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(LANGUAGE)));
+        a.sheet_event(propsheet::Event::Ok);
+        let mut ctx = test_ctx();
+        assert!(!a.event(MAIN, Event::Blink, &mut ctx).quit, "OK waits for AccountsService");
+        assert!(a.hidden());
+        if started_again {
+            a.stay_open();
+        }
+        assert_eq!(a.wake().quit, !started_again, "started again: {started_again}");
+        assert!(a.language_set.is_none(), "the call ended");
+    }
 }
 
 #[test]
@@ -728,14 +735,22 @@ fn a_close_while_localed_sets_the_language_hides_the_sheet_and_quits_once_it_is_
 }
 
 #[test]
-fn a_close_while_boltd_authorizes_waits_for_its_answer() {
+fn a_close_while_boltd_authorizes_or_the_manager_takes_the_proxy_waits_for_the_answer() {
+    let mut ctx = test_ctx();
     let mut a = app("tb-close");
     let (tx, rx) = std::sync::mpsc::channel();
     a.thunderbolt.job = Some(rx);
-    let mut ctx = test_ctx();
     assert!(!a.event(MAIN, Event::CloseRequest, &mut ctx).quit);
     tx.send(crate::thunderbolthost::Reading { found: None, failed: None }).unwrap();
     assert!(a.wake().quit, "boltd answered: Settings ends");
+
+    let mut a = app("proxy-close");
+    let (tx, rx) = std::sync::mpsc::channel();
+    a.proxy.job = Some(rx);
+    assert!(!a.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    assert!(a.hidden());
+    tx.send(Err("refused".into())).unwrap();
+    assert!(a.wake().quit, "no box over a closing sheet");
 }
 
 #[test]

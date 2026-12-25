@@ -100,8 +100,7 @@ impl SettingsApp {
             Err(e) => {
                 log::warn!("mimeapps.list: {e}");
                 // A close held for the write shows the sheet again, with its changes.
-                self.closing = false;
-                self.close_by = None;
+                self.stay_open();
                 self.fail(&tr!("apply-the-default-programs-could-not-be"));
                 false
             }

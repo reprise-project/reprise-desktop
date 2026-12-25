@@ -26,8 +26,6 @@ pub(crate) struct Proxy {
     pub(crate) job: Option<Receiver<Result<(), String>>>,
     /// An Apply came while the call ran, so the file goes to the manager again.
     pub(crate) again: bool,
-    /// The sheet closes once the call ends.
-    pub(crate) quit: bool,
     /// The file's read missed its wait: the rows stay greyed until it lands.
     pub(crate) unread: bool,
 }
@@ -45,7 +43,6 @@ impl Proxy {
             publish,
             job: None,
             again: false,
-            quit: false,
             unread: false,
         }
     }
@@ -173,14 +170,16 @@ impl SettingsApp {
         self.proxy.job = Some(self.spawn_or_run(job));
     }
 
-    /// Some(true) when the sheet waited on the call to close.
-    pub(crate) fn proxy_done(&mut self) -> Option<bool> {
+    /// Whether the call ended. A failure is not told over a closing sheet.
+    pub(crate) fn proxy_done(&mut self) -> bool {
         let lost = || Err("the user manager call ended without a result".into());
-        let done = landed(&mut self.proxy.job, lost)?;
+        let Some(done) = landed(&mut self.proxy.job, lost) else {
+            return false;
+        };
         let sending = std::mem::take(&mut self.proxy.sending);
         if let Err(e) = done {
             log::warn!("{e}");
-            if !self.proxy.quit {
+            if !self.closing {
                 self.fail(&tr!("proxyhost-the-proxy-settings-were-saved-and"));
             }
         } else {
@@ -189,9 +188,6 @@ impl SettingsApp {
         if std::mem::take(&mut self.proxy.again) {
             self.publish_proxy();
         }
-        match self.proxy.job {
-            Some(_) => None,
-            None => Some(std::mem::take(&mut self.proxy.quit)),
-        }
+        true
     }
 }

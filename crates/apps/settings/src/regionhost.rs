@@ -292,12 +292,6 @@ impl SettingsApp {
         self.language_set = Some(self.spawn(job));
     }
 
-    /// Some(true) when the sheet waited on the call to close.
-    pub(crate) fn language_done(&mut self) -> Option<bool> {
-        landed(&mut self.language_set, || ())?;
-        Some(std::mem::take(&mut self.quit_after_language))
-    }
-
     /// A read that gets no answer, so a test sees it start and feeds its own.
     #[cfg(test)]
     fn start_region_reread(&mut self) {

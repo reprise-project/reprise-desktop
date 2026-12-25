@@ -98,8 +98,7 @@ impl SettingsApp {
         }
         while let Some(req) = self.requests.as_ref().and_then(instance::Requests::next) {
             // A start while the sheet waits to end brings it back, and it stays.
-            self.closing = false;
-            self.close_by = None;
+            self.stay_open();
             changed |= self.request(&req);
             activate = Some((repriseapp::MAIN, req.handoff));
         }
@@ -171,14 +170,8 @@ impl SettingsApp {
             changed = true;
             quit |= close;
         }
-        if let Some(close) = self.proxy_done() {
-            changed = true;
-            quit |= close;
-        }
-        if let Some(close) = self.language_done() {
-            changed = true;
-            quit |= close;
-        }
+        changed |= self.proxy_done();
+        changed |= landed(&mut self.language_set, || ()).is_some();
         let quit = self.quit_now(quit || self.closed());
         if let Some(ended) = landed(&mut self.clearing, || pages::Clearing::Failed) {
             pages::show_clearing(&mut self.sheet.pages[Page::Advanced.index()], ended);
@@ -215,17 +208,12 @@ impl SettingsApp {
         reply
     }
 
-    /// Hands the quit to the first job the sheet waits on; some hide the sheet meanwhile. False
-    /// when none runs.
+    /// Whether something holds the quit: the Login Manager's save, which keeps the sheet up, or
+    /// [`SettingsApp::jobs_hold`], which hides it.
     pub(crate) fn hold_quit(&mut self) -> bool {
         if let Some(s) = &mut self.login_job {
             s.quit = true;
-        } else if self.proxy.job.is_some() {
-            self.proxy.quit = true;
-        } else if self.language_set.is_some() {
-            self.quit_after_language = true;
-        } else if self.region_set.is_some() || self.thunderbolt.job.is_some() || self.writes_hold()
-        {
+        } else if self.jobs_hold() {
             if self.writes_hold() && self.close_by.is_none() {
                 self.close_by = Some(std::time::Instant::now() + CLOSE_WAIT);
                 if let Some(waker) = &self.waker {
@@ -239,8 +227,7 @@ impl SettingsApp {
                 // second close quits.
                 log::warn!("settings: writes on home are still out past the close wait");
                 self.late_told = true;
-                self.closing = false;
-                self.close_by = None;
+                self.stay_open();
                 self.fail(&reprisekit::tr!("apply-home-still-saving-at-close"));
                 return true;
             }
@@ -279,13 +266,24 @@ impl SettingsApp {
             && self.close_by.is_none_or(|by| std::time::Instant::now() < by)
     }
 
+    fn jobs_hold(&self) -> bool {
+        self.proxy.job.is_some()
+            || self.language_set.is_some()
+            || self.region_set.is_some()
+            || self.thunderbolt.job.is_some()
+            || self.writes_hold()
+    }
+
     /// All jobs a held close waited on answered, and no error is left to read.
     pub(crate) fn closed(&self) -> bool {
-        self.closing
-            && self.region_set.is_none()
-            && self.thunderbolt.job.is_none()
-            && !self.writes_hold()
-            && !self.error.is_shown()
+        self.closing && !self.jobs_hold() && !self.error.is_shown()
+    }
+
+    /// Takes a close that still waits back: the sheet shows again and stays.
+    pub(crate) fn stay_open(&mut self) {
+        self.closing = false;
+        self.close_by = None;
+        self.display.quit_after_primary = false;
     }
 
     pub(crate) fn request(&mut self, req: &instance::Request) -> bool {

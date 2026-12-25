@@ -220,8 +220,7 @@ impl SettingsApp {
 
     fn write_panicked(&mut self) {
         log::warn!("the writes under home panicked");
-        self.closing = false;
-        self.close_by = None;
+        self.stay_open();
         self.fail(&tr!("apply-the-changes-could-not-be-saved"));
     }
 
@@ -282,8 +281,7 @@ impl SettingsApp {
         }
         if !ok {
             // A close held for the writes shows the sheet again, with its changes.
-            self.closing = false;
-            self.close_by = None;
+            self.stay_open();
         }
         self.sync_apply();
         ok
