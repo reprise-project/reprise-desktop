@@ -622,10 +622,6 @@ mod tests {
         fill_quick_launch();
         let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
         crate::harness::trust_launcher(&quick.join("b.desktop"));
-        if reprisefs::apps::read_trusted(&quick.join("b.desktop")).is_none() {
-            eprintln!("SKIPPED: {} takes no user xattrs", quick.display());
-            return;
-        }
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
         let unkeyed = crate::quicklaunch::Scan { items: Vec::new(), unkeyed: true };

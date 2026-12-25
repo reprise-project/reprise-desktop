@@ -101,10 +101,6 @@ fn set_once(path: &Path, name: &str, value: Option<&str>) -> io::Result<()> {
     }
 }
 
-pub fn supported(path: &Path) -> bool {
-    get(path, BACKUP).is_ok()
-}
-
 pub fn robots(path: &Path, name: &str) -> Option<bool> {
     get(path, name).ok().map(|v| v.as_deref() != Some("false"))
 }
@@ -421,16 +417,16 @@ pub fn write_summary(path: &Path, moves: &[(usize, String)]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn file() -> Option<(tempfile::TempDir, std::path::PathBuf)> {
-        let dir = tempfile::tempdir().ok()?;
+    fn file() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("a.txt");
-        std::fs::write(&f, "a").ok()?;
-        supported(&f).then_some((dir, f))
+        std::fs::write(&f, "a").unwrap();
+        (dir, f)
     }
 
     #[test]
     fn robots_are_on_until_set_to_false() {
-        let Some((_d, f)) = file() else { return };
+        let (_d, f) = file();
         assert_eq!(robots(&f, INDEX), Some(true));
         set_robots(&f, INDEX, false).unwrap();
         assert_eq!(get(&f, INDEX).unwrap().as_deref(), Some("false"));
@@ -442,7 +438,7 @@ mod tests {
 
     #[test]
     fn a_copy_over_a_file_takes_the_words_of_its_source_even_when_that_can_have_none() {
-        let Some((_d, f)) = file() else { return };
+        let (_d, f) = file();
         let to = f.with_file_name("b.txt");
         std::fs::write(&to, "b").unwrap();
         set_summary(&f, TITLE, "Gate").unwrap();
@@ -630,7 +626,7 @@ mod tests {
     #[test]
     fn a_read_only_file_still_takes_a_flag() {
         use std::os::unix::fs::PermissionsExt;
-        let Some((_d, f)) = file() else { return };
+        let (_d, f) = file();
         std::fs::set_permissions(&f, PermissionsExt::from_mode(0o444)).unwrap();
         set_robots(&f, BACKUP, false).unwrap();
         assert_eq!(robots(&f, BACKUP), Some(false));
@@ -640,7 +636,7 @@ mod tests {
 
     #[test]
     fn summary_reads_back_what_was_written_and_an_empty_field_removes_it() {
-        let Some((_d, f)) = file() else { return };
+        let (_d, f) = file();
         assert_eq!(summary(&f), Some(Default::default()));
         set_summary(&f, TITLE, "Report").unwrap();
         set_summary(&f, KEYWORDS, "q3,draft").unwrap();

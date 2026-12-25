@@ -75,10 +75,8 @@ fn a_kept_background_never_writes_through_a_link_in_its_place() {
 fn a_copy_names_the_compressed_folder_it_came_from() {
     let copy = copy("report.txt", b"inside");
     let zip = Path::new("/home/user/Downloads/test.zip");
-    match archivecopy::set_origin(&copy, zip, Path::new("2026/report.txt")) {
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
-        made => made.expect("mark the scratch folder"),
-    }
+    archivecopy::set_origin(&copy, zip, Path::new("2026/report.txt"))
+        .expect("mark the scratch folder");
     assert_eq!(archivecopy::origin(&copy).as_deref(), Some(zip));
     assert_eq!(
         archivecopy::origin_entry(&copy),
@@ -93,10 +91,8 @@ fn a_copy_names_the_compressed_folder_it_came_from() {
 fn a_copy_out_of_a_copied_compressed_folder_names_both_that_one_and_the_outer() {
     let (middle, inner) = (copy("middle.zip", b"zip"), copy("a.txt", b"inside"));
     let zip = Path::new("/home/user/outer.zip");
-    match archivecopy::set_origin(&middle, zip, Path::new("docs/middle.zip")) {
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
-        made => made.expect("mark the scratch folder"),
-    }
+    archivecopy::set_origin(&middle, zip, Path::new("docs/middle.zip"))
+        .expect("mark the scratch folder");
     archivecopy::set_origin(&inner, &middle, Path::new("sub/a.txt")).expect("mark");
     assert_eq!(archivecopy::holder(&middle), Some((zip.to_path_buf(), "docs/middle.zip".into())));
     assert_eq!(archivecopy::holder(&inner), Some((middle, "sub/a.txt".into())));
@@ -112,10 +108,7 @@ fn a_copy_out_of_a_copied_compressed_folder_names_both_that_one_and_the_outer() 
 fn an_entry_not_ending_in_the_copys_name_is_not_its_origin() {
     let copy = copy("report.txt", b"inside");
     let zip = Path::new("/home/user/Downloads/test.zip");
-    match archivecopy::set_origin(&copy, zip, Path::new("other.txt")) {
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
-        made => made.expect("mark the scratch folder"),
-    }
+    archivecopy::set_origin(&copy, zip, Path::new("other.txt")).expect("mark the scratch folder");
     assert_eq!(archivecopy::origin(&copy).as_deref(), Some(zip));
     assert_eq!(archivecopy::origin_entry(&copy), None);
 }
@@ -140,10 +133,8 @@ fn a_copy_out_of_a_password_protected_zip_is_locked_not_updatable() {
     let locked = zip("locked.zip", &lock);
     for (from, updatable) in [(&open, true), (&locked, false)] {
         let copy = copy("notes.txt", b"inside");
-        match archivecopy::set_origin(&copy, from, Path::new("notes.txt")) {
-            Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
-            made => made.expect("mark the scratch folder"),
-        }
+        archivecopy::set_origin(&copy, from, Path::new("notes.txt"))
+            .expect("mark the scratch folder");
         let want = updatable.then(|| (from.clone(), PathBuf::from("notes.txt")));
         assert_eq!(archivecopy::updatable(&copy), want, "{from:?}");
         let want = match updatable {
@@ -154,9 +145,8 @@ fn a_copy_out_of_a_password_protected_zip_is_locked_not_updatable() {
     }
 }
 
-/// Marks `copy`'s folder as come from `archive` without [`archivecopy::set_origin`]'s checks;
-/// false where the file system takes no user xattrs.
-fn mark_raw(copy: &Path, archive: &Path) -> bool {
+/// Marks `copy`'s folder as come from `archive` without [`archivecopy::set_origin`]'s checks.
+fn mark_raw(copy: &Path, archive: &Path) {
     use std::os::unix::ffi::OsStrExt;
     let dir = std::ffi::CString::new(copy.parent().expect("a folder").as_os_str().as_bytes())
         .expect("no NUL");
@@ -171,16 +161,14 @@ fn mark_raw(copy: &Path, archive: &Path) -> bool {
             0,
         )
     };
-    set == 0
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
 }
 
 #[test]
 fn a_copy_out_of_an_archive_inside_another_names_the_outer_one() {
     let inner = copy("inner.zip", b"PK");
     let outer = Path::new("/home/user/Downloads/outer.zip");
-    if !mark_raw(&inner, outer) {
-        return;
-    }
+    mark_raw(&inner, outer);
     let notes = copy("notes.txt", b"inside");
     archivecopy::set_origin(&notes, &inner, Path::new("notes.txt")).expect("mark");
     assert_eq!(archivecopy::origin(&notes).as_deref(), Some(outer));
@@ -199,9 +187,8 @@ fn no_dialog_starts_in_a_scratch_folder() {
     assert_eq!(archivecopy::origin(&notes), None);
     assert_eq!(archivecopy::dialog_folder(&notes), None);
     let marked = copy("marked.txt", b"inside");
-    if mark_raw(&marked, &inner) {
-        assert_eq!(archivecopy::dialog_folder(&marked), None);
-    }
+    mark_raw(&marked, &inner);
+    assert_eq!(archivecopy::dialog_folder(&marked), None);
 }
 
 #[test]

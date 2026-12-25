@@ -547,13 +547,11 @@ fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
     let launcher = |name: &str, exec: &str| {
         let path = t.path().join(format!("{name}.desktop"));
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
-        write_launcher(&path, &text).ok().map(|()| path)
+        write_launcher(&path, &text).unwrap();
+        path
     };
     let to = |path: &Path| format!("/usr/bin/xdg-open {}", path.display());
-    let Some(tool) = launcher("tool", "/bin/sh -c x") else {
-        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-        return;
-    };
+    let tool = launcher("tool", "/bin/sh -c x");
     use std::os::unix::fs::PermissionsExt;
     let argv = |r| match r {
         Reached::Shortcut(Ok(open)) => open.argv,
@@ -574,11 +572,11 @@ fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
         eprintln!("SKIPPED: no xdg-open to plan with");
         return;
     }
-    let doc = launcher("doc", &to(&tool)).unwrap();
-    let doc2 = launcher("doc2", &to(&doc)).unwrap();
+    let doc = launcher("doc", &to(&tool));
+    let doc2 = launcher("doc2", &to(&doc));
     assert_eq!(reached(doc2), Reached::File(tool.into()));
     let own = t.path().join("own.desktop");
-    launcher("own", &to(&own)).unwrap();
+    launcher("own", &to(&own));
     assert_eq!(reached(own.clone()), Reached::File(own.into()), "one that names itself ends");
 }
 
@@ -2551,17 +2549,14 @@ impl Drop for Flipping {
     }
 }
 
-/// A trusted executable launcher holding `GOOD` at `dir/app.desktop`; None where the file
-/// system takes no user xattrs.
-pub(crate) fn trusted_good(dir: &Path) -> Option<PathBuf> {
+/// A trusted executable launcher holding `GOOD` at `dir/app.desktop`.
+pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join("app.desktop");
     std::fs::write(&path, GOOD).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    set_trusted(&path)
-        .inspect_err(|e| eprintln!("SKIPPED: {} takes no user xattrs ({e})", dir.display()))
-        .ok()?;
-    Some(path)
+    set_trusted(&path).unwrap();
+    path
 }
 
 #[test]
@@ -2597,10 +2592,7 @@ fn allow_launching_applies_to_a_program_entry_until_it_launches() {
         Launchable::Refused,
         "a name no desktop id takes"
     );
-    if set_trusted(&app).is_err() {
-        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-        return;
-    }
+    set_trusted(&app).unwrap();
     std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(launchable(&app), Launchable::No, "a launcher once allowed");
 }
@@ -2653,11 +2645,6 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
     set_mode().unwrap();
     match allow_shown(&path, &shown.digest) {
         Ok(Allowed::Launches(app)) => assert_eq!(app.exec_line, "true"),
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => {
-            eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-            assert_eq!(mode(), 0o4646, "no marker, no execute bit");
-            return;
-        }
         other => panic!("{other:?}"),
     }
     assert_eq!(mode(), 0o746, "the owner's execute bit, the set-id bit dropped");
@@ -2680,14 +2667,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     std::fs::write(&planted, RUIN).unwrap();
     std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
     std::fs::rename(&planted, &path).unwrap();
-    match allow_written(&file, GOOD.as_bytes()) {
-        Ok(()) => {}
-        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => {
-            eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-            return;
-        }
-        Err(e) => panic!("{e}"),
-    }
+    allow_written(&file, GOOD.as_bytes()).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o644, "the planted file keeps its mode");
     assert!(!is_trusted(&path), "and carries no marker");
@@ -2707,9 +2687,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
 #[test]
 fn a_trusted_launcher_written_over_in_place_shows_only_its_trusted_text() {
     let t = tempfile::tempdir().unwrap();
-    let Some(path) = trusted_good(t.path()) else {
-        return;
-    };
+    let path = trusted_good(t.path());
     let _flip = Flipping::over(&path);
     for _ in 0..5000 {
         let meta = std::fs::metadata(&path).unwrap();
@@ -2723,9 +2701,7 @@ fn a_trusted_launcher_written_over_in_place_shows_only_its_trusted_text() {
 fn renaming_a_launcher_written_over_in_place_never_trusts_the_other_text() {
     let t = tempfile::tempdir().unwrap();
     for _ in 0..300 {
-        let Some(path) = trusted_good(t.path()) else {
-            return;
-        };
+        let path = trusted_good(t.path());
         let flip = Flipping::over(&path);
         let _ = set_launcher_name(&path, "Kept");
         drop(flip);
@@ -2743,10 +2719,7 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("app.desktop");
     std::fs::write(&src, GOOD).unwrap();
-    if set_trusted(&src).is_err() {
-        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-        return;
-    }
+    set_trusted(&src).unwrap();
     for n in 0..200 {
         let folder = t.path().join(format!("drop{n}"));
         std::fs::create_dir(&folder).unwrap();
@@ -2827,10 +2800,6 @@ fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
 
     let kept = write_link(dir, "Site", &text).unwrap();
     assert_eq!(kept, dir.join("Site (2).desktop"), "numbered past a taken name");
-    if read_trusted(&kept).is_none() {
-        eprintln!("SKIPPED: {} takes no user xattrs", dir.display());
-        return;
-    }
     let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
     assert!(mode & 0o100 != 0, "the link written is a launcher");
 }

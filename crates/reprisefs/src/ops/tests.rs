@@ -3252,21 +3252,12 @@ fn modifier_op_takes_ctrl_shift_and_alt() {
     assert_eq!(modifier_op(true, false, true), Some(DropOp::Shortcut));
 }
 
-/// Set `user.test=1` on `path`; false (said on stderr) where the file
-/// system takes no `user.*` xattrs.
-fn set_user_test(path: &Path) -> bool {
+fn set_user_test(path: &Path) {
     let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: both strings are NUL-terminated and the value is one byte.
     let rc =
         unsafe { libc::setxattr(c.as_ptr(), c"user.test".as_ptr(), c"1".as_ptr().cast(), 1, 0) };
-    if rc != 0 {
-        eprintln!(
-            "SKIPPED xattr check: {} takes no user xattrs ({})",
-            path.display(),
-            io::Error::last_os_error()
-        );
-    }
-    rc == 0
+    assert_eq!(rc, 0, "{}: {}", path.display(), io::Error::last_os_error());
 }
 
 fn user_test(path: &Path) -> Option<Vec<u8>> {
@@ -3292,7 +3283,7 @@ fn copy_new_keeps_the_mtime_and_xattrs() {
     let t = tempfile::tempdir().unwrap();
     let from = t.path().join("photo.jpg");
     fs::write(&from, "jpeg").unwrap();
-    let xattr = set_user_test(&from);
+    set_user_test(&from);
     set_mtime(&from, an_hour_ago());
     let to = t.path().join("copy.jpg");
 
@@ -3300,9 +3291,7 @@ fn copy_new_keeps_the_mtime_and_xattrs() {
 
     let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
     assert_eq!(modified(&to), modified(&from), "the copy keeps the mtime");
-    if xattr {
-        assert_eq!(user_test(&to).as_deref(), Some(&b"1"[..]), "user.test=1 kept");
-    }
+    assert_eq!(user_test(&to).as_deref(), Some(&b"1"[..]), "user.test=1 kept");
 }
 
 #[test]
@@ -3334,10 +3323,8 @@ fn a_copy_off_a_drive_carries_no_attributes_and_no_trust() {
     let t = tempfile::tempdir().unwrap();
     let from = t.path().join("app.desktop");
     fs::write(&from, "[Desktop Entry]\nType=Application\nExec=true\n").unwrap();
-    if crate::apps::set_trusted(&from).is_err() || !set_user_test(&from) {
-        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
-        return;
-    }
+    crate::apps::set_trusted(&from).unwrap();
+    set_user_test(&from);
     let copy = |name: &str, from_drive: bool| {
         let to = t.path().join(name);
         fs::copy(&from, &to).unwrap();
@@ -3400,10 +3387,7 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
     let t = tempfile::tempdir().unwrap();
     let from = t.path().join("app.desktop");
     fs::write(&from, "[Desktop Entry]\nType=Application\nExec=true\n").unwrap();
-    if let Err(e) = crate::apps::set_trusted(&from) {
-        eprintln!("SKIPPED: {} takes no user xattrs ({e})", t.path().display());
-        return;
-    }
+    crate::apps::set_trusted(&from).unwrap();
     fs::set_permissions(&from, fs::Permissions::from_mode(0o555)).unwrap();
     let to = t.path().join("copy.desktop");
 
@@ -3442,9 +3426,7 @@ fn a_copied_file_drops_its_set_id_bits() {
 fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_text() {
     use crate::apps::tests::{Flipping, trusted_good};
     let t = tempfile::tempdir().unwrap();
-    let Some(from) = trusted_good(t.path()) else {
-        return;
-    };
+    let from = trusted_good(t.path());
     let _flip = Flipping::over(&from);
     for n in 0..300 {
         let to = t.path().join(format!("copy{n}.desktop"));
@@ -3646,25 +3628,13 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
     std::fs::create_dir_all(&dir).expect("mkdir");
     let doc = dir.join("doc.txt");
     std::fs::write(&doc, "old").expect("write");
-    let c = std::ffi::CString::new(doc.as_os_str().as_encoded_bytes()).expect("path");
-    // SAFETY: both strings are NUL-terminated and the value is readable for its length.
-    let set =
-        unsafe { libc::setxattr(c.as_ptr(), c"user.test".as_ptr(), b"kept".as_ptr().cast(), 4, 0) };
-    // A file system without `user.` xattrs has nothing to keep.
-    if set != 0 || crate::apps::set_trusted(&doc).is_err() {
-        std::fs::remove_dir_all(&dir).ok();
-        return;
-    }
+    set_user_test(&doc);
+    crate::apps::set_trusted(&doc).unwrap();
 
     write_document(&doc, b"new").expect("save");
 
     assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
-    let c = std::ffi::CString::new(doc.as_os_str().as_encoded_bytes()).expect("path");
-    let mut buf = [0u8; 8];
-    // SAFETY: both strings are NUL-terminated and `buf` is writable for its length.
-    let n =
-        unsafe { libc::getxattr(c.as_ptr(), c"user.test".as_ptr(), buf.as_mut_ptr().cast(), 8) };
-    assert_eq!(&buf[..usize::try_from(n).expect("user.test kept")], b"kept");
+    assert_eq!(user_test(&doc).as_deref(), Some(&b"1"[..]), "user.test=1 kept");
     assert!(!crate::apps::is_trusted(&doc), "an edited file is no longer trusted");
     std::fs::remove_dir_all(&dir).ok();
 }

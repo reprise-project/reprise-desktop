@@ -1435,10 +1435,6 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
             std::fs::write(dir.join("in.txt"), "x").unwrap();
         }
         std::fs::write(tree.join("a.txt"), "x").unwrap();
-        if !crate::meta::supported(&outside) {
-            eprintln!("no user attributes in the temp folder");
-            return;
-        }
         let (at, aside, to) = (tree.join("sub"), t.path().join("aside"), outside.clone());
         BEFORE_ENTRY.set(Some(Box::new(move |name: &std::ffi::CStr| {
             if name == c"sub" && !aside.exists() {

@@ -507,10 +507,6 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
 fn clearing_read_only_gives_nothing_back_that_a_choice_took() {
     use Access::{Change as Edit, None as No, Open};
     let t = tempfile::tempdir().unwrap();
-    if let Err(e) = crate::meta::set(t.path(), "user.reprise.test", Some("1")) {
-        eprintln!("SKIPPED: {} takes no user xattrs ({e})", t.path().display());
-        return;
-    }
     let group = |access| Change { group: Some(access), others: None };
     let f = t.path().join("top/plan");
     folder(&t.path().join("top"), 0o755);

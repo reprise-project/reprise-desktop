@@ -1401,10 +1401,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let link = dir.path().join("calc.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
-        if let Err(e) = reprisefs::apps::write_launcher(&link, text) {
-            eprintln!("SKIPPED: {} takes no user xattrs ({e})", link.display());
-            return;
-        }
+        reprisefs::apps::write_launcher(&link, text).unwrap();
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.undos.push(reprisefs::undo::Undoable::Rename {
@@ -1430,10 +1427,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let link = dir.path().join("calc.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
-        if let Err(e) = reprisefs::apps::write_launcher(&link, text) {
-            eprintln!("SKIPPED: {} takes no user xattrs ({e})", link.display());
-            return;
-        }
+        reprisefs::apps::write_launcher(&link, text).unwrap();
         let undos = reprisefs::undo::SharedUndo::default();
         undos.push(reprisefs::undo::Undoable::New(link.clone(), None));
         label_shortcut(&dir.path().join("gone.desktop"), "Sums", &undos).expect_err("no file");

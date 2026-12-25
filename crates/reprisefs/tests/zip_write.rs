@@ -411,17 +411,9 @@ fn a_zip_past_the_save_bound_is_refused_before_it_is_read() {
 fn a_rewrite_keeps_the_zips_xattrs() {
     let dir = fresh(&[("a.txt", b"a")]);
     let zip = zip_of(&dir, &["a.txt"]);
-    let set = Command::new("setfattr").args(["-n", "user.kept", "-v", "yes"]).arg(&zip).status();
-    if !set.is_ok_and(|s| s.success()) {
-        return;
-    }
+    reprisefs::meta::set(&zip, "user.kept", Some("yes")).unwrap();
     update(&zip, "a.txt", b"b").expect("updated");
-    let got = Command::new("getfattr")
-        .args(["--only-values", "-n", "user.kept"])
-        .arg(&zip)
-        .output()
-        .expect("getfattr");
-    assert_eq!(got.stdout, b"yes");
+    assert_eq!(reprisefs::meta::get(&zip, "user.kept").unwrap().as_deref(), Some("yes"));
 }
 
 #[test]
@@ -500,9 +492,7 @@ fn an_encrypted_zip_is_refused() {
         .arg("secret.txt")
         .status()
         .expect("bsdtar");
-    if !made.success() {
-        return;
-    }
+    assert!(made.success());
     let why = update(&zip, "secret.txt", b"x").expect_err("locked");
     assert_eq!(why, "Cannot update locked.zip: it is password-protected.");
 }

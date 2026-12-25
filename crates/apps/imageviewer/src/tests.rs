@@ -1479,9 +1479,7 @@ fn a_title_follows_the_name_in_the_status_bar_and_gives_way_to_the_other_panels(
     let dir = folder(&[("a.bmp", 48, 48), ("b.bmp", 48, 48)]);
     let path = dir.path().join("a.bmp");
     let title = format!("Boats\non the {} lake", "very ".repeat(20));
-    if reprisefs::meta::set(&path, reprisefs::meta::TITLE, Some(&title)).is_err() {
-        return;
-    }
+    reprisefs::meta::set(&path, reprisefs::meta::TITLE, Some(&title)).unwrap();
     let mut v = opened(path.clone());
     let mut ctx = test_ctx();
     let said = v.status_texts(&ctx)[0].clone();
@@ -4605,7 +4603,7 @@ mod cropping {
         let (path, to) = (dir.path().join("photo.jpg"), dir.path().join("cut.jpg"));
         photo(&path);
         std::fs::write(&path, titled(&std::fs::read(&path).unwrap(), "")).unwrap();
-        let typed = meta::set_summary(&path, meta::TITLE, "The gate").is_ok();
+        meta::set_summary(&path, meta::TITLE, "The gate").unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         v.command(title::IMAGE, row::CROP, &ctx);
@@ -4615,9 +4613,7 @@ mod cropping {
         land(&mut v, &mut ctx);
         assert!(holds(&to, b"Kapu") && holds(&to, DATE));
         assert!(!holds(&to, b"PREVIEW") && !holds(&to, &[0xab; 4]));
-        if typed {
-            assert_eq!(meta::summary(&to).unwrap()[0], "The gate");
-        }
+        assert_eq!(meta::summary(&to).unwrap()[0], "The gate");
     }
 
     #[test]

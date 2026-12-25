@@ -1162,7 +1162,6 @@ fn folder_and_shortcut_set_sheets_get_their_tabs() {
 
 /// Advanced Attributes opens on the flags the file carries; its OK hands the
 /// archive box to the sheet, which lights Apply, and Apply writes the flag.
-/// Without user attributes on the file system both boxes are greyed.
 #[test]
 fn advanced_attributes_hands_the_archive_box_to_apply() {
     use crate::place::Place;
@@ -1170,9 +1169,6 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
     std::fs::write(&f, "a").expect("write");
-    if !reprisefs::meta::supported(&f) {
-        return;
-    }
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
@@ -1208,9 +1204,6 @@ fn a_files_summary_writes_its_fields() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
     std::fs::write(&f, "a").expect("write");
-    if !reprisefs::meta::supported(&f) {
-        return;
-    }
     reprisefs::meta::set_summary(&f, reprisefs::meta::AUTHOR, "Ann").expect("xattr");
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -1235,8 +1228,6 @@ fn a_files_summary_writes_its_fields() {
     assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()), "written");
 }
 
-/// A Summary field the file can't take (no write permission for its attributes) puts an error
-/// box up over the sheet, which stays open with the edit.
 #[test]
 fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     use crate::place::Place;
@@ -1245,10 +1236,6 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
     std::fs::write(&f, "a").expect("write");
-    if !reprisefs::meta::supported(&f) {
-        return;
-    }
-    std::fs::set_permissions(&f, PermissionsExt::from_mode(0o444)).expect("chmod");
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
@@ -1257,8 +1244,12 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     let page = p.sheet.open_mut();
     page.focus_id(SUMMARY_IDS[0]);
     page.key(reprisekit::controls::form::Key::Char('Q'));
+    // A file of one's own that is only read-only takes the write: its folder has to refuse it.
+    let mode = |m| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(m));
+    mode(0o000).expect("chmod");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
+    mode(0o755).expect("chmod");
     assert!(
         matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot change a.txt")),
         "the error box is up"

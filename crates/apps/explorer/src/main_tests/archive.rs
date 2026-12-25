@@ -76,10 +76,6 @@ fn a_zip_opened_from_inside_a_zip_shows_its_place_in_it_and_up_goes_back_there()
     let Place::Archive(copy, _) = ex.place.clone() else {
         panic!("the inner zip is shown: {:?}", ex.place);
     };
-    if reprisefs::archivecopy::holder(&copy).is_none() {
-        eprintln!("SKIPPED: the cache folder takes no user xattrs");
-        return;
-    }
     let shown = outer.join("docs/pack.zip").display().to_string();
     assert_eq!(ex.place.address_in(&[]), shown);
     ex.select_paths(&[copy.join("docs")]);
