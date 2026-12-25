@@ -1,5 +1,4 @@
 use super::Mode;
-use super::dark::remap_color;
 use super::panel::{self, Fade, LightBox};
 use crate::style::{BalloonLook, BalloonShadow, Part, PartImage, State};
 use crate::theme::Color;
@@ -43,16 +42,13 @@ const SHADOW: BalloonShadow = BalloonShadow { opacity: 0.5, blur: 1.2, offset: 2
 
 pub fn look(mode: Mode) -> BalloonLook {
     let light = LOOK;
-    match mode {
-        Mode::Light => light,
-        Mode::Dark => BalloonLook {
-            frame: remap_color(light.frame),
-            fill: (remap_color(light.fill.0), remap_color(light.fill.1)),
-            title: remap_color(light.title),
-            text: remap_color(light.text),
-            cross_ink: (remap_color(light.cross_ink.0), light.cross_ink.1),
-            ..light
-        },
+    BalloonLook {
+        frame: mode.ink(light.frame),
+        fill: (mode.ink(light.fill.0), mode.ink(light.fill.1)),
+        title: mode.ink(light.title),
+        text: mode.ink(light.text),
+        cross_ink: (mode.ink(light.cross_ink.0), light.cross_ink.1),
+        ..light
     }
 }
 

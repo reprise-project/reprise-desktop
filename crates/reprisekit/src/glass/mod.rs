@@ -384,11 +384,7 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
                 .with_painted_group(&[Part::DocStrip, Part::DocTab], move || {
                     docstrip::parts(&docstrip::GLASS, s.mode, scale).into()
                 })
-                .with_text_color(
-                    Part::DocTab,
-                    State::Normal,
-                    docstrip::glyph_ink(&docstrip::GLASS, s.mode),
-                )
+                .with_text_color(Part::DocTab, State::Normal, s.mode.ink(docstrip::GLASS.glyph))
                 .with_painted_group(&ribbon::PARTS, move || ribbon::parts(s.mode, scale))
                 .with_text_colors(ribbon::inks(s.mode))
         }
@@ -483,13 +479,11 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     };
     let owned = *s;
     // Dark Glass remaps only the control art, except the coloured fills and the help mark.
-    let ink = move |(part, img): (Part, PartImage)| {
-        let remap = is_dark
-            && !matches!(
-                part,
-                Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk | Part::CommandHelp
-            );
-        (part, if remap { dark::remap_part(img) } else { img })
+    let ink = move |(part, img): (Part, PartImage)| match part {
+        Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk | Part::CommandHelp => {
+            (part, img)
+        }
+        _ => (part, owned.mode.art(img)),
     };
     let style = crate::style::Style::new(
         if is_dark { "glass-dark" } else { "glass" },
@@ -521,16 +515,12 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_text_color(Part::Radio, State::Disabled, greyed_choice_text(s.mode))
     .with_text_color(Part::PushButton, State::Disabled, greyed_button_text(s.mode))
     .with_text_color(Part::EditBorder, State::Disabled, greyed_choice_text(s.mode))
-    .with_text_color(Part::Tooltip, State::Normal, tooltip_ink(s.mode))
+    .with_text_color(Part::Tooltip, State::Normal, s.mode.ink(popups::TOOLTIP_INK))
     .with_text_color(Part::CalcDigit, State::Normal, calc::key_ink(s.mode))
     .with_text_color(Part::CalcOperator, State::Normal, calc::key_ink(s.mode))
     .with_text_color(Part::CalcMemory, State::Normal, calc::key_ink(s.mode))
-    .with_text_color(Part::CommandButton, State::Normal, command_ink(s.mode, commandbar::INK))
-    .with_text_color(
-        Part::CommandButton,
-        State::Disabled,
-        command_ink(s.mode, commandbar::GREYED_INK),
-    )
+    .with_text_color(Part::CommandButton, State::Normal, s.mode.ink(commandbar::INK))
+    .with_text_color(Part::CommandButton, State::Disabled, s.mode.ink(commandbar::GREYED_INK))
     .with_text_color(Part::CalendarBand, State::Normal, colors(s.mode).window_text)
     .with_text_color(Part::CalendarBand, State::Disabled, colors(s.mode).gray_text)
     .with_painted(Part::Caption, lazy(frame::caption))
@@ -641,7 +631,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_smooth_progress()
         .with_track_marks(track_marks(s.mode))
         .with_page(page::inks(s.mode))
-        .with_dialog_band(band_rule(s.mode))
+        .with_dialog_band(s.mode.ink(BAND_RULE))
         .with_workspace(workspace::inks(s.mode))
         .with_drop_list(fields::drop_list(s.mode))
         .with_menu(menus::look(s.mode, fields::drop_list(s.mode).shadow))
@@ -762,13 +752,6 @@ fn caption_tabs(ink: [Color; 2]) -> crate::style::CaptionTabLook {
     }
 }
 
-fn command_ink(mode: Mode, light: Color) -> Color {
-    match mode {
-        Mode::Light => light,
-        Mode::Dark => dark::remap_color(light),
-    }
-}
-
 pub const DARK_TEXT: Color = Color::rgb(0xEF, 0xEE, 0xEF);
 
 /// Glass's system colours over Reprise Standard's. The 3D light line and the menus take the face
@@ -843,13 +826,6 @@ fn accent(s: &Settings, tint: navrow::Tint) -> Color {
     c
 }
 
-fn tooltip_ink(mode: Mode) -> Color {
-    match mode {
-        Mode::Light => popups::TOOLTIP_INK,
-        Mode::Dark => dark::remap_color(popups::TOOLTIP_INK),
-    }
-}
-
 fn track_marks(mode: Mode) -> TrackMarks {
     match mode {
         Mode::Light => TRACK_MARKS,
@@ -874,13 +850,6 @@ pub const DIALOG_FACE: Color = Color::rgb(0xEF, 0xEE, 0xEF);
 
 /// The rule over a dialog's button band.
 pub const BAND_RULE: Color = Color::rgb(0xDF, 0xDF, 0xDF);
-
-fn band_rule(mode: Mode) -> Color {
-    match mode {
-        Mode::Light => BAND_RULE,
-        Mode::Dark => dark::remap_color(BAND_RULE),
-    }
-}
 
 /// A greyed check box's, radio's, edit's or combo's text: inked once, flat. A greyed static label
 /// stays etched in light mode.

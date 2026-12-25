@@ -30,7 +30,8 @@ struct Inks {
 pub(super) struct Palette {
     band: [Color; 2],
     lip_line: Color,
-    glyph: Color,
+    /// The close box's and the new-tab part's.
+    pub(super) glyph: Color,
     closed: Inks,
     hot: Inks,
     open: Inks,
@@ -134,20 +135,9 @@ fn solid(c: Color) -> Px {
 }
 
 pub(super) fn parts(p: &Palette, mode: Mode, d: i32) -> [(Part, PartImage); 2] {
-    let strip = match mode {
-        Mode::Light => strip(p, d),
-        Mode::Dark => dark::remap_part(strip(p, d)),
-    };
+    let strip = mode.art(strip(p, d));
     let tabs = doctab::tab(d, |state| inks(p, mode, state).solid());
     [(Part::DocStrip, strip), (Part::DocTab, tabs)]
-}
-
-/// For the close box and the new-tab part.
-pub(super) fn glyph_ink(p: &Palette, mode: Mode) -> Color {
-    match mode {
-        Mode::Light => p.glyph,
-        Mode::Dark => dark::remap_color(p.glyph),
-    }
 }
 
 fn strip(p: &Palette, d: i32) -> PartImage {

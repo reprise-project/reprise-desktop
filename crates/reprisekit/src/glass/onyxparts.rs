@@ -130,10 +130,7 @@ const TITLE_OPEN: Title = Title {
 };
 
 fn menu_bar(mode: Mode, d: i32) -> [(Part, PartImage); 2] {
-    menus::bar_parts(&BAR, [&TITLE_HOT, &TITLE_OPEN], d).map(|(part, img)| match mode {
-        Mode::Dark => (part, dark::remap_part(img)),
-        Mode::Light => (part, img),
-    })
+    menus::bar_parts(&BAR, [&TITLE_HOT, &TITLE_OPEN], d).map(|(part, img)| (part, mode.art(img)))
 }
 
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
