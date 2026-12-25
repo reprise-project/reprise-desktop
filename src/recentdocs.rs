@@ -149,7 +149,7 @@ impl RecentDocs {
     /// A new check's id and the bookmarks it asks about besides the document folders (none
     /// without `files`), or None while [`Reads::start`] refuses one.
     fn start_check(&mut self, now: Instant, files: bool) -> Option<(u64, Vec<PathBuf>)> {
-        let id = self.checks.start(now, ())?;
+        let id = self.checks.start(now)?;
         let marks = self.marks.iter().filter(|_| files);
         Some((id, marks.map(|b| b.path.clone()).collect()))
     }

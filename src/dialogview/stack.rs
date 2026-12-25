@@ -197,7 +197,6 @@ impl State {
             field_press: DoubleClick::default(),
             wheel: Default::default(),
             icons: None,
-            decodes: Default::default(),
             drawn_for: None,
             keyed: false,
             cues: Cues::opened(self.key_input.last_key_input),

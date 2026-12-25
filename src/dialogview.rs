@@ -87,8 +87,6 @@ pub struct DialogView {
     wheel: reprisekit::pointer::WheelCarry,
     /// Icons the last draw used, so a caret blink skips the lookups.
     icons: Option<(IconKey, DialogIcons)>,
-    /// Jobs decoding icon files the icons wait for; they are looked up again when one lands.
-    decodes: crate::fsjobs::Reads<IconFiles>,
     /// The target the last draw was for; an output's turn or scale changing draws again.
     drawn_for: Option<reprisekit::raster::Target>,
     /// Whether the last draw lit its field for typing ([`State::dialog_takes_typing`]).
@@ -271,58 +269,6 @@ struct IconKey {
 struct DialogIcons {
     icon: Option<Canvas>,
     caption: Option<Canvas>,
-}
-
-/// An icon file is never read here: one not decoded at `px` yet goes on `undecoded` for a job. It
-/// and a theme icon still decoding ([`crate::icon::IconWaiter::Dialog`]) show nothing meanwhile.
-fn cached(
-    cache: &mut reprisekit::icontheme::IconCache,
-    name: &str,
-    px: i32,
-    undecoded: &mut Vec<(String, i32)>,
-) -> Option<Canvas> {
-    if !name.starts_with('/') {
-        return cache.get_unread(name, px).flatten().map(std::sync::Arc::unwrap_or_clone);
-    }
-    let put = cache.held(name, px);
-    if put.is_none() {
-        undecoded.push((name.to_string(), px));
-    }
-    put.flatten().map(std::sync::Arc::unwrap_or_clone)
-}
-
-type IconFiles = Vec<(String, i32)>;
-
-#[derive(Debug, PartialEq)]
-enum Decode {
-    /// Decode job `read` for these files.
-    Start(u64, IconFiles),
-    /// Look the icons up again then: the running job will have turned stuck.
-    Retry(std::time::Duration),
-    /// Nothing to start; a job landing looks the icons up again.
-    Wait,
-}
-
-/// A job hands each file to the loop as it decodes it: one it has yet to reach is left to it, and
-/// of a stuck job only the file it is blocked on, so a dead mount holds one job, not one per draw.
-fn next_decode(
-    decodes: &mut crate::fsjobs::Reads<IconFiles>,
-    mut undecoded: IconFiles,
-    now: std::time::Instant,
-) -> Decode {
-    undecoded.sort_unstable();
-    undecoded.dedup();
-    let busy: Vec<&(String, i32)> = (decodes.in_flight(now))
-        .flat_map(|(stuck, rest)| &rest[..rest.len().min(if stuck { 1 } else { usize::MAX })])
-        .collect();
-    undecoded.retain(|f| !busy.contains(&f));
-    if undecoded.is_empty() {
-        return Decode::Wait;
-    }
-    if let Some(read) = decodes.start(now, undecoded.clone()) {
-        return Decode::Start(read, undecoded);
-    }
-    decodes.retry_in(now).map_or(Decode::Wait, Decode::Retry)
 }
 
 fn icon_key(d: &Dialog, scale: i32) -> IconKey {

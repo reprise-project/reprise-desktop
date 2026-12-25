@@ -5,7 +5,7 @@ use std::time::Instant;
 use crate::compositor::State;
 use crate::dialog::{self, DialogLayout, Style};
 use crate::output::upload_scaled;
-use crate::raster::{Canvas, Rect};
+use crate::raster::Rect;
 
 use super::*;
 
@@ -149,10 +149,10 @@ impl State {
         v.pulse = clock.map(|t| v.pulse.unwrap_or_else(|| reprisekit::anim::Pulse::new(t)));
         let px = dialog::ICON_PX * scale;
         let key = icon_key(&v.dialog, scale);
-        let mut undecoded = Vec::new();
         if v.icons.as_ref().map(|(k, _)| k) != Some(&key) {
             let mut get = |n: &Option<String>, px: i32| {
-                n.as_deref().and_then(|n| cached(cache, n, px, &mut undecoded))
+                let art = cache.get_unread(n.as_deref()?, px).flatten();
+                art.map(std::sync::Arc::unwrap_or_clone)
             };
             let icons = DialogIcons {
                 icon: get(&key.icon, px),
@@ -232,18 +232,9 @@ impl State {
         });
         v.backdrop.set(scene, glass, v.glass_tree, pane);
         let origin = (v.x, v.y);
-        let decode = next_decode(&mut v.decodes, undecoded, std::time::Instant::now());
         if active {
             let spot = canvas.take_spot();
             self.ime_field_drawn(crate::caret::Editor::Dialog, spot, origin, scale);
-        }
-        match decode {
-            Decode::Start(read, files) => {
-                self.decode_dialog_icons(id, read, files);
-                self.relook_dialog_icons(id, crate::fsjobs::STUCK);
-            }
-            Decode::Retry(wait) => self.relook_dialog_icons(id, wait),
-            Decode::Wait => {}
         }
         self.note_icon_waits(waits, crate::icon::IconWaiter::Dialog(id));
         self.follow_dialog_ask(id, ask);
@@ -284,68 +275,13 @@ impl State {
         self.dialogs.motion = Some((added, id));
     }
 
-    /// Decodes dialog `id`'s icon files on a file job, since one can sit on a mount that never
-    /// answers, handing each to the loop as it lands so one dead file holds back no other.
-    fn decode_dialog_icons(&mut self, id: u64, read: u64, files: IconFiles) {
-        let tx = self.fsjobs.sender();
-        self.spawn_fs_job(move || {
-            let mut rest = Vec::new();
-            for (f, px) in files {
-                let c = reprisekit::icontheme::decode_file(std::path::Path::new(&f), px, 1);
-                let art = vec![(f, px, c)];
-                match &tx {
-                    Some(tx) => {
-                        let _ = tx.send(Box::new(move |state: &mut State| {
-                            state.dialog_icons_decoded(id, read, art, false)
-                        }));
-                    }
-                    None => rest.extend(art),
-                }
-            }
-            Box::new(move |state: &mut State| state.dialog_icons_decoded(id, read, rest, true))
-        });
-    }
-
-    fn dialog_icons_decoded(
-        &mut self,
-        id: u64,
-        read: u64,
-        art: Vec<(String, i32, Option<Canvas>)>,
-        done: bool,
-    ) {
-        let files: IconFiles = art.iter().map(|(f, px, _)| (f.clone(), *px)).collect();
-        self.icons.put_files(art);
-        let Some(i) = self.dialog_index(id) else {
-            return;
-        };
-        let v = &mut self.dialogs.views[i];
-        if done {
-            v.decodes.land(read);
-        } else if let Some(rest) = v.decodes.reading_mut(read) {
-            rest.retain(|f| !files.contains(f));
-        }
-        v.icons = None;
-        self.redraw_dialog(i);
-    }
-
-    /// Theme icons landed while dialog `id` showed a stand-in for one: it looks its icons up again.
+    /// Icons landed while dialog `id` showed a stand-in for one: it looks its icons up again.
     pub(crate) fn dialog_icons_landed(&mut self, id: u64) {
         let Some(i) = self.dialog_index(id) else {
             return;
         };
         self.dialogs.views[i].icons = None;
         self.redraw_dialog(i);
-    }
-
-    /// Looks dialog `id`'s icons up again in `wait`, when a decode job still running will have
-    /// turned stuck and a newer one may take the files it holds back.
-    fn relook_dialog_icons(&mut self, id: u64, wait: std::time::Duration) {
-        crate::timers::once(&self.handle, wait, move |state| {
-            if let Some(i) = state.dialog_index(id) {
-                state.dialogs.views[i].icons = None;
-                state.redraw_dialog(i);
-            }
-        });
     }
 
     pub fn dialog_access(&self, id: u64) -> Option<reprisekit::access::Tree> {

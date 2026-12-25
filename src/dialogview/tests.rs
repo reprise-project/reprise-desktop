@@ -9,66 +9,6 @@ use reprisekit::controls::form::Key;
 use reprisekit::powerpanel::Leave;
 
 #[test]
-fn an_icon_file_not_decoded_yet_is_left_for_a_job_and_shows_nothing() {
-    use super::cached;
-    use crate::raster::Canvas;
-    use reprisekit::icontheme::{IconCache, IconTheme};
-    let mut cache = IconCache::new(IconTheme::load("test", &[]));
-    let mut undecoded = Vec::new();
-    let file = "/srv/icons/app.png";
-    assert_eq!(cached(&mut cache, file, 32, &mut undecoded), None);
-    assert_eq!(undecoded, [(file.to_string(), 32)]);
-    cache.put_file(file, 32, Some(Canvas::new(32, 32)));
-    undecoded.clear();
-    let shown = cached(&mut cache, file, 32, &mut undecoded);
-    assert_eq!(shown.map(|c| c.width), Some(32));
-    assert_eq!(cached(&mut cache, file, 16, &mut undecoded), None);
-    assert_eq!(undecoded, [(file.to_string(), 16)], "another size is its own decode");
-    cache.put_file(file, 16, None);
-    undecoded.clear();
-    assert_eq!(cached(&mut cache, file, 16, &mut undecoded), None);
-    assert!(undecoded.is_empty(), "a file that failed to decode is not tried again");
-}
-
-#[test]
-fn an_icon_file_stuck_decoding_holds_one_job_and_the_others_decode_once_it_is_stuck() {
-    use super::{Decode, next_decode};
-    use crate::fsjobs::{Reads, STUCK};
-    let t0 = std::time::Instant::now();
-    let dead = ("/media/stick/app.png".to_string(), 32);
-    let queued = ("/srv/icons/queued.png".to_string(), 32);
-    let good = ("/srv/icons/new.png".to_string(), 32);
-    let mut decodes = Reads::default();
-    let both = vec![queued.clone(), dead.clone()];
-    let Decode::Start(held, files) = next_decode(&mut decodes, both.clone(), t0) else {
-        panic!("the first decode starts");
-    };
-    assert_eq!(files, [dead.clone(), queued.clone()]);
-    assert_eq!(
-        next_decode(&mut decodes, both.clone(), t0 + STUCK / 4),
-        Decode::Wait,
-        "files a young job has yet to decode are left to it"
-    );
-    assert_eq!(
-        next_decode(&mut decodes, vec![good.clone()], t0 + STUCK / 4),
-        Decode::Retry(STUCK * 3 / 4),
-        "a new file waits while the held decode is young"
-    );
-    assert_eq!(
-        next_decode(&mut decodes, vec![dead.clone()], t0 + STUCK * 5),
-        Decode::Wait,
-        "the file a stuck job is blocked on is not decoded again"
-    );
-    let all = vec![dead.clone(), queued.clone(), good.clone()];
-    let Decode::Start(read, files) = next_decode(&mut decodes, all, t0 + STUCK) else {
-        panic!("the other files decode once the held job is stuck");
-    };
-    assert_eq!(files, [good, queued], "the dead file stays with the held job");
-    assert!(decodes.land(read));
-    assert!(!decodes.land(held));
-}
-
-#[test]
 fn only_the_dialog_with_the_keyboard_keeps_its_underlines() {
     use reprisekit::cues::Cues;
     let mut stack = [Cues::ALL; 3];

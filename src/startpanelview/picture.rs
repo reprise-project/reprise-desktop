@@ -103,7 +103,7 @@ impl UserPictures {
 
     /// None while a read runs and is not stuck.
     pub(super) fn start(&mut self, mut sizes: Vec<i32>, now: Instant) -> Option<(u64, Vec<i32>)> {
-        let id = self.reads.start(now, ())?;
+        let id = self.reads.start(now)?;
         sizes.sort_unstable();
         sizes.dedup();
         Some((id, sizes))
