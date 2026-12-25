@@ -7,7 +7,6 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 
 use repriseapp::detailslist::List;
-use repriseapp::{Ctx, Reply};
 use reprisekit::controls::listview::{self, Group};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
@@ -355,19 +354,15 @@ impl TaskMgr {
         }
     }
 
-    pub(crate) fn open_net_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        if self.selected_conn().is_none() {
-            return Reply::none();
-        }
+    pub(crate) fn net_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
+        self.selected_conn()?;
         let live = self.conn_process().is_some();
         let row =
             |label: String, act: Act| (MenuItem::item(&label).enabled(live), live.then_some(act));
-        let rows = vec![
+        Some(vec![
             row(tr!("menu-go-to-process"), Act::GoToProcess),
             row(tr!("menu-details"), Act::Details),
-        ];
-        self.popup = repriseapp::ctxmenu::Popup::open(rows, x, y, ctx, by_keyboard);
-        Reply::redraw()
+        ])
     }
 }
 

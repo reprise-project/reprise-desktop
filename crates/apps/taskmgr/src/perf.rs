@@ -1625,7 +1625,7 @@ impl TaskMgr {
             && let Some(g) = cpu_graph(lay)
             && g.contains(x, y)
         {
-            return Some(self.open_history_menu(x, y, ctx, false));
+            return Some(self.open_menu(x, y, ctx, false));
         }
         None
     }
@@ -1661,7 +1661,7 @@ impl TaskMgr {
         let menu = k.sym == keysym::MENU || (k.sym == keysym::F10 && k.mods.shift);
         if menu && matches!(holder, Stop::List | Stop::Pane) {
             let g = cpu_graph(lay)?;
-            return Some(self.open_history_menu(g.x + 20, g.y + 20, ctx, true));
+            return Some(self.open_menu(g.x + 20, g.y + 20, ctx, true));
         }
         if k.mods.alt || k.mods.ctrl {
             return None;

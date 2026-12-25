@@ -310,7 +310,7 @@ fn details_opens_the_sheet_of_the_socket_s_process() {
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     click_row(&mut t, &mut ctx, 0);
-    t.act(crate::Act::Details);
+    t.act(crate::Act::Details, &mut ctx);
     assert_eq!(t.details.iter().map(|s| s.key).collect::<Vec<_>>(), [ARK]);
 }
 
