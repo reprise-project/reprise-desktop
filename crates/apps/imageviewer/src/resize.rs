@@ -7,12 +7,9 @@ use repriseapp::decode::mem_total;
 use repriseapp::picture::{Filter, resize_bytes, work_cap};
 use repriseapp::resizeform::{self, MAX_SIDE};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 
 pub(crate) const RESIZE: WinId = WinId::named("resize");
-
-const OK: &str = "ok";
-const CANCEL: &str = "cancel";
 
 pub(crate) const CLIENT: (i32, i32) = (
     resizeform::GROUP.x * 2 + resizeform::GROUP.width,
@@ -29,20 +26,10 @@ pub(crate) fn form() -> Form {
     let (w, h) = CLIENT;
     let mut items = resizeform::items();
     let y = h - BUTTON_H - 8;
-    items.push(Item::button(
-        OK,
-        Rect::new(w - 2 * BUTTON_W - 14, y, BUTTON_W, BUTTON_H),
-        &reprisekit::kit_tr!("ok"),
-        true,
-        true,
-    ));
-    items.push(Item::button(
-        CANCEL,
-        Rect::new(w - BUTTON_W - 8, y, BUTTON_W, BUTTON_H),
-        &reprisekit::kit_tr!("cancel"),
-        true,
-        false,
-    ));
+    items.push(
+        Item::push_button(OK, w - 2 * BUTTON_W - 14, y, &reprisekit::kit_tr!("ok")).default(),
+    );
+    items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, y, &reprisekit::kit_tr!("cancel")));
     Form::new(items)
 }
 

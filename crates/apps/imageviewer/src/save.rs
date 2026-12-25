@@ -746,7 +746,7 @@ impl Viewer {
                 self.show(path);
                 Reply::redraw_all()
             }
-            Leave::Quit => Reply { quit: true, ..Reply::none() },
+            Leave::Quit => Reply::quit(),
         }
     }
 
