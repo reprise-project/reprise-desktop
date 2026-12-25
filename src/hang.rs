@@ -663,7 +663,7 @@ impl State {
         if dying_scan(&self.hang.threads).is_empty() {
             return;
         }
-        let timer = crate::timers::every(&self.handle, DYING_EVERY, |state| state.dying_check());
+        let timer = crate::timers::every(&self.handle, DYING_EVERY, State::dying_check);
         self.hang.dying_check = Some((timer, until));
     }
 

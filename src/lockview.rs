@@ -11,9 +11,8 @@ use smithay::{
     output::Output,
     reexports::{
         calloop::{
-            Interest, LoopHandle, Mode, PostAction, RegistrationToken,
-            generic::Generic,
-            timer::{TimeoutAction, Timer},
+            Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic,
+            timer::TimeoutAction,
         },
         wayland_server::protocol::wl_surface::WlSurface,
     },
@@ -234,7 +233,7 @@ pub struct Pending {
 }
 
 /// The check took `verify_timeout`: kill its child and let the screen take a password again.
-fn verify_timed_out(state: &mut State, side: Side) -> TimeoutAction {
+fn verify_timed_out(state: &mut State, side: Side) {
     if let Some(p) = state.lock.on_mut(side).and_then(|l| l.pending.as_mut()) {
         if let Some(t) = p.timer.as_mut() {
             t.disarm();
@@ -243,7 +242,6 @@ fn verify_timed_out(state: &mut State, side: Side) -> TimeoutAction {
     }
     log::error!("lock: the password conversation did not answer in time; ended it");
     abort_verification(state, side, &lock::unavailable());
-    TimeoutAction::Drop
 }
 
 /// Watch `conversation`'s stdout with `on_read`. None when the loop refuses the source; the child ends.
@@ -359,20 +357,13 @@ fn arm_finger_retry(state: &mut State) {
     };
     let delay = l.finger_delay;
     l.finger_delay = (delay * 2).min(FINGER_RETRY_MAX);
-    let armed = state.handle.insert_source(Timer::from_duration(delay), |_, _, state| {
+    let token = crate::timers::once(&state.handle, delay, |state| {
         if let Some(mut t) = state.lock.console.as_mut().and_then(|l| l.finger_retry.take()) {
             t.disarm();
         }
         start_screen_finger(state);
-        TimeoutAction::Drop
     });
-    l.finger_retry = match armed {
-        Ok(token) => Some(Source { token: Some(token), handle: state.handle.clone() }),
-        Err(e) => {
-            log::warn!("lock: cannot time the fingerprint retry: {}", e.error);
-            None
-        }
-    };
+    l.finger_retry = Some(Source { token: Some(token), handle: state.handle.clone() });
 }
 
 /// Never leave the screen stuck on "Verifying...": end the check, show `message` and redraw.
@@ -491,9 +482,9 @@ pub fn hide_for_switch(state: &mut State) {
     };
     l.finger = None;
     l.finger_retry = None;
-    let armed = handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+    let token = crate::timers::once(&handle, wait, move |state| {
         let Some(mut t) = (state.lock.console.as_mut()).and_then(|l| l.switching.take()) else {
-            return TimeoutAction::Drop;
+            return;
         };
         t.disarm();
         if !state.lock.seat_away {
@@ -501,15 +492,8 @@ pub fn hide_for_switch(state: &mut State) {
         }
         start_screen_finger(state);
         redraw(state);
-        TimeoutAction::Drop
     });
-    l.switching = match armed {
-        Ok(token) => Some(Source { token: Some(token), handle }),
-        Err(e) => {
-            log::warn!("lock: cannot time Switch User's wait: {}", e.error);
-            None
-        }
-    };
+    l.switching = Some(Source { token: Some(token), handle });
     redraw(state);
 }
 
@@ -765,7 +749,7 @@ fn let_go(state: &mut State, output: Output, tree: TreeId) {
     for n in leaves {
         state.scene.set_input(n, reprisescene::Input::Passthrough);
     }
-    crate::timers::once(&state.handle, STALLED, |state| let_go_stalled(state));
+    crate::timers::once(&state.handle, STALLED, let_go_stalled);
     state.lock.leaving.push(Leaving { output, tree, at: logonview::now(), since: None });
 }
 
@@ -1325,17 +1309,11 @@ pub fn refused(state: &mut State, text: String) {
     }
 }
 
-/// End `side`'s check before `verify_timeout`, or None when the loop refuses the timer.
-fn verify_timer(state: &State, side: Side) -> Option<Source> {
-    state
-        .handle
-        .insert_source(
-            Timer::from_duration(state.lock.helpers.verify_timeout),
-            move |_, _, state| verify_timed_out(state, side),
-        )
-        .map_err(|e| log::warn!("lock: cannot time the password check: {}", e.error))
-        .ok()
-        .map(|token| Source { token: Some(token), handle: state.handle.clone() })
+fn verify_timer(state: &State, side: Side) -> Source {
+    let wait = state.lock.helpers.verify_timeout;
+    let token =
+        crate::timers::once(&state.handle, wait, move |state| verify_timed_out(state, side));
+    Source { token: Some(token), handle: state.handle.clone() }
 }
 
 /// Hand `side`'s field to PAM: the password starts a conversation; under a further prompt the field
@@ -1361,7 +1339,7 @@ fn submit(state: &mut State, side: Side) {
         drop(password);
         let timer = verify_timer(state, side);
         if let Some(p) = state.lock.on_mut(side).and_then(|l| l.pending.as_mut()) {
-            p.timer = timer;
+            p.timer = Some(timer);
         }
         update(state);
         return;
@@ -1388,7 +1366,7 @@ fn submit(state: &mut State, side: Side) {
         }
     };
     drop(password);
-    let timer = helper.as_ref().and_then(|_| verify_timer(state, side));
+    let timer = helper.as_ref().map(|_| verify_timer(state, side));
     if let Some(l) = state.lock.on_mut(side) {
         match helper {
             Some(helper) => l.pending = Some(Pending { helper, answer: Default::default(), timer }),

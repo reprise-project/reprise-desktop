@@ -19,7 +19,6 @@ use smithay::{
 };
 
 use reprisekit::tr;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::time::{Duration, Instant};
 
 use crate::compositor::State;
@@ -315,18 +314,11 @@ impl State {
         self.tell_shortcuts_taken(&surface);
     }
 
-    /// The timer wakes the loop when the wait and the cap end.
     fn x11_holding_started(&mut self, now: Instant) {
         self.key_input.inhibit.x11_holding = Some(X11Holding { since: now, none_since: None });
-        let cap = now + X11_GRAB_TOLD_CAP;
-        let timer = Timer::from_deadline(now + X11_GRAB_TOLD_AFTER);
-        let added = (self.handle).insert_source(timer, move |at, _, _| match at < cap {
-            true => TimeoutAction::ToInstant(cap),
-            false => TimeoutAction::Drop,
-        });
-        if let Err(e) = added {
-            log::warn!("x11 grab timer: {}", e.error);
-        }
+        // They only wake the loop, which looks at the holding again.
+        crate::timers::once(&self.handle, X11_GRAB_TOLD_AFTER, |_| {});
+        crate::timers::once(&self.handle, X11_GRAB_TOLD_CAP, |_| {});
     }
 
     fn is_menu_of(&self, w: &crate::window::Window, taker: &Taker) -> bool {

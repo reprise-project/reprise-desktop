@@ -2,7 +2,7 @@
 
 use reprisekit::controls::form::Key;
 use reprisekit::frame::CaptionButton;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 use crate::dialog::{self, DialogHit, Outcome};
@@ -70,9 +70,7 @@ impl State {
             return;
         }
         self.dialogs.tip_timer =
-            Some(crate::timers::every(&self.handle, crate::caret::BLINK, |state| {
-                state.dialog_tip_tick()
-            }));
+            Some(crate::timers::every(&self.handle, crate::caret::BLINK, State::dialog_tip_tick));
     }
 
     fn dialog_tip_tick(&mut self) -> TimeoutAction {
@@ -341,21 +339,18 @@ impl State {
     /// Steps the tray's Customize page while one of its arrows is held.
     fn tick_page(&mut self, id: u64) {
         let every = reprisekit::controls::scrollbar::REPEAT_EVERY;
-        let added = self.handle.insert_source(Timer::from_duration(every), move |now, _, state| {
+        crate::timers::every(&self.handle, every, move |state| {
             let Some(i) = state.dialog_index(id) else {
                 return TimeoutAction::Drop;
             };
             let d = &mut state.dialogs.views[i].dialog;
-            let moved = d.tick(now);
+            let moved = d.tick(std::time::Instant::now());
             let ticking = d.ticking();
             if moved {
                 state.redraw_dialog(i);
             }
             if ticking { TimeoutAction::ToDuration(every) } else { TimeoutAction::Drop }
         });
-        if let Err(e) = added {
-            log::warn!("dialog: no scroll timer: {}", e.error);
-        }
     }
 
     /// The pointer is held since a field or thumb press: extends the selection or drives the thumb.

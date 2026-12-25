@@ -80,7 +80,6 @@ unsafe extern "C" fn clock_gettime(clock: libc::clockid_t, tp: *mut libc::timesp
 mod tests {
     use super::*;
     use crate::harness::Harness;
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -90,12 +89,9 @@ mod tests {
         let fired = Rc::new(RefCell::new(Vec::new()));
         for s in [3, 1, 2] {
             let fired = fired.clone();
-            let timer = Timer::from_duration(Duration::from_secs(s));
-            let source = h.state.handle.insert_source(timer, move |_, _, _| {
-                fired.borrow_mut().push(s);
-                TimeoutAction::Drop
+            crate::timers::once(&h.state.handle, Duration::from_secs(s), move |_| {
+                fired.borrow_mut().push(s)
             });
-            source.expect("a timer");
         }
         let before = std::time::Instant::now();
         h.run_for(2500);

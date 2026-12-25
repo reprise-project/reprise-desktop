@@ -6,7 +6,6 @@
 use std::time::Duration;
 
 use repriseconf::projection::{self, Home, Mode, Projection, Screen};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Transform;
 
 use crate::backend::HeadState;
@@ -97,14 +96,9 @@ impl State {
                 log::warn!("display switcher: displays busy, {p:?} is dropped");
                 return;
             }
-            let retry = Timer::from_duration(SETTLE_STEP);
-            let armed = self.handle.insert_source(retry, move |_, _, state| {
-                state.project_when_settled(p, tries - 1);
-                TimeoutAction::Drop
+            crate::timers::once(&self.handle, SETTLE_STEP, move |state| {
+                state.project_when_settled(p, tries - 1)
             });
-            if let Err(e) = armed {
-                log::warn!("display switcher timer: {}", e.error);
-            }
             return;
         }
         let heads = crate::backend::heads(self);

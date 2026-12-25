@@ -997,28 +997,23 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
         return;
     }
     let fires = std::time::Instant::now() + wait;
-    crate::timers::once(
-        &state.handle,
-        fires.saturating_duration_since(std::time::Instant::now()),
-        move |state| {
-            let Some(b) = state.backend.as_mut() else {
-                return;
-            };
-            let active = b.session.is_active();
-            let held = b.held(head, std::time::Instant::now());
-            let Some(s) = b.surfaces.get_mut(&head) else {
-                return;
-            };
-            if s.callback_timer != Some(fires) {
-                return;
-            }
-            s.callback_timer = None;
-            if waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
-                return;
-            }
+    crate::timers::once(&state.handle, wait, move |state| {
+        let Some(b) = state.backend.as_mut() else {
+            return;
+        };
+        let active = b.session.is_active();
+        let held = b.held(head, std::time::Instant::now());
+        let Some(s) = b.surfaces.get_mut(&head) else {
+            return;
+        };
+        if s.callback_timer != Some(fires) {
+            return;
+        }
+        s.callback_timer = None;
+        if !waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
             callbacks_done(state, head);
-        },
-    );
+        }
+    });
     s.callback_timer = Some(fires);
 }
 

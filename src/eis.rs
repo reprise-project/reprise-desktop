@@ -14,11 +14,7 @@ use smithay::{
         keyboard::{Keycode, xkb},
         pointer::AxisFrame,
     },
-    reexports::calloop::{
-        Interest, Mode, PostAction, RegistrationToken,
-        generic::Generic,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{Interest, Mode, PostAction, RegistrationToken, generic::Generic},
     utils::{Logical, Point, Rectangle},
 };
 
@@ -672,20 +668,15 @@ impl State {
         } else {
             Duration::from_millis(1)
         };
-        let retry = self.handle.insert_source(
-            Timer::from_duration(delay),
-            move |_, _, state: &mut State| {
-                if let Some(c) = state.inputproto.eis.get_mut(id) {
-                    c.retry = None;
-                    if std::mem::take(&mut c.paused) && c.writer.is_none() {
-                        let _ = state.handle.enable(&c.source);
-                    }
-                    state.eis_service(id);
+        c.retry = Some(crate::timers::once(&self.handle, delay, move |state| {
+            if let Some(c) = state.inputproto.eis.get_mut(id) {
+                c.retry = None;
+                if std::mem::take(&mut c.paused) && c.writer.is_none() {
+                    let _ = state.handle.enable(&c.source);
                 }
-                TimeoutAction::Drop
-            },
-        );
-        c.retry = retry.ok();
+                state.eis_service(id);
+            }
+        }));
     }
 
     /// True when all of it went out. A full socket stops reading the client until it drains, for at
@@ -715,23 +706,19 @@ impl State {
             Generic::new(watched, Interest::WRITE, Mode::Level),
             move |_, _, state: &mut State| Ok(state.eis_writable(id)),
         );
-        let stall = self.handle.insert_source(
-            Timer::from_duration(STALL_LIMIT),
-            move |_, _, state: &mut State| {
-                if let Some(c) = state.inputproto.eis.get_mut(id) {
-                    c.stall = None;
-                    log::info!("eis: {:?} client stopped reading", c.kind);
-                    state.eis_disconnect(id);
-                }
-                TimeoutAction::Drop
-            },
-        );
+        let stall = crate::timers::once(&self.handle, STALL_LIMIT, move |state| {
+            if let Some(c) = state.inputproto.eis.get_mut(id) {
+                c.stall = None;
+                log::info!("eis: {:?} client stopped reading", c.kind);
+                state.eis_disconnect(id);
+            }
+        });
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return false;
         };
         let _ = self.handle.disable(&c.source);
         c.writer = writer.ok();
-        c.stall = stall.ok();
+        c.stall = Some(stall);
         false
     }
 

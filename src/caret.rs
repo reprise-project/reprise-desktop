@@ -226,7 +226,7 @@ impl State {
         if let Some(t) = self.caret.timer.take() {
             self.handle.remove(t);
         }
-        self.caret.timer = Some(crate::timers::every(&self.handle, BLINK, |state| state.blink()));
+        self.caret.timer = Some(crate::timers::every(&self.handle, BLINK, State::blink));
         self.follow_field_keyboard();
     }
 

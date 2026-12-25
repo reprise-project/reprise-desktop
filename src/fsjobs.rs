@@ -2,7 +2,7 @@
 //! loop.
 
 use smithay::reexports::calloop::channel::{self, Event, Sender};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -594,32 +594,23 @@ impl State {
         };
         let gate = Gate::default();
         let deadline = self.fsjobs.deadline();
-        let timer = Timer::from_duration(deadline);
         let watch = gate.clone();
-        let timed = action.clone();
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        let late = action.late;
+        let armed = crate::timers::once(&self.handle, deadline, move |state| {
             if let Some(changing) = watch.give_up() {
-                log::warn!("fsjobs: {} gave up after {deadline:?}", timed.title);
-                let text = timed.not_responding(changing);
-                state.open_dialog(crate::dialog::Dialog::error(&timed.title, text));
-                if let Some(gave_up) = timed.gave_up {
+                log::warn!("fsjobs: {} gave up after {deadline:?}", action.title);
+                let text = action.not_responding(changing);
+                state.open_dialog(crate::dialog::Dialog::error(&action.title, text));
+                if let Some(gave_up) = action.gave_up {
                     gave_up(state, changing);
                 }
             }
-            TimeoutAction::Drop
         });
-        let armed = match armed {
-            Ok(token) => Some(token),
-            Err(e) => {
-                log::warn!("fsjobs: no deadline for {}: {}", action.title, e.error);
-                None
-            }
-        };
-        let work = gated(gate, action.late, work);
+        let work = gated(gate, late, work);
         let spawned = (self.spawn_pooled(actions, "file actions", tx, work, None)).is_ok();
         // The caller ends what it began when the spawn fails; a give-up would do it again.
-        if !spawned && let Some(token) = armed {
-            self.handle.remove(token);
+        if !spawned {
+            self.handle.remove(armed);
         }
         spawned
     }

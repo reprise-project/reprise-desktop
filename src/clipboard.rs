@@ -7,11 +7,7 @@ use std::sync::Arc;
 
 use smithay::{
     input::Seat,
-    reexports::calloop::{
-        Interest, Mode, PostAction, RegistrationToken,
-        generic::Generic,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::{Interest, Mode, PostAction, RegistrationToken, generic::Generic},
     wayland::selection::{
         SelectionHandler, SelectionSource, SelectionTarget,
         data_device::{
@@ -627,23 +623,17 @@ impl State {
                 Ok(PostAction::Remove)
             },
         );
-        let timer =
-            self.handle.insert_source(Timer::from_duration(PASTE_TIMEOUT), move |_, _, state| {
-                log::warn!("paste: the {ty:?} selection's owner did not finish in time");
-                if let Some(p) = state.clip.paste.take() {
-                    state.handle.remove(p.pipe);
-                }
-                TimeoutAction::Drop
-            });
-        match (pipe, timer) {
-            (Ok(pipe), Ok(timer)) => self.clip.paste = Some(Paste { pipe, timer }),
-            (pipe, timer) => {
-                log::warn!("paste: cannot watch the pipe");
-                for t in [pipe.ok(), timer.ok()].into_iter().flatten() {
-                    self.handle.remove(t);
-                }
+        let Ok(pipe) = pipe else {
+            log::warn!("paste: cannot watch the pipe");
+            return;
+        };
+        let timer = crate::timers::once(&self.handle, PASTE_TIMEOUT, move |state| {
+            log::warn!("paste: the {ty:?} selection's owner did not finish in time");
+            if let Some(p) = state.clip.paste.take() {
+                state.handle.remove(p.pipe);
             }
-        }
+        });
+        self.clip.paste = Some(Paste { pipe, timer });
     }
 
     pub(crate) fn request_clipboard(

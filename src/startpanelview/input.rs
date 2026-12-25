@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use reprisekit::startpanel::layout;
 use reprisekit::startpanel::{Button, Event, Key, Mode, PowerButton, Shape, Spot, StartPanel};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 use crate::config::Action;
@@ -384,25 +383,19 @@ impl State {
 
     fn arm_start_panel_hover(&mut self, s: Spot) {
         let ms = self.config.theme.metrics.menu_hover_ms.max(1) as u64;
-        if let Some(old) = self.start_panel.as_mut().and_then(|v| v.hover.take()) {
+        let Some(v) = self.start_panel.as_mut() else {
+            return;
+        };
+        let timer = crate::timers::once(&self.handle, Duration::from_millis(ms), move |state| {
+            if let Some(v) = state.start_panel.as_mut() {
+                v.hover = None;
+            }
+            if state.menus.is_empty() {
+                state.start_panel_event(|m| m.hover_fired(s));
+            }
+        });
+        if let Some(old) = v.hover.replace(timer) {
             self.handle.remove(old);
-        }
-        let token = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(ms)),
-            move |_, _, state| {
-                if let Some(v) = state.start_panel.as_mut() {
-                    v.hover = None;
-                }
-                if state.menus.is_empty() {
-                    state.start_panel_event(|m| m.hover_fired(s));
-                }
-                TimeoutAction::Drop
-            },
-        );
-        match (token, self.start_panel.as_mut()) {
-            (Ok(t), Some(v)) => v.hover = Some(t),
-            (Ok(t), None) => self.handle.remove(t),
-            (Err(e), _) => log::warn!("start panel hover timer: {}", e.error),
         }
     }
 }

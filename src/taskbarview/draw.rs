@@ -40,7 +40,7 @@ impl State {
             return;
         }
         self.bar_shared.spot_timer =
-            Some(crate::timers::once(&self.handle, SPOT_TICK, |state| state.spot_tick()));
+            Some(crate::timers::once(&self.handle, SPOT_TICK, State::spot_tick));
     }
 
     fn spot_tick(&mut self) {

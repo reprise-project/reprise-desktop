@@ -22,7 +22,6 @@ use reprisefs::{
 use reprisekit::tr;
 use smithay::{
     input::dnd::{DndAction, Source},
-    reexports::calloop::timer::{TimeoutAction, Timer},
     reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
     utils::IsAlive,
 };
@@ -735,14 +734,7 @@ impl State {
             self.spawn_fs_job(work);
             self.fsjobs.deadline()
         };
-        let deadline = Timer::from_duration(deadline);
-        let armed = self.handle.insert_source(deadline, move |_, _, state| {
-            state.drop_gave_up(id);
-            TimeoutAction::Drop
-        });
-        if let Err(e) = armed {
-            log::warn!("drop: no deadline for drop {id}: {}", e.error);
-        }
+        crate::timers::once(&self.handle, deadline, move |state| state.drop_gave_up(id));
     }
 
     fn drop_dir(&self, target: &DropTarget) -> Option<std::path::PathBuf> {

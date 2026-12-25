@@ -16,10 +16,7 @@ use smithay::{
     backend::{input::InputTime, renderer::utils::with_renderer_surface_state},
     output::Output,
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::RegistrationToken,
         wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
         wayland_server::{
             DisplayHandle, Resource,
@@ -142,15 +139,11 @@ pub fn start_locker(state: &mut State) -> bool {
         l.awaiting = true;
     }
     stop_timer(state, Which::Locker);
-    let token = state.handle.insert_source(
-        Timer::from_duration(Duration::from_millis(LOCKER_WAIT_MS)),
-        |_, _, state| {
-            state.lock.session.locker_timer = None;
-            locker_timed_out(state);
-            TimeoutAction::Drop
-        },
-    );
-    state.lock.session.locker_timer = token.ok();
+    let wait = Duration::from_millis(LOCKER_WAIT_MS);
+    state.lock.session.locker_timer = Some(crate::timers::once(&state.handle, wait, |state| {
+        state.lock.session.locker_timer = None;
+        locker_timed_out(state);
+    }));
     crate::lockview::redraw(state);
     true
 }
@@ -267,18 +260,15 @@ impl SessionLockHandler for State {
         if client(self).is_some_and(|c| c.wait.as_ref().is_some_and(CoverWait::done)) {
             send_locked(self);
         } else {
-            let token = self.handle.insert_source(
-                Timer::from_duration(Duration::from_millis(LOCKED_WAIT_MS)),
-                |_, _, state| {
+            let wait = Duration::from_millis(LOCKED_WAIT_MS);
+            self.lock.session.locked_timer =
+                Some(crate::timers::once(&self.handle, wait, |state| {
                     state.lock.session.locked_timer = None;
                     if client(state).is_some_and(|c| c.wait.is_some()) {
                         log::warn!("session lock: an output did not present the cover in time");
                         send_locked(state);
                     }
-                    TimeoutAction::Drop
-                },
-            );
-            self.lock.session.locked_timer = token.ok();
+                }));
             self.redraw_all();
         }
     }

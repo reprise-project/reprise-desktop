@@ -6,7 +6,6 @@ use crate::dialog::Dialog;
 use crate::spawn::{Ended, Launch};
 use reprisebus::mutex::lock;
 use reprisekit::tr;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -194,14 +193,7 @@ impl State {
         }
         if !left.is_empty() {
             if w.at.elapsed() < LEFT {
-                let look = Timer::from_duration(LOOK);
-                let again = self.handle.insert_source(look, move |_, _, state| {
-                    state.start_failed(w.clone());
-                    TimeoutAction::Drop
-                });
-                if let Err(e) = again {
-                    log::warn!("no timer for a failed start: {}", e.error);
-                }
+                crate::timers::once(&self.handle, LOOK, move |state| state.start_failed(w));
             }
             return;
         }

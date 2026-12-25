@@ -12,9 +12,7 @@ use reprisekit::tr;
 
 use reprisekit::raster::Canvas;
 use smithay::reexports::calloop::{
-    Interest, Mode, PostAction, RegistrationToken,
-    generic::Generic,
-    timer::{TimeoutAction, Timer},
+    Interest, Mode, PostAction, RegistrationToken, generic::Generic,
 };
 use smithay::wayland::selection::data_device::data_device_selection_alive;
 
@@ -533,28 +531,19 @@ impl State {
             Generic::new(read, Interest::READ, Mode::Level),
             move |_, pipe, state| Ok(state.history_readable(generation, &**pipe)),
         );
-        let timer =
-            self.handle.insert_source(Timer::from_duration(STEP_TIMEOUT), move |_, _, state| {
-                state.history_timed_out(generation);
-                TimeoutAction::Drop
-            });
         let Some(c) = self.panels.history.capture.as_mut() else {
             return;
         };
         c.step = Some(step);
-        match (watch, timer) {
-            (Ok(w), Ok(t)) => {
-                c.watch = Some(w);
-                c.timer = Some(t);
-            }
-            (w, t) => {
-                log::warn!("clipboard history: cannot watch the pipe");
-                for t in [w.ok(), t.ok()].into_iter().flatten() {
-                    self.handle.remove(t);
-                }
-                self.abandon_history_read();
-            }
-        }
+        let Ok(watch) = watch else {
+            log::warn!("clipboard history: cannot watch the pipe");
+            self.abandon_history_read();
+            return;
+        };
+        c.watch = Some(watch);
+        c.timer = Some(crate::timers::once(&self.handle, STEP_TIMEOUT, move |state| {
+            state.history_timed_out(generation)
+        }));
     }
 
     fn history_timed_out(&mut self, generation: u64) {

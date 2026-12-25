@@ -238,11 +238,11 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token =
-        crate::timers::once(&state.handle, at.saturating_duration_since(Instant::now()), |state| {
-            state.bar_hide.timer = None;
-            refresh(state);
-        });
+    let wait = at.saturating_duration_since(Instant::now());
+    let token = crate::timers::once(&state.handle, wait, |state| {
+        state.bar_hide.timer = None;
+        refresh(state);
+    });
     state.bar_hide.timer = Some((token, at));
 }
 

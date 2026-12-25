@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 use smithay::backend::input::AxisSource;
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use reprisekit::controls::form::CONSENT_ARM;
 use reprisescene::NodeId;
@@ -208,30 +207,17 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
         on.into_iter().for_each(|o| p.wait.add(o));
         return;
     }
-    let deadline = Instant::now() + picture_cap();
-    let timer = state.handle.insert_source(Timer::from_deadline(deadline), |_, _, state| {
+    let timer = crate::timers::once(&state.handle, picture_cap(), |state| {
         if let Some(p) = state.wake.picture.as_mut() {
             p.timer = None;
             log::warn!("wake: no picture in time; prompts arm without it");
             end(state);
         }
-        TimeoutAction::Drop
     });
-    let timer = match timer {
-        Ok(t) => t,
-        Err(e) => {
-            // Without a deadline the wait could hold the prompts for good.
-            log::error!("wake timer: {}; prompts arm without the picture", e.error);
-            if !state.desktop_locked() {
-                state.rearm_consent();
-            }
-            return;
-        }
-    };
     state.wake.picture = Some(Picture {
         wait: CoverWait::new(on),
         #[cfg(test)]
-        deadline,
+        deadline: Instant::now() + picture_cap(),
         timer: Some(timer),
         ending: false,
     });

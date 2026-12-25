@@ -17,10 +17,7 @@ use smithay::{
     backend::input::{Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent},
     input::keyboard::{FilterResult, KeyboardSource, Keycode, xkb},
     reexports::{
-        calloop::{
-            RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::{RegistrationToken, timer::TimeoutAction},
         wayland_server::{DisplayHandle, Resource},
     },
     utils::SERIAL_COUNTER,
@@ -779,12 +776,7 @@ impl State {
             return;
         }
         let delay = Duration::from_millis(self.config.keyboard.repeat_delay.max(1) as u64);
-        let armed = self
-            .handle
-            .insert_source(Timer::from_duration(delay), |_, _, st| st.field_repeat_tick());
-        let Ok(timer) = armed else {
-            return;
-        };
+        let timer = crate::timers::every(&self.handle, delay, State::field_repeat_tick);
         self.key_input.field_repeat = Some(FieldRepeat {
             code,
             press,
