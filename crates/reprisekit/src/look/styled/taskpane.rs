@@ -37,15 +37,14 @@ pub fn draw_header(
     let s = p.s;
     let state = state(true, ptr);
     st.draw(c, r, Part::TaskGroupHeader, State::Normal, s);
-    // An atlas holds `scale` px per design px.
-    let frame = img.frame(state);
-    let (w, h) = (frame.width / img.scale * s, frame.height / img.scale * s);
+    let (w, h) = img.design_size(state);
+    let (w, h) = (w * s, h * s);
     if r.height == h {
         st.draw(c, Rect::new(r.right() - w, r.y, w, h), button, state, s);
     } else if let Some(img) = st.part(mark) {
         // A band grown with the text centres the mark, drawn without the 100% rows behind it.
-        let frame = img.frame(state);
-        let (w, h) = (frame.width / img.scale * s, frame.height / img.scale * s);
+        let (w, h) = img.design_size(state);
+        let (w, h) = (w * s, h * s);
         let y = r.y + (r.height - h) / 2;
         st.draw(c, Rect::new(r.right() - w, y, w, h), mark, state, s);
     }

@@ -93,7 +93,7 @@ pub(crate) fn draw_client_glass(
         band.height + o.top,
     );
     canvas.clear_rect(shown);
-    let rows = p.frame(state).height / p.scale * s;
+    let rows = p.design_size(state).1 * s;
     let whole = Rect::new(band.x, band.y, band.width, band.height.max(rows));
     canvas.with_clip(shown, |c| {
         style.draw(c, whole, part, state, s);

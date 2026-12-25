@@ -321,7 +321,7 @@ impl Style {
     pub fn at_choice_side(&self, side: i32) -> Option<Arc<Style>> {
         let paint = self.choice_side.clone()?;
         let own = self.part(Part::CheckBox)?;
-        if own.frame(State::Normal).height / own.scale == side {
+        if own.design_size(State::Normal).1 == side {
             return None;
         }
         let mut kept = lock(&self.choices.0);
@@ -369,7 +369,7 @@ impl Style {
     pub fn at_button_side(&self, side: i32) -> Option<Arc<Style>> {
         let paint = self.button_side.as_ref()?;
         let close = self.part(Part::CloseButton)?;
-        if close.frame(State::Normal).height / close.scale == side {
+        if close.design_size(State::Normal).1 == side {
             return None;
         }
         let mut kept = lock(&self.sided.0);

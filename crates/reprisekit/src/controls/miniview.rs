@@ -31,10 +31,7 @@ pub fn look(theme: &Theme) -> Look {
     let style = theme.look.style();
     let close = style
         .and_then(|st| st.part(StylePart::CloseButton))
-        .map(|img| {
-            let f = img.frame(StyleState::Normal);
-            (f.width / img.scale, f.height / img.scale)
-        })
+        .map(|img| img.design_size(StyleState::Normal))
         .unwrap_or((crate::classic::widgets::CLOSE_W, crate::classic::widgets::CLOSE_H));
     let glass = panel::glass(theme).is_some();
     Look { border: if glass { 6 } else { 3 }, close, margin: panel::margin(theme) }

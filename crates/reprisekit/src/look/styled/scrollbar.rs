@@ -129,9 +129,7 @@ fn page_rect(track: Rect, thumb: Rect, page: ScrollHit, horizontal: bool) -> Opt
 /// `grip` centred in `room`, the thumb's content rect, on whole `s`-blocks with an odd one after
 /// it; `None` when `room` is too small.
 fn grip_rect(st: &Style, grip: Part, room: Rect, s: i32) -> Option<Rect> {
-    let img = st.part(grip)?;
-    let f = img.frame(State::Normal);
-    let (fw, fh) = (f.width / img.scale, f.height / img.scale);
+    let (fw, fh) = st.part(grip)?.design_size(State::Normal);
     let s = s.max(1);
     let (w, h) = (fw * s, fh * s);
     (room.width >= w && room.height >= h).then(|| {
