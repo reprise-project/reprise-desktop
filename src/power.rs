@@ -213,6 +213,11 @@ fn remote_held(state: &State) -> bool {
     state.remote_controlled() || state.power.remote_elsewhere
 }
 
+async fn login1(conn: &Connection) -> Proxy<'static> {
+    let login1 = Proxy::new(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await;
+    login1.expect("constant names")
+}
+
 /// Runs on the D-Bus thread until the bus goes away.
 async fn run(
     reports: Sender<Report>,
@@ -230,59 +235,48 @@ async fn run(
         Some(path) => greeter_seat(&conn, &path).await,
         None => None,
     };
-    if let Ok(login1) = Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await {
-        let what = "handle-lid-switch:handle-power-key:handle-suspend-key";
-        match login1
-            .call_method(
-                "Inhibit",
-                &(what, "reprise", "the compositor handles the lid and the buttons", "block"),
-            )
-            .await
-        {
-            Ok(reply) => match reply.body().deserialize::<ZOwnedFd>() {
-                Ok(fd) => {
-                    let _ = reports.send(Report::Inhibitor(fd.into()));
-                }
-                Err(e) => log::warn!("power: logind's Inhibit answered oddly: {e}"),
-            },
-            Err(e) => {
-                log::info!("power: no logind inhibitor ({e}); logind keeps the lid and buttons")
+    let login1 = login1(&conn).await;
+    let what = "handle-lid-switch:handle-power-key:handle-suspend-key";
+    match login1
+        .call_method(
+            "Inhibit",
+            &(what, "reprise", "the compositor handles the lid and the buttons", "block"),
+        )
+        .await
+    {
+        Ok(reply) => match reply.body().deserialize::<ZOwnedFd>() {
+            Ok(fd) => {
+                let _ = reports.send(Report::Inhibitor(fd.into()));
             }
+            Err(e) => log::warn!("logind's Inhibit answered oddly: {e}"),
+        },
+        Err(e) => {
+            log::info!("no logind inhibitor ({e}); logind keeps the lid and buttons")
         }
-        match session_path(&login1).await {
-            // Uncached: logind sends no change signal for `State`.
-            Ok(path) => {
-                match reprisebus::uncached(&conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await
-                {
-                    Ok(session) => {
-                        let watch = watch_session(
-                            conn.clone(),
-                            session,
-                            seat,
-                            calls,
-                            reports.clone(),
-                            HINT_RETRY,
-                        );
-                        std::thread::Builder::new()
-                            .name("power-session".into())
-                            .spawn(move || zbus::block_on(watch))
-                            .ok();
-                    }
-                    Err(e) => log::info!("power: no session proxy ({e})"),
-                }
-            }
-            Err(e) => log::info!("power: no logind session ({e}); no lock-session, no hints"),
-        }
-        spawn_inhibitor_watch(reports.clone());
-        let sleep = watch_sleep(login1, reports.clone(), DELAY_RETRY);
-        std::thread::Builder::new()
-            .name("power-sleep".into())
-            .spawn(move || zbus::block_on(sleep))
-            .ok();
     }
-    let Ok(upower) = Proxy::new(&conn, UPOWER_NAME, UPOWER_PATH, UPOWER_NAME).await else {
-        return;
-    };
+    match session_path(&login1).await {
+        // Uncached: logind sends no change signal for `State`.
+        Ok(path) => {
+            let session =
+                reprisebus::uncached(&conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await;
+            let session = session.expect("a path of the bus's own type");
+            let watch =
+                watch_session(conn.clone(), session, seat, calls, reports.clone(), HINT_RETRY);
+            std::thread::Builder::new()
+                .name("power-session".into())
+                .spawn(move || zbus::block_on(watch))
+                .ok();
+        }
+        Err(e) => log::info!("no logind session ({e}); no lock-session, no hints"),
+    }
+    spawn_inhibitor_watch(reports.clone());
+    let sleep = watch_sleep(login1, reports.clone(), DELAY_RETRY);
+    std::thread::Builder::new()
+        .name("power-sleep".into())
+        .spawn(move || zbus::block_on(sleep))
+        .ok();
+    let upower = Proxy::new(&conn, UPOWER_NAME, UPOWER_PATH, UPOWER_NAME).await;
+    let upower = upower.expect("constant names");
     // Subscribe before the first read so a flip in between is not lost. Only
     // UPower's own broadcasts get through (see `reprisebus::signals`).
     let Some(rule) = signal_rule(UPOWER_NAME, UPOWER_PATH, PROPERTIES, "PropertiesChanged") else {
@@ -592,13 +586,9 @@ async fn system_bus() -> zbus::Result<Connection> {
 /// back no other watcher's signals.
 fn spawn_inhibitor_watch(reports: Sender<Report>) {
     let watch = async move {
-        let login1 = match system_bus().await {
-            Ok(conn) => Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await,
-            Err(e) => Err(e),
-        };
-        match login1 {
-            Ok(login1) => watch_inhibitors(login1, reports).await,
-            Err(e) => log::info!("power: no logind for the inhibitor list ({e})"),
+        match system_bus().await {
+            Ok(conn) => watch_inhibitors(login1(&conn).await, reports).await,
+            Err(e) => log::info!("no system bus for the inhibitor list ({e})"),
         }
     };
     std::thread::Builder::new()
@@ -928,12 +918,8 @@ pub fn setup_greeter(state: &mut State) {
 
 async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
     let login1 = match system_bus().await {
-        Ok(conn) => Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await,
-        Err(e) => Err(e),
-    };
-    let login1 = match login1 {
-        Ok(p) => p,
-        Err(e) => return log::info!("power: no logind ({e}); logind keeps the lid"),
+        Ok(conn) => login1(&conn).await,
+        Err(e) => return log::info!("no system bus ({e}); logind keeps the lid"),
     };
     spawn_inhibitor_watch(reports.clone());
     while let Ok(c) = calls.recv().await {

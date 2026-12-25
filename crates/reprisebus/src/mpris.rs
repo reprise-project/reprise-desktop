@@ -221,11 +221,8 @@ impl Watch {
 async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
     let player = crate::uncached(conn, name, PATH, PLAYER).await.ok()?;
     let props = bounded::properties_of(&player, WANTED).await.ok()?;
-    let about = match crate::uncached(conn, name, PATH, ROOT).await {
-        Ok(root) => bounded::properties_of(&root, ABOUT).await.ok(),
-        Err(_) => None,
-    }
-    .unwrap_or_default();
+    let root = crate::uncached(conn, name, PATH, ROOT).await.ok()?;
+    let about = bounded::properties_of(&root, ABOUT).await.unwrap_or_default();
     let text = |k| about.get(k).and_then(Value::str).unwrap_or_default();
     let entry = text("DesktopEntry").to_string();
     Some((props, text("Identity").to_string(), entry))
@@ -324,9 +321,7 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
     }
     let mut wakes =
         stream::select_all(streams).filter_map(|m| async move { wake_of(&m.ok()?) }).boxed();
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else {
-        return Run::Ended { delivered: false };
-    };
+    let dbus = zbus::fdo::DBusProxy::new(&conn).await.expect("constant names");
     if let Ok(mut c) = shared.lock() {
         *c = Some(conn.clone());
     }

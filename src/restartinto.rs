@@ -60,7 +60,7 @@ fn refused(answer: &str) -> bool {
 
 /// The entries, then firmware setup.
 pub async fn offer(conn: &zbus::Connection) -> zbus::Result<Vec<BootTarget>> {
-    let proxy = manager(conn).await?;
+    let proxy = manager(conn).await;
     let can = async |method: &str| {
         let answer: String = proxy.call(method, &()).await?;
         zbus::Result::Ok(offered(&answer))
@@ -76,8 +76,9 @@ pub async fn offer(conn: &zbus::Connection) -> zbus::Result<Vec<BootTarget>> {
     Ok(out)
 }
 
-pub(crate) async fn manager(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
-    reprisebus::uncached(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await
+pub(crate) async fn manager(conn: &zbus::Connection) -> zbus::Proxy<'static> {
+    let manager = reprisebus::uncached(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await;
+    manager.expect("constant names")
 }
 
 /// Set `target` for the next boot only, or clear it when not `set`.
@@ -87,7 +88,7 @@ pub async fn aim(
     set: bool,
     interactive: bool,
 ) -> zbus::Result<()> {
-    let proxy = manager(conn).await?;
+    let proxy = manager(conn).await;
     let firmware =
         async |on: bool| ask(&proxy, "SetRebootToFirmwareSetup", &(on,), interactive).await;
     let Some(id) = &target.entry else {
@@ -197,7 +198,7 @@ pub fn refresh(state: &mut State) {
 }
 
 async fn hibernation(conn: &zbus::Connection) -> zbus::Result<String> {
-    manager(conn).await?.call("CanHibernate", &()).await
+    manager(conn).await.call("CanHibernate", &()).await
 }
 
 fn answered(state: &mut State, targets: Vec<BootTarget>) {

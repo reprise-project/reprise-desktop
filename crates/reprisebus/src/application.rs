@@ -84,13 +84,7 @@ async fn activate_under(
         }
     }
     let proxy = Proxy::new(conn, owner.as_str(), object_path(name), IFACE).await;
-    let proxy = match proxy {
-        Ok(p) => p,
-        Err(e) => {
-            log::info!("{name}: no proxy for {owner}: {e}");
-            return Outcome::NotThere;
-        }
-    };
+    let proxy = proxy.expect("a unique name and the path of a valid one");
     let data = platform_data(handoff);
     let flags = MethodFlags::NO_AUTO_START;
     let call = async {
