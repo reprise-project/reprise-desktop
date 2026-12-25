@@ -3,6 +3,7 @@
 //! type but `inode/*` is an `application/octet-stream`. With them its
 //! `generic-icons`, the icon of a type's sort.
 
+use reprisebus::mutex::lock;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
@@ -265,10 +266,6 @@ impl Live {
 }
 
 const FILES: [&str; 3] = ["aliases", "subclasses", "generic-icons"];
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn implied(mime: &str, base: &str) -> bool {
     let major = mime.split('/').next().unwrap_or("");

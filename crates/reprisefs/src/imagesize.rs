@@ -392,23 +392,10 @@ fn heif(head: &[u8]) -> Option<(u32, u32)> {
     Some(upright(size?, turns % 2 == 1))
 }
 
-/// The ISOBMFF boxes in `b` end to end, each one's type and body, up to one cut short.
+/// [`crate::heif::boxes_in`] for boxes that are read already: each one's type and body.
 pub(crate) fn boxes(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
-    let mut at = 0usize;
-    std::iter::from_fn(move || {
-        let kind = bytes::<4>(b, at.checked_add(4)?)?;
-        let (start, end) = match u32_be(b, at)? {
-            0 => (at + 8, b.len()),
-            1 => {
-                let size = u64::from_be_bytes(bytes(b, at + 8)?);
-                (at + 16, at.checked_add(usize::try_from(size).ok()?)?)
-            }
-            n => (at + 8, at.checked_add(n as usize)?),
-        };
-        let body = b.get(start..end)?;
-        at = end;
-        Some((kind, body))
-    })
+    crate::heif::boxes_in(b, 0..b.len() as u64)
+        .map(move |(kind, at)| (kind, &b[at.start as usize..at.end as usize]))
 }
 
 fn bytes<const N: usize>(head: &[u8], at: usize) -> Option<[u8; N]> {
