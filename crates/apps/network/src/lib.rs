@@ -1349,8 +1349,7 @@ impl NetApp {
         let Some((d, _)) = &mut self.import else {
             return Reply::none();
         };
-        let (text, forms) = (ctx.text.clone(), ctx.forms());
-        let picked = match self.import_host.drive(d, &ev, &text, &forms, ctx) {
+        let picked = match self.import_host.drive(d, &ev, ctx) {
             Driven::Reply(r) => return *r,
             Driven::Cancelled => None,
             Driven::Picked(path) => Some(path),

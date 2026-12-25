@@ -332,8 +332,7 @@ impl DiskUsage {
         let Some(dlg) = self.pick.as_mut() else {
             return Reply::none();
         };
-        let (text, forms) = (ctx.text.clone(), ctx.forms());
-        match self.host.drive(dlg, &ev, &text, &forms, ctx) {
+        match self.host.drive(dlg, &ev, ctx) {
             Driven::Reply(r) => *r,
             Driven::Picked(path) => {
                 self.pick = None;

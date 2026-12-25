@@ -173,7 +173,7 @@ impl Viewer {
         let Some(dlg) = self.open.as_mut() else {
             return Reply::none();
         };
-        match (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx) {
+        match (self.host).drive(dlg, &ev, ctx) {
             Driven::Reply(r) => *r,
             Driven::Picked(path) => {
                 self.open = None;

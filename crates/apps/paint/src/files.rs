@@ -599,7 +599,7 @@ impl Paint {
         let Some((dlg, _)) = self.open.as_mut() else {
             return Reply::none();
         };
-        let driven = (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx);
+        let driven = (self.host).drive(dlg, &ev, ctx);
         self.open_driven(driven, ctx)
     }
 
@@ -737,7 +737,7 @@ impl Paint {
         let Some((dlg, _)) = self.saveas.as_mut() else {
             return Reply::none();
         };
-        let driven = (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx);
+        let driven = (self.host).drive(dlg, &ev, ctx);
         self.saveas_driven(driven)
     }
 

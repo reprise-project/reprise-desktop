@@ -814,8 +814,7 @@ fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
     let changed = Event::FieldDropped(reprisekit::controls::form::Event::Changed(
         crate::fielddrop::FILE_NAME,
     ));
-    let (text, theme) = (ctx.text.clone(), ctx.forms());
-    h.drive(&mut dlg, &changed, &text, &theme, &mut ctx);
+    h.drive(&mut dlg, &changed, &mut ctx);
     assert!(!h.type_moved(&dlg));
     let rows = names(&dlg);
     assert!(!rows.iter().any(|n| n.ends_with(".png")), "{rows:?}");
@@ -1776,8 +1775,7 @@ impl crate::App for Program {
         CLIENT
     }
     fn event(&mut self, _: crate::WinId, ev: Event, ctx: &mut crate::Ctx) -> crate::Reply {
-        let (text, theme) = (ctx.text.clone(), ctx.forms());
-        match (self.host).drive(&mut self.dlg, &ev, &text, &theme, ctx) {
+        match (self.host).drive(&mut self.dlg, &ev, ctx) {
             Driven::Reply(r) => *r,
             _ => crate::Reply::default(),
         }
