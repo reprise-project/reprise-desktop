@@ -66,8 +66,8 @@ fn entry_changed() -> io::Error {
     of_entry(io::ErrorKind::Other, tr!("copy-entry-changed"))
 }
 
-/// [`copy_dir_all`] of `src` opened as `top`, checking `stop` before each entry. Once it is set
-/// the copy fails with `Interrupted` and removes its part. Returns what it left out.
+/// [`copy_dir_all`] of `src` opened as `top`. `stop` set before it lands removes its part and fails
+/// it with `Interrupted`. Returns what it left out.
 pub(crate) fn copy_dir_until(
     src: &Path,
     top: Top,

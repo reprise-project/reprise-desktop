@@ -2,8 +2,8 @@ use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
     FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, FS_TYPE, NO_EXCHANGE, NO_LINK,
-    PLAIN_RENAME, PlainRename, REBORN, Replace, Swap, landed_print, preflight_merge,
-    refuse_read_only_folders, refuse_stuck_original,
+    PLAIN_RENAME, PlainRename, REBORN, Replace, Swap, preflight_merge, refuse_read_only_folders,
+    refuse_stuck_original,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -2358,64 +2358,6 @@ fn can_write_follows_the_folders_write_and_search_bits() {
 }
 
 #[test]
-fn a_landed_print_does_not_change_with_listing_order() {
-    let t = tempfile::tempdir().unwrap();
-    let root = t.path().join("Landed");
-    let sub = root.join("sub");
-    fs::create_dir_all(&sub).unwrap();
-    for n in 0..12 {
-        fs::write(root.join(format!("{n}.txt")), "a").unwrap();
-        fs::write(sub.join(format!("{n}.txt")), "b").unwrap();
-    }
-    let first = landed_print(&root, false).unwrap();
-    let listed = |dir: &Path| -> Vec<_> {
-        let names = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name());
-        names.collect()
-    };
-    let before = [listed(&root), listed(&sub)];
-    // A rename away and back moves the entry to the end of the listing on tmpfs and btrfs.
-    for dir in [&root, &sub] {
-        let mtime = fs::metadata(dir).unwrap().modified().unwrap();
-        for n in [0, 5] {
-            fs::rename(dir.join(format!("{n}.txt")), dir.join("aside")).unwrap();
-            fs::rename(dir.join("aside"), dir.join(format!("{n}.txt"))).unwrap();
-        }
-        set_mtime(dir, mtime);
-    }
-    if listed(&root) == before[0] || listed(&sub) == before[1] {
-        // Not `testfs::skipped`, which fails under REPRISE_TEST_MOUNTS: ext4 lists in hash order.
-        let _ = writeln!(std::io::stderr(), "skipped: a rename keeps the listing order here");
-        return;
-    }
-    assert_eq!(landed_print(&root, false), Some(first));
-}
-
-#[test]
-fn a_landed_print_changes_on_an_added_removed_or_renamed_entry() {
-    let t = tempfile::tempdir().unwrap();
-    let root = t.path().join("Landed");
-    let sub = root.join("sub");
-    fs::create_dir_all(&sub).unwrap();
-    fs::write(sub.join("a.txt"), "a").unwrap();
-    let mtime = fs::metadata(&sub).unwrap().modified().unwrap();
-    let first = landed_print(&root, false).unwrap();
-    // The folder's time is set back after each change, as one within a coarse time step keeps it.
-    let after = |change: &dyn Fn()| {
-        change();
-        set_mtime(&sub, mtime);
-        landed_print(&root, false).unwrap()
-    };
-    let added = after(&|| fs::write(sub.join("b.txt"), "b").unwrap());
-    assert_ne!(added, first, "an added entry changes it");
-    let removed = after(&|| fs::remove_file(sub.join("b.txt")).unwrap());
-    assert_eq!(removed, first, "the same tree prints the same");
-    let renamed = after(&|| fs::rename(sub.join("a.txt"), sub.join("c.txt")).unwrap());
-    assert_ne!(renamed, first, "a renamed entry changes it");
-    let gone = after(&|| fs::remove_file(sub.join("c.txt")).unwrap());
-    assert_ne!(gone, first, "a removed entry changes it");
-}
-
-#[test]
 fn a_stopped_copy_fails_interrupted_and_removes_what_it_made() {
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Reports");
@@ -2710,7 +2652,7 @@ fn a_merge_back_stopped_once_everything_went_back_is_done() {
 }
 
 #[test]
-fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
+fn land_part_fails_without_a_trace_and_touches_nothing_that_took_its_name() {
     let t = tempfile::tempdir().unwrap();
     let to = t.path().join("Photos");
     for fail in [true, false] {
@@ -2737,6 +2679,19 @@ fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1, "no part left");
         fs::remove_dir_all(&to).unwrap();
     }
+    let stop = AtomicBool::new(false);
+    let e = land_part(
+        &to,
+        |part| {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            fs::write(part, "ours")
+        },
+        |_| Ok(()),
+        &stop,
+    )
+    .unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::Interrupted, "stopped before the rename");
+    assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0, "neither it nor its part is there");
 }
 
 #[test]

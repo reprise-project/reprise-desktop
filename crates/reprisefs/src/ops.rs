@@ -440,9 +440,9 @@ impl DropOp {
     }
 
     /// The box telling that this op on `name`, reported as not responding, landed after all
-    /// ([`crate::jobs::PutJob::late`]), as its title and text.
-    pub fn landed_late(self, name: &str) -> (String, String) {
-        let op = self.name();
+    /// ([`crate::jobs::PutJob::late`]) but for `left`, as its title and text.
+    pub fn landed_late(self, name: &str, left: &LeftOut) -> (String, String) {
+        let op = if left.copied_only() { DropOp::Copy } else { self }.name();
         (tr!("landed-late-title", op = op), tr!("landed-late", op = op, name = name))
     }
 
