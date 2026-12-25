@@ -2162,6 +2162,11 @@ impl TestClient {
         surface.commit();
     }
 
+    /// Attaches a new `w`x`h` buffer to `surface` and commits it.
+    pub fn draw(&self, surface: &WlSurface, w: i32, h: i32) {
+        attach(self.side.shm.as_ref().expect("wl_shm"), &self.qh(), surface, w, h);
+    }
+
     /// Asks for the pointer at `(x, y)` on `t`'s surface, with the serial of the last enter.
     pub fn warp_pointer(&self, t: Toplevel, (x, y): (f64, f64)) {
         use wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1;

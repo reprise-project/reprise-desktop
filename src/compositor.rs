@@ -1274,7 +1274,7 @@ impl State {
         use crate::backend::Ask;
         let ask = match &self.cursor {
             CursorImageStatus::Surface(c) if c == surface => Ask::Cursor,
-            _ => match damage.and_then(|_| self.scene.surface_extents(surface)) {
+            _ => match damage.and_then(|d| self.scene.surface_extents(surface, d)) {
                 Some(r) => Ask::Commit(crate::glass::Drawn {
                     r,
                     window: (self.scene.surface_node(surface))
@@ -1630,6 +1630,16 @@ mod tests {
             crate::backend::take_asks(),
             vec![(o.name(), crate::backend::Ask::Commit(drawn))]
         );
+        h.draw_part(&mut c, t, 0xff20_2020, (50, 40, 10, 10));
+        let part = crate::glass::Drawn {
+            r: Rectangle::new(drawn.r.loc + Point::from((49, 39)), (12, 12).into()),
+            ..drawn
+        };
+        assert_eq!(
+            crate::backend::take_asks(),
+            vec![(o.name(), crate::backend::Ask::Commit(part))],
+            "the part it damaged, a pixel around it"
+        );
         h.resize_self(&mut c, t, 220, 100);
         assert!(
             (crate::backend::take_asks().iter())
@@ -1758,6 +1768,35 @@ mod tests {
         sub.destroy();
         h.roundtrip(&mut c);
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
+    }
+
+    #[test]
+    fn a_synchronized_subsurface_that_shrinks_asks_with_all_it_covered() {
+        use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "player", 200, 100);
+        let parent = c.side.shells[t.shell].surface.clone();
+        let part = h.bare_client_surface(&mut c);
+        let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
+        sub.get_subsurface(&part, &parent, &c.qh(), ());
+        c.draw(&part, 200, 100);
+        parent.commit();
+        h.roundtrip(&mut c);
+        h.settle_animations();
+        let client = h.state.win(t.id).expect("the window").surface;
+        let covered = h.state.scene.extents(client).expect("the client's box");
+        crate::backend::take_asks();
+        c.draw(&part, 200, 20);
+        h.draw_part(&mut c, t, 0xff20_2020, (0, 0, 10, 10));
+        let asked = (crate::backend::take_asks().into_iter())
+            .filter_map(|(_, a)| match a {
+                crate::backend::Ask::Commit(d) => Some(d.r),
+                _ => None,
+            })
+            .reduce(|a, b| a.merge(b));
+        assert_eq!(asked, Some(covered));
     }
 
     #[test]
