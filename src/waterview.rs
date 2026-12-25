@@ -1406,10 +1406,7 @@ mod tests {
     #[test]
     fn a_pane_handed_the_wallpapers_texture_draws_it_without_an_import() {
         use smithay::backend::renderer::Offscreen;
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let texture: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, (8, 4).into()).unwrap();
         let mut p = PaneState::new(1, Sim::Ripples(Pool::new()));
         p.pending = Some(Picture::Texture(texture.clone()));
@@ -1463,10 +1460,7 @@ mod tests {
 
     #[test]
     fn a_step_says_whether_it_moved_what_the_pane_draws() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let ctx = ctx_with(&["DP-1"]);
         let output = Output::new(
             "DP-1".into(),
@@ -1708,12 +1702,9 @@ mod tests {
 
     #[test]
     fn a_fluid_pane_holds_grids_only_from_a_stir_until_it_has_faded() {
-        let made = reprisefx::headless::renderer().map_err(|e| e.to_string());
-        let Ok((mut r, fx)) = made.and_then(|mut r| {
-            let fx = FluidFx::new(&mut r).map_err(|e| e.to_string())?;
-            Ok((r, fx))
-        }) else {
-            reprisekit::pins::skipped("no renderer for the fluid");
+        let mut r = reprisefx::headless::renderer();
+        let Ok(fx) = FluidFx::new(&mut r) else {
+            reprisekit::pins::skipped("no fluid on this device");
             return;
         };
         let mut p = PaneState::new(1, Sim::for_pane(Water::Ink, Pane::Desktop));

@@ -956,11 +956,7 @@ mod tests {
             allocator::Fourcc,
             renderer::{ImportMem, element::texture::TextureRenderElement},
         };
-        let Some(mut r) =
-            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
-        else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         // B G R A bytes, drawn 3x3 logical at scale 3, so the 6x6 picture crops it.
         let bytes = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255];
         let texture = r.import_memory(&bytes, Fourcc::Argb8888, (2, 2).into(), false).unwrap();
@@ -1075,22 +1071,14 @@ mod tests {
 
     #[test]
     fn a_sheets_picture_draws_its_glass_band_as_it_does_unpeeked() {
-        let Some(mut r) =
-            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
-        else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let (peeked, shown) = (band_picture(&mut r, true, true), band_picture(&mut r, true, false));
         assert!(peeked.pixels == shown.pixels, "the sheet's band is the window's");
     }
 
     #[test]
     fn a_pictures_glass_band_is_the_frames_glass_with_transparency_off() {
-        let Some(mut r) =
-            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
-        else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let (on, off) = (band_picture(&mut r, true, false), band_picture(&mut r, false, false));
         for (i, (&a, &b)) in on.pixels.iter().zip(&off.pixels).enumerate() {
             let (x, y) = (i % 300, i / 300);
@@ -1127,11 +1115,7 @@ mod tests {
 
     #[test]
     fn a_peeked_windows_whole_picture_is_the_one_it_has_unpeeked() {
-        let Some(mut r) =
-            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
-        else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let shown = whole_picture(&mut r, None);
         assert!(
             shown.pixels.iter().any(|&p| p >> 24 == 0xFF),
@@ -1272,11 +1256,7 @@ mod tests {
 
     #[test]
     fn every_picture_of_a_hung_window_shows_its_veil_and_a_live_or_dimmed_ones_none() {
-        let Some(mut r) =
-            reprisefx::headless::renderer().map_err(|e| reprisekit::pins::skipped(&e)).ok()
-        else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let near = |a: u32, b: u32| {
             (0..4).all(|k| ((a >> (8 * k)) & 0xFF).abs_diff((b >> (8 * k)) & 0xFF) <= 2)
         };

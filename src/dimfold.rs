@@ -246,19 +246,9 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
-    fn renderer() -> Option<GlesRenderer> {
-        match reprisefx::headless::renderer() {
-            Ok(r) => Some(r),
-            Err(e) => {
-                reprisekit::pins::skipped(&e);
-                None
-            }
-        }
-    }
-
     #[test]
     fn a_dim_right_over_an_opaque_wallpaper_folds_whole() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let d = desk(W, H);
         let f = folded(&mut r, &d.scene).expect("folds");
         assert_eq!((f.dim, f.area), (0, vec![rect(0, 0, W, H)]));
@@ -267,7 +257,7 @@ mod tests {
 
     #[test]
     fn what_lies_between_is_cut_out_and_what_lies_over_the_dim_is_not() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let mut d = desk(W, H);
         let root = d.scene.root();
         let icon = d.scene.rect_create(root, (W, 4), [0.2, 0.0, 0.0, 1.0]);
@@ -282,7 +272,7 @@ mod tests {
 
     #[test]
     fn many_elements_between_leave_the_two_apart() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let mut d = desk(W, H);
         let root = d.scene.root();
         for i in 0..=MOST_BETWEEN as i32 {
@@ -296,7 +286,7 @@ mod tests {
 
     #[test]
     fn only_a_translucent_colour_over_the_whole_screen_folds() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let mut d = desk(W, H);
         d.scene.rect_set_color(d.dim, [0.0, 0.0, 0.0, 1.0]);
         assert!(folded(&mut r, &d.scene).is_none(), "opaque");
@@ -309,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_wallpaper_folds_where_it_is_opaque() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let mut d = desk(W, H);
         d.scene.set_opacity(d.wall, 0.5);
         assert!(folded(&mut r, &d.scene).is_none(), "fading");
@@ -360,7 +350,7 @@ mod tests {
 
     #[test]
     fn an_effect_that_reads_the_wallpaper_keeps_the_dim_off_it() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         let d = desk(W, H);
         let mut elements = d.scene.render_elements(&mut r, &view(1.0));
         let c = CommitCounter::default();
@@ -411,7 +401,7 @@ mod tests {
 
     #[test]
     fn a_folded_dim_looks_as_a_blended_one_through_every_change() {
-        let Some(mut r) = renderer() else { return };
+        let mut r = reprisefx::headless::renderer();
         for scale in [1.0, 1.25, 2.0] {
             let r = &mut r;
             let (w, h) = (W * 2, H * 2);

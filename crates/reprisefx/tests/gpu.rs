@@ -1,7 +1,6 @@
 //! Glass drawn offscreen on a real GLES renderer, read back and checked
 //! by pixel. Runs on the first hardware EGL device, or Mesa's software
-//! one with `LIBGL_ALWAYS_SOFTWARE=1`; with no EGL device at all each
-//! test says so and passes.
+//! one with `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::{
     FlipCard, FlipCardElement, FlipFx, Glass, GlassElement, GlassFrame, GlassFx, Lens, Picture,
@@ -44,18 +43,12 @@ struct Rig {
     frames: usize,
 }
 
-fn rig(w: i32, h: i32) -> Option<Rig> {
+fn rig(w: i32, h: i32) -> Rig {
     rig_turned(w, h, Transform::Normal)
 }
 
-fn rig_turned(w: i32, h: i32, transform: Transform) -> Option<Rig> {
-    let mut renderer = match headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return None;
-        }
-    };
+fn rig_turned(w: i32, h: i32, transform: Transform) -> Rig {
+    let mut renderer = headless::renderer();
     let device = renderer
         .with_context(|gl| {
             // SAFETY: the context is current; GL_RENDERER is a static string.
@@ -74,7 +67,7 @@ fn rig_turned(w: i32, h: i32, transform: Transform) -> Option<Rig> {
     let target = renderer
         .create_buffer(Fourcc::Abgr8888, (mode.w, mode.h).into())
         .expect("an offscreen target");
-    Some(Rig {
+    Rig {
         renderer,
         fx,
         target,
@@ -82,7 +75,7 @@ fn rig_turned(w: i32, h: i32, transform: Transform) -> Option<Rig> {
         size: (w, h).into(),
         transform,
         frames: 0,
-    })
+    }
 }
 
 struct Shot {
@@ -200,7 +193,7 @@ fn near(got: [u8; 3], want: [f64; 3], within: f64) -> bool {
 
 #[test]
 fn the_glass_is_the_backdrop_through_the_cpu_lift() {
-    let Some(mut r) = rig(380, 80) else { return };
+    let mut r = rig(380, 80);
     let colour = |rgb: [u8; 3], intensity, material| Settings {
         color: reprisekit::theme::Color::rgb(rgb[0], rgb[1], rgb[2]),
         intensity,
@@ -252,7 +245,7 @@ fn the_glass_is_the_backdrop_through_the_cpu_lift() {
 
 #[test]
 fn smoked_glass_scales_each_channel_by_the_transmission_and_no_chrome_leaves_the_backdrop() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     let b = [40, 90, 170];
     let back = r.backdrop(|_, _| b);
     let s = plain(Material::Smoked);
@@ -308,7 +301,7 @@ const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Tas
 
 #[test]
 fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
-    let Some(mut r) = rig(200, 80) else { return };
+    let mut r = rig(200, 80);
     let s = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
     for b in [[255, 255, 255], [0, 0, 0], [128, 128, 128], [40, 90, 170]] {
         let got = glass_over(&mut r, &s, &SURFACES, b);
@@ -328,7 +321,7 @@ fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
 
 #[test]
 fn transmission_lets_blue_through_more_than_red_over_grey() {
-    let Some(mut r) = rig(200, 80) else { return };
+    let mut r = rig(200, 80);
     let whole = Settings { transmission: [100; 3], ..plain(Material::Frosted) };
     let cool = Settings { transmission: [80, 90, 100], ..whole };
     let grey = [128, 128, 128];
@@ -344,7 +337,7 @@ fn transmission_lets_blue_through_more_than_red_over_grey() {
 
 #[test]
 fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
-    let Some(mut r) = rig(200, 80) else { return };
+    let mut r = rig(200, 80);
     let flat = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
     let lit = Settings { inactive_lift: 50, ..flat };
     let sum = |p: [u8; 3]| p.iter().map(|&v| u32::from(v)).sum::<u32>();
@@ -369,7 +362,7 @@ fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
 
 #[test]
 fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
-    let Some(mut r) = rig(200, 80) else { return };
+    let mut r = rig(200, 80);
     let whole = plain(Material::Smoked);
     let grey = [190, 190, 190];
     let before = glass_over(&mut r, &whole, &SURFACES, grey);
@@ -414,7 +407,7 @@ fn crossing_width(row: &[f64]) -> f64 {
 
 #[test]
 fn each_strength_spreads_an_edge_by_its_sigma() {
-    let Some(mut r) = rig(400, 40) else { return };
+    let mut r = rig(400, 40);
     for blur in 1..=5u8 {
         let sigma = f64::from(blur::sigma(blur, Material::Frosted));
         // On screen: the Gaussian at twice its half-resolution sigma, with
@@ -440,7 +433,7 @@ fn each_strength_spreads_an_edge_by_its_sigma() {
 
 #[test]
 fn a_bright_spot_spreads_no_farther_than_the_reach() {
-    let Some(mut r) = rig(240, 240) else { return };
+    let mut r = rig(240, 240);
     let back = r.backdrop(|x, y| {
         if (112..128).contains(&x) && (112..128).contains(&y) { [255; 3] } else { [0; 3] }
     });
@@ -464,7 +457,7 @@ fn a_bright_spot_spreads_no_farther_than_the_reach() {
 
 #[test]
 fn holes_and_the_margin_show_the_backdrop_untouched() {
-    let Some(mut r) = rig(200, 160) else { return };
+    let mut r = rig(200, 160);
     let pattern =
         |x: i32, y: i32| [(x * 5 % 256) as u8, (y * 3 % 256) as u8, ((x ^ y) * 7 % 256) as u8];
     let back = r.backdrop(pattern);
@@ -487,7 +480,7 @@ fn holes_and_the_margin_show_the_backdrop_untouched() {
 /// A black client on a white backdrop: each edge of the frame beside it stays white.
 #[test]
 fn a_frame_over_a_source_reads_past_its_own_client() {
-    let Some(mut r) = rig(320, 200) else { return };
+    let mut r = rig(320, 200);
     let s = plain(Material::Frosted);
     let shape = rect(40, 20, 240, 160);
     let edges = [
@@ -506,7 +499,7 @@ fn a_frame_over_a_source_reads_past_its_own_client() {
 /// Lookups beside the client near the last row move out sideways and stay on the output.
 #[test]
 fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
-    let Some(mut r) = rig(320, 200) else { return };
+    let mut r = rig(320, 200);
     let s = plain(Material::Frosted);
     let p = frame_beside_client(&mut r, &s, rect(0, 0, 320, 200), rect(40, 40, 240, 160), 1.0);
     let edges = [
@@ -566,7 +559,7 @@ fn assert_white(p: &Shot, s: &Settings, edges: &[(i32, i32, &str)], case: &str) 
 
 #[test]
 fn a_rounded_corner_leaves_its_outside_clear() {
-    let Some(mut r) = rig(160, 120) else { return };
+    let mut r = rig(160, 120);
     let white = r.backdrop(|_, _| [255; 3]);
     let s = plain(Material::Frosted);
     let glass = Glass::new();
@@ -632,7 +625,7 @@ fn blur_into(
 
 #[test]
 fn at_scale_2_a_quarter_backdrop_blurs_to_the_spread_of_a_half_one() {
-    let Some(mut r) = rig(400, 40) else { return };
+    let mut r = rig(400, 40);
     let s = Settings { blur: 3, ..plain(Material::Frosted) };
     let shapes = [Shape::rect(rect(0, 0, 400, 40))];
     let black = r.backdrop(|_, _| [0; 3]);
@@ -668,7 +661,7 @@ fn at_scale_2_a_quarter_backdrop_blurs_to_the_spread_of_a_half_one() {
 
 #[test]
 fn a_backdrop_drawn_in_the_blurs_frame_blurs_as_one_drawn_before_it() {
-    let Some(mut r) = rig(320, 200) else { return };
+    let mut r = rig(320, 200);
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Frosted);
     let shapes = [Shape::rect(rect(0, 0, 320, 200))];
@@ -712,7 +705,7 @@ fn a_backdrop_drawn_in_the_blurs_frame_blurs_as_one_drawn_before_it() {
 
 #[test]
 fn a_source_is_drawn_in_place_of_the_frame_and_only_its_changes_redraw() {
-    let Some(mut r) = rig(320, 200) else { return };
+    let mut r = rig(320, 200);
     // The frame under the glass is black (chrome); the backdrop is white.
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Frosted);
@@ -754,7 +747,7 @@ fn a_source_is_drawn_in_place_of_the_frame_and_only_its_changes_redraw() {
 
 #[test]
 fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
-    let Some(mut r) = rig(320, 200) else { return };
+    let mut r = rig(320, 200);
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Molten);
     let mut picture = Picture::new();
@@ -780,7 +773,7 @@ fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
 
 #[test]
 fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
-    let Some(mut r) = rig(240, 160) else { return };
+    let mut r = rig(240, 160);
     let s = Settings { blur: 3, ..Settings::default() };
     let all = [Shape::rect(rect(0, 0, 240, 160))];
     let corner = [Shape::rect(rect(0, 0, 70, 50))];
@@ -854,7 +847,7 @@ fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
 /// what a picture blurred whole draws, there and where it was needed.
 #[test]
 fn a_picture_blurs_a_change_once_it_is_needed() {
-    let Some(mut r) = rig(240, 160) else { return };
+    let mut r = rig(240, 160);
     let s = Settings::default();
     let black = r.backdrop(|_, _| [0; 3]);
     let left = [rect(0, 0, 100, 160)];
@@ -916,7 +909,7 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
 /// source holds the hole's own content.
 #[test]
 fn glass_over_a_source_is_glass_over_the_same_frame() {
-    let Some(mut r) = rig(240, 160) else { return };
+    let mut r = rig(240, 160);
     let s = Settings::default();
     let shapes = [Shape { rect: rect(40, 30, 140, 90), radii: [14.0, 0.0, 8.0, 4.0] }];
     let holes = [];
@@ -941,7 +934,7 @@ fn glass_over_a_source_is_glass_over_the_same_frame() {
 
 #[test]
 fn a_held_picture_keeps_its_blur_until_a_refresh() {
-    let Some(mut r) = rig(160, 120) else { return };
+    let mut r = rig(160, 120);
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Frosted);
     let glass = Glass::new();
@@ -976,7 +969,7 @@ fn a_held_picture_keeps_its_blur_until_a_refresh() {
 
 #[test]
 fn a_held_blur_waits_for_a_refresh() {
-    let Some(mut r) = rig(160, 120) else { return };
+    let mut r = rig(160, 120);
     let grey = r.backdrop(|_, _| [128; 3]);
     let s = plain(Material::Frosted);
     let glass = Glass::new();
@@ -1010,7 +1003,7 @@ fn a_held_blur_waits_for_a_refresh() {
 
 #[test]
 fn glass_on_two_outputs_keeps_each_outputs_damage() {
-    let Some(mut r) = rig(160, 120) else { return };
+    let mut r = rig(160, 120);
     let s = plain(Material::Frosted);
     let glass = Glass::new();
     let shapes = [Shape::rect(rect(30, 30, 100, 60))];
@@ -1057,7 +1050,7 @@ fn glass_on_two_outputs_keeps_each_outputs_damage() {
 
 #[test]
 fn only_frosted_glass_shows_the_streaks() {
-    let Some(mut r) = rig(640, 360) else { return };
+    let mut r = rig(640, 360);
     let black = r.backdrop(|_, _| [0; 3]);
     let mut lit = |material, streaks| {
         let s = Settings { material, streaks, ..Settings::default() };
@@ -1080,7 +1073,7 @@ fn only_frosted_glass_shows_the_streaks() {
 
 #[test]
 fn onyx_lays_its_streaks_over_the_lifted_glass_and_leaves_the_corners_clear() {
-    let Some(mut r) = rig(640, 360) else { return };
+    let mut r = rig(640, 360);
     for grey in [128u8, 255] {
         let back = r.backdrop(|_, _| [grey; 3]);
         let mut shot = |streaks| {
@@ -1108,7 +1101,7 @@ fn onyx_lays_its_streaks_over_the_lifted_glass_and_leaves_the_corners_clear() {
 #[test]
 fn every_output_pixel_shows_the_streak_along_its_own_diagonal() {
     for (w, h) in [(1280, 720), (641, 361)] {
-        let Some(mut r) = rig(w, h) else { return };
+        let mut r = rig(w, h);
         let black = r.backdrop(|_, _| [0; 3]);
         for (style, scale) in
             [(Style::Glass, 1.0), (Style::Glass, 1.5), (Style::Onyx, 1.0), (Style::Onyx, 2.0)]
@@ -1210,7 +1203,7 @@ fn a_turned_output_shows_the_glass_as_an_upright_one_does() {
     let s = Settings::default();
     // Over detail, tinted; and over black, the streaks alone.
     let scenes: [Scene; 2] = [(detail, Some(Surface::Active)), (|_, _| [0; 3], None)];
-    let Some(mut upright) = rig(w, h) else { return };
+    let mut upright = rig(w, h);
     let mut want = Vec::new();
     for (paint, surface) in scenes {
         let back = upright.backdrop(paint);
@@ -1232,9 +1225,7 @@ fn a_turned_output_shows_the_glass_as_an_upright_one_does() {
         Transform::Flipped180,
         Transform::Flipped270,
     ] {
-        let Some(mut r) = rig_turned(w, h, t) else {
-            return;
-        };
+        let mut r = rig_turned(w, h, t);
         for ((paint, surface), want) in scenes.into_iter().zip(&want) {
             let back = r.backdrop(paint);
             let glass = Glass::new();
@@ -1260,17 +1251,13 @@ fn a_region_capture_shows_the_glass_in_place() {
     let origin: Point<i32, Physical> = (12, 8).into();
     let region: Size<i32, Physical> = (200, 136).into();
     for t in [Transform::Normal, Transform::_90] {
-        let Some(mut whole) = rig_turned(w, h, t) else {
-            return;
-        };
+        let mut whole = rig_turned(w, h, t);
         let back = whole.backdrop(detail);
         let glass = Glass::new();
         let el = turned_glass(&whole.fx, &glass, whole.size, &s, Some(Surface::Active));
         let full = seen(&mut whole, &[El::Glass(el), El::Back(back_element(&back))]);
 
-        let Some(mut part) = rig_turned(region.w, region.h, t) else {
-            return;
-        };
+        let mut part = rig_turned(region.w, region.h, t);
         let back = part.backdrop_of((w, h).into(), detail);
         let glass = Glass::new();
         let el = turned_glass(&part.fx, &glass, (w, h).into(), &s, Some(Surface::Active));
@@ -1322,7 +1309,7 @@ fn molten_and_frosted(
 
 #[test]
 fn molten_bends_what_lies_past_its_edge_into_it() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     // Dark above the glass, white from 4 px above its top edge down.
     let back = r.backdrop(|_, y| if y < 26 { [0; 3] } else { [255; 3] });
     let shapes = [Shape::rect(rect(40, 30, 120, 60))];
@@ -1337,7 +1324,7 @@ fn molten_bends_what_lies_past_its_edge_into_it() {
 
 #[test]
 fn molten_lights_a_rim_except_on_the_output_border() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     let grey = r.backdrop(|_, _| [100; 3]);
     // A bar along the output's bottom: its top edge bends, the others lie
     // on the border.
@@ -1361,7 +1348,7 @@ fn molten_lights_a_rim_except_on_the_output_border() {
 
 #[test]
 fn molten_lights_its_edges_from_up_and_to_the_left() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     let grey = r.backdrop(|_, _| [100; 3]);
     let shapes = [Shape::rect(rect(40, 30, 120, 60))];
     let (molten, _) = molten_and_frosted(&mut r, &grey, &shapes);
@@ -1374,7 +1361,7 @@ fn molten_lights_its_edges_from_up_and_to_the_left() {
 
 #[test]
 fn molten_splits_colours_where_it_bends_and_saturates_the_rest() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     // Dark above, white from 4 px above the glass's top edge down: 13 px
     // in, green reads the line, red from past it, blue from short of it.
     let back = r.backdrop(|_, y| if y < 26 { [0; 3] } else { [255; 3] });
@@ -1414,7 +1401,7 @@ fn quadrants(r: &mut Rig) -> GlesTexture {
 
 #[test]
 fn an_unturned_card_shows_its_picture_scaled_into_place() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     // Twice the size, top-left at (20, 10): 128x96.
@@ -1437,7 +1424,7 @@ fn an_unturned_card_shows_its_picture_scaled_into_place() {
 
 #[test]
 fn a_card_damages_the_frame_only_when_its_map_alpha_or_picture_changes() {
-    let Some(mut r) = rig(200, 120) else { return };
+    let mut r = rig(200, 120);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     let m = Homography([[2.0, 0.0, 20.0], [0.0, 2.0, 10.0], [0.0, 0.0, 1.0]]);
@@ -1458,7 +1445,7 @@ fn a_card_damages_the_frame_only_when_its_map_alpha_or_picture_changes() {
 
 #[test]
 fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
-    let Some(mut r) = rig(320, 240) else { return };
+    let mut r = rig(320, 240);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     let area = reprisekit::raster::Rect::new(0, 0, 320, 240);
@@ -1487,7 +1474,7 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
 
 #[test]
 fn a_half_faded_card_is_half_as_bright() {
-    let Some(mut r) = rig(100, 80) else { return };
+    let mut r = rig(100, 80);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     let m = Homography([[1.0, 0.0, 10.0], [0.0, 1.0, 10.0], [0.0, 0.0, 1.0]]);
@@ -1500,7 +1487,7 @@ fn a_half_faded_card_is_half_as_bright() {
 
 #[test]
 fn a_card_fades_its_pictures_glass_toward_clear_and_keeps_the_rest() {
-    let Some(mut r) = rig(40, 20) else { return };
+    let mut r = rig(40, 20);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     // Left half glass (white at alpha 0.4, premultiplied), right half
     // opaque white.
@@ -1527,7 +1514,7 @@ fn a_card_fades_its_pictures_glass_toward_clear_and_keeps_the_rest() {
 
 #[test]
 fn a_card_draws_a_dark_one_pixel_outline_all_round_at_any_size() {
-    let Some(mut r) = rig(80, 40) else { return };
+    let mut r = rig(80, 40);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let bytes = vec![255u8; 64 * 32 * 4];
     let tex = r
@@ -1555,7 +1542,7 @@ fn a_card_draws_a_dark_one_pixel_outline_all_round_at_any_size() {
 
 #[test]
 fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
-    let Some(mut r) = rig(64, 48) else { return };
+    let mut r = rig(64, 48);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     if !fx.trilinear() {
         reprisekit::pins::skipped("no GLES 3, cards sample without mipmaps");
@@ -1588,7 +1575,7 @@ fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
 
 #[test]
 fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
-    let Some(mut r) = rig(240, 160) else { return };
+    let mut r = rig(240, 160);
     let ramp = |x: i32, y: i32| [(x * 2) as u8, (y * 3) as u8, (x + y) as u8];
     let shapes = [Shape { rect: rect(41, 31, 141, 91), radii: [14.0, 0.0, 8.0, 4.0] }];
     let holes = [rect(57, 55, 100, 51)];
@@ -1684,7 +1671,7 @@ fn placed_backdrop(
 #[test]
 fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
     let (w, h) = (960, 600);
-    let Some(mut r) = rig(w, h) else { return };
+    let mut r = rig(w, h);
     let black = r.backdrop(|_, _| [0; 3]);
     type Holed = (Rectangle<i32, Physical>, Vec<Rectangle<i32, Physical>>);
     let glasses: [Holed; 2] =

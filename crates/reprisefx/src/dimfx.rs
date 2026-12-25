@@ -76,10 +76,7 @@ mod tests {
 
     #[test]
     fn every_grey_under_a_colour_is_within_a_level_of_the_colour_blended_over_it() {
-        let mut r = match headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut r = headless::renderer();
         let fx = DimFx::new(&mut r).unwrap();
         let bytes: Vec<u8> =
             (0..=255u8).flat_map(|v| [v, 255 - v, v.wrapping_mul(7), 255]).collect();

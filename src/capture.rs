@@ -2366,10 +2366,7 @@ mod tests {
 
     #[test]
     fn moving_a_window_damages_only_its_old_and_new_place() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = Harness::new();
         let output = h.output("TEST-1", 1280, 720);
         let mut c = h.connect();
@@ -2395,10 +2392,7 @@ mod tests {
 
     #[test]
     fn a_menu_the_compositor_opens_is_damage() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = Harness::new();
         let output = h.output("TEST-1", 1280, 720);
         h.dispatch();
@@ -2418,10 +2412,7 @@ mod tests {
 
     #[test]
     fn a_pointer_drawn_in_damages_where_it_was_and_where_it_is() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let mut h = Harness::new();
         let output = h.output("TEST-1", 1280, 720);
         h.dispatch();
@@ -2475,10 +2466,7 @@ mod tests {
 
     #[test]
     fn a_frame_draws_only_its_region_and_leaves_the_rest_of_the_buffer() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let size = (64, 48);
         let view: View = (Size::new(64, 48), 1.0, Transform::Normal);
         let stale = Color32F::new(0.0, 0.0, 1.0, 1.0);
@@ -2502,10 +2490,7 @@ mod tests {
 
     #[test]
     fn overlapping_parts_of_the_region_blend_a_translucent_element_once() {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let size = (32, 32);
         let view: View = (Size::new(32, 32), 1.0, Transform::Normal);
         let mut texture = filled(&mut renderer, size, CLEAR);
@@ -2709,15 +2694,11 @@ mod tests {
         assert_eq!(cached(&h), [2, 4, 0], "a closed session's caches go with it");
     }
 
-    /// None without a renderer.
-    fn drawing() -> Option<Harness> {
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return None;
-        };
+    fn drawing() -> Harness {
+        let renderer = reprisefx::headless::renderer();
         let mut h = Harness::new();
         h.state.captures.renderer = Some(renderer);
-        Some(h)
+        h
     }
 
     #[test]
@@ -2725,7 +2706,7 @@ mod tests {
         const UNWRITTEN: u32 = 0xdead_beef;
         let mut pictures = Vec::new();
         for after in [false, true] {
-            let Some(mut h) = drawing() else { return };
+            let mut h = drawing();
             let renderer = h.state.captures.renderer.as_mut().expect("drawing");
             crate::readback::set_after_render(renderer, after);
             assert_eq!(
@@ -2766,7 +2747,7 @@ mod tests {
     #[test]
     fn a_screenshots_memory_is_given_back_once_its_buffers_expire_but_not_under_a_share() {
         let later = || Instant::now() + crate::readback::IDLE;
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut session = client.ext_session(&mut h);
@@ -2788,7 +2769,7 @@ mod tests {
 
     #[test]
     fn a_waiting_copy_with_damage_retried_with_nothing_new_asks_for_no_frame() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let buffer = client.buffer();
@@ -2821,7 +2802,7 @@ mod tests {
 
     #[test]
     fn a_frame_only_the_pointer_changed_fills_only_captures_that_draw_the_pointer() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut bare = client.ext_session(&mut h);
@@ -2850,7 +2831,7 @@ mod tests {
     #[test]
     fn an_empty_frame_fills_the_captures_waiting_on_its_monitor_and_a_lost_one_leaves_them_owed() {
         use super::{Drew, Ended, frame_ended};
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
@@ -2873,7 +2854,7 @@ mod tests {
 
     #[test]
     fn a_frame_with_nothing_new_for_its_buffer_waits_for_a_change() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
@@ -2896,7 +2877,7 @@ mod tests {
 
     #[test]
     fn a_tick_only_the_pointer_asked_for_shows_a_virtual_screens_captures_nothing_new() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let o = remote_screen(&mut h);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
@@ -2916,7 +2897,7 @@ mod tests {
 
     #[test]
     fn a_scene_edit_that_asked_no_frame_shows_on_a_virtual_screens_next_pointer_tick() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let o = remote_screen(&mut h);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
@@ -2938,7 +2919,7 @@ mod tests {
         use wayland_protocols::wp::fifo::v1::client::{
             wp_fifo_manager_v1::WpFifoManagerV1, wp_fifo_v1::WpFifoV1,
         };
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 1;
         let o = remote_screen(&mut h);
         let mut c = h.connect();
@@ -2973,7 +2954,7 @@ mod tests {
 
     #[test]
     fn a_waiting_copy_is_let_go_once_its_frame_or_its_client_goes() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let buffer = client.buffer();
@@ -3053,7 +3034,7 @@ mod tests {
 
     #[test]
     fn a_frame_between_a_wlr_recorders_copies_reports_the_capture_rate_until_the_hold_runs_out() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
         let mut c = h.connect();
@@ -3083,7 +3064,7 @@ mod tests {
 
     #[test]
     fn stopping_a_wlr_recorder_fails_its_waiting_copy_and_ends_the_recording_at_once() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         record_twice(&mut h, &mut client);
@@ -3101,7 +3082,7 @@ mod tests {
 
     #[test]
     fn a_wlr_recording_stays_bordered_while_its_copy_waits_out_a_still_spell_and_after_it_fills() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let o = remote_screen(&mut h);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "still", 20, 20);
@@ -3128,7 +3109,7 @@ mod tests {
 
     #[test]
     fn a_single_wlr_copy_whose_client_keeps_its_manager_leaves_a_virtual_screen_at_one_a_second() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
         let mut c = h.connect();
@@ -3151,7 +3132,7 @@ mod tests {
     #[test]
     fn a_wlr_recorder_that_destroys_its_manager_leaves_a_virtual_screen_at_one_a_second_past_the_hold()
      {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
         let mut c = h.connect();
@@ -3169,7 +3150,7 @@ mod tests {
 
     #[test]
     fn captures_waiting_on_an_idle_virtual_screen_ask_for_no_tick_and_a_change_fills_them() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let _o = remote_screen(&mut h);
         let mut client = h.connect_capture((64, 48));
         let mut ext = client.ext_session(&mut h);
@@ -3214,7 +3195,7 @@ mod tests {
 
     #[test]
     fn a_frame_asked_after_one_withdrawn_while_it_waited_is_filled_at_once() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         let _o = remote_screen(&mut h);
         let mut client = h.connect_capture((64, 48));
         let mut ext = client.ext_session(&mut h);
@@ -3248,7 +3229,7 @@ mod tests {
 
     #[test]
     fn a_copy_with_damage_that_waits_asks_its_monitor_for_a_pointer_frame() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let buffer = client.buffer();
@@ -3271,7 +3252,7 @@ mod tests {
 
     #[test]
     fn a_copy_with_damage_into_a_buffer_whose_copy_is_on_its_way_comes_whole_at_once() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let buffer = client.buffer();
@@ -3291,7 +3272,7 @@ mod tests {
 
     #[test]
     fn a_destroyed_buffer_a_wlr_copy_filled_is_let_go() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let buffer = client.buffer();
@@ -3338,7 +3319,7 @@ mod tests {
 
     #[test]
     fn a_window_frame_destroyed_while_drawn_leaves_the_next_filled_at_once() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 200, 100);
@@ -3461,7 +3442,7 @@ mod tests {
     impl WindowStream {
         /// A 200x100 window in 0x204060.
         fn new() -> Option<WindowStream> {
-            let mut h = drawing()?;
+            let mut h = drawing();
             h.output("TEST-1", 1024, 768);
             Some(WindowStream::on(h))
         }
@@ -3580,9 +3561,7 @@ mod tests {
 
     #[test]
     fn a_window_locked_on_the_remote_side_stays_blank_as_lock_mode_ends() {
-        let Ok(renderer) = reprisefx::headless::renderer() else {
-            return reprisekit::pins::skipped("no renderer");
-        };
+        let renderer = reprisefx::headless::renderer();
         let (mut h, mut portal, lock) = crate::console::tests::in_lock_mode();
         h.state.captures.renderer = Some(renderer);
         let mut s = WindowStream::on(h);
@@ -3601,7 +3580,7 @@ mod tests {
 
     #[test]
     fn a_window_capture_that_starts_under_the_lock_shows_the_window_as_it_unlocks() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 1024, 768);
         let mut app = h.connect();
         let window = h.map_toplevel(&mut app, "test.app", 200, 100);
@@ -3670,7 +3649,7 @@ mod tests {
     #[test]
     fn a_framed_window_capture_draws_the_frame_around_the_client() {
         const UNWRITTEN: u32 = 0xdead_beef;
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 200, 100);
@@ -3694,7 +3673,7 @@ mod tests {
 
     #[test]
     fn a_framed_glass_window_capture_is_opaque_with_clear_corners() {
-        let Some(mut h) = drawing() else { return };
+        let mut h = drawing();
         h.state.config =
             crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
         h.output("TEST-1", 1024, 768);
@@ -3925,10 +3904,7 @@ mod tests {
     #[test]
     fn output_pixels_land_in_the_buffer_where_to_buffer_puts_them_under_every_transform() {
         use smithay::backend::renderer::damage::OutputDamageTracker;
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let id = Id::new();
         let r = rect(5, 3, 7, 4);
         let elements = [OutputElement::Border(solid(&id, (5, 3, 7, 4)))];
@@ -3986,10 +3962,7 @@ mod tests {
     /// `kept`: the glass caches last from frame to frame, as for an ext session among those copied
     /// last.
     fn glass_drawn_in_part_as_whole(kept: bool) {
-        let Ok(mut renderer) = reprisefx::headless::renderer() else {
-            reprisekit::pins::skipped("no renderer");
-            return;
-        };
+        let mut renderer = reprisefx::headless::renderer();
         let fx = reprisefx::GlassFx::new(&mut renderer).expect("the glass shaders compile");
         let size = (320, 200);
         let view: View = (Size::new(320, 200), 1.0, Transform::Normal);

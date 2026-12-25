@@ -188,10 +188,7 @@ mod tests {
 
     #[test]
     fn grey_takes_the_luma_of_each_pixel() {
-        let mut r = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut r = reprisefx::headless::renderer();
         let still = still(&mut r);
         let fx = reprisefx::ColorFx::new(&mut r).unwrap();
         let grey = grey_or_as_drawn(&mut r, Some(&fx), still);
@@ -200,10 +197,7 @@ mod tests {
 
     #[test]
     fn without_the_colour_program_the_still_shows_as_drawn() {
-        let mut r = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut r = reprisefx::headless::renderer();
         let still = still(&mut r);
         let shown = grey_or_as_drawn(&mut r, None, still);
         assert_pixels(&mut r, shown, [0xff3a_6ea5, 0xffff_0000]);

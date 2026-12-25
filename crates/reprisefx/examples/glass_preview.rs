@@ -76,7 +76,7 @@ impl Window {
 
 fn main() {
     let blur: u8 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(2);
-    let mut renderer = headless::renderer().expect("an EGL device");
+    let mut renderer = headless::renderer();
     let fx = GlassFx::new(&mut renderer).expect("the glass shaders compile");
 
     let mut bytes = Vec::with_capacity((W * H * 4) as usize);

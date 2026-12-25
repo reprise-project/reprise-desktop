@@ -848,17 +848,6 @@ mod tests {
         assert!(late.pan.is_some(), "after settling, a new focus pans");
     }
 
-    /// A GPU renderer, or None (the test then passes without one).
-    fn renderer() -> Option<GlesRenderer> {
-        match reprisefx::headless::renderer() {
-            Ok(r) => Some(r),
-            Err(e) => {
-                reprisekit::pins::skipped(&e);
-                None
-            }
-        }
-    }
-
     fn solid(
         at: (i32, i32),
         colour: [f32; 4],
@@ -877,9 +866,7 @@ mod tests {
 
     #[test]
     fn the_screen_shows_the_view_stretched_across_it() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         // The unzoomed picture: red on the left half, blue on the right.
         let red = [1.0, 0.0, 0.0, 1.0];
         let blue = [0.0, 0.0, 1.0, 1.0];
@@ -915,9 +902,7 @@ mod tests {
 
     #[test]
     fn the_filtered_screen_is_the_picture_through_the_matrix() {
-        let Some(mut r) = renderer() else {
-            return;
-        };
+        let mut r = reprisefx::headless::renderer();
         let colours = [
             [1.0, 0.0, 0.0, 1.0],
             [0.0, 0.6, 0.2, 1.0],

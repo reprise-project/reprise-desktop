@@ -1508,10 +1508,7 @@ mod tests {
     fn an_x11_cursor_takes_its_buffer_size_and_odd_hotspot_in_layout_pixels_at_either_client_scale()
     {
         for on in [false, true] {
-            let Ok(mut renderer) = reprisefx::headless::renderer() else {
-                reprisekit::pins::skipped("no renderer");
-                return;
-            };
+            let mut renderer = reprisefx::headless::renderer();
             let mut h = at_scale_2(on);
             let Some(x) = h.connect_x11() else {
                 return;

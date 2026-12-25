@@ -700,10 +700,7 @@ mod tests {
 
     #[test]
     fn every_variant_of_every_texture_shader_links() {
-        let mut renderer = match crate::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+        let mut renderer = crate::headless::renderer();
         let r = &mut renderer;
         let glass = Programs::compile(r).unwrap();
         let (step, normals, water) = compile_water(r).unwrap();
