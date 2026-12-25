@@ -1,14 +1,37 @@
 //! The Start Menu and Quick Launch pages with their Add Item and Rename dialogs.
 
+use crate::homeread::Then;
 use crate::registry::Page;
 use crate::{SettingsApp, additem, menupage, pages, quickpage, renamedlg, startmenu};
 use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::openwith;
 use reprisekit::controls::{grouplist, listbox, listview, treeview};
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 
 impl SettingsApp {
+    pub(crate) fn clear_recent(&mut self) {
+        let xbel = reprisefs::recent::xbel_path().unwrap_or_default();
+        let clear = move || repriseconf::statefile::clear_recent(&xbel);
+        let what = "clearing the recent items".to_string();
+        if let Some(cleared) = self.write_on_home(what, Then::RecentCleared, clear) {
+            self.recent_cleared(cleared);
+        }
+    }
+
+    pub(crate) fn recent_cleared(&mut self, cleared: std::io::Result<()>) {
+        match cleared {
+            Ok(()) => {
+                self.sheet.pages[Page::StartMenu.index()].set_enabled(menupage::CLEAR_RECENT, false)
+            }
+            Err(e) => {
+                log::warn!("recent items: {e}");
+                self.stay_open();
+                self.fail(&tr!("menuhost-recent-not-cleared", why = ioerr::why(&e)));
+            }
+        }
+    }
+
     pub(crate) fn menu_button(&mut self, id: &str) -> Reply {
         let (page, menu, cm) = (
             &mut self.sheet.pages[Page::StartMenu.index()],

@@ -56,7 +56,6 @@ struct Worker {
     done: mpsc::Receiver<()>,
 }
 
-/// Past the xbel lock's own two seconds, so a record waiting on the lock lands or gives up first.
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 
 impl Recent {
@@ -282,7 +281,7 @@ fn spawn(xbel: PathBuf, desktop: DesktopId, (reads, waker): ReadsTo) -> Option<W
                     .map(|(p, m)| (p.as_path(), Some(&entry), m.as_deref()))
                     .collect();
                 if let Err(e) = reprisefs::recent::record_at(&xbel, &opened) {
-                    log::warn!("recent files: could not record {batch:?}: {e}");
+                    log::warn!("recent files: could not record {} files: {e}", batch.len());
                 }
             }
             let files = match repriseconf::current().recent_files {

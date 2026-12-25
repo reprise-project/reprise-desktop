@@ -61,6 +61,7 @@ pub(crate) enum Then {
     /// [`SettingsApp::startup_added`] for the file Startup's Add... added.
     StartupAdded(PathBuf),
     ReaderLogon,
+    RecentCleared,
 }
 
 impl HomeWrites {
@@ -88,7 +89,7 @@ impl HomeWrites {
 
     /// One that a close past its wait says it drops.
     pub(crate) fn asked_out(&self) -> bool {
-        (self.out.iter()).any(|o| matches!(o.then, Then::StartupAdded(_) | Then::ReaderLogon))
+        self.out.iter().any(|o| !matches!(o.then, Then::Log | Then::State))
     }
 }
 
@@ -296,6 +297,7 @@ impl SettingsApp {
             match o.then {
                 Then::StartupAdded(path) => self.startup_added(&path, written),
                 Then::ReaderLogon => self.reader_logon_set(written),
+                Then::RecentCleared => self.recent_cleared(written),
                 Then::Log | Then::State => log_failed(&o.what, written),
             }
         }

@@ -3692,7 +3692,7 @@ impl Explorer {
             };
             let mime = reprisefs::apps::mime_of_in(&globs, doc);
             if let Err(e) = reprisefs::recent::record(&[(doc, app.as_ref(), mime.as_deref())]) {
-                log::warn!("recent files: could not record {}: {e}", doc.display());
+                log::warn!("recent files: could not record a file: {e}");
             }
         }
     }
@@ -3802,7 +3802,7 @@ impl Explorer {
                 {
                     let app = (open.app.as_ref()).and_then(|id| apps.iter().find(|a| a.id == *id));
                     if let Err(e) = reprisefs::recent::record(&[(&path, app, mime.as_deref())]) {
-                        log::warn!("recent files: could not record {}: {e}", path.display());
+                        log::warn!("recent files: could not record a file: {e}");
                     }
                 }
                 return match (open, how) {

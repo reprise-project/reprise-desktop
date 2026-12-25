@@ -256,6 +256,16 @@ impl State {
 mod tests {
     use reprisekit::controls::menu::MenuItem;
 
+    fn opened_in_mail(file: &std::path::Path) -> String {
+        format!(
+            "<xbel xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\">\
+             <bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\
+             <bookmark:application name=\"Mail\" exec=\"'mail %u'\" \
+             modified=\"2026-01-01T00:00:00Z\" count=\"1\"/></bookmark></xbel>",
+            file.display()
+        )
+    }
+
     #[test]
     fn a_task_buttons_window_menu_offers_the_programs_pinned_and_recent_files() {
         let dir = std::env::temp_dir().join(format!("reprise-recent-menu-{}", std::process::id()));
@@ -263,16 +273,7 @@ mod tests {
         let notes = dir.join("notes.txt");
         std::fs::write(&notes, "x").unwrap();
         let xbel = dir.join("recently-used.xbel");
-        std::fs::write(
-            &xbel,
-            format!(
-                "<xbel><bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\
-                 <bookmark:application name=\"Mail\" exec=\"'mail %u'\" \
-                 modified=\"2026-01-01T00:00:00Z\" count=\"1\"/></bookmark></xbel>",
-                notes.display()
-            ),
-        )
-        .unwrap();
+        std::fs::write(&xbel, opened_in_mail(&notes)).unwrap();
         let entry = |name: &str, exec: &str| {
             let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec} %f\n");
             let id = format!("{exec}.desktop").parse().unwrap();
@@ -333,16 +334,7 @@ mod tests {
         let notes = dir.join("notes.txt");
         std::fs::write(&notes, "x").unwrap();
         let xbel = dir.join("recently-used.xbel");
-        std::fs::write(
-            &xbel,
-            format!(
-                "<xbel><bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\
-                 <bookmark:application name=\"Mail\" exec=\"'mail %u'\" \
-                 modified=\"2026-01-01T00:00:00Z\" count=\"1\"/></bookmark></xbel>",
-                notes.display()
-            ),
-        )
-        .unwrap();
+        std::fs::write(&xbel, opened_in_mail(&notes)).unwrap();
         let text = "[Desktop Entry]\nType=Application\nName=Mail\nExec=mail %f\n";
         let mut h = crate::harness::Harness::new();
         h.output("o", 1024, 768);

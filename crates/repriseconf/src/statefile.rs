@@ -8,15 +8,17 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const DOCVIEW: &str = "docview";
 
-/// Clear Recent Items' part in the programs' state: empties Document Viewer's places.
-pub fn clear_recent() -> std::io::Result<()> {
-    clear_recent_at(&path(DOCVIEW))
+/// Clear Recent Items: empties the list `xbel` and Document Viewer's places.
+pub fn clear_recent(xbel: &Path) -> std::io::Result<()> {
+    clear_recent_at(xbel, &path(DOCVIEW))
 }
 
-/// [`clear_recent`] of the places at `file`, under the lock [`crate::edit_or_reset`] takes, so a
-/// viewer writing its list meanwhile cannot put the old list back.
-pub fn clear_recent_at(file: &Path) -> std::io::Result<()> {
-    crate::edit_or_reset(file, |_| Ok::<_, std::convert::Infallible>(String::new())).map(drop)
+/// Each also when the other fails. The places go under the lock [`crate::edit_or_reset`] takes, so
+/// a viewer writing its list meanwhile cannot put the old list back.
+fn clear_recent_at(xbel: &Path, places: &Path) -> std::io::Result<()> {
+    let listed = reprisefs::recent::clear_at(xbel);
+    let kept = crate::edit_or_reset(places, |_| Ok::<_, std::convert::Infallible>(String::new()));
+    listed.and(kept.map(drop))
 }
 
 pub fn path(name: &str) -> PathBuf {
@@ -142,14 +144,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_recent_empties_the_places_and_makes_no_file() {
+    fn clear_recent_empties_the_places_even_when_the_list_stays_and_makes_no_file() {
         let dir = std::env::temp_dir().join(format!("repriseconf-clear-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("reprise").join("docview.toml");
-        clear_recent_at(&file).unwrap();
+        clear_recent_at(&dir.join("list.xbel"), &file).unwrap();
         assert!(!file.exists(), "no file is made");
         std::fs::write(&file, "[[doc]]\npath = \"/a.pdf\"\n").unwrap();
-        clear_recent_at(&file).unwrap();
+        let no_list = &dir;
+        assert!(clear_recent_at(no_list, &file).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
         let _ = std::fs::remove_dir_all(&dir);
     }
