@@ -553,7 +553,6 @@ impl LabelledButton {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrayArrow {
     pub size: (i32, i32),
-    pub gap: i32,
     pub well_lead: i32,
     pub side_size: (Option<i32>, i32),
     pub side_gap: i32,
@@ -564,7 +563,6 @@ pub struct TrayArrow {
 impl TrayArrow {
     pub const CLASSIC: TrayArrow = TrayArrow {
         size: (16, 18),
-        gap: 1,
         well_lead: 1,
         side_size: (None, 16),
         side_gap: 1,

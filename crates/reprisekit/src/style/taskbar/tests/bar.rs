@@ -223,14 +223,12 @@ fn every_variant_sets_the_start_label_and_the_clock_as_blue_does() {
     for v in Variant::ALL {
         let s = style_for(v);
         let mut want = blue.start_text.clone();
-        if let Some(sh) = &mut want.shadow {
-            sh.color = v.scheme().inks.start_shadow;
-        }
+        want.shadow = Some(v.scheme().inks.start_shadow);
         assert_eq!(s.start_text, want, "{v:?}: the Start label");
         assert_eq!(s.taskbar, blue.taskbar, "{v:?}: the clock box and tray");
     }
     assert_eq!(
-        style_for(Variant::Ember).start_text.shadow.map(|sh| sh.color),
+        style_for(Variant::Ember).start_text.shadow,
         Some(Color::rgb(0x00, 0x00, 0x00)),
         "ember's label casts a black shadow"
     );

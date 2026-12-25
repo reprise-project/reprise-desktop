@@ -7,6 +7,10 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::trackbar::{Layout, boost_shade, boost_zone, vertical_ticks};
 
+const TICK_LEN: i32 = 3;
+/// Of the first and last tick on a vertical trackbar.
+const END_LEN_V: i32 = 4;
+
 /// Horizontal only.
 pub fn draw_trackbar(
     st: &Style,
@@ -33,7 +37,7 @@ pub fn draw_trackbar(
         if !lay.ticked || (m.sparse && i % lay.tick_every != 0 && !end) {
             continue;
         }
-        let len = if end { m.end_len } else { m.tick_len };
+        let len = if end { m.end_len } else { TICK_LEN };
         c.fill_rect(Rect::new(tx * s, base * s, g, len * g), m.ink);
     }
     if let (Some(shade), Some(full)) = (boost_shade(lay), lay.full_at) {
@@ -66,10 +70,10 @@ pub fn draw_vertical_trackbar(
     let state = if enabled { State::Normal } else { State::Disabled };
     st.draw(c, lay.channel.scaled(s), Part::TrackbarTrackV, state, g);
     let every = if m.sparse { lay.tick_every } else { 1 };
-    for tick in vertical_ticks(lay, every, m.tick_len, m.end_len_v) {
+    for tick in vertical_ticks(lay, every, TICK_LEN, END_LEN_V) {
         c.fill_rect(tick.scaled(s), m.ink);
     }
-    if let Some((shade, marks)) = boost_zone(lay, m.end_len_v) {
+    if let Some((shade, marks)) = boost_zone(lay, END_LEN_V) {
         let ink = if enabled { m.boost } else { m.ink };
         for r in std::iter::once(shade).chain(marks) {
             c.fill_rect(r.scaled(s), ink);
@@ -89,6 +93,7 @@ fn thumb_state(p: &Paint, enabled: bool, focused: bool, thumb: Interaction) -> S
 
 #[cfg(test)]
 mod tests {
+    use super::TICK_LEN;
     use crate::classic;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
@@ -102,7 +107,6 @@ mod tests {
 
     const SENTINEL: Color = Color::rgb(0x12, 0x34, 0x56);
     const TICK_Y: i32 = TrackMarks::LOW.tick_y;
-    const TICK_LEN: i32 = TrackMarks::LOW.tick_len;
     const TICK: Color = crate::blue::scheme::NAVY.inks.track_tick;
 
     fn blue(enabled: bool) -> (Canvas, trackbar::Layout) {

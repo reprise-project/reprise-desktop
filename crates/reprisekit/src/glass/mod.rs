@@ -752,15 +752,12 @@ fn caption_tabs(ink: [Color; 2]) -> crate::style::CaptionTabLook {
     let light = u32::from(c.r) + u32::from(c.g) + u32::from(c.b) > 3 * 0x80;
     let (wash, line) = if light { (black, white) } else { (white, black) };
     crate::style::CaptionTabLook {
-        radius: 3,
         selected: (wash, if light { 0x60 } else { 0x80 }),
         outline: (line, 0x50),
         hot: (wash, if light { 0x40 } else { 0x50 }),
         rest: (wash, if light { 0x20 } else { 0x28 }),
         ghost: (wash, if light { 0x50 } else { 0x60 }),
-        close: 14,
         close_hot: (white, if light { 0x50 } else { 0xA0 }),
-        close_held: (black, 0x30),
         other_ink: (ink[0], ink[1]),
     }
 }
@@ -867,9 +864,7 @@ fn track_marks(mode: Mode) -> TrackMarks {
 pub const TRACK_MARKS: TrackMarks = TrackMarks {
     drop: 0,
     tick_y: 21,
-    tick_len: 3,
     end_len: 4,
-    end_len_v: 4,
     sparse: true,
     ink: Color::rgb(0xC1, 0xC2, 0xC2),
     boost: Color::rgb(0xE0, 0x5E, 0x2C),
@@ -977,7 +972,6 @@ pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
 /// Restored, then maximized, where the band loses the left border and 4 rows of the top.
 pub const CAPTION_TITLE: CaptionTitle = CaptionTitle {
     icon: [(0, -1), (0, 3)],
-    text_x: 22,
     baseline: Some([11, 15]),
     glow: Some(paint::TITLE_GLOW),
 };
@@ -1481,7 +1475,7 @@ mod tests {
         let mut c = Canvas::new(g.total.0 as u32, g.client.y as u32);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
         c.blit_canvas(0, 0, &f);
-        let x0 = g.caption.x + CAPTION_TITLE.text_x;
+        let x0 = g.caption.x + crate::style::TITLE_X;
         let x1 = x0 + text.measure(title, false, st.caption_text.size_px);
         let luma = |p: u32| {
             let ch = |s: u32| f64::from((p >> s) & 0xFF);

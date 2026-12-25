@@ -1293,7 +1293,7 @@ pub fn draw_caption_tab(
 /// button.
 pub fn caption_tab_close(p: &Paint, m: &crate::theme::Metrics, grow: i32) -> (i32, i32) {
     match p.look.style().and_then(|st| st.caption_tabs) {
-        Some(l) => ((l.close + grow) * p.s, (l.close + grow) * p.s),
+        Some(_) => [(styled::captiontab::CLOSE + grow) * p.s; 2].into(),
         None => (m.caption_button_width, m.caption_button_height),
     }
 }

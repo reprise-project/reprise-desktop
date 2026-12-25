@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use crate::metrics::{ControlMetrics, StartMenuMetrics};
 use crate::raster::Insets;
 use crate::raster::Rect;
-use crate::style::{Part, PartImage, Shadow, SoftShadow, State, Style, TextSpec, TrackMarks};
+use crate::style::{Part, PartImage, State, Style, TextSpec, TrackMarks};
 use crate::taskbar::{ClockBox, LabelledButton, StartMenuDock, TaskbarShape, TrayArrow};
 use crate::theme::{Color, Metrics};
 use reprisexdg::mutex::lock;
@@ -271,15 +271,12 @@ fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook 
     let (wash, a) =
         if light { (white, [0x40, 0x24, 0x30, 0x48]) } else { (black, [0x18, 0x10, 0x14, 0x20]) };
     crate::style::CaptionTabLook {
-        radius: 3,
         selected: (wash, a[0]),
         outline: (white, if light { 0x80 } else { 0x60 }),
         hot: (wash, a[1]),
         rest: (wash, 0),
         ghost: (wash, a[2]),
-        close: 14,
         close_hot: (wash, a[3]),
-        close_held: (black, 0x30),
         other_ink: (title.inactive, title.inactive),
     }
 }
@@ -360,7 +357,7 @@ fn caption_text(v: Tone) -> TextSpec {
         full_hinting: true,
         color: s.inks.title,
         inactive: s.inks.title_inactive,
-        shadow: Some(Shadow { color: s.inks.title_shadow, dx: 1, dy: 1, soft: None }),
+        shadow: Some(s.inks.title_shadow),
         ink_gamma: 1.0,
     }
 }
@@ -378,12 +375,7 @@ fn start_text(v: Tone) -> TextSpec {
         full_hinting: true,
         color: scheme::LIT_INK,
         inactive: scheme::LIT_INK,
-        shadow: Some(Shadow {
-            color: v.scheme().inks.start_shadow,
-            dx: 1,
-            dy: 1,
-            soft: Some(SoftShadow { size: 4, gain: (3, 2) }),
-        }),
+        shadow: Some(v.scheme().inks.start_shadow),
         ink_gamma: 0.5,
     }
 }
@@ -403,7 +395,6 @@ fn taskbar_shape() -> TaskbarShape {
         side_tray_inset: 0,
         tray_arrow: Some(TrayArrow {
             size: (19, 19),
-            gap: 1,
             well_lead: -9,
             side_size: (Some(19), 19),
             side_gap: 2,

@@ -40,9 +40,7 @@ impl GroupLabel {
 pub struct TrackMarks {
     pub drop: i32,
     pub tick_y: i32,
-    pub tick_len: i32,
     pub end_len: i32,
-    pub end_len_v: i32,
     pub sparse: bool,
     pub ink: Color,
     /// A volume slider's channel past 100 % and its marks at 100 %.
@@ -53,9 +51,7 @@ impl TrackMarks {
     pub const LOW: TrackMarks = TrackMarks {
         drop: 1,
         tick_y: 23,
-        tick_len: 3,
         end_len: 3,
-        end_len_v: 4,
         sparse: false,
         ink: Color::rgb(0x80, 0x80, 0x80),
         boost: Color::rgb(0xF0, 0x8A, 0x24),
@@ -160,15 +156,12 @@ impl SelectionBox {
 /// Colours are (colour, alpha); sizes are logical px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaptionTabLook {
-    pub radius: i32,
     pub selected: (Color, u8),
     pub outline: (Color, u8),
     pub hot: (Color, u8),
     pub rest: (Color, u8),
     pub ghost: (Color, u8),
-    pub close: i32,
     pub close_hot: (Color, u8),
-    pub close_held: (Color, u8),
     pub other_ink: (Color, Color),
 }
 

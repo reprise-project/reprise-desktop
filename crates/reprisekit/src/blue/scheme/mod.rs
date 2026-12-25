@@ -395,7 +395,7 @@ mod tests {
         let st = style_for(v);
         let ink = |p, s| st.text_color(p, s).unwrap();
         let task = |s| st.text_color(Part::TaskButton, s).unwrap_or(st.bar_text);
-        let shadow = |t: &crate::style::TextSpec| t.shadow.as_ref().unwrap().color;
+        let shadow = |t: &crate::style::TextSpec| t.shadow.unwrap();
         vec![
             st.caption_text.color,
             st.caption_text.inactive,

@@ -1,7 +1,7 @@
 use crate::frame::{ButtonSet, CaptionButton, FrameGeometry, FrameState, Glow};
 use crate::icon;
 use crate::raster::{Canvas, Rect};
-use crate::style::{GlowMask, Part, State, Style, TitleGlow};
+use crate::style::{GlowMask, Part, SHADOW_OFF, State, Style, TITLE_X, TitleGlow};
 use crate::text::{Align, Contrast, TextRenderer};
 use crate::theme::{Color, Theme};
 
@@ -106,13 +106,13 @@ pub(crate) fn draw_client_glass(
 /// From the caption's left edge, beside an icon `grow` px past its 100% edge, to the first caption
 /// button the frame has. In a joined group, a dialog's title runs past the empty cells to its close
 /// box.
-pub(crate) fn title_span(style: &Style, geom: &FrameGeometry, s: i32, grow: i32) -> (i32, i32) {
+pub(crate) fn title_span(geom: &FrameGeometry, s: i32, grow: i32) -> (i32, i32) {
     let drawn = (CaptionButton::ALL.into_iter().zip(geom.buttons))
         .filter(|&(b, _)| geom.chrome.buttons.has(b))
         .map(|(_, r)| r.x);
     let help = geom.chrome.help.then(|| geom.help_box().x);
     let end = drawn.chain(help).min().unwrap_or(geom.caption.right());
-    (geom.caption.x + style.caption_title.text_x * s + grow, end)
+    (geom.caption.x + TITLE_X * s + grow, end)
 }
 
 /// How far a fixed caption baseline moves at the text size: as far as a line centred in the
@@ -149,7 +149,7 @@ fn draw_title(
     let m = usize::from(state.maximized);
     let translucent = style.glass.is_some();
     let spec = &style.caption_text;
-    let (mut title_x, first_button_x) = title_span(style, geom, s, theme.metrics.icon_grow);
+    let (mut title_x, first_button_x) = title_span(geom, s, theme.metrics.icon_grow);
     let size = spec.size_px * s as u32;
     if style.centred_title {
         let tw = caption_text.measure(state.title, spec.bold, size);
@@ -226,10 +226,10 @@ fn draw_title(
         }
         return;
     }
-    if let Some(sh) = spec.shadow.as_ref().filter(|_| state.active) {
+    if let Some(shadow) = spec.shadow.filter(|_| state.active) {
         let shadow_rect = Rect::new(
-            title_rect.x + sh.dx * s,
-            title_rect.y + sh.dy * s,
+            title_rect.x + SHADOW_OFF * s,
+            title_rect.y + SHADOW_OFF * s,
             title_rect.width,
             title_rect.height,
         );
@@ -240,7 +240,7 @@ fn draw_title(
                 title_rect,
                 &shown.text,
                 spec.bold,
-                sh.color,
+                shadow,
                 Align::Left,
                 size,
             );
@@ -482,10 +482,9 @@ mod tests {
     #[test]
     fn a_blue_dialog_title_runs_to_its_close_box_or_its_help_box() {
         let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
         let span = |chrome| {
             let g = FrameGeometry::layout(&theme.metrics, 360, 100, false, chrome);
-            (title_span(s, &g, 1, 0).1, g)
+            (title_span(&g, 1, 0).1, g)
         };
         let (end, g) = span(Chrome::DIALOG);
         assert_eq!(end, g.button_rect(CaptionButton::Close).x, "a dialog's title ends at Close");
@@ -676,7 +675,7 @@ mod tests {
         if !text.has_face("Trebuchet MS") && !text.has_face("DejaVu Sans") {
             crate::pins::skip!("neither Trebuchet MS nor DejaVu Sans is installed");
         }
-        let shadow = s.caption_text.shadow.unwrap().color.argb();
+        let shadow = s.caption_text.shadow.unwrap().argb();
         let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
         let count = |c: &Canvas| {
             (0..g.client.y)
