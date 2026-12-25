@@ -230,7 +230,6 @@ Missing packages disable only their feature.
 **Portals and toolkits**
 
 - xdg-desktop-portal 1.19 or newer, for screen sharing, screenshots, remote desktop, Deskflow, global shortcuts, file dialogs, permissions, light or dark preference, and Flatpak drag-and-drop.
-- xdg-desktop-portal-wlr, for screen sharing and screenshot fallback.
 - xdg-desktop-portal-gtk, for GTK3 printing.
 - gnome-themes-extra, for the GTK3 dark theme.
 - Qt's desktop portal platform theme, for Reprise's file dialog and dark scheme in Qt programs (`[toolkits] qt_platform_theme = "auto"`). `qt6-base` and `qt5-base` carry it on Arch. On Ubuntu it is `qt6-xdgdesktopportal-platformtheme`, which the `.deb` recommends, and `qt5-xdgdesktopportal-platformtheme`.

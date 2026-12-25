@@ -93,9 +93,8 @@ const RESTORE_VERSION: u32 = 4;
 const KEPT: &str = "kept:";
 const ALLOWED: &str = "allowed:";
 
-/// Applications whose windows the picker never lists: the portals' own
-/// surfaces, including this program's dialog.
-const HIDDEN_APPS: [&str; 2] = ["reprise.portal", "xdg-desktop-portal-wlr"];
+/// The app id of this program's dialogs, which the picker never lists.
+const APP_ID: &str = "reprise.portal";
 
 pub(crate) type Results = HashMap<String, OwnedVariant>;
 
@@ -1894,10 +1893,7 @@ pub(crate) fn share_entries(
         for w in toplevels {
             // A toplevel with no title is a hidden helper surface (the
             // gtk portal keeps one), and our own dialogs are not on offer.
-            if w.identifier.is_empty()
-                || w.title.is_empty()
-                || HIDDEN_APPS.contains(&w.app_id.as_str())
-            {
+            if w.identifier.is_empty() || w.title.is_empty() || w.app_id == APP_ID {
                 continue;
             }
             entries.push(picker::Entry {
