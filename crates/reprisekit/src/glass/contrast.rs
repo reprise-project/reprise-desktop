@@ -1256,6 +1256,10 @@ mod tests {
                             Part::CloseButton,
                             Part::HelpButton,
                         ] {
+                            // `glass/contrast` pins these.
+                            if (frame, at) == (Frame::Rounded, "") && part != Part::HelpButton {
+                                continue;
+                            }
                             let img = st.part(part).expect("the part is drawn");
                             let square = if frame == Frame::Square { " Square" } else { "" };
                             let key = format!("{look:?}{square} {}{at} {part:?} @{d}", c.name());
@@ -1265,7 +1269,7 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("glass/contrast_sides", &got);
+        crate::pins::check_onyx_apart("glass/contrast_sides", &got);
     }
 
     #[test]
@@ -2369,7 +2373,7 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("glass/contrast", &got);
+        crate::pins::check_onyx_apart("glass/contrast", &got);
     }
 
     fn small_bar(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
@@ -2483,7 +2487,7 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("glass/contrast_list_frame", &got);
+        crate::pins::check_onyx_apart("glass/contrast_list_frame", &got);
     }
 
     #[test]
@@ -2522,7 +2526,7 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("glass/contrast_scroll_track", &got);
+        crate::pins::check_onyx_apart("glass/contrast_scroll_track", &got);
     }
 
     #[test]
