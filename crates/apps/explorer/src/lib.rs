@@ -2394,7 +2394,6 @@ impl Explorer {
         ctx: &mut Ctx,
         list: impl FnOnce(&mut Self, &mut Ctx) -> Reply,
     ) -> Reply {
-        self.note_renames();
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
         let listed: Vec<PathBuf> = match chosen.is_empty() {
             true => Vec::new(),
@@ -2412,12 +2411,10 @@ impl Explorer {
         // The listing drops the selection for a moment, and the note with it.
         let said = self.start_menu_said.take();
         let reply = list(self, ctx);
-        let kept: Vec<PathBuf> = chosen.iter().map(|p| self.now_at(p)).collect();
-        let focused = focused.map(|(p, placed)| (self.now_at(&p), placed));
-        self.reselect(&kept, focused);
+        self.reselect(&chosen, focused);
         self.start_menu_said = said;
         if let Some((path, ed)) = editing
-            && let Some(j) = self.index_of(&self.now_at(&path))
+            && let Some(j) = self.index_of(&path)
         {
             self.sv.edit = Some((j, ed));
         }
@@ -2426,23 +2423,6 @@ impl Explorer {
         self.departures.spend();
         self.refresh_chrome(ctx);
         reply
-    }
-
-    /// Takes in the renames the folder watch saw since the last call.
-    fn note_renames(&mut self) {
-        if let Some(watch) = &mut self.watch {
-            self.departures.renamed(watch.take_renames());
-        }
-    }
-
-    /// The path the entry once listed at `path` has now: the one it was renamed to, once `path`
-    /// is listed no more.
-    fn now_at(&self, path: &Path) -> PathBuf {
-        let to = match self.index_of(path) {
-            Some(_) => None,
-            None => self.departures.new_name(path),
-        };
-        to.unwrap_or(path).to_path_buf()
     }
 
     /// After a re-listing that dropped every entry of the selection `chosen` of the listing
@@ -2792,10 +2772,6 @@ impl Explorer {
             }
             _ => Reply::none(),
         };
-        // The watch set again below forgets them.
-        if !moved {
-            self.note_renames();
-        }
         if let Some(w) = self.watch.as_mut() {
             match place.path() {
                 Some(_) if place == Place::RecycleBin => {
