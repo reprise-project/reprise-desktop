@@ -5811,6 +5811,7 @@ dependencies = [
 name = "reprise-settings"
 version = "0.1.0"
 dependencies = [
+ "gio",
  "image",
  "inotify",
  "log",
