@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use repriseapp::detailslist::List;
+use repriseapp::keys::dialog_input;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::services::{Failed, Manager, Reread, Verb};
@@ -363,18 +364,8 @@ impl TaskMgr {
         let Some(l) = self.svc.log.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => servicelog::Outcome::Close,
-            Event::Blink => {
-                l.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::form_input(&mut l.form, &ev, ctx) {
-                Some(e) => l.event(e),
-                None => return Reply::none(),
-            },
-        };
-        match out {
+        let e = dialog_input(&mut l.form, &ev, ctx);
+        match l.event(e) {
             servicelog::Outcome::None => Reply::none(),
             servicelog::Outcome::Redraw => Reply::redraw(),
             servicelog::Outcome::Refresh => {
