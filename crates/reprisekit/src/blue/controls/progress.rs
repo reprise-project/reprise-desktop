@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn the_trough_has_round_clear_corners_without_a_dark_fringe() {
         for v in Variant::ALL.map(Tone::from) {
-            let rim = v.scheme().progress_bar.rim.argb();
+            let rim = v.scheme().progress_bar.down[0].1.argb();
             for d in [1, 2] {
                 let a = part(v, d, Part::ProgressBar).atlas;
                 let (w, h) = (TROUGH_W * d, TROUGH_H * d);
@@ -182,16 +182,16 @@ mod tests {
     fn the_trough_sinks_deeper_at_the_top_and_left() {
         let white = 0xFFFF_FFFF;
         for v in Variant::ALL.map(Tone::from) {
-            let f = &v.scheme().progress_bar;
+            let [rim, inner] = [0, 1].map(|i| v.scheme().progress_bar.down[i].1.argb());
             let a = part(v, 1, Part::ProgressBar).atlas;
             let mid = TROUGH_H / 2;
             assert_eq!(a.get(4, mid), white, "{v:?}: white behind the fill");
-            assert_eq!(a.get(0, mid), f.rim.argb(), "{v:?}: left rim");
-            assert_eq!(a.get(4, 0), f.rim.argb(), "{v:?}: top rim");
-            assert_eq!(a.get(1, mid), f.inner.argb(), "{v:?}: left inner ring");
-            assert_eq!(a.get(4, 1), f.inner.argb(), "{v:?}: top inner ring");
+            assert_eq!(a.get(0, mid), rim, "{v:?}: left rim");
+            assert_eq!(a.get(4, 0), rim, "{v:?}: top rim");
+            assert_eq!(a.get(1, mid), inner, "{v:?}: left inner ring");
+            assert_eq!(a.get(4, 1), inner, "{v:?}: top inner ring");
             let light = a.get(2, mid);
-            assert!(luma(light) > luma(f.inner.argb()), "{v:?}: second ring lighter");
+            assert!(luma(light) > luma(inner), "{v:?}: second ring lighter");
             assert!(luma(light) < luma(white), "{v:?}: second ring still shaded");
             assert_eq!(a.get(4, 2), light, "{v:?}: top second ring");
             assert_eq!(a.get(7, mid), light, "{v:?}: right ring is the light one");

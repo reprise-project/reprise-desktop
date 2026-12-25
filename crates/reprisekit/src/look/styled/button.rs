@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn a_blue_button_at_rest_has_a_dark_blue_border_on_a_white_to_grey_face() {
         let c = button("", NORMAL);
-        let rim = Variant::Blue.scheme().push_button.normal.rim.argb();
+        let rim = Variant::Blue.scheme().push_button.normal.across[0].1.argb();
         for (x, y) in [(10, 1), (1, 10), (73, 10), (10, 21)] {
             assert_eq!(c.get(x, y), rim, "the border at ({x}, {y})");
         }

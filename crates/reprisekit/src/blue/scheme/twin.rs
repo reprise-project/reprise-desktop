@@ -861,7 +861,7 @@ mod tests {
             ("Start", &light.start_button.normal, &dark.start_button.normal),
             ("close", &light.close_button.normal, &dark.close_button.normal),
         ] {
-            for (x, y) in pairs(a, b).chain([(a.inner, b.inner)]) {
+            for (x, y) in pairs(a, b) {
                 assert!(l(y) < l(x), "the {what}'s {x:?} goes deeper, got {y:?}");
                 assert!(chroma(y) <= chroma(x) + 1e-4, "the {what}'s {x:?} greys, got {y:?}");
                 if chroma(x) > 0.08 {
@@ -985,7 +985,7 @@ mod tests {
         for (v, _, d) in all() {
             let face = l(d.system.button_face);
             for (what, rim) in [
-                ("push button", d.push_button.normal.rim),
+                ("push button", d.push_button.normal.across[0].1),
                 ("check box", d.check_box.normal.rim),
                 ("radio", d.radio.normal.rim),
                 ("edit", d.edit_border.normal.rim),
@@ -998,7 +998,7 @@ mod tests {
                 );
             }
             let track = l(d.scroll_track_v.normal.across[1].1);
-            let thumb = l(d.scroll_thumb_v.normal.inner);
+            let thumb = body(&d.scroll_thumb_v.normal);
             assert!(track < thumb, "{v:?}: track {track} under thumb {thumb}");
             assert!(track < face, "{v:?}: the track is sunk into the dialog");
         }
@@ -1039,14 +1039,14 @@ mod tests {
         let hue = angle(light.task_pane.normal.inner);
         let (top, bottom) = (pane[0].1, pane[pane.len() - 1].1);
         assert!(l(top) > l(bottom), "the pane shades down");
-        for c in [top, bottom, header.across[0].1, body.inner] {
+        for c in [top, bottom, header.across[0].1, body.across[0].1] {
             assert!(l(c) < 0.36, "{c:?} is deep");
             assert!((angle(c) - hue).abs() < 0.05, "{c:?} keeps the pane's hue");
         }
         assert!(l(header.across[0].1) > l(top), "a title band stands above the pane");
-        assert!(l(body.inner) > l(top), "a group's body stands above the pane");
+        assert!(l(body.across[0].1) > l(top), "a group's body stands above the pane");
         let i = &d.inks;
-        for bg in [header.across[0].1, header.across[2].1, body.inner] {
+        for bg in [header.across[0].1, header.across[2].1, body.across[0].1] {
             for (what, ink) in [("title", i.task_title), ("link", i.task_link)] {
                 assert!(ink.contrast(bg) >= 4.5, "the {what} reads on {bg:?}");
             }

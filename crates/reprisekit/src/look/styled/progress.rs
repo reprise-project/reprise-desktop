@@ -144,7 +144,7 @@ mod tests {
         let r = Rect::new(3, 3, 101, 13);
         st.draw(&mut c, r, Part::ProgressBar, State::Normal, 1);
         let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
-        let rim = crate::blue::Variant::Blue.scheme().progress_bar.rim.argb();
+        let rim = crate::blue::Variant::Blue.scheme().progress_bar.down[0].1.argb();
         let blue = |p: u32| p & 0xFF;
         for (x, y) in [(0, 0), (100, 0), (0, 12), (100, 12)] {
             assert!(
