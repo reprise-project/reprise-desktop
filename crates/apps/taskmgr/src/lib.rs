@@ -996,6 +996,11 @@ impl TaskMgr {
         self.form_for = None;
         self.set_menus();
         self.want_readings();
+        match self.page() {
+            Page::Networking => self.send(worker::Cmd::Now),
+            Page::Applications => self.fill_while_slow(),
+            _ => {}
+        }
         self.services_shown();
         self.users_shown();
         if self.page() == Page::Networking {
@@ -1014,6 +1019,13 @@ impl TaskMgr {
         self.send(worker::Cmd::Gpu(apps || drm || sheets));
         self.send(worker::Cmd::Programs(apps));
         self.send(worker::Cmd::Net(self.wants_net()));
+    }
+
+    /// Samples now where the next sample would leave a reading just turned on blank for long.
+    pub(crate) fn fill_while_slow(&self) {
+        if matches!(self.speed, Speed::Low | Speed::Paused) {
+            self.send(worker::Cmd::Now);
+        }
     }
 
     fn wants_net(&self) -> bool {
@@ -2334,7 +2346,13 @@ impl App for TaskMgr {
             if let Some(d) = s.devices.as_mut() {
                 d.proc_gpu = apps || self.columns.order.iter().any(|c| c.reads_drm());
             }
-            self.worker = Some(worker::spawn(s, move || waker.wake()));
+            let w = worker::spawn(s, move || waker.wake());
+            if self.speed == Speed::Paused {
+                // A CPU share needs two readings.
+                let _ = w.tx.send(worker::Cmd::Now);
+                worker::sample_after(w.tx.clone(), Duration::from_secs(1));
+            }
+            self.worker = Some(w);
             self.follow_visibility();
         }
         repriseapp::Start::Continue
