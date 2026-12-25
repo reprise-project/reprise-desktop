@@ -65,7 +65,7 @@ pub mod trayart;
 mod twice;
 mod workspace;
 
-use crate::mutex::lock;
+use reprisexdg::mutex::lock;
 use std::sync::{Arc, Mutex};
 
 use crate::metrics::{ControlMetrics, PlacesMetrics, RebarMetrics};

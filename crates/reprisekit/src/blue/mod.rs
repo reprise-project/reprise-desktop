@@ -24,12 +24,12 @@ pub mod trayart;
 use std::sync::{Arc, Mutex};
 
 use crate::metrics::{ControlMetrics, FileDlgMetrics, StartMenuMetrics};
-use crate::mutex::lock;
 use crate::raster::Insets;
 use crate::raster::Rect;
 use crate::style::{Part, PartImage, Shadow, SoftShadow, State, Style, TextSpec, TrackMarks};
 use crate::taskbar::{ClockBox, LabelledButton, StartMenuDock, TaskbarShape, TrayArrow};
 use crate::theme::{Color, Metrics};
+use reprisexdg::mutex::lock;
 
 /// Env var carrying Blue's colour scheme to clients, spelled as [`Variant::as_str`], beside
 /// [`crate::interface::ENV`].

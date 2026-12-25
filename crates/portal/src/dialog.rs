@@ -14,6 +14,7 @@ use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
 use reprisebus::asker::Asker;
+use reprisebus::mutex::lock;
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -515,7 +516,7 @@ impl App for Prompt {
             let landed = job.landed.clone();
             reprisebus::thread::start("prompt-job", move || {
                 let done = run();
-                *landed.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
+                *lock(&landed) = Some(done);
                 waker.wake();
             });
         }
@@ -532,8 +533,7 @@ impl App for Prompt {
                 Reply { quit: true, ..Default::default() }
             }
             Event::Wake => {
-                let landed = (self.job.as_ref())
-                    .and_then(|j| j.landed.lock().unwrap_or_else(|e| e.into_inner()).take());
+                let landed = (self.job.as_ref()).and_then(|j| lock(&j.landed).take());
                 match landed {
                     Some(apply) => {
                         apply(&mut self.form);

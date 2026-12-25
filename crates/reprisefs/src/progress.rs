@@ -2,6 +2,7 @@
 //! pause and cancel. The job's thread writes a [`Meter`]; the host reads a [`Snapshot`].
 
 use crate::ops::Why;
+use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::cell::RefCell;
 use std::ffi::OsStr;
@@ -227,7 +228,7 @@ impl Meter {
             items: self.items.load(Ordering::Relaxed),
             total_items: self.total_items.load(Ordering::Relaxed),
             current: self.current.lock().map(|s| s.clone()).unwrap_or_default(),
-            resumed: *self.resumed.lock().unwrap_or_else(PoisonError::into_inner),
+            resumed: *lock(&self.resumed),
         }
     }
 
@@ -238,7 +239,7 @@ impl Meter {
             bytes: self.bytes.load(Ordering::Relaxed),
             items: self.items.load(Ordering::Relaxed),
         };
-        *self.resumed.lock().unwrap_or_else(PoisonError::into_inner) = Some(at);
+        *lock(&self.resumed) = Some(at);
     }
 
     pub fn set_paused(&self, on: bool) {
@@ -293,12 +294,12 @@ impl Meter {
     /// Whether the job's thread sleeps in a pause or a wait for a [`Decision`]. Read before a
     /// [`Meter::snapshot`], true means that snapshot stands until the next pause, answer or cancel.
     pub fn parked(&self) -> bool {
-        *self.parked.lock().unwrap_or_else(PoisonError::into_inner)
+        *lock(&self.parked)
     }
 
     /// Hold the job's thread while `wait` is true, asleep until a store [`Meter::wake`]s it.
     fn park(&self, mut wait: impl FnMut() -> bool) {
-        let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut parked = lock(&self.parked);
         let mut waited = false;
         while wait() {
             *parked = true;
@@ -313,7 +314,7 @@ impl Meter {
 
     /// Sleep while the job's thread is parked; true when it was.
     fn sleep_while_parked(&self) -> bool {
-        let parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        let parked = lock(&self.parked);
         let was = *parked;
         drop((self.unpark.wait_while(parked, |p| *p)).unwrap_or_else(PoisonError::into_inner));
         was
@@ -322,7 +323,7 @@ impl Meter {
     /// Run `store` and wake a parked job and [`watch`] to read it. The store runs under the lock
     /// the wait checks under, so the check sees all of it or none, and no store goes unseen.
     fn wake(&self, store: impl FnOnce()) {
-        let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut parked = lock(&self.parked);
         store();
         *parked = false;
         self.unpark.notify_all();
@@ -544,7 +545,7 @@ impl Meter {
     /// Keep `r`, a flush's result, when it is the job's first failed one ([`Meter::flush_error`]).
     pub(crate) fn flushed(&self, r: std::io::Result<()>) {
         if let Err(e) = r {
-            let mut first = self.flush_error.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut first = lock(&self.flush_error);
             if first.is_none() {
                 log::warn!("reprisefs: flushing a job's writes: {e}");
                 *first = Some(e);
@@ -554,7 +555,7 @@ impl Meter {
 
     /// Wait for the background flush [`Meter::wrote_file`] started, and keep its result.
     pub(crate) fn join_flush(&self) {
-        let h = (self.flushing.lock().unwrap_or_else(PoisonError::into_inner)).take();
+        let h = lock(&self.flushing).take();
         if let Some(h) = h {
             self.join(h);
         }
@@ -563,7 +564,7 @@ impl Meter {
     /// [`Meter::join_flush`], then take the first error any of the job's flushes met.
     pub(crate) fn flush_error(&self) -> Option<std::io::Error> {
         self.join_flush();
-        (self.flush_error.lock().unwrap_or_else(PoisonError::into_inner)).take()
+        lock(&self.flush_error).take()
     }
 }
 
@@ -596,7 +597,7 @@ impl Clock {
         match self {
             Clock::Real => Instant::now(),
             #[cfg(test)]
-            Clock::Held(at) => *at.lock().unwrap_or_else(PoisonError::into_inner),
+            Clock::Held(at) => *lock(at),
         }
     }
 
@@ -608,7 +609,7 @@ impl Clock {
     #[cfg(test)]
     pub(crate) fn advance(&self, by: Duration) {
         if let Clock::Held(at) = self {
-            *at.lock().unwrap_or_else(PoisonError::into_inner) += by;
+            *lock(at) += by;
         }
     }
 }

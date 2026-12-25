@@ -2,7 +2,7 @@
 //! per icon, scale, state and strength and kept here. It sits in `style` because core cannot reach
 //! the looks that paint it.
 
-use crate::mutex::lock;
+use reprisexdg::mutex::lock;
 use std::sync::{Arc, Mutex};
 
 use crate::raster::Canvas;

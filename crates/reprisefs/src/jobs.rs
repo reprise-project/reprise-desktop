@@ -23,7 +23,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
@@ -343,7 +343,7 @@ impl PutJob {
         let following: Arc<Mutex<Vec<usize>>> = Arc::default();
         let watch_following = following.clone();
         progress::watch(&meter, &ended, deadline, clock, "put", move |m| {
-            let mut give_up = give_up.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut give_up = lock(&give_up);
             let error = ops::PutError::NotResponding;
             let _ = watch_tx.send(match m.phase() {
                 _ if watch_checking.load(Ordering::Acquire) => PutEvent::Unchecked,
@@ -481,7 +481,7 @@ impl PutJob {
             // it is since.
             let mut retaken: Option<(usize, Replacing)> = None;
             let stays = |photo: &mut Photo, index: usize, why: String| {
-                (following.lock().unwrap_or_else(PoisonError::into_inner)).retain(|&i| i != index);
+                lock(&following).retain(|&i| i != index);
                 photo.stayed.push((items[index].src.clone(), why.clone()));
                 let how = Apart::Stays(why);
                 let _ = tx.send(PutEvent::Apart { index, how });
@@ -656,8 +656,7 @@ impl PutJob {
                 if let Ok(landing) = &r {
                     if let Some(p) = &mut photo {
                         p.landed.push((it.src.clone(), landing.name.clone()));
-                        (following.lock().unwrap_or_else(PoisonError::into_inner))
-                            .retain(|&i| i != index);
+                        lock(&following).retain(|&i| i != index);
                     } else if !files.is_empty() {
                         photo = Some(Photo {
                             there: there.is_some(),
@@ -666,7 +665,7 @@ impl PutJob {
                             stayed: Vec::new(),
                             cancelled: false,
                         });
-                        *following.lock().unwrap_or_else(PoisonError::into_inner) = files.clone();
+                        *lock(&following) = files.clone();
                         m.put_off_cancel(true);
                     }
                 }
@@ -939,7 +938,7 @@ impl Failures {
     /// Puts `m` in its asking state for `cause` and sends `failed`; false when the job ended or its host let
     /// go of it.
     fn send(&self, failed: PutEvent, cause: Cause, m: &Meter) -> bool {
-        let mut give_up = self.give_up.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut give_up = lock(&self.give_up);
         if !self.ended.load(Ordering::Acquire) {
             m.ask(cause);
             return self.tx.send(failed).is_ok();
@@ -1206,7 +1205,7 @@ fn free_stem(
 
 /// Takes the files out that were still to follow a photo.
 fn taken_out(following: &Mutex<Vec<usize>>) -> Vec<usize> {
-    std::mem::take(&mut *following.lock().unwrap_or_else(PoisonError::into_inner))
+    std::mem::take(&mut *lock(following))
 }
 
 fn stays_unanswered(index: usize) -> PutEvent {

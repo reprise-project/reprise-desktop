@@ -7,6 +7,7 @@
 use crate::document::{Format, same_file};
 use crate::{Ask, Notepad, WinId, ok_box};
 use repriseapp::stamp::{Seen, Stamp};
+use reprisebus::mutex::lock;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use reprisexdg::worker::{Answer, Worker};
@@ -14,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Before the save's box comes up. Tests wait as long as it takes.
@@ -93,7 +94,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
             Err(e) => return Found::Written(Err(e), None),
         };
         let ours = || {
-            let wrote = wrote.lock().unwrap_or_else(PoisonError::into_inner);
+            let wrote = lock(wrote);
             (wrote.as_ref()).and_then(|(w, s)| (w == p).then_some(*s))
         };
         let same = match now {
@@ -133,7 +134,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     let stamp = (written.as_ref().ok().and_then(Option::as_ref))
         .map(|m| Stamp::from(Seen::of(m)).holding(&bytes));
     if let Some(s) = stamp {
-        *wrote.lock().unwrap_or_else(PoisonError::into_inner) = Some((p.clone(), s));
+        *lock(wrote) = Some((p.clone(), s));
     }
     Found::Written(written.map(drop), stamp)
 }
@@ -143,7 +144,7 @@ impl Notepad {
     /// a change like any other.
     pub(crate) fn stamped_anew(&mut self, stamp: Option<Stamp>) {
         self.stamp = stamp;
-        *self.wrote.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *lock(&self.wrote) = None;
     }
 
     /// Runs the saves in order, waking the loop after each.

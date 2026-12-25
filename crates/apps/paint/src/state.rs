@@ -3,11 +3,11 @@
 
 use crate::Paint;
 use repriseapp::Reply;
+use reprisebus::mutex::lock;
 use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
 use toml_edit::{Array, DocumentMut, value};
 
 /// Before the start goes on without the custom colours and the recovery offers. Tests wait as long
@@ -69,7 +69,7 @@ impl Paint {
     pub(crate) fn load_custom(&mut self, path: PathBuf) {
         let read = path.clone();
         let late = self.custom_late.clone();
-        let land = move |c| *late.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
+        let land = move |c| *lock(&late) = Some(c);
         match (self.home()).ask_or_leave(
             "custom-colors",
             START_WAIT,
@@ -88,7 +88,7 @@ impl Paint {
         if self.edit_colors.is_some() {
             return;
         }
-        let landed = self.custom_late.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let landed = lock(&self.custom_late).take();
         if let Some(c) = landed
             && !self.custom_set
         {

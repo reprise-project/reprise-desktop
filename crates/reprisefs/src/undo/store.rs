@@ -42,6 +42,7 @@
 //! An entry of an unknown kind makes the whole history unreadable, so an older process beside a newer
 //! one starts over rather than reaching past it.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
@@ -49,7 +50,7 @@ use std::io::{self, Read, Seek, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -305,17 +306,13 @@ impl SharedUndo {
         self.file.as_ref().and(self.kept.clone())
     }
 
-    fn seen(&self) -> MutexGuard<'_, Seen> {
-        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn warn(&self, what: &str, e: &io::Error) {
         let file = self.file.as_deref().unwrap_or(Path::new("-"));
         log::warn!("reprisefs: undo history {}: {what}: {e}", file.display());
     }
 
     fn read<R>(&self, f: impl FnOnce(&UndoStack) -> R) -> R {
-        let mut seen = self.seen();
+        let mut seen = lock(&self.seen);
         if let Some(file) = &self.file
             && let Err(e) = seen.refresh(file, self.kept.as_deref())
         {
@@ -338,7 +335,7 @@ impl SharedUndo {
         f: impl FnOnce(&mut UndoStack) -> R,
         carried: impl FnOnce(&R) -> Vec<PathBuf>,
     ) -> io::Result<R> {
-        let mut seen = self.seen();
+        let mut seen = lock(&self.seen);
         let _lock = match &self.file {
             Some(file) => {
                 let lock = hold(&beside(file, ".lock"), Some(PATIENCE))?;
@@ -464,7 +461,7 @@ impl SharedUndo {
     /// locked.
     pub fn forget(&self) {
         let Some(file) = &self.file else {
-            *self.seen() = Seen::default();
+            *lock(&self.seen) = Seen::default();
             return;
         };
         let removed = hold(&beside(file, ".lock"), Some(PATIENCE)).and_then(|_lock| {
@@ -666,7 +663,7 @@ impl SharedUndo {
     /// Whether an entry puts the bin item `files` back; yes when the history cannot be read. `known`
     /// is what the last look found.
     fn needs(&self, known: &mut Needed, files: &Path) -> bool {
-        let mut seen = self.seen();
+        let mut seen = lock(&self.seen);
         if let Some(file) = &self.file
             && let Err(e) = seen.refresh(file, self.kept.as_deref())
         {
@@ -720,7 +717,7 @@ impl SharedUndo {
     /// Both heads from one read.
     pub fn heads(&self) -> Heads {
         let Some(file) = &self.file else {
-            let seen = self.seen();
+            let seen = lock(&self.seen);
             let undo = (seen.stack.entries.last()).and_then(|(id, u)| Some((*id, u.label()?)));
             return (undo, seen.stack.redo_head());
         };
@@ -895,14 +892,12 @@ impl SharedUndo {
 
     /// Whether an edit the lock kept out is still retried: a process that quits now loses it.
     pub fn retrying(&self) -> bool {
-        (self.retries.lock().unwrap_or_else(PoisonError::into_inner).iter())
-            .any(|h| !h.is_finished())
+        (lock(&self.retries).iter()).any(|h| !h.is_finished())
     }
 
     /// Waits for every retry to land or give up.
     pub fn settle(&self) {
-        let retries =
-            std::mem::take(&mut *self.retries.lock().unwrap_or_else(PoisonError::into_inner));
+        let retries = std::mem::take(&mut *lock(&self.retries));
         for h in retries {
             let _ = h.join();
         }
@@ -957,7 +952,7 @@ impl SharedUndo {
             drop(running);
         });
         match spawned {
-            Ok(h) => (self.retries.lock().unwrap_or_else(PoisonError::into_inner)).push(h),
+            Ok(h) => lock(&self.retries).push(h),
             Err(e) => self.warn("no thread to retry on", &e),
         }
     }
@@ -1835,7 +1830,7 @@ mod tests {
         assert!(new.take().is_none(), "nothing to undo");
         assert_eq!(old.put_back(undo, running, 0, None, Reversed::default()), None);
         new.push(Undoable::Copied("/z".into(), None));
-        assert_eq!(paths(&new.seen().stack), [PathBuf::from("/z")]);
+        assert_eq!(paths(&lock(&new.seen).stack), [PathBuf::from("/z")]);
     }
 
     #[test]
@@ -2003,7 +1998,7 @@ mod tests {
             a.push(u);
         }
         b.top(|_, _| ());
-        let (read, written) = (b.seen(), a.seen());
+        let (read, written) = (lock(&b.seen), lock(&a.seen));
         let (read, written) = (&read.stack, &written.stack);
         assert_eq!(format!("{:?}", read.entries), format!("{:?}", written.entries));
         assert_eq!((read.nonce, read.epoch, read.pushed), (written.nonce, 1, 14));

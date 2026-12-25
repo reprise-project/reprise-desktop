@@ -3,6 +3,7 @@
 //! an open home folder can only be opened. One listing of each home folder of /etc/passwd, and
 //! nothing below it.
 
+use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
@@ -10,7 +11,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 /// How long a list waits for the home folders it asks, and how long an answer that came later than
@@ -71,10 +72,6 @@ struct Asked {
 struct Homes(Mutex<HashMap<PathBuf, Asked>>);
 
 impl Homes {
-    fn lock(&self) -> MutexGuard<'_, HashMap<PathBuf, Asked>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// `read` of each of `homes` that answers within `wait`, and the last answer of the rest.
     /// `late` is told when one of those then answers something else.
     fn ask(
@@ -86,7 +83,7 @@ impl Homes {
     ) -> Vec<Home> {
         let (tx, rx) = channel();
         let mut waiting = 0;
-        let mut asked = self.lock();
+        let mut asked = lock(&self.0);
         for home in homes {
             let known = asked.entry(home.clone()).or_default();
             if known.out.is_some() || known.came.is_some_and(|at| at.elapsed() < WAIT) {
@@ -95,7 +92,7 @@ impl Homes {
             let (tx, at) = (tx.clone(), home.clone());
             let answer = move || {
                 let answer = read(&at);
-                let mut asked = self.lock();
+                let mut asked = lock(&self.0);
                 let known = asked.entry(at).or_default();
                 let told = known.out.take().unwrap_or_default();
                 let differs = known.last != answer;
@@ -125,7 +122,7 @@ impl Homes {
             waiting -= 1;
         }
         // An answer is noted and sent under the lock, so it is either in here or finds nobody waiting.
-        let mut asked = self.lock();
+        let mut asked = lock(&self.0);
         drop(rx);
         let mut answer = |home: &PathBuf| {
             let known = asked.get_mut(home)?;
@@ -357,13 +354,13 @@ mod tests {
         // One round: a list that stops waiting, and then the answer.
         let round = || {
             let hung = SLOW.lock().unwrap();
-            for known in HOMES.lock().values_mut() {
+            for known in lock(&HOMES.0).values_mut() {
                 known.came = None;
             }
             let shown = HOMES.ask(&homes, read, Duration::from_millis(50), &late).remove(0);
             drop(hung);
             let start = Instant::now();
-            while HOMES.lock()[&homes[0]].out.is_some() && start.elapsed() < long {
+            while lock(&HOMES.0)[&homes[0]].out.is_some() && start.elapsed() < long {
                 std::thread::sleep(Duration::from_millis(5));
             }
             shown

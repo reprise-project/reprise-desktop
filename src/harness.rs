@@ -1,6 +1,7 @@
 //! A headless [`State`] for tests: no backend, listening socket or session bus. Outputs go in as
 //! a driven connector's do ([`Harness::output`]); clients connect over a socket pair.
 
+use reprisebus::mutex::lock;
 use std::{os::fd::AsFd, os::unix::net::UnixStream, sync::Arc, time::Duration};
 
 use smithay::{
@@ -3020,7 +3021,7 @@ impl wc::Dispatch<zxdg_exported_v1::ZxdgExportedV1, ForeignHandle> for ClientSid
         let zxdg_exported_v1::Event::Handle { handle } = ev else {
             return;
         };
-        *crate::mutex::lock(heard) = Some(handle);
+        *reprisebus::mutex::lock(heard) = Some(handle);
     }
 }
 
@@ -3036,7 +3037,7 @@ impl wc::Dispatch<zxdg_exported_v2::ZxdgExportedV2, ForeignHandle> for ClientSid
         let zxdg_exported_v2::Event::Handle { handle } = ev else {
             return;
         };
-        *crate::mutex::lock(heard) = Some(handle);
+        *reprisebus::mutex::lock(heard) = Some(handle);
     }
 }
 
@@ -3052,7 +3053,7 @@ impl wc::Dispatch<input_client::reprise_x11_export_v1::RepriseX11ExportV1, Forei
         _: &QueueHandle<Self>,
     ) {
         let input_client::reprise_x11_export_v1::Event::Handle { handle } = ev;
-        *crate::mutex::lock(heard) = Some(handle);
+        *reprisebus::mutex::lock(heard) = Some(handle);
     }
 }
 
@@ -3121,7 +3122,7 @@ impl wc::Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> fo
             wp_presentation_feedback::Event::Discarded => Presented::Discarded,
             _ => return,
         };
-        *heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
+        *lock(heard) = Some(outcome);
     }
 }
 impl wc::Dispatch<wl_data_offer::WlDataOffer, ()> for ClientSide {

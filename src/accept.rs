@@ -3,12 +3,13 @@
 //! app across its processes, holds at most a cap of live clients; a connection past it is closed at
 //! once. An accept error pauses the socket for [`PAUSE`] instead of ending the loop.
 
+use reprisebus::mutex::lock;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use smithay::reexports::calloop::{
@@ -71,13 +72,9 @@ struct Count {
 pub struct Census(Arc<Mutex<HashMap<Peer, Count>>>);
 
 impl Census {
-    fn lock(&self) -> MutexGuard<'_, HashMap<Peer, Count>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// `None` when `peer` holds `cap` clients already.
     pub fn admit(&self, peer: Peer, cap: usize) -> Option<Held> {
-        let mut map = self.lock();
+        let mut map = lock(&self.0);
         let count = map.entry(peer.clone()).or_default();
         if count.live >= cap {
             if !std::mem::replace(&mut count.told, true) {
@@ -91,7 +88,7 @@ impl Census {
 
     #[cfg(test)]
     pub fn live(&self, peer: &Peer) -> usize {
-        self.lock().get(peer).map_or(0, |c| c.live)
+        lock(&self.0).get(peer).map_or(0, |c| c.live)
     }
 }
 
@@ -104,7 +101,7 @@ pub struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        let mut map = self.census.lock();
+        let mut map = lock(&self.census.0);
         if let Some(count) = map.get_mut(&self.peer) {
             count.live = count.live.saturating_sub(1);
             if count.live <= self.cap / 2 {

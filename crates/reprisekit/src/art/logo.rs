@@ -167,7 +167,7 @@ impl Ribbon {
 /// redraw.
 pub fn path_coverage(px: usize) -> Vec<u8> {
     static KEPT: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
-    let mut kept = crate::mutex::lock(&KEPT);
+    let mut kept = reprisexdg::mutex::lock(&KEPT);
     if let Some((_, m)) = kept.iter().find(|(n, _)| *n == px) {
         return m.clone();
     }

@@ -5,6 +5,7 @@
 //! yet named for an earlier job. Jobs are looked up in the order they ended, so of several short
 //! jobs ending within a second each names its own file.
 
+use reprisebus::mutex::lock;
 use reprisefs::props::Opening;
 use std::collections::HashSet;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -234,7 +235,7 @@ impl Finder {
 }
 
 fn take(answer: &Answer) -> Option<Done> {
-    answer.lock().unwrap_or_else(|e| e.into_inner()).take()
+    lock(answer).take()
 }
 
 /// Answers `None` on a thread of its own when the look-up has not answered by [`DEADLINE`].

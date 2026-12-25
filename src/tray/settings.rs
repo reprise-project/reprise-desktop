@@ -5,8 +5,8 @@
 //! for client-drawn captions.
 
 use crate::config::{Config, FontSmoothing};
-use crate::mutex::lock;
 use reprisebus::appearance as look;
+use reprisebus::mutex::lock;
 use reprisekit::blue::Variant;
 use reprisekit::interface::Interface;
 use reprisexdg::worker::{Answer, WAIT};

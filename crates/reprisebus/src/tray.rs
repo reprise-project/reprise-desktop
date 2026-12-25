@@ -1,6 +1,7 @@
 //! Calls to the compositor over `org.reprise.Tray`. Each blocks for at most
 //! [`crate::METHOD_TIMEOUT`] unless it says otherwise.
 
+use crate::mutex::lock;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
@@ -134,7 +135,7 @@ impl Compositor {
     /// The compositor serving `WAYLAND_DISPLAY`, kept while its process runs ([`FOUND`]). In this
     /// crate's tests, the test process itself, which serves the stand-in tray.
     fn of_display() -> Result<Compositor, String> {
-        let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        let mut found = lock(&FOUND);
         if let Some(found) = &*found {
             return Ok(found.clone());
         }
@@ -155,7 +156,7 @@ impl Compositor {
     /// Its unique name, refused unless its process runs on the host ([`crate::peer::on_host`]).
     async fn owner(&self, conn: &zbus::Connection) -> Result<String, String> {
         let owner = (compositor_name(conn, &self.session, self.pid).await).inspect_err(|_| {
-            let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+            let mut found = lock(&FOUND);
             let gone = matches!(crate::pidfd::pid_of(&*self.pidfd), Ok(None));
             if gone && found.as_ref().is_some_and(|f| f.pid == self.pid) {
                 *found = None;

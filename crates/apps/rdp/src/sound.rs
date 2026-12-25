@@ -7,8 +7,9 @@ use ironrdp_rdpsnd::server::{NegotiatedFormat, RdpsndError};
 use ironrdp_server::{
     RdpsndServerHandler, RdpsndServerMessage, ServerEvent, ServerEventSender, SoundServerFactory,
 };
+use reprisebus::mutex::lock;
 use repriseconf::remote::RemoteDesktop;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::task::AbortHandle;
 
@@ -136,10 +137,6 @@ impl Backend {
         self.follow = Some(follow.abort_handle());
         Ok(())
     }
-}
-
-fn lock(playing: &Mutex<Option<Playing>>) -> std::sync::MutexGuard<'_, Option<Playing>> {
-    playing.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn play(format: &AudioFormat, events: UnboundedSender<ServerEvent>) -> Result<Playing, String> {

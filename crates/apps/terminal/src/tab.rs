@@ -1,5 +1,6 @@
 //! One terminal: a `Term` and the PTY event loop feeding it on its own thread.
 
+use reprisebus::mutex::lock;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::fs::File;
@@ -165,12 +166,12 @@ static RUNNING: Mutex<Vec<Leader>> = Mutex::new(Vec::new());
 
 /// [`Tab::busy`] of any tab of this process, for use off the main thread.
 pub fn any_busy() -> bool {
-    let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let running = lock(&RUNNING);
     running.iter().any(|leader| leader.busy())
 }
 
 fn forget(leader: Leader) {
-    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|&l| l != leader);
+    lock(&RUNNING).retain(|&l| l != leader);
 }
 
 pub struct Tab {
@@ -249,7 +250,7 @@ impl Tab {
         let event_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let notifier = Notifier(event_loop.channel());
         event_loop.spawn();
-        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).push(leader);
+        lock(&RUNNING).push(leader);
         Ok(Tab {
             term,
             notifier,

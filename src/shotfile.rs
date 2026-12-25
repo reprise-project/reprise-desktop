@@ -1,5 +1,6 @@
 //! Encodes a screenshot's file in `[screenshot] format`; the clipboard always takes the fast PNG.
 
+use reprisebus::mutex::lock;
 use repriseconf::config::{ScreenshotConfig, ShotFormat};
 pub use reprisefs::stillfile::Failed;
 use reprisefs::stillfile::Pixels;
@@ -39,7 +40,7 @@ static ENCODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Clear parts stay clear in a PNG and turn black in other formats. Blocking: a JPEG XL at high
 /// effort takes seconds.
 pub fn encode(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
-    let _one = ENCODING.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = lock(&ENCODING);
     std::thread::scope(|scope| {
         let low = std::thread::Builder::new().name("shotfile".into()).spawn_scoped(scope, || {
             lower_priority();

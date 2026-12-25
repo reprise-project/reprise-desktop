@@ -1,6 +1,7 @@
 //! One connection from the TCP accept to its Client Info PDU: X.224, TLS over a `Cork`, MCS and
 //! the channel joins, each acceptor step recorded for the server that takes over.
 
+use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::io;
@@ -265,11 +266,11 @@ pub struct ConnKeyLog {
 
 impl ConnKeyLog {
     pub fn client_secret(&self) -> Option<Zeroizing<Vec<u8>>> {
-        self.client.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.client).clone()
     }
 
     pub fn server_secret(&self) -> Option<Zeroizing<Vec<u8>>> {
-        self.server.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.server).clone()
     }
 
     fn slot(&self, label: &str) -> Option<&Mutex<Option<Zeroizing<Vec<u8>>>>> {
@@ -290,7 +291,7 @@ impl fmt::Debug for ConnKeyLog {
 impl KeyLog for ConnKeyLog {
     fn log(&self, label: &str, _client_random: &[u8], secret: &[u8]) {
         if let Some(slot) = self.slot(label) {
-            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Zeroizing::new(secret.to_vec()));
+            *lock(slot) = Some(Zeroizing::new(secret.to_vec()));
         }
     }
 

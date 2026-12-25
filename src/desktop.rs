@@ -800,6 +800,7 @@ fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::mutex::lock;
 
     #[test]
     fn the_shell_places_have_a_tip_and_a_file_none() {
@@ -854,7 +855,7 @@ mod tests {
         }
 
         fn hold(&self) {
-            let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+            let open = lock(&self.open);
             drop(self.opened.wait_timeout_while(open, std::time::Duration::from_secs(60), |o| !*o));
         }
     }
@@ -862,7 +863,7 @@ mod tests {
     struct Opens(&'static Gate);
     impl Drop for Opens {
         fn drop(&mut self) {
-            *self.0.open.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            *lock(&self.0.open) = true;
             self.0.opened.notify_all();
         }
     }

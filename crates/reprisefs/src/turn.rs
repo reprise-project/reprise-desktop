@@ -6,6 +6,7 @@ use crate::orient::{self, Orient, Stuck};
 use crate::pngturn;
 use crate::progress;
 use crate::undo::{Changed, Dates, Fnv, Replaced, Since, Stamp, Undoable};
+use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::collections::HashSet;
@@ -13,7 +14,7 @@ use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// The largest picture file read to turn it.
@@ -100,7 +101,7 @@ pub(crate) fn turn_once(
         true => real.clone(),
         false => path.to_path_buf(),
     };
-    let fresh = (seen.lock().unwrap_or_else(PoisonError::into_inner)).insert(real);
+    let fresh = lock(seen).insert(real);
     let done = fresh.then(|| turn(&at, cw, None)).transpose()?;
     if done.is_some() && at != path {
         crate::thumbnails::forget(path);

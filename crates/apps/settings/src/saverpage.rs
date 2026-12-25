@@ -1,3 +1,4 @@
+use reprisebus::mutex::lock;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -300,8 +301,7 @@ pub fn pick_photo(
     mut decode: impl FnMut(&Path) -> Option<Canvas>,
 ) -> Option<(PathBuf, Canvas)> {
     for _ in 0..files.len().min(8) {
-        let path =
-            (order.lock().unwrap_or_else(|e| e.into_inner())).next(files, current, roll())?;
+        let path = lock(order).next(files, current, roll())?;
         if let Some(picture) = decode(&path) {
             return Some((path, picture));
         }

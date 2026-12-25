@@ -189,7 +189,7 @@ async fn activate(
         Ok(_) => log::info!("{}: activated from its balloon", o.uuid),
         Err(e) => {
             log::warn!("{}: cannot activate it from its balloon: {e}", o.uuid);
-            crate::agent::lock(expected).forget(&o.uuid);
+            reprisebus::mutex::lock(expected).forget(&o.uuid);
         }
     }
 }
@@ -351,7 +351,7 @@ mod tests {
             (server, nm, connect(&bus.1).await)
         });
         let expected = Shared::default();
-        crate::agent::lock(&expected).facts = Some(FRONT);
+        reprisebus::mutex::lock(&expected).facts = Some(FRONT);
         let (kick, kicked) = async_channel::bounded(1);
         let (offers, rx) = Offers::channel();
         let (conn, followed) = (agent.clone(), expected.clone());
@@ -403,7 +403,7 @@ mod tests {
             ("/org/freedesktop/NetworkManager/Settings/3".into(), "/".into(), "/".into())
         );
         assert!(kicked.try_recv().is_ok(), "the active connections are read");
-        let mut e = crate::agent::lock(&expected);
+        let mut e = reprisebus::mutex::lock(&expected);
         let now = Instant::now();
         assert!(e.expects("u-1", now) && !e.expects("u-2", now));
         let ask = crate::model::Ask {

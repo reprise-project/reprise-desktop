@@ -6,8 +6,9 @@ use crate::layout::{Desk, Pairing, ScreenRect, SharedDesk};
 use crate::listen::Ending;
 use crate::stream::CursorImage;
 use ironrdp_server::DisplayUpdate;
+use reprisebus::mutex::lock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 /// Runs once every one of `screens` streams went, so the connection ends as its screens gone, and
@@ -212,7 +213,7 @@ impl Joint {
 
     /// The client owns the screens now; they lay out again when that moved them.
     pub(super) fn unfix(&self) {
-        if self.desk.lock().unwrap_or_else(PoisonError::into_inner).unfix() {
+        if lock(&self.desk).unfix() {
             self.relaid.send_modify(|n| *n += 1);
         }
     }

@@ -29,13 +29,14 @@ use ironrdp_server::{
     ServerResult,
 };
 use regrant::Again;
+use reprisebus::mutex::lock;
 use repriseconf::remote::{EncoderChoice, Quality, RemoteDesktop};
 use screens::{Joint, Lives, Pointer, gone_with_all};
 use std::collections::VecDeque;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -267,7 +268,7 @@ impl Display {
         };
         let to = self.published_to.clone();
         joined.on_owning(move || {
-            if let Some(joint) = to.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            if let Some(joint) = lock(&to).as_ref() {
                 joint.unfix();
             }
         });

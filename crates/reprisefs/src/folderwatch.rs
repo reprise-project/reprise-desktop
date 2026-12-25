@@ -308,17 +308,13 @@ impl Watch {
         Ok(Watch { watches, shared, changed, wake })
     }
 
-    fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
-        lock(&self.shared)
-    }
-
     /// Watch `dir` instead of whatever was being watched, once the returned [`Adder`] runs, and
     /// notice it or a folder above it leaving ([`Watch::take_gone`]); a `dir` already gone (the
     /// view deleted it itself) is gone at once, on a wake of its own. Each level up costs one
     /// inotify watch.
     pub fn watch(&mut self, dir: &Path) -> Adder {
         self.clear();
-        let mut shared = self.shared();
+        let mut shared = lock(&self.shared);
         shared.shown = Some(Shown {
             dir: dir.to_path_buf(),
             levels: Vec::new(),
@@ -353,7 +349,7 @@ impl Watch {
         AllAdder {
             watches: self.watches.clone(),
             shared: self.shared.clone(),
-            generation: self.shared().generation,
+            generation: lock(&self.shared).generation,
             changed: Arc::downgrade(&self.changed),
             wake: self.wake.clone(),
         }
@@ -361,7 +357,7 @@ impl Watch {
 
     /// Stop watching anything.
     pub fn clear(&mut self) {
-        let mut shared = self.shared();
+        let mut shared = lock(&self.shared);
         let generation = shared.generation + 1;
         let old = std::mem::replace(&mut *shared, Shared { generation, ..Shared::default() });
         drop(shared);
@@ -379,7 +375,7 @@ impl Watch {
     /// folder's new path when the move stayed within the watched levels, else its old one. Given
     /// once per [`Watch::watch`].
     pub fn take_gone(&mut self) -> Option<PathBuf> {
-        let mut shared = self.shared();
+        let mut shared = lock(&self.shared);
         let shown = shared.shown.as_mut()?;
         let gone = shown.gone.clone().filter(|_| !shown.told);
         shown.told |= gone.is_some();
@@ -390,7 +386,7 @@ impl Watch {
     /// whose entry was renamed within it with the new one, or with `None` when that entry is gone,
     /// whatever holds the name now. `None` when events were missed.
     pub fn take_renames(&mut self) -> Option<HashMap<PathBuf, Option<PathBuf>>> {
-        let mut shared = self.shared();
+        let mut shared = lock(&self.shared);
         let Some(shown) = shared.shown.as_mut() else {
             return Some(HashMap::new());
         };
@@ -403,7 +399,7 @@ impl Watch {
     /// crates to change the folder only once it is watched.
     #[doc(hidden)]
     pub fn added(&self) -> bool {
-        self.shared().shown.as_ref().is_some_and(|s| s.added)
+        lock(&self.shared).shown.as_ref().is_some_and(|s| s.added)
     }
 
     #[cfg(test)]
@@ -797,16 +793,16 @@ mod tests {
     fn a_folder_that_is_not_there_is_logged_not_fatal() {
         let mut watch = Watch::new(|| {}).expect("inotify");
         watch.watch(Path::new("/definitely/not/a/folder")).run();
-        assert!(watch.shared().wds.is_empty());
+        assert!(lock(&watch.shared).wds.is_empty());
         let dir = tempfile::tempdir().expect("tempdir");
         watch.watch(dir.path()).run();
         assert_eq!(
-            watch.shared().wds.len(),
+            lock(&watch.shared).wds.len(),
             dir.path().ancestors().count(),
             "the folder and every folder above it"
         );
         watch.clear();
-        assert!(watch.shared().wds.is_empty());
+        assert!(lock(&watch.shared).wds.is_empty());
     }
 
     #[test]
@@ -837,9 +833,9 @@ mod tests {
         let old = top.path().join("old");
         std::fs::create_dir(&old).expect("mkdir");
         watch.watch(&old).run();
-        let levels = (watch.shared().shown.as_ref().expect("shown").levels).clone();
+        let levels = (lock(&watch.shared).shown.as_ref().expect("shown").levels).clone();
         let note = |watch: &Watch, k: usize, mask: EventMask, name: Option<&'static str>| {
-            watch.shared().note(&inotify::Event {
+            lock(&watch.shared).note(&inotify::Event {
                 wd: levels[k].clone().expect("watched"),
                 mask,
                 cookie: 7,

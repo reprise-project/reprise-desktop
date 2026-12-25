@@ -3,7 +3,7 @@
 //! keyring's prompt.
 
 use super::{KeyringCall, TrayEvent};
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use reprisebus::peer::HostOnly;
 use reprisebus::view::View;
 use std::os::fd::RawFd;

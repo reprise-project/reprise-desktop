@@ -1,7 +1,8 @@
 //! What reprise-updates knows and says, with no bus.
 
+use reprisebus::mutex::lock;
 use std::collections::BTreeSet;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use reprisefs::flatpak::Added;
 use reprisefs::sysinfo::Family;
@@ -48,7 +49,7 @@ impl Install {
     /// Kept once for the life of the process, so [`Install`] stays `Copy`.
     pub fn added(a: Added) -> Install {
         static KEPT: Mutex<Vec<&'static Added>> = Mutex::new(Vec::new());
-        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = lock(&KEPT);
         let found = kept.iter().copied().find(|k| **k == a);
         Install::Added(found.unwrap_or_else(|| {
             let k = Box::leak(Box::new(a));

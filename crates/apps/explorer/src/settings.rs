@@ -3,6 +3,7 @@
 
 use crate::commands::mode_from_name;
 use crate::pane::Plays;
+use reprisebus::mutex::lock;
 use repriseconf::statefile::{keys_as_table, table_keys};
 use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
@@ -401,10 +402,6 @@ pub(crate) fn queued_done() -> reprisexdg::worker::Answer<()> {
 
 pub(crate) fn writes_stuck() -> bool {
     IO.stuck()
-}
-
-fn lock(unsaved: &Unsaved) -> std::sync::MutexGuard<'_, Option<Settings>> {
-    unsaved.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Reads and writes in order, off the loop: home may stop answering.

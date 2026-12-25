@@ -24,9 +24,9 @@ pub use own::MAGNIFIER as MAGNIFIER_ICON;
 pub use own::RUN as RUN_ICON;
 pub use own::SHOW_DESKTOP as SHOW_DESKTOP_ICON;
 
-use crate::mutex::lock;
 use crate::themecache::{self, ThemeCache};
 use index::parse_index;
+use reprisexdg::mutex::lock;
 use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

@@ -2,6 +2,7 @@
 //! all processes and End Process on another user's process. [`Reader`] reads `/proc` first and asks
 //! the helper only where that is denied.
 
+use reprisebus::mutex::lock;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -11,7 +12,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use reprise_taskmgr_helper::privs::Run;
@@ -303,12 +304,8 @@ impl Link {
         }))
     }
 
-    fn slot(&self) -> MutexGuard<'_, Slot> {
-        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn take(&self, wait: bool) -> Option<Helper> {
-        let mut slot = self.slot();
+        let mut slot = lock(&self.slot);
         loop {
             match &*slot {
                 Slot::In(_) => {
@@ -326,7 +323,7 @@ impl Link {
     }
 
     fn give_back(&self, h: Helper) {
-        let mut slot = self.slot();
+        let mut slot = lock(&self.slot);
         if matches!(*slot, Slot::Out) {
             *slot = Slot::In(h);
             self.back.notify_all();
@@ -338,7 +335,7 @@ impl Link {
 
     fn fail(&self, mut h: Helper, e: io::Error) {
         log::warn!("the details helper failed: {e}");
-        let mut slot = self.slot();
+        let mut slot = lock(&self.slot);
         if matches!(*slot, Slot::Out) {
             *slot = Slot::Off { lost: true };
         }
@@ -348,11 +345,11 @@ impl Link {
     }
 
     fn lost(&self) -> bool {
-        matches!(*self.slot(), Slot::Off { lost: true })
+        matches!(*lock(&self.slot), Slot::Off { lost: true })
     }
 
     fn stop(&self) {
-        let was = std::mem::replace(&mut *self.slot(), Slot::Off { lost: false });
+        let was = std::mem::replace(&mut *lock(&self.slot), Slot::Off { lost: false });
         self.back.notify_all();
         match was {
             Slot::In(h) => drop(h),
@@ -1234,7 +1231,7 @@ pub(crate) mod tests {
                 got.io
             })
         };
-        while !matches!(*link.slot(), Slot::Out) {
+        while !matches!(*lock(&link.slot), Slot::Out) {
             std::thread::sleep(Duration::from_millis(1));
         }
         let t = Instant::now();

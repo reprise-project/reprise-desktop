@@ -2,10 +2,10 @@
 //! glows in. Pixels are premultiplied over the blurred backdrop.
 
 use crate::glass::{Settings, bar, orb, taskbutton};
-use crate::mutex::lock;
 use crate::raster::Canvas;
 use crate::style::{GlowMask, Part, PartImage, TaskGlow, TitleGlow};
 use crate::theme::Color;
+use reprisexdg::mutex::lock;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 

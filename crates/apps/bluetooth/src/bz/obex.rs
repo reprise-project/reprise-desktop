@@ -1,6 +1,7 @@
 //! The `org.bluez.obex.Agent1` obexd asks before it takes a pushed file, registered while
 //! `[bluetooth] receive_files` is on. docs/security.md covers what it refuses and where files go.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -114,10 +115,6 @@ impl Shared {
         self.tell(poster);
         Some(a)
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 struct Agent {

@@ -2,7 +2,7 @@
 //! through; the picture frame is glass of its own ([`Glass::at`]). Pieces on the white pane are the
 //! same in every colour, and dark Glass turns them dark through [`super::dark`].
 
-use crate::mutex::lock;
+use reprisexdg::mutex::lock;
 use std::sync::{Mutex, OnceLock};
 
 use super::buttons::Hue;

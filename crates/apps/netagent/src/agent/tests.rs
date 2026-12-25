@@ -198,7 +198,7 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     assert_eq!((id.as_str(), caps), ("reprise.netagent.session7", VPN_HINTS));
     assert!(msgs.try_recv().is_err(), "nothing is cancelled at start");
     let unique = |c: &zbus::Connection| Some(c.unique_name().unwrap().to_string());
-    assert_eq!(owner.lock().name, unique(&first), "only the first may call");
+    assert_eq!(lock(&owner.0).name, unique(&first), "only the first may call");
 
     zbus::block_on(first.close()).unwrap();
     let left = msgs.recv_timeout(Duration::from_secs(5));
@@ -206,11 +206,11 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
         matches!(left, Ok(Msg::CancelAll)),
         "the requests of the NetworkManager that left are cancelled"
     );
-    assert_eq!(owner.lock().name, None, "nobody may call");
+    assert_eq!(lock(&owner.0).name, None, "nobody may call");
     let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (id, ..) = next(&seen, "registered with the new owner");
     assert_eq!(id, "reprise.netagent.session7");
-    assert_eq!(owner.lock().name, unique(&second), "only the second may call");
+    assert_eq!(lock(&owner.0).name, unique(&second), "only the second may call");
     assert!(seen.recv_timeout(Duration::from_millis(300)).is_err(), "one registration per owner");
 }
 
@@ -264,7 +264,7 @@ fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registrati
     drop(known);
     next(&seen, "registered with the second");
     let unique = Some(second.unique_name().unwrap().to_string());
-    assert_eq!(owner.lock().name, unique);
+    assert_eq!(lock(&owner.0).name, unique);
     assert!(
         msgs.recv_timeout(Duration::from_millis(300)).is_err(),
         "the changes queued during the wait cancel nothing"
@@ -750,7 +750,7 @@ fn world_judged(
         // Started, so a call to a path nothing serves fails at once.
         let _ = nm.object_server();
         nm.request_name(NM).await.unwrap();
-        owner.lock().name = nm.unique_name().map(|n| n.to_string());
+        lock(&owner.0).name = nm.unique_name().map(|n| n.to_string());
         let (agent, expected) = expectations(&bus.1, "7").await;
         lock(&expected).facts = Some(SEEN);
         let iface = Agent {
@@ -2162,7 +2162,7 @@ fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
         iface.unwrap().get().await.flips.clone()
     });
     reprisebus::testbus::until("the refused flip is quiet", || {
-        flips.lock().flips.values().all(|(flags, _)| flags.is_none())
+        lock(&flips.0).flips.values().all(|(flags, _)| flags.is_none())
     });
     let _rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -2949,7 +2949,7 @@ fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
     let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
     assert!(save.recv_timeout(Duration::from_millis(300)).is_err(), "the save waits for the store");
     let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let nm = w.owner.lock().name.clone();
+    let nm = lock(&w.owner.0).name.clone();
     w.owner.changed(nm, &poster);
     assert_eq!(reply(&save), Ok(Dict::new()));
     let calls = calls(&w);

@@ -2,7 +2,7 @@
 //! sit on a mount that never answers, so the bookmarks and what each path is come from file jobs:
 //! the loop shows what the last read and check found, a path not checked yet included.
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisefs::places::UserDirs;
 use reprisefs::recent::{Bookmark, RecentFiles};

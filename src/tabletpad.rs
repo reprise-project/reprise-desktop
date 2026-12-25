@@ -5,7 +5,7 @@
 //! A pad whose modes libinput knows picks its mapping by libinput's mode; any other pad counts its
 //! own, advanced by a button bound to `mode`.
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 

@@ -9,7 +9,7 @@
 //! sampled per pixel and a cut corner becomes the curve of [`corner_radius`]. The host lays the
 //! title, its glow and the caption buttons over the band.
 
-use crate::mutex::lock;
+use reprisexdg::mutex::lock;
 use std::ops::Range;
 use std::sync::Mutex;
 

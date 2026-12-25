@@ -16,8 +16,8 @@ use smithay::{
 };
 
 use crate::compositor::State;
-use crate::mutex::lock;
 use crate::window::{Kind, WindowId};
+use reprisebus::mutex::lock;
 
 /// `Xft.dpi` at scale 1.
 pub(super) const BASE_DPI: u32 = 96;

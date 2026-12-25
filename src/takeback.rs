@@ -1,6 +1,7 @@
 //! A Reprise session takes the user manager back once the Reprise session it gave way to ends: a
 //! text login after a login manager's, a login manager's after a newer login manager's.
 
+use reprisebus::mutex::lock;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -282,7 +283,7 @@ pub fn setup(state: &mut State) -> Begun {
 
 /// So a worker's target start lands before the session's end stops it.
 pub fn finish() {
-    let worker = WORKER.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let worker = lock(&WORKER).take();
     if let Some(worker) = worker {
         let _ = worker.join();
     }
@@ -369,7 +370,7 @@ fn start(state: &State, done: &Sender<Msg>, holders: &mut Holders) -> bool {
     });
     match worker {
         Ok(worker) => {
-            *WORKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
+            *lock(&WORKER) = Some(worker);
             true
         }
         Err(_) => false,

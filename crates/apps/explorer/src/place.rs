@@ -3,6 +3,7 @@
 use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
 use repriseapp::listicons::ReadIcons;
+use reprisebus::mutex::lock;
 use reprisefs::listing::Item;
 use reprisefs::netshare::browse::{self, ROOT};
 use reprisefs::netshare::{Address, Problem, Share};
@@ -158,7 +159,7 @@ pub(crate) fn templates() -> Vec<reprisefs::templates::Template> {
         std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("templates"));
     static LAST: std::sync::Mutex<Vec<reprisefs::templates::Template>> =
         std::sync::Mutex::new(Vec::new());
-    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let last = || lock(&LAST);
     let read = WORKER.ask(repriseapp::listjob::WAIT, move || {
         let found = read_templates();
         *last() = found.clone();

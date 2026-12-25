@@ -4,7 +4,7 @@
 //! also exports X11 windows into it (`reprise_input_v1.export_x11_window`), so a dialog it opens
 //! for an X11 program imports its parent the same way.
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::collections::HashMap;
 use std::sync::Mutex;
 

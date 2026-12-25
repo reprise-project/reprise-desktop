@@ -2,6 +2,7 @@
 //! keeps its absolute entries, falling back to the spec's default when none is left.
 
 pub mod keyfile;
+pub mod mutex;
 pub mod worker;
 
 use std::ffi::OsString;

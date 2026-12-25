@@ -10,12 +10,13 @@ use crate::replace::Replacing;
 use crate::rights;
 use crate::trash::{self, Arrival, Bins, CountedBin, Emptied, Trashed};
 use crate::undo::{Filled, SharedUndo, Undoable};
+use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// One item of a removal job.
@@ -400,7 +401,7 @@ impl RemoveJob {
                 .map(|undos| undos.hold_bins());
             let finish = |holds: Option<Filled>| {
                 if !ended.swap(true, Ordering::AcqRel) {
-                    *fills.lock().unwrap_or_else(PoisonError::into_inner) = holds;
+                    *lock(&fills) = holds;
                     let _ = tx.send(RemoveEvent::Finished);
                     (*wake)();
                 }
@@ -496,7 +497,7 @@ impl RemoveJob {
     /// What a Delete or a Restore sent to the bins and its hold on them, once it finished. None for
     /// a job without a history, and for one given up on, whose stuck call keeps the hold.
     pub fn filled(&self) -> Option<Filled> {
-        (self.filled.lock().unwrap_or_else(PoisonError::into_inner)).take()
+        lock(&self.filled).take()
     }
 
     pub fn meter(&self) -> &Arc<Meter> {

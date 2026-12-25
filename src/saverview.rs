@@ -8,6 +8,7 @@
 //! output's resolution; the logo moves one buffer and uploads again only when its colour changes; Photos uploads a picture
 //! once and then only moves the new one's opacity during the fade; Blank runs no timer.
 
+use reprisebus::mutex::lock;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -75,7 +76,7 @@ struct Listed {
 
 impl Listed {
     fn under(&self, folder: &Path) -> Arc<Vec<PathBuf>> {
-        let mut pictures = self.pictures.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pictures = lock(&self.pictures);
         if pictures.is_empty() && !self.heic_left_out.load(Ordering::Relaxed) {
             let go_on = || !self.ended.load(Ordering::Relaxed);
             *pictures = Arc::new(reprisefs::pictures::photos_under(folder, go_on));
@@ -86,7 +87,7 @@ impl Listed {
     /// Leaves the HEICs out for the rest of the run, which without their decoder would each cost a
     /// round one of its tries. What stays.
     fn without_heic(&self) -> Arc<Vec<PathBuf>> {
-        let mut pictures = self.pictures.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pictures = lock(&self.pictures);
         let stays = |p: &&PathBuf| !reprisefs::pictures::is_heic(p);
         *pictures = Arc::new(pictures.iter().filter(stays).cloned().collect());
         self.heic_left_out.store(true, Ordering::Relaxed);
@@ -557,11 +558,7 @@ fn pick_fitted(
         if left < Duration::from_secs(1) || ended() {
             break;
         }
-        let picked = (album.order.lock().unwrap_or_else(|e| e.into_inner())).next(
-            list,
-            current,
-            reprisefs::pictures::roll(),
-        );
+        let picked = lock(&album.order).next(list, current, reprisefs::pictures::roll());
         let Some(path) = picked else {
             break;
         };

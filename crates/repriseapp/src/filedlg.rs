@@ -2,6 +2,7 @@
 //! folder listings and the search Enter runs below the folder shown. Folder ids are handles in the
 //! program's `FolderTable`.
 
+use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -1014,7 +1015,7 @@ impl Host {
                 let file = self.pins_file();
                 let slot = self.pins_wake.clone();
                 let p = Pins::start_at(file, move || {
-                    if let Some(w) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    if let Some(w) = lock(&slot).as_ref() {
                         w.wake();
                     }
                 });
@@ -1046,7 +1047,7 @@ impl Host {
         let slot = self.pins_wake.clone();
         reprisefs::netshare::follow(move |snap| {
             let kept = tx.send(snap).is_ok();
-            if kept && let Some(w) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if kept && let Some(w) = lock(&slot).as_ref() {
                 w.wake();
             }
             kept
@@ -1317,7 +1318,7 @@ impl Host {
     /// fires as they arrive and [`Host::take_thumbs`] shows them.
     fn thumbs_on(&mut self, wake: &crate::Waker) {
         self.wake.get_or_insert_with(|| wake.clone());
-        let mut slot = self.pins_wake.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = lock(&self.pins_wake);
         slot.get_or_insert_with(|| wake.clone());
         drop(slot);
         self.relist.get_or_insert_with(|| {

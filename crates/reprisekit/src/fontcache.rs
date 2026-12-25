@@ -8,8 +8,8 @@
 //! cache and hands the program the fonts at its next lookup, so a home that is only slow costs
 //! one wait.
 
-use crate::mutex::lock;
 use fontdb::{Database, FaceInfo, Family, Language, Source, Stretch, Style, Weight};
+use reprisexdg::mutex::lock;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};

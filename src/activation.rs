@@ -22,7 +22,7 @@ use smithay::{
 
 use crate::compositor::State;
 use crate::fsjobs::Queue;
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use reprisefs::apps::{AppId, DesktopId};
 
 const TOKEN_LIFETIME: Duration = Duration::from_secs(30);

@@ -21,6 +21,7 @@
 //! connection's own thread from [`Expected`], never through the model, so two agents asking each
 //! other never wait on each other.
 
+use reprisebus::mutex::lock;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
@@ -239,7 +240,7 @@ impl Watch {
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.owner.lock().watches.remove(&self.id);
+        lock(&self.owner.0).watches.remove(&self.id);
     }
 }
 
@@ -248,17 +249,13 @@ impl Drop for Watch {
 pub struct Owner(Arc<Mutex<Held>>);
 
 impl Owner {
-    fn lock(&self) -> MutexGuard<'_, Held> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     fn check(&self, hdr: &Header<'_>) -> Result<(), Error> {
         self.held(hdr).map(drop)
     }
 
     /// The lock, if `hdr`'s sender holds NetworkManager's name.
     fn holder(&self, hdr: &Header<'_>) -> Option<MutexGuard<'_, Held>> {
-        let owner = self.lock();
+        let owner = lock(&self.0);
         let sender = hdr.sender().map(|s| s.as_str());
         reprisebus::sent_by(sender, owner.name.as_deref()).then_some(owner)
     }
@@ -318,7 +315,7 @@ impl Owner {
 
     /// None when NetworkManager withdrew it, sent a newer one for its key, or restarted.
     fn routed(&self, key: &Key, id: Id) -> Option<MutexGuard<'_, Held>> {
-        let mut held = self.lock();
+        let mut held = lock(&self.0);
         (held.routing.get(key) == Some(&id)).then(|| {
             held.routing.remove(key);
             held
@@ -326,7 +323,7 @@ impl Owner {
     }
 
     fn changed(&self, owner: Option<String>, poster: &repriseapp::Poster<Msg>) {
-        let mut held = self.lock();
+        let mut held = lock(&self.0);
         held.name = owner;
         held.routing.clear();
         held.watches.clear();
@@ -339,10 +336,6 @@ fn withdrawn() -> Error {
 }
 
 pub type Shared = Arc<Mutex<Expected>>;
-
-pub fn lock(e: &Shared) -> MutexGuard<'_, Expected> {
-    e.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn typed_args(uuid: &str, digests: &[String]) -> zbus::fdo::Result<()> {
     let digests_ok = digests.len() <= model::TYPED_KEYS_MAX
@@ -1795,18 +1788,14 @@ struct Pending {
 }
 
 impl Flips {
-    fn lock(&self) -> MutexGuard<'_, Pending> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     fn pending(&self, uuid: &str, slot: &Slot) -> Option<u32> {
         let at = (uuid.to_owned(), slot.clone());
-        self.lock().flips.get(&at).and_then(|&(flags, _)| flags)
+        lock(&self.0).flips.get(&at).and_then(|&(flags, _)| flags)
     }
 
     /// Returns the answer's generation.
     fn start(&self, uuid: &str, slot: &Slot, flags: Option<u32>) -> u64 {
-        let mut f = self.lock();
+        let mut f = lock(&self.0);
         f.last += 1;
         let generation = f.last;
         f.flips.insert((uuid.to_owned(), slot.clone()), (flags, generation));
@@ -1816,7 +1805,7 @@ impl Flips {
     /// A box asked meanwhile no longer starts from this answer, which stays the latest.
     fn quiet(&self, uuid: &str, slot: &Slot, generation: u64) {
         let at = (uuid.to_owned(), slot.clone());
-        if let Some((flags, g)) = self.lock().flips.get_mut(&at)
+        if let Some((flags, g)) = lock(&self.0).flips.get_mut(&at)
             && *g == generation
         {
             *flags = None;
@@ -1825,12 +1814,12 @@ impl Flips {
 
     fn current(&self, uuid: &str, slot: &Slot, generation: u64) -> bool {
         let at = (uuid.to_owned(), slot.clone());
-        (self.lock().flips.get(&at)).is_some_and(|&(_, g)| g == generation)
+        (lock(&self.0).flips.get(&at)).is_some_and(|&(_, g)| g == generation)
     }
 
     fn end(&self, uuid: &str, slot: &Slot, generation: u64) {
         let at = (uuid.to_owned(), slot.clone());
-        let mut f = self.lock();
+        let mut f = lock(&self.0);
         if f.flips.get(&at).is_some_and(|&(_, g)| g == generation) {
             f.flips.remove(&at);
         }
@@ -2791,7 +2780,7 @@ async fn keep_registered(
         first = reprisebus::name_owner(conn, NM).await;
     }
     let mut owned = first.is_some();
-    owner.lock().name = first;
+    lock(&owner.0).name = first;
     let mut pause = None;
     loop {
         if owned {

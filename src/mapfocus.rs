@@ -12,8 +12,8 @@
 //! window another one owns, a modal or a tagged dialog) leaves no departure, since it closes once
 //! answered: the program's next box follows the handover ([`Handover`]).
 
-use crate::mutex::lock;
 use crate::window::WindowId;
+use reprisebus::mutex::lock;
 use reprisefs::apps::DesktopId;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

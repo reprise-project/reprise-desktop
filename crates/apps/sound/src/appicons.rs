@@ -1,7 +1,8 @@
+use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reprisebus::tray::WindowIcon;
@@ -108,7 +109,7 @@ impl Resolver {
         while let Ok((key, icon)) = self.landed.1.try_recv() {
             changed |= self.land(key, icon);
         }
-        let late = self.late_entries.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let late = lock(&self.late_entries).take();
         if let (Some(entries), Some(scan)) = (late, &mut self.scan) {
             scan.entries = entries;
             changed = true;
@@ -122,7 +123,7 @@ impl Resolver {
         let dirs = self.apps_dirs.clone();
         let (slot, waker) = (self.late_entries.clone(), self.waker.clone());
         let late = move |entries| {
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(entries);
+            *lock(&slot) = Some(entries);
             if let Some(w) = waker {
                 w.wake();
             }

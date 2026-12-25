@@ -3,9 +3,10 @@
 //! `$XDG_STATE_HOME/reprise/polkit.toml` (0600): prompt text only, never an answer. Until the
 //! file's read lands, every box opens on the password and nothing is learnt.
 
+use reprisebus::mutex::lock;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use reprisexdg::worker::{WAIT, Worker};
 
@@ -40,8 +41,7 @@ impl FirstPrompts {
         let landing = slot.clone();
         let file = path.clone();
         let read = move || repriseconf::statefile::load(&file);
-        let late =
-            move |users| *landing.lock().unwrap_or_else(PoisonError::into_inner) = Some(users);
+        let late = move |users| *lock(&landing) = Some(users);
         let (users, unread) = match reads.ask_or_leave("load", WAIT, read, late) {
             Some(users) => (users, None),
             None => {
@@ -55,7 +55,7 @@ impl FirstPrompts {
     /// The prompt a box for `user` opens on.
     pub fn get(&self, user: &str) -> Prompt {
         let landed = (self.unread.as_ref()).and_then(|slot| {
-            let landed = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            let landed = lock(slot);
             landed.as_ref()?.get(user).cloned()
         });
         (landed.or_else(|| self.users.get(user).cloned())).unwrap_or_else(Prompt::password)
@@ -64,7 +64,7 @@ impl FirstPrompts {
     /// Nothing is learnt before the file's read lands.
     pub fn learn(&mut self, user: &str, prompt: &Prompt) {
         if let Some(slot) = &self.unread {
-            match slot.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            match lock(slot).take() {
                 Some(users) => self.users = users,
                 None => return,
             }

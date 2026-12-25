@@ -13,6 +13,7 @@
 //! it lands. A file that no longer decodes stays as its outputs show it; one that never decoded
 //! shows the desktop colour until an output change or picking it again tries it again.
 
+use reprisebus::mutex::lock;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -615,7 +616,7 @@ impl Jobs {
 
     /// `f`, once no other job runs, unless wallpaper `serial` was replaced by then.
     fn run<T>(&self, serial: u64, f: impl FnOnce() -> T) -> Option<T> {
-        let _one = self.one.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = lock(&self.one);
         (!self.replaced(serial)).then(f)
     }
 }
@@ -1199,7 +1200,7 @@ impl State {
             let current = current.as_deref();
             let _ = tx.send(if shuffle {
                 let roll = reprisefs::pictures::roll();
-                let mut order = order.lock().unwrap_or_else(|e| e.into_inner());
+                let mut order = lock(&order);
                 order.next(&list, current, roll)
             } else {
                 reprisefs::pictures::next(&list, current)

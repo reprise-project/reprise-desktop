@@ -2,7 +2,7 @@
 //! multiplies each channel by its gain. It sits in front of everything, so screenshots and
 //! recordings of such an output carry the tint.
 
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use std::sync::Mutex;
 
 use smithay::{

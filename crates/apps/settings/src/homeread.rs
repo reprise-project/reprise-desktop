@@ -9,13 +9,14 @@ use crate::registry::{Page, ThemeRow};
 use crate::{quickpage, winstate};
 use repriseapp::Waker;
 use repriseaudio::sounds::EventSounds;
+use reprisebus::mutex::lock;
 use reprisekit::controls::openwith::Program;
 use reprisekit::raster::Canvas;
 use reprisexdg::worker::{Answer, Worker};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// How long the loop waits for a read under home. Tests wait as long as it takes.
 pub(crate) const HOME_WAIT: std::time::Duration =
@@ -186,7 +187,7 @@ pub(crate) fn ask<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     let landing = slot.clone();
-    let land = move |v| *landing.lock().unwrap_or_else(PoisonError::into_inner) = Some(v);
+    let land = move |v| *lock(&landing) = Some(v);
     let answer = worker.ask_or_leave(key, wait, job, land);
     if answer.is_some() {
         take(slot);
@@ -195,7 +196,7 @@ pub(crate) fn ask<T: Send + 'static>(
 }
 
 fn take<T>(late: &Late<T>) -> Option<T> {
-    late.lock().unwrap_or_else(PoisonError::into_inner).take()
+    lock(late).take()
 }
 
 impl SettingsApp {

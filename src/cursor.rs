@@ -4,6 +4,7 @@
 
 mod theme;
 
+use reprisebus::mutex::lock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -216,10 +217,6 @@ impl Cursors {
         }
         data.ok_or(Away)
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn nearest(images: &[Image], size: u32) -> Option<&Image> {

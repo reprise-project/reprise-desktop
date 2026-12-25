@@ -7,6 +7,7 @@
 //! activation that took the answer drops it, and so does the repeat of a connection that may come
 //! up whatever the key (WireGuard, WEP).
 
+use reprisebus::mutex::lock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -54,18 +55,18 @@ pub struct Answered(Arc<Mutex<HashMap<(String, Slot), Instant>>>);
 
 impl Answered {
     pub fn note(&self, uuid: &str, slot: &Slot, now: Instant, window: Duration) {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = lock(&self.0);
         all.retain(|_, until| *until >= now);
         all.insert((uuid.to_owned(), slot.clone()), now + window);
     }
 
     pub fn repeated(&self, uuid: &str, slot: &Slot, now: Instant) -> bool {
-        let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let all = lock(&self.0);
         all.get(&(uuid.to_owned(), slot.clone())).is_some_and(|until| now <= *until)
     }
 
     pub fn clear(&self, uuid: &str, slot: &Slot) {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = lock(&self.0);
         all.remove(&(uuid.to_owned(), slot.clone()));
     }
 }

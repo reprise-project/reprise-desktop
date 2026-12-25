@@ -1,6 +1,7 @@
 //! New, Open and Save as the document sees them, and the unsaved-changes prompt.
 
 use super::*;
+use reprisebus::mutex::lock;
 use std::time::Instant;
 
 impl Notepad {
@@ -416,7 +417,7 @@ impl Notepad {
             let (s, saved) = (self.settings.clone(), self.saved_settings.clone());
             let unsaved = self.unsaved_settings.clone();
             let write = move || {
-                let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
+                let mut saved = lock(&saved);
                 if let Err(e) = settings::save(&path, &mut saved, &s) {
                     log::warn!("{}: not written: {e}", path.display());
                     let _ = unsaved.set(reprisekit::ioerr::why(&e));

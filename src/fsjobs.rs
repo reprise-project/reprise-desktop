@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::compositor::State;
-use crate::mutex::lock;
+use reprisebus::mutex::lock;
 use reprisefs::deadline::Landing;
 pub use reprisefs::deadline::{ACTION_DEADLINE, Gate};
 

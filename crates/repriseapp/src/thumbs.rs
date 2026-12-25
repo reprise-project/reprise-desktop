@@ -6,6 +6,7 @@
 
 use crate::Waker;
 use crate::decode::Decoders;
+use reprisebus::mutex::lock;
 use reprisefs::apps::MimeGlobs;
 use reprisefs::thumbnailers::{RunError, Runner, Thumbnailer, Thumbnailers};
 use reprisefs::thumbnails::{Cleared, Rgba, Thumbnails, edge_for};
@@ -154,12 +155,8 @@ impl Thumbs {
             return false;
         }
         self.thumbnailers = None;
-        self.pending().clear();
+        lock(&self.pending).clear();
         true
-    }
-
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<Asked>> {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// For tests: hands in a thumbnail without decoding.
@@ -171,7 +168,7 @@ impl Thumbs {
     /// their answers dropped.
     pub fn set_side(&mut self, side: u32) {
         if std::mem::replace(&mut self.side, side) != side {
-            self.pending().retain(|asked| asked.2 == side);
+            lock(&self.pending).retain(|asked| asked.2 == side);
         }
     }
 
@@ -188,7 +185,7 @@ impl Thumbs {
     fn ask(&mut self, path: PathBuf, held: Option<Held>, generation: u64, scale: i32) {
         self.generation = generation;
         let side = self.side;
-        if !self.pending().insert((path.clone(), scale, side)) {
+        if !lock(&self.pending).insert((path.clone(), scale, side)) {
             return;
         }
         let Some(tx) = &self.tx else {
@@ -203,18 +200,18 @@ impl Thumbs {
 
     /// Whether the thumbnail is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
-        self.pending().contains(&(path.to_path_buf(), scale, self.side))
+        lock(&self.pending).contains(&(path.to_path_buf(), scale, self.side))
     }
 
     /// The worker skips forgotten requests still queued; one asked for again is queued afresh.
     pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
-        self.pending().retain(|(path, scale, _)| keep(path, *scale));
+        lock(&self.pending).retain(|(path, scale, _)| keep(path, *scale));
     }
 
     /// Only answers asked for at `generation` or later pass [`Thumbs::drain`].
     pub fn cancel_all(&mut self, generation: u64) {
         self.generation = generation;
-        self.pending().clear();
+        lock(&self.pending).clear();
     }
 
     pub fn drain(&mut self) -> Vec<Done> {
@@ -222,7 +219,7 @@ impl Thumbs {
         loop {
             match self.rx.try_recv() {
                 Ok((side, done)) => {
-                    self.pending().remove(&(done.path.clone(), done.scale, side));
+                    lock(&self.pending).remove(&(done.path.clone(), done.scale, side));
                     if done.generation == self.generation && side == self.side {
                         out.push(done);
                     }
@@ -267,7 +264,7 @@ fn work(
                 return;
             }
             let wanted = || {
-                let pending = pending.lock().unwrap_or_else(|e| e.into_inner());
+                let pending = lock(&pending);
                 pending.contains(&(req.path.clone(), req.scale, req.side))
             };
             if req.generation < newest || !wanted() {
@@ -759,7 +756,7 @@ struct Stuck(std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>);
 impl Stuck {
     /// `None` when the mount or the process is full.
     fn take(stuck: &Arc<Stuck>, mount: &std::path::Path) -> Option<Slot> {
-        let mut by = stuck.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut by = lock(&stuck.0);
         let on = by.get(mount).copied().unwrap_or(0);
         if on >= MAX_STUCK_PER_MOUNT || by.values().sum::<usize>() >= MAX_STUCK {
             return None;
@@ -777,7 +774,7 @@ struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut by = (self.stuck.0.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut by = lock(&self.stuck.0);
         if let Some(n) = by.get_mut(&self.mount) {
             *n -= 1;
             if *n == 0 {
@@ -901,10 +898,10 @@ mod tests {
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
         assert!(thumbs.asked(std::path::Path::new("/pics/a.png"), 1));
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
-        assert_eq!(thumbs.pending().len(), 1);
+        assert_eq!(lock(&thumbs.pending).len(), 1);
         tx.send((shellview::THUMB_INNER, done("/pics/a.png", 1))).expect("send");
         assert_eq!(thumbs.drain().len(), 1);
-        assert!(thumbs.pending().is_empty());
+        assert!(lock(&thumbs.pending).is_empty());
     }
 
     struct Counting(Arc<std::sync::atomic::AtomicUsize>);

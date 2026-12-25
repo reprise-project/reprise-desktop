@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::mutex::lock;
 use reprisekit::controls::filedlg::CLIENT;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
@@ -2077,7 +2078,7 @@ struct FakeBins(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
 fn fake_bins(t: &Path, settings: &str) -> FakeBins {
     static HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let held = lock(&HELD);
     let config = t.join("config.toml");
     std::fs::write(&config, format!("[recycle_bin]\n{settings}")).unwrap();
     reprisefs::configfile::set_path(Some(config));

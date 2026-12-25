@@ -77,5 +77,5 @@ fn write(page: &str, rows: &mut BTreeSet<String>) {
     for row in std::mem::take(rows) {
         out += &format!("{page}\t{row}\n");
     }
-    let _ = crate::mutex::lock(file).write_all(out.as_bytes());
+    let _ = reprisexdg::mutex::lock(file).write_all(out.as_bytes());
 }
