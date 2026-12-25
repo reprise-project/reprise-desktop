@@ -598,40 +598,6 @@ fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     write_into(&dir.join(name), |f| f.write_all(bytes))
 }
 
-/// Temp files of a session that ended mid-write. One written in the last minute may be another
-/// session's under way, so it stays.
-pub fn sweep_temps(state: &mut State) {
-    state.spawn_fs_job(|| {
-        if let Some(dir) = reprisefs::places::screenshots_dir() {
-            let old = std::time::SystemTime::now() - Duration::from_secs(60);
-            for path in stale_temps(&dir, old) {
-                match std::fs::remove_file(&path) {
-                    Ok(()) => log::info!("screenshot: removed {}", path.display()),
-                    Err(e) => log::warn!("screenshot: {}: {e}", path.display()),
-                }
-            }
-        }
-        Box::new(|_| {})
-    });
-}
-
-/// `write_into`'s temp files.
-fn stale_temps(dir: &std::path::Path, old: std::time::SystemTime) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with(".Screenshot ") && name.ends_with(".tmp")
-        })
-        .filter(|e| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old))
-        .map(|e| e.path())
-        .collect()
-}
-
 fn file_name(tm: &libc::tm, ext: &str) -> String {
     format!("Screenshot {}.{ext}", reprisefs::locale::strftime(tm, c"%Y-%m-%d %H-%M-%S"))
 }
@@ -798,26 +764,6 @@ mod tests {
         }
         assert_eq!(names_in(&dir), ["Shot (2).jxl", "Shot.jxl"]);
         assert_eq!(std::fs::read(&path).unwrap(), b"whole");
-    }
-
-    #[test]
-    fn a_temp_left_by_an_ended_session_goes_and_one_under_way_stays() {
-        let dir = crate::harness::scratch().join("shot-temps");
-        std::fs::create_dir_all(&dir).unwrap();
-        for name in [
-            ".Screenshot 2026-09-05 07-03-09.jxl.00ff00ff00ff00ff.tmp",
-            "Screenshot 2026-09-05 07-03-09.jxl",
-            ".other.tmp",
-        ] {
-            std::fs::write(dir.join(name), b"x").unwrap();
-        }
-        let later = std::time::SystemTime::now() + Duration::from_secs(1);
-        assert_eq!(
-            stale_temps(&dir, later),
-            [dir.join(".Screenshot 2026-09-05 07-03-09.jxl.00ff00ff00ff00ff.tmp")]
-        );
-        let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
-        assert!(stale_temps(&dir, earlier).is_empty(), "written just now");
     }
 
     #[test]
