@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn unmoved_picks_write_nothing() {
-        let text = "[appearance]\ninterface = \"glass\"\n\n[glass]\nmode = \"night\"\n";
+        let text = "[appearance]\ninterface = \"glass\"\nmode = \"night\"\n";
         assert_eq!(written(text, read(text)), text, "night stays night");
     }
 

@@ -783,8 +783,6 @@ misc-config-unreadable =
 misc-config-dropped-kept = kept their previous values
 misc-config-dropped-reset = used the defaults there
 misc-config-dropped-mixed = kept the previous values of { $kept }; { $reset } used the defaults
-# $keys are old key names such as glass.mode
-misc-config-moved = { $keys } in config.toml belong in [appearance] now. Reprise reads them for Glass where [appearance] leaves them out.
 # $interface is classic or blue, $scheme the name config.toml gives, $used the scheme worn instead
 misc-config-scheme-missing = config.toml picks the color scheme { $scheme }, which Reprise { $interface ->
         [blue] Blue

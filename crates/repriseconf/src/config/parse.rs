@@ -278,61 +278,29 @@ pub fn lenient_over<T>(
     Ok((from_table(table.clone())?, out, table))
 }
 
-type TableMode = (Option<super::AppearanceMode>, Option<(u32, u32)>);
-
-/// One table's `mode`, and its hours when it sets either time (the other at its default).
-fn read_mode(table: &str, [mode, from, to]: [Option<String>; 3]) -> Result<TableMode, String> {
-    let mode = mode
-        .map(|m| {
-            super::AppearanceMode::named(&m)
-                .ok_or_else(|| format!("[{table}] mode = {m:?} is not light, dark, night or hours"))
-        })
-        .transpose()?;
-    if from.is_none() && to.is_none() {
-        return Ok((mode, None));
-    }
+/// `[appearance] mode`, `dark_from` and `dark_to`, each missing one at its default.
+fn mode_config([mode, from, to]: [Option<String>; 3]) -> Result<super::ModeConfig, String> {
     let d = super::ModeConfig::default();
+    let mode = mode.map_or(Ok(d.mode), |m| {
+        super::AppearanceMode::named(&m)
+            .ok_or_else(|| format!("[appearance] mode = {m:?} is not light, dark, night or hours"))
+    })?;
     let time = |key: &str, text: Option<String>, default: u32| match text {
         None => Ok(default),
         Some(t) => super::parse_hhmm(&t)
-            .ok_or_else(|| format!("[{table}] {key} {t:?} is not a time like \"19:00\"")),
+            .ok_or_else(|| format!("[appearance] {key} {t:?} is not a time like \"19:00\"")),
     };
-    let hours = (time("dark_from", from, d.from)?, time("dark_to", to, d.to)?);
-    if hours.0 == hours.1 {
-        return Err(format!("[{table}] dark_from and dark_to must differ"));
+    let (from, to) = (time("dark_from", from, d.from)?, time("dark_to", to, d.to)?);
+    if from == to {
+        return Err("[appearance] dark_from and dark_to must differ".into());
     }
-    Ok((mode, Some(hours)))
-}
-
-/// `[appearance] mode`, `dark_from` and `dark_to`. Under Glass (`glass_applies`) `[glass]`'s mode
-/// stands in for a missing mode and its hours, as a pair, for missing hours; every `[glass]` key
-/// set goes into `moved`. `[glass]`'s keys are checked either way.
-fn mode_config(
-    appearance: [Option<String>; 3],
-    glass: [Option<String>; 3],
-    glass_applies: bool,
-    moved: &mut Vec<String>,
-) -> Result<super::ModeConfig, String> {
-    let names = ["mode", "dark_from", "dark_to"];
-    if glass_applies {
-        let set = names.iter().zip(&glass).filter(|(_, v)| v.is_some());
-        moved.extend(set.map(|(k, _)| format!("glass.{k}")));
-    }
-    let (mode, hours) = read_mode("appearance", appearance)?;
-    let (old_mode, old_hours) = match read_mode("glass", glass)? {
-        old if glass_applies => old,
-        _ => (None, None),
-    };
-    let d = super::ModeConfig::default();
-    let (from, to) = hours.or(old_hours).unwrap_or((d.from, d.to));
-    Ok(super::ModeConfig { mode: mode.or(old_mode).unwrap_or_default(), from, to })
+    Ok(super::ModeConfig { mode, from, to })
 }
 
 /// Keys `Config::from_file` checks against each other, so a lenient read tries each with its
 /// partners from the file rather than their defaults.
 const PARTNERS: &[(&str, &[&str])] = &[
     ("appearance", &["dark_from", "dark_to"]),
-    ("glass", &["dark_from", "dark_to"]),
     ("night_light", &["from", "to"]),
     ("night_light", &["latitude", "longitude"]),
 ];
@@ -462,7 +430,7 @@ impl Config {
         }
         cfg.color_scheme = appearance.color_scheme;
         cfg.dark_color_scheme = appearance.dark_color_scheme;
-        let appearance_mode = [appearance.mode, appearance.dark_from, appearance.dark_to];
+        cfg.mode = mode_config([appearance.mode, appearance.dark_from, appearance.dark_to])?;
         if cfg.interface == Interface::Blue
             && let Some(name) = cfg.color_scheme.as_deref()
         {
@@ -470,7 +438,6 @@ impl Config {
                 format!("[appearance] color_scheme = {name:?} is not a Blue scheme")
             })?;
         }
-        let mut glass_mode = [None, None, None];
         if let Some(g) = file.glass {
             if let Some(name) = g.color {
                 cfg.glass.color = reprisekit::glass::color_named(&name).ok_or_else(|| {
@@ -511,7 +478,6 @@ impl Config {
                 }
                 cfg.glass.orb_glow = o;
             }
-            glass_mode = [g.mode, g.dark_from, g.dark_to];
             if let Some(m) = g.material {
                 cfg.glass.material = reprisekit::glass::Material::named(&m).ok_or_else(|| {
                     format!("[glass] material = {m:?} is not frosted, smoked or molten")
@@ -553,9 +519,6 @@ impl Config {
         cfg.switcher = over(SwitcherConfig::default_for(cfg.interface), file.switcher)?;
         cfg.window_shake = cfg.interface == Interface::Glass;
         cfg.effects = over(EffectsConfig::default_for(cfg.interface), file.effects)?;
-        // `[glass]`'s mode keys apply under Glass only.
-        let glass_applies = cfg.interface == Interface::Glass;
-        cfg.mode = mode_config(appearance_mode, glass_mode, glass_applies, &mut cfg.moved)?;
         cfg.dark = cfg.mode.mode == super::AppearanceMode::Dark;
         cfg.glass.mode =
             if cfg.dark { reprisekit::glass::Mode::Dark } else { reprisekit::glass::Mode::Light };

@@ -177,8 +177,6 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 # blur_rate = 30             # at most this many times a second a program drawing
 #                            # next to the glass (a video) or desktop water blurs
 #                            # into it again; 0: every frame
-#                            # mode, dark_from and dark_to: see [appearance]; set here they
-#                            # apply to Glass where [appearance] leaves them out
 # material = "frosted"       # frosted | smoked (darker, white titles) | molten (bent edges)
 # frame = "rounded"          # rounded | square (flat, separate caption buttons)
 # style = "glass"           # glass | onyx: a near-black 30 px taskbar with a labelled

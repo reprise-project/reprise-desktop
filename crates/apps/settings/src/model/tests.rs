@@ -712,51 +712,6 @@ fn a_dark_schedule_loads_as_its_mode_and_picking_light_or_dark_ends_it() {
 }
 
 #[test]
-fn the_glass_mode_keys_load_and_a_mode_change_moves_them_to_appearance() {
-    let text = "[appearance]\ninterface = \"glass\"\n\n[glass]\nmode = \"hours\"\ndark_from = \"22:00\"\nintensity = 50\n";
-    let base = load(text);
-    assert_eq!((base.mode.as_str(), base.dark_from.as_str()), ("hours", "22:00"));
-    let night = Settings { mode: "night".into(), ..base.clone() };
-    let saved = save(text, &night, &base).unwrap();
-    assert_eq!(
-        saved,
-        "[appearance]\ninterface = \"glass\"\nmode = \"night\"\ndark_from = \"22:00\"\n\n[glass]\nintensity = 50\n"
-    );
-    let c = repriseconf::config::Config::parse(&saved).unwrap();
-    assert!(c.moved.is_empty(), "{saved}");
-    assert_eq!(c.mode.from, 22 * 60, "the unmoved time goes along");
-    let other = Settings { glass_intensity: 60, ..base.clone() };
-    assert!(
-        save(text, &other, &base).unwrap().contains("mode = \"hours\""),
-        "another change leaves the old keys where they are"
-    );
-    assert_eq!(load("[glass]\nmode = \"dark\"\n").mode, "light", "Classic ignores Glass's keys");
-}
-
-#[test]
-fn leaving_glass_moves_its_mode_keys_so_the_sheets_mode_stays() {
-    let text = "[appearance]\ninterface = \"glass\"\n\n[glass]\nmode = \"dark\"\n";
-    let base = load(text);
-    assert_eq!(base.mode, "dark");
-    let classic = Settings { interface: "classic".into(), ..base.clone() };
-    let saved = save(text, &classic, &base).unwrap();
-    let c = repriseconf::config::Config::parse(&saved).unwrap();
-    assert!(c.dark && c.interface == reprisekit::interface::Interface::Classic, "{saved}");
-    assert_eq!(load(&saved).mode, "dark");
-}
-
-#[test]
-fn entering_glass_drops_the_inert_glass_mode_keys() {
-    let text = "[appearance]\nmode = \"dark\"\n\n[glass]\nmode = \"dark\"\n";
-    let base = load(text);
-    let light_glass = Settings { interface: "glass".into(), mode: "light".into(), ..base.clone() };
-    let saved = save(text, &light_glass, &base).unwrap();
-    let c = repriseconf::config::Config::parse(&saved).unwrap();
-    assert!(!c.dark && c.interface == reprisekit::interface::Interface::Glass, "{saved}");
-    assert!(!saved.contains("[glass]"), "{saved}");
-}
-
-#[test]
 fn save_round_trips_every_field() {
     let s = Settings {
         terminal: "kitty".into(),

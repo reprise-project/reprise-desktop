@@ -299,8 +299,7 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
     })
 }
 
-/// The colour scheme `cfg`'s interface lacks, the other keys the read dropped, then the `[glass]`
-/// keys it read in `[appearance]`'s stead.
+/// The colour scheme `cfg`'s interface lacks, then the other keys the read dropped.
 pub(crate) fn read_notice(
     cfg: &Config,
     dropped: &[repriseconf::config::DroppedKey],
@@ -326,9 +325,6 @@ pub(crate) fn read_notice(
         .collect();
     if !rest.is_empty() {
         body.push(dropped_notice(&rest));
-    }
-    if !cfg.moved.is_empty() {
-        body.push(tr!("misc-config-moved", keys = cfg.moved.join(", ")));
     }
     (!body.is_empty()).then(|| Notice::plain(body.join("\n")))
 }

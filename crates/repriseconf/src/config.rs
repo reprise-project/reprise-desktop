@@ -137,9 +137,6 @@ pub struct Config {
     /// `[appearance] dark_color_scheme`: the Classic scheme worn while dark, else
     /// [`CLASSIC_DARK_SCHEME`]; a High Contrast `color_scheme` sets it aside.
     pub dark_color_scheme: Option<String>,
-    /// The `[glass]` keys read in `[appearance]`'s stead (`glass.mode`, `glass.dark_from`,
-    /// `glass.dark_to`), for the config notice.
-    pub moved: Vec<String>,
     pub taskbar: TaskbarConfig,
 }
 
@@ -239,7 +236,6 @@ impl Default for Config {
             mode: ModeConfig::default(),
             dark: false,
             dark_color_scheme: None,
-            moved: Vec::new(),
             taskbar: TaskbarConfig::default_for(Interface::Classic),
         }
     }
