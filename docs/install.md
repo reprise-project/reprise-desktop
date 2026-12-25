@@ -177,7 +177,7 @@ Missing packages disable only their feature.
 
 **Sound, power and hardware**
 
-- **WirePlumber:** Volume applet, Volume Control, volume keys, and Remote Desktop sound.
+- **WirePlumber:** Default sound devices, and volume and mute (through `wpctl`) in the volume applet, Volume Control, volume keys, and Remote Desktop sound.
 - **pipewire-pulse:** Desktop and microphone audio in OBS and browsers.
 - **pipewire-audio:** `pw-play` and `pw-record` on Arch, for notification balloon and desktop event sounds and the level meters in Volume Control under Glass. Ubuntu's `pipewire` brings them in `pipewire-bin`.
 - **sound-theme-freedesktop:** Notification balloon and desktop event sounds.
@@ -186,16 +186,16 @@ Missing packages disable only their feature.
 - **BlueZ:** Bluetooth icon (with an adapter), Bluetooth Devices, and `[lock] away_device`.
 - **BlueZ OBEX:** `bluez-obex` on Arch or `bluez-obexd` on Ubuntu, for receiving Bluetooth files.
 - **KDE Connect (`kdeconnect`):** Phone icon (battery, Ring phone, Send files) and phones in Send To.
-- **UDisks2:** Auto-mounting drives, Safely Remove Hardware, Eject in Computer, and disk image mounting.
+- **UDisks2:** Auto-mounting drives, Safely Remove Hardware, unmounted drives and Eject in Computer, and disk image mounting.
 - **gvfs MTP and PTP:** `gvfs-mtp` and `gvfs-gphoto2` on Arch (`gvfs-backends` on Ubuntu) for USB devices in Computer > Portable Devices. Renaming on a phone or camera and the balloon that opens one plugged in go through `gio`.
 - **bolt:** Thunderbolt and USB4 authorization prompts and Settings > Thunderbolt.
 - **iio-sensor-proxy:** Screen auto-rotation (`[display] auto_rotate`).
-- **colord:** Extra ICC profiles in Display > Color profile while colord runs.
+- **colord:** The ICC profiles it keeps outside the ICC folders, in Display > Color profile while colord runs.
 - **ddcutil and i2c-dev:** External monitor brightness over DDC/CI. Load `i2c-dev` at boot with `echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf`.
 - **`/dev/udmabuf` and Linux 6.13 or later:** On Intel integrated graphics, windows drawn in shared memory can be copied into textures by the GPU instead of the CPU. It is off until `[display] shm_gpu_copy` or the check box on Settings > Advanced turns it on. It needs Linux 6.13 or later and read and write access to `/dev/udmabuf` (the `udmabuf` module, `CONFIG_UDMABUF`). systemd 257 or later grants that access to the active seat session. With an older systemd, add your user to the `kvm` group. Without either, the CPU copies them and Settings greys the check box.
 - **hwdata:** Graphics card names (`pci.ids`) in About Reprise and Task Manager.
 - **tzdata:** City coordinates (`zone1970.tab`) for night light times, `zone.tab` for automatic time zone, and the zone files for the time line on the Time Zone tab of Date and Time.
-- **Hardware video encoders:** VA-API (`intel-media-driver` on Intel, `libva-mesa-driver` or `mesa` on AMD) or `nvidia-utils` (CUDA and NVENC) for H.264, H.265, and AV1 encoding. Without one, FFmpeg encodes on CPU (`libx264`, `libx265`, `libsvtav1`), or Remote Desktop uses RemoteFX bitmaps.
+- **Hardware video encoders:** VA-API (`intel-media-driver` on Intel, `libva-mesa-driver` or `mesa` on AMD) or `nvidia-utils` (CUDA and NVENC) for H.264, H.265, and AV1 encoding of Remote Desktop and screen recordings. Without one, FFmpeg encodes on CPU (`libx264`, `libx265`, `libsvtav1`), or Remote Desktop uses RemoteFX bitmaps.
 
 **Network**
 
@@ -208,50 +208,51 @@ Missing packages disable only their feature.
 **Printing, updates and accounts**
 
 - **CUPS:** Printers, queues, and tray icon, and printing from Notepad, Image Viewer, Paint and Document Viewer (enable `cups.socket`). Members of `SystemGroup` (`/etc/cups/cups-files.conf`, usually `wheel`) manage printers without a password.
-- **cups-filters:** Driverless IPP Everywhere and AirPrint printers.
+- **cups-filters:** Driverless IPP Everywhere and AirPrint printers, and the test page in Printers.
 - **cups-pk-helper:** Admin-prompted printer management outside CUPS's admin group. Without it, each change asks for the password through `pkexec reprise-printers-helper`, which runs CUPS's own tools, and Set as Default sets your own default printer.
 - **SANE** (`sane` on Arch, `sane-utils` on Ubuntu): scanners in Printers and Paint's File > From Scanner or Camera..., through `scanimage`. Without it Paint's scan dialog says so and no scanners are listed.
 - **sane-airscan:** Network scanners (eSCL and WSD) for SANE.
 - **avahi-daemon:** Passwordless printer discovery in Add Printer, driverless printers without a queue in the Print dialog, plus SMB and SFTP discovery in the Network place.
-- **PackageKit, Flatpak, snapd, and fwupd:** System, Flatpak, snap, and firmware updates in Software Updates. PackageKit handles downloaded packages, offline updates, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it. snapd removes snaps.
+- **PackageKit, Flatpak, snapd, and fwupd:** System, Flatpak, snap, and firmware updates in Software Updates. PackageKit handles the updates icon, downloaded packages, offline updates at Turn Off and Restart, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it. snapd removes snaps.
 - **pacman-contrib** (Arch): old downloaded packages in Disk Usage's Clean Up, through `paccache`.
 - **systemd-coredump** (part of systemd on Arch, its own package on Ubuntu; systemd 251 or newer): the size of your crash dumps in Disk Usage's Clean Up.
 - **AccountsService:** User Accounts, login screen pictures, the user picture in Glass's Start menu, Account portal pictures, and language sharing with other login managers. GNOME brings it in; Ubuntu's `.deb` recommends it for installs without GNOME.
 
 **Security**
 
-- **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Task Manager's File > Show details for all processes and End Process on other users' processes (`pkexec reprise-taskmgr-helper`), Region and Language (`localed`), Printers without cups-pk-helper (`pkexec reprise-printers-helper`), adding an account, switching one off, asking one for a new password, handing a deleted account's files to root or another account and setting who may log on remotely (`pkexec reprise-accounts-helper`), downloaded packages and old system logs in Disk Usage's Clean Up (`pkexec`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
-- **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
+- **polkit:** Admin prompts (`reprise-polkit`), those of UDisks2 and NetworkManager too, Settings > Login Manager (`pkexec`), Task Manager's File > Show details for all processes and End Process on other users' processes (`pkexec reprise-taskmgr-helper`), Region and Language (`localed`), Printers without cups-pk-helper (`pkexec reprise-printers-helper`), adding an account, switching one off, asking one for a new password, handing a deleted account's files to root or another account and setting who may log on remotely (`pkexec reprise-accounts-helper`), downloaded packages and old system logs in Disk Usage's Clean Up (`pkexec`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
+- **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it through `pam_gnome_keyring`. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). For admin prompts, add `auth sufficient pam_fprintd.so` as the first `auth` line of `/etc/pam.d/polkit-1`. If that file is missing, copy `/usr/lib/pam.d/polkit-1` there first: it replaces the whole stack, so with that line alone no password is accepted. Do not put the line lower: behind a line that may ask for a password, the reader waits until one is given. Where polkit runs its helper from `polkit-agent-helper.socket`, a prompt cancelled after the reader started still counts as one wrong password in `pam_faillock`, so for the next 20 minutes, or until a password succeeds (a finger does not clear that count) or you log in again, the reader waits until a password is given.
-- **geoclue** (`geoclue-2.0` on Ubuntu): Location access and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
+- **geoclue** (`geoclue-2.0` on Ubuntu): Location access with its prompt and tray indicator, and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
 - **dconf (`dconf-cli` on Ubuntu):** GNOME settings in Import from Another Desktop, which names the package when it is missing. Ubuntu's `.deb` recommends it.
 
 **Portals and toolkits**
 
 - xdg-desktop-portal 1.19 or newer, for screen sharing, screenshots, remote desktop, Deskflow, global shortcuts, file dialogs, permissions, light or dark preference, and Flatpak drag-and-drop.
 - xdg-desktop-portal-gtk, for GTK3 printing.
-- gnome-themes-extra, for the GTK3 dark theme.
+- gnome-themes-extra, for GTK3's dark theme under a dark look.
 - Qt's desktop portal platform theme, for Reprise's file dialog and dark scheme in Qt programs (`[toolkits] qt_platform_theme = "auto"`). `qt6-base` and `qt5-base` carry it on Arch. On Ubuntu it is `qt6-xdgdesktopportal-platformtheme`, which the `.deb` recommends, and `qt5-xdgdesktopportal-platformtheme`.
 - qt6ct or qt5ct, for Qt colours (`[toolkits] qt_platform_theme = "reprise"`, and under `"auto"` while a High Contrast scheme is on). Their file dialog is still Reprise's, through Qt's desktop portal platform theme above.
 
 **Input, text and files**
 
-- **fcitx5 or ibus:** Input methods (with their Wayland frontend).
+- **fcitx5 or ibus:** Input methods (with their Wayland frontend: start ibus with `ibus start --type wayland`).
 - **squeekboard:** An on-screen keyboard. Run `gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true` once, then add `/usr/bin/squeekboard` in Settings > Startup (Add..., Browse...). It then comes up while a text field has the keyboard, in programs with Wayland text input. It shows the US layout whatever `[keyboard] layout` says; `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us'),('xkb','hu')]"` puts others under its globe key. It is an input method, so it does not run beside fcitx5 or ibus, and it does not type on the lock screen.
 - **libx11 Compose files:** Dead keys and the Compose key in every text field, Reprise's own and the lock screen's password field included. `~/.XCompose` is read when the session starts.
 - **at-spi2-core and Orca:** Screen reader support. Super+Alt+S and Settings start and stop Orca (including `/usr/bin/orca` as `reprise-greeter` on the login screen).
 - **Noto Sans:** Glass's text without Segoe UI or Selawik installed; without any of the three, Glass falls back to DejaVu Sans, which is wider and cuts some labels.
-- **CJK fonts:** Noto Sans CJK (or similar) for CJK text. Add WenQuanYi Bitmap Song (Chinese), Shinonome (Japanese) and Baekmuk (Korean) bitmap fonts for crisp CJK text with `antialias = false`; without one, kana and Hangul draw smoothed. On Debian and Ubuntu they are `xfonts-wqy`, `xfonts-shinonome` and `xfonts-baekmuk`. The packages install a system-wide fontconfig rule, `/usr/share/fontconfig/conf.avail/64-reprise-cjk.conf`, linked into `/etc/fonts/conf.d`: in every program, text asked for in Japanese, Korean or Chinese (`lang` `ja`, `ko`, `zh-cn`, `zh-sg`, `zh-tw`, `zh-hk` or `zh-mo`) prefers Noto Sans CJK JP, KR, SC, TC or HK for `sans-serif`, Noto Serif CJK for `serif` and Noto Sans Mono CJK for `monospace`, when that face is installed. Rules in `~/.config/fontconfig` still come first. On Arch, removing the link turns it off and upgrades leave it off. On Debian and Ubuntu the link belongs to the package, so an upgrade puts a removed link back; divert it instead: `sudo dpkg-divert --local --rename --divert /etc/fonts/conf.d/64-reprise-cjk.conf.off --add /etc/fonts/conf.d/64-reprise-cjk.conf`.
+- **CJK fonts:** Noto Sans CJK (or similar) for CJK text. Add WenQuanYi Bitmap Song (Chinese), Shinonome (Japanese) and Baekmuk (Korean) bitmap fonts for crisp CJK text in Reprise with `antialias = false`; without one, kana and Hangul draw smoothed. On Debian and Ubuntu they are `xfonts-wqy`, `xfonts-shinonome` and `xfonts-baekmuk`. The packages install a system-wide fontconfig rule, `/usr/share/fontconfig/conf.avail/64-reprise-cjk.conf`, linked into `/etc/fonts/conf.d`: in every program, text asked for in Japanese, Korean or Chinese (`lang` `ja`, `ko`, `zh-cn`, `zh-sg`, `zh-tw`, `zh-hk` or `zh-mo`) prefers Noto Sans CJK JP, KR, SC, TC or HK for `sans-serif`, Noto Serif CJK for `serif` and Noto Sans Mono CJK for `monospace`, when that face is installed. Rules in `~/.config/fontconfig` still come first. On Arch, removing the link turns it off and upgrades leave it off. On Debian and Ubuntu the link belongs to the package, so an upgrade puts a removed link back; divert it instead: `sudo dpkg-divert --local --rename --divert /etc/fonts/conf.d/64-reprise-cjk.conf.off --add /etc/fonts/conf.d/64-reprise-cjk.conf`.
 - **Colour emoji font:** Noto Color Emoji (or similar) for colour emoji in text and the emoji picker.
-- **shared-mime-info:** File types and icons.
-- **xdg-utils and libarchive** (`libarchive-tools` on Ubuntu): Web links, Explorer archives and compressed folders, network sign-in pages, and Send To > Mail Recipient (`xdg-email`). Also handles Send by Email attachments outside Thunderbird and Evolution. Ubuntu's `.deb` recommends both.
-- **gzip, xz, zstd and bzip2** (`xz-utils` for xz on Ubuntu): Extract on a lone `.gz`, `.xz`, `.zst` or `.bz2` file. Ubuntu's `.deb` recommends them.
-- **plocate or fd (8.7 or later):** File search in the launcher and Explorer. With both, `fd` adds what plocate's database does not hold: files made or moved since the last `updatedb`, and the folders and drives `updatedb` leaves out (`/etc/updatedb.conf`).
+- **shared-mime-info:** File types and icons on the desktop, in Explorer and in Properties.
+- **xdg-utils:** Web links, Internet and Help in the Start menu, Edit File... in Settings, network sign-in pages, and Send To > Mail Recipient (`xdg-email`). Also handles Send by Email attachments outside Thunderbird and Evolution. Ubuntu's `.deb` recommends it.
+- **libarchive** (`libarchive-tools` on Ubuntu): `bsdtar` for compressed folders, Send To > Compressed (zipped) Folder and Extract. Ubuntu's `.deb` recommends it.
+- **gzip, xz, zstd and bzip2** (`xz-utils` for xz on Ubuntu): Extract on a lone `.gz`, `.xz`, `.zst` or `.bz2` file. On Arch, libarchive brings all but gzip. Ubuntu's `.deb` recommends them.
+- **plocate or fd (8.7 or later):** File search in the launcher and Explorer. plocate's `updatedb` timer builds its database. With both, `fd` adds what plocate's database does not hold: files made or moved since the last `updatedb`, and the folders and drives `updatedb` leaves out (`/etc/updatedb.conf`).
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.
 - **ffprobe (in `ffmpeg`):** The length of sound and video files, and a song's title, artist, album and track, in Explorer's details panes and the Details columns of Music and Videos folders. Requires `bubblewrap`.
 - **libde265:** HEIC pictures, such as an iPhone's photos, in Image Viewer, Paint and the Photos screen saver (`libde265-0` on Debian and Ubuntu).
-- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): Document Viewer's own (PDF), `squashfs-tools` (the icon inside an AppImage, and its name and icon for `Add to Start Menu`), `papers` or `evince` (PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office). Requires `bubblewrap`.
+- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): Document Viewer's own (PDF), `squashfs-tools` (the icon inside an AppImage, and its name and icon for `Add to Start Menu`), `papers` or `evince` (PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office), in Explorer and the file dialogs. Requires `bubblewrap`.
 - **A media player (`mpv` recommended):** Plays music and videos, including screen recordings. Open With recommends an installed player for the audio and video types its desktop entry declares.
-- **bubblewrap:** Sandboxes freedesktop thumbnailers, ffprobe, JPEG XL thumbnails, and Explorer Space previews for fonts and JPEG XL.
+- **bubblewrap:** Sandboxes freedesktop thumbnailers, ffprobe, JPEG XL thumbnails, and Explorer Space previews for fonts and JPEG XL. Without it, only pictures get thumbnails.
