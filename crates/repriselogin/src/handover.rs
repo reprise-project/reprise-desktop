@@ -98,7 +98,7 @@ pub enum IntakeReport {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use crate::frame::{decode, encode};
 
@@ -115,7 +115,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn hand_over() -> HandOver {
+    fn hand_over() -> HandOver {
         HandOver {
             conn: 9,
             user: "anna".into(),

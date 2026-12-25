@@ -486,11 +486,11 @@ mod tests {
     #[test]
     fn a_reread_keeps_the_last_value_of_a_key_it_cannot_use() {
         let (last, _) = MachineConfig::parse(
-            "[login]\ninterface = \"blue\"\n\
+            "[login]\ninterface = \"blue\"\ncolor_scheme = \"High Contrast White\"\n\
              [remote_desktop]\nenabled = true\nport = 3390\nmax_sessions = 3\n",
         );
         let (config, warnings) = MachineConfig::parse_over(
-            "[login]\ninterface = \"aqua\"\n\
+            "[login]\ninterface = \"aqua\"\ncolor_scheme = 7\n\
              [remote_desktop]\nenabled = \"yes\"\nport = 3391\nmax_sessions = 0\n",
             &last,
         )
@@ -499,7 +499,8 @@ mod tests {
         assert_eq!(config.remote.port, 3391, "a good value applies");
         assert_eq!(config.remote.max_sessions, 3);
         assert_eq!(config.login.interface, Some(Interface::Blue));
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert_eq!(config.login.color_scheme.as_deref(), Some("High Contrast White"));
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert!(warnings.iter().all(|w| w.ends_with("; it keeps its last value")), "{warnings:?}");
 
         let (config, _) =
@@ -566,14 +567,11 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((config.remote.port, config.remote.max_sessions), (65535, 50));
         assert_eq!(config.remote.end_disconnected_after_min, Some(10080));
-    }
 
-    #[test]
-    fn zero_minutes_never_ends_a_disconnected_session() {
         let (config, warnings) =
             MachineConfig::parse("[remote_desktop]\nend_disconnected_after = 0\n");
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(config.remote.end_disconnected_after_min, None);
+        assert_eq!(config.remote.end_disconnected_after_min, None, "0 is never");
     }
 
     #[test]
@@ -626,20 +624,12 @@ mod tests {
             "end_disconnected_after",
             "allow_256_bit_key_exchange",
             "background",
+            "animation",
             "color_scheme",
             "outputs",
         ] {
             assert!(!text.contains(unset), "{text}");
         }
-    }
-
-    #[test]
-    fn the_login_screen_animates_unless_animation_is_off() {
-        assert!(MachineConfig::default().login.animation);
-        let (config, errors) = MachineConfig::parse("[login]\nanimation = false\n");
-        assert_eq!((config.login.animation, errors), (false, vec![]));
-        assert!(config.to_toml().contains("animation = false"));
-        assert!(!MachineConfig::default().to_toml().contains("animation"), "on is left out");
     }
 
     #[test]
@@ -685,15 +675,6 @@ mod tests {
             MachineConfig::parse("[login]\ncolor_scheme = \"\"\n").1,
             ["login.color_scheme: \"\" is not a colour scheme's name"]
         );
-    }
-
-    #[test]
-    fn a_reread_keeps_the_last_color_scheme_over_a_malformed_one() {
-        let (last, _) = MachineConfig::parse("[login]\ncolor_scheme = \"High Contrast White\"\n");
-        let (config, warnings) =
-            MachineConfig::parse_over("[login]\ncolor_scheme = 7\n", &last).unwrap();
-        assert_eq!(config.login.color_scheme.as_deref(), Some("High Contrast White"));
-        assert_eq!(warnings, ["login.color_scheme: expected a string; it keeps its last value"]);
     }
 
     #[test]

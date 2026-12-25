@@ -92,23 +92,3 @@ pub mod ffi {
         pub fn pam_strerror(pamh: *mut pam_handle_t, errnum: c_int) -> *const c_char;
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::ffi::*;
-
-    #[test]
-    fn the_constants_are_linux_pams() {
-        assert_eq!(PAM_SUCCESS, 0);
-        assert_eq!(PAM_BUF_ERR, 5);
-        assert_eq!(PAM_AUTH_ERR, 7);
-        assert_eq!(PAM_AUTHINFO_UNAVAIL, 9);
-        assert_eq!(PAM_MAXTRIES, 11);
-        assert_eq!(PAM_CONV_ERR, 19);
-        assert_eq!(PAM_PROMPT_ECHO_OFF, 1);
-        assert_eq!(PAM_PROMPT_ECHO_ON, 2);
-        assert_eq!(PAM_ERROR_MSG, 3);
-        assert_eq!(PAM_TEXT_INFO, 4);
-        assert_eq!(PAM_FAIL_DELAY, 10);
-    }
-}

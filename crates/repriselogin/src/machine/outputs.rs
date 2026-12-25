@@ -412,13 +412,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_transform_is_refused() {
-        let (got, warnings) = outputs("[[outputs]]\nname = \"DP-1\"\ntransform = \"45\"\n");
-        assert_eq!(warnings, ["outputs[0].transform: \"45\" is not a transform"]);
-        assert_eq!(got[0].transform, Transform::Normal);
-    }
-
-    #[test]
     fn more_than_sixteen_outputs_are_refused_whole() {
         let many: String =
             (0..=MAX_OUTPUTS).map(|n| format!("[[outputs]]\nname = \"DP-{n}\"\n")).collect();
@@ -431,12 +424,14 @@ mod tests {
     }
 
     #[test]
-    fn positions_past_the_bound_and_bad_modes_are_refused() {
+    fn a_bad_position_mode_or_transform_is_refused() {
         let (got, warnings) = outputs(
             "[[outputs]]\nname = \"DP-1\"\nposition = [65537, 0]\nmode = \"0x1080\"\n\
-             [[outputs]]\nname = \"DP-2\"\nposition = [1, 2, 3]\nmode = \"1920x1080@0\"\n",
+             [[outputs]]\nname = \"DP-2\"\nposition = [1, 2, 3]\nmode = \"1920x1080@0\"\n\
+             transform = \"45\"\n",
         );
-        assert_eq!(warnings.len(), 4, "{warnings:?}");
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert_eq!(warnings[4], "outputs[1].transform: \"45\" is not a transform");
         assert_eq!(got, [LoginOutput::named("DP-1"), LoginOutput::named("DP-2")]);
         let (got, warnings) = outputs("[[outputs]]\nname = \"DP-1\"\nposition = [-65536, 65536]\n");
         assert!(warnings.is_empty(), "{warnings:?}");

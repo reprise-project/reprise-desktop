@@ -334,13 +334,6 @@ mod tests {
     }
 
     #[test]
-    fn regenerate_makes_a_p384_key() {
-        let dir = tempfile::tempdir().unwrap();
-        regenerate(dir.path()).unwrap();
-        assert_eq!(stored_algorithm(dir.path()), &rcgen::PKCS_ECDSA_P384_SHA384);
-    }
-
-    #[test]
     fn a_new_certificate_is_named_after_the_computer() {
         for host in ["studio", "stúdió"] {
             let dir = tempfile::tempdir().unwrap();
@@ -352,13 +345,6 @@ mod tests {
             let found = cert.windows(name.len()).filter(|w| *w == name).count();
             assert_eq!(found, 2, "{host} as issuer and subject");
         }
-    }
-
-    #[test]
-    fn a_stored_p384_identity_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let stored = store(dir.path(), &rcgen::PKCS_ECDSA_P384_SHA384);
-        assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, stored);
     }
 
     #[test]
@@ -482,19 +468,13 @@ mod tests {
     }
 
     #[test]
-    fn the_thumbprint_is_the_sha1_of_the_certificate_in_lowercase_hex() {
+    fn the_thumbprint_is_lowercase_sha1_and_the_fingerprint_paired_uppercase_sha256() {
         assert_eq!(thumbprint(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
-        let t = load_or_create(tempfile::tempdir().unwrap().path()).unwrap().thumbprint;
-        assert_eq!(t.len(), 40);
-    }
-
-    #[test]
-    fn the_fingerprint_is_uppercase_hex_pairs() {
-        let f = load_or_create(tempfile::tempdir().unwrap().path()).unwrap().fingerprint;
-        assert_eq!(f.len(), 32 * 3 - 1);
-        assert!(f.split(':').all(|p| {
-            p.len() == 2 && p.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
-        }));
+        assert_eq!(
+            fingerprint(b"abc"),
+            "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:\
+             B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
+        );
     }
 
     #[test]

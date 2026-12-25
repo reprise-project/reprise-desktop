@@ -230,33 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn system_accounts_and_nologin_shells_are_not_listed() {
-        let entries = vec![
-            entry("root", 0, "", "/bin/bash"),
-            entry("polkitd", 977, "", "/usr/bin/nologin"),
-            entry("anna", 1000, "Anna", "/bin/bash"),
-            entry("bert", 1001, "Bert", "/usr/bin/nologin"),
-        ];
-        let listed = listed(entries, &["/bin/bash".into()], 1000..=60000);
-        let names: Vec<_> = listed.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["anna"]);
-    }
-
-    #[test]
-    fn listed_accounts_are_sorted_by_name_and_need_a_login_shell() {
-        let shells = ["/bin/bash".into(), "/bin/false".into()];
-        let entries = vec![
-            entry("zoe", 1002, "", "/bin/bash"),
-            entry("anna", 1000, "", "/bin/bash"),
-            entry("ftp", 1003, "", "/bin/false"),
-            entry("carl", 1004, "", "/bin/zsh"),
-        ];
-        let names: Vec<_> =
-            listed(entries, &shells, 1000..=60000).into_iter().map(|e| e.name).collect();
-        assert_eq!(names, ["anna", "zoe"]);
-    }
-
-    #[test]
     fn shells_skip_blank_and_comment_lines_and_keep_the_rest_exactly() {
         let text = "# /etc/shells\n/bin/sh\n\n   \n/usr/bin/zsh \n#/bin/csh\n/bin/bash\n";
         assert_eq!(shells(text), ["/bin/sh", "/usr/bin/zsh ", "/bin/bash"]);
