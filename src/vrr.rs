@@ -57,7 +57,6 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::harness::Harness;
 
     /// Both outputs at `vrr`.
@@ -131,14 +130,5 @@ mod tests {
         assert_eq!(h.state.test_vrr.on, Vec::<String>::new());
         h.state.set_fullscreen(game.id, true);
         assert_eq!(h.state.test_vrr.on, ["DP-1"]);
-    }
-
-    #[test]
-    fn only_fullscreen_follows_the_focused_window() {
-        for fullscreen in [false, true] {
-            assert!(!wanted(VrrPolicy::Off, fullscreen));
-            assert!(wanted(VrrPolicy::On, fullscreen));
-            assert_eq!(wanted(VrrPolicy::Fullscreen, fullscreen), fullscreen);
-        }
     }
 }

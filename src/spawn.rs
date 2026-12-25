@@ -2828,21 +2828,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_display_managers_session_has_its_leftovers_ended_at_log_off() {
-        let sddm = "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n";
-        let e = SessionEnv {
-            logind_session: own_session(SESSION_3, 1000, session_3_record(sddm)),
-            ..env(None)
-        };
-        assert_eq!(leftovers_session(&e, true), Some("3"));
-        let remote = "UID=1000\nTYPE=wayland\nREMOTE=1\nSERVICE=reprise-login-remote\n";
-        let own = own_session(SESSION_3, 1000, session_3_record(remote));
-        assert_eq!(own.as_deref(), Some("3"), "reprise-login's remote session");
-        let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n";
-        assert_eq!(own_session(app, 1000, |_| unreachable!()), None, "no session");
-    }
-
     /// logind's record of a text login stays typed "tty" under the "login" service, even when a
     /// shell profile exports `XDG_SESSION_TYPE=wayland`.
     #[test]
@@ -2869,7 +2854,9 @@ mod tests {
     /// The display manager's helper sits in the session's scope and must see the compositor exit.
     #[test]
     fn another_display_managers_session_ends_its_leftovers_and_is_not_terminated() {
-        let sddm = SessionEnv { logind_session: Some("3".into()), ..env(None) };
+        let record = "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n";
+        let session = own_session(SESSION_3, 1000, session_3_record(record));
+        let sddm = SessionEnv { logind_session: session, ..env(None) };
         assert!(
             !end_commands(&sddm, true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"),
             "the session is not terminated"
@@ -2879,6 +2866,11 @@ mod tests {
         let login = SessionEnv { reprise_login: true, ..sddm };
         assert_eq!(leftovers_session(&login, true), None, "reprise-login");
         assert_eq!(leftovers_session(&env(None), true), None, "a TTY start");
+        let remote = "UID=1000\nTYPE=wayland\nREMOTE=1\nSERVICE=reprise-login-remote\n";
+        let own = own_session(SESSION_3, 1000, session_3_record(remote));
+        assert_eq!(own.as_deref(), Some("3"), "reprise-login's remote session");
+        let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n";
+        assert_eq!(own_session(app, 1000, |_| unreachable!()), None, "no session");
     }
 
     #[test]
@@ -2991,7 +2983,7 @@ mod tests {
 
     #[test]
     fn without_end_processes_the_app_scopes_and_session_outlive_the_end() {
-        let e = SessionEnv { logind_session: Some("3".into()), ..env(None) };
+        let e = SessionEnv { logind_session: Some("3".into()), reprise_login: true, ..env(None) };
         let cmds = end_commands(&e, false, &Beside::Nothing);
         assert!(!cmds.iter().any(|c| c[0] == "loginctl"));
         assert_eq!(
@@ -3833,109 +3825,68 @@ mod tests {
                 "scopes kept for {on_bus:?} {elsewhere}"
             );
         }
+        let deferring = SessionEnv { defers_user_units: true, ..env(None) };
+        assert_eq!(stale_scopes_command(&deferring, true, ALONE, false), None);
+        assert_eq!(stale_scopes_command(&env(None), true, ALONE, true), None, "after a crash");
         assert!(stale_scopes_command(&env(None), true, ALONE, false).is_some());
     }
 
     #[test]
-    fn a_deferring_session_leaves_the_scopes_running() {
-        let e = SessionEnv { defers_user_units: true, ..env(None) };
-        assert_eq!(stale_scopes_command(&e, true, ALONE, false), None);
-    }
-
-    #[test]
-    fn a_restart_after_a_crash_leaves_the_scopes_running() {
-        assert_eq!(stale_scopes_command(&env(None), true, ALONE, true), None);
-    }
-
-    #[test]
     fn only_a_new_look_is_exported() {
+        use reprisekit::glass::{self, Material, Mode, Style};
+        use reprisekit::interface::{self, Interface};
+        use reprisekit::{blue, icontheme, theme};
+        type Glass = (Mode, Material, Style, bool);
+        type Look =
+            (&'static str, Interface, blue::Variant, Glass, &'static str, (&'static str, u32));
         let mut e = env(None);
-        let classic = reprisekit::interface::Interface::Classic;
-        let navy = reprisekit::blue::Variant::Blue;
-        let light = (reprisekit::glass::Mode::Light, Default::default(), Default::default(), false);
-        let arrow = || ("default".to_string(), 24);
-        assert!(
-            !e.set_look("k=v".into(), classic, navy, light, "retro-icons", arrow()),
-            "unchanged"
-        );
-        assert!(
-            e.set_look("k=w".into(), classic, navy, light, "retro-icons", arrow()),
-            "new colours"
-        );
-        assert_eq!(e.colors, "k=w");
-        assert!(
-            !e.set_look("k=w".into(), classic, navy, light, "retro-icons", arrow()),
-            "and then unchanged"
-        );
-        assert!(
-            e.set_look("k=w".into(), classic, navy, light, "hicolor", arrow()),
-            "a new icon theme"
-        );
-        assert_eq!(e.icons, "hicolor");
-        assert!(
-            e.set_look("k=w".into(), classic, navy, light, "hicolor", ("Adwaita".into(), 32)),
-            "a new cursor"
-        );
-        assert!(e.pairs().contains(&("XCURSOR_THEME", "Adwaita".into())));
-        assert!(e.pairs().contains(&("XCURSOR_SIZE", "32".into())));
-        let blue = reprisekit::interface::Interface::Blue;
-        assert!(
-            e.set_look("k=w".into(), blue, navy, light, "hicolor", ("Adwaita".into(), 32)),
-            "a new interface"
-        );
-        let silver = reprisekit::blue::Variant::Silver;
-        assert!(
-            e.set_look("k=w".into(), blue, silver, light, "hicolor", ("Adwaita".into(), 32)),
-            "a new Blue variant"
-        );
-        assert!(e.pairs().contains(&(reprisekit::blue::ENV, "silver".into())));
-    }
-
-    #[test]
-    fn the_mode_and_glass_material_and_style_are_exported_and_a_change_republishes() {
-        use reprisekit::glass::{MATERIAL_ENV, Material, Mode, OPAQUE_MAX_ENV, STYLE_ENV, Style};
-        use reprisekit::interface::MODE_ENV;
-        let mut e = env(None);
-        assert!(e.pairs().contains(&(MODE_ENV, "light".into())));
-        assert!(e.pairs().contains(&(MATERIAL_ENV, "frosted".into())));
-        assert!(e.pairs().contains(&(STYLE_ENV, "glass".into())));
-        assert!(e.pairs().contains(&(OPAQUE_MAX_ENV, "false".into())));
-        let (colors, cursor) = (e.colors.clone(), e.cursor.clone());
-        let icons = e.icons.clone();
-        for glass in [
-            (Mode::Dark, Material::Frosted, Style::Glass, false),
-            (Mode::Dark, Material::Smoked, Style::Glass, false),
-            (Mode::Dark, Material::Smoked, Style::Onyx, false),
-            (Mode::Dark, Material::Smoked, Style::Onyx, true),
-        ] {
-            assert!(
-                e.set_look(
-                    colors.clone(),
-                    e.interface,
-                    e.blue_variant,
-                    glass,
-                    &icons,
-                    cursor.clone()
-                ),
-                "{glass:?} republishes"
-            );
+        let light = (Mode::Light, Material::Frosted, Style::Glass, false);
+        let mut look: Look =
+            ("k=v", Interface::Classic, blue::Variant::Blue, light, "retro-icons", ("default", 24));
+        type Change = (fn(&mut Look), &'static str, &'static str);
+        let changes: [Change; 10] = [
+            (|l| l.0 = "k=w", theme::COLORS_ENV, "k=w"),
+            (|l| l.1 = Interface::Blue, interface::ENV, "blue"),
+            (|l| l.2 = blue::Variant::Silver, blue::ENV, "silver"),
+            (|l| l.3.0 = Mode::Dark, interface::MODE_ENV, "dark"),
+            (|l| l.3.1 = Material::Smoked, glass::MATERIAL_ENV, "smoked"),
+            (|l| l.3.2 = Style::Onyx, glass::STYLE_ENV, "onyx"),
+            (|l| l.3.3 = true, glass::OPAQUE_MAX_ENV, "true"),
+            (|l| l.4 = "hicolor", icontheme::ENV, "hicolor"),
+            (|l| l.5.0 = "Adwaita", "XCURSOR_THEME", "Adwaita"),
+            (|l| l.5.1 = 32, "XCURSOR_SIZE", "32"),
+        ];
+        for (change, name, value) in changes {
+            let set = |e: &mut SessionEnv, l: Look| {
+                e.set_look(l.0.into(), l.1, l.2, l.3, l.4, (l.5.0.into(), l.5.1))
+            };
+            assert!(!set(&mut e, look), "unchanged before {name}");
+            change(&mut look);
+            assert!(set(&mut e, look), "a new {name}");
+            assert!(e.pairs().contains(&(name, value.into())), "{name}");
         }
-        assert!(e.pairs().contains(&(MODE_ENV, "dark".into())));
-        assert!(e.pairs().contains(&(MATERIAL_ENV, "smoked".into())));
-        assert!(e.pairs().contains(&(STYLE_ENV, "onyx".into())));
-        assert!(e.pairs().contains(&(OPAQUE_MAX_ENV, "true".into())));
     }
 
     #[test]
     fn command_exports_token_when_given() {
+        // A token inherited from what launched Reprise must not leak: only the compositor makes
+        // valid ones for its clients. Without X11 its two are removed, not inherited.
         let launch = Launch { token: Some("tok-1".into()), ..Launch::bare(0) };
-        let c = command("true", &env(None), Some(&launch)).unwrap();
-        assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(Some("tok-1".into())));
-        assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(Some("tok-1".into())));
-        assert_eq!(env_of(&c, "WAYLAND_DISPLAY"), Some(Some("wayland-9".into())));
-        // Without X11 they are removed, not inherited.
-        assert_eq!(env_of(&c, "DISPLAY"), Some(None));
-        assert_eq!(env_of(&c, "XAUTHORITY"), Some(None));
+        let xauth = "/run/user/1000/xauth_reprise-1";
+        for (display, launch, token, xauth) in
+            [(None, Some(&launch), Some("tok-1"), None), (Some(":1"), None, None, Some(xauth))]
+        {
+            let c = command("true", &env(display), launch).unwrap();
+            for (name, value) in [
+                ("XDG_ACTIVATION_TOKEN", token),
+                ("DESKTOP_STARTUP_ID", token),
+                ("WAYLAND_DISPLAY", Some("wayland-9")),
+                ("DISPLAY", display),
+                ("XAUTHORITY", xauth),
+            ] {
+                assert_eq!(env_of(&c, name), Some(value.map(String::from)), "{name} {token:?}");
+            }
+        }
     }
 
     #[test]
@@ -3985,22 +3936,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn command_removes_stale_token_without_one() {
-        // A token inherited from what launched Reprise must not leak: only the compositor makes
-        // valid ones for its clients.
-        let c = command("true", &env(Some(":1")), None).unwrap();
-        assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(None));
-        assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(None));
-        assert_eq!(env_of(&c, "DISPLAY"), Some(Some(":1".into())));
-        assert_eq!(env_of(&c, "XAUTHORITY"), Some(Some("/run/user/1000/xauth_reprise-1".into())));
-    }
-
     /// Through the command, not the process environment.
     #[test]
     fn command_carries_the_desktop_and_colours() {
         let c = command("true", &env(None), None).unwrap();
         assert_eq!(env_of(&c, "XDG_CURRENT_DESKTOP"), Some(Some("reprise".into())));
+        assert_eq!(env_of(&c, "XDG_SESSION_TYPE"), Some(Some("wayland".into())));
+        assert_eq!(env_of(&c, "XDG_SEAT"), Some(Some("seat0".into())));
         assert_eq!(env_of(&c, reprisekit::theme::COLORS_ENV), Some(Some("k=v".into())));
         assert_eq!(env_of(&c, reprisekit::interface::ENV), Some(Some("classic".into())));
         assert_eq!(env_of(&c, reprisekit::blue::ENV), Some(Some("blue".into())));
@@ -4018,54 +3960,26 @@ mod tests {
 
     #[test]
     fn qt_takes_the_portal_under_any_look_unless_the_session_names_a_theme() {
-        use reprisekit::theme::{Color, ColorScheme};
-        let light = command("true", &env(None), None).unwrap();
-        assert_eq!(env_of(&light, "QT_QPA_PLATFORMTHEME"), Some(Some("xdgdesktopportal".into())));
+        let named = |theme: &str| SessionEnv { qt_platform_theme: theme.into(), ..env(None) };
+        let reprise = SessionEnv { qt_generated: Some("qt5ct"), ..named("reprise") };
         let inherited = SessionEnv { qt_inherited: true, ..env(None) };
-        assert_eq!(
-            env_of(&command("true", &inherited, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
-            None,
-            "the child keeps the session's own value"
-        );
-        let dark_scheme = ColorScheme { window: Color::rgb(32, 32, 32), ..ColorScheme::default() };
-        let e = SessionEnv { colors: dark_scheme.to_env(), ..env(None) };
-        let dark = command("true", &e, None).unwrap();
-        assert_eq!(env_of(&dark, "QT_QPA_PLATFORMTHEME"), Some(Some("xdgdesktopportal".into())));
-        let qt6ct = SessionEnv { qt_platform_theme: "qt6ct".into(), ..env(None) };
-        assert_eq!(
-            env_of(&command("true", &qt6ct, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
-            Some(Some("qt6ct".into()))
-        );
-        let reprise = SessionEnv {
-            qt_platform_theme: "reprise".into(),
-            qt_generated: Some("qt5ct"),
-            ..env(None)
-        };
-        assert_eq!(
-            env_of(&command("true", &reprise, None).unwrap(), "QT_QPA_PLATFORMTHEME"),
-            Some(Some("qt5ct".into())),
-            "\"reprise\" takes the tool holding the generated palette"
-        );
-    }
-
-    #[test]
-    fn the_activation_environment_carries_qt_platform_theme_unless_the_session_inherited_one() {
-        let qt = |e: &SessionEnv| {
-            (export_argv(e).into_iter())
-                .filter(|a| a.starts_with("QT_QPA_PLATFORMTHEME="))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(qt(&env(None)), ["QT_QPA_PLATFORMTHEME=xdgdesktopportal"]);
-        let qt6ct = SessionEnv { qt_platform_theme: "qt6ct".into(), ..env(None) };
-        assert_eq!(qt(&qt6ct), ["QT_QPA_PLATFORMTHEME=qt6ct"]);
-        let inherited = SessionEnv { qt_inherited: true, ..env(None) };
-        assert_eq!(qt(&inherited), Vec::<String>::new());
-        let unsets_qt = |e: &SessionEnv| {
-            end_commands(e, false, &Beside::Nothing)[0]
-                .contains(&"QT_QPA_PLATFORMTHEME".to_string())
-        };
-        assert!(unsets_qt(&env(None)), "the published value goes at the end");
-        assert!(!unsets_qt(&inherited), "the user manager keeps a value Reprise never published");
+        for (e, want) in [
+            (env(None), Some("xdgdesktopportal")),
+            (named("qt6ct"), Some("qt6ct")),
+            // "reprise" takes the tool holding the generated palette.
+            (reprise, Some("qt5ct")),
+            // The child and the user manager keep the session's own value.
+            (inherited, None),
+        ] {
+            let child = env_of(&command("true", &e, None).unwrap(), "QT_QPA_PLATFORMTHEME");
+            assert_eq!(child, want.map(|w| Some(w.to_string())), "a child with {want:?}");
+            let exported = export_argv(&e);
+            let exported = exported.iter().find_map(|a| a.strip_prefix("QT_QPA_PLATFORMTHEME="));
+            assert_eq!(exported, want, "the activation environment");
+            let unset = &end_commands(&e, false, &Beside::Nothing)[0];
+            let unset = unset.iter().any(|a| a == "QT_QPA_PLATFORMTHEME");
+            assert_eq!(unset, want.is_some(), "a published {want:?} goes at the end");
+        }
     }
 
     #[test]
@@ -4183,15 +4097,18 @@ mod tests {
 
     #[test]
     fn detached_child_has_its_own_session_and_no_stdin() {
-        let mut c = command_argv(
-            "sh",
-            &"sh",
-            &["-c", "cut -d' ' -f6 /proc/self/stat; readlink /proc/self/fd/0"],
-            &env(None),
-            None,
-        )
-        .unwrap();
+        let script = "cut -d' ' -f6 /proc/self/stat; readlink /proc/self/fd/0; \
+                      sed -n 's/^SigIgn:\\s*//p' /proc/self/status";
+        let mut c = command_argv("sh", &"sh", &["-c", script], &env(None), None).unwrap();
         c.stdout(std::process::Stdio::piped());
+        // SAFETY: between fork and exec; signal is async-signal-safe. It ignores SIGINT in the
+        // child only, as a compositor started with `&` would.
+        unsafe {
+            c.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_IGN);
+                Ok(())
+            });
+        }
         detach(&mut c);
         let out = c.spawn().unwrap().wait_with_output().unwrap();
         let out = String::from_utf8(out.stdout).unwrap();
@@ -4201,6 +4118,8 @@ mod tests {
         let ours = unsafe { libc::getsid(0) };
         assert_ne!(sid, ours, "the child's session is not the test's");
         assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
+        let ignored = u64::from_str_radix(lines.next().unwrap(), 16).unwrap();
+        assert_eq!(ignored & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
     }
 
     /// Returns what `c` printed through [`spawn_detached`].
@@ -4243,15 +4162,8 @@ mod tests {
     #[test]
     fn a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt() {
         // Run alone: every child another test spawns meanwhile would inherit the ignored SIGINT.
-        const ALONE: &str = "REPRISE_SPAWN_SIGNAL_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = "spawn::tests::a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt";
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--quiet"])
-                .env(ALONE, "1")
-                .status()
-                .unwrap();
-            assert!(status.success(), "the test passes in a process of its own");
+        let name = "spawn::tests::a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt";
+        if !crate::harness::in_child(name) {
             return;
         }
         // SAFETY: the mask is this thread's own; this process runs no other test.
@@ -4295,15 +4207,9 @@ mod tests {
     #[test]
     fn a_started_program_gets_the_open_file_limit_the_compositor_started_with() {
         // Run alone: the original limit is set once per process.
-        const ALONE: &str = "REPRISE_SPAWN_FDLIMIT_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = "spawn::tests::a_started_program_gets_the_open_file_limit_the_compositor_started_with";
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--quiet"])
-                .env(ALONE, "1")
-                .status()
-                .unwrap();
-            assert!(status.success(), "the test passes in a process of its own");
+        if !crate::harness::in_child(
+            "spawn::tests::a_started_program_gets_the_open_file_limit_the_compositor_started_with",
+        ) {
             return;
         }
         let mut ours = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -4403,35 +4309,6 @@ mod tests {
         let c = std::process::Command::new("/srv/no-such-program");
         let e = spawn_detached(&c, None).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn detached_child_does_not_inherit_an_ignored_interrupt() {
-        let mut c =
-            command_argv("sh", &"sh", &["-c", "grep SigIgn /proc/self/status"], &env(None), None)
-                .unwrap();
-        c.stdout(std::process::Stdio::piped());
-        // SAFETY: between fork and exec; signal is async-signal-safe. It ignores SIGINT in the
-        // child only, as a compositor started with `&` would.
-        unsafe {
-            c.pre_exec(|| {
-                libc::signal(libc::SIGINT, libc::SIG_IGN);
-                Ok(())
-            });
-        }
-        detach(&mut c);
-        let out = c.spawn().unwrap().wait_with_output().unwrap();
-        let out = String::from_utf8(out.stdout).unwrap();
-        let mask =
-            u64::from_str_radix(out.trim().trim_start_matches("SigIgn:").trim(), 16).unwrap();
-        assert_eq!(mask & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
-    }
-
-    #[test]
-    fn pairs_carry_session_type_and_seat() {
-        let p = env(None).pairs();
-        assert!(p.contains(&("XDG_SESSION_TYPE", "wayland".into())));
-        assert!(p.contains(&("XDG_SEAT", "seat0".into())));
     }
 
     #[test]

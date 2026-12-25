@@ -629,9 +629,6 @@ mod tests {
 
     #[test]
     fn a_frame_ask_outranks_a_pointer_ask_which_outranks_a_callback_ask() {
-        assert_eq!(Some(Wants::Callbacks).max(Some(Wants::Frame)), Some(Wants::Frame));
-        assert_eq!(Some(Wants::Pointer).max(Some(Wants::Frame)), Some(Wants::Frame));
-        assert_eq!(Some(Wants::Callbacks).max(Some(Wants::Pointer)), Some(Wants::Pointer));
-        assert_eq!(None.max(Some(Wants::Callbacks)), Some(Wants::Callbacks));
+        assert!(Wants::Callbacks < Wants::Pointer && Wants::Pointer < Wants::Frame);
     }
 }

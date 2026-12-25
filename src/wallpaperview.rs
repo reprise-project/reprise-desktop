@@ -2087,12 +2087,7 @@ mod tests {
     #[test]
     fn switching_through_desktops_keeps_two_pictures_at_most() {
         let mut h = three_desktops();
-        for _ in 0..200 {
-            if h.state.wallpaper_ready(&h.state.scene.outputs()[0].clone()) {
-                break;
-            }
-            h.run_for(10);
-        }
+        settle(&mut h);
         for n in [1, 2, 0, 2, 1] {
             h.state.switch_desktop(n);
             let w = h.state.wallpaper.as_ref().unwrap();
@@ -2103,15 +2098,8 @@ mod tests {
             );
         }
         assert_eq!(shown(&h), Some(Path::new("reprise:tarn/dusk")));
-        for _ in 0..200 {
-            let drawn = |w: &Wallpaper| w.pictures.iter().any(|p| p.shows_something());
-            if h.state.wallpaper.as_ref().is_some_and(|w| w.fading.is_empty() && drawn(w)) {
-                break;
-            }
-            h.run_for(10);
-        }
+        end_fade(&mut h);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert!(w.fading.is_empty(), "the fade ends and drops the picture before");
         assert!(
             w.pictures.iter().any(|p| p.shows_something()),
             "the last desktop's picture is drawn though the ones before were skipped"
@@ -2119,12 +2107,16 @@ mod tests {
     }
 
     fn settle(h: &mut crate::harness::Harness) {
-        for _ in 0..200 {
-            if h.state.wallpaper_ready(&h.state.scene.outputs()[0].clone()) {
-                break;
-            }
-            h.run_for(10);
-        }
+        let output = h.state.scene.outputs()[0].clone();
+        h.until("the wallpaper", |s| s.wallpaper_ready(&output));
+    }
+
+    fn end_fade(h: &mut crate::harness::Harness) {
+        h.until("the fade", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
+        crate::animclock::step(&mut h.state, Instant::now() + DESKTOP_FADE);
+        h.until("the picture before gone", |s| {
+            s.wallpaper.as_ref().is_some_and(|w| w.fading.is_empty())
+        });
     }
 
     fn shown_buffer(h: &crate::harness::Harness) -> BufferId {
@@ -2149,13 +2141,7 @@ mod tests {
         let mut h = three_desktops();
         settle(&mut h);
         h.state.switch_desktop(1);
-        for _ in 0..200 {
-            if h.state.wallpaper.as_ref().unwrap().fade.is_some() {
-                break;
-            }
-            h.run_for(5);
-        }
-        assert!(h.state.wallpaper.as_ref().unwrap().fade.is_some());
+        h.until("the fade", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
         let second = shown_buffer(&h);
         h.state.switch_desktop(2);
         let w = h.state.wallpaper.as_ref().unwrap();
@@ -2177,12 +2163,7 @@ mod tests {
                 w.nodes.len(),
             )
         };
-        for _ in 0..200 {
-            if staged(&h).1 == 1 {
-                break;
-            }
-            h.run_for(10);
-        }
+        h.until("the picture", |s| s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1));
         assert_eq!(staged(&h), (vec![(320, 200)], 1), "the landed picture shows and stays staged");
         h.state.config.theme.colors.background = Color::rgb(32, 64, 96);
         h.state.refit_wallpaper();
@@ -2784,13 +2765,7 @@ mod tests {
         );
         h.state.switch_desktop(1);
         h.until("the next desktop's picture drawn", settled);
-        for _ in 0..200 {
-            if h.state.wallpaper.as_ref().unwrap().fading.is_empty() {
-                break;
-            }
-            h.run_for(10);
-            crate::animclock::step(&mut h.state, Instant::now() + DESKTOP_FADE);
-        }
+        end_fade(&mut h);
         let c = out(&h, "C-1");
         let w = h.state.wallpaper.as_ref().unwrap();
         let key = |o: &Output| (w.stills.iter()).find(|s| s.key.out.as_ref() == Some(o));
@@ -2978,20 +2953,13 @@ mod tests {
     fn an_output_set_to_none_before_a_fade_starts_drops_the_picture_it_showed() {
         let mut h = own_picture_on_b();
         let (a, b) = (node_of(&h, "A-1").unwrap(), node_of(&h, "B-1").unwrap());
-        let set_b = |h: &mut crate::harness::Harness, image: Option<&str>| {
-            let own = &mut h.state.config.wallpaper.outputs;
-            let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
-            (b.image, b.plain) = (image.map(PathBuf::from), image.is_none());
-        };
         h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
-        set_b(&mut h, Some("reprise:fold/teal"));
-        h.state.apply_wallpaper_config();
+        set_own_on_b(&mut h, Some("reprise:fold/teal"));
         let w = h.state.wallpaper.as_ref().unwrap();
         let under = w.buffers().1;
         assert!(w.fade.is_none() && under.contains(&a) && under.contains(&b));
 
-        set_b(&mut h, None);
-        h.state.apply_wallpaper_config();
+        set_own_on_b(&mut h, None);
         let under = h.state.wallpaper.as_ref().unwrap().buffers().1;
         assert!(!under.contains(&b), "B-1 shows the desktop colour");
         assert!(under.contains(&a), "A-1's picture waits for its fade");
@@ -3000,17 +2968,11 @@ mod tests {
     #[test]
     fn an_output_joining_while_the_last_fading_picture_goes_is_shown() {
         let mut h = own_picture_on_b();
-        let own = |h: &mut crate::harness::Harness, image: Option<&str>| {
-            let own = &mut h.state.config.wallpaper.outputs;
-            let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
-            (b.image, b.plain) = (image.map(PathBuf::from), image.is_none());
-            h.state.apply_wallpaper_config();
-        };
-        own(&mut h, Some("reprise:fold/teal"));
+        set_own_on_b(&mut h, Some("reprise:fold/teal"));
         h.add_output("D-1", 320, 200, None);
         let d = node_of(&h, "D-1").expect("D-1's picture");
         assert_eq!(h.state.scene.opacity(d), Some(0.0), "it waits for the fade");
-        own(&mut h, None);
+        set_own_on_b(&mut h, None);
         assert!(h.state.wallpaper.as_ref().unwrap().fading.is_empty());
         assert_eq!(node_of(&h, "D-1"), Some(d));
         assert_eq!(h.state.scene.opacity(d), Some(1.0));
@@ -3238,14 +3200,7 @@ mod tests {
         assert_eq!(h.state.scene.opacity(b), Some(1.0));
         assert!(w.buffers().1.contains(&a), "A-1's picture fades out");
         assert!(!w.buffers().1.contains(&b));
-        for _ in 0..200 {
-            if h.state.wallpaper.as_ref().unwrap().fading.is_empty() {
-                break;
-            }
-            h.run_for(10);
-            crate::animclock::step(&mut h.state, Instant::now() + DESKTOP_FADE);
-        }
-        assert!(h.state.wallpaper.as_ref().unwrap().fading.is_empty());
+        end_fade(&mut h);
         assert_eq!(node_of(&h, "B-1"), Some(b));
         assert_eq!(canvas(&h, "A-1"), canvas(&h, "C-1"));
         assert_ne!(canvas(&h, "A-1"), canvas(&h, "B-1"));

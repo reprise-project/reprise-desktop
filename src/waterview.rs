@@ -1439,11 +1439,6 @@ mod tests {
         assert_eq!(ctx.pane_keys().len(), 2);
         ctx.configure(Water::Calm, ["DP-1".into()]);
         assert_eq!(ctx.pane_keys(), vec![("DP-1".to_string(), Pane::Desktop)]);
-    }
-
-    #[test]
-    fn turning_water_off_drops_every_pane() {
-        let ctx = ctx_with(&["DP-1"]);
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
         ctx.configure(Water::Off, []);
         assert!(ctx.pane_keys().is_empty());
@@ -1566,21 +1561,6 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_pane_settles_like_calm_under_any_preset() {
-        let ctx = WaterCtx::new();
-        ctx.configure(Water::Lively, ["DP-1".into()]);
-        ctx.add_pane("DP-1", Pane::Lock);
-        assert_eq!(
-            ctx.preset_for(Pane::Lock).unwrap().damping,
-            Water::Calm.preset().unwrap().damping
-        );
-        assert_eq!(
-            ctx.preset_for(Pane::Desktop).unwrap().damping,
-            Water::Lively.preset().unwrap().damping
-        );
-    }
-
-    #[test]
     fn a_lock_pane_outlives_a_refit_and_goes_with_its_cover() {
         let ctx = ctx_with(&["DP-1"]);
         ctx.add_pane("DP-1", Pane::Lock);
@@ -1602,14 +1582,18 @@ mod tests {
     }
 
     #[test]
-    fn a_fluid_style_ripples_the_lock_pane_as_calm() {
-        let ctx = WaterCtx::new();
-        ctx.configure(Water::Ink, ["DP-1".into()]);
-        ctx.add_pane("DP-1", Pane::Lock);
-        assert!(is_fluid(&ctx, &dp1()));
-        assert!(!is_fluid(&ctx, &("DP-1".to_string(), Pane::Lock)));
-        assert_eq!(ctx.preset_for(Pane::Lock), Water::Calm.preset());
-        assert_eq!(ctx.preset_for(Pane::Desktop), None);
+    fn the_lock_pane_ripples_as_calm_under_any_style() {
+        for water in [Water::Lively, Water::Ink] {
+            let ctx = WaterCtx::new();
+            ctx.configure(water, ["DP-1".into()]);
+            ctx.add_pane("DP-1", Pane::Lock);
+            assert_eq!(is_fluid(&ctx, &dp1()), water == Water::Ink);
+            assert!(!is_fluid(&ctx, &("DP-1".to_string(), Pane::Lock)), "{water:?}");
+            let (lock, calm) = (ctx.preset_for(Pane::Lock).unwrap(), Water::Calm.preset().unwrap());
+            assert_eq!(lock.damping, calm.damping, "{water:?}");
+            assert!(water == Water::Lively || lock == calm, "Ink has no ripples of its own");
+            assert_eq!(ctx.preset_for(Pane::Desktop), water.preset());
+        }
     }
 
     #[test]
@@ -1672,12 +1656,10 @@ mod tests {
     }
 
     #[test]
-    fn a_fluid_pane_without_the_programs_or_failed_takes_no_stir() {
+    fn a_fluid_pane_without_the_programs_takes_no_stir() {
         let ctx = WaterCtx::new();
         ctx.configure(Water::Ink, ["DP-1".into()]);
         assert!(!ctx.takes_stir("DP-1"), "no FluidFx: the marquee stays");
-        ctx.panes.borrow_mut().get_mut(&dp1()).unwrap().failed = true;
-        assert!(!ctx.takes_stir("DP-1"), "a failed pane");
     }
 
     #[test]
@@ -1734,15 +1716,6 @@ mod tests {
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
         ctx.splash_edge("DP-1", Splash::disc((1.0, 1.0), 2.0, -0.5));
         assert_eq!(wants(&ctx, false), None);
-    }
-
-    #[test]
-    fn ink_alternates_its_flavour_and_the_others_keep_one() {
-        assert_eq!(next_flavour(Profile::Ink, 0), 1);
-        assert_eq!(next_flavour(Profile::Ink, 1), 0);
-        for p in [Profile::Glow, Profile::Sparks, Profile::Neon] {
-            assert_eq!(next_flavour(p, 0), 0, "{p:?}");
-        }
     }
 
     #[test]

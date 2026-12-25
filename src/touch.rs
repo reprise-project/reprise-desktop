@@ -720,42 +720,28 @@ mod tests {
         );
         assert_eq!(points[1].1, Route::Pointer);
         assert_eq!(points[0].1, client(10.0), "the other finger stays");
-    }
-
-    #[test]
-    fn only_one_finger_drives_the_pointer() {
-        let mut points = vec![(slot(0), Route::Pointer), (slot(1), client(20.0))];
-        assert_eq!(hand_to_pointer(&mut points, slot(1)), None);
-        assert_eq!(points[1].1, client(20.0));
-    }
-
-    #[test]
-    fn a_finger_off_the_clients_is_not_handed_over() {
+        assert_eq!(hand_to_pointer(&mut points, slot(0)), None, "one finger drives the pointer");
+        assert_eq!(points[0].1, client(10.0));
         let mut points = vec![(slot(0), Route::Ignored)];
-        assert_eq!(hand_to_pointer(&mut points, slot(0)), None);
+        assert_eq!(hand_to_pointer(&mut points, slot(0)), None, "not on a client");
         assert_eq!(hand_to_pointer(&mut points, slot(3)), None, "no such finger");
     }
 
     #[test]
-    fn second_finger_on_desktop_stirs_with_fluid() {
-        let bare = Hit::Desktop { index: None };
-        assert_eq!(desktop_route(true, &bare, false), Landing::Stir);
-        assert_eq!(desktop_route(true, &bare, true), Landing::Stir);
-    }
-
-    #[test]
-    fn finger_on_icon_drives_pointer_with_fluid() {
-        let icon = Hit::Desktop { index: Some(0) };
-        assert_eq!(desktop_route(true, &icon, true), Landing::Pointer);
-        assert_eq!(desktop_route(true, &icon, false), Landing::Ignored);
-        assert_eq!(desktop_route(true, &Hit::Nothing, true), Landing::Pointer);
-    }
-
-    #[test]
-    fn finger_on_desktop_drives_pointer_without_fluid() {
-        let bare = Hit::Desktop { index: None };
-        assert_eq!(desktop_route(false, &bare, true), Landing::Pointer);
-        assert_eq!(desktop_route(false, &bare, false), Landing::Ignored);
+    fn a_finger_on_the_desktop_stirs_the_fluid_or_drives_the_pointer() {
+        let (bare, icon) = (Hit::Desktop { index: None }, Hit::Desktop { index: Some(0) });
+        for (fluid, hit, first, landing) in [
+            (true, &bare, true, Landing::Stir),
+            (true, &bare, false, Landing::Stir),
+            (true, &icon, true, Landing::Pointer),
+            (true, &icon, false, Landing::Ignored),
+            (true, &Hit::Nothing, true, Landing::Pointer),
+            (false, &bare, true, Landing::Pointer),
+            (false, &bare, false, Landing::Ignored),
+        ] {
+            let got = desktop_route(fluid, hit, first);
+            assert_eq!(got, landing, "fluid {fluid}, {hit:?}, first {first}");
+        }
     }
 
     #[test]
@@ -779,26 +765,17 @@ mod tests {
 
     #[test]
     fn the_configured_output_wins_when_present() {
-        let outs = ["eDP-1", "DP-1"];
-        assert_eq!(target_output(Some("DP-1"), Some("eDP-1"), &outs), Some("DP-1"));
-        assert_eq!(target_output(Some("HDMI-A-1"), Some("DP-1"), &outs), Some("DP-1"));
-    }
-
-    #[test]
-    fn udev_names_the_output_next() {
-        assert_eq!(target_output(None, Some("DP-1"), &["eDP-1", "DP-1"]), Some("DP-1"));
-    }
-
-    #[test]
-    fn a_lone_laptop_panel_is_the_fallback() {
-        assert_eq!(target_output(None, None, &["eDP-1", "DP-1"]), Some("eDP-1"));
-        assert_eq!(target_output(None, Some("DP-9"), &["DP-1", "LVDS-1"]), Some("LVDS-1"));
-    }
-
-    #[test]
-    fn otherwise_the_whole_layout() {
-        assert_eq!(target_output(None, None, &["DP-1", "HDMI-A-1"]), None);
-        assert_eq!(target_output(None, None, &["eDP-1", "eDP-2"]), None);
-        assert_eq!(target_output(None, None, &[]), None);
+        for (configured, udev, outputs, want, what) in [
+            (Some("DP-1"), Some("eDP-1"), &["eDP-1", "DP-1"][..], Some("DP-1"), "configured"),
+            (Some("HDMI-A-1"), Some("DP-1"), &["eDP-1", "DP-1"], Some("DP-1"), "it is absent"),
+            (None, Some("DP-1"), &["eDP-1", "DP-1"], Some("DP-1"), "udev's next"),
+            (None, None, &["eDP-1", "DP-1"], Some("eDP-1"), "a lone laptop panel"),
+            (None, Some("DP-9"), &["DP-1", "LVDS-1"], Some("LVDS-1"), "udev's is absent"),
+            (None, None, &["DP-1", "HDMI-A-1"], None, "the whole layout"),
+            (None, None, &["eDP-1", "eDP-2"], None, "two panels"),
+            (None, None, &[], None, "no output"),
+        ] {
+            assert_eq!(target_output(configured, udev, outputs), want, "{what}");
+        }
     }
 }

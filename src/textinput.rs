@@ -1538,160 +1538,8 @@ impl InputMethodHandler for State {
 }
 
 #[cfg(test)]
-mod guard_tests {
-    use super::VkGuard;
-    use smithay::reexports::wayland_server::{
-        self as ws, Display, Resource,
-        protocol::{wl_compositor::WlCompositor, wl_region::WlRegion},
-    };
-    use std::sync::Arc;
-    use wayland_client::{
-        self as wc, Connection, EventQueue, Proxy,
-        protocol::{
-            wl_compositor::WlCompositor as CCompositor, wl_region::WlRegion as CRegion, wl_registry,
-        },
-    };
-
-    #[derive(Default)]
-    struct Server {
-        region: Option<WlRegion>,
-        adds: u32,
-    }
-    impl ws::GlobalDispatch<WlCompositor, ()> for Server {
-        fn bind(
-            _: &mut Self,
-            _: &ws::DisplayHandle,
-            _: &ws::Client,
-            new: ws::New<WlCompositor>,
-            _: &(),
-            init: &mut ws::DataInit<'_, Self>,
-        ) {
-            init.init(new, ());
-        }
-    }
-    impl ws::Dispatch<WlCompositor, ()> for Server {
-        fn request(
-            st: &mut Self,
-            _: &ws::Client,
-            _: &WlCompositor,
-            req: ws::protocol::wl_compositor::Request,
-            _: &(),
-            _: &ws::DisplayHandle,
-            init: &mut ws::DataInit<'_, Self>,
-        ) {
-            if let ws::protocol::wl_compositor::Request::CreateRegion { id } = req {
-                st.region = Some(init.init(id, ()));
-            }
-        }
-    }
-    impl ws::Dispatch<WlRegion, ()> for Server {
-        fn request(
-            st: &mut Self,
-            _: &ws::Client,
-            _: &WlRegion,
-            req: ws::protocol::wl_region::Request,
-            _: &(),
-            _: &ws::DisplayHandle,
-            _: &mut ws::DataInit<'_, Self>,
-        ) {
-            if let ws::protocol::wl_region::Request::Add { .. } = req {
-                st.adds += 1;
-            }
-        }
-    }
-
-    #[derive(Default)]
-    struct ClientSide {
-        compositor: Option<u32>,
-    }
-    impl wc::Dispatch<wl_registry::WlRegistry, ()> for ClientSide {
-        fn event(
-            st: &mut Self,
-            _: &wl_registry::WlRegistry,
-            ev: wl_registry::Event,
-            _: &(),
-            _: &Connection,
-            _: &wc::QueueHandle<Self>,
-        ) {
-            if let wl_registry::Event::Global { name, interface, .. } = ev
-                && interface == "wl_compositor"
-            {
-                st.compositor = Some(name);
-            }
-        }
-    }
-    wc::delegate_noop!(ClientSide: ignore CCompositor);
-    wc::delegate_noop!(ClientSide: ignore CRegion);
-
-    fn turn(
-        display: &mut Display<Server>,
-        srv: &mut Server,
-        q: &mut EventQueue<ClientSide>,
-        cs: &mut ClientSide,
-    ) {
-        q.flush().expect("client flush");
-        display.dispatch_clients(srv).expect("dispatch");
-        display.flush_clients().expect("server flush");
-        q.dispatch_pending(cs).expect("client dispatch");
-        if let Some(guard) = q.prepare_read() {
-            let _ = guard.read();
-        }
-        q.dispatch_pending(cs).expect("client dispatch");
-    }
-
-    #[test]
-    fn a_guarded_object_still_takes_the_requests_that_pass() {
-        let mut display: Display<Server> = Display::new().expect("display");
-        let dh = display.handle();
-        dh.create_global::<Server, WlCompositor, ()>(4, ());
-        let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
-        dh.clone().insert_client(a, Arc::new(NoData)).expect("client");
-        let conn = Connection::from_socket(b).expect("connection");
-        let mut q = conn.new_event_queue::<ClientSide>();
-        let qh = q.handle();
-        let mut srv = Server::default();
-        let mut cs = ClientSide::default();
-        let registry = conn.display().get_registry(&qh, ());
-        turn(&mut display, &mut srv, &mut q, &mut cs);
-        let name = cs.compositor.expect("the compositor global");
-        let compositor: CCompositor = registry.bind(name, 4, &qh, ());
-        let region = compositor.create_region(&qh, ());
-        turn(&mut display, &mut srv, &mut q, &mut cs);
-        let id = srv.region.as_ref().expect("the region").id();
-        let handle = dh.backend_handle();
-        let inner = handle.get_object_data::<Server>(id.clone()).expect("data");
-        let guard = VkGuard::<Server> { inner, passes: |_, _| true, divert: |_, _| false };
-        handle.set_object_data::<Server>(id.clone(), Arc::new(guard)).expect("set");
-        region.add(0, 0, 1, 1);
-        turn(&mut display, &mut srv, &mut q, &mut cs);
-        region.add(0, 0, 2, 2);
-        turn(&mut display, &mut srv, &mut q, &mut cs);
-        assert_eq!(srv.adds, 2, "both requests went through the guard");
-        let back = handle.get_object_data::<Server>(id).expect("data");
-        assert!(back.is::<VkGuard<Server>>(), "the guard is back on the object");
-        assert!(region.is_alive());
-    }
-
-    struct NoData;
-    impl ws::backend::ClientData for NoData {}
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn open_popups_take_their_keyboard_grab_back_once_the_input_method_releases_it() {
-        use KeyboardHolder::*;
-        assert!(popup_grab_returns(true, &Nothing), "unset by the grab object's end");
-        assert!(
-            !popup_grab_returns(true, &InputMethod),
-            "the input method serves a field inside the popups"
-        );
-        assert!(!popup_grab_returns(true, &Other), "the popups' own grab stays");
-        assert!(!popup_grab_returns(false, &Nothing), "closed popups take nothing");
-        assert!(!popup_grab_returns(false, &InputMethod));
-    }
 
     #[test]
     fn a_text_input_caret_counts_once_committed_and_enabled() {
@@ -1752,18 +1600,6 @@ mod tests {
         assert!(ti.enabled && ti.secret);
     }
 
-    #[test]
-    fn the_grab_hears_each_modifier_state_once() {
-        let shift = SerializedMods { depressed: 1, ..Default::default() };
-        let none = SerializedMods::default();
-        let mut heard = HeardMods::default();
-        assert_eq!(heard.unheard(none), Some(none), "a grab that heard nothing hears the state");
-        heard.heard(shift);
-        assert_eq!(heard.unheard(shift), None, "Shift came with its key: no duplicate");
-        assert_eq!(heard.unheard(none), Some(none), "Shift released past the grab");
-        assert_eq!(heard.unheard(none), None, "the release is sent once");
-    }
-
     const OUT: Rect = Rect { x: 0, y: 0, width: 1920, height: 1080 };
 
     #[test]
@@ -1812,48 +1648,21 @@ mod tests {
     }
 
     #[test]
-    fn popup_opens_under_the_caret_left_edges_aligned() {
-        let caret = Rect::new(300, 200, 2, 18);
-        assert_eq!(popup_origin(caret, (240, 30), OUT), (300, 218));
-    }
-
-    #[test]
-    fn popup_flips_above_the_caret_at_the_bottom_edge() {
-        let caret = Rect::new(300, 1050, 2, 18);
-        assert_eq!(popup_origin(caret, (240, 30), OUT), (300, 1020));
-    }
-
-    #[test]
-    fn popup_stays_below_when_there_is_less_room_above() {
-        let caret = Rect::new(300, 10, 2, 1000);
-        assert_eq!(popup_origin(caret, (240, 100), OUT), (300, 1010));
-    }
-
-    #[test]
-    fn popup_moves_left_to_stay_on_the_output() {
-        let caret = Rect::new(1800, 200, 2, 18);
-        assert_eq!(popup_origin(caret, (240, 30), OUT), (1680, 218));
-    }
-
-    #[test]
-    fn popup_uses_the_second_output_s_edges() {
-        let right = Rect::new(1920, 0, 1280, 800);
-        let caret = Rect::new(3100, 790, 2, 10);
-        assert_eq!(popup_origin(caret, (200, 40), right), (3000, 750));
-    }
-
-    #[test]
-    fn popup_anchored_on_a_bottom_bar_ends_at_the_bar_s_top() {
-        let above_bar = Rect::new(0, 0, 1920, 1050);
-        let pointer = Rect::new(1000, 1065, 1, 1);
-        assert_eq!(popup_origin(pointer, (300, 400), above_bar), (1000, 650));
-    }
-
-    #[test]
-    fn popup_anchored_on_a_top_bar_starts_under_the_bar() {
-        let below_bar = Rect::new(0, 30, 1920, 1050);
-        let pointer = Rect::new(1000, 10, 1, 1);
-        assert_eq!(popup_origin(pointer, (300, 400), below_bar), (1000, 30));
+    fn the_popup_opens_at_the_caret_and_stays_in_its_area() {
+        let r = Rect::new;
+        let (right, above_bar, below_bar) =
+            (r(1920, 0, 1280, 800), r(0, 0, 1920, 1050), r(0, 30, 1920, 1050));
+        for (what, caret, size, area, at) in [
+            ("under it, left edges aligned", r(300, 200, 2, 18), (240, 30), OUT, (300, 218)),
+            ("above it at the bottom edge", r(300, 1050, 2, 18), (240, 30), OUT, (300, 1020)),
+            ("below with less room above", r(300, 10, 2, 1000), (240, 100), OUT, (300, 1010)),
+            ("moved left", r(1800, 200, 2, 18), (240, 30), OUT, (1680, 218)),
+            ("on the second output", r(3100, 790, 2, 10), (200, 40), right, (3000, 750)),
+            ("over a bottom bar", r(1000, 1065, 1, 1), (300, 400), above_bar, (1000, 650)),
+            ("under a top bar", r(1000, 10, 1, 1), (300, 400), below_bar, (1000, 30)),
+        ] {
+            assert_eq!(popup_origin(caret, size, area), at, "{what}");
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The placing pass driven as Settings drives it: through a config reload.
 
+use crate::compositor::State;
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
 use crate::window::WindowId;
@@ -963,33 +964,23 @@ fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_u
 }
 
 #[test]
-fn a_maximized_window_whose_restore_a_larger_scale_cut_regrows_once_unmaximized() {
-    let (mut h, mut c) = glass_two();
-    let t = large_on_v2(&mut h, &mut c);
-    let before = frame(&h, t);
-    h.state.set_maximized(t.id, true);
-    h.roundtrip(&mut c);
-    reload(&mut h, &mut c, &v2_scale("2"));
-    h.state.set_maximized(t.id, false);
-    h.roundtrip(&mut c);
-    assert!(frame(&h, t).width < 1000, "restored cut to V-2 at 200%");
-    reload(&mut h, &mut c, "");
-    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
-}
-
-#[test]
-fn a_full_screen_window_whose_restore_a_larger_scale_cut_regrows_once_it_leaves_full_screen() {
-    let (mut h, mut c) = glass_two();
-    let t = large_on_v2(&mut h, &mut c);
-    let before = frame(&h, t);
-    h.state.set_fullscreen(t.id, true);
-    h.roundtrip(&mut c);
-    reload(&mut h, &mut c, &v2_scale("2"));
-    h.state.set_fullscreen(t.id, false);
-    h.roundtrip(&mut c);
-    assert!(frame(&h, t).width < 1000, "restored cut to V-2 at 200%");
-    reload(&mut h, &mut c, "");
-    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+fn a_filled_window_whose_restore_a_larger_scale_cut_regrows_once_restored() {
+    for (what, set) in [
+        ("maximized", State::set_maximized as fn(&mut State, WindowId, bool)),
+        ("full screen", State::set_fullscreen),
+    ] {
+        let (mut h, mut c) = glass_two();
+        let t = large_on_v2(&mut h, &mut c);
+        let before = frame(&h, t);
+        set(&mut h.state, t.id, true);
+        h.roundtrip(&mut c);
+        reload(&mut h, &mut c, &v2_scale("2"));
+        set(&mut h.state, t.id, false);
+        h.roundtrip(&mut c);
+        assert!(frame(&h, t).width < 1000, "{what}: restored cut to V-2 at 200%");
+        reload(&mut h, &mut c, "");
+        assert_eq!(frame(&h, t), before, "{what}: back at 100%: place and size");
+    }
 }
 
 #[test]
@@ -1807,64 +1798,34 @@ fn a_window_that_opened_larger_than_its_work_area_keeps_its_top_left_corner_at_a
 }
 
 #[test]
-fn two_windows_that_opened_larger_than_their_work_area_stay_a_step_apart_at_a_scale_change() {
-    let (mut h, mut c) = glass_two();
-    reload(&mut h, &mut c, &v2_scale("1.5"));
-    h.pointer_to(2400.0, 300.0);
-    let ts = [0, 1].map(|_| opened_large(&mut h, &mut c));
-    let step = h.state.config.theme.metrics.cascade_step;
-    let opened = ts.map(|t| frame(&h, t));
-    let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(
-        opened.map(|r| (r.x, r.y)),
-        [(area.x, area.y), (area.x, area.y + step)],
-        "the second opened a step down"
-    );
-    reload(&mut h, &mut c, &v2_scale("2"));
-    let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(
-        ts.map(|t| (frame(&h, t).x, frame(&h, t).y)),
-        [(area.x, area.y), (area.x, area.y + step)],
-        "each keeps its left edge on V-2, a step apart"
-    );
-    reload(&mut h, &mut c, &v2_scale("1.5"));
-    assert_eq!(ts.map(|t| frame(&h, t)), opened, "back where they opened");
-}
-
-/// Two windows opened on V-2 at 150% with clients of at least `size`, a step apart at their
-/// area's top left, keep those places at 200% and back at 150%.
-fn two_opened_at_least_stay_a_step_apart(size: (i32, i32)) {
-    let (mut h, mut c) = glass_two();
-    reload(&mut h, &mut c, &v2_scale("1.5"));
-    h.pointer_to(2400.0, 300.0);
-    let ts = [0, 1].map(|_| opened_at_least(&mut h, &mut c, size));
-    let step = h.state.config.theme.metrics.cascade_step;
-    let opened = ts.map(|t| frame(&h, t));
-    let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(
-        opened.map(|r| (r.x, r.y)),
-        [(area.x, area.y), (area.x, area.y + step)],
-        "the second opened a step down"
-    );
-    reload(&mut h, &mut c, &v2_scale("2"));
-    let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(
-        ts.map(|t| (frame(&h, t).x, frame(&h, t).y)),
-        [(area.x, area.y), (area.x, area.y + step)],
-        "each keeps its left edge on V-2, a step apart"
-    );
-    reload(&mut h, &mut c, &v2_scale("1.5"));
-    assert_eq!(ts.map(|t| frame(&h, t)), opened, "back where they opened");
-}
-
-#[test]
-fn two_windows_whose_centres_leave_the_screen_at_a_scale_change_stay_a_step_apart() {
-    two_opened_at_least_stay_a_step_apart((1500, 800));
-}
-
-#[test]
-fn two_windows_that_opened_with_their_centres_off_the_screen_stay_a_step_apart() {
-    two_opened_at_least_stay_a_step_apart((2000, 800));
+fn two_windows_too_large_for_a_scale_stay_a_step_apart_and_go_back() {
+    for (what, size) in [
+        ("larger than the work area", (1300, 800)),
+        ("centres off the screen at 200%", (1500, 800)),
+        ("centres off the screen from the start", (2000, 800)),
+    ] {
+        let (mut h, mut c) = glass_two();
+        reload(&mut h, &mut c, &v2_scale("1.5"));
+        h.pointer_to(2400.0, 300.0);
+        let ts = [0, 1].map(|_| opened_at_least(&mut h, &mut c, size));
+        let step = h.state.config.theme.metrics.cascade_step;
+        let opened = ts.map(|t| frame(&h, t));
+        let area = h.state.usable_area(Some(&output(&h, "V-2")));
+        assert_eq!(
+            opened.map(|r| (r.x, r.y)),
+            [(area.x, area.y), (area.x, area.y + step)],
+            "{what}: the second opened a step down"
+        );
+        reload(&mut h, &mut c, &v2_scale("2"));
+        let area = h.state.usable_area(Some(&output(&h, "V-2")));
+        assert_eq!(
+            ts.map(|t| (frame(&h, t).x, frame(&h, t).y)),
+            [(area.x, area.y), (area.x, area.y + step)],
+            "{what}: each keeps its left edge on V-2, a step apart"
+        );
+        reload(&mut h, &mut c, &v2_scale("1.5"));
+        assert_eq!(ts.map(|t| frame(&h, t)), opened, "{what}: back where they opened");
+    }
 }
 
 #[test]

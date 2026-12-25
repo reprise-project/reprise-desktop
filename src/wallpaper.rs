@@ -543,24 +543,10 @@ mod tests {
 
     #[test]
     fn an_oversized_header_is_refused_before_decoding() {
-        fn crc(bytes: &[u8]) -> u32 {
-            let mut c = 0xFFFF_FFFFu32;
-            for &b in bytes {
-                c ^= b as u32;
-                for _ in 0..8 {
-                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-                }
-            }
-            !c
-        }
-        let mut ihdr = b"IHDR".to_vec();
-        ihdr.extend_from_slice(&20000u32.to_be_bytes());
-        ihdr.extend_from_slice(&20000u32.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let side = 20000u32.to_be_bytes();
+        let ihdr = [&side[..], &side, &[8, 2, 0, 0, 0]].concat();
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        png.extend_from_slice(&13u32.to_be_bytes());
-        png.extend_from_slice(&ihdr);
-        png.extend_from_slice(&crc(&ihdr).to_be_bytes());
+        png.extend(reprisefs::pngturn::chunk(*b"IHDR", &ihdr).unwrap());
         let path =
             std::env::temp_dir().join(format!("reprise-wallpaper-{}.png", std::process::id()));
         std::fs::write(&path, &png).unwrap();

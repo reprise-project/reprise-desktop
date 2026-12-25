@@ -613,22 +613,25 @@ mod tests {
 
     #[test]
     fn a_bad_entry_says_where() {
-        let err = |text: &str| {
-            #[derive(Deserialize)]
-            struct F {
-                tablet_pads: Vec<FilePad>,
-            }
-            let f: F = toml::from_str(text).unwrap();
-            f.tablet_pads.into_iter().next().unwrap().parse("tablet_pads #1").unwrap_err()
-        };
-        assert!(err("[[tablet_pads]]\nbuttons = { 0 = \"run\" }").contains("buttons: \"0\""));
-        assert!(
-            err("[[tablet_pads]]\nring_up = \"bogus+x\"").starts_with("tablet_pads #1: ring_up:")
-        );
-        assert!(
-            err("[[tablet_pads]]\n[[tablet_pads.modes]]\nstrip_down = \"x+y\"")
-                .starts_with("tablet_pads #1 modes #1: strip_down:")
-        );
+        #[derive(Deserialize)]
+        struct F {
+            tablet_pads: Vec<FilePad>,
+        }
+        for (entry, want) in [
+            ("buttons = { 0 = \"run\" }", ": buttons: \"0\""),
+            ("keys = { KEY_A = \"run\" }", ": keys: \"KEY_A\" is no pad key"),
+            ("ring_up = \"bogus+x\"", ": ring_up:"),
+            ("[[tablet_pads.modes]]\nstrip_down = \"x+y\"", " modes #1: strip_down:"),
+            ("ring_step = 0", ": ring_step: 0 is not above 0 and at most 360"),
+            ("ring_step = 361", ": ring_step:"),
+            ("strip_step = 1.5", ": strip_step:"),
+            ("strip_step = -0.1", ": strip_step:"),
+        ] {
+            let f: F = toml::from_str(&format!("[[tablet_pads]]\n{entry}")).unwrap();
+            let pad = f.tablet_pads.into_iter().next().unwrap();
+            let err = pad.parse("tablet_pads #1").unwrap_err();
+            assert!(err.starts_with(&format!("tablet_pads #1{want}")), "{entry}: {err}");
+        }
     }
 
     #[test]
@@ -716,30 +719,6 @@ mod tests {
     }
 
     #[test]
-    fn a_step_out_of_range_says_where() {
-        let err = |text: &str| {
-            #[derive(Deserialize)]
-            struct F {
-                tablet_pads: Vec<FilePad>,
-            }
-            let f: F = toml::from_str(text).unwrap();
-            let pad = f.tablet_pads.into_iter().next().unwrap();
-            pad.parse("tablet_pads #1").unwrap_err()
-        };
-        assert_eq!(
-            err("[[tablet_pads]]\nring_step = 0"),
-            "tablet_pads #1: ring_step: 0 is not above 0 and at most 360"
-        );
-        assert!(err("[[tablet_pads]]\nring_step = 361").starts_with("tablet_pads #1: ring_step:"));
-        assert!(
-            err("[[tablet_pads]]\nstrip_step = 1.5").starts_with("tablet_pads #1: strip_step:")
-        );
-        assert!(
-            err("[[tablet_pads]]\nstrip_step = -0.1").starts_with("tablet_pads #1: strip_step:")
-        );
-    }
-
-    #[test]
     fn pad_keys_and_dials_bind_by_name_and_per_mode() {
         let pads = parse(
             r#"
@@ -768,17 +747,6 @@ mod tests {
             p.binding(0, Control::DialDown),
             Some(&Binding::Action(Action::Spawn("true".into())))
         );
-    }
-
-    #[test]
-    fn an_unknown_pad_key_says_where() {
-        #[derive(Deserialize)]
-        struct F {
-            tablet_pads: Vec<FilePad>,
-        }
-        let f: F = toml::from_str("[[tablet_pads]]\nkeys = { KEY_A = \"run\" }").unwrap();
-        let err = f.tablet_pads.into_iter().next().unwrap().parse("tablet_pads #1");
-        assert!(err.unwrap_err().starts_with("tablet_pads #1: keys: \"KEY_A\" is no pad key"));
     }
 
     #[test]

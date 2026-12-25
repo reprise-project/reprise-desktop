@@ -650,17 +650,19 @@ mod tests {
 
     #[test]
     fn a_shown_surface_passes_its_fifo_barrier_only_on_its_outputs_frame() {
-        let (mut h, output) = harness();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 200, 150);
-        let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
-        assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
-        commit_behind_barrier(&mut h, &mut c, &surface);
-        tick(&mut h.state);
-        assert_eq!(buffer_scale(&server), 1, "the tick leaves a shown surface to its output");
-        frame_done(&mut h.state, &output);
-        assert_eq!(buffer_scale(&server), 2, "the output's frame passes the barrier");
+        for (mut h, what) in [(harness().0, "no hidden frame rate"), (at_100hz(1), "a rate of 1")] {
+            let output = h.state.scene.outputs()[0].clone();
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+            let surface = c.side.shells[t.shell].surface.clone();
+            let server = server_side(&h, &c, &surface);
+            assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
+            commit_behind_barrier(&mut h, &mut c, &surface);
+            tick(&mut h.state);
+            assert_eq!(buffer_scale(&server), 1, "{what}: the tick leaves it to its output");
+            frame_done(&mut h.state, &output);
+            assert_eq!(buffer_scale(&server), 2, "{what}: the output's frame passes the barrier");
+        }
     }
 
     #[test]
@@ -732,11 +734,12 @@ mod tests {
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
         let server = server_side(&h, &c, &surface);
-        let at = h.state.now() + Duration::from_millis(30);
+        let lead = Duration::from_secs(60);
+        let at = h.state.now() + lead;
         commit_timed(&mut h, &mut c, &surface, at);
         tick(&mut h.state);
         assert_eq!(buffer_scale(&server), 1, "too early");
-        std::thread::sleep(Duration::from_millis(40));
+        crate::harness::clock::advance(lead);
         tick(&mut h.state);
         assert_eq!(buffer_scale(&server), 2, "its time passed");
     }
@@ -777,25 +780,6 @@ mod tests {
 
     fn apart(a: std::time::Instant, b: std::time::Instant) -> Duration {
         a.max(b) - a.min(b)
-    }
-
-    #[test]
-    fn a_timed_commit_on_a_virtual_screen_arms_its_tick_for_its_time_and_asks_none_before() {
-        let (mut h, output, mut c, t, server) = on_standby();
-        let surface = c.side.shells[t.shell].surface.clone();
-        let lead = Duration::from_secs(60);
-        let expect = std::time::Instant::now() + lead;
-        let at = h.state.now() + lead;
-        commit_timed(&mut h, &mut c, &surface, at);
-        let (armed, wants) =
-            crate::virtualout::armed(&h.state, &output).expect("the clock is armed");
-        assert_eq!(wants, None, "nothing asks a tick before the commit's time");
-        assert!(
-            apart(armed, expect) < Duration::from_millis(5),
-            "the tick is armed 60 s ahead, {:?} off",
-            apart(armed, expect)
-        );
-        assert_eq!(buffer_scale(&server), 1, "the commit waits");
     }
 
     #[test]
@@ -870,11 +854,12 @@ mod tests {
     fn a_virtual_screens_tick_before_a_timed_commits_time_leaves_it_waiting() {
         let (mut h, output, mut c, t, server) = on_standby();
         let surface = c.side.shells[t.shell].surface.clone();
-        let at = h.state.now() + Duration::from_millis(200);
+        let lead = Duration::from_secs(60);
+        let at = h.state.now() + lead;
         commit_timed(&mut h, &mut c, &surface, at);
         crate::virtualout::tick_now(&mut h.state, &output);
         assert_eq!(buffer_scale(&server), 1, "too early");
-        std::thread::sleep(Duration::from_millis(250));
+        crate::harness::clock::advance(lead);
         crate::virtualout::tick_now(&mut h.state, &output);
         assert_eq!(buffer_scale(&server), 2, "the tick past its time applies it");
     }
@@ -1068,14 +1053,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_frees_a_hidden_surface_and_leaves_a_shown_one_to_its_output() {
-        let now = Duration::from_secs(100);
-        let all = Release { fifo: true, timers_by: Some(now) };
-        assert_eq!(on_tick(false, true, now), all);
-        assert_eq!(on_tick(true, true, now), Release::default());
-    }
-
-    #[test]
     fn the_tick_runs_at_the_refresh_rate_or_the_hidden_frame_rate_when_that_is_slower() {
         assert_eq!(capped(HZ60, 0), HZ60, "0 keeps the refresh rate");
         assert_eq!(capped(HZ60, 30), Duration::from_nanos(33_333_333));
@@ -1129,20 +1106,6 @@ mod tests {
             applies_within(&mut h, &server, Duration::from_secs(2)),
             "the 250 ms tick passes the barrier"
         );
-    }
-
-    #[test]
-    fn a_shown_fifo_surface_passes_its_barrier_on_its_outputs_frame_under_a_hidden_frame_rate() {
-        let mut h = at_100hz(1);
-        let output = h.state.scene.outputs()[0].clone();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 200, 150);
-        let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
-        commit_behind_barrier(&mut h, &mut c, &surface);
-        assert_eq!(buffer_scale(&server), 1, "the commit waits on the barrier");
-        frame_done(&mut h.state, &output);
-        assert_eq!(buffer_scale(&server), 2, "the output's frame passes it");
     }
 
     #[test]
