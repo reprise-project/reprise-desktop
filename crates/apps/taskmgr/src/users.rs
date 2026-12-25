@@ -129,9 +129,8 @@ pub enum Route {
     Logind,
 }
 
-/// How `verb` reaches `s`; None where it is not offered. Another desktop of `uid` is not logged
-/// off, as only its own compositor asks its programs to close; with `own` unknown, any session of
-/// `uid` may be one.
+/// None where not offered. Another desktop of `uid` is not logged off, as only its own compositor
+/// asks its programs to close; with `own` unknown, any session of `uid` may be one.
 pub fn route(s: &Session, verb: Verb, own: Option<&str>, uid: u32, may: May) -> Option<Route> {
     if own == Some(s.id.as_str()) {
         // Disconnect needs reprise-login's login screen to go to.
