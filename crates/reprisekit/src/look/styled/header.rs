@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn a_held_blue_columns_title_moves_a_pixel_down_and_right() {
+    fn a_blue_columns_title_has_its_schemes_box_and_moves_a_pixel_when_held() {
         let r = Rect::new(0, 0, 120, H);
         let theme = blue_theme(Variant::Blue);
         let title = |ptr, sorted| item_title_rect(&theme.paint(), r, ptr, sorted);
@@ -148,5 +148,15 @@ mod tests {
         assert_eq!(rest, Rect::new(3, 2, 117, 17));
         assert_eq!(title(Interaction::Pressed, false), Rect::new(4, 3, 117, 17), "held");
         assert_eq!(title(Interaction::Idle, true).x, rest.x + 3, "beside the sort arrow");
+        for v in Variant::ALL {
+            let theme = blue_theme(v);
+            let rest = item_title_rect(&theme.paint(), r, Interaction::Idle, false);
+            let want = match v {
+                Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel => (3, 117, 17),
+                Variant::Ember => (3, 117, 15),
+                _ => (0, 120, 17),
+            };
+            assert_eq!(rest, Rect::new(want.0, 2, want.1, want.2), "{v:?}");
+        }
     }
 }

@@ -111,6 +111,3 @@ fn pane(p: &Face, bar: &Face, d: i32) -> Canvas {
         }
     })
 }
-
-#[cfg(test)]
-mod tests {}

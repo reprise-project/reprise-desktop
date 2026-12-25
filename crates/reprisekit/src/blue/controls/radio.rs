@@ -134,6 +134,3 @@ fn face(f: &RadioFaces, check: Check, state: State) -> &Face {
         _ => &f.normal,
     }
 }
-
-#[cfg(test)]
-mod tests {}
