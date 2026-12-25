@@ -2,7 +2,7 @@
 //! frames, as NV12 in the [`colour`] YUV; the software encoder's frames go through swscale.
 
 use super::EncodeError;
-use super::colour::{self, FULL_RANGE};
+use super::colour;
 use super::dmabuf::DmabufRead;
 use super::probe;
 use super::split::CudaViews;
@@ -94,19 +94,13 @@ impl Gpu {
         let (name, mut options) = match self {
             Gpu::Vaapi => (
                 "scale_vaapi",
-                format!(
-                    "format=nv12:out_color_matrix=bt709:out_range={}:out_color_primaries=bt709:\
-                     out_color_transfer=iec61966-2-1",
-                    if FULL_RANGE { "full" } else { "tv" }
-                ),
+                "format=nv12:out_color_matrix=bt709:out_range=full:out_color_primaries=bt709:\
+                 out_color_transfer=iec61966-2-1"
+                    .to_string(),
             ),
-            Gpu::Vulkan => (
-                "libplacebo",
-                format!(
-                    "format=nv12:colorspace=bt709:range={}:dithering=none",
-                    if FULL_RANGE { "pc" } else { "tv" }
-                ),
-            ),
+            Gpu::Vulkan => {
+                ("libplacebo", "format=nv12:colorspace=bt709:range=pc:dithering=none".to_string())
+            }
             Gpu::Cuda => return Err(EncodeError("CUDA frames are drawn, not filtered".into())),
         };
         if target != source {
@@ -678,8 +672,7 @@ unsafe fn to_bt709(c: *mut ffi::SwsContext) {
     // SAFETY: the caller's live scaler; the coefficient tables are static.
     unsafe {
         let bt709 = ffi::sws_getCoefficients(ffi::SWS_CS_ITU709);
-        let full = i32::from(FULL_RANGE);
-        ffi::sws_setColorspaceDetails(c, bt709, 1, bt709, full, 0, 1 << 16, 1 << 16);
+        ffi::sws_setColorspaceDetails(c, bt709, 1, bt709, 1, 0, 1 << 16, 1 << 16);
     }
 }
 

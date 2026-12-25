@@ -748,20 +748,11 @@ fn pattern_luma(x: u32, y: u32) -> f64 {
     colour::luma(f64::from(x), f64::from(y), 128.0)
 }
 
-/// The luma at (`x`, `y`) of a converted picture: NV12, or RGB for an encoder that converts
-/// itself.
 fn luma_at(picture: &ffmpeg::frame::Video, x: u32, y: u32) -> Result<f64, EncodeError> {
     use ffmpeg::format::Pixel;
-    let (plane, stride) = (picture.data(0), picture.stride(0));
-    let at = y as usize * stride;
-    let rgb = |r: usize, g: usize, b: usize| {
-        let px = &plane[at + x as usize * 4..];
-        colour::luma(f64::from(px[r]), f64::from(px[g]), f64::from(px[b]))
-    };
+    let at = y as usize * picture.stride(0) + x as usize;
     match picture.format() {
-        Pixel::NV12 | Pixel::YUV420P => Ok(f64::from(plane[at + x as usize])),
-        Pixel::BGRZ | Pixel::BGRA => Ok(rgb(2, 1, 0)),
-        Pixel::RGBZ | Pixel::RGBA => Ok(rgb(0, 1, 2)),
+        Pixel::NV12 | Pixel::YUV420P => Ok(f64::from(picture.data(0)[at])),
         other => Err(EncodeError(format!("{other:?} pictures are not checked"))),
     }
 }
