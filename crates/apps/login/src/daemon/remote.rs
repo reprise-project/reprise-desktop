@@ -21,8 +21,7 @@ use zeroize::Zeroizing;
 use super::account::Accounts;
 use super::{
     Conversation, Daemon, Effect, EndReason, GREETER_VT, Job, LogindSession, NO_VT, Phase,
-    SESSION_ENDED, START_WAIT, SessionWorker, Timer, Unread, WORKER_ENDED, WorkerId, World,
-    table_entry,
+    START_WAIT, SessionWorker, Timer, Unread, WORKER_ENDED, WorkerId, World, table_entry,
 };
 use crate::table::SessionEntry;
 use crate::vt;
@@ -565,10 +564,6 @@ impl Daemon {
             || self.remote.stalled.contains_key(&worker)
     }
 
-    pub(super) fn remote_start_in_flight(&self) -> bool {
-        !self.remote.starting.is_empty()
-    }
-
     /// The VT remote start worker `worker` opens its session on, a timed-out one's included.
     pub(super) fn remote_session_vt(&self, worker: WorkerId) -> Option<u16> {
         (self.remote.starting.values())
@@ -986,17 +981,6 @@ impl Daemon {
             FromWorker::Started { session_id, .. } => {
                 let s = self.remote.starting.remove(&uid).expect("start");
                 self.session_workers.push(SessionWorker { worker, vt: s.vt });
-                if let Some(at) = (self.removed_early.iter()).position(|(r, _)| *r == session_id) {
-                    self.removed_early.remove(at);
-                    out.push(Effect::Log(
-                        Level::Warn,
-                        format!("{}'s background session {session_id} ended as it started", s.user),
-                    ));
-                    for conn in self.conns(Step::Starting { uid }) {
-                        self.refuse(now, conn, SESSION_ENDED, out);
-                    }
-                    return;
-                }
                 if self.sessions.by_uid(uid).is_some() {
                     out.push(Effect::Log(
                         Level::Warn,
