@@ -12,13 +12,13 @@ use smithay::{
     reexports::{
         wayland_protocols::xdg::foreign::{
             zv1::server::{
-                zxdg_exported_v1::{self, ZxdgExportedV1},
+                zxdg_exported_v1::ZxdgExportedV1,
                 zxdg_exporter_v1::{self, ZxdgExporterV1},
                 zxdg_imported_v1::{self, ZxdgImportedV1},
                 zxdg_importer_v1::{self, ZxdgImporterV1},
             },
             zv2::server::{
-                zxdg_exported_v2::{self, ZxdgExportedV2},
+                zxdg_exported_v2::ZxdgExportedV2,
                 zxdg_exporter_v2::{self, ZxdgExporterV2},
                 zxdg_imported_v2::{self, ZxdgImportedV2},
                 zxdg_importer_v2::{self, ZxdgImporterV2},
@@ -298,39 +298,13 @@ impl Dispatch2<ZxdgExporterV2, State> for Global {
     }
 }
 
-impl Dispatch2<ZxdgExportedV1, State> for Handle {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &ZxdgExportedV1,
-        _request: zxdg_exported_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
+crate::protocol::no_requests!(Handle, ZxdgExportedV1, |data, state, _| {
+    state.unexport_foreign(&data.0);
+});
 
-    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &ZxdgExportedV1) {
-        state.unexport_foreign(&self.0);
-    }
-}
-
-impl Dispatch2<ZxdgExportedV2, State> for Handle {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &ZxdgExportedV2,
-        _request: zxdg_exported_v2::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-
-    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &ZxdgExportedV2) {
-        state.unexport_foreign(&self.0);
-    }
-}
+crate::protocol::no_requests!(Handle, ZxdgExportedV2, |data, state, _| {
+    state.unexport_foreign(&data.0);
+});
 
 impl Dispatch2<ZxdgImporterV1, State> for Global {
     fn request(

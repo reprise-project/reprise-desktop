@@ -275,18 +275,7 @@ impl Dispatch2<ExtWorkspaceManagerV1, State> for WorkspaceGlobal {
     }
 }
 
-impl Dispatch2<ExtWorkspaceGroupHandleV1, State> for WorkspaceGlobal {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &ExtWorkspaceGroupHandleV1,
-        _request: ext_workspace_group_handle_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
-}
+crate::protocol::no_requests!(WorkspaceGlobal, ExtWorkspaceGroupHandleV1);
 
 impl Dispatch2<ExtWorkspaceHandleV1, State> for WorkspaceData {
     fn request(
