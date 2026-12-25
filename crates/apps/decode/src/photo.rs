@@ -5,19 +5,12 @@ use std::io::Cursor;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder as _, ImageError, ImageFormat, ImageReader};
 
-use crate::{Refused, Rgba, heapcap};
+use crate::{Refused, Rgba};
 
-/// Refused past `pixel_bytes` of RGBA or [`crate::heap_budget`]. The image crate takes no deadline:
-/// the process's CPU limit ends a decode that runs past it.
+/// Refused past `pixel_bytes` of RGBA. The image crate takes no deadline: the process's CPU limit
+/// ends a decode that runs past it.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
-    let heap = usize::try_from(crate::heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
-    let decode =
-        || std::panic::catch_unwind(|| decode(bytes, pixel_bytes)).unwrap_or(Err(Refused::Broken));
-    match heapcap::within(heap, decode) {
-        Ok((Err(_), spent)) if spent.refused => Err(Refused::Memory),
-        Ok((got, _)) => got,
-        Err(heapcap::NotInstalled) => Err(Refused::Memory),
-    }
+    std::panic::catch_unwind(|| decode(bytes, pixel_bytes)).unwrap_or(Err(Refused::Broken))
 }
 
 fn decode(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {

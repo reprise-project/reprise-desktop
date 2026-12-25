@@ -13,18 +13,14 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use pictures::{Colour, Picture, encode, noise, tabled_srgb_icc};
+use pictures::{Colour, Picture, Setting, encode, noise, tabled_srgb_icc};
 use reprise_decode::confine;
-use reprise_decode::heapcap::Capped;
 use reprise_decode::jxl::first_frame;
-use reprise_decode_protocol::client::NoPicture;
+use reprise_decode_protocol::client::{self, NoPicture};
 use reprise_decode_protocol::serve::{Drawn, SvgRequest};
 use reprise_decode_protocol::svgclient::{self, SvgClient};
 use reprise_decode_protocol::{Format, Reply, Request};
 use repriseconfine::helper;
-
-#[global_allocator]
-static HEAP: Capped = Capped;
 
 /// As a thumbnail is asked for, with the longest file.
 const REQUEST: Request = Request {
@@ -184,6 +180,48 @@ fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
     let big = encode(4096, 8, &[&noise(4096, 8)], false);
     let tight = Request { len: big.len() as u64, pixels: 4096 * 8 * 4 - 1, ..REQUEST };
     assert_eq!(ask(tight, &big).0, Reply::TooLarge);
+}
+
+#[test]
+fn spawned_the_heaviest_picture_at_nine_tenths_of_its_pixels_fits_the_address_space() {
+    use avif_pictures::*;
+    // rav1d holds it twice at 12 bits, with and without the grain, beside its RGBA.
+    let c = Coding {
+        bits: 12,
+        sampling: rav1e::prelude::ChromaSampling::Cs444,
+        quantizer: 40,
+        grain: true,
+        ..Coding::EXACT
+    };
+    let w = 3072;
+    let flat = vec![[2000, 900, 3000]; w * w];
+    let file = single(av1_rgb(w, w, &flat, c), vec![ispe(w as u32, w as u32)]);
+    let pixels = (w * w * 4) as u64 * 10 / 9;
+    let request = Request { format: Format::Avif, len: file.len() as u64, pixels, ..REQUEST };
+    let (reply, ran) = ask(request, &file);
+    let Reply::Picture(p) = reply else { panic!("{reply:?}, said {}", ran.said) };
+    assert_eq!((p.width, p.height), (w as u32, w as u32));
+}
+
+#[test]
+fn spawned_a_picture_that_asks_for_more_memory_than_the_limit_is_refused_and_the_next_decodes() {
+    let w = 2304;
+    let px = vec![90; w * w * 4];
+    let ask = |frames: &[(&[u8], u32)]| {
+        let new = Picture::new(w as u32, w as u32, frames);
+        let options = &[(Setting::Effort, 1)];
+        let file = Picture { references: true, extra: 3, options, ..new }.encode();
+        let request = Request { len: file.len() as u64, pixels: (w * w * 7) as u64, ..REQUEST };
+        let program = helper(request);
+        let kill_after = Duration::from_secs(120);
+        client::decode(program.get_program().as_ref(), request, &file[..], kill_after, &|| false)
+    };
+    // jxl-rs keeps each reference frame at four bytes a sample.
+    let (kept, shown) = ((&px[..], 0), (&px[..], 1));
+    let refused = ask(&[kept, kept, kept, shown]).map(|p| (p.width, p.height));
+    assert!(matches!(refused, Err(NoPicture::TooLarge(_))), "{refused:?}");
+    let alone = ask(&[shown]).map(|p| (p.width, p.height));
+    assert_eq!(alone, Ok((w as u32, w as u32)));
 }
 
 #[test]

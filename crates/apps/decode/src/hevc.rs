@@ -1,6 +1,6 @@
 //! A HEIC's first picture through libde265, an optional library loaded as the program starts
-//! ([`load`]): without it a HEIC is [`Refused::NoDecoder`]. Its heap is C++'s and passes
-//! [`crate::heapcap`] by, so only the address space limit holds it.
+//! ([`load`]): without it a HEIC is [`Refused::NoDecoder`]. The address space
+//! limit holds its heap.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::NonNull;
