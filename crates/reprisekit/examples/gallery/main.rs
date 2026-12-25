@@ -6,62 +6,59 @@
 //! - `REPRISE_GALLERY_TEXT_SIZE=<percent>`: only the pages of `GROWN`, at that text size.
 //! - `REPRISE_GALLERY_THREADS=<n>`: threads to draw on (default one per CPU).
 
-#[path = "gallery_checksums/mod.rs"]
-mod gallery_checksums;
-#[path = "gallery_commandbar/mod.rs"]
-mod gallery_commandbar;
-#[path = "gallery_cpwindow/mod.rs"]
-mod gallery_cpwindow;
-#[path = "gallery_crumbs/mod.rs"]
-mod gallery_crumbs;
-#[path = "gallery_doctabs/mod.rs"]
-mod gallery_doctabs;
-#[path = "gallery_fingerprints/mod.rs"]
-mod gallery_fingerprints;
-#[path = "gallery_fonts/mod.rs"]
-mod gallery_fonts;
-#[path = "gallery_keys/mod.rs"]
-mod gallery_keys;
-#[path = "gallery_logon/mod.rs"]
-mod gallery_logon;
-#[path = "gallery_miniview/mod.rs"]
-mod gallery_miniview;
-#[path = "gallery_mixer/mod.rs"]
-mod gallery_mixer;
-#[path = "gallery_netconnect/mod.rs"]
-mod gallery_netconnect;
-#[path = "gallery_notes/mod.rs"]
-mod gallery_notes;
-#[path = "gallery_p3/mod.rs"]
-mod gallery_p3;
-#[path = "gallery_pagecolumn/mod.rs"]
-mod gallery_pagecolumn;
-#[path = "gallery_paint/mod.rs"]
-mod gallery_paint;
-#[path = "gallery_parts/mod.rs"]
-mod gallery_parts;
-#[path = "gallery_pathcomplete/mod.rs"]
-mod gallery_pathcomplete;
-#[path = "gallery_perf/mod.rs"]
-mod gallery_perf;
-#[path = "gallery_picturebar/mod.rs"]
-mod gallery_picturebar;
-#[path = "gallery_power/mod.rs"]
-mod gallery_power;
-#[path = "gallery_programs/mod.rs"]
-mod gallery_programs;
-#[path = "gallery_remote_password/mod.rs"]
-mod gallery_remote_password;
-#[path = "gallery_rename/mod.rs"]
-mod gallery_rename;
-#[path = "gallery_ribbon/mod.rs"]
-mod gallery_ribbon;
-#[path = "gallery_shield/mod.rs"]
-mod gallery_shield;
-#[path = "gallery_welcome/mod.rs"]
-mod gallery_welcome;
-#[path = "gallery_widgets/mod.rs"]
-mod gallery_widgets;
+mod blue_variants;
+mod checksums;
+#[cfg(test)]
+mod clip_test;
+mod commandbar;
+mod cpwindow;
+mod crumbs;
+mod dialogs;
+mod doctabs;
+mod fingerprints;
+#[cfg(test)]
+mod fit_test;
+mod fonts;
+mod glass;
+mod glass_caption;
+mod glass_contrast;
+mod glass_controls;
+mod glass_panes;
+mod glass_shell;
+mod interfaces;
+mod keys;
+mod layout;
+mod logon;
+mod miniview;
+mod mixer;
+mod netconnect;
+mod notes;
+mod page;
+mod page_files;
+mod page_shell;
+mod pagecolumn;
+mod paint;
+mod parts;
+mod pathcomplete;
+mod perf;
+mod picturebar;
+mod popups;
+mod power;
+mod programs;
+mod remote_password;
+mod rename;
+mod ribbon;
+mod sheets;
+mod shield;
+mod stand_ins;
+mod start;
+mod taskbar;
+mod text_size;
+mod tray_pages;
+mod views;
+mod welcome;
+mod widgets;
+mod windowing;
 
 use reprisekit::glass::{Mode, Style};
 use reprisekit::interface::Interface;
@@ -69,55 +66,6 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
 use reprisekit::theme::{Color, Theme};
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-#[cfg(test)]
-#[path = "gallery/clip_test.rs"]
-mod clip_test;
-#[path = "gallery/dialogs.rs"]
-mod dialogs;
-#[cfg(test)]
-#[path = "gallery/fit_test.rs"]
-mod fit_test;
-#[path = "gallery/glass.rs"]
-mod glass;
-#[path = "gallery/glass_caption.rs"]
-mod glass_caption;
-#[path = "gallery/glass_contrast.rs"]
-mod glass_contrast;
-#[path = "gallery/glass_controls.rs"]
-mod glass_controls;
-#[path = "gallery/glass_panes.rs"]
-mod glass_panes;
-#[path = "gallery/glass_shell.rs"]
-mod glass_shell;
-#[path = "gallery/interfaces.rs"]
-mod interfaces;
-#[path = "gallery/layout.rs"]
-mod layout;
-#[path = "gallery/page.rs"]
-mod page;
-#[path = "gallery/page_files.rs"]
-mod page_files;
-#[path = "gallery/page_shell.rs"]
-mod page_shell;
-#[path = "gallery/popups.rs"]
-mod popups;
-#[path = "gallery/sheets.rs"]
-mod sheets;
-#[path = "gallery/stand_ins.rs"]
-mod stand_ins;
-#[path = "gallery/start.rs"]
-mod start;
-#[path = "gallery/taskbar.rs"]
-mod taskbar;
-#[path = "gallery/text_size.rs"]
-mod text_size;
-#[path = "gallery/tray_pages.rs"]
-mod tray_pages;
-#[path = "gallery/views.rs"]
-mod views;
-#[path = "gallery/windowing.rs"]
-mod windowing;
 
 fn cued(t: Theme) -> Theme {
     Theme { access_keys: true, ..t }
@@ -127,8 +75,8 @@ fn cued(t: Theme) -> Theme {
 fn render_onyx_panes(n: i32) -> Canvas {
     let onyx = reprisekit::glass::Style::Onyx;
     let pages = [
-        gallery_commandbar::render_in(onyx, n),
-        gallery_crumbs::render_in(onyx, n),
+        commandbar::render_in(onyx, n),
+        crumbs::render_in(onyx, n),
         glass_panes::render_panes(onyx, n),
     ];
     let w = pages.iter().map(|p| p.width).max().unwrap_or(0);
@@ -210,42 +158,42 @@ const PAGES: &[(&str, At<i32>)] = &[
     ("calendar-events", popups::render_calendar_events),
     ("device-rows", popups::render_device_rows),
     ("clip-pictures", popups::render_clip_pictures),
-    ("launcher-windows", gallery_keys::launcher_windows),
-    ("key-sheet", gallery_keys::key_sheet),
+    ("launcher-windows", keys::launcher_windows),
+    ("key-sheet", keys::key_sheet),
     ("glass-panes", glass_panes::render_glass_panes),
-    ("power", gallery_power::render),
+    ("power", power::render),
     ("stand-ins", stand_ins::render),
-    ("logon", gallery_logon::render),
-    ("logon-motion", gallery_logon::motion::render),
-    ("security", gallery_logon::security::render),
-    ("paint", gallery_paint::render),
-    ("mixer", gallery_mixer::render),
+    ("logon", logon::render),
+    ("logon-motion", logon::motion::render),
+    ("security", logon::security::render),
+    ("paint", paint::render),
+    ("mixer", mixer::render),
     ("glass-sheet-clock", popups::render_glass_sheet_clock),
-    ("breadcrumb", gallery_crumbs::render),
-    ("glass-cpwindow", |n| gallery_cpwindow::render(Style::Glass, n)),
-    ("onyx-cpwindow", |n| gallery_cpwindow::render(Style::Onyx, n)),
-    ("doc-tabs", gallery_doctabs::render),
-    ("command-bar", gallery_commandbar::render),
-    ("command-menus", gallery_commandbar::render_menus),
-    ("ribbon", gallery_ribbon::render),
-    ("picture-strip", gallery_picturebar::render),
-    ("rename", gallery_rename::render),
-    ("netconnect", gallery_netconnect::render),
-    ("welcome", gallery_welcome::render),
-    ("remote-password", gallery_remote_password::render),
-    ("fingerprints", gallery_fingerprints::render),
-    ("checksums", gallery_checksums::render),
-    ("mini-view", gallery_miniview::render),
-    ("page-column", gallery_pagecolumn::render),
-    ("desk-widgets", gallery_widgets::render),
-    ("notes", gallery_notes::render),
-    ("shield", gallery_shield::render),
-    ("fonts", gallery_fonts::render),
-    ("calculator", gallery_programs::calculator),
-    ("charmap", gallery_programs::charmap),
-    ("colordlg", gallery_programs::colordlg),
-    ("perf", gallery_perf::render),
-    ("usage-list", gallery_perf::usage_list),
+    ("breadcrumb", crumbs::render),
+    ("glass-cpwindow", |n| cpwindow::render(Style::Glass, n)),
+    ("onyx-cpwindow", |n| cpwindow::render(Style::Onyx, n)),
+    ("doc-tabs", doctabs::render),
+    ("command-bar", commandbar::render),
+    ("command-menus", commandbar::render_menus),
+    ("ribbon", ribbon::render),
+    ("picture-strip", picturebar::render),
+    ("rename", rename::render),
+    ("netconnect", netconnect::render),
+    ("welcome", welcome::render),
+    ("remote-password", remote_password::render),
+    ("fingerprints", fingerprints::render),
+    ("checksums", checksums::render),
+    ("mini-view", miniview::render),
+    ("page-column", pagecolumn::render),
+    ("desk-widgets", widgets::render),
+    ("notes", notes::render),
+    ("shield", shield::render),
+    ("fonts", fonts::render),
+    ("calculator", programs::calculator),
+    ("charmap", programs::charmap),
+    ("colordlg", programs::colordlg),
+    ("perf", perf::render),
+    ("usage-list", perf::usage_list),
     ("copy-progress", dialogs::render_copy_progress),
     ("task-progress", taskbar::render_task_progress),
     ("task-attention", taskbar::render_task_attention),
@@ -267,9 +215,9 @@ const PAGES: &[(&str, At<i32>)] = &[
     ("blue-start-menu", |n| start::render_blue_start_panel(n, 100)),
     ("blue-start-menus", start::render_blue_start_menus),
     ("start-menu-edits", start::render_start_menu_edits),
-    ("path-complete", gallery_pathcomplete::render),
-    ("run-box", gallery_pathcomplete::render_run),
-    ("search-terms", gallery_pathcomplete::render_terms),
+    ("path-complete", pathcomplete::render),
+    ("run-box", pathcomplete::render_run),
+    ("search-terms", pathcomplete::render_terms),
     ("list-sheet-search", sheets::render_list_sheet_search),
     ("list-sheet-no-match", sheets::render_list_sheet_no_match),
     ("glass-settings-page", |n| sheets::render_glass_settings_page(Style::Glass, n)),
@@ -339,8 +287,8 @@ const ONCE: &[(&str, Once)] = &[
     ("backgrounds", views::render_backgrounds),
     ("screensavers", views::render_savers),
     ("caption-tabs", || windowing::render_caption_tabs(100)),
-    ("blue-variants", gallery_p3::render),
-    ("blue-variants-dark", gallery_p3::render_dark),
+    ("blue-variants", blue_variants::render),
+    ("blue-variants-dark", blue_variants::render_dark),
     ("blue-dark-surfaces", glass::render_blue_dark_surfaces),
     ("file-dialog-blue-dark", dialogs::render_file_dialog_blue_dark),
 ];
@@ -377,7 +325,7 @@ fn named(name: &str, draw: impl Fn() -> Canvas + Sync + 'static) -> Page {
 fn pages_at_scale(n: i32) -> Vec<Page> {
     let at = if n == 1 { String::new() } else { format!("@{n}") };
     let pages = PAGES.iter().map(|&(name, draw)| named(&format!("{name}{at}"), move || draw(n)));
-    pages.chain(gallery_parts::pages(n, &at)).collect()
+    pages.chain(parts::pages(n, &at)).collect()
 }
 
 fn pages_at_text_size(pct: u32) -> Vec<Page> {

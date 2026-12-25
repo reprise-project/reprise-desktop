@@ -1,4 +1,4 @@
-use super::{blurred_stripes, gallery_p3};
+use super::{blue_variants, blurred_stripes};
 use reprisekit::art::viewsicon;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self, Control, Item};
@@ -375,7 +375,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = Canvas::new(950, 520);
     c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-    gallery_p3::menu::draw(&mut c, theme, &text, Rect::new(0, 0, 520, 250));
+    blue_variants::menu::draw(&mut c, theme, &text, Rect::new(0, 0, 520, 250));
     let mut icon = Canvas::new(16, 16);
     icon.fill_rect(Rect::new(2, 2, 12, 12), Color::rgb(40, 120, 220));
     let mut view = MenuTree::new();

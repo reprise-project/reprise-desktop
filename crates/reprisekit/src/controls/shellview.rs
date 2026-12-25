@@ -536,7 +536,7 @@ impl Hit {
     }
 }
 
-/// For `examples/gallery.rs` and the preview test: one entry selected and focused, one cut, one a
+/// For the gallery and the preview test: one entry selected and focused, one cut, one a
 /// shortcut, with flat squares for icons.
 pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     let square = |n: u32, c: Color| {
@@ -608,7 +608,7 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     sv
 }
 
-/// For `examples/gallery.rs` and the pins: [`sample`] in List with groups, scrolled so "Files"
+/// For the gallery and the pins: [`sample`] in List with groups, scrolled so "Files"
 /// starts half a column off the left edge.
 pub fn scrolled_list_sample(cm: &ControlMetrics) -> (ShellView, Rect) {
     let u = cm.text;
@@ -620,7 +620,7 @@ pub fn scrolled_list_sample(cm: &ControlMetrics) -> (ShellView, Rect) {
     (sv, Rect::new(0, 0, w, h))
 }
 
-/// For `examples/gallery.rs` and the pins: two hard disks and a stick with their [`Space`], then a
+/// For the gallery and the pins: two hard disks and a stick with their [`Space`], then a
 /// CD drive with none.
 pub fn drives_sample(mode: Mode) -> ShellView {
     let disk = |c: Color| {
