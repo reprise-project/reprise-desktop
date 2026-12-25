@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::polkit::{self, Told};
 use reprisekit::tr;
 use zbus::{ObjectPath, Proxy};
 
@@ -99,12 +100,10 @@ fn plain(raw: &str) -> Option<String> {
 /// NetworkManager answers `PermissionDenied` for a dismissed prompt and a refused password alike.
 pub(super) fn auth_failure(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Failure {
     let refused = |n: &str| n.ends_with(".PermissionDenied");
-    match reprisebus::polkit::refusal(&e, refused, dismissed) {
-        Some(reprisebus::polkit::Refusal::Dismissed) => Failure::Dismissed,
-        _ if reprisebus::polkit::gave_up(&e) => {
-            Failure::Text(reprisekit::kit_tr!("polkit-gave-up"))
-        }
-        _ => clean(e),
+    match polkit::told(&e, refused, dismissed) {
+        None => Failure::Dismissed,
+        Some(Told::Text(_) | Told::NotAllowed) => clean(e),
+        Some(told) => Failure::Text(reprisebus::told_text!(told)),
     }
 }
 
@@ -136,8 +135,8 @@ where
     B: zbus::export::serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    (reprisebus::polkit::call(p, method, body, reprisebus::polkit::PROMPT_TIMEOUT).await)
-        .map_err(|e| auth_failure(e, reprisebus::polkit::dismissed))
+    (polkit::call(p, method, body, polkit::PROMPT_TIMEOUT).await)
+        .map_err(|e| auth_failure(e, polkit::dismissed))
 }
 
 /// "/" means "any". Answers the active connection's path.

@@ -1907,25 +1907,16 @@ fn failure(e: &zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Refused>
         name == "org.freedesktop.DBus.Error.AccessDenied"
             || name == "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
     };
-    match reprisebus::polkit::refusal(e, refused, dismissed) {
-        Some(reprisebus::polkit::Refusal::Dismissed) => None,
-        Some(reprisebus::polkit::Refusal::Denied) => Some(Refused::NotAllowed),
-        Some(reprisebus::polkit::Refusal::TimedOut) => {
-            Some(Refused::Failed(reprisekit::kit_tr!("polkit-timed-out")))
+    use reprisebus::polkit::Told;
+    let told = reprisebus::polkit::told(e, refused, dismissed)?;
+    Some(match (told, reprisebus::error::name(e).as_deref()) {
+        (Told::NotAllowed, _) => Refused::NotAllowed,
+        (_, Some("org.freedesktop.login1.BlockedByInhibitorLock")) => Refused::Held(Vec::new()),
+        (_, Some("org.freedesktop.DBus.Error.Timeout")) => {
+            Refused::Failed(reprisekit::kit_tr!("polkit-timed-out"))
         }
-        Some(reprisebus::polkit::Refusal::GaveUp) => {
-            Some(Refused::Failed(reprisekit::kit_tr!("polkit-gave-up")))
-        }
-        None => Some(match reprisebus::error::name(e).as_deref() {
-            Some("org.freedesktop.login1.BlockedByInhibitorLock") => Refused::Held(Vec::new()),
-            Some("org.freedesktop.DBus.Error.Timeout") => {
-                Refused::Failed(reprisekit::kit_tr!("polkit-timed-out"))
-            }
-            _ => Refused::Failed(
-                reprisebus::error::message(e).map_or_else(|| e.to_string(), String::from),
-            ),
-        }),
-    }
+        (told, _) => Refused::Failed(reprisebus::told_text!(told)),
+    })
 }
 
 /// Run a custom `[power]` command and wait for it. Only the command is waited for: a child it

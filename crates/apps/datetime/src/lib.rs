@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use repriseapp::keys::sheet_input;
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
+use reprisebus::polkit::Told;
 use reprisekit::access::Tree;
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
@@ -27,7 +28,7 @@ use reprisekit::tr;
 use sheet::{Local, Outcome, Sheet, System};
 
 /// The settings read back after an Apply; a failed one may leave them half changed, or unread.
-type Applied = Result<System, (timedate::Failure, Option<System>)>;
+type Applied = Result<System, (Option<Told>, Option<System>)>;
 
 struct Applying {
     result: Receiver<Applied>,
@@ -241,7 +242,7 @@ impl DateTimeApp {
                     if let Some(s) = &mut self.sheet {
                         s.unapplied(&self.system);
                     }
-                    match failure.message() {
+                    match timedate::message(failure) {
                         Some(text) => {
                             let icon = self.error_icon.clone();
                             self.error.show(&tr!("title"), text, icon)
@@ -511,7 +512,7 @@ mod tests {
     fn ok_pressed_while_an_apply_waits_stays_with_the_error_when_it_fails() {
         let (mut app, tx) = applying();
         let _ = app.answer(ok());
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
+        tx.send(Err((Some(Told::Text("no timedated".into())), None))).unwrap();
         assert!(!app.wake().quit);
         assert!(app.error.is_shown());
     }
@@ -555,7 +556,7 @@ mod tests {
         assert_eq!(picked.ntp, Some(false));
         assert!(picked.time.is_some());
         let _ = app.answer(Outcome::Apply(picked.clone()));
-        tx.send(Err((timedate::Failure::Dismissed, Some(budapest(true))))).unwrap();
+        tx.send(Err((None, Some(budapest(true))))).unwrap();
         assert!(!app.wake().quit);
         assert!(!app.error.is_shown(), "a dismissal tells nothing");
         let s = app.ensure();
@@ -566,10 +567,10 @@ mod tests {
     #[test]
     fn a_stopped_apply_takes_up_changes_made_elsewhere_to_what_was_not_picked() {
         let stops = [
-            timedate::Failure::Dismissed,
-            timedate::Failure::TimedOut,
-            timedate::Failure::Denied("no".into()),
-            timedate::Failure::Text("no timedated".into()),
+            None,
+            Some(Told::TimedOut),
+            Some(Told::NotAllowed),
+            Some(Told::Text("no timedated".into())),
         ];
         for stop in stops {
             let (mut app, tx) = applying_on(on(budapest(true)), pick_tokyo);
@@ -586,7 +587,7 @@ mod tests {
 
         let (mut app, tx) = applying_on(on(budapest(true)), untick_ntp);
         let outside = System { zone: "Europe/London".into(), auto_zone: true, ..budapest(true) };
-        tx.send(Err((timedate::Failure::Dismissed, Some(outside)))).unwrap();
+        tx.send(Err((None, Some(outside)))).unwrap();
         let _ = app.wake();
         let s = app.ensure();
         assert_eq!(s.pending_zone(), "Europe/London");
@@ -599,7 +600,7 @@ mod tests {
         let (mut app, tx) = applying();
         app.event(MAIN, Event::Focus(true), &mut test_ctx());
         let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
+        tx.send(Err((Some(Told::Text("no timedated".into())), None))).unwrap();
         let _ = app.wake();
         assert_eq!(app.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
     }
@@ -610,7 +611,7 @@ mod tests {
         let (mut app, tx) = applying();
         assert!(!app.event(MAIN, Event::CloseRequest, &mut ctx).quit);
         assert!(!app.wake().quit, "nothing landed yet");
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
+        tx.send(Err((Some(Told::Text("no timedated".into())), None))).unwrap();
         assert!(!app.wake().quit, "a failure is told");
         assert!(app.error.is_shown());
 

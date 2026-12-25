@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reprisebus::polkit::{PROMPT_TIMEOUT, Refusal};
+use reprisebus::polkit::{PROMPT_TIMEOUT, Told};
 
 use crate::cups::{Error, Result};
 
@@ -101,16 +101,15 @@ fn bus_error(method: &str, e: zbus::Error) -> Error {
 }
 
 fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Error {
-    match reprisebus::polkit::refusal(&e, |n| n == NOT_PRIVILEGED, dismissed) {
-        Some(Refusal::Dismissed) => return Error::Dismissed,
-        Some(Refusal::Denied) => return Error::NotAuthorized,
-        _ if reprisebus::polkit::gave_up(&e) => {
-            return Error::Refused(reprisekit::kit_tr!("polkit-gave-up"));
+    match reprisebus::polkit::told(&e, |n| n == NOT_PRIVILEGED, dismissed) {
+        None => Error::Dismissed,
+        Some(Told::NotAllowed) => Error::NotAuthorized,
+        Some(Told::Text(_)) => {
+            log::warn!("{method}: {e}");
+            Error::Refused(tr!("pkhelper-failed-with", why = e.to_string()))
         }
-        Some(Refusal::TimedOut | Refusal::GaveUp) | None => {}
+        Some(told) => Error::Refused(reprisebus::told_text!(told)),
     }
-    log::warn!("{method}: {e}");
-    Error::Refused(tr!("pkhelper-failed-with", why = e.to_string()))
 }
 
 #[derive(Debug, Default)]

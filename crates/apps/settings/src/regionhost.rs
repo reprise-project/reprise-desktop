@@ -5,7 +5,7 @@ use crate::regionpage::{self, System};
 use crate::registry::{self, Page};
 use crate::wake::landed;
 use crate::{Reply, SettingsApp};
-use reprisebus::polkit::{self, Refusal};
+use reprisebus::polkit::{self, Told};
 use reprisefs::region::{self, Choice};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -114,17 +114,13 @@ fn read_system() -> System {
 fn set_system(pairs: Vec<(String, String)>) -> Set {
     reprisebus::locale::set_system_interactive(&pairs).map_err(|e| {
         let denied = |n: &str| n == "org.freedesktop.DBus.Error.AccessDenied";
-        match polkit::refusal(&e, denied, polkit::dismissed) {
-            Some(Refusal::Dismissed) => None,
-            Some(Refusal::TimedOut) => Some(reprisekit::kit_tr!("polkit-timed-out")),
-            Some(Refusal::GaveUp) => Some(reprisekit::kit_tr!("polkit-gave-up")),
-            Some(Refusal::Denied) => Some(reprisekit::kit_tr!("polkit-not-allowed")),
-            None => {
+        polkit::told(&e, denied, polkit::dismissed).map(|told| match told {
+            Told::Text(why) => {
                 log::warn!("SetLocale: {e}");
-                let why = reprisebus::error::message(&e).map_or(e.to_string(), String::from);
-                Some(tr!("regionhost-language-failed", why = why))
+                tr!("regionhost-language-failed", why = why)
             }
-        }
+            told => reprisebus::told_text!(told),
+        })
     })
 }
 

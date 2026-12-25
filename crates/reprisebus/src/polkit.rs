@@ -234,13 +234,13 @@ impl std::error::Error for Unanswered {}
 /// the program's: [`told_text!`](crate::told_text) turns one into reprisekit's words for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Told {
-    /// The call gave up on its prompt ([`gave_up`]).
+    /// The call ended with no word on the change ([`gave_up`]), which may have been made.
     GaveUp,
-    /// [`Refusal::TimedOut`].
+    /// The prompt was open too long and was withdrawn ([`unanswered`]): nothing was changed.
     TimedOut,
-    /// [`Refusal::Denied`].
+    /// The password was refused, or polkit allows no one.
     NotAllowed,
-    /// The service's own message.
+    /// Any other failure, in the service's own words.
     Text(String),
 }
 
@@ -391,37 +391,23 @@ impl<W: Fn() -> Option<u32>> Drop for Ending<'_, W> {
     }
 }
 
-/// How a service behind polkit said no.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// The password prompt was dismissed: nothing to tell.
-    Dismissed,
-    /// The password was refused, or polkit allows no one.
-    Denied,
-    /// The password prompt was open too long and was withdrawn ([`unanswered`]): nothing was
-    /// changed.
-    TimedOut,
-    /// The call ended with no word on the change ([`gave_up`]), which may have been made.
-    GaveUp,
-}
-
-/// The refusal `e`, from [`asking`], is, when its error name passes `refused` or the call gave up
-/// on its prompt; None for any other error, a service that quit under the call included.
-/// `dismissed`, normally [`dismissed`], is asked only for a refusal, since asking forgets the
-/// dismissal.
-pub fn refusal(
+/// What to tell of `e`, from [`asking`]; None when the prompt was dismissed. `refused` knows the
+/// error names of a refusal: only for one is `dismissed` asked, as asking forgets the dismissal.
+pub fn told(
     e: &zbus::Error,
     refused: impl FnOnce(&str) -> bool,
     dismissed: impl FnOnce() -> bool,
-) -> Option<Refusal> {
+) -> Option<Told> {
     if unanswered(e) {
-        return Some(Refusal::TimedOut);
+        return Some(Told::TimedOut);
     }
     if gave_up(e) {
-        return Some(Refusal::GaveUp);
+        return Some(Told::GaveUp);
     }
-    let name = crate::error::name(e)?;
-    refused(&name).then(|| if dismissed() { Refusal::Dismissed } else { Refusal::Denied })
+    if crate::error::name(e).is_some_and(|name| refused(&name)) {
+        return (!dismissed()).then_some(Told::NotAllowed);
+    }
+    Some(Told::Text(crate::error::message(e).map_or_else(|| e.to_string(), String::from)))
 }
 
 /// Whether polkit lets the owner of `conn` do `action` with no password prompt. A service that
@@ -480,10 +466,12 @@ struct Checked {
     details: HashMap<String, String>,
 }
 
-/// polkit's `CheckAuthorization` for the owner of `conn` with a prompt; None when allowed. A
-/// password for an `auth_admin_keep` action lets the service it guards go ahead for some minutes.
-/// Never [`Refusal::GaveUp`]: the check alone changes nothing.
-pub async fn authorize(conn: &zbus::Connection, action: &str) -> zbus::Result<Option<Refusal>> {
+/// Prompts. `Err(None)` is a dismissed prompt, the rest [`Told::TimedOut`] or [`Told::NotAllowed`].
+/// An `auth_admin_keep` password lets the service it guards go ahead for some minutes.
+pub async fn authorize(
+    conn: &zbus::Connection,
+    action: &str,
+) -> zbus::Result<Result<(), Option<Told>>> {
     const ALLOW_USER_INTERACTION: u32 = 1;
     let call = checked(conn, action, ALLOW_USER_INTERACTION);
     let limits = Limits::of(PROMPT_TIMEOUT);
@@ -491,15 +479,18 @@ pub async fn authorize(conn: &zbus::Connection, action: &str) -> zbus::Result<Op
     authorized(answer, withdrawn)
 }
 
-fn authorized(answer: zbus::Result<Checked>, withdrawn: bool) -> zbus::Result<Option<Refusal>> {
-    match answer {
-        Ok(c) if c.authorized => Ok(None),
-        Ok(_) if withdrawn => Ok(Some(Refusal::TimedOut)),
-        Ok(c) if c.details.contains_key("polkit.dismissed") => Ok(Some(Refusal::Dismissed)),
-        Ok(_) => Ok(Some(Refusal::Denied)),
-        Err(e) if withdrawn || gave_up(&e) => Ok(Some(Refusal::TimedOut)),
-        Err(e) => Err(e),
-    }
+fn authorized(
+    answer: zbus::Result<Checked>,
+    withdrawn: bool,
+) -> zbus::Result<Result<(), Option<Told>>> {
+    Ok(Err(match answer {
+        Ok(c) if c.authorized => return Ok(Ok(())),
+        Ok(_) if withdrawn => Some(Told::TimedOut),
+        Ok(c) if c.details.contains_key("polkit.dismissed") => None,
+        Ok(_) => Some(Told::NotAllowed),
+        Err(e) if withdrawn || gave_up(&e) => Some(Told::TimedOut),
+        Err(e) => return Err(e),
+    }))
 }
 
 /// Whether polkit would keep a password the owner of `conn` types for `action` (`*_keep`); false
@@ -709,8 +700,8 @@ mod tests {
         let e = p.asking(p.answers(Err(denied()))).unwrap_err();
         assert!(unanswered(&e) && gave_up(&e), "{e}");
         assert_eq!(p.withdrawals.get(), 1);
-        let never = refusal(&e, |_| true, || panic!("a timeout is no dismissal"));
-        assert_eq!(never, Some(Refusal::TimedOut));
+        let never = told(&e, |_| true, || panic!("a timeout is no dismissal"));
+        assert_eq!(never, Some(Told::TimedOut));
     }
 
     #[test]
@@ -730,7 +721,7 @@ mod tests {
         let gone = Prompted::up(None);
         let e = gone.asking(futures_lite::future::pending()).unwrap_err();
         assert!(gave_up(&e) && !unanswered(&e), "no agent took the prompt");
-        assert_eq!(refusal(&e, |_| true, || false), Some(Refusal::GaveUp));
+        assert_eq!(told(&e, |_| true, || false), Some(Told::GaveUp));
         let p = Prompted::up(Some(1));
         let pending = futures_lite::future::pending::<zbus::Result<u8>>();
         let f = flight();
@@ -753,13 +744,13 @@ mod tests {
             let limits = Limits { call: Duration::from_secs(20), service: SHORT, ..BRIEF };
             let e = zbus::block_on(asking_with(limits, call, &f, || p.withdraw())).unwrap_err();
             assert!(gave_up(&e), "{open:?}");
-            (refusal(&e, |_| true, || false), p.withdrawals.get() > 0)
+            (told(&e, |_| true, || false), p.withdrawals.get() > 0)
         };
-        assert_eq!(ends(Some(1), false), (Some(Refusal::TimedOut), true));
+        assert_eq!(ends(Some(1), false), (Some(Told::TimedOut), true));
         for open in [Some(0), None] {
-            assert_eq!(ends(open, false), (Some(Refusal::GaveUp), true), "{open:?}");
+            assert_eq!(ends(open, false), (Some(Told::GaveUp), true), "{open:?}");
         }
-        assert_eq!(ends(Some(2), true), (Some(Refusal::GaveUp), false));
+        assert_eq!(ends(Some(2), true), (Some(Told::GaveUp), false));
     }
 
     #[test]
@@ -805,13 +796,13 @@ mod tests {
                 .collect(),
         };
         let of = |answer, withdrawn| authorized(answer, withdrawn).unwrap();
-        assert_eq!(of(Ok(checked(true, false)), true), None, "typed in time");
-        assert_eq!(of(Ok(checked(false, true)), true), Some(Refusal::TimedOut));
-        assert_eq!(of(Err(timeout()), false), Some(Refusal::TimedOut));
+        assert_eq!(of(Ok(checked(true, false)), true), Ok(()), "typed in time");
+        assert_eq!(of(Ok(checked(false, true)), true), Err(Some(Told::TimedOut)));
+        assert_eq!(of(Err(timeout()), false), Err(Some(Told::TimedOut)));
         let quit = error("org.freedesktop.DBus.Error.NoReply");
-        assert_eq!(of(Err(quit), true), Some(Refusal::TimedOut));
-        assert_eq!(of(Ok(checked(false, true)), false), Some(Refusal::Dismissed));
-        assert_eq!(of(Ok(checked(false, false)), false), Some(Refusal::Denied));
+        assert_eq!(of(Err(quit), true), Err(Some(Told::TimedOut)));
+        assert_eq!(of(Ok(checked(false, true)), false), Err(None));
+        assert_eq!(of(Ok(checked(false, false)), false), Err(Some(Told::NotAllowed)));
     }
 
     #[test]
@@ -917,33 +908,30 @@ mod tests {
         let refused = |n: &str| DENIED.contains(&n);
         let reply = |name| crate::error::reply(name, "no");
         for name in DENIED {
-            assert_eq!(refusal(&reply(name), refused, || true), Some(Refusal::Dismissed));
-            assert_eq!(refusal(&reply(name), refused, || false), Some(Refusal::Denied));
+            assert_eq!(told(&reply(name), refused, || true), None);
+            assert_eq!(told(&reply(name), refused, || false), Some(Told::NotAllowed));
         }
         for name in ["org.example.Failed", "org.freedesktop.DBus.Error.NoReply"] {
-            let other = refusal(&reply(name), refused, || {
+            let other = told(&reply(name), refused, || {
                 panic!("asking forgets a dismissal another error has no claim to")
             });
-            assert_eq!(other, None, "{name}");
+            assert_eq!(other, Some(Told::Text("no".into())), "{name}");
         }
-        let local = refusal(
+        let local = told(
             &zbus::Error::InvalidReply,
             |_| true,
             || panic!("only a method error is a refusal"),
         );
-        assert_eq!(local, None);
+        assert!(matches!(local, Some(Told::Text(_))));
     }
 
     #[test]
     fn the_callers_own_method_timeout_leaves_the_change_unknown() {
         let io = zbus::Error::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
-        let timed_out = refusal(
-            &io,
-            |_| true,
-            || panic!("asking forgets a dismissal a timeout has no claim to"),
-        );
-        assert_eq!(timed_out, Some(Refusal::GaveUp));
+        let timed_out =
+            told(&io, |_| true, || panic!("asking forgets a dismissal a timeout has no claim to"));
+        assert_eq!(timed_out, Some(Told::GaveUp));
         let reset = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
-        assert_eq!(refusal(&reset, |_| true, || false), None);
+        assert!(matches!(told(&reset, |_| true, || false), Some(Told::Text(_))));
     }
 }
