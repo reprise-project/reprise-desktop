@@ -25,20 +25,11 @@ struct ImportApp {
     dconf_missing: Option<&'static str>,
     /// Built at the first event, with the window's text renderer.
     sheet: Option<Sheet>,
-    /// The client size last asked for the main window.
-    asked: (i32, i32),
 }
 
 impl ImportApp {
     fn new(config: PathBuf, quick: Option<PathBuf>, plans: Vec<Plan>) -> Self {
-        ImportApp {
-            config,
-            quick,
-            plans,
-            dconf_missing: None,
-            sheet: None,
-            asked: importsheet::CLIENT,
-        }
+        ImportApp { config, quick, plans, dconf_missing: None, sheet: None }
     }
 
     /// Laid out again first when the text size moved.
@@ -75,7 +66,6 @@ impl ImportApp {
                 self.sheet(ctx).form.blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Resized | Event::Focus(_) => return Reply::redraw(),
             ev => match self.list_input(&ev, ctx) {
                 Some(out) => out,
                 None => {
@@ -124,8 +114,8 @@ impl App for ImportApp {
         "reprise.import".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        Sheet::size(repriseapp::start_forms().text)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        Sheet::size(ctx.form_units())
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -142,8 +132,6 @@ impl App for ImportApp {
             reply.pointer = reply.pointer.or(shape);
             reply.redraw |= self.sheet(ctx).list_rest(x, y, &ctx.text, &ctx.forms());
         }
-        let size = Sheet::size(ctx.forms().text);
-        reply.ask_size(&mut self.asked, size);
         reply
     }
 
@@ -278,20 +266,5 @@ mod tests {
         let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
         assert!(reply.quit);
         assert!(!config.exists());
-    }
-
-    #[test]
-    fn the_window_follows_the_text_size() {
-        let mut app = ImportApp::new(scratch("size").join("config.toml"), None, vec![plan()]);
-        let mut ctx = test_ctx(100);
-        ctx.size = Sheet::size(ctx.forms().text);
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, None);
-        ctx.text_size = 200;
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, Some(Sheet::size(ctx.forms().text)));
-        assert_ne!(reply.size, Some(importsheet::CLIENT));
-        let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, None, "a window held at its old size is not asked again");
     }
 }
