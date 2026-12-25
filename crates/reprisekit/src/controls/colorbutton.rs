@@ -345,7 +345,7 @@ mod tests {
         c.fill_rect(c.bounds(), Color::rgb(0xF4, 0xF3, 0xEE));
         draw(&mut c, &theme.paint(), Rect::new(x0, y0, 75, 21), &b);
         let at = |x: i32, y: i32| c.get(x0 + x, y0 + y);
-        let border = crate::blue::Variant::Blue.scheme().push_button.normal.rim.argb();
+        let border = crate::blue::Variant::Blue.scheme().push_button.normal.across[0].1.argb();
         let black = 0xFF00_0000;
         for (x, y) in [(5, 1), (40, 1), (40, 19), (1, 10), (73, 10)] {
             assert_eq!(at(x, y), border, "the push button's border at ({x}, {y})");

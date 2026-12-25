@@ -79,16 +79,25 @@ pub struct Face {
     pub mark: Option<Color>,
 }
 
+impl Face {
+    /// What a scheme leaves out: no halo, no mark, and colours that the part's painter skips.
+    pub const BLANK: Face = Face {
+        rim: Color::rgb(0, 0, 0),
+        inner: Color::rgb(0, 0, 0),
+        halo: None,
+        down: &[],
+        across: &[],
+        mark: None,
+    };
+}
+
 /// A task button whose window wants attention, the same in every scheme.
 pub const TASK_ATTENTION: Face = Face {
-    rim: Color::rgb(0xA4, 0x4E, 0x08),
-    inner: Color::rgb(0xFF, 0xB8, 0x66),
-    halo: None,
     down: stops![0.02: 0xB85A0C, 0.06: 0xFFC87C, 0.10: 0xFFAE4C, 0.18: 0xFA9A2E, 0.26: 0xF69020,
         0.86: 0xF2881A, 0.94: 0xDE7210, 0.98: 0xA44E08],
     across: stops![0.0278: 0xB85A0C, 0.0833: 0xFFBA68, 0.1389: 0xFA9E36, 0.1944: 0xF69422,
         0.6944: 0xF69422, 0.8611: 0xF28C1C, 0.9167: 0xE27A14, 0.9722: 0xA04C0A],
-    mark: None,
+    ..Face::BLANK
 };
 
 pub const TASK_ATTENTION_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
