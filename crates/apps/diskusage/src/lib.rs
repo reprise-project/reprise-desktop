@@ -16,7 +16,7 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
-use repriseapp::oneshot::{MsgBox, NoticeBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, MAIN, PointerInput, Poster, Reply, WinId,
 };
@@ -189,12 +189,9 @@ struct DiskUsage {
     /// The items whose Move to Recycle Bin waits for [`Trashed::Looked`].
     looking: Vec<PathBuf>,
     waker: Option<repriseapp::Waker>,
-    trash_icon: Option<Canvas>,
     pick: Option<FileDlg>,
     host: Host,
-    warning_icon: Option<Canvas>,
-    info_icon: Option<Canvas>,
-    /// The icon scale `trash_icon`, `warning_icon` and `info_icon` were fetched at.
+    /// The icon scale the rows' icons were fetched at.
     icons_scale: i32,
     /// The font and text growth the Size column was last widened for.
     size_fit: Option<(reprisekit::theme::FontConfig, TextUnits)>,
@@ -253,11 +250,8 @@ impl DiskUsage {
             trashed: None,
             looking: Vec::new(),
             waker: None,
-            trash_icon: None,
             pick: None,
             host: Host::default(),
-            warning_icon: None,
-            info_icon: None,
             icons_scale: 0,
             size_fit: None,
             cleanup: None,
@@ -548,7 +542,7 @@ impl DiskUsage {
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
         let fields = Fields {
             text,
-            icon: self.trash_icon.clone(),
+            icon: Some(repriseapp::box_icon(&["user-trash-full"])),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             default: dlgtemplate::delete_default_index(&buttons, false),
             min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
@@ -605,7 +599,7 @@ impl DiskUsage {
                 }
                 Err(text) => {
                     log::warn!("disk usage: {text}");
-                    let icon = self.warning_icon.clone();
+                    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
                     self.note.show(&reprisekit::kit_tr!("error-deleting"), text, icon);
                 }
             }
@@ -660,11 +654,11 @@ impl DiskUsage {
         }
         let mut said = Message::from(tr!("cleanup-freed", size = short_size(freed)));
         let (icon, sound) = match failed.is_empty() {
-            true => (self.info_icon.clone(), None),
+            true => (Some(repriseapp::box_icon(repriseapp::INFO_ICON)), None),
             false => {
                 said = (said.then(tr!("cleanup-failed"))).then(Message::list(&failed, 0));
                 let warning = repriseapp::sound::Event::Warning;
-                (self.warning_icon.clone(), Some(warning))
+                (Some(repriseapp::box_icon(repriseapp::WARNING_ICON)), Some(warning))
             }
         };
         let msg = MsgBox::ask(tr!("cleanup-title"), said, icon).sounding(sound);
@@ -685,7 +679,7 @@ impl DiskUsage {
             text,
             lists,
             shield: [c.shielded(), false, false],
-            icon: self.warning_icon.clone(),
+            icon: Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             default: dlgtemplate::delete_default_index(&buttons, true),
             max_w: repriseapp::dialog_max_w(),
@@ -697,11 +691,6 @@ impl DiskUsage {
     }
 
     fn cleanup_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if ev == Event::CloseRequest {
-            self.cleanup = None;
-            self.clean_ask.close();
-            return Reply::redraw_all();
-        }
         let Some(c) = &mut self.cleanup else {
             return Reply::none();
         };
@@ -709,16 +698,17 @@ impl DiskUsage {
             Event::Pointer(PointerInput::Motion { x, y }) => c.point(*x, *y, ctx.forms().text),
             _ => false,
         };
-        let out = repriseapp::keys::form_input(&mut c.form, &ev, ctx);
+        let out = repriseapp::keys::dialog_input(&mut c.form, &ev, ctx);
         c.sync();
         match out {
-            Some(form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.cleanup = None;
+                self.clean_ask.close();
                 Reply::redraw_all()
             }
-            Some(form::Event::Default | form::Event::Pressed(form::OK)) => self.ask_clean(),
-            Some(form::Event::None) | None if !pointed => Reply::none(),
-            Some(_) | None => Reply::redraw(),
+            form::Event::Default | form::Event::Pressed(form::OK) => self.ask_clean(),
+            form::Event::None if !pointed => Reply::none(),
+            _ => Reply::redraw(),
         }
     }
 
@@ -739,15 +729,6 @@ impl DiskUsage {
             self.sync();
         }
         Reply::redraw_all()
-    }
-
-    fn draw_cleanup(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(cl) = &self.cleanup {
-            let paint = forms.paint();
-            form::draw(c, &ctx.text, &paint, &cl.form, true, forms.fonts.size_px);
-        }
     }
 
     fn open_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
@@ -973,11 +954,6 @@ impl DiskUsage {
             rows.unnamed = true;
         }
         rows.name_types(&mut ctx.icons);
-        if scaled {
-            self.trash_icon = Some(repriseapp::box_icon(&["user-trash-full"]));
-            self.warning_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-        }
         if let Some(c) = &mut self.cleanup {
             let px = reprisekit::controls::listbox::icon_px(&ctx.forms().controls());
             if scaled {
@@ -1022,12 +998,11 @@ impl App for DiskUsage {
         "reprise.diskusage".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        repriseapp::start_forms().text.size(CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<repriseapp::Child> {
-        let forms = repriseapp::start_forms();
         let mut out = Vec::new();
         out.extend(self.confirm.child(ctx));
         out.extend(self.note.child(ctx));
@@ -1039,7 +1014,7 @@ impl App for DiskUsage {
             out.push(repriseapp::Child::modal(
                 CLEANUP,
                 tr!("cleanup-title"),
-                forms.text.size(cleanup::client(c.parts.len(), c.banded)),
+                ctx.form_units().size(cleanup::client(c.parts.len(), c.banded)),
             ));
         }
         out.extend(self.clean_ask.child(ctx));
@@ -1095,16 +1070,12 @@ impl App for DiskUsage {
             w if self.confirm.owns(w) => self.confirm.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             w if self.cleaned_box.owns(w) => self.cleaned_box.draw(c, &forms, &ctx.text),
-            PICK => {
-                if let Some(d) = &self.pick {
-                    let (w, h) = d.client();
-                    let paint = forms.paint();
-                    let r = Rect::new(0, 0, w, h);
-                    d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
+            w if self.clean_ask.owns(w) => self.clean_ask.draw(c, &forms, &ctx.text),
+            CLEANUP => {
+                if let Some(cl) = &self.cleanup {
+                    oneshot::draw_form(c, &cl.form, ctx);
                 }
             }
-            w if self.clean_ask.owns(w) => self.clean_ask.draw(c, &forms, &ctx.text),
-            CLEANUP => self.draw_cleanup(c, ctx),
             _ => {
                 self.flow(ctx);
                 self.draw_main(c, ctx);
@@ -1147,17 +1118,10 @@ impl repriseapp::Extended for DiskUsage {
             w if self.confirm.owns(w) => self.confirm.access(tree, &ctx.text, &forms),
             w if self.note.owns(w) => self.note.access(tree, &ctx.text, &forms),
             w if self.cleaned_box.owns(w) => self.cleaned_box.access(tree, &ctx.text, &forms),
-            PICK => {
-                if let Some(d) = &self.pick {
-                    let (w, h) = d.client();
-                    let r = Rect::new(0, 0, w, h);
-                    d.access(tree, r, &ctx.text, forms.fonts.size_px);
-                }
-            }
             w if self.clean_ask.owns(w) => self.clean_ask.access(tree, &ctx.text, &forms),
             CLEANUP => {
                 if let Some(c) = &self.cleanup {
-                    repriseapp::oneshot::access_form(&c.form, tree, &ctx.text, forms.fonts.size_px);
+                    oneshot::access_form(&c.form, tree, &ctx.text, forms.fonts.size_px);
                 }
             }
             _ => {
