@@ -5,15 +5,14 @@
 //!
 //! The changes for a folder are the default rows it leaves out, then its rows in order. The longest
 //! run of default rows still in their default order stays put; every other row goes after the
-//! staying row above it (`after = ""` for the folder's top). A change the menu does not show (one
-//! that does not read or cannot be built, or names a row this build lacks or a folder the written
-//! changes hide) is written back as the file had it, after the rest.
+//! staying row above it (`after = ""` for the folder's top). A change inside a folder that the
+//! written changes hide is dropped.
 //!
-//! Control Panel's Settings pages are default rows that every `submenu = "settings"` row built from
-//! the changes lists. A page one of them leaves out is written hidden once, after the rest; pages
-//! take no other change.
+//! A page that a Control Panel leaves out is written hidden once, after the rest; pages take no
+//! other change.
 
-use crate::config::file::FileMenuEntry;
+use crate::config::file::{FileMenuChange, FileMenuEntry};
+use crate::config::is_default_row;
 use crate::{Key, key as k, remove};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
@@ -306,12 +305,6 @@ fn hides_page(entries: &[Entry], id: &str) -> bool {
     })
 }
 
-/// Whether a row of `entries` is a Control Panel whose pages can be hidden.
-fn has_pages(entries: &[Entry]) -> bool {
-    (entries.iter())
-        .any(|e| e.fixed().is_some() || has_pages(e.items().map_or(&[][..], Vec::as_slice)))
-}
-
 pub fn default_menu() -> Vec<Entry> {
     (crate::config::default_startmenu_entries().iter()).map(from_file).collect()
 }
@@ -485,13 +478,8 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
     };
     // Back to the default menu, a whole list takes the changes it kept from applying with it.
     let made = if whole { Vec::new() } else { changes(want) };
-    let hidden: Vec<String> = (made.iter())
-        .filter(|t| t.get("hidden").and_then(Item::as_bool) == Some(true))
-        .filter_map(|t| t.get("default")?.as_str().map(str::to_string))
-        .collect();
     let old = array(doc, &CHANGES);
-    let idle =
-        if listed { idle_tables(doc, &hidden, whole || has_pages(want)) } else { Vec::new() };
+    let idle = idle_tables(doc);
     let free: Vec<Option<&Table>> = (old.iter().enumerate())
         .map(|(i, t)| (!idle.iter().any(|(j, _)| *j == i)).then_some(t))
         .collect();
@@ -703,20 +691,14 @@ fn lone_table(item: &Item) -> Option<Table> {
     Some(t)
 }
 
-/// The file's `[[startmenu_changes]]` that do not read or that `idle_changes` finds without effect,
-/// as the file has them, with their places in its list.
-fn idle_tables(doc: &DocumentMut, hidden: &[String], pages: bool) -> Vec<(usize, Table)> {
-    let Some(item) = crate::get(doc, &CHANGES) else {
-        return Vec::new();
-    };
+/// The file's `[[startmenu_changes]]` that do not read or that name a row this build lacks, as the
+/// file has them, with their places in its list.
+fn idle_tables(doc: &DocumentMut) -> Vec<(usize, Table)> {
     let read = crate::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
-    let good: Vec<_> = read.iter().flatten().cloned().collect();
-    let mut idle = crate::config::idle_changes(&good, hidden, pages).into_iter();
-    let keep: Vec<bool> = (read.iter()).map(|c| c.is_none() || idle.next() == Some(true)).collect();
-    let raw = item.as_array_of_tables().into_iter().flatten();
-    (raw.zip(keep).enumerate())
-        .filter(|(_, (_, keep))| *keep)
-        .map(|(i, (t, _))| (i, t.clone()))
+    let lacks = |c: &FileMenuChange| c.default.as_deref().is_some_and(|id| !is_default_row(id));
+    (array(doc, &CHANGES).into_iter().zip(read).enumerate())
+        .filter(|(_, (_, c))| c.as_ref().is_none_or(lacks))
+        .map(|(i, (t, _))| (i, t))
         .collect()
 }
 
@@ -1170,19 +1152,6 @@ command = \"tool\"
         let out = saved(&out, &m);
         assert_eq!(count(&out, "control-panel-mouse"), 0, "{out}");
         assert_eq!(load(&out), m);
-    }
-
-    #[test]
-    fn page_rows_in_a_hidden_control_panel_stay_as_the_file_has_them() {
-        let text = "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n\n\
-                    [[startmenu_changes]]\ndefault = \"control-panel\"\nhidden = true\n";
-        let m = load(text);
-        assert!(get(&m, &CONTROL_PANEL).is_some_and(|e| e.id() != Some("control-panel")));
-        let mut moved = m.clone();
-        shift(&mut moved, &[0], 1).unwrap();
-        let out = saved(text, &moved);
-        assert_eq!(count(&out, "default = \"control-panel-mouse\""), 1, "{out}");
-        assert_eq!(load(&out), moved);
     }
 
     fn ids(entries: &[Entry], out: &mut Vec<String>) {
@@ -1853,33 +1822,6 @@ command = "mine" # my tool
 
     fn count(text: &str, line: &str) -> usize {
         text.lines().filter(|l| *l == line).count()
-    }
-
-    #[test]
-    fn a_change_inside_a_folder_the_page_hides_survives_an_outside_edit() {
-        let base = without(&default_menu(), "search");
-        let want = without(&base, "help");
-        let text = "[[startmenu_changes]]\ndefault = \"search-files\"\nlabel = \"Files\"\n";
-        let mut doc: DocumentMut = text.parse().unwrap();
-        write(&mut doc, &want, &base, &load(text));
-        let out = doc.to_string();
-        assert_eq!(count(&out, "default = \"search\""), 1, "{out}");
-        assert_eq!(count(&out, "label = \"Files\""), 1, "{out}");
-        assert_eq!(load(&out), want, "{out}");
-    }
-
-    #[test]
-    fn a_change_the_page_shows_after_an_outside_edit_is_written_once() {
-        let text = "[[startmenu_changes]]\ndefault = \"search\"\nhidden = true\n\n\
-                    [[startmenu_changes]]\ndefault = \"search-files\"\nlabel = \"Files\"\n";
-        let mut want = without(&default_menu(), "help");
-        rename(&mut want, &[3, 0], "Files");
-        let mut doc: DocumentMut = text.parse().unwrap();
-        write(&mut doc, &want, &default_menu(), &load(text));
-        let out = doc.to_string();
-        assert_eq!(count(&out, "default = \"search-files\""), 1, "{out}");
-        assert_eq!(count(&out, "default = \"search\""), 0, "{out}");
-        assert_eq!(load(&out), want, "{out}");
     }
 
     #[test]
