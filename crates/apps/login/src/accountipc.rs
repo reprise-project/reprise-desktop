@@ -187,13 +187,9 @@ mod tests {
     use tokio::io::AsyncReadExt;
 
     use super::*;
+    use crate::intake::tests::own_uid;
 
     const TEST_WAIT: Duration = Duration::from_secs(5);
-
-    fn own_uid() -> u32 {
-        // SAFETY: getuid has no preconditions.
-        unsafe { libc::getuid() }
-    }
 
     async fn reply_of(stream: &mut UnixStream) -> AccountReply {
         let mut frames = Frames::new(stream);

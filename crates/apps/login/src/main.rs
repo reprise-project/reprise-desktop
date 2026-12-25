@@ -1723,23 +1723,12 @@ mod tests {
         use reprise_login::daemon::FrontUnit;
         use repriselogin::machine::MachineConfig;
         let orphan = LogindSession {
-            id: "c1".into(),
-            user: GREETER_USER.into(),
-            uid: 977,
             vt: 1,
-            seat: "seat0".into(),
             class: "greeter".into(),
             service: Mode::Greeter.service().into(),
-            closing: false,
+            ..session("c1", GREETER_USER, 977)
         };
-        let world = World {
-            users: Vec::new(),
-            keyboard: Default::default(),
-            kernel_open: 0,
-            active_vt: 1,
-            user_sessions: 0,
-            login_sessions: Vec::new(),
-        };
+        let world = world_on(1);
         let mut daemon = Daemon::new(MachineConfig::default(), Remembered::default());
         let effects = boot(&mut daemon, vec![orphan], None, &world);
         assert_eq!(
@@ -1792,14 +1781,9 @@ mod tests {
     #[test]
     fn sessions_holding_work_and_those_logind_could_not_describe_count() {
         let session = |id: &str, class: &str, closing| LogindSession {
-            id: id.into(),
-            user: "anna".into(),
-            uid: 1000,
-            vt: 7,
-            seat: "seat0".into(),
             class: class.into(),
-            service: "reprise-login".into(),
             closing,
+            ..session(id, "anna", 1000)
         };
         let listing = Listing {
             found: vec![
@@ -1838,16 +1822,7 @@ mod tests {
 
     #[test]
     fn an_orphaned_session_is_reported_open_removed_or_not_at_all() {
-        let open = |id: &str, uid| LogindSession {
-            id: id.into(),
-            user: "anna".into(),
-            uid,
-            vt: 7,
-            seat: "seat0".into(),
-            class: "user".into(),
-            service: Mode::Login.service().into(),
-            closing: false,
-        };
+        let open = |id: &str, uid| session(id, "anna", uid);
         let listing = |found| Listing { found, unread: vec![] };
         let both = listing(vec![open("c3", 1001), open("c1", 1000)]);
         assert_eq!(orphan_report("c1", 1000, Some(&both)), OrphanReport::Orphaned { uid: 1000 });
@@ -1905,24 +1880,8 @@ mod tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let anna = LogindSession {
-                    id: "c1".into(),
-                    user: "anna".into(),
-                    uid: 1000,
-                    vt: 7,
-                    seat: "seat0".into(),
-                    class: "user".into(),
-                    service: Mode::Login.service().into(),
-                    closing: false,
-                };
-                let mut world = World {
-                    users: Vec::new(),
-                    keyboard: Default::default(),
-                    kernel_open: 0,
-                    active_vt: 1,
-                    user_sessions: 0,
-                    login_sessions: Vec::new(),
-                };
+                let anna = session("c1", "anna", 1000);
+                let mut world = world_on(1);
                 let mut d = Daemon::new(MachineConfig::default(), Remembered::default());
                 d.recover(vec![anna.clone()], Some("c1"));
                 d.start(Instant::now(), &world);
@@ -2012,6 +1971,20 @@ mod tests {
             .await;
     }
 
+    /// A person's session from the login screen on VT 7.
+    fn session(id: &str, user: &str, uid: u32) -> LogindSession {
+        LogindSession {
+            id: id.into(),
+            user: user.into(),
+            uid,
+            vt: 7,
+            seat: "seat0".into(),
+            class: "user".into(),
+            service: Mode::Login.service().into(),
+            closing: false,
+        }
+    }
+
     fn world_on(active_vt: u16) -> World {
         World {
             users: Vec::new(),
@@ -2034,16 +2007,7 @@ mod tests {
         use repriselogin::greeter::PowerAction;
         use repriselogin::machine::MachineConfig;
         let (w, id) = (WorkerId(1), String::from("c1"));
-        let anna = LogindSession {
-            id: id.clone(),
-            user: "anna".into(),
-            uid: 1000,
-            vt: 7,
-            seat: "seat0".into(),
-            class: "user".into(),
-            service: Mode::Login.service().into(),
-            closing: false,
-        };
+        let anna = session("c1", "anna", 1000);
         let mut daemon = Daemon::new(MachineConfig::default(), Remembered::default());
         daemon.recover(vec![anna], Some("c1"));
         let greeter = |r| Input::GreeterRequest(w, r);

@@ -231,14 +231,11 @@ mod tests {
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
-    use crate::intake::tests::{assert_closed, hand_over, watched_pipe};
+    use crate::intake::tests::{
+        assert_closed, hand_over, next, nothing_within, own_uid, watched_pipe,
+    };
 
     const WAIT: Duration = Duration::from_secs(5);
-
-    fn own_uid() -> u32 {
-        // SAFETY: getuid has no preconditions.
-        unsafe { libc::getuid() }
-    }
 
     fn own_gid() -> u32 {
         // SAFETY: getgid has no preconditions.
@@ -260,19 +257,6 @@ mod tests {
         let front = Rc::new(RefCell::new(Front::default()));
         serve(listener, front_uid, tx, front.clone()).unwrap();
         Served { path, rx, front, _dir: dir }
-    }
-
-    async fn next(rx: &mut Receiver<Input>) -> Input {
-        tokio::time::timeout(WAIT, rx.recv())
-            .await
-            .expect("an input in time")
-            .expect("the channel is open")
-    }
-
-    async fn nothing_within(rx: &mut Receiver<Input>, wait: Duration) {
-        if let Ok(got) = tokio::time::timeout(wait, rx.recv()).await {
-            panic!("no input was due, got {got:?}");
-        }
     }
 
     async fn closed(stream: &mut UnixStream) -> bool {

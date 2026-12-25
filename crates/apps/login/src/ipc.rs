@@ -758,6 +758,7 @@ mod tests {
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
+    use crate::intake::tests::next;
 
     const GREETER: WorkerId = WorkerId(1);
 
@@ -874,13 +875,6 @@ mod tests {
 
     async fn send<T: serde::Serialize>(stream: &mut UnixStream, msg: &T) {
         stream.write_all(&encode(msg).unwrap()).await.unwrap();
-    }
-
-    async fn next(rx: &mut Receiver<Input>) -> Input {
-        tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .expect("an input arrives")
-            .unwrap()
     }
 
     /// Waits until the peer of `stream` has read every byte written to it, so its reader

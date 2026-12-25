@@ -818,7 +818,7 @@ pub(crate) mod tests {
         assert_eq!(e.raw_os_error(), Some(libc::EPIPE), "the read end is open");
     }
 
-    fn own_uid() -> u32 {
+    pub(crate) fn own_uid() -> u32 {
         // SAFETY: getuid has no preconditions.
         unsafe { libc::getuid() }
     }
@@ -945,7 +945,7 @@ pub(crate) mod tests {
         assert!(opening.await.unwrap().is_ok());
     }
 
-    async fn next(rx: &mut Receiver<Input>) -> Input {
+    pub(crate) async fn next(rx: &mut Receiver<Input>) -> Input {
         tokio::time::timeout(WAIT, rx.recv())
             .await
             .expect("an input in time")
@@ -1139,7 +1139,7 @@ pub(crate) mod tests {
         assert_eq!(next(rx).await, Input::Viewers { uid, count: 0 });
     }
 
-    async fn nothing_within(rx: &mut Receiver<Input>, wait: Duration) {
+    pub(crate) async fn nothing_within(rx: &mut Receiver<Input>, wait: Duration) {
         if let Ok(got) = tokio::time::timeout(wait, rx.recv()).await {
             panic!("no input was due, got {got:?}");
         }
