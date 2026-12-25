@@ -4438,11 +4438,11 @@ fn a_raced_openat2_is_retried_and_gives_up_after_its_tries() {
 }
 
 #[test]
-fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mount_check() {
+fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_check_missed() {
     const INSIDE: &str = "REPRISE_ERASE_BIND_TEST";
     if std::env::var_os(INSIDE).is_none() {
         crate::testfs::in_own_namespace(
-            "ops::tests::removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mount_check",
+            "ops::tests::removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_check_missed",
             INSIDE,
         );
         return;
@@ -4479,6 +4479,13 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mo
         "the bind mount is refused"
     );
     assert!(keep.join("mine").exists(), "nothing under it is removed");
+
+    // The kernel flags no change of its table when a folder above a mount is renamed.
+    assert!(super::mounted_at(&tree.join("sub/bound")));
+    let renamed = t.path().join("renamed");
+    std::fs::rename(&tree, &renamed).unwrap();
+    assert_eq!(super::erase(&renamed).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+    assert!(keep.join("mine").exists(), "nor after a rename");
 }
 
 #[test]

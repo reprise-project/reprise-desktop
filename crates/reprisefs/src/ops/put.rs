@@ -1386,7 +1386,7 @@ pub(crate) fn land_part(
     }
     // Not seen, so erased: an entry another writer puts at or inside `to` from the check until the
     // erase, and an in-place edit that keeps a file's size within one time step (any on a phone).
-    match super::erase::erase_tree(to, None) {
+    match super::erase(to) {
         Ok(()) => Err(stopped),
         Err(e) => {
             log::warn!("reprisefs: {} landed after its job stopped and stays: {e}", to.display());
