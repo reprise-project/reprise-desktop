@@ -1,5 +1,5 @@
 use super::*;
-use reprisebus::testbus::{bus, connect};
+use reprisebus::testbus::{bus, connect, may_ask};
 use std::sync::{Arc, Mutex};
 
 /// Answers logind's restart-into calls, keeps every target it is asked to set, and holds the
@@ -19,10 +19,6 @@ struct FakeLogind {
 pub(crate) struct Held {
     pub entry: String,
     pub firmware: bool,
-}
-
-fn prompts(header: &zbus::message::Header<'_>) -> bool {
-    (header.primary().flags()).contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH)
 }
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
@@ -51,7 +47,7 @@ impl FakeLogind {
         id: &str,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        if self.can_entry == "no" || (self.clear_asks && id.is_empty() && !prompts(&header)) {
+        if self.can_entry == "no" || (self.clear_asks && id.is_empty() && !may_ask(&header)) {
             return Err(zbus::fdo::Error::AccessDenied("not allowed".into()));
         }
         self.set.lock().unwrap().push(format!("entry {id:?}"));
@@ -64,7 +60,7 @@ impl FakeLogind {
         on: bool,
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        if self.clear_asks && !on && !prompts(&header) {
+        if self.clear_asks && !on && !may_ask(&header) {
             return Err(zbus::fdo::Error::AccessDenied("not allowed".into()));
         }
         self.set.lock().unwrap().push(format!("firmware {on}"));

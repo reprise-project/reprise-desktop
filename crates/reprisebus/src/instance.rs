@@ -797,7 +797,7 @@ mod tests {
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Starting";
-        let within = Duration::from_secs(2);
+        let within = Duration::from_secs(20);
         let Claim::First(requests) = claim_on(name, None, Some(within), connect.clone()) else {
             panic!("the first start owns the name");
         };

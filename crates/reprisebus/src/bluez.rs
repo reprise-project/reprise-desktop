@@ -213,22 +213,20 @@ mod tests {
         }
     }
 
+    fn phone() -> FakeDevice {
+        FakeDevice { address: "AA:BB:CC:DD:EE:01", alias: "Phone", paired: true, connected: true }
+    }
+
     async fn fake_bluez(address: &str) -> Connection {
         let c = connect(address).await;
         crate::testbus::serve(&c, ROOT, zbus::fdo::ObjectManager).await;
-        let phone = FakeDevice {
-            address: "AA:BB:CC:DD:EE:01",
-            alias: "Phone",
-            paired: true,
-            connected: true,
-        };
         let headset = FakeDevice {
             address: "AA:BB:CC:DD:EE:02",
             alias: "Headset",
             paired: false,
             connected: false,
         };
-        crate::testbus::serve(&c, PHONE, phone).await;
+        crate::testbus::serve(&c, PHONE, phone()).await;
         crate::testbus::serve(&c, HEADSET, headset).await;
         c.request_name(NAME).await.unwrap();
         c
@@ -311,10 +309,10 @@ mod tests {
             bluez.object_server().remove::<FakeDevice, _>(PHONE).await.unwrap()
         });
         assert!(!next(), "unpaired, the device is gone");
+        zbus::block_on(crate::testbus::serve(&bluez, PHONE, phone()));
+        assert!(next(), "paired again");
         drop(bluez);
-        while let Ok(c) = rx.recv_timeout(Duration::from_secs(2)) {
-            assert!(!c, "BlueZ leaving the bus is gone too");
-        }
+        assert!(!next(), "BlueZ left the bus");
     }
 
     /// Its next listing sends `burst` `InterfacesAdded` ahead of its reply.

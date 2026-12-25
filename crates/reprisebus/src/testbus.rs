@@ -22,6 +22,15 @@ pub fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// [`until`] in async code.
+pub async fn until_async(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + CEILING;
+    while !done() {
+        assert!(Instant::now() < end, "{what} within {CEILING:?}");
+        async_io::Timer::after(Duration::from_millis(5)).await;
+    }
+}
+
 /// Gets a message each time the bus at `address` tells a peer that a name it asked about has no
 /// owner (`NameHasNoOwner`): a peer's lookup started after this call has then been answered so.
 pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
@@ -70,6 +79,16 @@ pub fn logged() -> Vec<String> {
         log::set_max_level(log::LevelFilter::Info);
     }
     crate::mutex::lock(&LINES).clone()
+}
+
+/// Whether the caller lets polkit show a password box for this call.
+pub fn may_ask(hdr: &zbus::message::Header<'_>) -> bool {
+    hdr.primary().flags().contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH)
+}
+
+/// ` (may ask)` where [`may_ask`] holds, for a fake's note of a call.
+pub fn may_ask_mark(hdr: &zbus::message::Header<'_>) -> &'static str {
+    if may_ask(hdr) { " (may ask)" } else { "" }
 }
 
 /// The reply timeout on a [`connect`] connection, so an unanswered call fails its test soon.

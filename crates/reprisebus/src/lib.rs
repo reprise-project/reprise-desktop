@@ -620,30 +620,20 @@ mod tests {
     }
 
     #[test]
-    fn only_the_current_owner_is_the_sender() {
-        assert!(sent_by(Some(":1.5"), Some(":1.5")));
-        assert!(!sent_by(Some(":1.9"), Some(":1.5")), "another peer");
-        assert!(!sent_by(Some(":1.5"), None), "nothing owns the name");
-        assert!(!sent_by(None, Some(":1.5")), "no sender header");
-    }
-
-    #[test]
-    fn a_signal_counts_only_as_the_owners_broadcast() {
-        assert!(broadcast_by(Some(":1.5"), None, Some(":1.5")));
-        assert!(!broadcast_by(Some(":1.9"), None, Some(":1.5")), "spoofed sender");
-        assert!(!broadcast_by(Some(":1.5"), Some(":1.7"), Some(":1.5")), "addressed to us");
-        assert!(!broadcast_by(Some(":1.5"), None, None), "nothing owns the name");
-    }
-
-    #[test]
-    fn an_owner_signal_may_be_addressed_to_us_only_where_asked() {
-        assert!(from_owner(Some(":1.5"), None, Some(":1.5"), false));
-        assert!(!from_owner(Some(":1.5"), Some(":1.7"), Some(":1.5"), false));
-        assert!(from_owner(Some(":1.5"), Some(":1.7"), Some(":1.5"), true));
-        assert!(
-            !from_owner(Some(":1.9"), Some(":1.7"), Some(":1.5"), true),
-            "addressed to us by another peer"
-        );
+    fn a_signal_counts_only_as_the_owners_broadcast_or_to_us_where_asked() {
+        let (owner, us) = (Some(":1.5"), Some(":1.7"));
+        for (name, sender, destination, owner, broadcast, addressed) in [
+            ("the owner's broadcast", owner, None, owner, true, true),
+            ("the owner's, addressed to us", owner, us, owner, false, true),
+            ("another peer's", Some(":1.9"), None, owner, false, false),
+            ("another peer's, addressed to us", Some(":1.9"), us, owner, false, false),
+            ("no sender header", None, None, owner, false, false),
+            ("nothing owns the name", owner, None, None, false, false),
+        ] {
+            assert_eq!(broadcast_by(sender, destination, owner), broadcast, "{name}");
+            assert_eq!(from_owner(sender, destination, owner, false), broadcast, "{name}");
+            assert_eq!(from_owner(sender, destination, owner, true), addressed, "{name}");
+        }
     }
 
     #[test]

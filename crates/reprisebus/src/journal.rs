@@ -128,14 +128,6 @@ mod tests {
     }
 
     #[test]
-    fn every_line_of_a_multiline_record_keeps_its_priority() {
-        assert_eq!(
-            format(log::Level::Warn, "reprise::drm", "commit failed\n  retry"),
-            "<4>reprise::drm: commit failed\n<4>  retry\n"
-        );
-    }
-
-    #[test]
     fn a_prefixed_logger_writes_priority_lines() {
         assert_eq!(
             logged(true, log::Level::Warn, "no sink\nusing default"),

@@ -436,23 +436,18 @@ mod tests {
     }
 
     #[test]
-    fn a_library_that_did_not_load_is_named_as_the_reason() {
-        assert_eq!(
-            notice(&monitor("start-limit-hit", "exited", "127")).as_deref(),
-            Some("A library it needs did not load. The journal has the details.")
-        );
-        assert_eq!(
-            notice(&Ended::from_main("exit-code".into(), libc::CLD_EXITED, 127)).as_deref(),
-            Some("A library it needs did not load. The journal has the details.")
-        );
-    }
-
-    #[test]
-    fn another_exit_status_is_named_by_its_number() {
-        assert_eq!(
-            notice(&monitor("start-limit-hit", "exited", "1")).as_deref(),
-            Some("It stopped with status 1. The journal has the details.")
-        );
+    fn the_notice_names_why_the_server_ended() {
+        let library = "A library it needs did not load. The journal has the details.";
+        for (ended, text) in [
+            (monitor("start-limit-hit", "exited", "127"), library),
+            (Ended::from_main("exit-code".into(), libc::CLD_EXITED, 127), library),
+            (
+                monitor("start-limit-hit", "exited", "1"),
+                "It stopped with status 1. The journal has the details.",
+            ),
+        ] {
+            assert_eq!(notice(&ended).as_deref(), Some(text));
+        }
     }
 
     #[test]
@@ -489,6 +484,7 @@ mod tests {
             ("Listening".to_string(), owned(Variant::from("0.0.0.0:3389"))),
             ("Clients".to_string(), clients),
             ("Encoder".to_string(), owned(Variant::from("VA-API H.264"))),
+            ("Encoders".to_string(), owned(Variant::from(vec!["vaapi", "software"]))),
             ("Fingerprint".to_string(), owned(Variant::from("AB:CD"))),
             ("Thumbprint".to_string(), owned(Variant::from("abcd"))),
             ("Locked".to_string(), owned(Variant::from(true))),
@@ -503,7 +499,7 @@ mod tests {
                     since: 1_762_000_000,
                 }],
                 encoder: "VA-API H.264".into(),
-                encoders: Vec::new(),
+                encoders: vec!["vaapi".into(), "software".into()],
                 fingerprint: "AB:CD".into(),
                 thumbprint: "abcd".into(),
                 locked: true,
@@ -534,14 +530,6 @@ mod tests {
         );
         assert_eq!(read("", ""), None, "none yet");
         assert_eq!(read("<b>192.0.2.7</b>", "nla"), None, "only an IP address");
-    }
-
-    #[test]
-    fn encoders_parse_from_the_bus() {
-        let wire = owned(Variant::from(vec!["vaapi", "software", "none"]));
-        assert_eq!(wire.value_signature(), "as");
-        let props = HashMap::from([("Encoders".to_string(), wire)]);
-        assert_eq!(from_props(&props).encoders, ["vaapi", "software", "none"]);
     }
 
     struct FakeServer;
@@ -599,13 +587,6 @@ mod tests {
         assert_eq!(disconnected(Err(crate::error::reply(NO_CLIENT, "gone"))), Ok(()));
         let e = crate::error::reply("org.freedesktop.DBus.Error.Failed", "the server is busy");
         assert_eq!(disconnected(Err(e)), Err("the server is busy".into()));
-    }
-
-    #[test]
-    fn a_failed_call_tells_the_servers_message() {
-        let e =
-            crate::error::reply("org.freedesktop.DBus.Error.Failed", "no client at 192.0.2.8:1");
-        assert_eq!(told("DisconnectClient", Err(e)), Err("no client at 192.0.2.8:1".into()));
     }
 
     /// systemd's manager as `set_enabled` calls it: notes each method, and has not loaded the

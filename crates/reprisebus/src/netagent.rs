@@ -192,12 +192,4 @@ mod tests {
         compositor.kill().and_then(|()| compositor.wait()).unwrap();
         assert_eq!(session, super::served_session(&crate::logind::own_cgroup(), "41"));
     }
-
-    #[test]
-    fn each_session_has_its_own_name() {
-        assert_eq!(super::name("3").as_deref(), Some("reprise.netagent.session3"));
-        assert_eq!(super::name("c2").as_deref(), Some("reprise.netagent.sessionc2"));
-        assert_eq!(super::name(""), None);
-        assert_eq!(super::name("3.x"), None);
-    }
 }

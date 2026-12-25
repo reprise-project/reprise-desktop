@@ -245,7 +245,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use crate::testbus::bus;
+    use crate::testbus::{bus, may_ask_mark};
 
     use crate::testbus::connect;
 
@@ -297,13 +297,21 @@ mod tests {
             self.policy.clone()
         }
         #[zbus(property)]
-        fn set_policy(&mut self, p: String) {
-            self.calls.lock().unwrap().push(format!("Policy {} {p}", self.uid));
+        fn set_policy(
+            &mut self,
+            p: String,
+            #[zbus(header)] hdr: Option<zbus::message::Header<'_>>,
+        ) {
+            note(&self.calls, &hdr.unwrap(), format!("Policy {} {p}", self.uid));
             self.policy = p;
         }
-        fn authorize(&mut self, flags: String) {
-            self.calls.lock().unwrap().push(format!("Authorize {} {flags:?}", self.uid));
+        fn authorize(&mut self, flags: String, #[zbus(header)] hdr: zbus::message::Header<'_>) {
+            note(&self.calls, &hdr, format!("Authorize {} {flags:?}", self.uid));
         }
+    }
+
+    fn note(calls: &Calls, hdr: &zbus::message::Header<'_>, what: String) {
+        calls.lock().unwrap().push(what + may_ask_mark(hdr));
     }
 
     struct FakeManager {
@@ -319,12 +327,18 @@ mod tests {
         fn list_devices(&self) -> Vec<OwnedObjectPath> {
             self.devices.clone()
         }
-        fn enroll_device(&self, uid: String, policy: String, flags: String) -> OwnedObjectPath {
-            self.calls.lock().unwrap().push(format!("EnrollDevice {uid} {policy} {flags:?}"));
+        fn enroll_device(
+            &self,
+            uid: String,
+            policy: String,
+            flags: String,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
+        ) -> OwnedObjectPath {
+            note(&self.calls, &hdr, format!("EnrollDevice {uid} {policy} {flags:?}"));
             OwnedObjectPath::try_from(DOCK).unwrap()
         }
-        fn forget_device(&self, uid: String) {
-            self.calls.lock().unwrap().push(format!("ForgetDevice {uid}"));
+        fn forget_device(&self, uid: String, #[zbus(header)] hdr: zbus::message::Header<'_>) {
+            note(&self.calls, &hdr, format!("ForgetDevice {uid}"));
         }
         #[zbus(signal)]
         async fn device_added(
@@ -551,12 +565,12 @@ mod tests {
         assert_eq!(
             *calls.lock().unwrap(),
             [
-                "Authorize dock-uid \"\"",
-                "EnrollDevice dock-uid auto \"\"",
-                "Policy dock-uid auto",
-                "Authorize dock-uid \"\"",
-                "Policy dock-uid auto",
-                "ForgetDevice dock-uid",
+                "Authorize dock-uid \"\" (may ask)",
+                "EnrollDevice dock-uid auto \"\" (may ask)",
+                "Policy dock-uid auto (may ask)",
+                "Authorize dock-uid \"\" (may ask)",
+                "Policy dock-uid auto (may ask)",
+                "ForgetDevice dock-uid (may ask)",
             ]
         );
     }

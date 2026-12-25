@@ -278,7 +278,7 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    use crate::testbus::{bus, connect};
+    use crate::testbus::{bus, connect, may_ask_mark};
 
     #[test]
     fn a_service_name_is_systemd_s_characters_and_the_suffix() {
@@ -352,10 +352,7 @@ mod tests {
 
     impl FakeSystemd {
         fn note(&self, hdr: &zbus::message::Header<'_>, what: String) {
-            let interactive =
-                (hdr.primary().flags()).contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH);
-            let mark = if interactive { " (may ask)" } else { "" };
-            self.calls.lock().unwrap().push(format!("{what}{mark}"));
+            self.calls.lock().unwrap().push(what + may_ask_mark(hdr));
         }
 
         fn job(&self) -> OwnedObjectPath {

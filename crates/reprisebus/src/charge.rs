@@ -200,8 +200,12 @@ mod tests {
 
     #[zbus::interface(name = "org.freedesktop.UPower.Device")]
     impl FakeDevice {
-        fn enable_charge_threshold(&self, on: bool) {
-            *self.enabled.lock().unwrap() = on;
+        fn enable_charge_threshold(
+            &self,
+            on: bool,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
+        ) {
+            *self.enabled.lock().unwrap() = on && crate::testbus::may_ask(&hdr);
         }
         #[zbus(property, name = "Type")]
         fn kind(&self) -> u32 {

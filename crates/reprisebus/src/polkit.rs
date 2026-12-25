@@ -912,30 +912,26 @@ mod tests {
 
     #[test]
     fn only_a_refusal_asks_whether_the_prompt_was_dismissed() {
-        let refused = |n: &str| n.ends_with("PermissionDenied");
-        let denied = error("org.example.PermissionDenied");
-        assert_eq!(refusal(&denied, refused, || true), Some(Refusal::Dismissed));
-        assert_eq!(refusal(&denied, refused, || false), Some(Refusal::Denied));
-        let other = refusal(&error("org.example.Failed"), refused, || {
-            panic!("asking forgets a dismissal another error has no claim to")
-        });
-        assert_eq!(other, None);
+        const DENIED: [&str; 2] =
+            ["org.example.PermissionDenied", "org.freedesktop.DBus.Error.AccessDenied"];
+        let refused = |n: &str| DENIED.contains(&n);
+        let reply = |name| crate::error::reply(name, "no");
+        for name in DENIED {
+            assert_eq!(refusal(&reply(name), refused, || true), Some(Refusal::Dismissed));
+            assert_eq!(refusal(&reply(name), refused, || false), Some(Refusal::Denied));
+        }
+        for name in ["org.example.Failed", "org.freedesktop.DBus.Error.NoReply"] {
+            let other = refusal(&reply(name), refused, || {
+                panic!("asking forgets a dismissal another error has no claim to")
+            });
+            assert_eq!(other, None, "{name}");
+        }
         let local = refusal(
             &zbus::Error::InvalidReply,
             |_| true,
             || panic!("only a method error is a refusal"),
         );
         assert_eq!(local, None);
-    }
-
-    #[test]
-    fn a_service_that_quit_under_the_call_is_no_prompt_open_too_long() {
-        let quit = refusal(
-            &error("org.freedesktop.DBus.Error.NoReply"),
-            |n| n.ends_with("PermissionDenied"),
-            || panic!("only a refusal asks about the prompt"),
-        );
-        assert_eq!(quit, None);
     }
 
     #[test]
@@ -949,14 +945,5 @@ mod tests {
         assert_eq!(timed_out, Some(Refusal::GaveUp));
         let reset = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
         assert_eq!(refusal(&reset, |_| true, || false), None);
-    }
-
-    #[test]
-    fn a_reply_named_in_the_dbus_namespace_is_a_refusal_too() {
-        let reply = |name| crate::error::reply(name, "Permission denied");
-        let denied = reply("org.freedesktop.DBus.Error.AccessDenied");
-        let refused = |n: &str| n == "org.freedesktop.DBus.Error.AccessDenied";
-        assert_eq!(refusal(&denied, refused, || true), Some(Refusal::Dismissed));
-        assert_eq!(refusal(&denied, refused, || false), Some(Refusal::Denied));
     }
 }

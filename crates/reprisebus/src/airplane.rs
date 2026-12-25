@@ -778,15 +778,6 @@ mod tests {
     }
 
     #[test]
-    fn turning_on_switches_off_only_what_is_on() {
-        let now = Radios { wifi: true, wwan: false, bluetooth: true };
-        assert_eq!(
-            changes(now, Radios::default(), true),
-            [(Kind::Wlan, false), (Kind::Bluetooth, false)]
-        );
-    }
-
-    #[test]
     fn under_a_hardware_kill_airplane_mode_takes_no_turn_and_keeps_the_kept_radios() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");

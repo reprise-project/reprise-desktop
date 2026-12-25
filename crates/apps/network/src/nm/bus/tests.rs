@@ -10,6 +10,7 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
+use reprisebus::testbus::may_ask;
 use zbus::Variant;
 
 fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
@@ -1212,10 +1213,6 @@ struct Written {
     settings: HashMap<String, Props>,
 }
 
-fn interactive(hdr: &zbus::message::Header<'_>) -> bool {
-    hdr.primary().flags().contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH)
-}
-
 /// One saved Wi-Fi profile, "Home"; records which calls may prompt.
 struct FakeNm(Calls);
 
@@ -1228,7 +1225,7 @@ impl FakeNm {
         _device: zbus::OwnedObjectPath,
         _ap: zbus::OwnedObjectPath,
     ) -> zbus::OwnedObjectPath {
-        self.0.lock().unwrap().push(("ActivateConnection", interactive(&hdr)));
+        self.0.lock().unwrap().push(("ActivateConnection", may_ask(&hdr)));
         zbus::OwnedObjectPath::try_from("/a/1").unwrap()
     }
 
@@ -1239,7 +1236,7 @@ impl FakeNm {
         _device: zbus::OwnedObjectPath,
         _ap: zbus::OwnedObjectPath,
     ) -> (zbus::OwnedObjectPath, zbus::OwnedObjectPath) {
-        self.0.lock().unwrap().push(("AddAndActivateConnection", interactive(&hdr)));
+        self.0.lock().unwrap().push(("AddAndActivateConnection", may_ask(&hdr)));
         let path = |p: &str| zbus::OwnedObjectPath::try_from(p).unwrap();
         (path("/org/freedesktop/NetworkManager/Settings/2"), path("/a/2"))
     }
@@ -1357,7 +1354,7 @@ impl FakeProfile {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         settings: HashMap<String, Props>,
     ) {
-        self.calls.lock().unwrap().push(("Update", interactive(&hdr)));
+        self.calls.lock().unwrap().push(("Update", may_ask(&hdr)));
         self.record(None, settings);
         self.version += 1;
     }
@@ -1369,7 +1366,7 @@ impl FakeProfile {
         _flags: u32,
         args: HashMap<String, zbus::OwnedVariant>,
     ) -> Result<HashMap<String, zbus::OwnedVariant>, Refused> {
-        self.calls.lock().unwrap().push(("Update2", interactive(&hdr)));
+        self.calls.lock().unwrap().push(("Update2", may_ask(&hdr)));
         let at = (args.get("version-id")).and_then(|v| u64::try_from(v.try_clone().ok()?).ok());
         self.record(at, settings);
         if self.stale > 0 || at.is_some_and(|v| v != self.version) {

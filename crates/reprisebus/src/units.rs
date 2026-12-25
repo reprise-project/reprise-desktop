@@ -397,57 +397,31 @@ fn skipped(condition: (u64, bool), assert: (u64, bool)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     #[test]
-    fn programs_from_follows_pulls_and_skips_unloaded_units() {
-        let units: HashMap<&str, Unit> = HashMap::from([
-            (
-                "s.target",
-                Unit {
-                    pulls: vec!["g.target".into(), "pre.target".into(), "masked.service".into()],
-                    programs: vec![],
-                    skipped: false,
-                },
-            ),
-            (
-                "g.target",
-                Unit {
-                    pulls: vec!["agent.service".into(), "s.target".into()],
-                    programs: vec![],
-                    skipped: false,
-                },
-            ),
-            (
-                "pre.target",
-                Unit { pulls: vec!["dirs.service".into()], programs: vec![], skipped: false },
-            ),
-            (
-                "agent.service",
-                Unit { pulls: vec![], programs: vec!["/usr/bin/agent".into()], skipped: false },
-            ),
-            (
-                "dirs.service",
-                Unit {
-                    pulls: vec![],
-                    programs: vec!["/usr/bin/dirs-update".into()],
-                    skipped: false,
-                },
-            ),
-            (
-                "other.service",
-                Unit { pulls: vec![], programs: vec!["/usr/bin/other".into()], skipped: false },
-            ),
-        ]);
+    fn programs_from_follows_pulls_and_skips_unloaded_and_skipped_units() {
+        let rows: [(&str, &[&str], &[&str], bool); 8] = [
+            ("s.target", &["g.target", "pre.target", "masked.service"], &[], false),
+            ("g.target", &["agent.service", "s.target"], &[], false),
+            ("pre.target", &["dirs.service", "gated.service"], &[], false),
+            ("agent.service", &[], &["/usr/bin/agent"], false),
+            ("dirs.service", &[], &["/usr/bin/dirs-update"], false),
+            ("gated.service", &["helper.service"], &["/usr/bin/gated"], true),
+            ("helper.service", &[], &["/usr/bin/helper"], false),
+            ("other.service", &[], &["/usr/bin/other"], false),
+        ];
         let mut asked = Vec::new();
         let got = programs_from(&["s.target"], |n| {
             asked.push(n.to_string());
-            units.get(n).cloned()
+            rows.iter().find(|r| r.0 == n).map(|&(_, pulls, programs, skipped)| Unit {
+                pulls: pulls.iter().map(|p| p.to_string()).collect(),
+                programs: programs.iter().map(PathBuf::from).collect(),
+                skipped,
+            })
         });
-        let want: HashSet<PathBuf> =
-            ["/usr/bin/agent", "/usr/bin/dirs-update"].into_iter().map(PathBuf::from).collect();
-        assert_eq!(got, want, "a unit nothing pulls in is not the session's");
-        assert_eq!(asked.len(), 6, "each unit is asked once despite the cycle: {asked:?}");
+        let want = ["/usr/bin/agent", "/usr/bin/dirs-update", "/usr/bin/helper"];
+        assert_eq!(got, want.map(PathBuf::from).into(), "neither the unpulled nor the gated one");
+        assert_eq!(asked.len(), 8, "each unit is asked once despite the cycle: {asked:?}");
     }
 
     #[test]
@@ -457,27 +431,6 @@ mod tests {
         assert!(skipped((5, false), (0, false)));
         assert!(skipped((5, true), (6, false)), "a failed assert");
         assert!(!skipped((5, true), (0, false)), "the assert not checked yet");
-    }
-
-    #[test]
-    fn a_unit_skipped_by_a_failed_condition_runs_no_program_but_still_pulls() {
-        let units: HashMap<&str, Unit> = HashMap::from([
-            ("s.target", Unit { pulls: vec!["gated.service".into()], ..Unit::default() }),
-            (
-                "gated.service",
-                Unit {
-                    pulls: vec!["helper.service".into()],
-                    programs: vec!["/usr/bin/gated".into()],
-                    skipped: true,
-                },
-            ),
-            (
-                "helper.service",
-                Unit { programs: vec!["/usr/bin/helper".into()], ..Unit::default() },
-            ),
-        ]);
-        let got = programs_from(&["s.target"], |n| units.get(n).cloned());
-        assert_eq!(got, HashSet::from([PathBuf::from("/usr/bin/helper")]));
     }
 
     fn unit_lines(path: &str) -> Vec<String> {

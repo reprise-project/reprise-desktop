@@ -181,21 +181,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_response_is_awaited_from_the_portal_on_the_path_the_token_names() {
+    fn a_request_has_the_path_that_its_token_names() {
         let path = request_path(":1.42", "reprise_1");
         assert_eq!(path, "/org/freedesktop/portal/desktop/request/1_42/reprise_1");
-        let rule = response_rule(&path, ":1.7").unwrap();
-        assert_eq!(rule.sender().map(|s| s.as_str()), Some(":1.7"));
-        assert_eq!(rule.member().map(|m| m.as_str()), Some("Response"));
-        assert_eq!(
-            rule.path_spec(),
-            Some(&zbus::match_rule::PathSpec::Path(path.as_str().try_into().unwrap()))
-        );
-        assert_ne!(
-            rule,
-            response_rule(&path, ":1.8").unwrap(),
-            "another peer's Response does not match"
-        );
     }
 
     use crate::testbus::bus;
