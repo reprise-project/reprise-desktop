@@ -113,11 +113,13 @@ pub struct Column {
     /// A live reading the header shows after the title (the machine's total), read as the
     /// header's description; a reader names the column and its cells by the title alone.
     pub figure: Option<String>,
+    /// Its cells are bare whole percents; a reader hears them with the sign.
+    pub percent: bool,
 }
 
 impl Column {
     pub fn new(title: &str, width: i32) -> Column {
-        Column { title: title.into(), width, right: false, figure: None }
+        Column { title: title.into(), width, right: false, figure: None, percent: false }
     }
 
     /// What the header shows: the title, with its figure after it.
@@ -148,11 +150,6 @@ pub trait Rows {
     }
     fn icon(&self, row: usize) -> Option<&Canvas>;
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str>;
-    /// What a screen reader reads for cell `col` of row `row`: the drawn text unless a figure needs
-    /// its unit spoken.
-    fn spoken(&self, row: usize, col: usize) -> Cow<'_, str> {
-        self.cell(row, col)
-    }
     /// The icon column's width at text size `u`; rows that hand grown icons ([`Rows::icon_in`])
     /// grow it, the rest keep [`ICON_PX`].
     fn icon_slot(&self, u: TextUnits) -> i32 {
@@ -2110,7 +2107,7 @@ pub fn sample() -> ListView {
     let mut lv = ListView {
         columns: vec![
             Column::new("Name", 160),
-            Column { title: "Size".into(), width: 70, right: true, figure: None },
+            Column { right: true, ..Column::new("Size", 70) },
             Column::new("Type", 150),
             Column::new("Date Modified", 120),
         ],
@@ -2281,7 +2278,10 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 .enumerate()
                 .skip(1)
                 .filter_map(|(k, c)| {
-                    let v = self.rows.spoken(i, k);
+                    let mut v = self.rows.cell(i, k);
+                    if let (true, Ok(n)) = (c.percent, v.parse::<u64>()) {
+                        v = tr!("percent", percent = n).into();
+                    }
                     (!v.is_empty()).then(|| format!("{}: {v}", c.title))
                 })
                 .collect();

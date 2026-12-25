@@ -461,11 +461,11 @@ pub fn all_fields() -> Vec<Field> {
 
 fn song_columns() -> [listview::Column; 5] {
     [
-        listview::Column { title: tr!("song-column-track"), width: 60, right: true, figure: None },
+        listview::Column { right: true, ..listview::Column::new(&tr!("song-column-track"), 60) },
         listview::Column::new(&tr!("song-column-title"), 160),
         listview::Column::new(&tr!("song-column-artist"), 140),
         listview::Column::new(&tr!("song-column-album"), 140),
-        listview::Column { title: tr!("song-column-length"), width: 70, right: true, figure: None },
+        listview::Column { right: true, ..listview::Column::new(&tr!("song-column-length"), 70) },
     ]
 }
 
