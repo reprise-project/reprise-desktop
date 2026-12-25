@@ -4,10 +4,10 @@
 use crate::backup::{self, Bundle, Roots};
 use crate::filepick::Pick;
 use crate::registry::Page;
-use crate::{SettingsApp, pages};
+use crate::{ADD_WIN, SettingsApp, pages};
 use repriseapp::asks::Answer;
 use repriseapp::oneshot::MsgBox;
-use repriseapp::{Ctx, Event, Reply, WinId};
+use repriseapp::{Ctx, Event, MAIN, Reply, WinId};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,8 @@ impl SettingsApp {
         let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         let msg = MsgBox::ask(tr!("lib-reprise-settings"), said, icon)
             .buttons(vec![yes, reprisekit::kit_tr!("cancel")], default);
-        self.asking.ask(msg, then);
+        let over = if self.add.is_some() { ADD_WIN } else { MAIN };
+        self.asking.ask_over(over, msg, then);
     }
 
     pub(crate) fn ask_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
@@ -117,6 +118,7 @@ impl SettingsApp {
     fn export(&mut self, path: &Path) {
         match backup::export_to(path, &Roots::current()) {
             Ok(()) => {
+                self.add = None;
                 self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()))
             }
             Err(why) => self.fail(&why),

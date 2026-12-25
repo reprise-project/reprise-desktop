@@ -185,7 +185,12 @@ impl SettingsApp {
             }
             Pick::Program => self.browsed_program(&path),
             Pick::Prompt => self.prompt_picked(&path),
-            Pick::Export | Pick::Import => self.backup_picked(pick, path),
+            // The dialog stays until the file is written.
+            Pick::Export => {
+                self.backup_picked(pick, path);
+                return Reply::redraw_all();
+            }
+            Pick::Import => self.backup_picked(pick, path),
         }
         self.sync_apply();
         self.close_add()
