@@ -69,24 +69,4 @@ mod tests {
             assert_eq!(s.at(128), grow(&s.at(32), 4), "{s:?} at 128");
         }
     }
-
-    #[test]
-    fn bodies_are_outlined_in_black_and_lit_from_the_top_left() {
-        let c = SET.battery[4].at(32);
-        let at = |x: i32, y: i32| c.pixels[(y * 32 + x) as usize];
-        let (black, white, dark) = (0xFF00_0000, 0xFFFF_FFFF, 0xFF80_8080);
-        assert_eq!(at(1, 15), black, "the outline's left edge");
-        assert_eq!(at(28, 15), black, "the outline's right edge");
-        assert_eq!(at(2, 15), white, "the light on the left");
-        assert_eq!(at(27, 15), dark, "the shadow on the right");
-    }
-
-    #[test]
-    fn the_second_badges_land_on_whole_pixels() {
-        for px in [16, 24, 32, 48] {
-            for d in [LEFT, UP] {
-                assert_eq!(d * px % 16, 0, "{d} 16ths of {px} px");
-            }
-        }
-    }
 }

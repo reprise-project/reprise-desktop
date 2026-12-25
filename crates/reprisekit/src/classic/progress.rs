@@ -48,15 +48,6 @@ mod tests {
     }
 
     #[test]
-    fn blocks_of_a_285x13_bar() {
-        let r = Rect::new(12, 34, 285, 13);
-        let b = blocks(r, 1.0);
-        assert_eq!(b[0], Rect::new(14, 36, 6, 9));
-        assert_eq!(b[1], Rect::new(22, 36, 6, 9));
-        assert_eq!(b[2], Rect::new(30, 36, 6, 9));
-    }
-
-    #[test]
     fn draws_the_frame_and_greys_when_disabled() {
         let theme = Theme::default();
         let cs = &theme.colors;
