@@ -4,7 +4,6 @@ use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Reply, WinId};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::trackbar::{self, TrackBar};
 
@@ -77,9 +76,9 @@ impl App for Controls {
         let cs = &ctx.theme.colors;
         let px = ctx.theme.fonts.size_px;
         c.fill_rect(Rect::new(0, 0, ctx.size.0, ctx.size.1), cs.button_face);
-        form::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.form, true, px);
+        form::draw(c, &ctx.text, &ctx.theme.paint(), &self.form, true, px);
         let r = Rect::new(0, ctx.size.1 - statusbar::HEIGHT, ctx.size.0, statusbar::HEIGHT);
-        statusbar::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.bar, r, px);
+        statusbar::draw(c, &ctx.text, &ctx.theme.paint(), &self.bar, r, px);
     }
 }
 

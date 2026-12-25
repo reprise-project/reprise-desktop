@@ -346,13 +346,12 @@ mod tests {
 
     #[test]
     fn a_client_cut_short_scrolls_the_fields_above_create_and_cancel() {
-        use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
         let theme = Theme::default().with_form_text(150);
         let text = TextRenderer::load(&theme.fonts);
         let (u, px) = (theme.text, theme.fonts.size_px);
         let mut d = AddUser::new(Vec::new());
-        d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
+        d.form.drawn_with(&theme.paint());
         let (w, full) = u.size(CLIENT);
         d.fit.fit(&mut d.form, (w, full), &text, px);
         assert!(!d.fit.scrolls(&d.form), "the full client holds the form");
@@ -376,7 +375,6 @@ mod tests {
         look: reprisekit::interface::Interface,
         size: u32,
     ) -> (AddUser, Theme, reprisekit::text::TextRenderer) {
-        use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
         let theme = Theme {
             access_keys: true,
@@ -384,7 +382,7 @@ mod tests {
         };
         let text = TextRenderer::load(&theme.fonts);
         let mut d = AddUser::new(Vec::new());
-        d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
+        d.form.drawn_with(&theme.paint());
         let client = theme.text.size(CLIENT);
         d.fit.fit(&mut d.form, client, &text, theme.fonts.size_px);
         type_into(&mut d, FULL, "Bob");
@@ -440,14 +438,13 @@ mod tests {
     #[test]
     fn a_client_cut_short_narrows_the_fields_beside_the_bar_and_scrolls_only_down() {
         use reprisekit::interface::Interface;
-        use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for size in [100, 125, 150] {
                 let theme = reprisekit::interfaces::theme_for(look).with_form_text(size);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut d = AddUser::new(Vec::new());
-                d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
+                d.form.drawn_with(&theme.paint());
                 let (w, full) = theme.text.size(CLIENT);
                 d.fit.fit(&mut d.form, (w, full * 3 / 4), &text, theme.fonts.size_px);
                 let case = format!("{look:?} at {size}%");

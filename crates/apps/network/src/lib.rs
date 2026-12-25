@@ -56,7 +56,6 @@ use reprisekit::controls::listview;
 
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::taskpane;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
@@ -1929,34 +1928,20 @@ impl App for NetApp {
             KEY => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(k) = &self.key {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &k.form,
-                        true,
-                        form_px,
-                    );
+                    form::draw(c, &ctx.text, &forms.paint(), &k.form, true, form_px);
                 }
             }
             PROPS => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(p) = &self.props {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &p.form,
-                        true,
-                        form_px,
-                    );
+                    form::draw(c, &ctx.text, &forms.paint(), &p.form, true, form_px);
                 }
             }
             EAP => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &mut self.eap {
                     follow_eap(d, ctx);
-                    let paint = Paint { s: 1, ..forms.paint() };
+                    let paint = forms.paint();
                     form::draw(c, &ctx.text, &paint, &d.form, true, form_px);
                     d.fit.draw(c, &paint, &d.form);
                 }
@@ -1964,66 +1949,31 @@ impl App for NetApp {
             STATUS => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(s) = &self.status {
-                    propsheet::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &s.sheet,
-                        true,
-                        form_px,
-                    );
+                    propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, form_px);
                 }
             }
             STATUS_BOX => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(b) = &self.status_box {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        b.form(),
-                        true,
-                        form_px,
-                    );
+                    form::draw(c, &ctx.text, &forms.paint(), b.form(), true, form_px);
                 }
             }
             VPN => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(w) = &self.vpn {
-                    propsheet::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        w.sheet(),
-                        true,
-                        form_px,
-                    );
+                    propsheet::draw(c, &ctx.text, &forms.paint(), w.sheet(), true, form_px);
                 }
             }
             HOTSPOT => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.hotspot {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &d.form,
-                        true,
-                        form_px,
-                    );
+                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, form_px);
                 }
             }
             KEYS => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.keys {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        &d.form,
-                        true,
-                        form_px,
-                    );
+                    form::draw(c, &ctx.text, &forms.paint(), &d.form, true, form_px);
                 }
             }
             IMPORT => {
@@ -2031,7 +1981,7 @@ impl App for NetApp {
                     d.draw(
                         c,
                         &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
+                        &forms.paint(),
                         Rect::new(0, 0, d.client().0, d.client().1),
                         form_px,
                     );

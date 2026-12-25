@@ -565,15 +565,8 @@ impl AddWizard {
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
         let forms = ctx.forms();
-        let back = wizard::draw(
-            c,
-            &ctx.text,
-            &Paint { s: 1, ..forms.paint() },
-            &self.page,
-            true,
-            forms.fonts.size_px,
-        )
-        .back;
+        let back =
+            wizard::draw(c, &ctx.text, &forms.paint(), &self.page, true, forms.fonts.size_px).back;
         if self.step != Step::Search {
             return;
         }
@@ -666,7 +659,7 @@ mod tests {
             .collect();
         w.refresh(&s, &t.text, &t.forms);
         let forms = t.forms.with_form_text(150);
-        w.page.form.drawn_with(&Paint { s: 1, ..forms.paint() });
+        w.page.form.drawn_with(&forms.paint());
         let client = (forms.text.len(wizard::CLIENT.0), 464);
         let px = forms.fonts.size_px;
         w.page.fit.fit(&mut w.page.form, client, &t.text, px);

@@ -105,7 +105,7 @@ impl Notepad {
         let (Some(f), Some(sample)) = (&self.font, &self.font_sample) else {
             return;
         };
-        let p = Paint { s: 1, ..self.forms.paint() };
+        let p = self.forms.paint();
         c.fill_rect(c.bounds(), p.cs.button_face);
         let pick = fontdlg::pick(f);
         let style = pick.as_ref().map_or_else(Default::default, |p| p.style);

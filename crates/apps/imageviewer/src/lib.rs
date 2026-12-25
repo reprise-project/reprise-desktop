@@ -924,7 +924,7 @@ impl App for Viewer {
             OPEN | save::SAVE_AS => {
                 if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
-                    let paint = Paint { s: 1, ..self.forms.paint() };
+                    let paint = self.forms.paint();
                     d.draw(
                         c,
                         &self.dialog_text,
@@ -937,7 +937,7 @@ impl App for Viewer {
             resize::RESIZE => {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
                 if let Some(f) = self.resize.as_ref().map(|d| &d.form) {
-                    let paint = Paint { s: 1, ..self.forms.paint() };
+                    let paint = self.forms.paint();
                     let px = self.forms.fonts.size_px;
                     reprisekit::controls::form::draw(c, &self.dialog_text, &paint, f, true, px);
                 }

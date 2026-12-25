@@ -60,7 +60,6 @@ use reprisekit::controls::menubar::{self, Action, Bar, Key};
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, View};
 use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_scroll_corner;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
@@ -624,7 +623,7 @@ impl App for Notepad {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint { s: 1, ..self.forms.paint() },
+                        &self.forms.paint(),
                         f,
                         true,
                         self.forms.fonts.size_px,
@@ -641,7 +640,7 @@ impl App for Notepad {
                     d.draw(
                         c,
                         &self.dialog_text,
-                        &Paint { s: 1, ..self.forms.paint() },
+                        &self.forms.paint(),
                         Rect::new(0, 0, d.client().0, d.client().1),
                         self.forms.fonts.size_px,
                     );

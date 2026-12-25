@@ -3274,7 +3274,7 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
         (TextRenderer::load(&reprisekit::theme::FontConfig::default()), Metrics::default());
     let given = (1000, 850);
     for (forms, size) in [(&glass, Some(given)), (&blue, None), (&glass, Some(given))] {
-        h.follow_look(&mut dlg, &Paint { s: 1, ..forms.paint() });
+        h.follow_look(&mut dlg, &forms.paint());
         let size = size.unwrap_or(dlg.client());
         h.event(&mut dlg, &Event::Resized, &text, forms, size, &metrics);
         assert_eq!(dlg.client(), size, "the window's client size");

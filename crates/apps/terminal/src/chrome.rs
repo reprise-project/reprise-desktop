@@ -10,7 +10,7 @@ use reprisekit::controls::rebar;
 use reprisekit::controls::tabstrip::{self, DocHit, DocLayout, Drag, TabStrip};
 use reprisekit::controls::termgrid;
 use reprisekit::controls::toolbar::{self, Item, Part, ToolBar};
-use reprisekit::look::{self, Paint};
+use reprisekit::look::{self};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Theme;
 use reprisekit::{kit_tr, tr};
@@ -213,7 +213,7 @@ impl Terminal {
 
     pub(crate) fn draw_chrome(&self, c: &mut Canvas, ctx: &Ctx, lay: &Layout) {
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let bar = &self.w.chrome.bar;
         let ink = on_glass(ctx).then(|| look::ink_on_glass(&ctx.theme)).flatten();
         let strip = lay.strip.area;

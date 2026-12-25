@@ -154,7 +154,7 @@ impl Viewer {
             return;
         };
         let px = ctx.theme.fonts.size_px;
-        let flat = Paint { s: 1, ..ctx.theme.paint() };
+        let flat = ctx.theme.paint();
         explorerbar::draw(c, &ctx.text, &flat, &self.side_bar, &bl, px);
         if let Some(tl) = self.outline_layout(ctx) {
             let lit = self.outline.bars.lit();

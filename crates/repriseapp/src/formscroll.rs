@@ -4,7 +4,6 @@
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::treeview::Path;
-use reprisekit::look::Paint;
 
 use crate::{BTN_LEFT, Ctx, Event, PointerInput, Reader, Reply};
 
@@ -22,7 +21,7 @@ pub fn focus(form: &Form) -> Focus {
 
 pub fn refit(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) {
     let forms = ctx.forms();
-    form.drawn_with(&Paint { s: 1, ..forms.paint() });
+    form.drawn_with(&forms.paint());
     fit.fit(form, ctx.size, &ctx.text, forms.fonts.size_px);
     if !fit.scrolls(form) {
         form.follow_trees();

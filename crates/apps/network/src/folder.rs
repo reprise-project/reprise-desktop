@@ -9,7 +9,6 @@ use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::interface::Interface;
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -707,7 +706,7 @@ impl Folder {
         // pane's sections and up to the list's first column.
         c.fill_rect(c.bounds(), cs.window);
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
         taskpane::draw_gap(
             c,

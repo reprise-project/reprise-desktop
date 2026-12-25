@@ -32,7 +32,6 @@ use reprisekit::controls::listbox;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::welcome::{self, Face, Link, Outcome, Page, Picks, Wallpapers, Welcome};
 use reprisekit::interface::Interface;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -986,7 +985,7 @@ impl App for WelcomeApp {
             }
             return;
         }
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         self.ask_picture_thumbs(ctx);
         let w = self.welcome(ctx);
         welcome::draw(c, &ctx.text, &p, w, true, forms.fonts.size_px);

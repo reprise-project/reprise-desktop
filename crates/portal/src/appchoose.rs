@@ -14,7 +14,6 @@ use reprisekit::controls::form::Arm;
 use reprisekit::controls::grouplist;
 use reprisekit::controls::openwith::{self, Check, OpenWith, Program};
 use reprisekit::icontheme::IconCache;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -263,7 +262,7 @@ impl App for Choose {
         self.ow.draw(
             c,
             &ctx.text,
-            &Paint { s: 1, ..ctx.forms().paint() },
+            &ctx.forms().paint(),
             &lay,
             self.icon.as_ref(),
             &rows,

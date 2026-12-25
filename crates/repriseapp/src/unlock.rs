@@ -7,7 +7,6 @@ use reprisefs::udisks::{Error, ErrorKind};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::TextEdit;
@@ -324,7 +323,7 @@ impl Unlock {
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
     }
 

@@ -5,7 +5,6 @@ use crate::keys::{self, BoxPaste};
 use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -365,7 +364,7 @@ impl<R: Rows + Default> List<R> {
         listview::draw(
             c,
             &ctx.text,
-            &Paint { s: 1, ..ctx.theme.paint() },
+            &ctx.theme.paint(),
             &self.view,
             &lay,
             self.view.bars.lit(),

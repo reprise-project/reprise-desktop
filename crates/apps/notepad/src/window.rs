@@ -213,7 +213,7 @@ impl Notepad {
 
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let el = self.edit_layout(ctx);
         for r in self.client(ctx).around(&el.frame) {
             c.fill_rect(r, cs.button_face);

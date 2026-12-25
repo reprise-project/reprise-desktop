@@ -2447,7 +2447,7 @@ impl App for TaskMgr {
             let forms = ctx.forms();
             c.fill_rect(c.bounds(), forms.colors.button_face);
             if let Some(l) = &self.svc.log {
-                let p = reprisekit::look::Paint { s: 1, ..forms.paint() };
+                let p = forms.paint();
                 form::draw(c, &ctx.text, &p, &l.form, true, forms.fonts.size_px);
             }
             return;
@@ -2455,7 +2455,7 @@ impl App for TaskMgr {
         if win == PICK {
             if let Some(pick) = &self.pick {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-                let p = reprisekit::look::Paint { s: 1, ..ctx.theme.paint() };
+                let p = ctx.theme.paint();
                 form::draw(c, &ctx.text, &p, &pick.form, true, ctx.theme.fonts.size_px);
             }
             return;

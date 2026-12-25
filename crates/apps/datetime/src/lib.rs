@@ -19,7 +19,6 @@ use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
 use reprisekit::access::Tree;
 use reprisekit::controls::propsheet;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -342,14 +341,7 @@ impl App for DateTimeApp {
         let s = self.ensure();
         write_lines(s);
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        propsheet::draw(
-            c,
-            &ctx.text,
-            &Paint { s: 1, ..forms.paint() },
-            &s.sheet,
-            true,
-            forms.fonts.size_px,
-        );
+        propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
     }
 }
 

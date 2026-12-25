@@ -15,7 +15,6 @@ use reprisekit::access::Tree;
 use reprisekit::controls::fontview::{self, Install};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::msgbox::Message;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::text::fontfile::{self, FaceNames};
@@ -324,7 +323,7 @@ impl App for Viewer {
         if self.asks.owns(win) {
             return self.asks.draw(c, &forms, &ctx.text);
         }
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         let px = forms.fonts.size_px;
         self.form(ctx);
         let form = self.form.as_ref().expect("built above");

@@ -547,7 +547,7 @@ impl Folder {
 
     pub(super) fn draw_shell(&self, c: &mut Canvas, sl: &ShellLayout, ctx: &Ctx) {
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let cs = &ctx.theme.colors;
         c.fill_rect(c.bounds(), cs.window);
         self.list.draw(c, sl.list, ctx);

@@ -712,7 +712,7 @@ impl Viewer {
         let Some(f) = &self.find else {
             return;
         };
-        let paint = Paint { s: 1, ..self.forms.paint() };
+        let paint = self.forms.paint();
         c.fill_rect(c.bounds(), self.forms.colors.button_face);
         form::draw(c, &self.dialog_text, &paint, f, true, self.forms.fonts.size_px);
     }

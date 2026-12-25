@@ -9,7 +9,6 @@ use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, Key, L
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar;
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::style::Part;
 use reprisekit::text::{TextRenderer, access_key, split_mnemonic};
@@ -124,7 +123,7 @@ impl Bar {
     }
 
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, forms: &Theme, l: &Layout) {
-        let p = Paint { s: 1, ..forms.paint() };
+        let p = forms.paint();
         commandbar::draw(c, text, &p, &self.bar, l, forms.fonts.size_px);
     }
 

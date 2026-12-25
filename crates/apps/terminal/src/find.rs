@@ -13,7 +13,6 @@ use reprisekit::access::Tree;
 use reprisekit::controls::finddlg::{self, FindFields};
 use reprisekit::controls::form::{self, Control, Form};
 
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
@@ -265,7 +264,7 @@ impl Terminal {
             return;
         };
         let forms = ctx.forms();
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         form::draw(c, &ctx.text, &paint, f, true, forms.fonts.size_px);
     }

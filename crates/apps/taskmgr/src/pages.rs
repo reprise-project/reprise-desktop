@@ -7,7 +7,6 @@ use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::tabstrip;
 use reprisekit::controls::{listview, menubar};
-use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_page;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::TextUnits;
@@ -573,7 +572,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     let t = &*t;
     let lay = layout(t, ctx);
     let px = ctx.theme.fonts.size_px;
-    let p = Paint { s: 1, ..ctx.theme.paint() };
+    let p = ctx.theme.paint();
     c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
     draw_page(c, &p, lay.page);
     tabstrip::draw(c, &ctx.text, &p, &t.tabs, &lay.tabs, lay.page, true, px);

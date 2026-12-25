@@ -45,7 +45,6 @@ use reprisekit::controls::propsheet;
 use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::controls::{listbox, peakmeter};
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
 use reprisekit::text::TextRenderer;
@@ -969,14 +968,7 @@ impl App for Sound {
         self.meter_px = listbox::tall_meter_light(&forms.controls()) * c.scale();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(s) = &self.sheet {
-            propsheet::draw(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..forms.paint() },
-                &s.sheet,
-                true,
-                forms.fonts.size_px,
-            );
+            propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
         }
     }
 }

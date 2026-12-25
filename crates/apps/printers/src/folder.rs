@@ -8,7 +8,6 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
-use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -846,7 +845,7 @@ impl Folder {
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), ctx.theme.colors.window);
         let pl = self.pane_layout(ctx);
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, ctx.theme.fonts.size_px);
         taskpane::draw_gap(
             c,

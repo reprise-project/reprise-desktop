@@ -674,7 +674,7 @@ impl Chooser {
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), cs.window);
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
         taskpane::draw_gap(
             c,
@@ -694,14 +694,14 @@ impl Chooser {
         );
         form::draw(c, &ctx.text, &paint, &self.intro, false, px);
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
             match self.rows.get(i) {
                 Some(row) => draw_row(c, ctx, &paint, r, row, sel),
                 None => draw_hidden_row(c, ctx, &paint, r, sel),
             }
         });
-        form::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.button, false, px);
+        form::draw(c, &ctx.text, &ctx.theme.paint(), &self.button, false, px);
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
         }
@@ -1263,7 +1263,7 @@ mod tests {
             for d in [1, 2] {
                 let mut canvas = Canvas::with_scale(r.width as u32, r.height as u32, d);
                 ctx.at_scale(d, |ctx| {
-                    let paint = Paint { s: 1, ..ctx.theme.paint() };
+                    let paint = ctx.theme.paint();
                     draw_row(&mut canvas, ctx, &paint, r, row, false);
                 });
                 got.push((format!("{saved} @{d}"), reprisekit::pins::fnv(&canvas)));
@@ -1468,7 +1468,7 @@ mod tests {
         let k = u.small();
         let r = Rect::new(0, 0, u.len(240), u.len(ROW_H));
         let column = r.right() - k * (BARS_RIGHT + signalbars::WIDTH + TAG_GAP);
-        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        let paint = ctx.theme.paint();
         let draw = |row: &NetRow| {
             let mut canvas = Canvas::new(r.width as u32, r.height as u32);
             draw_row(&mut canvas, &ctx, &paint, r, row, false);

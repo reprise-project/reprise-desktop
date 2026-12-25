@@ -17,7 +17,6 @@ use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::{self, Event as FormEvent, Form};
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::{FontConfig, TextUnits};
 use reprisekit::tr;
@@ -2152,7 +2151,7 @@ impl App for Installer {
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
-        let paint = Paint { s: 1, ..forms.paint() };
+        let paint = forms.paint();
         self.form(ctx);
         if let Some(f) = &self.form {
             form::draw_on_face(c, &ctx.text, &paint, f, px);

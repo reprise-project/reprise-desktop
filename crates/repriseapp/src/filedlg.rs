@@ -1607,7 +1607,7 @@ impl Host {
         }
         // A look switch the program did not pass on relays the dialog out; the window then
         // refits to its new least size.
-        let relaid = self.follow_look(dlg, &Paint { s: 1, ..forms.paint() });
+        let relaid = self.follow_look(dlg, &forms.paint());
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
         if dlg.hold_list_keys() && matches!(step, Step::None) {
             step = Step::Redraw;

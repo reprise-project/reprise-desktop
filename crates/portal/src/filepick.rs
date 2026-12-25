@@ -16,7 +16,6 @@ use reprisekit::controls::filedlg::{
 };
 use reprisekit::controls::form::{self, Arm};
 
-use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -296,7 +295,7 @@ impl App for Pick {
         }
         let r = self.client();
         let forms = ctx.forms();
-        self.dlg.draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, r, forms.fonts.size_px);
+        self.dlg.draw(c, &ctx.text, &forms.paint(), r, forms.fonts.size_px);
     }
 }
 

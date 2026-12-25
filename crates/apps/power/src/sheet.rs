@@ -1057,7 +1057,7 @@ mod tests {
         let r = page.item("intro_icon").unwrap().rect;
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
+        let p = theme.paint();
         let plug = icons::sized(icons::PLUG, 64);
         assert_eq!(plug.pixels[2 * 64 + 20] >> 24, 0, "a rounded prong tip the 32 px art lacks");
         for k in [2, 3] {
