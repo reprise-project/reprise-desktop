@@ -4,8 +4,8 @@ use repriseapp::{App as _, MAIN};
 
 use super::*;
 use crate::apptree::Col as TreeCol;
+use crate::columns::at;
 use crate::sample::Snapshot;
-use crate::selectcols::PickCol;
 use crate::sockets::{ProcNet, Socket, TcpInfo};
 use crate::tests::{alt, click_row, ctx, loaded, open, pick_columns, tick_columns};
 use crate::{Page, columns, worker};
@@ -110,7 +110,7 @@ fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
     let (rows, groups) = rows(&net(), names(), host, Options::default(), (Col::Process, true));
     assert!(groups.is_empty());
     let ark = &rows[0];
-    let got: Vec<String> = Col::ALL.iter().map(|&c| ark.text(c)).collect();
+    let got: Vec<String> = Col::SPECS.iter().map(|s| ark.text(s.col)).collect();
     assert_eq!(
         got,
         [
@@ -222,7 +222,7 @@ fn a_figure_title_sorts_largest_first() {
     let mut t = loaded(&mut ctx);
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
-    let i = t.net.cols.iter().position(|&c| c == Col::Received).unwrap();
+    let i = t.net.cols.order.iter().position(|&c| c == Col::Received).unwrap();
     t.sort_net(i);
     assert_eq!(t.net.rows[0].text(Col::Received), "3,072 K");
     t.sort_net(i);
@@ -346,7 +346,7 @@ fn the_applications_socket_columns_add_up_a_program_s_processes() {
     let (tx, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
     let cols = [TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];
-    tick_columns(&mut t, &mut ctx, &cols.map(PickCol::App));
+    tick_columns(&mut t, &mut ctx, &cols.map(at));
     let net = rx.try_iter().filter_map(|c| match c {
         worker::Cmd::Net(on) => Some(on),
         _ => None,

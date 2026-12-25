@@ -1,11 +1,137 @@
-//! The Processes page's columns: one is a row in [`SPECS`], an arm in [`text`] and one in [`sort`].
+//! What the lists whose columns a person picks share ([`Cols`], [`Shown`]), and the Processes
+//! page's columns: one is a row in its [`Cols::SPECS`], an arm in [`text`] and one in [`order`].
 
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
+use reprisekit::controls::listview::{self, ListView, Rows};
 use reprisekit::tr;
 
 use crate::kb_text;
 use crate::sample::{Io, ProcRow};
+use crate::state::Sort;
+
+/// In the order they show by default. The first always shows, first.
+pub trait Cols: Copy + Eq + Hash + 'static {
+    const SPECS: &'static [Spec<Self>];
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    /// Drawn as a figure, but a first click on its title sorts it ascending, as a text.
+    Id,
+    Figure,
+    /// Bare whole percents.
+    Percent,
+}
+
+type Words = fn() -> String;
+
+pub struct Spec<C> {
+    pub col: C,
+    /// In the state file.
+    pub key: &'static str,
+    /// 100% px.
+    pub width: i32,
+    pub kind: Kind,
+    pub title: Words,
+    /// Its check box in Select Columns.
+    pub label: Words,
+    pub shown: bool,
+}
+
+impl<C: Copy> Spec<C> {
+    pub const fn new(col: C, key: &'static str, width: i32, kind: Kind, title: Words) -> Self {
+        Spec { col, key, width, kind, title, label: title, shown: false }
+    }
+
+    pub const fn label(self, label: Words) -> Self {
+        Spec { label, ..self }
+    }
+
+    pub const fn shown(self) -> Self {
+        Spec { shown: true, ..self }
+    }
+}
+
+/// `col`'s row in its table.
+pub fn at<C: Cols>(col: C) -> usize {
+    C::SPECS.iter().position(|s| s.col == col).expect("every column has a row")
+}
+
+pub fn spec<C: Cols>(col: C) -> &'static Spec<C> {
+    &C::SPECS[at(col)]
+}
+
+pub fn by_key<C: Cols>(key: &str) -> Option<C> {
+    C::SPECS.iter().find(|s| s.key == key).map(|s| s.col)
+}
+
+/// The sort after a click on `col`'s title.
+pub fn turned<C: PartialEq>((old, asc): (C, bool), col: C, ascending: bool) -> (C, bool) {
+    let ascending = if old == col { !asc } else { ascending };
+    (col, ascending)
+}
+
+pub struct Shown<C> {
+    pub order: Vec<C>,
+    pub sort: (C, bool),
+    /// Those the user set, in 100% px.
+    pub widths: HashMap<C, i32>,
+}
+
+impl<C: Cols> Shown<C> {
+    pub fn new() -> Shown<C> {
+        let order = C::SPECS.iter().filter(|s| s.shown).map(|s| s.col).collect();
+        Shown { order, sort: (C::SPECS[0].col, true), widths: HashMap::new() }
+    }
+
+    /// Each once, the first column first whether picked or not. The sort falls back to it when
+    /// its own goes.
+    pub fn set(&mut self, picked: impl IntoIterator<Item = C>) {
+        let first = C::SPECS[0].col;
+        let mut seen = HashSet::new();
+        self.order = std::iter::once(first).chain(picked).filter(|c| seen.insert(*c)).collect();
+        if !self.order.contains(&self.sort.0) {
+            self.sort = (first, true);
+        }
+    }
+
+    pub fn show<R: Rows>(&self, v: &mut ListView<R>) {
+        let column = |&c: &C| {
+            let s = spec(c);
+            let width = self.widths.get(&c).copied().unwrap_or(s.width);
+            let (right, percent) = (s.kind != Kind::Text, s.kind == Kind::Percent);
+            listview::Column { right, percent, ..listview::Column::new(&(s.title)(), width) }
+        };
+        v.columns = self.order.iter().map(column).collect();
+        v.sort = (self.order.iter().position(|&c| c == self.sort.0)).map(|i| (i, self.sort.1));
+    }
+
+    /// After a click on the title at `i`.
+    pub fn sort_by<R: Rows>(&mut self, i: usize, v: &mut ListView<R>) {
+        let col = self.order[i];
+        self.sort = turned(self.sort, col, matches!(spec(col).kind, Kind::Text | Kind::Id));
+        v.sort = Some((i, self.sort.1));
+    }
+
+    /// `order` by the keys, None for the defaults.
+    pub fn restore(&mut self, order: &Option<Vec<String>>, sort: &Option<Sort>) {
+        self.sort = Sort::find(sort, by_key).unwrap_or(self.sort);
+        let kept = order.as_ref().map(|o| o.iter().filter_map(|k| by_key(k)).collect());
+        self.set(kept.unwrap_or_else(|| self.order.clone()));
+    }
+
+    /// What [`Shown::restore`] takes.
+    pub fn kept(&self) -> (Option<Vec<String>>, Option<Sort>) {
+        let keys = |s: &Shown<C>| s.order.iter().map(|&c| spec(c).key.to_string()).collect();
+        let order: Vec<String> = keys(self);
+        let sort = Sort::new(spec(self.sort.0).key, self.sort.1);
+        ((order != keys(&Shown::new())).then_some(order), Some(sort))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -50,210 +176,42 @@ impl Column {
     }
 }
 
-pub struct Spec {
-    pub col: Column,
-    /// In the state file.
-    pub key: &'static str,
-    pub title: fn() -> String,
-    /// Its check box in Select Columns.
-    pub label: fn() -> String,
-    /// 100% px.
-    pub width: i32,
-    pub right: bool,
-    pub shown: bool,
-    /// A first click on its title sorts it ascending.
-    pub ascending: bool,
-}
+use Kind::{Figure, Percent, Text};
 
-/// In the order they show by default. Image Name always shows, first.
-pub const SPECS: [Spec; 17] = [
-    Spec {
-        col: Column::Name,
-        key: "name",
-        title: || tr!("col-name"),
-        label: || tr!("col-name"),
-        width: 112,
-        right: false,
-        shown: true,
-        ascending: true,
-    },
-    Spec {
-        col: Column::Pid,
-        key: "pid",
-        title: || tr!("col-pid"),
-        label: || tr!("pick-pid"),
-        width: 48,
-        right: false,
-        shown: true,
-        ascending: true,
-    },
-    Spec {
-        col: Column::User,
-        key: "user",
-        title: || tr!("col-user"),
-        label: || tr!("col-user"),
-        width: 72,
-        right: false,
-        shown: true,
-        ascending: true,
-    },
-    Spec {
-        col: Column::Cpu,
-        key: "cpu",
-        title: || tr!("col-cpu"),
-        label: || tr!("pick-cpu"),
-        width: 56,
-        right: true,
-        shown: true,
-        ascending: false,
-    },
-    Spec {
-        col: Column::Memory,
-        key: "memory",
-        title: || tr!("col-memory"),
-        label: || tr!("pick-memory"),
-        width: 72,
-        right: true,
-        shown: true,
-        ascending: false,
-    },
-    Spec {
-        col: Column::Threads,
-        key: "threads",
-        title: || tr!("details-tab-threads"),
-        label: || tr!("pick-threads"),
-        width: 56,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::Disk,
-        key: "disk",
-        title: || tr!("col-disk"),
-        label: || tr!("pick-disk"),
-        width: 72,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::DiskRead,
-        key: "disk_read",
-        title: || tr!("col-disk-read"),
-        label: || tr!("pick-disk-read"),
-        width: 80,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::DiskWrite,
-        key: "disk_write",
-        title: || tr!("col-disk-write"),
-        label: || tr!("pick-disk-write"),
-        width: 80,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::DiskReadTotal,
-        key: "disk_read_total",
-        title: || tr!("col-disk-read-total"),
-        label: || tr!("col-disk-read-total"),
-        width: 96,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::DiskWriteTotal,
-        key: "disk_write_total",
-        title: || tr!("col-disk-write-total"),
-        label: || tr!("col-disk-write-total"),
-        width: 96,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::Gpu,
-        key: "gpu",
-        title: || tr!("col-gpu"),
-        label: || tr!("pick-gpu"),
-        width: 48,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::GpuMemory,
-        key: "gpu_memory",
-        title: || tr!("col-gpu-memory"),
-        label: || tr!("pick-gpu-memory"),
-        width: 72,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::Connections,
-        key: "connections",
-        title: || tr!("col-connections"),
-        label: || tr!("col-connections"),
-        width: 72,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::TcpIn,
-        key: "tcp_in",
-        title: || tr!("col-tcp-in"),
-        label: || tr!("pick-tcp-in"),
-        width: 72,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::TcpOut,
-        key: "tcp_out",
-        title: || tr!("col-tcp-out"),
-        label: || tr!("pick-tcp-out"),
-        width: 72,
-        right: true,
-        shown: false,
-        ascending: false,
-    },
-    Spec {
-        col: Column::CommandLine,
-        key: "command_line",
-        title: || tr!("col-cmdline"),
-        label: || tr!("col-cmdline"),
-        width: 200,
-        right: false,
-        shown: false,
-        ascending: true,
-    },
-];
-
-pub fn spec(col: Column) -> &'static Spec {
-    SPECS.iter().find(|s| s.col == col).expect("every column has a spec")
-}
-
-pub fn by_key(key: &str) -> Option<Column> {
-    SPECS.iter().find(|s| s.key == key).map(|s| s.col)
-}
-
-pub fn defaults() -> Vec<Column> {
-    SPECS.iter().filter(|s| s.shown).map(|s| s.col).collect()
-}
-
-/// In `picked`'s order, each once, Image Name first whether picked or not.
-pub fn shown(picked: impl IntoIterator<Item = Column>) -> Vec<Column> {
-    crate::selectcols::first_then(Column::Name, picked)
+impl Cols for Column {
+    const SPECS: &'static [Spec<Self>] = &[
+        Spec::new(Self::Name, "name", 112, Text, || tr!("col-name")).shown(),
+        Spec::new(Self::Pid, "pid", 48, Text, || tr!("col-pid")).label(|| tr!("pick-pid")).shown(),
+        Spec::new(Self::User, "user", 72, Text, || tr!("col-user")).shown(),
+        Spec::new(Self::Cpu, "cpu", 56, Percent, || tr!("col-cpu"))
+            .label(|| tr!("pick-cpu"))
+            .shown(),
+        Spec::new(Self::Memory, "memory", 72, Figure, || tr!("col-memory"))
+            .label(|| tr!("pick-memory"))
+            .shown(),
+        Spec::new(Self::Threads, "threads", 56, Figure, || tr!("details-tab-threads"))
+            .label(|| tr!("pick-threads")),
+        Spec::new(Self::Disk, "disk", 72, Figure, || tr!("col-disk")).label(|| tr!("pick-disk")),
+        Spec::new(Self::DiskRead, "disk_read", 80, Figure, || tr!("col-disk-read"))
+            .label(|| tr!("pick-disk-read")),
+        Spec::new(Self::DiskWrite, "disk_write", 80, Figure, || tr!("col-disk-write"))
+            .label(|| tr!("pick-disk-write")),
+        Spec::new(Self::DiskReadTotal, "disk_read_total", 96, Figure, || {
+            tr!("col-disk-read-total")
+        }),
+        Spec::new(Self::DiskWriteTotal, "disk_write_total", 96, Figure, || {
+            tr!("col-disk-write-total")
+        }),
+        Spec::new(Self::Gpu, "gpu", 48, Percent, || tr!("col-gpu")).label(|| tr!("pick-gpu")),
+        Spec::new(Self::GpuMemory, "gpu_memory", 72, Figure, || tr!("col-gpu-memory"))
+            .label(|| tr!("pick-gpu-memory")),
+        Spec::new(Self::Connections, "connections", 72, Figure, || tr!("col-connections")),
+        Spec::new(Self::TcpIn, "tcp_in", 72, Figure, || tr!("col-tcp-in"))
+            .label(|| tr!("pick-tcp-in")),
+        Spec::new(Self::TcpOut, "tcp_out", 72, Figure, || tr!("col-tcp-out"))
+            .label(|| tr!("pick-tcp-out")),
+        Spec::new(Self::CommandLine, "command_line", 200, Text, || tr!("col-cmdline")),
+    ];
 }
 
 /// The name in brackets for a process with no arguments (a kernel thread, a zombie).
@@ -438,19 +396,24 @@ mod tests {
 
     #[test]
     fn image_name_always_shows_first_and_the_rest_keep_their_order() {
+        let order = |picked: &[Column]| {
+            let mut s = Shown::new();
+            s.set(picked.iter().copied());
+            s.order
+        };
         assert_eq!(
-            shown([Column::CommandLine, Column::Pid]),
+            order(&[Column::CommandLine, Column::Pid]),
             [Column::Name, Column::CommandLine, Column::Pid]
         );
         assert_eq!(
-            shown([Column::Cpu, Column::Name, Column::Cpu, Column::Pid]),
+            order(&[Column::Cpu, Column::Name, Column::Cpu, Column::Pid]),
             [Column::Name, Column::Cpu, Column::Pid],
             "Image Name moves first and a repeat drops"
         );
         assert_eq!(
-            defaults(),
+            Shown::<Column>::new().order,
             [Column::Name, Column::Pid, Column::User, Column::Cpu, Column::Memory]
         );
-        assert!(SPECS.iter().all(|s| by_key(s.key) == Some(s.col)));
+        assert!(Column::SPECS.iter().all(|s| by_key(s.key) == Some(s.col)));
     }
 }

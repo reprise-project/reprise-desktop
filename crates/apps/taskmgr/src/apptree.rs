@@ -10,7 +10,8 @@ use reprisebus::tray::AppWindow;
 use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::tr;
 
-use crate::columns::rate_text;
+use crate::columns::Kind::{Figure, Id, Percent, Text};
+use crate::columns::{Cols, Spec, rate_text};
 use crate::is_program_window;
 use crate::sample::ProcRow;
 use crate::scopes::Scope;
@@ -293,40 +294,54 @@ impl Sums {
     }
 }
 
-reprisekit::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Col {
-        Name = "name",
-        Pid = "pid",
-        Cpu = "cpu",
-        Memory = "memory",
-        Swap = "swap",
-        Disk = "disk",
-        Gpu = "gpu",
-        GpuMemory = "gpu_memory",
-        Connections = "connections",
-        TcpIn = "tcp_in",
-        TcpOut = "tcp_out",
-        CommandLine = "command_line",
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Col {
+    Name,
+    Pid,
+    Cpu,
+    Memory,
+    Swap,
+    Disk,
+    Gpu,
+    GpuMemory,
+    Connections,
+    TcpIn,
+    TcpOut,
+    CommandLine,
+}
+
+impl Cols for Col {
+    const SPECS: &'static [Spec<Self>] = &[
+        Spec::new(Self::Name, "name", 120, Text, || tr!("details-col-name")).shown(),
+        Spec::new(Self::Pid, "pid", 48, Id, || tr!("col-pid")).label(|| tr!("pick-pid")).shown(),
+        Spec::new(Self::Cpu, "cpu", 44, Percent, || tr!("col-cpu"))
+            .label(|| tr!("pick-cpu"))
+            .shown(),
+        Spec::new(Self::Memory, "memory", 72, Figure, || tr!("device-memory"))
+            .label(|| tr!("pick-memory"))
+            .shown(),
+        Spec::new(Self::Swap, "swap", 56, Figure, || tr!("col-swap")).shown(),
+        Spec::new(Self::Disk, "disk", 60, Figure, || tr!("col-disk"))
+            .label(|| tr!("pick-disk"))
+            .shown(),
+        Spec::new(Self::Gpu, "gpu", 44, Percent, || tr!("col-gpu"))
+            .label(|| tr!("pick-gpu"))
+            .shown(),
+        Spec::new(Self::GpuMemory, "gpu_memory", 72, Figure, || tr!("col-gpu-memory"))
+            .label(|| tr!("pick-gpu-memory"))
+            .shown(),
+        Spec::new(Self::Connections, "connections", 72, Figure, || tr!("col-connections")),
+        Spec::new(Self::TcpIn, "tcp_in", 72, Figure, || tr!("col-tcp-in"))
+            .label(|| tr!("pick-tcp-in")),
+        Spec::new(Self::TcpOut, "tcp_out", 72, Figure, || tr!("col-tcp-out"))
+            .label(|| tr!("pick-tcp-out")),
+        Spec::new(Self::CommandLine, "command_line", 200, Text, || tr!("col-cmdline")),
+    ];
 }
 
 impl Col {
-    pub fn ascending(self) -> bool {
-        matches!(self, Col::Name | Col::Pid | Col::CommandLine)
-    }
-
-    pub fn defaults() -> Vec<Col> {
-        Col::ALL.into_iter().filter(|&c| c != Col::CommandLine && !c.reads_net()).collect()
-    }
-
     pub fn reads_net(self) -> bool {
         matches!(self, Col::Connections | Col::TcpIn | Col::TcpOut)
-    }
-
-    /// In `picked`'s order, each once, Name first whether picked or not.
-    pub fn shown(picked: impl IntoIterator<Item = Col>) -> Vec<Col> {
-        crate::selectcols::first_then(Col::Name, picked)
     }
 }
 

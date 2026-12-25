@@ -55,7 +55,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::accel::Accel;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::listview::{self, Branch, Column, Group, TreeRows, TreeStep};
+use reprisekit::controls::listview::{self, Branch, Group, TreeRows, TreeStep};
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::menubar::{Action, Bar, Key};
 
@@ -68,12 +68,10 @@ use reprisekit::tr;
 
 use apptree::{Col as TreeCol, NodeKey, Program};
 
-use columns::Column as ProcColumn;
+use columns::{Column as ProcColumn, Shown};
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
-use selectcols::PickCol;
 use state::{Sort, State};
-use svcpage::SvcCol;
 
 /// Ctrl+F and Ctrl+E: the keys that put the keyboard in the Services page's filter field.
 const FIND_KEYS: [Accel; 2] = [Accel::ctrl(0x66), Accel::ctrl(0x65)];
@@ -374,7 +372,7 @@ enum Act {
     Properties,
     Service(Verb),
     OpenLog,
-    Header(HeaderAct<PickCol>),
+    Header(HeaderAct<usize>),
     AllDetails(bool),
     About,
 }
@@ -428,8 +426,7 @@ pub struct TaskMgr {
     forest: apptree::Forest,
     lines: Vec<apptree::Line>,
     open: std::collections::HashSet<NodeKey>,
-    app_sort: (TreeCol, bool),
-    app_cols: Vec<TreeCol>,
+    app_cols: Shown<TreeCol>,
     /// The processes that showed a hint after their name ([`apptree::lines`]).
     hinted: HashSet<NodeKey>,
     requests: Option<instance::Requests>,
@@ -437,14 +434,11 @@ pub struct TaskMgr {
     proc_rows: Vec<ProcRow>,
     /// Process start times by pid, from the last snapshot.
     starts: HashMap<i32, u64>,
-    /// In order, and the widths a divider drag gave them.
-    columns: Vec<ProcColumn>,
-    widths: HashMap<ProcColumn, i32>,
+    columns: Shown<ProcColumn>,
     /// The Processes widths the last fit left, so a width that differs came from a divider drag.
     fitted: Vec<i32>,
     /// Image Name is to fill what the others leave.
     refit: bool,
-    sort: (ProcColumn, bool),
     all_users: bool,
     uid: u32,
     cpu: History,
@@ -547,8 +541,7 @@ impl TaskMgr {
             forest: apptree::Forest::default(),
             lines: Vec::new(),
             open: Default::default(),
-            app_sort: (TreeCol::Name, true),
-            app_cols: TreeCol::defaults(),
+            app_cols: Shown::new(),
             hinted: HashSet::new(),
             requests: None,
             end_task: worker::end_task,
@@ -565,11 +558,9 @@ impl TaskMgr {
             procs: List::new(Vec::new()),
             proc_rows: Vec::new(),
             starts: HashMap::new(),
-            columns: columns::defaults(),
-            widths: HashMap::new(),
+            columns: Shown { sort: (ProcColumn::Cpu, false), ..Shown::new() },
             fitted: Vec::new(),
             refit: false,
-            sort: (ProcColumn::Cpu, false),
             all_users: false,
             uid,
             cpu: History::new(HISTORY),
@@ -918,46 +909,24 @@ impl TaskMgr {
         self.speed = s.speed;
         self.per_core = s.per_core;
         self.tabs.open = Page::ALL.iter().position(|&p| p == s.page).unwrap_or(0);
-        if let Some(keys) = &s.columns {
-            self.columns = columns::shown(keys.iter().filter_map(|k| columns::by_key(k)));
-        }
-        if let Some(sort) = Sort::find(&s.proc_sort, columns::by_key) {
-            self.sort = sort;
-        }
-        if let Some(keys) = &s.app_columns {
-            self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::named(k)));
-        }
-        if let Some(sort) = Sort::find(&s.app_sort, TreeCol::named) {
-            self.app_sort = sort;
-        }
+        self.columns.restore(&s.columns, &s.proc_sort);
+        self.app_cols.restore(&s.app_columns, &s.app_sort);
         self.show_app_columns();
-        if let Some(keys) = &s.svc_columns {
-            let picked = keys.iter().filter_map(|k| SvcCol::named(k));
-            self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
-        }
-        if let Some(sort) = Sort::find(&s.svc_sort, SvcCol::named) {
-            self.svc.sort = sort;
-        }
-        self.svc.widths = (s.svc_widths.iter())
-            .filter_map(|(k, &w)| Some((SvcCol::named(k)?, kept_width(w))))
+        self.svc.cols.restore(&s.svc_columns, &s.svc_sort);
+        self.svc.cols.widths = (s.svc_widths.iter())
+            .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
             .collect();
         self.svc.system = s.system_services;
         self.show_svc_columns();
-        if let Some(keys) = &s.net_columns {
-            let picked = keys.iter().filter_map(|k| netpage::Col::named(k));
-            self.net.cols = selectcols::first_then(netpage::Col::Process, picked);
-        }
-        if let Some(sort) = Sort::find(&s.net_sort, netpage::Col::named) {
-            self.net.sort = sort;
-        }
-        self.net.show_columns();
+        self.net.cols.restore(&s.net_columns, &s.net_sort);
+        self.net.cols.show(&mut self.net.list.view);
         let user_col = |k: &str| userpage::COL_KEYS.iter().position(|&u| u == k);
         if let Some(sort) = Sort::find(&s.user_sort, user_col) {
             self.users.sort = sort;
             self.users.list.view.sort = Some(sort);
         }
         self.net.options = s.net_options;
-        self.widths = (s.widths.iter())
+        self.columns.widths = (s.widths.iter())
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
             .filter(|&(c, _)| c != ProcColumn::Name)
             .collect();
@@ -967,30 +936,33 @@ impl TaskMgr {
     }
 
     fn kept(&self) -> State {
-        let key = |c: &ProcColumn| columns::spec(*c).key.to_string();
-        let sort = |column: &str, ascending: bool| Some(Sort::new(column, ascending));
+        let (columns, proc_sort) = self.columns.kept();
+        let (app_columns, app_sort) = self.app_cols.kept();
+        let (svc_columns, svc_sort) = self.svc.cols.kept();
+        let (net_columns, net_sort) = self.net.cols.kept();
+        let (user_col, ascending) = self.users.sort;
         State {
             on_top: self.on_top,
             speed: self.speed,
             per_core: self.per_core,
             page: self.page(),
-            columns: (self.columns != columns::defaults())
-                .then(|| self.columns.iter().map(key).collect()),
-            widths: self.widths.iter().map(|(c, &w)| (key(c), w)).collect(),
-            app_columns: (self.app_cols != TreeCol::defaults())
-                .then(|| self.app_cols.iter().map(|c| c.name().to_string()).collect()),
-            svc_columns: (self.svc.cols != SvcCol::ALL)
-                .then(|| self.svc.cols.iter().map(|c| c.name().to_string()).collect()),
-            svc_widths: (self.svc.widths.iter()).map(|(c, &w)| (c.name().to_string(), w)).collect(),
+            columns,
+            widths: (self.columns.widths.iter())
+                .map(|(&c, &w)| (columns::spec(c).key.to_string(), w))
+                .collect(),
+            app_columns,
+            svc_columns,
+            svc_widths: (self.svc.cols.widths.iter())
+                .map(|(&c, &w)| (columns::spec(c).key.to_string(), w))
+                .collect(),
             system_services: self.svc.system,
-            net_columns: (self.net.cols != netpage::Col::defaults())
-                .then(|| self.net.cols.iter().map(|c| c.name().to_string()).collect()),
+            net_columns,
             net_options: self.net.options,
-            app_sort: sort(self.app_sort.0.name(), self.app_sort.1),
-            proc_sort: sort(columns::spec(self.sort.0).key, self.sort.1),
-            net_sort: sort(self.net.sort.0.name(), self.net.sort.1),
-            svc_sort: sort(self.svc.sort.0.name(), self.svc.sort.1),
-            user_sort: sort(userpage::COL_KEYS[self.users.sort.0], self.users.sort.1),
+            app_sort,
+            proc_sort,
+            net_sort,
+            svc_sort,
+            user_sort: Some(Sort::new(userpage::COL_KEYS[user_col], ascending)),
         }
     }
 
@@ -1005,47 +977,20 @@ impl TaskMgr {
         }
     }
 
-    /// The sort falls back to Image Name when its column goes.
     fn show_columns(&mut self) {
-        if !self.columns.contains(&self.sort.0) {
-            self.sort = (ProcColumn::Name, true);
-        }
-        self.procs.view.columns = (self.columns.iter())
-            .map(|&c| {
-                let s = columns::spec(c);
-                Column {
-                    right: s.right,
-                    percent: matches!(c, ProcColumn::Cpu | ProcColumn::Gpu),
-                    ..Column::new(&(s.title)(), self.widths.get(&c).copied().unwrap_or(s.width))
-                }
-            })
-            .collect();
-        let at = self.columns.iter().position(|&c| c == self.sort.0);
-        self.procs.view.sort = at.map(|i| (i, self.sort.1));
+        self.columns.show(&mut self.procs.view);
         self.fitted.clear();
         self.want_readings();
         self.refresh_procs();
         self.refit = true;
     }
 
-    /// The sort falls back to Name when its column goes.
     fn show_app_columns(&mut self) {
-        if !self.app_cols.contains(&self.app_sort.0) {
-            self.app_sort = (TreeCol::Name, true);
-        }
         let v = &mut self.apps.view;
-        v.columns = (self.app_cols.iter())
-            .map(|&c| Column {
-                right: !matches!(c, TreeCol::Name | TreeCol::CommandLine),
-                percent: matches!(c, TreeCol::Cpu | TreeCol::Gpu),
-                ..Column::new(&tree_title(c), tree_width(c))
-            })
-            .collect();
-        let at = self.app_cols.iter().position(|&c| c == self.app_sort.0);
-        v.sort = at.map(|i| (i, self.app_sort.1));
+        self.app_cols.show(v);
         v.arrow_room = None;
         for ((row, _), l) in v.rows.0.iter_mut().zip(&self.lines) {
-            row.cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
+            row.cells = self.app_cols.order.iter().map(|&c| l.cell(c)).collect();
         }
         self.want_readings();
         self.refit = true;
@@ -1054,15 +999,15 @@ impl TaskMgr {
     /// Keeps the widths the user gave the columns, but not the one that fills the rest, and refits
     /// it.
     fn note_widths(&mut self) {
-        let cols = self.columns.iter().zip(&self.procs.view.columns);
+        let cols = self.columns.order.iter().zip(&self.procs.view.columns);
         let mut dragged = self.svc.note_widths();
         for (i, (c, col)) in cols.enumerate().skip(1) {
-            let own = (self.widths.get(c).copied()).unwrap_or(columns::spec(*c).width);
+            let own = (self.columns.widths.get(c).copied()).unwrap_or(columns::spec(*c).width);
             if self.fitted.get(i).copied().unwrap_or(own) == col.width {
                 continue;
             }
             dragged = true;
-            self.widths.insert(*c, col.width);
+            self.columns.widths.insert(*c, col.width);
         }
         self.refit |= dragged;
         self.persist();
@@ -1093,7 +1038,7 @@ impl TaskMgr {
         let cm = ctx.theme.controls();
         self.apps.view.fill_beside_bar(0, near(lay.apps_list), &cm);
         if let Some(name) = self.apps.view.columns.first_mut() {
-            name.width = name.width.max(NAME_MIN);
+            name.width = name.width.max(columns::spec(TreeCol::Name).width);
         }
         self.svc.fit(near(svc_list), svc_list, ctx);
         self.users.list.fill(userpage::FULL_NAME, near(r), ctx);
@@ -1101,20 +1046,20 @@ impl TaskMgr {
         fill.width = fill.width.max(userpage::FULL_NAME_W);
         self.net.list.view.fill_beside_bar(0, near(net_list), &cm);
         let process = &mut self.net.list.view.columns[0];
-        process.width = process.width.max(netpage::Col::Process.width());
+        process.width = process.width.max(columns::spec(netpage::Col::Process).width);
         // A column keeps the width a drag gave it, else is at least its title's. Image Name fills
         // the rest; past the floors the list scrolls sideways.
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let pid = pid_width(ctx);
         let sorted = self.procs.view.sort.map(|(i, _)| i);
-        let cols = self.columns.iter().zip(&mut self.procs.view.columns);
+        let cols = self.columns.order.iter().zip(&mut self.procs.view.columns);
         for (i, (c, col)) in cols.enumerate() {
             let title = if sorted == Some(i) {
                 listview::sorted_title_width(col, &ctx.text, &p, px, ctx.theme.text)
             } else {
                 listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text)
             };
-            col.width = match self.widths.get(c) {
+            col.width = match self.columns.widths.get(c) {
                 Some(&dragged) if i > 0 => dragged,
                 _ if *c == ProcColumn::Pid => pid.max(title),
                 _ => columns::spec(*c).width.max(title),
@@ -1184,9 +1129,9 @@ impl TaskMgr {
 
     fn want_readings(&self) {
         let apps = self.page() == Page::Applications;
-        let disk = self.columns.iter().any(|c| c.reads_disk());
+        let disk = self.columns.order.iter().any(|c| c.reads_disk());
         self.send(worker::Cmd::Disk(apps || disk));
-        let drm = self.columns.iter().any(|c| c.reads_drm());
+        let drm = self.columns.order.iter().any(|c| c.reads_drm());
         let sheets = self.details.iter().any(|s| !s.ended);
         self.send(worker::Cmd::Gpu(apps || drm || sheets));
         self.send(worker::Cmd::Programs(apps));
@@ -1196,8 +1141,8 @@ impl TaskMgr {
     fn wants_net(&self) -> bool {
         let apps = self.page() == Page::Applications;
         self.page() == Page::Networking
-            || self.columns.iter().any(|c| c.reads_net())
-            || (apps && self.app_cols.iter().any(|c| c.reads_net()))
+            || self.columns.order.iter().any(|c| c.reads_net())
+            || (apps && self.app_cols.order.iter().any(|c| c.reads_net()))
     }
 
     fn send(&self, cmd: worker::Cmd) {
@@ -1305,12 +1250,12 @@ impl TaskMgr {
 
     /// `keep` stays selected while it shows.
     fn relines(&mut self, keep: Option<NodeKey>, ctx: &mut Ctx) {
-        let commands = self.app_cols.contains(&TreeCol::CommandLine);
+        let commands = self.app_cols.order.contains(&TreeCol::CommandLine);
         let (lines, at) = apptree::lines(
             &self.forest,
             &self.snap.procs,
             &self.open,
-            self.app_sort,
+            self.app_cols.sort,
             commands,
             &mut self.hinted,
         );
@@ -1320,7 +1265,7 @@ impl TaskMgr {
                 let icon = self.lines[i].icon.clone();
                 let l = &self.lines[i];
                 let branch = Branch { depth: l.depth, open: l.open };
-                let cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
+                let cells = self.app_cols.order.iter().map(|&c| l.cell(c)).collect();
                 let row = listview::Row { icon: icon.and_then(|n| self.icon(&n, ctx)), cells };
                 (row, branch)
             })
@@ -1368,15 +1313,15 @@ impl TaskMgr {
             TreeCol::Gpu => busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
             TreeCol::GpuMemory => pct(vram_used, vram_total),
         };
-        for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols) {
-            col.title = tree_title(c);
+        for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols.order) {
+            col.title = (columns::spec(c).title)();
             col.figure = total(c).map(|f| {
                 tr!("details-percent", percent = ((f * 100.0).round() as u64).to_string())
             });
         }
         let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
-        let pid = self.app_cols.iter().position(|&c| c == TreeCol::Pid);
+        let pid = self.app_cols.order.iter().position(|&c| c == TreeCol::Pid);
         if let Some(col) = pid.and_then(|i| self.apps.view.columns.get_mut(i)) {
             col.width = col.width.max(pid_width(ctx));
         }
@@ -1385,15 +1330,7 @@ impl TaskMgr {
     }
 
     fn sort_apps(&mut self, col: usize, ctx: &mut Ctx) {
-        let Some(&c) = self.app_cols.get(col) else {
-            return;
-        };
-        let ascending = match self.app_sort {
-            (old, asc) if old == c => !asc,
-            _ => c.ascending(),
-        };
-        self.app_sort = (c, ascending);
-        self.apps.view.sort = Some((col, ascending));
+        self.app_cols.sort_by(col, &mut self.apps.view);
         let keep = self.selected_line().map(|l| l.key.clone());
         self.relines(keep, ctx);
         self.persist();
@@ -1448,11 +1385,11 @@ impl TaskMgr {
             .filter(|p| self.all_users || p.uid == self.uid)
             .cloned()
             .collect();
-        columns::sort(&mut rows, self.sort.0, self.sort.1);
+        columns::sort(&mut rows, self.columns.sort.0, self.columns.sort.1);
         self.procs.view.rows = (rows.iter())
             .map(|p| listview::Row {
                 icon: None,
-                cells: self.columns.iter().map(|&c| columns::text(c, p)).collect(),
+                cells: self.columns.order.iter().map(|&c| columns::text(c, p)).collect(),
             })
             .collect();
         self.proc_rows = rows;
@@ -1964,18 +1901,10 @@ impl TaskMgr {
     }
 
     fn sort_by(&mut self, col: usize) {
-        let Some(&c) = self.columns.get(col) else {
-            return;
-        };
-        let ascending = match self.sort {
-            (old, asc) if old == c => !asc,
-            _ => columns::spec(c).ascending,
-        };
-        self.sort = (c, ascending);
         let was = self.procs.view.sort.map(|(i, _)| i);
         // A column's floor is its sorted title's width while it has the arrow.
         self.refit |= was != Some(col);
-        self.procs.view.sort = Some((col, ascending));
+        self.columns.sort_by(col, &mut self.procs.view);
         self.refresh_procs();
         self.persist();
     }
@@ -2572,39 +2501,6 @@ fn pid_width(ctx: &Ctx) -> i32 {
     listview::cell_width(PID_MAX, &ctx.text, px, u)
 }
 
-fn tree_width(c: TreeCol) -> i32 {
-    match c {
-        TreeCol::Name => NAME_MIN,
-        TreeCol::Pid => 48,
-        TreeCol::Cpu | TreeCol::Gpu => 44,
-        TreeCol::Memory | TreeCol::GpuMemory => 72,
-        TreeCol::Connections | TreeCol::TcpIn | TreeCol::TcpOut => 72,
-        TreeCol::Swap => 56,
-        TreeCol::Disk => 60,
-        TreeCol::CommandLine => 200,
-    }
-}
-
-/// The narrowest the Applications Name column fits into, at 100%.
-const NAME_MIN: i32 = 120;
-
-fn tree_title(c: TreeCol) -> String {
-    match c {
-        TreeCol::Name => tr!("details-col-name"),
-        TreeCol::Pid => tr!("col-pid"),
-        TreeCol::Cpu => tr!("col-cpu"),
-        TreeCol::Memory => tr!("device-memory"),
-        TreeCol::Swap => tr!("col-swap"),
-        TreeCol::Disk => tr!("col-disk"),
-        TreeCol::Gpu => tr!("col-gpu"),
-        TreeCol::GpuMemory => tr!("col-gpu-memory"),
-        TreeCol::Connections => tr!("col-connections"),
-        TreeCol::TcpIn => tr!("col-tcp-in"),
-        TreeCol::TcpOut => tr!("col-tcp-out"),
-        TreeCol::CommandLine => tr!("col-cmdline"),
-    }
-}
-
 fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
     let text =
         if asked { tr!("end-now-asked", name = name) } else { tr!("end-now-hung", name = name) };
@@ -2675,11 +2571,11 @@ impl App for TaskMgr {
         self.net.hosts.wake = Some(waker.clone());
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
-            s.disk = apps || self.columns.iter().any(|c| c.reads_disk());
+            s.disk = apps || self.columns.order.iter().any(|c| c.reads_disk());
             s.programs = apps;
             s.net = self.wants_net();
             if let Some(d) = s.devices.as_mut() {
-                d.proc_gpu = apps || self.columns.iter().any(|c| c.reads_drm());
+                d.proc_gpu = apps || self.columns.order.iter().any(|c| c.reads_drm());
             }
             self.worker = Some(worker::spawn(s, move || waker.wake()));
             self.follow_visibility();

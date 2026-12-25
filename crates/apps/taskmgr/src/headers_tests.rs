@@ -1,6 +1,7 @@
 use super::*;
-use crate::pages;
+use crate::columns::spec;
 use crate::tests::{ctx, key, loaded, open, services_mgr};
+use crate::{columns, pages};
 use repriseapp::{App, BTN_LEFT, BTN_RIGHT, Event, MAIN, Mods, PointerInput};
 use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
@@ -112,10 +113,10 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
 fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
-    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
-    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
+    t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
+    t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
     assert_eq!(
-        t.svc.cols,
+        t.svc.cols.order,
         [SvcCol::Name, SvcCol::Status, SvcCol::Startup, SvcCol::Group, SvcCol::Description]
     );
     let cells = &t.svc.list.view.rows[0].cells;
@@ -129,8 +130,8 @@ fn more_opens_select_columns_for_the_list_it_was_opened_on() {
     t.header_act(HeaderAct::More, &mut ctx);
     assert_eq!(t.pick_for, Page::Services);
     let rows = t.pick.as_mut().expect("Select Columns opens").rows();
-    assert_eq!(rows.len(), SvcCol::ALL.len());
-    assert_eq!(rows[0], (PickCol::Svc(SvcCol::Name), true, None));
+    assert_eq!(rows.len(), SvcCol::SPECS.len());
+    assert_eq!(rows[0], (at(SvcCol::Name), true, None));
 }
 
 #[test]
@@ -195,18 +196,18 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
     let mut t = services_mgr(&mut ctx);
     pages::follow_form(&mut t, &ctx);
     let width = |t: &TaskMgr, c: SvcCol| {
-        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
         t.svc.list.view.columns[i].width
     };
     t.svc.list.view.columns[2].width = 111;
     t.move_list_column(Page::Services, 4, 1, &mut ctx);
     assert_eq!(
-        t.svc.cols,
+        t.svc.cols.order,
         [SvcCol::Name, SvcCol::Group, SvcCol::Description, SvcCol::Status, SvcCol::Startup]
     );
     assert_eq!(width(&t, SvcCol::Status), 111, "a move keeps Status' width");
-    assert_eq!(width(&t, SvcCol::Group), SvcCol::Group.width(), "Group keeps its own width");
-    t.header_act(HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)), &mut ctx);
+    assert_eq!(width(&t, SvcCol::Group), spec(SvcCol::Group).width, "Group keeps its own width");
+    t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
     assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
 }
 
@@ -216,28 +217,28 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
     let mut t = services_mgr(&mut ctx);
     pages::follow_form(&mut t, &ctx);
     let width = |t: &TaskMgr, c: SvcCol| {
-        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
         t.svc.list.view.columns[i].width
     };
-    assert_eq!(t.svc.cols.last(), Some(&SvcCol::Group));
-    let last = t.svc.cols.len() - 1;
+    assert_eq!(t.svc.cols.order.last(), Some(&SvcCol::Group));
+    let last = t.svc.cols.order.len() - 1;
     t.svc.list.view.columns[last].width = 111;
     t.move_list_column(Page::Services, 2, 3, &mut ctx);
     pages::follow_form(&mut t, &ctx);
     assert_eq!(width(&t, SvcCol::Group), 111, "a move keeps Group's dragged width");
-    let toggle = || HeaderAct::Toggle(PickCol::Svc(SvcCol::Description));
+    let toggle = || HeaderAct::Toggle(at(SvcCol::Description));
     t.header_act(toggle(), &mut ctx);
     pages::follow_form(&mut t, &ctx);
     assert!(
-        width(&t, SvcCol::Name) > SvcCol::Name.width(),
+        width(&t, SvcCol::Name) > spec(SvcCol::Name).width,
         "Name fills while Description is hidden"
     );
     t.header_act(toggle(), &mut ctx);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(t.svc.cols.last(), Some(&SvcCol::Description));
-    assert_eq!(width(&t, SvcCol::Name), SvcCol::Name.width());
+    assert_eq!(t.svc.cols.order.last(), Some(&SvcCol::Description));
+    assert_eq!(width(&t, SvcCol::Name), spec(SvcCol::Name).width);
     assert!(
-        width(&t, SvcCol::Description) > SvcCol::Description.width(),
+        width(&t, SvcCol::Description) > spec(SvcCol::Description).width,
         "Description fills again"
     );
     assert_eq!(width(&t, SvcCol::Group), 111, "and so does a toggle");
@@ -256,7 +257,7 @@ fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
     pages::follow_form(&mut t, &ctx);
     let fitted = t.procs.view.columns[1].width;
     assert!(fitted < 140, "PID narrows to its title and cells: {fitted}");
-    assert_eq!(t.widths.get(&columns::Column::Pid), Some(&fitted));
+    assert_eq!(t.columns.widths.get(&columns::Column::Pid), Some(&fitted));
     let mut again = loaded(&mut ctx);
     again.restore(path);
     open(&mut again, &mut ctx, Page::Processes);
@@ -276,7 +277,7 @@ fn services_widths_and_show_system_services_are_kept_across_a_restart() {
     assert!(!t.svc.system);
     t.set_system_services(true);
     let width = |t: &TaskMgr, c: SvcCol| {
-        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
         t.svc.list.view.columns[i].width
     };
     // Name and Status as a divider drag leaves them.
@@ -292,10 +293,10 @@ fn services_widths_and_show_system_services_are_kept_across_a_restart() {
     assert_eq!(width(&again, SvcCol::Name), 210);
     assert_eq!(width(&again, SvcCol::Status), 130);
     assert_eq!(
-        again.svc.widths.len(),
+        again.svc.cols.widths.len(),
         2,
         "the columns the user left alone keep no width: {:?}",
-        again.svc.widths
+        again.svc.cols.widths
     );
     let kept = std::fs::read_to_string(&path).unwrap();
     assert!(!kept.contains("description"), "{kept}");
@@ -311,9 +312,9 @@ fn a_damaged_kept_width_is_held_to_what_a_list_can_show() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.restore(path);
-    assert_eq!(t.widths[&columns::Column::Pid], 10_000);
-    assert_eq!(t.widths[&columns::Column::Cpu], listview::MIN_COL_W);
-    assert_eq!(t.svc.widths[&SvcCol::Status], 10_000);
+    assert_eq!(t.columns.widths[&columns::Column::Pid], 10_000);
+    assert_eq!(t.columns.widths[&columns::Column::Cpu], listview::MIN_COL_W);
+    assert_eq!(t.svc.cols.widths[&SvcCol::Status], 10_000);
     for page in [Page::Processes, Page::Services] {
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);
@@ -329,7 +330,7 @@ fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
     let mut t = services_mgr(&mut ctx);
     t.restore(path);
     open(&mut t, &mut ctx, Page::Services);
-    assert_eq!(t.svc.cols, [SvcCol::Name, SvcCol::Status]);
+    assert_eq!(t.svc.cols.order, [SvcCol::Name, SvcCol::Status]);
     assert_eq!(titles(&t), ["Name", "Status"]);
     assert_eq!(t.svc.list.view.rows[0].cells, ["pipewire", "Running"]);
 }
@@ -344,7 +345,7 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     t.take(crate::netpage::tests::with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     for c in [NetCol::Rtt, NetCol::RemoteHost] {
-        t.header_act(HeaderAct::Toggle(PickCol::Net(c)), &mut ctx);
+        t.header_act(HeaderAct::Toggle(at(c)), &mut ctx);
     }
     assert_eq!(titles(&t)[10..], ["Round Trip", "Remote Host"]);
     assert_eq!(t.net.list.view.rows[0].cells[10], "24.0 ms", "the cells follow");
@@ -352,13 +353,13 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     t.event(MAIN, crate::tests::alt('g'), &mut ctx);
     let mut again = loaded(&mut ctx);
     again.restore(path.clone());
-    assert_eq!(again.net.cols, t.net.cols, "a restart keeps the columns");
+    assert_eq!(again.net.cols.order, t.net.cols.order, "a restart keeps the columns");
     assert_eq!(again.net.options, t.net.options, "and the check boxes");
     assert!(again.net.options.hide_listening && again.net.options.group);
     std::fs::write(&path, "speed = \"low\"\n").unwrap();
     let mut old = loaded(&mut ctx);
     old.restore(path);
-    assert_eq!(old.net.cols, NetCol::defaults());
+    assert_eq!(old.net.cols.order, Shown::new().order);
     assert_eq!(old.net.options, crate::netpage::Options::default());
 }
 
@@ -377,7 +378,9 @@ fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
     t.sort_services(1);
     t.sort_users(3);
     open(&mut t, &mut ctx, Page::Users);
-    let sorts = |t: &TaskMgr| (t.app_sort, t.sort, t.net.sort, t.svc.sort, t.users.sort);
+    let sorts = |t: &TaskMgr| {
+        (t.app_cols.sort, t.columns.sort, t.net.cols.sort, t.svc.cols.sort, t.users.sort)
+    };
     let (now, fresh) = (sorts(&t), sorts(&loaded(&mut ctx)));
     assert!(
         now.0 != fresh.0
