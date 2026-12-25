@@ -122,7 +122,7 @@ fn watcher(root: &Path, reader: Reader) -> Watcher {
     let root = root.to_path_buf();
     Watcher::new(std::sync::Arc::new(move |key @ (pid, start), tick: Tick| {
         let sockets = tick.sockets.as_deref();
-        let mut r = reader.read(&root, pid, start, tick.uptime, sockets)?;
+        let mut r = reader.read(&root, pid, start, tick.uptime, sockets, tick.memory)?;
         if let Some(link) = &tick.helper {
             elevated::fill(link, &root, key, &mut r, sockets);
         }
@@ -140,10 +140,12 @@ pub fn uptime(root: &Path) -> Option<u64> {
 pub type Key = (i32, u64);
 
 /// `sockets`: its sheet shows the Files and network tab, which names sockets from the list.
+/// `memory`: it wants the memory split, for which the kernel walks every page of the process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Watch {
     pub key: Key,
     pub sockets: bool,
+    pub memory: bool,
 }
 
 pub struct Sampler {
@@ -284,7 +286,7 @@ impl Sampler {
             .map(|w| {
                 let sockets = sockets.as_ref().filter(|_| w.sockets).cloned();
                 let helper = helper.clone();
-                (w.key, Tick { uptime, sockets, helper })
+                (w.key, Tick { uptime, sockets, memory: w.memory, helper })
             })
             .collect();
         let asked = self.watcher.ask(asks);
@@ -672,7 +674,8 @@ mod tests {
             LISTS.fetch_add(1, SeqCst);
             Ok(Vec::new())
         };
-        let watch = |sockets| [(10, 5), (11, 6)].map(|key| Watch { key, sockets }).to_vec();
+        let watch =
+            |sockets| [(10, 5), (11, 6)].map(|key| Watch { key, sockets, memory: false }).to_vec();
         s.watch = watch(false);
         s.sample();
         assert_eq!(LISTS.load(SeqCst), 0, "no sheet shows its sockets");
@@ -708,7 +711,7 @@ mod tests {
             SEEN.store(LISTS.load(SeqCst), SeqCst);
             Some(Reading::default())
         }));
-        s.watch = vec![Watch { key: (10, 5), sockets: false }];
+        s.watch = vec![Watch { key: (10, 5), sockets: false, memory: false }];
         s.net = true;
         s.sample();
         assert_eq!(
@@ -736,7 +739,7 @@ mod tests {
             Some(Reading::default())
         }));
         let (stuck, fine) = ((10, 5), (11, 6));
-        let watch = |key| Watch { key, sockets: false };
+        let watch = |key| Watch { key, sockets: false, memory: false };
         s.watch = vec![watch(stuck), watch(fine)];
         let mut fine_read = 0;
         for _ in 0..3 {

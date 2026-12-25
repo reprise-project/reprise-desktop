@@ -423,7 +423,7 @@ pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option
         (matches!(r.exe, Got::Denied), Fields::EXE),
         (matches!(r.cwd, Got::Denied), Fields::CWD),
         (matches!(r.io, Got::Denied), Fields::IO),
-        (matches!(r.rollup, Got::Denied), Fields::MEMORY),
+        (matches!(r.rollup, Some(Got::Denied)), Fields::MEMORY),
         (matches!(r.files, Got::Denied), Fields::FILES),
     ];
     let Some(fields) =
@@ -474,13 +474,13 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     if let (Got::Denied, Some(io)) = (&r.io, f.io) {
         r.io = Got::Value(IoBytes { read: io.read_bytes, write: io.write_bytes });
     }
-    if let (Got::Denied, Some(m)) = (&r.rollup, f.memory) {
-        r.rollup = Got::Value(Rollup {
+    if let (Some(Got::Denied), Some(m)) = (&r.rollup, f.memory) {
+        r.rollup = Some(Got::Value(Rollup {
             rss: m.rss,
             pss: m.pss,
             private: m.private_clean.saturating_add(m.private_dirty),
             shared: m.shared_clean.saturating_add(m.shared_dirty),
-        });
+        }));
     }
     if let (Got::Denied, Some(files)) = (&r.files, f.files) {
         let files = (files.into_iter())
@@ -679,7 +679,7 @@ pub(crate) mod tests {
             exe: Got::Denied,
             cwd: Got::Denied,
             io: Got::Denied,
-            rollup: Got::Denied,
+            rollup: Some(Got::Denied),
             files: Got::Denied,
             ..Reading::default()
         };
@@ -694,7 +694,7 @@ pub(crate) mod tests {
         assert_eq!(got.cwd, Got::Value("/".into()));
         assert_eq!(got.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
         let split = Rollup { rss: 300, pss: 200, private: 120, shared: 15 };
-        assert_eq!(got.rollup, Got::Value(split));
+        assert_eq!(got.rollup, Some(Got::Value(split)));
         let Got::Value(files) = &got.files else {
             panic!("the helper lists its files");
         };

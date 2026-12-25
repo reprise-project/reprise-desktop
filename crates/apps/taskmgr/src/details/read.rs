@@ -326,7 +326,8 @@ pub struct Reading {
     pub unit: Option<String>,
     pub sandbox: Got<Sandbox>,
     pub status: Status,
-    pub rollup: Got<Rollup>,
+    /// None while no tab shows it.
+    pub rollup: Option<Got<Rollup>>,
     pub io: Got<IoBytes>,
     pub oom_score: Option<u32>,
     pub threads: Got<Vec<Thread>>,
@@ -378,6 +379,7 @@ impl Reader {
         start: u64,
         uptime: u64,
         sockets: Option<&Sockets>,
+        memory: bool,
     ) -> Option<Reading> {
         let dir = root.join(pid.to_string());
         let fd = Dir::open(&dir).ok()?;
@@ -385,7 +387,7 @@ impl Reader {
             let s = procfs::parse_stat(&procfs::stat_text(&fd.bytes(c"stat").ok()?))?;
             (s.start == start).then_some(s)
         };
-        let comm = stat()?.comm;
+        let procfs::Stat { comm, kernel, .. } = stat()?;
         let text = |name: &CStr| fd.text(name);
         let status = text(c"status").map(|s| parse_status(&s)).unwrap_or_default();
         let argv = (fd.file(c"cmdline"))
@@ -396,11 +398,12 @@ impl Reader {
             })
             .unwrap_or_default();
         let nested = status.nested;
-        let exe = Got::of(fd.link(c"exe"));
+        // `/proc` refuses a kernel thread's link before it says that there is none.
+        let exe = if kernel { Got::Absent } else { Got::of(fd.link(c"exe")) };
         let cwd = Got::of(fd.link(c"cwd"));
         let unit = text(c"cgroup").ok().and_then(|c| parse_unit(&c));
         let sandbox = sandbox((self.placement)(pid), nested, nested && fd.contained());
-        let rollup = Got::of(text(c"smaps_rollup")).and_then(|s| parse_rollup(&s));
+        let rollup = memory.then(|| Got::of(text(c"smaps_rollup")).and_then(|s| parse_rollup(&s)));
         let io = Got::of(text(c"io")).and_then(|s| procfs::parse_io(&s));
         let oom_score = text(c"oom_score").ok().and_then(|s| parse_oom_score(&s));
         let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
@@ -549,7 +552,7 @@ mod tests {
         std::fs::write(dir.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
         std::os::unix::fs::symlink("/usr/bin/foot", dir.join("exe")).unwrap();
         std::fs::write(root.path().join("stat"), "cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap();
-        let r = reader().read(root.path(), 4242, 98765, 1500, None).unwrap();
+        let r = reader().read(root.path(), 4242, 98765, 1500, None, true).unwrap();
         assert_eq!(
             r.cpu_total,
             procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap().0.total,
@@ -566,15 +569,20 @@ mod tests {
         assert_eq!(r.unit.as_deref(), Some("foot.service"));
         assert_eq!(r.sandbox, Got::Value(Sandbox::None));
         assert_eq!(r.status.rss, Some(51200));
-        assert_eq!(r.rollup, Got::Value(parse_rollup(ROLLUP).unwrap()));
+        assert_eq!(r.rollup, Some(Got::Value(parse_rollup(ROLLUP).unwrap())));
+        let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
+        assert_eq!(r.rollup, None, "no tab shows it");
+        std::fs::write(dir.join("stat"), stat.replace(" 4194560 ", " 2129984 ")).unwrap();
+        let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
+        assert_eq!(r.exe, Got::Absent, "a kernel thread has no program file");
         assert_eq!(r.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
         assert_eq!(r.oom_score, Some(667));
         assert_eq!(
-            reader().read(root.path(), 4242, 1, 1500, None),
+            reader().read(root.path(), 4242, 1, 1500, None, true),
             None,
             "another start is another process"
         );
-        assert_eq!(reader().read(root.path(), 99, 0, 1500, None), None);
+        assert_eq!(reader().read(root.path(), 99, 0, 1500, None, true), None);
     }
 
     #[test]
@@ -594,7 +602,7 @@ mod tests {
         let mut cmdline = "/tmp/п\0-cp\0".as_bytes().to_vec();
         cmdline.resize(1 << 20, b'x');
         std::fs::write(dir.join("cmdline"), cmdline).unwrap();
-        let r = reader().read(root.path(), 42, 500, 1500, None).unwrap();
+        let r = reader().read(root.path(), 42, 500, 1500, None, true).unwrap();
         assert_eq!(
             r.status.rss,
             Some(51200),
@@ -614,7 +622,7 @@ mod tests {
         let title = "/usr/lib/chromium/chromium --type=renderer --crashpad-handler-pid=12 \
                      --user-data-dir=/tmp/c\0";
         std::fs::write(dir.join("cmdline"), title).unwrap();
-        let r = reader().read(root.path(), 4243, 500, 1500, None).unwrap();
+        let r = reader().read(root.path(), 4243, 500, 1500, None, true).unwrap();
         assert_eq!(
             r.argv,
             [
@@ -638,11 +646,11 @@ mod tests {
         if me == 0 || me == owner {
             return;
         }
-        let r = reader().read(Path::new("/proc"), 1, start, 0, None).unwrap();
+        let r = reader().read(Path::new("/proc"), 1, start, 0, None, true).unwrap();
         assert_eq!(r.exe, Got::Denied);
         assert_eq!(r.cwd, Got::Denied);
         assert_eq!(r.io, Got::Denied);
-        assert_eq!(r.rollup, Got::Denied);
+        assert_eq!(r.rollup, Some(Got::Denied));
         assert_eq!(r.files, Got::Denied);
         assert!(
             matches!(r.threads, Got::Value(ref t) if !t.is_empty()),

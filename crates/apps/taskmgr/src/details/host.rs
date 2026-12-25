@@ -12,6 +12,16 @@ use super::{Outcome, Sheet, Tab};
 use crate::sample::{ProcRow, Watch};
 use crate::{Page, TaskMgr, worker};
 
+/// The first reading takes the memory too, for a process that ends before Performance opens.
+fn watch(s: &Sheet) -> Watch {
+    let tab = s.tab();
+    Watch {
+        key: s.key,
+        sockets: tab == Some(Tab::Files),
+        memory: tab == Some(Tab::Performance) || !s.had_reading,
+    }
+}
+
 impl TaskMgr {
     /// On the selected process, the selected program's process (the one Go To Process selects), or
     /// the process holding the selected socket.
@@ -49,10 +59,7 @@ impl TaskMgr {
     }
 
     fn watch_details(&self) {
-        let watch = (self.details.iter())
-            .filter(|s| !s.ended)
-            .map(|s| Watch { key: s.key, sockets: s.list_tab() == Some(Tab::Files) })
-            .collect();
+        let watch = self.details.iter().filter(|s| !s.ended).map(watch).collect();
         self.send(worker::Cmd::Watch(watch));
         self.want_readings();
     }
@@ -60,14 +67,16 @@ impl TaskMgr {
     /// A sheet without a reading ends once its list row goes, unless the whole list came out empty,
     /// as a failed `/proc` read gives.
     pub(crate) fn feed_details(&mut self, now: Instant) {
-        let mut ended = false;
+        let mut changed = false;
         let snap = &self.snap;
         for s in self.details.iter_mut().filter(|s| !s.ended) {
             let row = (snap.procs.iter()).find(|p| (p.pid, p.start) == s.key);
             match (snap.details.get(&s.key), row) {
                 (Some(Some(r)), row) => {
                     let parent = (snap.procs.iter()).find(|p| p.pid == r.ppid);
+                    let was = watch(s);
                     s.update(now, r, row, parent);
+                    changed |= watch(s) != was;
                 }
                 (None, Some(row)) => {
                     let parent = (snap.procs.iter()).find(|p| p.pid == row.ppid);
@@ -76,11 +85,11 @@ impl TaskMgr {
                 (None, None) if snap.procs.is_empty() => {}
                 (Some(None), _) | (None, None) => {
                     s.end();
-                    ended = true;
+                    changed = true;
                 }
             }
         }
-        if ended {
+        if changed {
             self.watch_details();
         }
     }
@@ -100,8 +109,7 @@ impl TaskMgr {
             return Reply::none();
         };
         let s = &mut self.details[i];
-        let files = |s: &Sheet| s.list_tab() == Some(Tab::Files);
-        let had_files = files(s);
+        let was = watch(s);
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
             ev => match s.list_input(&ev, ctx) {
@@ -118,9 +126,10 @@ impl TaskMgr {
             },
         };
         s.sync_lists();
-        if files(s) != had_files && !s.ended {
+        let now = watch(s);
+        if now != was && !s.ended {
             self.watch_details();
-            if !had_files {
+            if now.sockets || now.memory {
                 self.send(worker::Cmd::Now);
             }
         }
