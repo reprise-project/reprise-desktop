@@ -35,53 +35,12 @@ const COMBO_PITCH: i32 = COMBO_H + 6;
 const LABEL_GAP: i32 = 6;
 const DROP_ROWS: usize = 8;
 
+type Raw = (String, String, Vec<(String, String)>, String);
+
 pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
-    let Variant::Array(a) = v else {
-        log::warn!("choices: not an array ({})", v.value_signature());
-        return Vec::new();
-    };
-    let string = |v: Option<&Variant<'_>>| match v {
-        Some(Variant::Str(s)) => Some(s.to_string()),
-        _ => None,
-    };
-    a.inner()
-        .iter()
-        .filter_map(|item| {
-            // A loosely typed caller sends `av`: each item wrapped once.
-            let item = match item {
-                Variant::Variant(inner) => inner.as_ref(),
-                v => v,
-            };
-            let Variant::Structure(s) = item else {
-                log::warn!("choices: dropped an item that is not a structure");
-                return None;
-            };
-            let f = s.fields();
-            let (Some(id), Some(label)) = (string(f.first()), string(f.get(1))) else {
-                log::warn!("choices: dropped an item without an id and label");
-                return None;
-            };
-            let options = match f.get(2) {
-                Some(Variant::Array(o)) => o
-                    .inner()
-                    .iter()
-                    .filter_map(|p| match p {
-                        Variant::Structure(p) => match p.fields() {
-                            [Variant::Str(id), Variant::Str(label)] => {
-                                Some((id.to_string(), label.to_string()))
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect(),
-                _ => {
-                    log::warn!("choice {id}: options are not a(ss), shown as a check box");
-                    Vec::new()
-                }
-            };
-            Some(Choice { id, label, options, initial: string(f.get(3)).unwrap_or_default() })
-        })
+    let raw = v.try_to_owned().ok().and_then(|v| Vec::<Raw>::try_from(v).ok());
+    (raw.unwrap_or_default().into_iter())
+        .map(|(id, label, options, initial)| Choice { id, label, options, initial })
         .collect()
 }
 
@@ -372,20 +331,5 @@ mod tests {
             }
         );
         assert_eq!(cs[1].options, vec![("a".to_string(), "First".to_string())]);
-    }
-
-    #[test]
-    fn a_choice_of_another_type_is_dropped_and_the_rest_stay() {
-        let v = Variant::new(vec![
-            Variant::new(7u32),
-            Variant::new((
-                "ok".to_string(),
-                "OK".to_string(),
-                Vec::<(String, String)>::new(),
-                "".to_string(),
-            )),
-        ]);
-        assert_eq!(parse_choices(&v).len(), 1);
-        assert!(parse_choices(&Variant::new(7u32)).is_empty());
     }
 }

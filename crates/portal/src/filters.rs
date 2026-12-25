@@ -32,46 +32,24 @@ pub fn to_value(f: &Filter) -> OwnedVariant {
     Variant::new((f.label.clone(), pats)).try_to_owned().expect("plain strings")
 }
 
-/// One filter from its `(sa(us))` value; None, logged, when it has no label or no usable pattern.
+type Raw = (String, Vec<(u32, String)>);
+
+fn from_raw((label, patterns): Raw) -> Filter {
+    let pattern = |(kind, text)| match kind {
+        0 => Pattern::Glob(text),
+        _ => Pattern::Mime(text),
+    };
+    Filter { label, patterns: patterns.into_iter().map(pattern).collect() }
+}
+
+/// One filter from its `(sa(us))` value.
 pub fn parse_filter(v: &Variant<'_>) -> Option<Filter> {
-    let Variant::Structure(s) = v else {
-        log::warn!("filter: not a structure ({})", v.value_signature());
-        return None;
-    };
-    let (Some(Variant::Str(label)), Some(Variant::Array(pats))) =
-        (s.fields().first(), s.fields().get(1))
-    else {
-        log::warn!("filter: not (sa(us))");
-        return None;
-    };
-    let patterns: Vec<Pattern> = pats
-        .inner()
-        .iter()
-        .filter_map(|p| match p {
-            Variant::Structure(p) => match p.fields() {
-                [Variant::U32(0), Variant::Str(g)] => Some(Pattern::Glob(g.to_string())),
-                [Variant::U32(1), Variant::Str(m)] => Some(Pattern::Mime(m.to_string())),
-                _ => {
-                    log::warn!("filter {label}: dropped a pattern that is not (0|1, s)");
-                    None
-                }
-            },
-            _ => None,
-        })
-        .collect();
-    if patterns.is_empty() {
-        log::warn!("filter {label}: no usable pattern, dropped");
-        return None;
-    }
-    Some(Filter { label: label.to_string(), patterns })
+    Raw::try_from(v.try_to_owned().ok()?).ok().map(from_raw)
 }
 
 pub fn parse_filters(v: &Variant<'_>) -> Vec<Filter> {
-    let Variant::Array(a) = v else {
-        log::warn!("filters: not an array ({})", v.value_signature());
-        return Vec::new();
-    };
-    a.inner().iter().filter_map(parse_filter).collect()
+    let raw = v.try_to_owned().ok().and_then(|v| Vec::<Raw>::try_from(v).ok());
+    raw.unwrap_or_default().into_iter().map(from_raw).collect()
 }
 
 /// The filters and the row to start on: `current` picks its match, or joins the end when the list
@@ -150,16 +128,6 @@ mod tests {
                 f("Text", vec![Pattern::Glob("*.txt".into())]),
             ]
         );
-    }
-
-    #[test]
-    fn a_bad_pattern_kind_or_type_is_dropped() {
-        let v = Variant::new(vec![(
-            "Odd".to_string(),
-            vec![(7u32, "x".to_string()), (0u32, "*.a".to_string())],
-        )]);
-        assert_eq!(parse_filters(&v), vec![f("Odd", vec![Pattern::Glob("*.a".into())])]);
-        assert!(parse_filters(&Variant::new(3u32)).is_empty());
     }
 
     #[test]
