@@ -98,7 +98,7 @@ fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
     let start = Instant::now();
     a.ensure_defaults();
     assert!(start.elapsed() < HANG / 4, "the page waited on the lists");
-    assert!(a.defaults.is_none() && a.defaults_read.is_some());
+    assert!(a.defaults.is_none() && a.defaults_asked);
 
     go.send(()).expect("release");
     answer(&list);
@@ -218,6 +218,11 @@ fn a_config_change_read_while_home_is_stuck_lands_on_a_wake() {
     assert!(a.config_text.contains("auto_hide"), "{}", a.config_text);
 }
 
+fn read_landed(a: &SettingsApp, key: &str) {
+    let landed = || a.late.landed.lock().expect("the reads").iter().any(|(k, _)| *k == key);
+    until("the read never landed", landed);
+}
+
 #[test]
 fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
     let mut a = app("dead-home-config-apply");
@@ -225,7 +230,7 @@ fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
     let go = stop_home(&mut a);
     assert!(!a.config_changed());
     go.send(()).expect("release");
-    until("the read never landed", || a.late.config.lock().expect("the slot").is_some());
+    read_landed(&a, "config");
     a.want.slow_keys = true;
     assert!(a.apply());
     a.wake();
@@ -582,13 +587,9 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     a.reread_layouts();
     a.mark_layouts(true);
     go.send(()).expect("release");
-    until("the read never landed", || a.late.layouts.lock().expect("the slot").is_some());
+    read_landed(&a, "layouts");
     a.wake();
     assert!(a.display.model.layouts_saved, "the older read is dropped");
-}
-
-fn layouts_landed(a: &SettingsApp) {
-    until("the read never landed", || a.late.layouts.lock().expect("the slot").is_some());
 }
 
 #[test]
@@ -600,7 +601,7 @@ fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dro
     assert_eq!(a.display.login_due, Some(0), "it waits for the layouts");
     a.mark_layouts(true);
     go.send(()).expect("release");
-    layouts_landed(&a);
+    read_landed(&a, "layouts");
     a.wake();
     assert_eq!(a.display.login_due, None, "a later read does not run it");
     assert!(!a.error.is_shown(), "it did not run");
@@ -615,11 +616,10 @@ fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
     a.login_use_displays();
     assert_eq!(a.display.login_due, Some(1));
     // A read asked before the mark, landing first.
-    *a.late.layouts.lock().expect("the slot") = Some((0, (false, String::new())));
-    a.wake();
+    a.layouts_read_late((0, (false, String::new())));
     assert_eq!(a.display.login_due, Some(1), "an older read leaves it waiting");
     go.send(()).expect("release");
-    layouts_landed(&a);
+    read_landed(&a, "layouts");
     a.wake();
     assert_eq!(a.display.login_due, None);
     // With no screens listed, running it says so.

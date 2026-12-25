@@ -84,7 +84,7 @@ impl SettingsApp {
         let home = self.autostart_home.clone();
         let config_dirs = self.autostart_config_dirs.clone();
         let scan = move || startup_entries(&config_dirs, &home, &units);
-        if let Some(entries) = self.ask_home("autostart", |l| &l.startup, scan) {
+        if let Some(entries) = self.ask_home("autostart", scan, Self::scanned) {
             self.scanned(entries);
         }
     }
@@ -120,8 +120,10 @@ impl SettingsApp {
         let look = move || -> HashSet<String> {
             (entries.into_iter()).filter(|e| e.gone()).map(|e| e.id).collect()
         };
-        let slot = self.late.startup_gone.clone();
-        let found = homeread::ask(self.programs(), "startup-gone", GONE_WAIT, &slot, look);
+        let landed = self.late.landed.clone();
+        let programs = self.programs();
+        let found =
+            homeread::ask(programs, "startup-gone", GONE_WAIT, &landed, look, Self::gone_found);
         if let Some(gone) = found {
             self.gone_found(gone);
         }
@@ -536,9 +538,17 @@ impl SettingsApp {
     /// writes only those. False when nothing changed or the file does not parse.
     pub(crate) fn config_changed(&mut self) -> bool {
         let (path, writes) = (self.path.clone(), self.late.writes_sent);
-        match self.ask_home("config", |l| &l.config, move || (writes, config_text(&path))) {
+        let read = move || (writes, config_text(&path));
+        match self.ask_home("config", read, Self::config_landed) {
             Some((_, text)) => self.config_read(text),
             None => false,
+        }
+    }
+
+    /// `sent`: [`crate::homeread::LateReads::writes_sent`] when the read was asked.
+    pub(crate) fn config_landed(&mut self, (sent, text): (u64, std::io::Result<String>)) {
+        if sent >= self.late.written {
+            self.config_read(text);
         }
     }
 

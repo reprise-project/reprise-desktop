@@ -19,46 +19,27 @@ pub(crate) struct DefaultsWrite {
 }
 
 impl SettingsApp {
-    /// Past [`HOME_WAIT`] the page fills on the wake the read lands on.
+    /// A read that panicked runs again when the page is next opened.
     pub(crate) fn ensure_defaults(&mut self) {
         if registry::open(&self.sheet) != Page::DefaultPrograms {
-            self.defaults_panicked = false;
+            self.defaults_asked = false;
             return;
         }
-        if self.defaults.is_some() || self.defaults_read.is_some() || self.defaults_panicked {
+        if self.defaults.is_some() || std::mem::replace(&mut self.defaults_asked, true) {
             return;
         }
-        let home = self.home();
-        let stuck = home.stuck();
-        let read = home.send(defaultspage::Defaults::load);
-        match (!stuck).then(|| read.wait(HOME_WAIT)).flatten() {
-            Some(d) => {
-                self.defaults = Some(d);
-                self.refill_defaults();
-            }
-            None => self.defaults_read = Some(read),
+        let read = self.ask_home("defaults", defaultspage::Defaults::load, Self::defaults_read);
+        if let Some(d) = read {
+            self.defaults_read(d);
         }
     }
 
-    /// A read that panicked runs again when the page is next opened. Whether the page changed.
-    pub(crate) fn take_defaults(&mut self) -> bool {
-        let Some(read) = &self.defaults_read else {
-            return false;
-        };
-        let d = match read.try_take() {
-            Ok(d) => d,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => {
-                log::warn!("the read of the default programs panicked");
-                self.defaults_read = None;
-                self.defaults_panicked = true;
-                return false;
-            }
-        };
-        self.defaults_read = None;
-        self.defaults = Some(d);
-        self.refill_defaults();
-        true
+    /// The first one stays when the page asked twice, as it may hold edits.
+    fn defaults_read(&mut self, d: defaultspage::Defaults) {
+        if self.defaults.is_none() {
+            self.defaults = Some(d);
+            self.refill_defaults();
+        }
     }
 
     /// False when it failed within [`HOME_WAIT`]; past that a close waits for the write, and a

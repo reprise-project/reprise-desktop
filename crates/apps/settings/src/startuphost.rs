@@ -58,7 +58,7 @@ impl SettingsApp {
         let user = self.user_autostart();
         let config_dirs = self.autostart_config_dirs.clone();
         let read = move || startable(&dirs, &user, &config_dirs);
-        match self.ask_home("startup-programs", |l| &l.startup_programs, read) {
+        match self.ask_home("startup-programs", read, Self::startup_programs_landed) {
             Some(programs) => self.offer_startup(programs),
             None => {
                 self.startup_reading = true;

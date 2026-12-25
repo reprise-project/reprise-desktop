@@ -200,13 +200,13 @@ impl SettingsApp {
     /// lands in [`SettingsApp::quick_listed`], so a new button is never ordered among none.
     pub(crate) fn quick_reload(&mut self, file: Option<&str>) {
         let Some(dir) = self.quick_dir.clone() else {
-            self.quick_listed(None, Vec::new());
+            self.quick_listed((None, Vec::new()));
             return;
         };
         let file = file.map(str::to_owned);
         let read = move || (file, quickpage::load(&dir));
-        match self.ask_home("quick-launch", |l| &l.quick, read) {
-            Some((file, quick)) => self.quick_listed(file.as_deref(), quick),
+        match self.ask_home("quick-launch", read, Self::quick_listed) {
+            Some(listed) => self.quick_listed(listed),
             None => {
                 log::warn!("the Quick Launch folder does not answer");
                 let page = &mut self.sheet.pages[Page::StartMenu.index()];
@@ -215,7 +215,11 @@ impl SettingsApp {
         }
     }
 
-    pub(crate) fn quick_listed(&mut self, file: Option<&str>, quick: Vec<quickpage::Launcher>) {
+    /// `file`: whose button to pick.
+    pub(crate) fn quick_listed(
+        &mut self,
+        (file, quick): (Option<String>, Vec<quickpage::Launcher>),
+    ) {
         self.quick = quick;
         let pick = file.and_then(|f| self.quick.iter().position(|l| l.file == f));
         let page = &mut self.sheet.pages[Page::StartMenu.index()];
