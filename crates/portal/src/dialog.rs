@@ -22,7 +22,7 @@ use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, access_key, escape_mnemonic, split_mnemonic};
+use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use reprisekit::theme::Theme;
 use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
@@ -333,14 +333,10 @@ pub fn has_icon() -> impl FnMut(&str) -> bool {
 /// plain text: an `&` (in an app's name) draws as itself.
 pub fn header(w: i32, prompt: String, note: String) -> [Item; 2] {
     let line = |id, y, text: String| {
-        Item::new(
+        Item::label(
             id,
             Rect::new(TEXT_X, y, w - TEXT_X - 11, LINE_H),
-            Control::Label {
-                text: reprisekit::text::escape_mnemonic(&text),
-                enabled: true,
-                align: Align::Left,
-            },
+            &reprisekit::text::escape_mnemonic(&text),
         )
     };
     [line("prompt", PROMPT_Y, prompt), line("note", NOTE_Y, note)]
@@ -364,11 +360,7 @@ pub fn buttons(
     cancel: (&'static str, &str),
 ) -> [Item; 2] {
     let button = |(id, label): (&'static str, &str), x, default| {
-        Item::new(
-            id,
-            Rect::new(x, y, BUTTON_W, BUTTON_H),
-            Control::Button { label: label.into(), enabled: true, default },
-        )
+        Item::button(id, Rect::new(x, y, BUTTON_W, BUTTON_H), label, true, default)
     };
     [
         button(accept, right - 2 * BUTTON_W - BUTTON_GAP, false),
@@ -492,7 +484,7 @@ impl Prompt {
             return Reply::none();
         }
         (self.on_cancel)(&self.form, how);
-        Reply { quit: true, ..Default::default() }
+        Reply::quit()
     }
 }
 
@@ -530,7 +522,7 @@ impl App for Prompt {
                 if let Some(on_token) = &mut self.on_token {
                     on_token(handoff.token);
                 }
-                Reply { quit: true, ..Default::default() }
+                Reply::quit()
             }
             Event::Wake => {
                 let landed = (self.job.as_ref()).and_then(|j| lock(&j.landed).take());
