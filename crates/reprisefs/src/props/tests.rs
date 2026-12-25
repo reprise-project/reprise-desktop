@@ -1717,29 +1717,6 @@ fn open_runs_the_default_program_else_shows_the_file_in_its_folder() {
 }
 
 #[test]
-fn a_twin_standing_in_for_a_parent_types_default_is_one_the_parent_keeps() {
-    let tree = MimeTree::parse([""], ["text/x-csrc text/plain\n"]);
-    let mut apps: Vec<AppEntry> =
-        ["editor.desktop", "editor_editor.desktop", "org.x.Editor.desktop"]
-            .iter()
-            .map(|id| AppEntry { name: "Editor".into(), ..app(id, &["text/plain"]) })
-            .collect();
-    apps[0].shown = false;
-    let list = "[Default Applications]\ntext/plain=editor.desktop\n\
-                [Removed Associations]\ntext/plain=editor_editor.desktop;\n";
-    let defaults = defaults(&[list], &tree);
-    let at = defaults.default_type("text/x-csrc", &apps);
-    assert_eq!(at, "text/plain");
-    assert_eq!(
-        defaults.default_type("image/png", &apps),
-        "image/png",
-        "a type with no default is its own"
-    );
-    let removed = |id: &apps::DesktopId| defaults.removed(&at, id);
-    assert_eq!(apps::listed_as(&apps, &[1, 2], 0, &removed), 2);
-}
-
-#[test]
 fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
     use crate::rights::{Access, Change, Kept};
     use std::os::unix::fs::PermissionsExt;

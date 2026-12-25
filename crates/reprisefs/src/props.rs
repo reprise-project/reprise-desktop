@@ -1257,15 +1257,6 @@ impl Defaults {
     /// [`default_of_names`] for the first type of the [`MimeTree::lineage`] that has one. NoDisplay
     /// programs count too, as GIO picks.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        self.default_step(mime, apps).map(|(i, _)| i)
-    }
-
-    /// The type of `mime`'s lineage that [`Defaults::default_app`] is found on, else `mime`.
-    pub fn default_type(&self, mime: &str, apps: &[AppEntry]) -> String {
-        self.default_step(mime, apps).map_or_else(|| mime.to_string(), |(_, step)| step)
-    }
-
-    fn default_step(&self, mime: &str, apps: &[AppEntry]) -> Option<(usize, String)> {
         let (lists, tree) = (refs(&self.lists), self.tree());
         let mut seen: Vec<String> = Vec::new();
         for step in tree.lineage(mime) {
@@ -1274,8 +1265,9 @@ impl Defaults {
                 continue;
             }
             seen.push(canonical);
-            if let Some(found) = default_of_names(&lists, &tree.names(&step), apps, |_| true) {
-                return Some((found, step));
+            let found = default_of_names(&lists, &tree.names(&step), apps, |_| true);
+            if found.is_some() {
+                return found;
             }
         }
         None
@@ -1327,12 +1319,6 @@ impl Defaults {
 
     pub fn tree(&self) -> std::sync::Arc<MimeTree> {
         self.tree.clone().unwrap_or_else(MimeTree::shared)
-    }
-
-    /// Whether the lists take `id` off `mime`. A twin standing in for a default asks this of
-    /// [`Defaults::default_type`].
-    pub fn removed(&self, mime: &str, id: &apps::DesktopId) -> bool {
-        removed_in(&refs(&self.lists), &self.tree().names(mime), id.as_str())
     }
 }
 

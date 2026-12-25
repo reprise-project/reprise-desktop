@@ -260,7 +260,7 @@ mod tests {
             let defaults = Defaults::from_lists(Vec::new(), tree.clone());
             for mime in EXE_TYPES.iter().chain(&OTHER_TYPES) {
                 assert_eq!(defaults.default_app(mime, &index), Some(1), "{mime} opens in it");
-                let listed = apps::open_with_in(&index, &tree, mime, None, &|_| false);
+                let listed = apps::open_with_in(&index, &tree, mime, None);
                 assert!(listed.contains(&1), "{mime}: Open With lists it");
             }
             let wine = index.last().unwrap();

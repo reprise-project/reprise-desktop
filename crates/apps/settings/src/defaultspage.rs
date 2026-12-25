@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use reprisefs::apps::{AppEntry, MimeDb, exec_program_and_rest};
+use reprisefs::apps::{AppEntry, MimeDb, exec_program_and_rest, listed_as};
 use reprisefs::mimetree::MimeTree;
 use reprisefs::props;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
@@ -352,16 +352,6 @@ impl Defaults {
         self.defaults.default_app(mime, &self.apps)
     }
 
-    /// Whether the lists take `id` off the type `mime`'s default is found on
-    /// ([`props::Defaults::default_type`]).
-    pub fn removed(&self, mime: &str, id: &reprisefs::apps::DesktopId) -> bool {
-        self.defaults.removed(&self.defaults.default_type(mime, &self.apps), id)
-    }
-
-    fn listed_as(&self, mime: &str, offer: &[usize], i: usize) -> usize {
-        reprisefs::apps::listed_as(&self.apps, offer, i, &|id| self.removed(mime, id))
-    }
-
     /// Before the edits: the program a picked shown twin stands for
     /// ([`reprisefs::apps::listed_as`]).
     pub fn loaded_current(&self, mime: &str) -> Option<usize> {
@@ -498,7 +488,7 @@ impl Defaults {
             })
             .collect();
         reprisefs::apps::sort_listed(&self.apps, &mut offer);
-        let current = (self.current(mime)).map(|c| self.listed_as(mime, &offer, c));
+        let current = (self.current(mime)).map(|c| listed_as(&self.apps, &offer, c));
         if let Some(c) = current.filter(|c| !offer.contains(c)) {
             offer.push(c);
             reprisefs::apps::sort_listed(&self.apps, &mut offer);
@@ -530,7 +520,7 @@ impl Defaults {
             return false;
         }
         let app = match self.loaded_current(k.types[0]) {
-            Some(l) if self.listed_as(k.types[0], &offer, l) == app => l,
+            Some(l) if listed_as(&self.apps, &offer, l) == app => l,
             _ => app,
         };
         let entry = &self.apps[app];
