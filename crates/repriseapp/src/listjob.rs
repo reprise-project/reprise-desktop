@@ -9,14 +9,8 @@ use crate::pool::Pool;
 /// How long a loop waits for a listing before it goes on showing the old one.
 pub const WAIT: Duration = Duration::from_millis(300);
 
-/// Threads with a read younger than [`STUCK`]; past this many, later reads wait.
-pub const MAX_THREADS: usize = 8;
-
-/// A read this old (a mount not answering) stops counting against [`MAX_THREADS`].
-pub const STUCK: Duration = Duration::from_secs(1);
-
-/// Stuck threads included; past it, later reads wait.
-pub const MAX_ALL_THREADS: usize = 32;
+/// Threads at once, those on a mount that does not answer included; past it, later reads wait.
+pub const MOST: usize = 32;
 
 /// A read running on a listing thread, or waiting for one.
 pub struct Job<T>(Receiver<T>);
@@ -56,7 +50,7 @@ impl<T: Send + 'static> Job<T> {
         self.0.try_recv()
     }
 }
-static POOL: Pool = Pool::new("listing", MAX_THREADS, MAX_ALL_THREADS, STUCK);
+static POOL: Pool = Pool::new("listing", MOST);
 
 #[cfg(test)]
 mod tests {

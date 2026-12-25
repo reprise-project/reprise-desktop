@@ -2,7 +2,6 @@
 //! wakes the loop: `Event::Wake` and the file dialogs take what landed.
 
 use crate::Host;
-use crate::listjob::{MAX_ALL_THREADS, MAX_THREADS, STUCK};
 use crate::pool::{Pool, Task};
 use reprisekit::icontheme::{IconCache, decode_file, load_icon};
 use reprisekit::raster::Canvas;
@@ -12,9 +11,9 @@ use std::path::Path;
 /// Theme names one thread loads.
 const THEME_JOB: usize = 16;
 
-/// Bounded as folder listings are: a file on a mount that never answers holds its thread, and past
-/// the bounds later files wait.
-pub(crate) static FILES: Pool = Pool::new("icon file", MAX_THREADS, MAX_ALL_THREADS, STUCK);
+/// A file on a mount that never answers holds its thread, and past the bound later files wait.
+/// Fewer than folder listings have, as a file may start a decoder.
+pub(crate) static FILES: Pool = Pool::new("icon file", 16);
 
 /// Files (and px) decoding or waiting: one on a dead mount holds one thread however often it is
 /// asked for.
@@ -168,7 +167,7 @@ mod tests {
 
     #[test]
     fn a_file_whose_thread_failed_to_spawn_decodes_when_asked_again() {
-        let pool = Box::leak(Box::new(Pool::new("test", 2, 4, Duration::from_secs(600))));
+        let pool = Box::leak(Box::new(Pool::new("test", 2)));
         let mut jobs = IconJobs::default();
         let key = ("/icons/app.png".to_string(), 32);
         let (done, decoded) = channel();

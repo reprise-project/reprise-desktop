@@ -280,7 +280,7 @@ pub(crate) const LIST_WAIT: std::time::Duration =
 /// How long a listing waits for each Folders node on its way once the folder is read
 /// ([`Explorer::reader`]). Tests wait as long as it takes.
 pub(crate) const TREE_WAIT: std::time::Duration =
-    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::STUCK };
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { std::time::Duration::from_secs(1) };
 
 /// A listing read still in flight. A relist with the same key waits on it instead of starting
 /// another, so relists of a folder on a dead mount hold one listing thread.
