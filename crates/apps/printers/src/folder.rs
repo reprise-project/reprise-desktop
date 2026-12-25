@@ -209,7 +209,7 @@ fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
                 l.push((tr!("folder-default-printer"), false));
             }
             l.push((tr!("folder-detail-status", status = p.status_word()), false));
-            l.push((tr!("folder-detail-documents", count = docs.to_string()), false));
+            l.push((tr!("folder-detail-documents", count = docs), false));
             if !p.make_model.is_empty() {
                 l.push((tr!("folder-detail-model", model = p.make_model.as_str()), false));
             }

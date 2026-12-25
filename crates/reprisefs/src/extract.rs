@@ -3398,7 +3398,7 @@ pub(crate) mod tests {
         let e = limits.admit(at(901, 1)).unwrap_err();
         assert!(matches!(&e, Failure::Refused(why) if why.contains("takes 901 bytes")), "{e:?}");
         let e = limits.admit(at(1, 1_000_001)).unwrap_err();
-        assert!(matches!(&e, Failure::Refused(why) if why.contains("1000001 entries")), "{e:?}");
+        assert!(matches!(&e, Failure::Refused(why) if why.contains("1,000,001 entries")), "{e:?}");
         assert_eq!(Limits::from_free(1000, Some(7)).entries, 7, "fewer free inodes cap it lower");
     }
 

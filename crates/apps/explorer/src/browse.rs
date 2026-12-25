@@ -115,7 +115,7 @@ impl Browse {
 pub fn prompt(pick: Pick, items: &[PathBuf]) -> String {
     let what = match items {
         [one] => format!("'{}'", reprisefs::names::of(one)),
-        many => tr!("browse-prompt-selected-items", count = many.len().to_string()),
+        many => tr!("browse-prompt-selected-items", count = many.len()),
     };
     let (verb, button) = match pick {
         Pick::Move => ("move", tr!("browse-prompt-move")),

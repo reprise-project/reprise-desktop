@@ -644,11 +644,11 @@ mod tests {
     }
 
     #[test]
-    fn counts_of_a_thousand_or_more_have_no_group_separator() {
-        assert_eq!(count(1234), "1234 updates");
+    fn counts_of_a_thousand_or_more_have_a_group_separator() {
+        assert_eq!(count(1234), "1,234 updates");
         assert_eq!(
             tray_look(&Phase::Ready, &vec![pkg("a", Kind::Normal); 1234], Skipped::default()).tip,
-            "1234 updates are available"
+            "1,234 updates are available"
         );
     }
 

@@ -20,7 +20,7 @@ update-origin-runtime = Runtime ({ $install })
 update-count =
     { $count ->
         [one] 1 update
-       *[other] { NUMBER($count, useGrouping: "false") } updates
+       *[other] { $count } updates
     }
 
 ## Window headline
@@ -29,7 +29,7 @@ headline-checking = Checking for updates...
 headline-up-to-date = Your computer is up to date.
 headline-none-found = No updates were found.
 headline-none-selected = 0 of { $updates } selected. Check the updates you want to install.
-headline-some-selected = { NUMBER($picked, useGrouping: "false") } of { $updates } selected. Click Install to download and install { $picked ->
+headline-some-selected = { $picked } of { $updates } selected. Click Install to download and install { $picked ->
         [one] it
        *[other] them
     }.
@@ -52,16 +52,16 @@ headline-due-system = The system was updated. Some devices may not work until yo
 headline-due-reprise = Reprise was updated. Log off and back on, or restart your computer, to use the new version.
 headline-needs = What you picked needs { $count ->
         [one] 1 more update
-       *[other] { NUMBER($count, useGrouping: "false") } more updates
+       *[other] { $count } more updates
     }, now checked in the list. Click Install again to go ahead.
 # $count counts the updates, $apps the programs.
 headline-needs-access = { $count ->
         [0] {""}
         [one] 1 more update is needed, now checked.{" "}
-       *[other] { NUMBER($count, useGrouping: "false") } more updates are needed, now checked.{" "}
+       *[other] { $count } more updates are needed, now checked.{" "}
     }{ $apps ->
         [one] 1 program gets wide access: read its line under the list, then click Install again.
-       *[other] { NUMBER($apps, useGrouping: "false") } programs get wide access: read their lines under the list, then click Install again.
+       *[other] { $apps } programs get wide access: read their lines under the list, then click Install again.
     }
 needs-name-branch = { $name } ({ $branch })
 needs-name-branch-install = { $name } ({ $branch }, { $install })
@@ -147,7 +147,7 @@ install-no-fwupd = fwupd is not installed.
 ## Install guard
 # A list of package names grown by one: $list holds the names before $name.
 package-list-next = { $list }, { $name }
-guard-more = { $list } and { NUMBER($count, useGrouping: "false") } more
+guard-more = { $list } and { $count } more
 guard-group = { $list } ({ $reason })
 guard-reason-system = needed by the system
 guard-reason-reprise = part of Reprise
@@ -173,34 +173,34 @@ installer-launcher-note = Only the launcher is removed. The program that install
 installer-also-uninstall =
     Uninstalling it also removes { $count ->
         [one] 1 package that needs
-       *[other] { NUMBER($count, useGrouping: "false") } packages that need
+       *[other] { $count } packages that need
     } it: { $list }.
 # The same on the last page, once they are gone.
 installer-also-uninstalled =
     Uninstalling it also removed { $count ->
         [one] 1 package that needed
-       *[other] { NUMBER($count, useGrouping: "false") } packages that needed
+       *[other] { $count } packages that needed
     } it: { $list }.
 installer-also-install =
     Installing it also installs or updates { $count ->
         [one] 1 package
-       *[other] { NUMBER($count, useGrouping: "false") } packages
+       *[other] { $count } packages
     }: { $list }.
 installer-note-removes =
     Installing it removes { $count ->
         [one] 1 package
-       *[other] { NUMBER($count, useGrouping: "false") } packages
+       *[other] { $count } packages
     }: { $list }.
 # { $removes } is installer-note-removes.
 installer-note-removes-also =
     { $removes } It also installs or updates { $count ->
         [one] 1 package
-       *[other] { NUMBER($count, useGrouping: "false") } packages
+       *[other] { $count } packages
     }: { $list }.
 installer-conflicts =
     It conflicts with { $count ->
         [one] 1 installed package
-       *[other] { NUMBER($count, useGrouping: "false") } installed packages
+       *[other] { $count } installed packages
     }: { $list }. Uninstall { $count ->
         [one] it
        *[other] them
@@ -238,10 +238,10 @@ installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now
 installer-left-packages =
     { $count ->
         [one] 1 package that nothing needs now stays. To remove it
-       *[other] { NUMBER($count, useGrouping: "false") } packages that nothing needs now stay. To remove them
+       *[other] { $count } packages that nothing needs now stay. To remove them
     }{ $before ->
         [0] {""}
-       *[other] { " " }and { NUMBER($before, useGrouping: "false") } left earlier
+       *[other] { " " }and { $before } left earlier
     }, run "{ $command }" in a terminal.
 installer-note-commands =
     { $count ->

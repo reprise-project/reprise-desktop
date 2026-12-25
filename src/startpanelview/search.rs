@@ -76,14 +76,11 @@ pub(super) fn result_groups<'a>(
     let calc: Vec<String> = calc.map(str::to_string).into_iter().collect();
     group(ResultKind::Calc, tr!("start-search-calculator"), named(&calc));
     let apps = &apps[..apps.len().min(SEARCH_ROWS)];
-    let programs = (
-        ResultKind::Programs,
-        tr!("start-search-programs", count = apps.len().to_string()),
-        named(apps),
-    );
+    let programs =
+        (ResultKind::Programs, tr!("start-search-programs", count = apps.len()), named(apps));
     let settings = (
         ResultKind::Settings,
-        tr!("start-search-settings", count = settings.len().to_string()),
+        tr!("start-search-settings", count = settings.len()),
         (settings.iter())
             .map(|(name, detail)| ResultRow {
                 name: name.clone(),
@@ -106,7 +103,7 @@ pub(super) fn result_groups<'a>(
             .collect();
         group(
             ResultKind::Found(s),
-            tr!("start-search-found", heading = heading, count = rows.len().to_string()),
+            tr!("start-search-found", heading = heading, count = rows.len()),
             rows,
         );
     }

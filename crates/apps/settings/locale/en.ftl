@@ -260,7 +260,7 @@ pages-bind-compose-key-differs = The Compose key does something else in { $layou
 pages-bind-system-default = { $name } (system default)
 percent = { $n }%
 # A pointer speed slider's position: $step counts from 1 at Slow to $steps at Fast.
-pages-bind-speed = { NUMBER($step, useGrouping: "false") } of { NUMBER($steps, useGrouping: "false") }
+pages-bind-speed = { $step } of { $steps }
 pages-bind-kelvin = { $n } K
 
 pages-desktop-snapping = Snapping

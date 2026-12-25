@@ -139,7 +139,7 @@ impl Folder {
 
     /// "3 of 12".
     pub fn position(&self) -> String {
-        tr!("position", at = (self.at + 1).to_string(), count = self.pictures.len().to_string())
+        tr!("position", at = self.at + 1, count = self.pictures.len())
     }
 }
 

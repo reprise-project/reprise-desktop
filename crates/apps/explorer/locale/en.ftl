@@ -345,14 +345,14 @@ rename-batch-renamed-rename = Rename
 ## Open over many items
 open-many-title = Open
 # $count is more than ten.
-open-many = This opens { NUMBER($count, useGrouping: "false") } items at once, each in a program, tab or window of its own.
+open-many = This opens { $count } items at once, each in a program, tab or window of its own.
 
     Do you want to open them all?
 # Drives among the items, which only mount when opened alone. $name is the one there is.
 open-many-unmounted =
     { $count ->
         [one] { $name } is not mounted, so it was not opened. Open it alone to mount it.
-       *[other] { NUMBER($count, useGrouping: "false") } drives are not mounted, so they were not opened. Open each alone to mount it.
+       *[other] { $count } drives are not mounted, so they were not opened. Open each alone to mount it.
     }
 
 ##
@@ -430,7 +430,7 @@ background-failed =
 # Undo of Create Shortcut or Send To > Desktop; $name is the one shortcut's.
 fileops-undo-shortcuts = { $count ->
     [one] Are you sure you want to send the shortcut '{ $name }' to the Recycle Bin? What it opens stays where it is.
-   *[other] Are you sure you want to send these { NUMBER($count, useGrouping: "false") } shortcuts to the Recycle Bin? What they open stays where it is.
+   *[other] Are you sure you want to send these { $count } shortcuts to the Recycle Bin? What they open stays where it is.
 }
 undo-failed-title = Error Undoing File Operation
 redo-failed-title = Error Redoing File Operation
@@ -486,8 +486,8 @@ bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings = Cannot save t
 
 status-panels-objects-selected =
     { $selected ->
-        [one] { NUMBER($selected, useGrouping: "false") } object selected
-       *[other] { NUMBER($selected, useGrouping: "false") } objects selected
+        [one] { $selected } object selected
+       *[other] { $selected } objects selected
     }
 status-details-text-compressed-folder = Compressed (zipped) Folder
 status-details-title = Title: { $title }
@@ -574,28 +574,28 @@ shares-problem-other = Can't connect to '{ $host }' ({ $detail }).
 bin-props-local-disk = Local Disk ({ $top })
 status-panels-objects =
     { $objects ->
-        [one] { NUMBER($objects, useGrouping: "false") } object
-       *[other] { NUMBER($objects, useGrouping: "false") } objects
+        [one] { $objects } object
+       *[other] { $objects } objects
     }
 # The count while typing in the Search field narrows the folder; Enter searches the subfolders too.
 status-narrowed =
     { $objects ->
-        [one] { NUMBER($objects, useGrouping: "false") } object in this folder; press Enter to search its subfolders too
-       *[other] { NUMBER($objects, useGrouping: "false") } objects in this folder; press Enter to search its subfolders too
+        [one] { $objects } object in this folder; press Enter to search its subfolders too
+       *[other] { $objects } objects in this folder; press Enter to search its subfolders too
     }
 status-objects-free =
     { $objects ->
-        [one] { NUMBER($objects, useGrouping: "false") } object (Disk free space: { $free })
-       *[other] { NUMBER($objects, useGrouping: "false") } objects (Disk free space: { $free })
+        [one] { $objects } object (Disk free space: { $free })
+       *[other] { $objects } objects (Disk free space: { $free })
     }
 # A compressed folder that holds links, which its listing leaves out; Extract All... brings them out.
 status-objects-links =
     { $objects ->
-        [one] { NUMBER($objects, useGrouping: "false") } object
-       *[other] { NUMBER($objects, useGrouping: "false") } objects
+        [one] { $objects } object
+       *[other] { $objects } objects
     } ({ $links ->
-        [one] { NUMBER($links, useGrouping: "false") } link not shown; Extract All brings it out
-       *[other] { NUMBER($links, useGrouping: "false") } links not shown; Extract All brings them out
+        [one] { $links } link not shown; Extract All brings it out
+       *[other] { $links } links not shown; Extract All brings them out
     })
 status-bin-original-location = Original Location: { $dir }
 status-shortcut-location = Location: { $dir }
@@ -692,7 +692,7 @@ zipkey-note = This folder is password-protected.
 zipkey-note-button = Enter &Password...
 zipkey-another = Some files in it need another password.
 # most is the longest password bsdtar reads, in bytes.
-zipkey-too-long = A password can be at most { NUMBER($most, useGrouping: "false") } bytes long.
+zipkey-too-long = A password can be at most { $most } bytes long.
 archive-copy-failed = Cannot open { $name } from the compressed folder: { $why }
 archive-runs = { $name } is a program, and programs do not run from inside a compressed folder. Extract the folder first, then run it from there.
 archive-copy-out-failed = Cannot copy from { $name }: { $why }
@@ -733,10 +733,10 @@ organize-close = Clos&e
 ## The details pane along the window's foot
 details-pane-items =
     { $count ->
-        [one] { NUMBER($count, useGrouping: "false") } item
-       *[other] { NUMBER($count, useGrouping: "false") } items
+        [one] { $count } item
+       *[other] { $count } items
     }
-details-pane-selected = { NUMBER($count, useGrouping: "false") } items selected
+details-pane-selected = { $count } items selected
 details-pane-date-modified = Date modified:
 details-pane-date-span = { $first } - { $last }
 details-pane-size = Size:

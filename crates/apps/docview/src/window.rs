@@ -111,11 +111,7 @@ impl Viewer {
             return [String::new(), String::new()];
         };
         [
-            reprisekit::kit_tr!(
-                "printpreview-page",
-                page = (self.current + 1).min(n).to_string(),
-                pages = n.to_string()
-            ),
+            reprisekit::kit_tr!("printpreview-page", page = (self.current + 1).min(n), pages = n),
             tr!("zoom", percent = (ratio * 100.0).round().to_string()),
         ]
     }

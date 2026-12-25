@@ -1488,9 +1488,9 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_prompt_over_1234_items_prints_no_digit_group() {
+    fn a_delete_prompt_over_1234_items_groups_the_digits() {
         let (_, text) = delete_prompt(ConfirmKind::Multiple, "", 1234, true, BinLack::None);
-        assert_eq!(text, "Are you sure you want to permanently delete these 1234 items?");
+        assert_eq!(text, "Are you sure you want to permanently delete these 1,234 items?");
     }
 
     #[test]
@@ -1598,9 +1598,9 @@ mod tests {
             p(Multiple, "", 1235, true, some(1234, 0, 1)),
             (
                 "Confirm Multiple File Delete",
-                "1234 of these items cannot go to the Recycle Bin and will be deleted \
+                "1,234 of these items cannot go to the Recycle Bin and will be deleted \
                  permanently. The other one goes to the Recycle Bin. Are you sure you want to \
-                 delete these 1235 items?",
+                 delete these 1,235 items?",
             ),
         );
     }

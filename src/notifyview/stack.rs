@@ -79,7 +79,7 @@ impl Burst {
     }
 
     pub(super) fn title(&self) -> String {
-        tr!("notify-burst-title", count = self.ids.len().to_string(), app = self.app.as_str())
+        tr!("notify-burst-title", count = self.ids.len(), app = self.app.as_str())
     }
 }
 

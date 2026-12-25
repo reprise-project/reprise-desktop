@@ -40,7 +40,7 @@ fn thousands_groups_by_threes_from_the_right() {
 fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(0), "0 bytes");
     assert_eq!(format_size(1), "1 byte");
-    assert_eq!(format_size(1023), "1023 bytes");
+    assert_eq!(format_size(1023), "1,023 bytes");
     assert_eq!(format_size(1260), "1.24 KB (1,260 bytes)");
     assert_eq!(format_size(12_800), "12.5 KB (12,800 bytes)");
     assert_eq!(format_size(512_000), "500 KB (512,000 bytes)");
@@ -57,8 +57,8 @@ fn sizes_and_counts_read_as_byte_counts() {
 fn a_folders_counts_read_as_the_delete_box_reads_its_count() {
     assert_eq!(format_contains(1, 0, false), "1 File, 0 Folders");
     assert_eq!(format_contains(0, 2, false), "0 Files, 2 Folders");
-    assert_eq!(format_contains(5000, 1, false), "5000 Files, 1 Folder");
-    assert_eq!(format_contains(1200, 1200, true), "At least 1200 Files, 1200 Folders");
+    assert_eq!(format_contains(5000, 1, false), "5,000 Files, 1 Folder");
+    assert_eq!(format_contains(1200, 1200, true), "At least 1,200 Files, 1,200 Folders");
     let (_, question) = crate::bincap::delete_prompt(
         crate::bincap::ConfirmKind::Multiple,
         "",
@@ -66,7 +66,7 @@ fn a_folders_counts_read_as_the_delete_box_reads_its_count() {
         false,
         crate::bincap::BinLack::None,
     );
-    assert!(question.contains("these 5000 items"), "{question}");
+    assert!(question.contains("these 5,000 items"), "{question}");
 }
 
 #[test]

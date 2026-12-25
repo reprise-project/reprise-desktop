@@ -307,8 +307,8 @@ impl Notepad {
                         .map(|p| {
                             reprisekit::kit_tr!(
                                 "printpreview-page",
-                                page = (p.page + 1).to_string(),
-                                pages = p.count().to_string()
+                                page = p.page + 1,
+                                pages = p.count()
                             )
                         })
                         .unwrap_or_default(),
