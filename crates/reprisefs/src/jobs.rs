@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
@@ -130,9 +130,6 @@ pub struct PutJob {
     meter: Arc<Meter>,
     finished: bool,
     settled: Arc<AtomicBool>,
-    landed: Vec<usize>,
-    /// The items in the order they are put, set before the first is ([`ops::links::turns`]).
-    order: Arc<OnceLock<Vec<usize>>>,
     /// Set while a put that may replace files runs, and until the host takes it.
     filled: Arc<Mutex<Option<Filled>>>,
 }
@@ -268,8 +265,6 @@ impl PutJob {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
         let Batch { items, bins, history } = batch.into();
-        let order = Arc::new(OnceLock::new());
-        let turn_order = order.clone();
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
@@ -356,7 +351,6 @@ impl PutJob {
             let mut done = Totals::default();
             let mut wrote = false;
             let turns = ops::links::turns(&items);
-            let _ = turn_order.set(turns.iter().map(|t| t.index).collect());
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
                 bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)
@@ -547,16 +541,15 @@ impl PutJob {
             }
             finish();
         });
-        PutJob { events, meter, finished: false, settled, landed: Vec::new(), order, filled }
+        PutJob { events, meter, finished: false, settled, filled }
     }
 
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }
 
-    /// The events since the last poll. The watch gives up on an item as the item's call returns
-    /// landed: its "not responding" for an item already landed goes to the next item, which the
-    /// stopped job never runs, or is dropped after the last.
+    /// The events since the last poll. The watch may give up on an item as its call returns, so one
+    /// that landed can be told as not responding too.
     pub fn poll(&mut self) -> Vec<PutEvent> {
         let mut out = Vec::new();
         while !self.finished {
@@ -565,26 +558,7 @@ impl PutJob {
                     self.finished = true;
                     out.push(PutEvent::Finished);
                 }
-                Ok(PutEvent::Failed { index, error: ops::PutError::NotResponding, .. })
-                    if self.landed.contains(&index) =>
-                {
-                    let mut order = self.order.get().into_iter().flatten().copied();
-                    order.find(|&i| i == index);
-                    if let Some(index) = order.next() {
-                        out.push(PutEvent::Failed {
-                            index,
-                            error: ops::PutError::NotResponding,
-                            merged: false,
-                            inside: false,
-                        });
-                    }
-                }
-                Ok(ev) => {
-                    if let PutEvent::Landed { index, .. } = ev {
-                        self.landed.push(index);
-                    }
-                    out.push(ev)
-                }
+                Ok(ev) => out.push(ev),
                 Err(TryRecvError::Empty) => break,
             }
         }
@@ -619,9 +593,9 @@ impl PutJob {
         self.settled().then(|| lock(&self.filled).take()).flatten()
     }
 
-    /// For tests in other crates: a settled put of `items` items whose polls read `events`.
+    /// For tests in other crates: a settled put whose polls read `events`.
     #[doc(hidden)]
-    pub fn replaying(items: usize, events: Vec<PutEvent>) -> PutJob {
+    pub fn replaying(events: Vec<PutEvent>) -> PutJob {
         let (tx, rx) = mpsc::channel();
         for ev in events {
             let _ = tx.send(ev);
@@ -631,8 +605,6 @@ impl PutJob {
             meter: Arc::default(),
             finished: false,
             settled: Arc::new(AtomicBool::new(true)),
-            landed: Vec::new(),
-            order: Arc::new(OnceLock::from((0..items).collect::<Vec<_>>())),
             filled: Arc::default(),
         }
     }
@@ -2637,68 +2609,6 @@ mod tests {
             assert_eq!(names(&dest), ["x.txt"], "{op:?}: no part stays");
             assert_eq!(std::fs::read_to_string(src.join("x.txt")).unwrap(), "new", "{op:?}");
         }
-    }
-
-    #[test]
-    fn a_give_up_on_an_item_that_landed_meanwhile_falls_on_the_next_item() {
-        let polled = |order: &[usize]| {
-            let (tx, events) = channel();
-            let mut job = PutJob {
-                events,
-                meter: Arc::default(),
-                finished: false,
-                settled: Arc::default(),
-                landed: Vec::new(),
-                order: Arc::new(OnceLock::from(order.to_vec())),
-                filled: Arc::default(),
-            };
-            let landed = PutEvent::Landed {
-                index: 0,
-                landed: "x.txt".into(),
-                id: None,
-                copied: None,
-                replaced: false,
-                overtaken: false,
-                unlisted: false,
-                left: Default::default(),
-                over: Default::default(),
-                relinked: None,
-            };
-            let not_responding = PutEvent::Failed {
-                index: 0,
-                error: ops::PutError::NotResponding,
-                merged: false,
-                inside: false,
-            };
-            for ev in [landed, not_responding, PutEvent::Finished] {
-                tx.send(ev).unwrap();
-            }
-            job.poll()
-        };
-        let got = polled(&[0, 1, 2]);
-        assert!(
-            matches!(
-                got.as_slice(),
-                [
-                    PutEvent::Landed { index: 0, .. },
-                    PutEvent::Failed { index: 1, error: ops::PutError::NotResponding, .. },
-                    PutEvent::Finished
-                ]
-            ),
-            "a batch of three stops after the first, failing: {got:?}"
-        );
-        let got = polled(&[0]);
-        assert!(
-            matches!(got.as_slice(), [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]),
-            "a batch of one landed whole: {got:?}"
-        );
-        let got = polled(&[2, 0, 1]);
-        assert!(
-            matches!(got[1], PutEvent::Failed { index: 1, .. }),
-            "the item put after it: {got:?}"
-        );
-        let got = polled(&[1, 2, 0]);
-        assert_eq!(got.len(), 2, "the last one put has none after it: {got:?}");
     }
 
     #[test]

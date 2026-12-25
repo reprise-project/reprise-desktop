@@ -1397,7 +1397,7 @@ pub(crate) mod tests {
                 relinked: Default::default(),
             },
         ];
-        ex.put.as_mut().unwrap().job = PutJob::replaying(1, events);
+        ex.put.as_mut().unwrap().job = PutJob::replaying(events);
         ex.poll_put(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         ex.take_up();

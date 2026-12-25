@@ -561,7 +561,7 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         };
         let items = pending.items();
         ex.start_put(pending, items, &ctx);
-        ex.put.as_mut().expect("the put").job = PutJob::replaying(1, events);
+        ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
         ex.finish_puts(&mut ctx);
         assert!(ex.put.is_none(), "the put ended");
         ex.undo
