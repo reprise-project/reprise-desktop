@@ -1,4 +1,4 @@
-use super::read::within;
+use super::read::{section, within};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
@@ -151,6 +151,7 @@ pub struct IdleConfig {
     /// without a dim; meaningless with `lock_after` 0.
     pub lock_fade: u32,
     /// These in place of the above while on battery.
+    #[serde(deserialize_with = "section")]
     pub battery: IdleOverrides,
 }
 

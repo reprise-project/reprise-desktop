@@ -1,8 +1,10 @@
 //! Readers of the values that a type alone does not check, for `#[serde(deserialize_with)]`.
 
 use serde::Serialize;
-use serde::de::{Deserialize, DeserializeOwned, Deserializer, Error};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Deserialize, DeserializeOwned, Deserializer, Error, MapAccess, Visitor};
 use std::fmt::Display;
+use std::marker::PhantomData;
 
 /// A whole number from `LO` to `HI`.
 pub(crate) fn within<'de, const LO: i64, const HI: i64, D, T>(d: D) -> Result<T, D::Error>
@@ -52,6 +54,36 @@ where
     D: Deserializer<'de>,
 {
     Ok(Some(String::deserialize(d)?).filter(|s| !s.is_empty()))
+}
+
+/// A table of the file. serde alone fills a struct from a list too, by the order of its fields.
+#[derive(Default)]
+pub struct Section<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Section<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        section(d).map(Section)
+    }
+}
+
+pub(crate) fn section<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Table<T>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Table<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a table")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+    d.deserialize_map(Table(PhantomData))
 }
 
 /// `defaults` with `user`'s keys in place of its own.
