@@ -985,10 +985,7 @@ pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
                 "Operating system:",
                 &["Arch Linux", "Linux 6.9.0-1-generic (x86_64)"],
             ),
-            g(
-                "Computer:",
-                &["reprise-vm-1", "QEMU Standard PC (Q35 + ICH9, 2009)"],
-            ),
+            g("Computer:", &["den", "QEMU Standard PC (Q35 + ICH9, 2009)"]),
             g(
                 "Processor:",
                 &[

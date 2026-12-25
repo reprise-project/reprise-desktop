@@ -681,9 +681,9 @@ mod tests {
 
     #[test]
     fn a_dropped_file_is_named_in_the_open_folder_and_given_by_path_from_another() {
-        let dir = Path::new("/home/me/Documents");
+        let dir = Path::new("/home/u/Documents");
         let paths = vec![
-            PathBuf::from("/home/me/Documents/my notes.txt"),
+            PathBuf::from("/home/u/Documents/my notes.txt"),
             PathBuf::from("/etc/hosts"),
         ];
         assert_eq!(
@@ -692,7 +692,7 @@ mod tests {
         );
         assert_eq!(
             file_names(&paths, None),
-            ["/home/me/Documents/my notes.txt", "/etc/hosts"]
+            ["/home/u/Documents/my notes.txt", "/etc/hosts"]
         );
     }
 

@@ -499,10 +499,10 @@ mod tests {
     #[test]
     fn osc7_paths_are_local_and_decoded() {
         let p = |u: &str| osc7_path(u, "box");
-        assert_eq!(p("file://box/home/me"), Some("/home/me".into()));
+        assert_eq!(p("file://box/home/u"), Some("/home/u".into()));
         assert_eq!(p("file:///tmp"), Some("/tmp".into()));
         assert_eq!(p("file://localhost/a%20b"), Some("/a b".into()));
-        assert_eq!(p("file://other/home/me"), None, "another machine's path");
+        assert_eq!(p("file://other/home/u"), None, "another machine's path");
         assert_eq!(p("http://box/x"), None);
     }
 

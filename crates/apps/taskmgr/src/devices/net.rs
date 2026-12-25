@@ -254,12 +254,12 @@ mod tests {
         iface(r, "wg0", "65534", "unknown", &[]);
         let d = r.join("sys/class/net");
         std::fs::write(d.join("eno1/speed"), "2500\n").unwrap();
-        std::fs::write(d.join("eno1/address"), "84:47:09:80:49:1e\n").unwrap();
+        std::fs::write(d.join("eno1/address"), "02:00:00:00:00:1e\n").unwrap();
         std::fs::write(d.join("wg0/speed"), "-1\n").unwrap();
         std::fs::write(d.join("wg0/address"), "\n").unwrap();
         assert_eq!(speed(r, "eno1"), Some(2500));
         assert_eq!(speed(r, "wg0"), None, "-1 is no speed");
-        assert_eq!(hw_address(r, "eno1").as_deref(), Some("84:47:09:80:49:1E"));
+        assert_eq!(hw_address(r, "eno1").as_deref(), Some("02:00:00:00:00:1E"));
         assert_eq!(hw_address(r, "wg0"), None);
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
         let got = pick(&[

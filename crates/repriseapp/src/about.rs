@@ -602,7 +602,7 @@ mod tests {
             logo: Some("archlinux-logo".into()),
             kernel: "6.9.0-1-cachyos".into(),
             arch: "x86_64".into(),
-            hostname: "reprise-vm-1".into(),
+            hostname: "den".into(),
             pretty: "Kitchen & Den".into(),
             model: Some("QEMU Standard PC (Q35 + ICH9, 2009)".into()),
             cpu: Some("Intel(R) Core(TM)  i5-8250U CPU @ 1.60GHz".into()),
@@ -639,7 +639,7 @@ mod tests {
             (
                 "Computer:",
                 vec![
-                    "reprise-vm-1",
+                    "den",
                     "Kitchen & Den",
                     "QEMU Standard PC (Q35 + ICH9, 2009)",
                 ],
@@ -675,7 +675,7 @@ mod tests {
             vec![("Reprise:".to_string(), vec!["Version 0.1.0".to_string()])]
         );
         let f = SystemFacts {
-            pretty: "reprise-vm-1".into(),
+            pretty: "den".into(),
             cores: Some(4),
             threads: 4,
             mhz: None,

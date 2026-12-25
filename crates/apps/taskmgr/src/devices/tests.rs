@@ -753,7 +753,7 @@ fn static_figures_are_read_again_only_at_the_rescan() {
         "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
         "1000000\n",
     );
-    write(r, "sys/class/net/enp4s0/address", "84:47:09:80:49:1e\n");
+    write(r, "sys/class/net/enp4s0/address", "02:00:00:00:00:1e\n");
     let mut s = Sampler::new(r);
     let t = Instant::now();
     s.sample(t, &[]);
@@ -763,12 +763,12 @@ fn static_figures_are_read_again_only_at_the_rescan() {
         "sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
         "3000000\n",
     );
-    write(r, "sys/class/net/enp4s0/address", "84:47:09:80:49:1f\n");
+    write(r, "sys/class/net/enp4s0/address", "02:00:00:00:00:1f\n");
     let next = s.sample(t + Duration::from_secs(1), &[]);
     assert_eq!(next.cpu_live.khz, Some(1_000_000));
     assert_eq!(
         next.nets[0].hw_address.as_deref(),
-        Some("84:47:09:80:49:1E")
+        Some("02:00:00:00:00:1E")
     );
     let later = s.sample(t + RESCAN, &[]);
     assert_eq!(
@@ -777,6 +777,6 @@ fn static_figures_are_read_again_only_at_the_rescan() {
     );
     assert_eq!(
         later.nets[0].hw_address.as_deref(),
-        Some("84:47:09:80:49:1F")
+        Some("02:00:00:00:00:1F")
     );
 }
