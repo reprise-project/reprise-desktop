@@ -14,15 +14,11 @@ use codec::JxlCodec;
 use repriseconfine::helper::{PROFILE_MAX, TEXT_MAX, printable};
 
 /// A request's first byte; the compositor and reprise-encode of one build agree on it.
-pub const PROTOCOL: u8 = 3;
+pub const PROTOCOL: u8 = 4;
 
-/// A request's format byte: JPEG XL with [`Jxl`] settings.
-pub const FORMAT_JXL: u8 = 1;
-
-/// The bytes ahead of the color profile: [`PROTOCOL`], the format, the width and height
-/// (little-endian), the channel count, four bytes of the format's settings and the profile's
-/// length (little-endian).
-pub const REQUEST_LEN: usize = 19;
+/// The bytes ahead of the color profile: [`PROTOCOL`], the width and height (little-endian), the
+/// channel count, the three [`Jxl`] settings and the profile's length (little-endian).
+pub const REQUEST_LEN: usize = 17;
 
 /// What to encode; the color profile, then 8-bit pixels of `channels`, row by row, follow it on
 /// stdin.
@@ -73,14 +69,13 @@ impl Request {
     pub fn to_bytes(self) -> [u8; REQUEST_LEN] {
         let mut b = [0; REQUEST_LEN];
         b[0] = PROTOCOL;
-        b[2..6].copy_from_slice(&self.w.to_le_bytes());
-        b[6..10].copy_from_slice(&self.h.to_le_bytes());
-        b[10] = self.channels.count();
-        b[1] = FORMAT_JXL;
-        b[11] = self.jxl.lossless.into();
-        b[12] = self.jxl.quality;
-        b[13] = self.jxl.effort;
-        b[15..].copy_from_slice(&self.profile.to_le_bytes());
+        b[1..5].copy_from_slice(&self.w.to_le_bytes());
+        b[5..9].copy_from_slice(&self.h.to_le_bytes());
+        b[9] = self.channels.count();
+        b[10] = self.jxl.lossless.into();
+        b[11] = self.jxl.quality;
+        b[12] = self.jxl.effort;
+        b[13..].copy_from_slice(&self.profile.to_le_bytes());
         b
     }
 
@@ -89,18 +84,15 @@ impl Request {
             return Err(Unknown::Protocol(b[0]));
         }
         let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-        if b[1] != FORMAT_JXL {
-            return Err(Unknown::Format(b[1]));
-        }
-        let profile = word(15);
+        let profile = word(13);
         if profile as usize > PROFILE_MAX {
             return Err(Unknown::Profile(profile));
         }
         Ok(Request {
-            w: word(2),
-            h: word(6),
-            channels: Channels::of_count(b[10]).ok_or(Unknown::Channels(b[10]))?,
-            jxl: Jxl { lossless: b[11] != 0, quality: b[12], effort: b[13] },
+            w: word(1),
+            h: word(5),
+            channels: Channels::of_count(b[9]).ok_or(Unknown::Channels(b[9]))?,
+            jxl: Jxl { lossless: b[10] != 0, quality: b[11], effort: b[12] },
             profile,
         })
     }
@@ -115,7 +107,6 @@ impl Request {
 pub enum Unknown {
     /// The protocol version of another build.
     Protocol(u8),
-    Format(u8),
     /// A channel count no [`Channels`] has.
     Channels(u8),
     /// A profile of this many bytes, past [`PROFILE_MAX`].
@@ -236,9 +227,6 @@ pub fn serve(
             "the encoder is from another version (protocol {p} asked, reprise-encode speaks \
              {PROTOCOL})"
         )),
-        Err(Unknown::Format(format)) => {
-            Reply::Codec(format!("no format {format} in this reprise-encode"))
-        }
         Err(Unknown::Channels(n)) => Reply::Codec(format!("no pixels of {n} channels")),
         Err(Unknown::Profile(n)) => Reply::Codec(format!("a color profile of {n} bytes")),
         Ok(r) => match r.pixels_len() {
@@ -272,20 +260,16 @@ mod tests {
             profile: 3144,
         };
         let b = r.to_bytes();
-        assert_eq!(b[..2], [PROTOCOL, FORMAT_JXL], "the version, then the format");
         assert_eq!(Request::from_bytes(&b), Ok(r));
         assert_eq!(r.pixels_len(), Some(1920 * 1080 * 3));
         let rgba = Request { channels: Channels::Rgba, ..r };
         assert_eq!(Request::from_bytes(&rgba.to_bytes()), Ok(rgba));
         assert_eq!(rgba.pixels_len(), Some(1920 * 1080 * 4));
         let mut two = b;
-        two[10] = 2;
+        two[9] = 2;
         assert_eq!(Request::from_bytes(&two), Err(Unknown::Channels(2)));
-        let mut avif = b;
-        avif[1] = 2;
-        assert_eq!(Request::from_bytes(&avif), Err(Unknown::Format(2)));
         let mut long = b;
-        long[15..].copy_from_slice(&(PROFILE_MAX as u32 + 1).to_le_bytes());
+        long[13..].copy_from_slice(&(PROFILE_MAX as u32 + 1).to_le_bytes());
         assert_eq!(Request::from_bytes(&long), Err(Unknown::Profile(PROFILE_MAX as u32 + 1)));
         let mut newer = b;
         newer[0] = PROTOCOL + 1;
@@ -452,17 +436,5 @@ mod serve_tests {
         serve(&mut input.as_slice(), &mut out, &jxl(), 1 << 20, 1).unwrap();
         let Ok(Reply::Codec(why)) = Reply::parse(out) else { panic!("a codec error") };
         assert!(why.starts_with("the encoder is from another version"), "{why}");
-    }
-
-    #[test]
-    fn a_format_this_build_lacks_is_a_codec_error() {
-        let mut input = LOSSLESS.to_bytes().to_vec();
-        input[1] = 9;
-        let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, &jxl(), 1 << 20, 1).unwrap();
-        assert_eq!(
-            Reply::parse(out),
-            Ok(Reply::Codec("no format 9 in this reprise-encode".into()))
-        );
     }
 }
