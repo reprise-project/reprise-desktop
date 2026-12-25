@@ -9,11 +9,9 @@ use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::{On, PROPERTIES};
-use smithay::reexports::calloop::{LoopHandle, channel::Sender};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::compositor::State;
-use crate::fsjobs::on_loop;
 use crate::ondemand::OnDemand;
 
 const HOUR: u64 = 3600;
@@ -51,13 +49,8 @@ enum Wake {
 }
 
 impl AutoZone {
-    /// The thread reports a zone it set on `handle`'s loop.
-    pub fn start(handle: &LoopHandle<'static, State>, on: bool) -> AutoZone {
-        let tx = on_loop(handle, "time zone", |state, zone: String| {
-            log::info!("time zone: set to {zone} from the location");
-            crate::etcwatch::zone_changed(state);
-        });
-        let mut looks = OnDemand::new("auto-timezone", move |wakes| run(wakes, tx.clone()));
+    pub fn start(on: bool) -> AutoZone {
+        let mut looks = OnDemand::new("auto-timezone", run);
         looks.want(on);
         AutoZone { looks }
     }
@@ -117,7 +110,7 @@ fn boot_secs() -> u64 {
     ts.tv_sec.max(0) as u64
 }
 
-async fn run(wakes: async_channel::Receiver<Wake>, tx: Sender<String>) {
+async fn run(wakes: async_channel::Receiver<Wake>) {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
         Err(e) => {
@@ -141,12 +134,8 @@ async fn run(wakes: async_channel::Receiver<Wake>, tx: Sender<String>) {
             // A switch turned on again has a thread of its own.
             let looked = look(&conn, || !wakes.is_closed()).await;
             pace.done(matches!(looked, Err(Miss::Retry(_))), boot_secs());
-            match looked {
-                Ok(Some(zone)) => {
-                    let _ = tx.send(zone);
-                }
-                Ok(None) => {}
-                Err(Miss::Retry(e) | Miss::Refused(e)) => log::info!("time zone: {e}"),
+            if let Err(Miss::Retry(e) | Miss::Refused(e)) = looked {
+                log::info!("time zone: {e}");
             }
             continue;
         }
@@ -196,11 +185,7 @@ enum Miss {
     Refused(String),
 }
 
-/// Some(zone) when it changed.
-async fn look(
-    conn: &zbus::Connection,
-    still_on: impl Fn() -> bool,
-) -> Result<Option<String>, Miss> {
+async fn look(conn: &zbus::Connection, still_on: impl Fn() -> bool) -> Result<(), Miss> {
     // Asked first, so a zone polkit won't let change shows no location pin.
     if !reprisebus::polkit::allowed_without_password(conn, SET_TIMEZONE).await {
         return Err(Miss::Refused(format!(
@@ -216,11 +201,11 @@ async fn look(
         .map_err(|e| Miss::Retry(format!("timedated does not answer: {e}")))?;
     if current == zone {
         log::info!("time zone: {zone} stays");
-        return Ok(None);
+        return Ok(());
     }
     if !still_on() {
         log::info!("time zone: turned off during the look; {zone} is not set");
-        return Ok(None);
+        return Ok(());
     }
     let set = conn
         .call_method(
@@ -232,7 +217,10 @@ async fn look(
         )
         .await;
     match set {
-        Ok(_) => Ok(Some(zone)),
+        Ok(_) => {
+            log::info!("time zone: set to {zone} from the location");
+            Ok(())
+        }
         Err(e) if needs_password(&e) => Err(Miss::Refused(format!(
             "polkit does not let {current} change to {zone} without a password; an \
              administrator has to allow {SET_TIMEZONE}"

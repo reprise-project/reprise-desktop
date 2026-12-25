@@ -890,7 +890,7 @@ impl State {
                 Default::default()
             },
             auto_zone: if session {
-                crate::autozone::AutoZone::start(&handle, crate::autozone::wanted(&config))
+                crate::autozone::AutoZone::start(crate::autozone::wanted(&config))
             } else {
                 Default::default()
             },
