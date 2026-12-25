@@ -16,7 +16,7 @@ use crate::classic::widgets::{
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::controls::searchfield;
-use crate::emoji::{EmojiFont, Entry};
+use crate::emoji::{Emoji, EmojiFont};
 use crate::flyout;
 use crate::look::widgets::{
     Interaction, draw_edit, draw_edit_field, draw_field_frame, draw_focus_ring, draw_scrollbar,
@@ -47,7 +47,7 @@ pub const RECENT: usize = 2 * COLS;
 pub struct EmojiPicker {
     /// Private so the grid always matches it: every write goes through `key` or `paste`.
     edit: TextEdit,
-    entries: Vec<Entry>,
+    entries: Vec<&'static Emoji>,
     recent: usize,
     shown: Vec<usize>,
     pub selected: Option<usize>,
@@ -133,14 +133,14 @@ pub enum Event {
 
 impl EmojiPicker {
     /// `recent` goes newest first.
-    pub fn new(recent: Vec<Entry>, catalog: Vec<Entry>) -> EmojiPicker {
+    pub fn new(recent: Vec<&'static Emoji>, catalog: Vec<&'static Emoji>) -> EmojiPicker {
         let n = recent.len();
         let mut entries = recent;
         entries.extend(catalog);
         let recent_tab = (n > 0).then_some(Tab { category: Category::Recent, first: 0 });
         let groups: Vec<Tab> = (n..entries.len())
-            .filter(|&i| i == n || entries[i].group != entries[i - 1].group)
-            .map(|i| Tab { category: Category::Group(entries[i].group), first: i })
+            .filter(|&i| i == n || entries[i].group() != entries[i - 1].group())
+            .map(|i| Tab { category: Category::Group(entries[i].group()), first: i })
             .collect();
         let mut m = EmojiPicker {
             edit: TextEdit::new("", false),
@@ -176,8 +176,8 @@ impl EmojiPicker {
         self.shown.is_empty()
     }
 
-    pub fn selected_entry(&self) -> Option<&Entry> {
-        self.selected.map(|i| &self.entries[self.shown[i]])
+    pub fn selected_entry(&self) -> Option<&'static Emoji> {
+        self.selected.map(|i| self.entries[self.shown[i]])
     }
 
     /// The tab last jumped to while the grid stays there, else the category of the grid's top-left
@@ -244,7 +244,7 @@ impl EmojiPicker {
             (0..self.entries.len()).collect()
         } else {
             let mut hits: Vec<(u32, usize)> = (self.recent..self.entries.len())
-                .filter_map(|i| score(&words, &self.entries[i]).map(|s| (s, i)))
+                .filter_map(|i| score(&words, self.entries[i]).map(|s| (s, i)))
                 .collect();
             hits.sort_by_key(|&(s, i)| (std::cmp::Reverse(s), i));
             hits.into_iter().map(|(_, i)| i).collect()
@@ -313,7 +313,7 @@ impl EmojiPicker {
     }
 
     fn pick(&self) -> Event {
-        self.selected_entry().map_or(Event::Close, |e| Event::Pick(e.emoji))
+        self.selected_entry().map_or(Event::Close, |e| Event::Pick(e.as_str()))
     }
 
     pub fn scroll(&mut self, rows: i64) {
@@ -395,17 +395,16 @@ impl EmojiPicker {
 
 /// `words` are lower case; None when one matches nothing. A word scores best on a whole word of the
 /// name, then the start of one, a whole shortcode or a word of one, then the start of one.
-fn score(words: &[String], e: &Entry) -> Option<u32> {
+fn score(words: &[String], e: &Emoji) -> Option<u32> {
     let name: Vec<String> = e
-        .name
+        .name()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect();
     let codes: Vec<&str> = e
-        .shortcodes
-        .iter()
-        .flat_map(|c| std::iter::once(*c).chain(c.split(['_', '-'])))
+        .shortcodes()
+        .flat_map(|c| std::iter::once(c).chain(c.split(['_', '-'])))
         .filter(|w| !w.is_empty())
         .collect();
     words.iter().try_fold(0, |total, q| {
@@ -560,7 +559,7 @@ pub fn draw(
             c.fill_rect(cell.inset(s), cs.hilight);
         }
         let e = &m.entries[m.shown[i]];
-        let drawn = font.and_then(|f| f.render(e.emoji, glyph as u32, cs.window_text));
+        let drawn = font.and_then(|f| f.render(e.as_str(), glyph as u32, cs.window_text));
         match drawn {
             Some(sq) => {
                 let (x, y) =
@@ -571,14 +570,14 @@ pub fn draw(
                 let ink = if m.selected == Some(i) { cs.hilight_text } else { cs.window_text };
                 // The cells keep their size at any text size, so the stand-in glyph does too.
                 let at_100 = theme.text.base_px(px);
-                text.draw(&mut c, cell, e.emoji, false, ink, Align::Center, at_100);
+                text.draw(&mut c, cell, e.as_str(), false, ink, Align::Center, at_100);
             }
         }
     }
     let name = lay.name.scaled(s);
     match m.selected_entry() {
         Some(e) => {
-            let label = crate::names::capitalised(e.name);
+            let label = crate::names::capitalised(e.name());
             let fitted = text.ellipsize(&label, name.width, false, px);
             text.pinned(fitted.lang).draw(
                 &mut c,
@@ -683,7 +682,7 @@ pub fn access(
     for i in cells {
         let e = &m.entries[m.shown[i]];
         let mut o = Node::new(Role::ListBoxOption);
-        o.set_label(crate::names::capitalised(e.name));
+        o.set_label(crate::names::capitalised(e.name()));
         o.set_position_in_set(i);
         o.set_bounds(access::row_bounds(shown, cell_place(m, &lay, i)));
         o.set_selected(m.selected == Some(i));
@@ -732,8 +731,8 @@ mod tests {
         crate::pins::check("emoji_picker_text_200", &got);
     }
 
-    fn e(emoji: &str) -> Entry {
-        Entry::get(emoji).unwrap()
+    fn e(emoji: &str) -> &'static Emoji {
+        crate::emoji::get(emoji).unwrap()
     }
 
     fn typed(m: &mut EmojiPicker, s: &str) -> Event {
@@ -775,7 +774,7 @@ mod tests {
     }
 
     fn shown(m: &EmojiPicker) -> Vec<&'static str> {
-        m.shown.iter().map(|&i| m.entries[i].emoji).collect()
+        m.shown.iter().map(|&i| m.entries[i].as_str()).collect()
     }
 
     #[test]
@@ -977,7 +976,7 @@ mod tests {
         );
         assert_eq!(m.tabs.len(), 9);
         for t in &m.tabs {
-            assert_eq!(Category::Group(m.entries[t.first].group), t.category);
+            assert_eq!(Category::Group(m.entries[t.first].group()), t.category);
         }
     }
 
@@ -995,7 +994,7 @@ mod tests {
         let first = m.tabs[food].first;
         assert_eq!(m.top, first / COLS, "its first row at the top");
         assert_eq!(m.selected, Some(first));
-        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::FoodAndDrink);
+        assert_eq!(m.selected_entry().unwrap().group(), emojis::Group::FoodAndDrink);
         assert_eq!(m.lit_tab(), Some(food));
         m.scroll(-1);
         assert_eq!(m.lit_tab(), Some(food - 1), "the group above scrolls in");
@@ -1014,7 +1013,7 @@ mod tests {
         m.click(Hit::Tab(8));
         assert_eq!(m.edit().text(), "");
         assert_eq!(m.len(), m.entries.len(), "the whole catalog again");
-        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::Flags);
+        assert_eq!(m.selected_entry().unwrap().group(), emojis::Group::Flags);
         assert_eq!(m.lit_tab(), Some(8));
         m.key(Key::Char(EditKey::Undo));
         assert_eq!(m.edit().text(), "cat", "Undo brings the filter back");
@@ -1045,7 +1044,7 @@ mod tests {
         m.key(Key::Right);
         assert_eq!(m.on_tab, Some(2));
         assert_eq!(m.lit_tab(), Some(2), "the grid follows");
-        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::PeopleAndBody);
+        assert_eq!(m.selected_entry().unwrap().group(), emojis::Group::PeopleAndBody);
         m.key(Key::Left);
         m.key(Key::Left);
         m.key(Key::Left);

@@ -355,7 +355,7 @@ pub fn render_glass_sheet_clock(n: i32) -> Canvas {
 pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
     use reprisekit::controls::{calendar, emojipicker};
-    use reprisekit::emoji::{EmojiFont, Entry, catalog};
+    use reprisekit::emoji::{self, EmojiFont, catalog};
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let mut c = blurred_stripes(950, 880);
@@ -390,7 +390,7 @@ pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     let clip = ClipHistory::new(rows);
     at(&mut c, 20, 330, &cliphistory::draw(theme, &text, &clip, true, None));
     let font = EmojiFont::load();
-    let recent = ["👍", "🎉"].into_iter().filter_map(Entry::get).collect();
+    let recent = ["👍", "🎉"].into_iter().filter_map(emoji::get).collect();
     let picker = emojipicker::EmojiPicker::new(recent, catalog(font.as_ref()));
     at(&mut c, 430, 330, &emojipicker::draw(theme, &text, font.as_ref(), &picker, true, None));
     let mut b = colorbutton::ColorButton::new(Color::rgb(58, 110, 165), schemes::PALETTE.to_vec());
@@ -1044,7 +1044,7 @@ pub fn display_panel(tabs: usize) -> displaypanel::DisplayPanel {
 pub fn render_popups_text_size(pct: u32) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
     use reprisekit::controls::emojipicker;
-    use reprisekit::emoji::{EmojiFont, Entry, catalog};
+    use reprisekit::emoji::{self, EmojiFont, catalog};
     let text = TextRenderer::load(&FontConfig::default());
     let font = EmojiFont::load();
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -1068,7 +1068,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
                     image: false,
                 })
                 .collect();
-            let recent = ["👍", "🎉"].into_iter().filter_map(Entry::get).collect();
+            let recent = ["👍", "🎉"].into_iter().filter_map(emoji::get).collect();
             let mut picker = emojipicker::EmojiPicker::new(recent, catalog(font.as_ref()));
             picker.key(emojipicker::Key::Down);
             vec![

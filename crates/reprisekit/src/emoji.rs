@@ -15,6 +15,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 
+pub use emojis::{Emoji, get};
+
 pub const FAMILIES: &[&str] = &[
     "Noto Color Emoji",
     "Twemoji",
@@ -83,49 +85,15 @@ thread_local! {
     static SHARED: RefCell<Option<(u64, Option<Rc<EmojiFont>>)>> = const { RefCell::new(None) };
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub emoji: &'static str,
-    pub name: &'static str,
-    pub shortcodes: &'static [&'static str],
-    pub group: emojis::Group,
-}
-
-impl Entry {
-    pub fn get(emoji: &str) -> Option<Entry> {
-        emojis::get(emoji).map(Entry::of)
-    }
-
-    fn of(e: &'static emojis::Emoji) -> Entry {
-        Entry {
-            emoji: e.as_str(),
-            name: e.name(),
-            shortcodes: SHORTCODES.with(|m| m.get(e.as_str()).copied().unwrap_or(&[])),
-            group: e.group(),
-        }
-    }
-}
-
-thread_local! {
-    /// `emojis` hands shortcodes out as an iterator; an `Entry` keeps a slice.
-    static SHORTCODES: HashMap<&'static str, &'static [&'static str]> = emojis::iter()
-        .map(|e| {
-            let codes: Vec<&'static str> = e.shortcodes().collect();
-            (e.as_str(), &*Vec::leak(codes))
-        })
-        .collect();
-}
-
 /// At the default skin tone in Unicode order, less those `font` has no single glyph for; all of
 /// them without a font.
-pub fn catalog(font: Option<&EmojiFont>) -> Vec<Entry> {
+pub fn catalog(font: Option<&EmojiFont>) -> Vec<&'static Emoji> {
     let shaper = font.and_then(|f| f.shaper());
     emojis::iter()
         .filter(|e| match (font, &shaper) {
             (Some(f), Some(s)) => f.glyph_with(s, e.as_str()).is_some(),
             _ => true,
         })
-        .map(Entry::of)
         .collect()
 }
 
@@ -370,11 +338,11 @@ mod tests {
     fn the_catalog_starts_with_the_smileys_and_names_them() {
         let all = catalog(None);
         assert!(all.len() > 1500, "{}", all.len());
-        assert_eq!(all[0].emoji, "😀");
-        assert_eq!(all[0].name, "grinning face");
-        assert!(all[0].shortcodes.contains(&"grinning"));
-        assert_eq!(Entry::get("👍").map(|e| e.name), Some("thumbs up"));
-        assert_eq!(Entry::get("hello"), None);
+        assert_eq!(all[0].as_str(), "😀");
+        assert_eq!(all[0].name(), "grinning face");
+        assert!(all[0].shortcodes().any(|c| c == "grinning"));
+        assert_eq!(get("👍").map(|e| e.name()), Some("thumbs up"));
+        assert_eq!(get("hello"), None);
     }
 
     #[test]
@@ -451,6 +419,6 @@ mod tests {
         assert!(Rc::ptr_eq(&sq, &again));
         let covered = catalog(Some(&font));
         assert!(covered.len() > 1000, "{}", covered.len());
-        assert!(covered.iter().all(|e| font.glyph(e.emoji).is_some()));
+        assert!(covered.iter().all(|e| font.glyph(e.as_str()).is_some()));
     }
 }
