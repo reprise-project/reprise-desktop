@@ -3,29 +3,35 @@
 //!
 //! `cargo run -p repriseapp --example twowin`
 
-use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, MAIN, PointerInput, Reply, WinId};
+use repriseapp::keys::form_input;
+use repriseapp::{App, Child, Ctx, Event, MAIN, Reply, WinId};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::look::Paint;
-use reprisekit::look::widgets::draw_button;
-use reprisekit::pointer::Interaction;
+use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 
 const DIALOG: WinId = WinId::named("dialog");
 
 struct TwoWin {
+    main: Form,
+    dialog: Form,
     open: bool,
     modal: bool,
 }
 
-fn open_button() -> Rect {
-    Rect::new(20, 20, BUTTON_W, BUTTON_H)
-}
-
-fn dialog_buttons() -> (Rect, Rect) {
-    let y = 150 - 10 - BUTTON_H;
-    let cancel = Rect::new(300 - 10 - BUTTON_W, y, BUTTON_W, BUTTON_H);
-    let ok = Rect::new(cancel.x - 6 - BUTTON_W, y, BUTTON_W, BUTTON_H);
-    (ok, cancel)
+impl TwoWin {
+    fn new(modal: bool) -> TwoWin {
+        let at = |x, y| Rect::new(x, y, BUTTON_W, BUTTON_H);
+        let y = 150 - 10 - BUTTON_H;
+        TwoWin {
+            main: Form::new(vec![Item::button("open", at(20, 20), "&Dialog...", true, false)]),
+            dialog: Form::new(vec![
+                Item::button("ok", at(300 - 16 - 2 * BUTTON_W, y), "OK", true, true),
+                Item::button("cancel", at(300 - 10 - BUTTON_W, y), "Cancel", true, false),
+            ]),
+            open: false,
+            modal,
+        }
+    }
 }
 
 impl App for TwoWin {
@@ -52,75 +58,29 @@ impl App for TwoWin {
         }]
     }
 
-    fn event(&mut self, win: WinId, ev: Event, _ctx: &mut Ctx) -> Reply {
-        match (win, ev) {
-            (MAIN, Event::CloseRequest) => Reply { quit: true, ..Default::default() },
-            (DIALOG, Event::CloseRequest) => {
-                self.open = false;
-                Reply::redraw_all()
-            }
-            (MAIN, Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }))
-                if open_button().contains(x, y) =>
-            {
-                self.open = true;
-                Reply::redraw()
-            }
-            (DIALOG, Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. })) => {
-                let (ok, cancel) = dialog_buttons();
-                if ok.contains(x, y) || cancel.contains(x, y) {
-                    self.open = false;
-                    return Reply::redraw_all();
-                }
-                Reply::none()
-            }
-            _ => Reply::none(),
+    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        let main = win == MAIN;
+        if ev == Event::CloseRequest && main {
+            return Reply { quit: true, ..Default::default() };
         }
+        let form = if main { &mut self.main } else { &mut self.dialog };
+        match form_input(form, &ev, ctx) {
+            Some(form::Event::Cancel) if main => return Reply::none(),
+            Some(form::Event::Pressed(_) | form::Event::Default | form::Event::Cancel) => {
+                self.open = main;
+            }
+            None if ev == Event::CloseRequest => self.open = false,
+            Some(form::Event::None) | None => return Reply::none(),
+            Some(_) => {}
+        }
+        Reply::redraw_all()
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let cs = &ctx.theme.colors;
-        c.fill_rect(Rect::new(0, 0, ctx.size.0, ctx.size.1), cs.button_face);
+        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
+        let form = if win == MAIN { &self.main } else { &self.dialog };
         let px = ctx.theme.fonts.size_px;
-        if win == MAIN {
-            draw_button(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..ctx.theme.paint() },
-                open_button(),
-                "&Dialog...",
-                false,
-                Interaction::Idle,
-                true,
-                false,
-                px,
-            );
-        } else {
-            let (ok, cancel) = dialog_buttons();
-            draw_button(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..ctx.theme.paint() },
-                ok,
-                "OK",
-                true,
-                Interaction::Idle,
-                true,
-                false,
-                px,
-            );
-            draw_button(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..ctx.theme.paint() },
-                cancel,
-                "Cancel",
-                false,
-                Interaction::Idle,
-                true,
-                false,
-                px,
-            );
-        }
+        form::draw(c, &ctx.text, &ctx.theme.paint(), form, true, px);
     }
 }
 
@@ -129,5 +89,5 @@ impl repriseapp::Extended for TwoWin {}
 fn main() {
     env_logger::init();
     let modal = std::env::args().any(|a| a == "--modal");
-    repriseapp::run(Box::new(TwoWin { open: false, modal })).unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(TwoWin::new(modal))).unwrap_or_else(|e| e.exit());
 }
