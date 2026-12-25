@@ -181,7 +181,7 @@ pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {
 }
 
 /// `start_text` draws the Start label, `text` the rest. `state.focus`, the keyboard's item, wears a
-/// dotted ring.
+/// dotted ring. A styled bar overwrites what the canvas holds inside its clip.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -189,20 +189,6 @@ pub fn draw_taskbar(
     start_text: &TextRenderer,
     layout: &TaskbarLayout,
     state: &TaskbarState,
-) {
-    draw_taskbar_on(canvas, theme, text, start_text, layout, state, false);
-}
-
-/// `replace`: a styled bar overwrites what the canvas holds inside its clip.
-#[allow(clippy::too_many_arguments)]
-fn draw_taskbar_on(
-    canvas: &mut Canvas,
-    theme: &Theme,
-    text: &TextRenderer,
-    start_text: &TextRenderer,
-    layout: &TaskbarLayout,
-    state: &TaskbarState,
-    replace: bool,
 ) {
     let s = theme.scale.max(1);
     let ring =
@@ -217,9 +203,7 @@ fn draw_taskbar_on(
             }
         }
         Look::Styled(st) => {
-            style_taskbar::draw_taskbar_on(
-                canvas, st, theme, text, start_text, layout, state, replace,
-            );
+            style_taskbar::draw_taskbar(canvas, st, theme, text, start_text, layout, state);
             if let Some((_, r)) = ring {
                 classic::widgets::draw_focus_ring(canvas, r, s, st.bar_text);
             }
@@ -242,7 +226,7 @@ pub fn redraw_taskbar_within(
         if theme.look.style().is_none() {
             c.clear_rect(r);
         }
-        draw_taskbar_on(c, theme, text, start_text, layout, state, true);
+        draw_taskbar(c, theme, text, start_text, layout, state);
     });
 }
 

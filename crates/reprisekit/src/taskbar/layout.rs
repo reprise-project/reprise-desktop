@@ -164,21 +164,9 @@ impl TaskbarLayout {
         counts: TaskbarCounts,
         clock_text_width: i32,
     ) -> Self {
-        Self::compute_with(m, shape, width, locked, counts, clock_text_width, Bands::default())
-    }
-
-    pub fn compute_with(
-        m: &Metrics,
-        shape: &TaskbarShape,
-        width: i32,
-        locked: bool,
-        counts: TaskbarCounts,
-        clock_text_width: i32,
-        bands: Bands,
-    ) -> Self {
         let span = BarSpan { edge: Edge::Bottom, length: width, thickness: m.taskbar_height };
         let clock = ClockText { time: clock_text_width, date: clock_text_width };
-        Self::compute_on(m, shape, span, locked, counts, clock, bands)
+        Self::compute_on(m, shape, span, locked, counts, clock, Bands::default())
     }
 
     /// Locked, the first band starts `start_gap` after Start and the second `BAND_GAP` after the

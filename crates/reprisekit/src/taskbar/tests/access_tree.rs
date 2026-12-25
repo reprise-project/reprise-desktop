@@ -61,15 +61,7 @@ fn a_badged_task_button_reads_its_unread_count_after_the_title() {
 #[test]
 fn the_pager_buttons_read_as_the_desktops_names() {
     let c = TaskbarCounts { pager: 3, ..TaskbarCounts::default() };
-    let l = TaskbarLayout::compute_with(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        c,
-        40,
-        Bands::default(),
-    );
+    let l = classic(800, true, c, Bands::default());
     let names =
         TaskbarNames { pager: vec!["Work".into(), "Desktop 2".into()], ..TaskbarNames::default() };
     let mut t = Tree::window("Taskbar", (l.width, l.height));
@@ -93,15 +85,7 @@ fn a_reader_meets_the_bands_in_the_order_they_are_drawn() {
         (true, ["Running Applications", "Desktops", "Quick Launch"]),
     ] {
         let bands = Bands { tasks_first, first_width: None };
-        let l = TaskbarLayout::compute_with(
-            &Metrics::default(),
-            &TaskbarShape::CLASSIC,
-            800,
-            true,
-            c,
-            40,
-            bands,
-        );
+        let l = classic(800, true, c, bands);
         let mut t = Tree::window("Taskbar", (l.width, l.height));
         access(&l, &names, &mut t, access::ROOT);
         let bars: Vec<(f64, &str)> = (t.get(access::ROOT).unwrap().children().iter())

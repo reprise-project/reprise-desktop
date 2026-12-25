@@ -41,7 +41,7 @@ const GRIP_ROW: i32 = 27;
 /// A Glass bar's dark and light edge lines along its inner edge, design px.
 pub(crate) const GLASS_BAR_EDGE_ROWS: i32 = 2;
 
-/// `canvas` is sized to `layout`.
+/// `canvas` is sized to `layout`; the bar replaces what it holds inside its clip.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     style: &Style,
@@ -51,33 +51,13 @@ pub fn draw_taskbar(
     layout: &TaskbarLayout,
     state: &TaskbarState,
 ) {
-    draw_taskbar_on(canvas, style, theme, text, start_text, layout, state, false);
-}
-
-/// With `replace` the bar replaces what the canvas holds inside its clip, its background copied
-/// from the kept one.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_taskbar_on(
-    canvas: &mut Canvas,
-    style: &Style,
-    theme: &Theme,
-    text: &TextRenderer,
-    start_text: &TextRenderer,
-    layout: &TaskbarLayout,
-    state: &TaskbarState,
-    replace: bool,
-) {
     let s = theme.scale.max(1);
     // `theme` is already at scale `s`, so its font size is in device pixels.
     let size = theme.fonts.size_px;
     let icon_px = theme.icon_size();
 
     let labelled = !layout.icons_only && style.part(Part::TaskLabel).is_some();
-    if replace {
-        canvas.copy_from(&background(canvas, style, layout, labelled, s));
-    } else {
-        draw_background(canvas, style, layout, labelled, s);
-    }
+    canvas.copy_from(&background(canvas, style, layout, labelled, s));
     if style.taskbar.orb_rise.is_some_and(|o| o.see_through) {
         clear_edge_under_disc(canvas, layout, s);
     }

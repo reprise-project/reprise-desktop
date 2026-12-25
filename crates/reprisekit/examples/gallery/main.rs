@@ -262,7 +262,6 @@ const ONCE: &[(&str, Once)] = &[
     ("glass-contrast-controls", glass_contrast::render_glass_contrast_controls),
     ("show-desktop", views::render_show_desktop),
     ("taskbar-top", taskbar::render_taskbar_top),
-    ("taskbar-hidden", taskbar::render_taskbar_hidden),
     ("taskbar-edges", taskbar::render_taskbar_edges),
     ("taskbar-clock-off", taskbar::render_taskbar_clock_off),
     ("taskbar-drag", taskbar::render_taskbar_drag),

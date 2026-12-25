@@ -3,18 +3,6 @@ use super::*;
 use crate::raster::Rect;
 
 impl TaskbarLayout {
-    /// What an auto-hidden bar leaves on its output.
-    pub fn reveal_line(&self) -> Rect {
-        let t = self.thickness();
-        let h = REVEAL_LINE.min(t).max(0);
-        match self.edge {
-            Edge::Bottom => Rect::new(0, 0, self.width, h),
-            Edge::Top => Rect::new(0, t - h, self.width, h),
-            Edge::Left => Rect::new(t - h, 0, h, self.height),
-            Edge::Right => Rect::new(0, 0, h, self.height),
-        }
-    }
-
     /// Whatever the distance across the bar, though on a bar of rows only the buttons in the row
     /// across from (x, y) count; None before the first or past the last.
     pub fn along_tasks(&self, x: i32, y: i32) -> Option<AlongTasks> {

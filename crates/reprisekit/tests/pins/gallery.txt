@@ -129,8 +129,7 @@ glass-scale2@1 8f71bc469e822a28
 glass-contrast-controls@1 887df76854cbdff1
 show-desktop@1 220bb86b64aaafa4
 taskbar-top@1 9ff4ae702aa555cf
-taskbar-hidden@1 4b79a6062d6919d5
-taskbar-edges@1 ef0d15f5073937f7
+taskbar-edges@1 07f04f2eae6e8cbb
 taskbar-clock-off@1 bb01016fe342f6b4
 taskbar-drag@1 ffdf34c7a8a3595d
 taskbar-cells@1 5c4f525573357d59
