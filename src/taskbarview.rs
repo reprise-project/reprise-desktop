@@ -306,7 +306,7 @@ pub fn load_quicklaunch(
         }
         found => found.map(|_| None)?,
     };
-    let stored = crate::quicklaunch::try_read_order(&dir)?;
+    let stored = reprisefs::quicklaunch::read_order(&dir)?;
     let order = seeded.or(stored.clone()).or_else(legacy);
     let mut scan = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
         Err(e) if e.kind() == NotFound => Default::default(),

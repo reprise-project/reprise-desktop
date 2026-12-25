@@ -12,11 +12,6 @@ use std::sync::{Arc, Mutex};
 
 use reprisebus::mutex::lock;
 
-/// The folders a places bar or a pane lists at most; the file may hold more.
-pub const MAX_SHOWN: usize = 20;
-
-pub const MAX_FAVORITES: usize = 100;
-
 /// The longest name, in characters, a pin or favorite shows; the line keeps the whole label.
 pub const MAX_LABEL: usize = 256;
 
@@ -518,7 +513,6 @@ fn present(path: &Path, network: &std::collections::HashSet<PathBuf>) -> bool {
 pub fn shown(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) -> Vec<Pin> {
     b.entries()
         .filter(|(target, _)| target.is_place())
-        .take(MAX_SHOWN)
         .map(|(target, label)| Pin {
             target: target.clone(),
             label: shown_name(target, &shown_label(target, label)),
@@ -533,7 +527,6 @@ pub fn shown(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) -> Vec
 /// The bookmarks of `b` as Favorites lists them, each folder looked for as [`present`] does.
 pub fn favorites(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) -> Vec<Favorite> {
     b.keyed()
-        .take(MAX_FAVORITES)
         .map(|(line, e)| Favorite {
             target: e.target.clone(),
             label: shown_label(&e.target, e.label.as_deref()),
@@ -1118,15 +1111,6 @@ smb://nas/My%20Files\n";
             [("Here", true), ("Gone", false), ("Share", true)],
             "a folder on a network mount is never looked for"
         );
-    }
-
-    #[test]
-    fn shown_stops_at_the_cap() {
-        let mut b = Bookmarks::default();
-        for i in 0..MAX_SHOWN + 5 {
-            b.pin(&PathBuf::from(format!("/home/u/{i}")));
-        }
-        assert_eq!(shown(&b, &HashSet::new()).len(), MAX_SHOWN);
     }
 
     #[test]

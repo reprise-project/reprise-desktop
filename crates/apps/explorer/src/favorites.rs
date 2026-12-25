@@ -15,8 +15,7 @@ use crate::commands::Command;
 use crate::dialogs::Dialog;
 use crate::place::Place;
 
-/// The favorites the menu lists at most; Organize Favorites lists the first
-/// [`reprisefs::pins::MAX_FAVORITES`].
+/// The favorites the menu lists at most; Organize Favorites lists them all.
 pub const MENU_ROWS: usize = 40;
 
 pub struct AddFavorite {

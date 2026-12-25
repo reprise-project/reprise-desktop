@@ -3,7 +3,7 @@
 //! drop on the row moves it there, and a hidden icon shows from then on; one on the ^ cell, the
 //! tray arrow or the open run hides it. Any other release leaves it where it was.
 
-use super::{Cell, MAX_ITEMS, Tray, cell_at, row_of};
+use super::{Cell, Tray, cell_at, row_of};
 use crate::compositor::State;
 use crate::desktop::DRAG_PX;
 use crate::input::{BTN_LEFT, Interaction};
@@ -263,7 +263,7 @@ fn pick(state: &mut State, id: &str, b: Behaviour) {
 /// Item `id`, on the row or not, goes between the shown items either side of `gap`. True if the
 /// order changed.
 pub(super) fn reorder(tray: &mut Tray, id: &str, gap: usize) -> bool {
-    let shown = &tray.items[..tray.items.len().min(MAX_ITEMS)];
+    let shown = &tray.items;
     let from = shown.iter().position(|i| i.id == id);
     if from.is_some_and(|f| gap == f || gap == f + 1) || gap > shown.len() {
         return false;

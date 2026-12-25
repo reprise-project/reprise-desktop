@@ -7,14 +7,12 @@ use zbus::{Connection, OwnedObjectPath};
 pub const NAME: &str = "org.freedesktop.ColorManager";
 const PATH: &str = "/org/freedesktop/ColorManager";
 const PROFILE: &str = "org.freedesktop.ColorManager.Profile";
-/// More profiles than a system has; the rest are left out.
-const MAX_PROFILES: usize = 512;
 
 async fn files(conn: &Connection) -> zbus::Result<Vec<PathBuf>> {
     let reply = conn.call_method(Some(NAME), PATH, Some(NAME), "GetProfiles", &()).await?;
     let paths: Vec<OwnedObjectPath> = reply.body().deserialize()?;
     let mut out = Vec::new();
-    for path in paths.into_iter().take(MAX_PROFILES) {
+    for path in paths {
         let p = crate::uncached(conn, NAME, path.as_str(), PROFILE).await?;
         if let Ok(f) = p.get_property::<String>("Filename").await
             && !f.is_empty()
