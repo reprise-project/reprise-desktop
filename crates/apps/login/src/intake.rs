@@ -26,7 +26,6 @@ use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use crate::daemon::Input;
-use crate::ipc;
 use crate::running::Running;
 
 const RUNTIME: &str = "/run/user";
@@ -426,7 +425,7 @@ impl Links {
         let frame = match frame::encode(&IntakeMessage::HandOver(handover)) {
             Ok(frame) => frame,
             Err(e) => {
-                log::warn!("the hand-over of conn {conn}: {}", ipc::error_kind(&e));
+                log::warn!("the hand-over of conn {conn}: {e}");
                 return false;
             }
         };
@@ -603,14 +602,13 @@ async fn first_report(stream: &UnixStream) -> io::Result<(FdFrameReader, u32)> {
 }
 
 fn next_report(reader: &mut FdFrameReader) -> io::Result<Option<IntakeReport>> {
-    let broken = |e| io::Error::other(ipc::error_kind(&e));
-    let Some((body, fd)) = reader.next().map_err(broken)? else {
+    let Some((body, fd)) = reader.next().map_err(io::Error::other)? else {
         return Ok(None);
     };
     if fd.is_some() {
         return Err(io::Error::other("a socket came with a report"));
     }
-    frame::decode(&body).map(Some).map_err(broken)
+    frame::decode(&body).map(Some).map_err(io::Error::other)
 }
 
 /// Writes `queue`'s hand-overs and feeds the reports after `reader`'s first to `input` until
@@ -762,6 +760,7 @@ pub(crate) mod tests {
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
+    use crate::ipc;
 
     const WAIT: Duration = Duration::from_secs(5);
 

@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::{Explorer, Launch};
-use repriseapp::print::{Doc, Step, cups, http::Server, login_name};
+use repriseapp::print::cups::{self, FileError};
+use repriseapp::print::{Doc, Step, http::Server, login_name};
 use repriseapp::{Ctx, Event, Reply, WinId};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -43,18 +44,12 @@ pub(crate) enum Failed {
     /// There is no printer to print on, or cupsd could not be asked for one; nothing was sent.
     Nowhere { files: Vec<PathBuf>, why: Nowhere },
     /// `failed` were skipped or not taken by cupsd; `sent` went to a printer all the same.
-    Files { failed: Vec<(PathBuf, Why)>, sent: Option<Sent> },
+    Files { failed: Vec<(PathBuf, FileError)>, sent: Option<Sent> },
 }
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Nowhere {
     Target(cups::NoTarget),
-    Cups(cups::Error),
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) enum Why {
-    Refused(cups::Refused),
     Cups(cups::Error),
 }
 
@@ -79,12 +74,12 @@ pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
 fn print_with(
     paths: &[PathBuf],
     queue: impl FnOnce() -> Result<Result<String, cups::NoTarget>, cups::Error>,
-    mut send: impl FnMut(&str, &Path) -> Result<(), cups::FileError>,
+    mut send: impl FnMut(&str, &Path) -> Result<(), FileError>,
 ) -> Result<(), Failed> {
     let (mut failed, mut files) = (Vec::new(), Vec::new());
     for p in paths {
         match std::fs::metadata(p).ok().and_then(|m| cups::not_printable(&m)) {
-            Some(why) => failed.push((p.clone(), Why::Refused(why))),
+            Some(why) => failed.push((p.clone(), FileError::Refused(why))),
             None => files.push(p),
         }
     }
@@ -99,8 +94,7 @@ fn print_with(
         for p in files {
             match send(&printer, p) {
                 Ok(()) => took.push(p.clone()),
-                Err(cups::FileError::Refused(r)) => failed.push((p.clone(), Why::Refused(r))),
-                Err(cups::FileError::Cups(e)) => failed.push((p.clone(), Why::Cups(e))),
+                Err(why) => failed.push((p.clone(), why)),
             }
         }
         sent = (!took.is_empty()).then_some(Sent { printer, files: took });
@@ -144,10 +138,10 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, Message) {
     (title, text)
 }
 
-fn sentence(path: &Path, why: &Why) -> String {
+fn sentence(path: &Path, why: &FileError) -> String {
     match why {
-        Why::Refused(r) => cups::refusal_text(r, path),
-        Why::Cups(e) => tr!("print-why-cups", file = cups::file_name(path), why = e.text()),
+        FileError::Refused(r) => cups::refusal_text(r, path),
+        FileError::Cups(e) => tr!("print-why-cups", file = cups::file_name(path), why = e.text()),
     }
 }
 
@@ -158,7 +152,7 @@ mod tests {
     #[test]
     fn one_failure_is_named_in_the_title_and_several_are_counted_one_line_each() {
         let one = Failed::Files {
-            failed: vec![("/home/ann/sub".into(), Why::Refused(cups::Refused::Folder))],
+            failed: vec![("/home/ann/sub".into(), FileError::Refused(cups::Refused::Folder))],
             sent: None,
         };
         let (title, text) = failed_box(&one);
@@ -166,8 +160,8 @@ mod tests {
         assert_eq!(text, "sub is a folder, and only files print.");
         let two = Failed::Files {
             failed: vec![
-                ("/a/pipe".into(), Why::Refused(cups::Refused::NotFile)),
-                ("/a/b.txt".into(), Why::Cups(cups::Error::NotRunning)),
+                ("/a/pipe".into(), FileError::Refused(cups::Refused::NotFile)),
+                ("/a/b.txt".into(), FileError::Cups(cups::Error::NotRunning)),
             ],
             sent: None,
         };
@@ -288,7 +282,7 @@ mod tests {
         assert_eq!(
             r,
             Err(Failed::Files {
-                failed: vec![(dir.path().to_path_buf(), Why::Refused(cups::Refused::Folder))],
+                failed: vec![(dir.path().to_path_buf(), FileError::Refused(cups::Refused::Folder))],
                 sent: None,
             })
         );

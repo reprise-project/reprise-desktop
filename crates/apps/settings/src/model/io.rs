@@ -117,10 +117,8 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     let old = Settings::for_look(&have.interface, &have.glass_style);
     let (shifted, kept): (Vec<_>, Vec<_>) =
         FIELDS.iter().partition(|f| !f.same(&old, &def) && get(&doc, f.key()).is_none());
-    repriseconf::fields::save(&mut doc, kept, want, base, &have, &def)
-        .map_err(|e| e.to_string())?;
-    repriseconf::fields::save(&mut doc, shifted, want, &def, &def, &def)
-        .map_err(|e| e.to_string())?;
+    repriseconf::fields::save(&mut doc, kept, want, base, &have, &def)?;
+    repriseconf::fields::save(&mut doc, shifted, want, &def, &def, &def)?;
     // A look picked here stays when the High Contrast shortcut turns off.
     if want.color_scheme != base.color_scheme || want.interface != base.interface {
         remove(&mut doc, &HIGH_CONTRAST_RESTORE);
@@ -153,7 +151,7 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
             remove_table_if_empty(&mut doc, DENIED.table);
         } else {
             let arr: Array = list.iter().map(String::as_str).collect();
-            set(&mut doc, &DENIED, Value::Array(arr)).map_err(|e| e.to_string())?;
+            set(&mut doc, &DENIED, Value::Array(arr))?;
         }
     }
     crate::startmenu::write(&mut doc, &want.startmenu, &base.startmenu, &have.startmenu);

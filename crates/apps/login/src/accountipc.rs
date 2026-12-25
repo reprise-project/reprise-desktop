@@ -16,7 +16,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::daemon::Input;
-use crate::ipc::{self, Checks, Frames, InFlight};
+use crate::ipc::{Checks, Frames, InFlight};
 use crate::users;
 
 /// How long a connection has to send its request, and NSS to name its peer.
@@ -122,9 +122,8 @@ async fn answer(
     replies: &Replies,
 ) -> Result<(), String> {
     let read = tokio::time::timeout(WAIT, Frames::new(&mut stream).next()).await;
-    let body =
-        read.map_err(|_| "no request in time".to_string())?.map_err(|e| ipc::error_kind(&e))?;
-    let request: AccountRequest = frame::decode(&body).map_err(|e| ipc::error_kind(&e))?;
+    let body = read.map_err(|_| "no request in time".to_string())?.map_err(|e| e.to_string())?;
+    let request: AccountRequest = frame::decode(&body).map_err(|e| e.to_string())?;
     let (tx, rx) = oneshot::channel();
     replies.0.borrow_mut().insert(link, tx);
     let account = Input::Account { link, uid, user, request };
@@ -134,7 +133,7 @@ async fn answer(
 }
 
 async fn reply(mut stream: UnixStream, reply: &AccountReply) -> Result<(), String> {
-    let frame = frame::encode(reply).map_err(|e| ipc::error_kind(&e))?;
+    let frame = frame::encode(reply).map_err(|e| e.to_string())?;
     (stream.write_all(&frame).await).map_err(|e| format!("writing the reply: {}", e.kind()))
 }
 
@@ -171,6 +170,7 @@ mod tests {
 
     use super::*;
     use crate::intake::tests::own_uid;
+    use crate::ipc;
 
     const TEST_WAIT: Duration = Duration::from_secs(5);
 

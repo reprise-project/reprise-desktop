@@ -228,7 +228,7 @@ impl Gate {
         let f = match frame::encode(reply) {
             Ok(f) => f,
             Err(e) => {
-                log::warn!("greeter socket: a reply was not sent: {}", error_kind(&e));
+                log::warn!("greeter socket: a reply was not sent: {e}");
                 return None;
             }
         };
@@ -536,7 +536,7 @@ async fn read_greeter(
         let _ = s.input.send(input(request)).await;
     };
     if why != FrameError::Closed {
-        log::warn!("greeter socket: dropping the greeter: {}", error_kind(&why));
+        log::warn!("greeter socket: dropping the greeter: {why}");
     }
     let _ = s.input.send(Input::GreeterGone(worker)).await;
     // Last: dropping the link aborts this task.
@@ -600,7 +600,7 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
             Ok(request) => request,
             Err(e) => {
                 if bad.fail() {
-                    log::warn!("session {id}: skipped {}", error_kind(&e));
+                    log::warn!("session {id}: skipped {e}");
                 }
                 continue;
             }
@@ -644,7 +644,7 @@ async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u
         let _ = s.input.send(input(waiting, seat_active)).await;
     }
     if why != FrameError::Closed {
-        log::warn!("session {id}: dropping its link: {}", error_kind(&why));
+        log::warn!("session {id}: dropping its link: {why}");
     }
     let mut gate = s.gate.borrow_mut();
     if gate.session_links.get(&id).is_some_and(|l| l.serial == serial) {
@@ -722,17 +722,6 @@ pub async fn write_frames<W: AsyncWrite + Unpin>(
             log::warn!("socket write: {}", e.kind());
             return;
         }
-    }
-}
-
-/// A frame error for the log, by category only: a message's text never reaches the journal.
-pub fn error_kind(e: &FrameError) -> String {
-    match e {
-        FrameError::TooLong(n) => format!("a frame of {n} bytes, over the limit"),
-        FrameError::Json(_) => "a message that does not parse".into(),
-        FrameError::Io(kind) => format!("a socket error ({kind})"),
-        FrameError::Closed => "the peer closed the socket".into(),
-        FrameError::Fd => "a file descriptor out of place".into(),
     }
 }
 

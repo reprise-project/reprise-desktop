@@ -311,20 +311,9 @@ pub struct Listing {
     pub unread: Vec<Unread>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ended {
-    Yes,
-    No,
-    Unknown,
-}
-
-fn ended_by(closing: zbus::Result<bool>) -> Ended {
-    match closing {
-        Ok(true) => Ended::Yes,
-        Ok(false) => Ended::No,
-        Err(e) if session_gone(&e) => Ended::Yes,
-        Err(_) => Ended::Unknown,
-    }
+/// False when logind does not say.
+fn ended_by(closing: zbus::Result<bool>) -> bool {
+    closing.unwrap_or_else(|e| session_gone(&e))
 }
 
 #[derive(Clone)]
@@ -456,7 +445,8 @@ impl Logind {
         }
     }
 
-    pub async fn ended(&self, id: &str) -> Ended {
+    /// Gone or closing; false when logind does not say.
+    pub async fn ended(&self, id: &str) -> bool {
         let state = match self.manager.get_session(id).await {
             Ok(path) => match self.session(path).await {
                 Ok(s) => s.state().await,
@@ -1124,23 +1114,14 @@ mod tests {
 
     #[test]
     fn a_session_is_ended_only_when_gone_or_closing() {
-        assert_eq!(ended_by(Ok(true)), Ended::Yes);
-        assert_eq!(ended_by(Ok(false)), Ended::No);
-        assert_eq!(ended_by(Err(error_reply(NO_SUCH_SESSION))), Ended::Yes);
-        assert_eq!(
-            ended_by(Err(error_reply("org.freedesktop.DBus.Error.UnknownObject"))),
-            Ended::Yes
-        );
-        assert_eq!(
-            ended_by(Err(error_reply("org.freedesktop.DBus.Error.NoReply"))),
-            Ended::Unknown
-        );
-        assert_eq!(
-            ended_by(Err(error_reply("org.freedesktop.DBus.Error.AccessDenied"))),
-            Ended::Unknown
-        );
-        assert_eq!(ended_by(Err(error_reply("org.freedesktop.login1.NoSuchUser"))), Ended::Unknown);
-        assert_eq!(ended_by(Err(zbus::Error::InvalidReply)), Ended::Unknown);
+        assert!(ended_by(Ok(true)));
+        assert!(!ended_by(Ok(false)));
+        assert!(ended_by(Err(error_reply(NO_SUCH_SESSION))));
+        assert!(ended_by(Err(error_reply("org.freedesktop.DBus.Error.UnknownObject"))));
+        assert!(!ended_by(Err(error_reply("org.freedesktop.DBus.Error.NoReply"))));
+        assert!(!ended_by(Err(error_reply("org.freedesktop.DBus.Error.AccessDenied"))));
+        assert!(!ended_by(Err(error_reply("org.freedesktop.login1.NoSuchUser"))));
+        assert!(!ended_by(Err(zbus::Error::InvalidReply)));
     }
 
     #[test]

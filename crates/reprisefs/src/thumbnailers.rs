@@ -1,6 +1,7 @@
 //! Runs the freedesktop `*.thumbnailer` programs at idle priority inside a [`Jail`].
 
 use crate::flock::Locked;
+use crate::subprocess;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
@@ -493,7 +494,10 @@ impl Runner {
         let argv = (self.jail)
             .wrap(t.argv(input, &output, size), &t.helpers, input, &scratch.0)
             .ok_or_else(|| RunError::Failed(format!("{}: no program to run", t.id)))?;
-        let status = self.wait(&argv, &scratch.0).map_err(|e| e.of(&t.id))?;
+        let status = self.wait(&argv, &scratch.0).map_err(|e| match e {
+            subprocess::Error::Timeout => RunError::TimedOut,
+            e => fail(&t.id, e),
+        })?;
         if !status.success() {
             // bubblewrap's own setup may have failed before the thumbnailer ran.
             self.jail_runs_true(input, &scratch.0)?;
@@ -576,7 +580,7 @@ impl Runner {
         if stop.load(Ordering::Relaxed) {
             return Ok(answers);
         }
-        let hung = matches!(ran, Err(Waited::TimedOut));
+        let hung = matches!(ran, Err(subprocess::Error::Timeout));
         let now = Instant::now();
         for (i, due) in lanes.into_iter().flatten() {
             answers[i] = match hung {
@@ -656,17 +660,18 @@ one() {{
         match self.wait(&argv, scratch) {
             Ok(status) if status.success() => Ok(()),
             Ok(status) => Err(no(format!("bubblewrap or systemd-run: {status}"))),
-            Err(Waited::TimedOut) => Err(RunError::TimedOut),
-            Err(Waited::Failed(e)) => Err(no(e)),
+            Err(subprocess::Error::Timeout) => Err(RunError::TimedOut),
+            Err(e) => Err(no(e.to_string())),
         }
     }
 
-    fn wait(&self, argv: &[OsString], dir: &Path) -> Result<std::process::ExitStatus, Waited> {
+    fn wait(
+        &self,
+        argv: &[OsString],
+        dir: &Path,
+    ) -> Result<std::process::ExitStatus, subprocess::Error> {
         let mut cmd = idle(argv, dir, Stdio::null())?;
-        match crate::subprocess::run(&mut cmd, self.deadline) {
-            Ok(ran) => Ok(ran.status),
-            Err(e) => Err(e.into()),
-        }
+        subprocess::run(&mut cmd, self.deadline).map(|ran| ran.status)
     }
 
     fn stream(
@@ -677,7 +682,7 @@ one() {{
         max: u64,
         stop: &AtomicBool,
         each: impl FnMut(&[u8]) -> Option<Instant>,
-    ) -> Result<(), Waited> {
+    ) -> Result<(), subprocess::Error> {
         let mut cmd = idle(argv, dir, Stdio::piped())?;
         // The host shell gets none of Explorer's environment but what systemd-run finds the user
         // bus by.
@@ -687,7 +692,7 @@ one() {{
                 cmd.env(keep, v);
             }
         }
-        crate::subprocess::run_streamed(&mut cmd, due, max, stop, each).map_err(Waited::from)
+        subprocess::run_streamed(&mut cmd, due, max, stop, each)
     }
 
     /// None when all [`SLOTS`] stay taken for the whole deadline.
@@ -719,8 +724,10 @@ one() {{
 }
 
 /// At idle CPU and disk priority.
-fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited> {
-    let (program, args) = argv.split_first().ok_or_else(|| Waited::Failed("no Exec".into()))?;
+fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, subprocess::Error> {
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| subprocess::Error::Spawn(std::io::Error::other("no Exec")))?;
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(dir).stdin(Stdio::null()).stdout(stdout).stderr(Stdio::null());
     // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
@@ -769,29 +776,6 @@ const POLL: Duration = Duration::from_millis(25);
 const IOPRIO_WHO_PROCESS: libc::c_int = 1;
 /// `IOPRIO_CLASS_IDLE` in the class bits.
 const IOPRIO_IDLE: libc::c_int = 3 << 13;
-
-enum Waited {
-    TimedOut,
-    Failed(String),
-}
-
-impl From<crate::subprocess::Error> for Waited {
-    fn from(e: crate::subprocess::Error) -> Waited {
-        match e {
-            crate::subprocess::Error::Timeout => Waited::TimedOut,
-            e => Waited::Failed(e.to_string()),
-        }
-    }
-}
-
-impl Waited {
-    fn of(self, id: &str) -> RunError {
-        match self {
-            Waited::TimedOut => RunError::TimedOut,
-            Waited::Failed(e) => fail(id, e),
-        }
-    }
-}
 
 fn fail(what: &str, e: impl std::fmt::Display) -> RunError {
     RunError::Failed(format!("{what}: {e}"))
