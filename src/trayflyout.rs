@@ -124,7 +124,7 @@ fn open(state: &mut State, output: Output) {
     let v = FlyoutView {
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         output: output.clone(),
         layout: FlyoutLayout::compute(&state.config.theme, 0),

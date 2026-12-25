@@ -285,7 +285,7 @@ impl WlrLayerShellHandler for State {
             tree,
             node,
             glass_tree,
-            glass: Backdrop::new(&self.glass),
+            glass: Backdrop::new(),
             blur_ops: BlurOps::default(),
             laid: None,
             popups: Vec::new(),

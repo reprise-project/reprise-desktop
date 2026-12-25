@@ -81,7 +81,7 @@ impl State {
             shadow,
             shadow_key: None,
             backdrop,
-            glass: Backdrop::new(&self.glass),
+            glass: Backdrop::new(),
             frame_tree,
             frame,
             sheets,

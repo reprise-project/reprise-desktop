@@ -95,7 +95,7 @@ fn open(state: &mut State, mods: u32) {
         moved: false,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
     });
     redraw(state);

@@ -366,7 +366,7 @@ fn paint_one(
     b.drawn = Some(drawn);
     b.open_drawn = t;
     if pane.is_some() {
-        b.backdrop.get_or_insert_with(|| Backdrop::new(glass));
+        b.backdrop.get_or_insert_with(Backdrop::new);
     } else if let Some(mut gone) = b.backdrop.take() {
         gone.set(scene, glass, glass_tree, None);
     }

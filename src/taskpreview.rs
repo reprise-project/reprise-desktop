@@ -915,7 +915,7 @@ fn enframe(state: &mut State, now: Instant) {
     let frame = GlideFrame {
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         output,
         grid,
@@ -1012,7 +1012,7 @@ fn settle(state: &mut State) {
     scene.set_input(p.inner, Input::All);
     let (r, corner, glass_tree) = (p.layout.rect, p.layout.grid.corner, p.glass_tree);
     let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, corner));
-    Backdrop::new(&state.glass).set(&mut state.scene, &state.glass, glass_tree, pane);
+    Backdrop::new().set(&mut state.scene, &state.glass, glass_tree, pane);
     redraw(state);
     end_frame(state);
 }
@@ -1184,7 +1184,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
         // The panel never reshapes while open, so its node keeps the glass alive without the handle.
         let pane = glass::wanted(&state.config)
             .then(|| panel_pane(layout.rect.width, layout.rect.height, grid.corner));
-        Backdrop::new(&state.glass).set(&mut state.scene, &state.glass, glass_tree, pane);
+        Backdrop::new().set(&mut state.scene, &state.glass, glass_tree, pane);
         None
     };
     let thumbs = windows

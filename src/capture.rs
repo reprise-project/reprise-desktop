@@ -3985,7 +3985,6 @@ mod tests {
                 scale: 1.0,
                 alpha: 1.0,
                 quality: reprisefx::Quality::Full,
-                hold: false,
                 source: None,
                 downscale: 1,
             };

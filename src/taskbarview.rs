@@ -597,7 +597,7 @@ impl State {
             output,
             tree,
             glass_tree,
-            glass: Backdrop::new(&self.glass),
+            glass: Backdrop::new(),
             buffer,
             buffer_scale: 1,
             start_above,

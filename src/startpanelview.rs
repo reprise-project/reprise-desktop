@@ -211,7 +211,7 @@ impl State {
             at: (0, 0),
             tree,
             glass_tree,
-            backdrop: self.start_backdrop.take().unwrap_or_else(|| Backdrop::new(&self.glass)),
+            backdrop: self.start_backdrop.take().unwrap_or_else(Backdrop::new),
             buffer,
             drawn: None,
             rasters: Rasters::default(),

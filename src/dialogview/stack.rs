@@ -170,7 +170,7 @@ impl State {
         // Only `content` shows in the backdrop.
         let content = self.scene.buffer_create(tree);
         let glass_tree = self.scene.tree_create(tree);
-        let backdrop = Backdrop::new(&self.glass);
+        let backdrop = Backdrop::new();
         let buffer = self.scene.buffer_create(tree);
         crate::glass::leave_out(&mut self.scene, buffer);
         let list = self.scene.buffer_create(tree);

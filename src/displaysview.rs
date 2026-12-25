@@ -82,7 +82,7 @@ fn open(state: &mut State, output: &Output, cell: Rect) {
         model,
         tree,
         glass_tree,
-        glass: Backdrop::new(&state.glass),
+        glass: Backdrop::new(),
         buffer,
         at: (0, 0),
         cell,

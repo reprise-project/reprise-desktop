@@ -61,7 +61,6 @@ pub struct GlassCtx {
     /// What the frame being built blurs; None: the frame beneath each piece of glass.
     source: RefCell<Option<Source>>,
     backdrops: RefCell<HashMap<String, OutputBackdrop>>,
-    glasses: RefCell<Vec<Weak<Glass>>>,
     made: RefCell<Vec<Id>>,
     nodes: RefCell<Vec<Placed>>,
     own: RefCell<Vec<(Rc<Glass>, Source)>>,
@@ -359,8 +358,7 @@ impl GlassCtx {
 
     #[cfg(test)]
     pub fn live_glasses(&self) -> usize {
-        let glasses = self.glasses.borrow();
-        glasses.iter().filter(|g| g.strong_count() > 0).count()
+        self.nodes.borrow().iter().filter(|n| n.glass.strong_count() > 0).count()
     }
 
     pub fn glass_fx(&self, renderer: &mut GlesRenderer) -> Option<GlassFx> {
@@ -1053,7 +1051,6 @@ impl GlassCtx {
             || b.picture.is_stale()
             || (self.beneath.borrow().iter())
                 .any(|((o, _), p)| o == name && p.reuse.in_use() && p.backdrop.picture.is_stale())
-            || (self.glasses.borrow().iter()).filter_map(Weak::upgrade).any(|g| g.is_stale())
     }
 
     /// False when glass moved past what the last update drew, or is new.
@@ -1254,7 +1251,6 @@ impl GlassCtx {
                 .borrow()
                 .iter()
                 .any(|((o, _), b)| shown(o) && b.reuse.in_use() && b.backdrop.picture.is_stale())
-            || self.glasses.borrow().iter().filter_map(Weak::upgrade).any(|g| g.is_stale())
     }
 
     /// A capture also holds what the screen's last frame held.
@@ -1295,14 +1291,6 @@ impl GlassCtx {
             let shown = backdrops.get(o).is_some_and(|b| !b.hidden);
             if shown && b.reuse.in_use() && b.backdrop.picture.is_stale() {
                 b.backdrop.picture.refresh();
-                any = true;
-            }
-        }
-        let mut glasses = self.glasses.borrow_mut();
-        glasses.retain(|g| g.strong_count() > 0);
-        for g in glasses.iter().filter_map(Weak::upgrade) {
-            if g.is_stale() {
-                g.refresh();
                 any = true;
             }
         }
@@ -1864,10 +1852,13 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    pub fn new(ctx: &GlassCtx) -> Backdrop {
-        let glass = Rc::new(Glass::new());
-        ctx.glasses.borrow_mut().push(Rc::downgrade(&glass));
-        Backdrop { glass, node: None, pane: None, surface: Rc::new(Cell::new(Surface::Active)) }
+    pub fn new() -> Backdrop {
+        Backdrop {
+            glass: Rc::new(Glass::new()),
+            node: None,
+            pane: None,
+            surface: Rc::new(Cell::new(Surface::Active)),
+        }
     }
 
     /// Whose chrome lies over the glass; focused until set. Takes effect with the next frame drawn.
@@ -1901,12 +1892,9 @@ impl Backdrop {
         if let Some((node, _, _)) = self.node.take() {
             scene.destroy(node);
         }
-        // Kept stale, a hidden one would ask for frames forever.
-        ctx.glasses.borrow_mut().retain(|g| !std::ptr::eq(g.as_ptr(), Rc::as_ptr(&self.glass)));
         if let Some(p) = &pane {
             // So a kept glass blurs its first frame afresh.
             self.glass.refresh();
-            ctx.glasses.borrow_mut().push(Rc::downgrade(&self.glass));
             let shared = Rc::new(RefCell::new(p.clone()));
             let node = scene.custom_create(
                 tree,
@@ -2016,7 +2004,6 @@ impl CustomNode<GlesRenderer> for GlassNode {
                 scale: scale.x,
                 alpha,
                 quality: pass.quality,
-                hold: pass.hold.keeps(),
                 source,
                 downscale,
             },

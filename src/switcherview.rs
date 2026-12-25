@@ -318,7 +318,7 @@ impl State {
             preview,
             thumbnails,
             hot: None,
-            backdrop: Backdrop::new(&self.glass),
+            backdrop: Backdrop::new(),
             desktop_still: None,
             thumb: None,
             thumbs: Vec::new(),
