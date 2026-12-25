@@ -28,26 +28,19 @@ pub fn drawn_icon_for_file(path: &Path) -> &'static str {
     }
 }
 
-/// Theme icon names for a MIME type, best first: the type, a text type's text parents
-/// (shared-mime-info's subclasses, see [`icons_for_mime_in`]), its [`generic_icon`], then the
-/// media type's own. `None` gives the generic document.
-pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
-    icons_for_mime_in(&MimeTree::shared(), mime)
-}
-
-/// [`icons_for_mime`] with `tree`: each type by its freedesktop name, then the legacy
-/// `gnome-mime-` spelling older themes carry. The type comes as given first (some themes keep a
-/// glob's mixed case, `…macroEnabled.12`), then lower-cased. Only `text/*` walks [`MimeTree::lineage`], and only
-/// its text parents: elsewhere a parent names a container or a program (`.docx` is a zip, a Perl
-/// script an executable), so a type the theme lacks falls to its generic icon.
-pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
+/// Theme icon names for a MIME type, best first, ending in its [`generic_icon`] and media type's.
+/// `None` gives the generic document.
+pub fn icons_for_mime(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let Some(mime) = mime else {
         return vec!["text-x-generic".into()];
     };
     let given = mime;
     let mime = mime.to_ascii_lowercase();
     let media = mime.split('/').next().unwrap_or("text");
+    // Some themes keep a glob's mixed case, `…macroEnabled.12`.
     let mut chain = vec![given.to_string()];
+    // Elsewhere a parent names a container or a program: `.docx` is a zip, a Perl script an
+    // executable.
     if media == "text" {
         chain.extend(tree.lineage(&mime).into_iter().filter(|m| m.starts_with("text/")));
     } else if given != mime {
@@ -57,6 +50,7 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
     for m in chain {
         let flat = m.replace('/', "-");
+        // Older themes carry this spelling.
         let legacy = format!("gnome-mime-{flat}");
         out.extend([flat, legacy]);
     }
@@ -88,7 +82,7 @@ pub(crate) fn media_icon(mime: &str) -> &'static str {
 /// The name to draw a file of type `mime` with given a theme that answers `has`: the first of
 /// [`icons_for_mime`]'s chain the theme carries, else the chain's last.
 pub fn pick_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
-    let mut chain = icons_for_mime(mime);
+    let mut chain = icons_for_mime(&MimeTree::shared(), mime);
     let at = chain.iter().position(|n| has(n));
     chain.swap_remove(at.unwrap_or(chain.len() - 1))
 }
@@ -209,7 +203,7 @@ mod tests {
     #[test]
     fn mime_icons_run_from_exact_to_generic() {
         let tree = MimeTree::default();
-        let icons = |m| icons_for_mime_in(&tree, m);
+        let icons = |m| icons_for_mime(&tree, m);
         assert_eq!(
             icons(Some("text/plain")),
             ["text-plain", "gnome-mime-text-plain", "text-x-generic"]
@@ -234,11 +228,11 @@ mod tests {
             ("application/zstd", "package-x-generic"),
             (SHEET, "x-office-spreadsheet"),
         ] {
-            let icons = icons_for_mime_in(&tree, Some(mime));
+            let icons = icons_for_mime(&tree, Some(mime));
             assert_eq!(icons[icons.len() - 2..], [icon, "text-x-generic"], "{mime}");
         }
         assert_eq!(
-            icons_for_mime_in(&tree, Some("image/x-xcf")),
+            icons_for_mime(&tree, Some("image/x-xcf")),
             ["image-x-xcf", "gnome-mime-image-x-xcf", "image-x-generic"]
         );
     }
@@ -252,11 +246,11 @@ mod tests {
               application/vnd.oasis.opendocument.text application/zip\n"],
         );
         assert_eq!(
-            icons_for_mime_in(&tree, Some("application/x-perl")),
+            icons_for_mime(&tree, Some("application/x-perl")),
             ["application-x-perl", "gnome-mime-application-x-perl", "text-x-generic"]
         );
         assert_eq!(
-            icons_for_mime_in(&tree, Some("application/vnd.oasis.opendocument.text")),
+            icons_for_mime(&tree, Some("application/vnd.oasis.opendocument.text")),
             [
                 "application-vnd.oasis.opendocument.text",
                 "gnome-mime-application-vnd.oasis.opendocument.text",
@@ -264,7 +258,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            icons_for_mime_in(&tree, Some("text/x-todo-txt")),
+            icons_for_mime(&tree, Some("text/x-todo-txt")),
             [
                 "text-x-todo-txt",
                 "gnome-mime-text-x-todo-txt",
@@ -274,7 +268,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            icons_for_mime_in(&tree, Some("image/svg+xml")),
+            icons_for_mime(&tree, Some("image/svg+xml")),
             ["image-svg+xml", "gnome-mime-image-svg+xml", "image-x-generic"]
         );
     }
@@ -287,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_mixed_case_type_tries_its_own_spelling_before_the_lower_case_one() {
-        let icons = icons_for_mime_in(
+        let icons = icons_for_mime(
             &MimeTree::default(),
             Some("application/vnd.ms-word.document.macroEnabled.12"),
         );

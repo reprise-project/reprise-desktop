@@ -71,12 +71,8 @@ pub(super) struct Watched {
 }
 
 impl Watched {
-    /// The watch starts on the first call, so its first list stands for the outputs then.
-    pub(super) fn start() -> Watched {
-        Watched::from(crate::outputs::changes())
-    }
-
-    fn from(mut changes: watch::Receiver<Option<Names>>) -> Watched {
+    /// The first list of `changes` stands for the outputs then.
+    pub(super) fn from(mut changes: watch::Receiver<Option<Names>>) -> Watched {
         let now = changes.borrow_and_update().clone();
         Watched { changes, now }
     }

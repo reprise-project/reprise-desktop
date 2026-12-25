@@ -438,7 +438,7 @@ fn ctrl_v_in_the_search_pastes_and_filters() {
     f.key(&ctrl('e'), &s, &ctx);
     assert!(f.clipboard(&ctrl('v'), &ctx).paste);
     assert_eq!(f.paste("vpn\nmore", &s), Outcome::Redraw);
-    assert_eq!(f.search_text(), "vpn");
+    assert_eq!(f.shell.nav.row.search.text(), "vpn");
     assert_eq!(f.rows.len(), 1);
 }
 
@@ -732,7 +732,7 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     assert_eq!(f.shell.nav.focus(), Some(Focus::Search));
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     assert_eq!(f.paste("vpn", &s), Outcome::Redraw);
-    assert_eq!(f.search_text(), "vpn");
+    assert_eq!(f.shell.nav.row.search.text(), "vpn");
     assert_eq!(f.rows.len(), 1);
 }
 

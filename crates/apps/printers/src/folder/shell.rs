@@ -228,10 +228,6 @@ impl Folder {
         self.shell.cmdbar.set_items(items);
     }
 
-    pub fn search_text(&self) -> &str {
-        self.shell.nav.row.search.text()
-    }
-
     fn bar_out(&mut self, out: cmdbar::Out, ctx: &Ctx) -> Outcome {
         match out {
             cmdbar::Out::None => Outcome::None,
@@ -481,7 +477,7 @@ impl Folder {
         let keep = self.selected_name().map(str::to_string);
         let keep_scanner = self.selected_scanner().map(|d| d.name.clone());
         let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| self.names.get(*i).cloned());
-        let want = self.search_text().to_lowercase();
+        let want = self.shell.nav.row.search.text().to_lowercase();
         let shown: Vec<usize> = (0..self.all_names.len())
             .filter(|&i| want.is_empty() || self.all_names[i].to_lowercase().contains(&want))
             .collect();

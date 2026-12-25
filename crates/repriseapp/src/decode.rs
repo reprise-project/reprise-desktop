@@ -56,8 +56,8 @@ impl Decoders {
     pub fn default_set() -> Decoders {
         let mut d = Decoders { list: Vec::new() };
         d.register(Box::new(ImageCrateDecoder));
-        d.register(Box::new(HelperDecoder::jxl()));
-        d.register(Box::new(HelperDecoder::avif()));
+        d.register(Box::new(HelperDecoder::installed(Format::Jxl, HELPER_TIME_LIMIT)));
+        d.register(Box::new(HelperDecoder::installed(Format::Avif, HELPER_TIME_LIMIT)));
         d
     }
 
@@ -65,7 +65,7 @@ impl Decoders {
     /// missing ([`Unread::NoDecoder`]).
     pub fn viewer_set() -> Decoders {
         let mut d = Decoders::default_set();
-        d.register(Box::new(HelperDecoder::heic()));
+        d.register(Box::new(HelperDecoder::installed(Format::Heic, HELPER_TIME_LIMIT)));
         d
     }
 

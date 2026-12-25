@@ -11,7 +11,7 @@
 //! with constant command lines: nothing counted here reaches them.
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
-use crate::ops::{Failures, entries_at, erase_all_at};
+use crate::ops::{Failures, entries_at, erase_at};
 use crate::trash::{Bins, Counted};
 use crate::{pkexec, subprocess};
 use reprisebus::polkit::Verdict;
@@ -703,10 +703,8 @@ fn entry_sizes(root: &Path, keep: &[PathBuf], stop: &AtomicBool) -> Vec<(OsStrin
     sizes
 }
 
-/// Removes every entry `takes` picks by name of the folder open as `dir` (at `path`), through
-/// [`erase_all_at`], but the paths `keep` in it and the folders above them. A link or a mounted
-/// drive where such a folder would be is left alone. Each entry that keeps something is logged
-/// once; the error is the first failure.
+/// Removes the entries `takes` picks by name of the folder open as `dir` (at `path`), but the paths
+/// `keep` in it and the folders above them. The error is the first failure.
 fn empty_folder(
     dir: BorrowedFd,
     path: &Path,
@@ -726,6 +724,7 @@ fn empty_folder(
             continue;
         }
         if !below.is_empty() {
+            // A link or a mounted drive in such a folder's place is left alone.
             if crate::ops::refuse_mount_point(&at).is_ok()
                 && let Ok(fd) = open_dir(dir, &name, false)
                 && let Err(e) = empty_folder(fd.as_fd(), &at, &below, &|_| true)
@@ -735,7 +734,7 @@ fn empty_folder(
             continue;
         }
         let mut failed = Failures::default();
-        if let Err(e) = erase_all_at(dir, &name, &at, &mut failed)
+        if let Err(e) = erase_at(dir, &name, &at, None, Some(&mut failed))
             && e.kind() != io::ErrorKind::NotFound
         {
             failed.add(e);

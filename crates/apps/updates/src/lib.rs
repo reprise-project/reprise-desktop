@@ -501,14 +501,14 @@ impl App for UpdatesApp {
         repriseapp::Start::Continue
     }
 
-    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+    fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.units = ctx.forms().text;
         let motion = match ev {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
         };
         let left = matches!(ev, Event::Pointer(PointerInput::Leave));
-        let mut reply = self.dispatch(win, ev, ctx);
+        let mut reply = self.dispatch(ev, ctx);
         if let Some((x, y)) = motion {
             reply.pointer = self.window.list_shape(x, y, &ctx.theme.controls());
             reply.redraw |= self.window.list_rest(x, y, &ctx.text, &ctx.theme);
@@ -555,7 +555,7 @@ impl repriseapp::Extended for UpdatesApp {
 }
 
 impl UpdatesApp {
-    fn dispatch(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+    fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::Wake) {
             let reply = self.wake();
             // A window never shown has no checks to keep: until then its fonts and icons wait.

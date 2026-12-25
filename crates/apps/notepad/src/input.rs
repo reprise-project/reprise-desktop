@@ -366,7 +366,7 @@ impl Notepad {
             | Event::DragDrop { .. } => self.drop_event(ev, ctx),
             Event::Tick if self.dragging.is_some() => self.select_drag(true, ctx),
             Event::Tick => self.drop_event(ev, ctx),
-            Event::Wake if self.walk_woke() => {
+            Event::Wake if self.walk_woke_at(std::time::Instant::now()) => {
                 self.scroll_to_caret(ctx);
                 Reply::redraw_all()
             }

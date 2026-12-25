@@ -366,11 +366,7 @@ impl Notepad {
         })
     }
 
-    /// On a wake: ends a walk that ended, else brings up or updates its box.
-    pub(crate) fn walk_woke(&mut self) -> bool {
-        self.walk_woke_at(Instant::now())
-    }
-
+    /// On a wake at `now`: ends a walk that ended, else brings up or updates its box.
     pub(crate) fn walk_woke_at(&mut self, now: Instant) -> bool {
         let name = self.doc_name();
         let Some(w) = self.walking.as_mut() else {

@@ -268,11 +268,6 @@ pub(crate) fn read_mount_table() -> Vec<u8> {
     std::fs::read(file).unwrap_or_default()
 }
 
-/// The file system mounted on top at `point` now.
-fn fs_on_top(point: &Path) -> Option<String> {
-    fs_on_top_in(&read_mount_table(), point)
-}
-
 /// The file system mounted on top at `point` in the mount table `table`: its last line there, as
 /// an automount's drive is mounted over its autofs line.
 fn fs_on_top_in(table: &[u8], point: &Path) -> Option<String> {
@@ -367,7 +362,7 @@ impl Bins {
         // Resolving the path brought an automount up; what it mounted decides, as it will
         // for the delete job.
         if self.automounts.contains(top)
-            && fs_on_top(top).is_some_and(|fs| places::unlisted_fs(&fs))
+            && fs_on_top_in(&read_mount_table(), top).is_some_and(|fs| places::unlisted_fs(&fs))
         {
             return None;
         }

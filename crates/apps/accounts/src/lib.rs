@@ -1051,8 +1051,10 @@ impl AccountsApp {
             | props::Outcome::Fingers(_) => Reply::none(),
             props::Outcome::Redraw => Reply::redraw(),
             props::Outcome::Apply(ops) | props::Outcome::ApplyAndClose(ops) => {
-                if !self.run(ops, After::Props { close, sheet, uid }) {
-                    p_unapplied(&mut self.props);
+                if !self.run(ops, After::Props { close, sheet, uid })
+                    && let Some(p) = &mut self.props
+                {
+                    p.unapplied();
                 }
                 Reply::redraw_all()
             }
@@ -1247,12 +1249,6 @@ impl AccountsApp {
             RD_PASSWORD => self.rd_password.as_ref()?.form.focused_edit(),
             _ => None,
         }
-    }
-}
-
-fn p_unapplied(p: &mut Option<props::Props>) {
-    if let Some(p) = p {
-        p.unapplied();
     }
 }
 

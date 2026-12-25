@@ -124,7 +124,7 @@ impl Edit {
     /// The `-s` rules the stage reading the zip takes.
     pub fn rules(&self) -> Result<Vec<OsString>, String> {
         match &self.renaming {
-            Some((from, to, _)) => rename_rules(from, to),
+            Some((from, to, _)) => rename_rules(from, to, drops_escapes()),
             None => Ok(Vec::new()),
         }
     }
@@ -380,12 +380,7 @@ const DOTS: &[u8] = b"^\\(\\(\\./\\)*\\)";
 /// Rules renaming the entry `from` and everything below it to `to`, each name keeping its leading
 /// `./` run. bsdtar tries each rule once, in order, on what is left of a name after the match
 /// before, so a name the first rule matched whole is left empty for the second.
-fn rename_rules(from: &Path, to: &Path) -> Result<Vec<OsString>, String> {
-    rename_rules_for(from, to, drops_escapes())
-}
-
-/// [`rename_rules`] for a bsdtar that `drops` escapes ([`drops_escapes`]).
-fn rename_rules_for(from: &Path, to: &Path, drops: bool) -> Result<Vec<OsString>, String> {
+fn rename_rules(from: &Path, to: &Path, drops: bool) -> Result<Vec<OsString>, String> {
     let (from, to) = (from.as_os_str().as_bytes(), to.as_os_str().as_bytes());
     let whole = [DOTS, &regex(from)[..], b"$"].concat();
     let below = [DOTS, &regex(from)[..], b"/"].concat();
@@ -572,8 +567,8 @@ mod tests {
     #[test]
     fn a_rename_rule_reads_back_the_same_on_a_bsdtar_that_drops_escapes() {
         let (from, to) = (Path::new("d/x"), Path::new("d/a\\b~c"));
-        let kept = rename_rules_for(from, to, false).expect("rules");
-        let dropped = rename_rules_for(from, to, true).expect("rules");
+        let kept = rename_rules(from, to, false).expect("rules");
+        let dropped = rename_rules(from, to, true).expect("rules");
         assert_eq!(kept.len(), dropped.len());
         for (k, d) in kept.iter().zip(&dropped) {
             if k == "-s" {

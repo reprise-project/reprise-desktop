@@ -74,7 +74,11 @@ impl Frame {
 
     /// `b` and `size` are upright points; the rect is device px in the window, rounded outwards.
     pub(crate) fn on_page(&self, i: usize, size: (f32, f32), b: [f32; 4]) -> Rect {
-        on_page(self.page(i), self.scale, self.turn.boxed(size, b))
+        let (r, b) = (self.page(i), self.turn.boxed(size, b));
+        let px = |v: f32, f: fn(f64) -> f64| f(f64::from(v) * self.scale) as i32;
+        let (x0, y0) = (px(b[0], f64::floor), px(b[1], f64::floor));
+        let (x1, y1) = (px(b[2], f64::ceil), px(b[3], f64::ceil));
+        Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0)
     }
 
     /// The page in view taking the most rows, the upper one of a tie.
@@ -102,14 +106,6 @@ pub(crate) fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
     (!seen.is_empty()).then(|| {
         [(seen.x - r.x) as u32, (seen.y - r.y) as u32, seen.width as u32, seen.height as u32]
     })
-}
-
-/// `b` is points, `scale` device px per point; the rect is device px, rounded outwards.
-fn on_page(r: Rect, scale: f64, b: [f32; 4]) -> Rect {
-    let px = |v: f32, f: fn(f64) -> f64| f(f64::from(v) * scale) as i32;
-    let (x0, y0) = (px(b[0], f64::floor), px(b[1], f64::floor));
-    let (x1, y1) = (px(b[2], f64::ceil), px(b[3], f64::ceil));
-    Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0)
 }
 
 pub(crate) fn moved(r: Rect, (dx, dy): (i32, i32)) -> Rect {

@@ -786,7 +786,7 @@ fn a_read_only_folder_of_thousands_of_files_is_one_count_and_one_error() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     let dir = fs::File::open(t.path()).unwrap();
     let mut failed = Failures::default();
-    let got = erase_all_at(dir.as_fd(), c"tool", &tree, &mut failed);
+    let got = erase_at(dir.as_fd(), c"tool", &tree, None, Some(&mut failed));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     got.unwrap();
     assert_eq!(failed.count, 3000);
