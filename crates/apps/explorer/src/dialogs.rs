@@ -1516,17 +1516,12 @@ impl Explorer {
         {
             return Reply { copy: Some(text.whole.clone()), ..Reply::none() };
         }
-        if matches!(self.dialogs.up(), Some(Dialog::Browse(_))) {
-            return self.browse_event(ev, ctx);
-        }
-        if matches!(self.dialogs.up(), Some(Dialog::ChooseProgram(_))) {
-            return self.chooser_event(ev, ctx);
-        }
-        if matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Drive(_)))) {
-            return self.unlock_event(ev, ctx);
-        }
-        if matches!(self.dialogs.up(), Some(Dialog::Unlock(..))) {
-            return self.zip_key_event(ev, ctx);
+        match self.dialogs.up() {
+            Some(Dialog::Browse(_)) => return self.browse_event(ev, ctx),
+            Some(Dialog::ChooseProgram(_)) => return self.chooser_event(ev, ctx),
+            Some(Dialog::Unlock(_, Unlocks::Drive(_))) => return self.unlock_event(ev, ctx),
+            Some(Dialog::Unlock(..)) => return self.zip_key_event(ev, ctx),
+            _ => {}
         }
         // These boxes keep their form and take events in place; the text boxes build theirs again
         // for each key.
@@ -1640,75 +1635,49 @@ impl Explorer {
             }
             return Reply::redraw();
         }
-        if let Dialog::BatchRename(_) = d {
-            return self.batch_rename_answered(out, ctx);
-        }
-        if let Dialog::SortPhotos(_) = d {
-            return self.sort_photos_answered(out, ctx);
-        }
-        if let Dialog::NewShortcut(_) = d {
-            return self.new_shortcut_answered(out, ctx);
-        }
-        if let Dialog::AddFavorite(_) = d {
-            return self.add_favorite_answered(out, ctx);
-        }
-        if let Dialog::ChooseDetails(_) = d {
-            return self.choose_details_answered(out, ctx);
-        }
-        if let Dialog::Organize(_) = d {
-            return self.organize_answered(out, ctx);
-        }
-        if let Dialog::Confirm(c) = d
-            && c.launcher.is_some()
-        {
-            return self.launcher_answered(out, ctx);
-        }
-        if let Dialog::Confirm(c) = d
-            && c.script.is_some()
-        {
-            return self.script_answered(out, ctx);
-        }
-        if let Dialog::Confirm(c) = d
-            && c.job.is_some()
-        {
-            return self.failed_answered(out);
-        }
-        if let Dialog::Confirm(c) = d
-            && c.too_big.is_some()
-        {
-            return match c.too_big_answer(&out) {
-                Some(a) => {
-                    let Some(Dialog::Confirm(c)) = self.take_up() else {
-                        return Reply::none();
-                    };
-                    let mut asker = c.too_big.expect("a question about an item too big");
-                    asker.answer(a);
-                    let reply = self.too_big_step(asker, ctx);
-                    Reply { redraw_all: true, ..reply }
-                }
-                None if out == form::Event::None => Reply::none(),
-                None => Reply::redraw(),
-            };
-        }
-        if let Dialog::Question { choices, about, .. } = d {
-            let n = choices.len();
-            let default = about.default_choice(n);
-            return match out {
-                form::Event::Default => self.question_answered(Some(default), ctx),
-                form::Event::Pressed(id) => {
-                    let i = (0..n).find(|&i| msgbox::button_id(i) == id);
-                    self.question_answered(i, ctx)
-                }
-                form::Event::None => Reply::none(),
-                _ => Reply::redraw(),
-            };
-        }
         let answer = match d {
+            Dialog::BatchRename(_) => return self.batch_rename_answered(out, ctx),
+            Dialog::SortPhotos(_) => return self.sort_photos_answered(out, ctx),
+            Dialog::NewShortcut(_) => return self.new_shortcut_answered(out, ctx),
+            Dialog::AddFavorite(_) => return self.add_favorite_answered(out, ctx),
+            Dialog::ChooseDetails(_) => return self.choose_details_answered(out, ctx),
+            Dialog::Organize(_) => return self.organize_answered(out, ctx),
+            Dialog::Question { choices, about, .. } => {
+                let n = choices.len();
+                let default = about.default_choice(n);
+                return match out {
+                    form::Event::Default => self.question_answered(Some(default), ctx),
+                    form::Event::Pressed(id) => {
+                        let i = (0..n).find(|&i| msgbox::button_id(i) == id);
+                        self.question_answered(i, ctx)
+                    }
+                    form::Event::None => Reply::none(),
+                    _ => Reply::redraw(),
+                };
+            }
             Dialog::Message { .. } => match out {
                 form::Event::Default => Answer::Close,
                 form::Event::Pressed(id) if id == msgbox::OK => Answer::Close,
                 _ => Answer::Stay,
             },
+            Dialog::Confirm(c) if c.launcher.is_some() => return self.launcher_answered(out, ctx),
+            Dialog::Confirm(c) if c.script.is_some() => return self.script_answered(out, ctx),
+            Dialog::Confirm(c) if c.job.is_some() => return self.failed_answered(out),
+            Dialog::Confirm(c) if c.too_big.is_some() => {
+                return match c.too_big_answer(&out) {
+                    Some(a) => {
+                        let Some(Dialog::Confirm(c)) = self.take_up() else {
+                            return Reply::none();
+                        };
+                        let mut asker = c.too_big.expect("a question about an item too big");
+                        asker.answer(a);
+                        let reply = self.too_big_step(asker, ctx);
+                        Reply { redraw_all: true, ..reply }
+                    }
+                    None if out == form::Event::None => Reply::none(),
+                    None => Reply::redraw(),
+                };
+            }
             Dialog::Confirm(c) => match out {
                 form::Event::Pressed(id) if id == msgbox::button_id(1) => Answer::Close,
                 form::Event::Default if c.mount || c.no_undo.is_some() => Answer::Close,
@@ -1755,15 +1724,8 @@ impl Explorer {
             // `unlock_event`; `dialog_event` never reaches here for them.
             Dialog::ChooseProgram(_)
             | Dialog::Unlock(..)
-            | Dialog::BatchRename(_)
-            | Dialog::SortPhotos(_)
-            | Dialog::NewShortcut(_)
-            | Dialog::AddFavorite(_)
-            | Dialog::ChooseDetails(_)
-            | Dialog::Organize(_)
             | Dialog::Connect(_)
             | Dialog::Login(_)
-            | Dialog::Question { .. }
             | Dialog::Paste(_)
             | Dialog::Reading(_) => Answer::Stay,
         };
