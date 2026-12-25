@@ -113,7 +113,7 @@ fn keyboard_for(layer: Layer, asked: KeyboardInteractivity) -> KeyboardInteracti
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub anchor: Anchor,
     /// > 0 reserves, 0 does not, -1 ignores other surfaces' zones.
@@ -142,12 +142,6 @@ impl Placement {
             size: (self.size.0.clamp(0, fw), self.size.1.clamp(0, fh)),
             ..self
         }
-    }
-}
-
-impl Default for Placement {
-    fn default() -> Placement {
-        Placement { anchor: Anchor::empty(), zone: 0, edge: None, margin: [0; 4], size: (0, 0) }
     }
 }
 
