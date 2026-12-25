@@ -320,27 +320,7 @@ pub fn window_act(id: u64, act: WindowAct) -> zbus::Result<bool> {
 
 /// Every mapped window, for Task Manager's Applications and Processes.
 pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
-    task_windows(&call("TaskWindows", &())?)
-}
-
-/// A `TaskWindows` reply, also from a compositor older than [`AppWindow::icon`], which reads as
-/// none set.
-fn task_windows(reply: &zbus::Message) -> zbus::Result<Vec<AppWindow>> {
-    let body = reply.body();
-    body.deserialize().or_else(|e| {
-        let old: Vec<(u64, String, u32, String, bool, u64)> = body.deserialize().map_err(|_| e)?;
-        Ok((old.into_iter())
-            .map(|(id, app_id, pid, title, button, owner)| AppWindow {
-                id,
-                app_id,
-                pid,
-                title,
-                button,
-                owner,
-                icon: String::new(),
-            })
-            .collect())
-    })
+    call("TaskWindows", &())?.body().deserialize()
 }
 
 fn windows_call(method: &str, pids: &[i32]) -> zbus::Result<u32> {
@@ -408,10 +388,6 @@ pub fn preview_screen_saver(saver: &SaverPreview) -> zbus::Result<()> {
     Ok(())
 }
 
-/// A window not answering pings, as `WatchResponding` and `NotRespondingChanged` name it: its
-/// app id and its client's pid, 0 when unknown.
-pub type Hung = (String, u32);
-
 /// A mapped window, as `TaskWindows` names it.
 #[derive(
     Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, zbus::zvariant::Type,
@@ -430,59 +406,8 @@ pub struct AppWindow {
     pub owner: u64,
     /// The theme icon name its client chose for it; empty for none.
     pub icon: String,
-}
-
-/// Calls `changed` on a thread of its own with the windows not answering pings, at once and then on
-/// each change, starting again when the compositor returns to the bus. While it runs, the
-/// compositor pings every window every few seconds.
-pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
-    let run = move || {
-        let mut pause = std::time::Duration::ZERO;
-        let mut told = false;
-        loop {
-            let began = std::time::Instant::now();
-            match follow_responding(&mut changed) {
-                Ok(()) => log::info!("not responding: the compositor left the session bus"),
-                Err(e) if !told => {
-                    told = true;
-                    log::info!("not responding: {e}; every program reads as running");
-                }
-                Err(e) => log::debug!("not responding: {e}"),
-            }
-            pause = crate::reconnect_pause(pause, began.elapsed());
-            std::thread::sleep(pause);
-        }
-    };
-    crate::thread::start("responding", run);
-}
-
-fn follow_responding(changed: &mut impl FnMut(Vec<Hung>)) -> zbus::Result<()> {
-    let conn = crate::session()?;
-    let to = Compositor::of_display().map_err(zbus::Error::Failure)?;
-    crate::wait(follow_responding_on(&conn, &to, changed))
-}
-
-/// Follows `to`'s `NotRespondingChanged` until its unique name leaves the bus.
-async fn follow_responding_on(
-    conn: &zbus::Connection,
-    to: &Compositor,
-    changed: &mut impl FnMut(Vec<Hung>),
-) -> zbus::Result<()> {
-    use futures_util::StreamExt;
-    let owner = to.owner(conn).await.map_err(zbus::Error::Failure)?;
-    let bus = zbus::fdo::DBusProxy::new(conn).await?;
-    let gone = (bus.receive_name_owner_changed_with_args(&[(0, owner.as_str())])).await?;
-    let proxy = tray_proxy(conn, owner).await?;
-    // Subscribed before the first read, so a change or a leaving in between is not lost.
-    let signals = proxy.receive_signal("NotRespondingChanged").await?;
-    changed(proxy.call("WatchResponding", &()).await?);
-    let mut events = futures_util::stream::select(signals.map(Some), gone.map(|_| None));
-    while let Some(Some(msg)) = events.next().await {
-        if let Ok(hung) = msg.body().deserialize::<Vec<Hung>>() {
-            changed(hung);
-        }
-    }
-    Ok(())
+    /// Its client does not answer pings.
+    pub hung: bool,
 }
 
 /// A start Explorer asks Reprise to make (`Launch`): `argv` in folder `dir` (Reprise's own when
@@ -654,27 +579,6 @@ mod tests {
     }
 
     #[test]
-    fn task_windows_reads_a_reply_without_icons_as_none_set() {
-        let window = AppWindow {
-            id: 3,
-            app_id: "org.kde.ark".into(),
-            pid: 41,
-            title: "notes.zip - Ark".into(),
-            button: true,
-            owner: 7,
-            icon: "folder".into(),
-        };
-        let call = || zbus::Message::method_call("/", "TaskWindows");
-        let new = call().build(&(vec![window.clone()],)).unwrap();
-        assert_eq!(task_windows(&new).unwrap(), std::slice::from_ref(&window));
-        let old = (3u64, "org.kde.ark", 41u32, "notes.zip - Ark", true, 7u64);
-        let old = call().build(&(vec![old],)).unwrap();
-        assert_eq!(task_windows(&old).unwrap(), [AppWindow { icon: String::new(), ..window }]);
-        let other = call().build(&(vec![1u32],)).unwrap();
-        assert!(task_windows(&other).is_err());
-    }
-
-    #[test]
     fn a_start_crosses_the_bus_with_its_bytes_and_its_errno() {
         use std::os::unix::ffi::OsStringExt;
         let start = Start {
@@ -714,10 +618,6 @@ mod tests {
 
         fn task_windows(&self) -> Vec<AppWindow> {
             Vec::new()
-        }
-
-        fn watch_responding(&self) -> Vec<Hung> {
-            vec![("org.example.Hung".into(), 7)]
         }
     }
 
@@ -776,31 +676,6 @@ mod tests {
                 let windows = call_on(&caller, &to, "TaskWindows", &()).await;
                 assert!(windows.is_err(), "{why} is asked for no windows");
             }
-        });
-    }
-
-    #[test]
-    fn following_not_responding_ends_when_the_compositor_leaves_the_bus() {
-        let bus = crate::testbus::bus_with_no_services();
-        zbus::block_on(async {
-            let caller = crate::testbus::connect(&bus.1).await;
-            let tray = crate::testbus::connect(&bus.1).await;
-            let answer = || Ok((0, String::new()));
-            crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
-            tray.request_name(NAME).await.unwrap();
-            let (seen, read) = async_channel::unbounded();
-            let to = here();
-            let mut changed = |h| seen.try_send(h).unwrap();
-            let follow = follow_responding_on(&caller, &to, &mut changed);
-            let leave = async {
-                let first = read.recv().await.unwrap();
-                assert_eq!(first, [("org.example.Hung".to_string(), 7)]);
-                tray.close().await.unwrap();
-                std::future::pending().await
-            };
-            let ended = futures_lite::future::or(follow, leave);
-            let limit = std::time::Duration::from_secs(10);
-            crate::or_late(limit, ended).await.expect("still following").unwrap();
         });
     }
 

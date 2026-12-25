@@ -69,7 +69,20 @@ pub(crate) fn window(app_id: &str, pid: u32) -> AppWindow {
         button: true,
         owner: 0,
         icon: String::new(),
+        hung: false,
     }
+}
+
+/// A refresh in which the windows of client `pid` stopped answering, or answer again. Each program
+/// of [`snapshot`], which lists none, gets one.
+fn hang(t: &mut TaskMgr, pid: u32, hung: bool, ctx: &mut Ctx) {
+    let each =
+        || vec![window("org.kde.ark", 41), window("reprise.notepad", 40), window("mystery", 50)];
+    for w in t.snap.windows.get_or_insert_with(each).iter_mut().filter(|w| w.pid == pid) {
+        w.hung = hung;
+    }
+    t.refresh_apps(ctx);
+    t.check_ending();
 }
 
 pub(crate) fn snapshot() -> Snapshot {
@@ -1197,9 +1210,9 @@ fn a_state_file_in_table_order_loads_as_before() {
 fn a_program_whose_window_stopped_answering_reads_not_responding() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
-    t.set_hung(vec![("org.kde.ark".into(), 42)], &mut ctx);
+    hang(&mut t, 41, true, &mut ctx);
     assert_eq!(app_names(&t), ["Ark (Not Responding)", "mystery", "Notepad"]);
-    t.set_hung(Vec::new(), &mut ctx);
+    hang(&mut t, 41, false, &mut ctx);
     assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad"], "an answer clears it");
 }
 
@@ -1362,7 +1375,7 @@ fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_st
     t.ending[0].since -= END_WAIT;
     t.take(lone_snapshot(900, vec![calculator(), save()]), &mut ctx);
     assert!(t.asks.is_empty(), "no End Now while its box is up");
-    t.set_hung(vec![("reprise.calc".into(), LONE_PID)], &mut ctx);
+    hang(&mut t, LONE_PID, true, &mut ctx);
     assert!(
         matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { window: 7, .. })))),
         "End Now once it stops answering"
@@ -1573,11 +1586,11 @@ fn a_hung_file_chooser_from_another_client_never_offers_end_now_for_the_program_
     MAPPED.set(Some(vec![1]));
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.take(showing(vec![ark(1, true), chooser.clone()]), &mut ctx);
-    t.set_hung(vec![("reprise.portal".into(), 777)], &mut ctx);
     t.ending[0].since -= END_WAIT;
     t.take(showing(vec![ark(1, true), chooser]), &mut ctx);
+    hang(&mut t, 777, true, &mut ctx);
     assert!(t.ending[0].answered && !end_now_up(&t), "the chooser hangs, Ark answers");
-    t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
+    hang(&mut t, 41, true, &mut ctx);
     assert!(end_now_up(&t), "Ark's own window hangs");
 }
 
@@ -1637,9 +1650,9 @@ fn a_hung_program_is_offered_end_now_while_the_windows_before_the_close_are_unre
     let unit = program(&t, "Ark").unit.clone().unwrap();
     t.take(showing(vec![ark(1, true)]), &mut ctx);
     t.wait_for(Target::Scope(unit), "Ark".into());
-    t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
     t.ending[0].since -= END_WAIT;
     t.take(showing(vec![ark(1, true)]), &mut ctx);
+    hang(&mut t, 41, true, &mut ctx);
     assert!(end_now_up(&t));
     LATE_READ.take();
 }
@@ -2019,7 +2032,7 @@ fn end_now_on_one_of_two_same_named_programs_names_it_by_its_window_title() {
     ]);
     t.take(s, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    t.set_hung(vec![("reprise.notepad".into(), 43)], &mut ctx);
+    hang(&mut t, 43, true, &mut ctx);
     select_app(&mut t, &mut ctx, "b.txt - Notepad (Not Responding)");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert_eq!(t.asks.up().map(|(b, _)| b.title.as_str()), Some("End Program - b.txt - Notepad"));
@@ -2032,7 +2045,7 @@ fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client(
     t.end_task = record_end;
     t.take(sandboxed_ark(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    t.set_hung(vec![("org.kde.ark".into(), 9999)], &mut ctx);
+    hang(&mut t, 9999, true, &mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(
@@ -2055,7 +2068,7 @@ fn end_task_on_a_program_of_two_clients_not_responding_offers_end_now_for_each()
     t.take(s, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "reprise.calc");
-    t.set_hung(vec![("reprise.calc".into(), LONE_PID)], &mut ctx);
+    hang(&mut t, LONE_PID, true, &mut ctx);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let mut offered: Vec<(i32, u64)> = (t.asks.iter())
         .filter_map(|(_, a)| match a {
@@ -2083,7 +2096,7 @@ fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_
     };
     t.take(s, &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
+    hang(&mut t, 41, true, &mut ctx);
     assert_eq!(program(&t, "Ark").windows.len(), 2);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
@@ -2140,17 +2153,26 @@ fn end_now_lets_go_of_the_processes_it_ended_at_once() {
 }
 
 #[test]
-fn end_task_on_a_program_not_responding_offers_end_now_at_once() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    t.end_task = record_end;
-    t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
-    click_row(&mut t, &mut ctx, 0);
-    t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let unit = program(&t, "Ark").unit.clone().unwrap();
-    assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit));
-    assert!(t.ending.is_empty(), "nothing waits on a request it cannot answer");
-    assert!(ENDED.take().is_empty(), "no window is asked to close");
+fn end_task_on_a_program_not_responding_offers_end_now_at_once_but_not_from_a_paused_list() {
+    for speed in [Speed::Normal, Speed::Paused] {
+        let mut ctx = ctx();
+        let mut t = loaded(&mut ctx);
+        t.end_task = record_end;
+        t.speed = speed;
+        hang(&mut t, 41, true, &mut ctx);
+        click_row(&mut t, &mut ctx, 0);
+        t.event(MAIN, key(keysym::DELETE), &mut ctx);
+        let unit = program(&t, "Ark").unit.clone().unwrap();
+        if speed == Speed::Paused {
+            assert!(t.asks.is_empty(), "it may answer again by now");
+            assert_eq!(t.ending.len(), 1);
+            assert_eq!(ENDED.take(), [(unit, true)], "its windows are asked to close");
+            continue;
+        }
+        assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit));
+        assert!(t.ending.is_empty(), "nothing waits on a request it cannot answer");
+        assert!(ENDED.take().is_empty(), "no window is asked to close");
+    }
 }
 
 #[test]
@@ -2967,7 +2989,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
         list_services(&mut t, &mut ctx, service_rows(), true);
         open(&mut t, &mut ctx, Page::Applications);
-        t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
+        hang(&mut t, 41, true, &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
@@ -2976,7 +2998,6 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
             got.push((format!("{i:?} Applications not responding @{d}"), fnv(&c)));
         }
-        t.set_hung(Vec::new(), &mut ctx);
         t.take(with_others(notepads()), &mut ctx);
         open_ark(&mut t, &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);

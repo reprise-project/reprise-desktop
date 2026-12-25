@@ -23,7 +23,7 @@ use crate::window::{Kind, WindowId};
 /// Per window, for pings that input sends.
 pub const PING_EVERY: Duration = Duration::from_secs(2);
 
-/// Per window, while a Task Manager watches which answer ([`State::watch_responding`]).
+/// Per window, while something asks for the window list ([`State::windows_by_app`]).
 pub const WATCH_EVERY: Duration = Duration::from_secs(5);
 
 /// A client that takes longer counts as hung: its window shows "(Not Responding)" under a veil, and
@@ -266,12 +266,10 @@ pub struct Hang {
     /// The [`dying`] check's timer and when it stops.
     dying_check: Option<(RegistrationToken, Instant)>,
     next_key: u64,
-    /// The ping round's, while a Task Manager watches.
-    watch: Option<RegistrationToken>,
+    /// When the window list was last asked for; Some while the ping round runs.
+    listed: Option<Instant>,
     /// The focused window's ping timer.
     focused: Option<RegistrationToken>,
-    /// As last sent (`TrayCommand::NotResponding`).
-    not_responding: Vec<reprisebus::tray::Hung>,
 }
 
 /// Those with a window not yet dropped; none stops the timer.
@@ -430,24 +428,6 @@ impl State {
         }
     }
 
-    /// While a Task Manager watches, each window is pinged every [`WATCH_EVERY`], so a client that
-    /// stops answering is known without input.
-    pub fn watch_responding(&mut self, on: bool) {
-        if on == self.hang.watch.is_some() {
-            return;
-        }
-        if let Some(t) = self.hang.watch.take() {
-            self.handle.remove(t);
-        }
-        if !on {
-            return;
-        }
-        self.hang.watch = Some(crate::timers::every(&self.handle, Duration::ZERO, |state| {
-            state.ping_round();
-            TimeoutAction::ToDuration(WATCH_EVERY)
-        }));
-    }
-
     fn ping_round(&mut self) {
         let now = Instant::now();
         let ids: Vec<WindowId> = (self.windows.iter()).filter(|w| w.mapped).map(|w| w.id).collect();
@@ -458,42 +438,17 @@ impl State {
             }
             self.show_hung(w);
         }
-        self.publish_responding();
-    }
-
-    pub fn not_responding(&self) -> Vec<reprisebus::tray::Hung> {
-        let mut out: Vec<reprisebus::tray::Hung> = (self.windows.iter())
-            .filter(|w| w.mapped)
-            .filter(|w| self.is_hung(w.id))
-            .map(|w| {
-                let pid = self.client_pid(w.id).and_then(|p| u32::try_from(p).ok());
-                (w.app_id(), pid.unwrap_or(0))
-            })
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-
-    fn publish_responding(&mut self) {
-        let now = self.not_responding();
-        if now != self.hang.not_responding {
-            self.hang.not_responding = now.clone();
-            crate::tray::send(self, crate::tray::TrayCommand::NotResponding(now));
-        }
     }
 
     /// Closes End Program for each of `ws` that was hung, and forgets a close asked of it, so End
     /// Program needs one asked during a later hang.
     fn recovered(&mut self, ws: &[WindowId]) {
         let mut procs = Vec::new();
-        let mut any = false;
         for &w in ws {
             let was_hung = (self.hang.windows.get_mut(&w)).is_some_and(|h| {
                 h.close_asked = false;
                 h.liveness.answered()
             });
-            any |= was_hung;
             if was_hung && let Some(p) = self.proc_of(w) {
                 procs.push(p);
             }
@@ -501,9 +456,6 @@ impl State {
         }
         if !procs.is_empty() {
             self.close_end_programs(|p| procs.contains(&p), "is responding again");
-        }
-        if any {
-            self.publish_responding();
         }
     }
 
@@ -594,7 +546,6 @@ impl State {
             self.show_hung(w);
             self.offer_end(w);
         }
-        self.publish_responding();
     }
 
     /// A thread stuck on a dead mount keeps a [`dying`] program's socket open: disconnects the
@@ -906,9 +857,19 @@ impl State {
         self.end_process(proc);
     }
 
-    /// For Task Manager: a row per window with a task button. A client [`State::may_end`] refuses
-    /// is listed with pid 0.
-    pub fn windows_by_app(&self) -> Vec<reprisebus::tray::AppWindow> {
+    /// A client [`State::may_end`] refuses is listed with pid 0. Each ask keeps a round of pings
+    /// going for a while, so a client that stops answering is known without input.
+    pub fn windows_by_app(&mut self) -> Vec<reprisebus::tray::AppWindow> {
+        if self.hang.listed.replace(Instant::now()).is_none() {
+            crate::timers::every(&self.handle, Duration::ZERO, |state| {
+                if state.hang.listed.is_some_and(|at| at.elapsed() < 3 * WATCH_EVERY) {
+                    state.ping_round();
+                    return TimeoutAction::ToDuration(WATCH_EVERY);
+                }
+                state.hang.listed = None;
+                TimeoutAction::Drop
+            });
+        }
         let mut out: Vec<reprisebus::tray::AppWindow> = (self.windows.iter())
             .filter(|w| w.mapped && !w.override_redirect)
             .map(|w| {
@@ -923,6 +884,7 @@ impl State {
                     button: self.has_task_button(w),
                     owner: self.task_owner(w).map_or(0, |o| o.raw()),
                     icon: w.icon_name.clone().unwrap_or_default(),
+                    hung: self.is_hung(w.id),
                 }
             })
             .collect();
@@ -1528,19 +1490,10 @@ mod tests {
     }
 
     #[test]
-    fn a_watched_window_that_stops_answering_is_reported_until_it_answers() {
+    fn a_listed_window_that_stops_answering_is_hung_until_it_answers() {
         const PID: i32 = i32::MAX - 812;
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
-        let reported = || {
-            std::iter::from_fn(|| heard.try_recv().ok())
-                .filter_map(|c| match c {
-                    crate::tray::TrayCommand::NotResponding(l) => Some(l),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
         let mut c = h.connect_as(PID);
         let t = h.map_toplevel(&mut c, "app", 200, 100);
         let target = h.state.ping_target(t.id).expect("ping target");
@@ -1549,20 +1502,16 @@ mod tests {
             !h.state.hang.pings.contains_key(&target),
             "nothing pings a window no input reached"
         );
-        h.state.watch_responding(true);
+        let hung = |h: &mut crate::harness::Harness| h.state.windows_by_app()[0].hung;
+        assert!(!hung(&mut h));
         h.dispatch();
-        assert!(h.state.hang.pings.contains_key(&target), "the watch pings it at once");
+        assert!(h.state.hang.pings.contains_key(&target), "asked for, it is pinged at once");
         h.state.ping_timed_out(target);
-        let hung = vec![("app".to_string(), PID as u32)];
-        assert_eq!(h.state.not_responding(), hung);
-        assert_eq!(reported(), [hung], "the change goes to the bus once");
-        h.state.ping_round();
-        assert_eq!(reported(), Vec::<Vec<_>>::new(), "and not again while it stands");
+        assert!(hung(&mut h));
         h.roundtrip(&mut c);
-        assert!(h.state.not_responding().is_empty(), "the answer clears it");
-        assert_eq!(reported(), [vec![]]);
-        h.state.watch_responding(false);
-        assert!(h.state.hang.watch.is_none(), "the last watcher gone stops the round");
+        assert!(!hung(&mut h));
+        h.run_for(4 * WATCH_EVERY.as_millis() as u64);
+        assert!(h.state.hang.listed.is_none(), "the round ends once nothing asks");
     }
 
     #[test]
@@ -1640,13 +1589,13 @@ mod tests {
         assert!(h.state.hang.pings.is_empty(), "no ping with nobody there");
         assert!(h.state.hang.focused.is_none(), "and no timer");
         assert!(!marked(&h, w));
-        h.state.watch_responding(true);
+        h.state.windows_by_app();
         h.dispatch();
         assert!(
             h.state.hang.pings.contains_key(&target),
             "a Task Manager still learns which windows answer"
         );
-        h.state.watch_responding(false);
+        h.state.hang.listed = None;
         h.roundtrip(&mut c);
 
         crate::idle::notify_activity(&mut h.state);
@@ -2280,7 +2229,7 @@ mod tests {
             h.state.ping_timed_out(target);
         }
         assert!(!up(&h, BY_ID) && !up(&h, BY_PID), "Task Manager offers End Now itself");
-        assert_eq!(h.state.not_responding().len(), 2, "both are reported not responding");
+        assert!(h.state.windows_by_app().iter().all(|w| w.hung), "both are listed as hung");
         assert!(h.state.task_window(ta.id.raw(), WindowAct::Close, None));
         assert!(up(&h, BY_ID), "a plain close of a hung window opens End Program");
     }
