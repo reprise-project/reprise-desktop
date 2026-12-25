@@ -4,7 +4,7 @@ use super::desktop::{
     overview_note, search_note,
 };
 use super::*;
-use crate::model::{FIELDS, Settings, Shortcut, WATER_STYLES};
+use crate::model::{FIELDS, Settings, Shortcut};
 use crate::registry::Page;
 use crate::{appearancepage, backgroundpage, notifypage, registry};
 use reprisefs::autostart::Entry;

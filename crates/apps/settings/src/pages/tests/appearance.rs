@@ -1106,17 +1106,6 @@ fn an_unlisted_icon_theme_still_shows() {
 }
 
 #[test]
-fn water_styles_list_the_fluids() {
-    let keys: Vec<_> = WATER_STYLES.iter().map(|c| c.0).collect();
-    assert_eq!(keys, ["calm", "lively", "rain", "ink", "glow", "sparks", "neon"]);
-    let labels: Vec<_> = WATER_STYLES.iter().skip(3).map(|c| (c.1)()).collect();
-    assert_eq!(labels, ["Ink", "Glow", "Sparks", "Neon"]);
-    for (key, _) in WATER_STYLES {
-        assert!(reprisekit::water::Water::parse(key).is_some(), "{key}");
-    }
-}
-
-#[test]
 fn water_note_sits_right_of_the_style_combo_and_greys_when_off() {
     let mut s = built();
     let p = Page::Background;

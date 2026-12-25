@@ -352,8 +352,7 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
     }
 }
 
-/// (value, row). Mirrors the action names of `repriseconf::keybind::ACTION_NAMES`, and chords as
-/// `[[keybinds]]` spell them.
+/// (value, row): "mode", an action's name, or a chord as `[[keybinds]]` spell it.
 pub const CHOICES: &[(&str, Label)] = &[
     ("", || tr!("tabletpage-none")),
     ("ctrl+z", || tr!("tabletpage-undo-ctrl-z", keys = reprisekit::keycap::shown_chord("Ctrl+Z"))),
