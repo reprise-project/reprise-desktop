@@ -47,7 +47,7 @@ pub(crate) enum Start {
 /// From a process with no Settings window, so it hands on this process's own token.
 pub(crate) fn start(id: &str) -> Start {
     let handoff = reprisebus::instance::Handoff::from_env();
-    let (job_id, dirs) = (id.to_string(), dirs());
+    let (job_id, dirs) = (id.to_string(), reprisefs::apps::default_dirs());
     let read = move || find(&job_id, &dirs);
     let terminal = repriseconf::current().terminal.clone();
     start_in(id, read, terminal, handoff, reprisexdg::worker::WAIT)
@@ -93,11 +93,6 @@ fn start_in(
         gave_up.store(true, Ordering::Release);
         Start::Unread
     })
-}
-
-/// None under test.
-pub(crate) fn dirs() -> Vec<PathBuf> {
-    if cfg!(test) { Vec::new() } else { reprisefs::apps::default_dirs() }
 }
 
 /// The shown entries: each link row's in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'

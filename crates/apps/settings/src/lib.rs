@@ -997,7 +997,7 @@ impl SettingsApp {
             state_unread: None,
             shortcut_target: None,
             app_names: HashMap::new(),
-            app_dirs: linkhost::dirs(),
+            app_dirs: reprisefs::apps::default_dirs(),
             links: linkhost::Links::default(),
             defaults: None,
             home: Some(home),
@@ -1120,7 +1120,10 @@ impl SettingsApp {
             preview_for: None,
             pointers: None,
             face_picked: false,
-            display: displayhost::DisplayHost { layouts: layouts_file(), ..Default::default() },
+            display: displayhost::DisplayHost {
+                layouts: repriseconf::displays::path(),
+                ..Default::default()
+            },
             wallpapers,
             picture: None,
             wallpaper_icons: None,
@@ -1679,15 +1682,6 @@ fn absent_pages() -> Vec<Page> {
         return Vec::new();
     }
     Page::all().filter(|p| !p.installed()).collect()
-}
-
-/// In tests a file of the test process's own.
-fn layouts_file() -> std::path::PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir()
-        .join(format!("reprise-settings-displays-{}.toml", std::process::id()));
-    #[cfg(not(test))]
-    repriseconf::displays::path()
 }
 
 #[cfg(test)]

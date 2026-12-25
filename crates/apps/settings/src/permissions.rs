@@ -151,11 +151,8 @@ fn tokens(
     })
 }
 
-/// Holds the tables read before the store stopped answering. Tests leave the session bus alone.
+/// Holds the tables read before the store stopped answering.
 fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
-    if cfg!(test) {
-        return Vec::new();
-    }
     use reprisebus::permissions::{answers, entries};
     let mut out = Vec::new();
     for kind in Kind::ALL {
