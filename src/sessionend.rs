@@ -1103,13 +1103,11 @@ fn go_on(
     }
 }
 
-/// Fade the screen out, then run `end`. Remote clients hear the session logged off; `end` waits
-/// for the server's answer, [`TELL_CLIENTS`] at most.
+/// Fade the screen out, then run `end`, which at a Log Off waits [`TELL_CLIENTS`] at most until
+/// the remote clients were told. The server hears of a Turn Off from logind.
 fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
-    let powers_off = goal != Goal::LogOff;
-    // A deferring session's Turn Off also ends the other session's clients.
-    let server_ours = state.standby.rdp_on() || (powers_off && state.env.defers_user_units);
-    let tells = crate::console::remote_side(state) || server_ours;
+    let tells =
+        goal == Goal::LogOff && (crate::console::remote_side(state) || state.standby.rdp_on());
     let sounding = repriseaudio::sounds::playing();
     fade_out(state, !tells, !sounding, SAVE_SHOTS, end);
     if sounding {
@@ -1118,13 +1116,9 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
     if !tells {
         return;
     }
-    let why = match powers_off {
-        true => crate::console::ClientsEnd::PoweredOff,
-        false => crate::console::ClientsEnd::LoggedOff,
-    };
     crate::console::end_clients_then(
         state,
-        why,
+        crate::console::ClientsEnd::LoggedOff,
         Box::new(|state| arrive(state, |w| w.told = true)),
     );
     crate::timers::once(&state.handle, TELL_CLIENTS, |state| arrive(state, |w| w.told = true));
@@ -4019,12 +4013,18 @@ mod tests {
 
     #[test]
     fn a_log_off_with_the_remote_desktop_server_running_tells_a_view_only_client() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        crate::standby::rdp_changed(&mut h.state, true);
-        assert!(!h.state.remote_controlled());
-        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
-        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::LoggedOff]);
+        // The server hears of a Turn Off from logind, once nothing can refuse it any more.
+        for (goal, cmd, told) in [
+            (Goal::LogOff, None, &[crate::console::ClientsEnd::LoggedOff][..]),
+            (Goal::TurnOff, Some("true".into()), &[]),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            crate::standby::rdp_changed(&mut h.state, true);
+            assert!(!h.state.remote_controlled());
+            go_on(&mut h.state, goal, cmd, None, Updates::Leave, false, Password::No, false);
+            assert_eq!(h.state.ended_clients, told, "{goal:?}");
+        }
     }
 
     #[test]
@@ -4052,25 +4052,6 @@ mod tests {
         for goal in [Goal::TurnOff, Goal::Restart] {
             assert!(asks_portal(&deferring, goal, || true), "{goal:?} ends them all");
         }
-    }
-
-    #[test]
-    fn a_turn_off_beside_another_reprise_session_tells_its_remote_clients() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.env.defers_user_units = true;
-        crate::standby::rdp_changed(&mut h.state, true);
-        go_on(
-            &mut h.state,
-            Goal::TurnOff,
-            Some("true".into()),
-            None,
-            Updates::Leave,
-            false,
-            Password::No,
-            false,
-        );
-        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::PoweredOff]);
     }
 
     #[test]

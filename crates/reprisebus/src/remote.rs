@@ -13,7 +13,6 @@ pub const UNIT: &str = "app-org.reprise.RemoteDesktop.service";
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
-const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 /// The server's exit while another process holds [`NAME`]: [`UNIT`]'s `RestartPreventExitStatus=`
 /// keeps systemd from restarting it into the start limit, which would fail the hand-over socket.
 pub const NAME_HELD: u8 = 75;
@@ -285,25 +284,6 @@ pub fn session_ending() -> Result<(), String> {
     call("SessionEnding")
 }
 
-/// [`session_ending`] for the computer turning off or restarting; the server takes it from any
-/// of the user's sessions. A server started before `PowerEnding` existed gets `SessionEnding`.
-pub fn power_ending() -> Result<(), String> {
-    let conn = session()?;
-    crate::wait(power_ending_on(&conn))
-}
-
-async fn power_ending_on(conn: &Connection) -> Result<(), String> {
-    let server =
-        (server(conn).await).inspect_err(|e| log::warn!("remote desktop, PowerEnding: {e}"))?;
-    let call = |method| conn.call_method(Some(server.as_str()), PATH, Some(INTERFACE), method, &());
-    match call("PowerEnding").await {
-        Err(e) if crate::error::name(&e).is_some_and(|n| n == UNKNOWN_METHOD) => {
-            told("SessionEnding", call("SessionEnding").await)
-        }
-        reply => told("PowerEnding", reply),
-    }
-}
-
 /// Ends the session of the client at [`Client::address`]; Ok too when it already left.
 pub fn disconnect_client(address: &str) -> Result<(), String> {
     let conn = session()?;
@@ -571,15 +551,6 @@ mod tests {
         });
     }
 
-    struct OlderServer(std::sync::Arc<std::sync::atomic::AtomicBool>);
-
-    #[zbus::interface(name = "org.reprise.RemoteDesktop")]
-    impl OlderServer {
-        fn session_ending(&self) {
-            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
     #[test]
     fn a_client_that_already_left_counts_as_disconnected() {
         let gone = Error::NoClient("no client at 192.0.2.8:1".into());
@@ -647,22 +618,6 @@ mod tests {
                     "StopUnit"
                 ]
             );
-        });
-    }
-
-    #[test]
-    fn power_ending_on_a_server_without_it_ends_the_session_instead() {
-        let bus = bus();
-        zbus::block_on(async move {
-            let connect = || crate::testbus::connect(&bus.1);
-            let conn = connect().await;
-            let server = connect().await;
-            let told = std::sync::Arc::default();
-            let older = OlderServer(std::sync::Arc::clone(&told));
-            crate::testbus::serve(&server, PATH, older).await;
-            server.request_name(NAME).await.unwrap();
-            assert_eq!(power_ending_on(&conn).await, Ok(()));
-            assert!(told.load(std::sync::atomic::Ordering::SeqCst));
         });
     }
 
