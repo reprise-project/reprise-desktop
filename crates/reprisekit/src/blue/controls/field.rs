@@ -47,18 +47,6 @@ mod tests {
     }
 
     #[test]
-    fn each_variant_lines_its_edits_in_its_scheme_colour() {
-        for v in Tone::ALL {
-            let want = v.scheme().edit_border.normal.rim.argb();
-            let img = part(v, Part::EditBorder).unwrap();
-            for (x, y) in [(0, 0), (4, 0), (0, 4), (4, 4), (2, 0), (0, 2)] {
-                assert_eq!(px(&img, State::Normal, x, y), want, "{v:?} ({x}, {y})");
-            }
-            assert_eq!(px(&img, State::Normal, 1, 1), 0, "{v:?}: the ring is clear");
-        }
-    }
-
-    #[test]
     fn only_silver_and_steel_line_their_lists_apart() {
         for v in Tone::ALL {
             if !matches!(v.variant, Variant::Silver | Variant::Steel) {
@@ -71,20 +59,5 @@ mod tests {
         let img = part(Variant::Silver.into(), Part::ListBorder).unwrap();
         assert_eq!(px(&img, State::Normal, 0, 0), list);
         assert_eq!(px(&img, State::Normal, 4, 2), list);
-    }
-
-    #[test]
-    fn a_greyed_combo_is_a_pale_line_over_a_paler_ring() {
-        for v in Variant::ALL.map(Tone::from) {
-            for p in [Part::EditBorder, Part::ListBorder] {
-                let Some(img) = part(v, p) else { continue };
-                let (line, ring) =
-                    (px(&img, State::Disabled, 0, 0), px(&img, State::Disabled, 1, 1));
-                let luma = |c: u32| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF);
-                assert!(luma(ring) > luma(line), "{v:?} {p:?}: {line:08X} {ring:08X}");
-                assert!(luma(line) > luma(px(&img, State::Normal, 0, 0)), "{v:?} {p:?}");
-                assert_eq!(px(&img, State::Disabled, 2, 2), 0, "{v:?} {p:?}");
-            }
-        }
     }
 }

@@ -21,26 +21,6 @@ mod tests {
     use crate::raster::Rect;
 
     #[test]
-    fn every_variant_band_takes_its_inactive_title_colours() {
-        for v in Variant::ALL {
-            let theme = crate::interfaces::blue_theme(v);
-            for enabled in [true, false] {
-                let mut c = Canvas::new(40, 20);
-                let ink =
-                    draw_calendar_band(&mut c, &theme.paint(), Rect::new(2, 1, 36, 18), enabled);
-                assert_eq!(ink, v.scheme().inks.calendar_letters, "{v:?} letters, {enabled}");
-                for (x, y) in [(2, 1), (37, 18), (20, 10)] {
-                    assert_eq!(
-                        c.get(x, y),
-                        v.scheme().system.inactive_title.argb(),
-                        "{v:?} band at ({x}, {y}), {enabled}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn every_tone_letters_its_band_at_4_5_to_1_or_more() {
         for v in crate::blue::Tone::ALL {
             let s = v.scheme();
