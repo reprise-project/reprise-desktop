@@ -3169,14 +3169,6 @@ pub(crate) mod tests {
         rx
     }
 
-    fn until(done: impl Fn() -> bool) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !done() {
-            assert!(std::time::Instant::now() < end, "in time");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
     const ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
 
     /// Two tars of one file `a`: `t.tar` and `u.tar`.
@@ -3195,7 +3187,7 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let slow = read_beside(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let quick = read_beside(&l, &other).recv_timeout(ANSWER);
         assert_eq!(quick.expect("answered").unwrap().len(), 1);
         go.store(true, SeqCst);
@@ -3208,10 +3200,10 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let first = read_beside(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().flights[0].2.clone();
         let second = read_beside(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         go.store(true, SeqCst);
         let (one, two) = (first.recv_timeout(ANSWER), second.recv_timeout(ANSWER));
         assert!(Arc::ptr_eq(&one.unwrap().unwrap(), &two.unwrap().unwrap()));
@@ -3224,10 +3216,10 @@ pub(crate) mod tests {
         let never = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &never);
         let first = read_beside(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().flights[0].2.clone();
         let second = read_beside(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.close_beside();
         let cancelled = Err(Failure::Cancelled.why());
         assert_eq!(first.recv_timeout(ANSWER).unwrap(), cancelled);
@@ -3262,10 +3254,10 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let beside = read_beside(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().flights[0].2.clone();
         let view = read_view(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         go.store(true, SeqCst);
         let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
         let view = view.recv_timeout(ANSWER).unwrap().unwrap();
@@ -3280,10 +3272,10 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let view = read_view(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
         let beside = read_beside(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         go.store(true, SeqCst);
         let view = view.recv_timeout(ANSWER).unwrap().unwrap();
         let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
@@ -3310,10 +3302,10 @@ pub(crate) mod tests {
         let never = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &never);
         let view = read_view(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
         let beside = read_beside(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.0.lock().unwrap().before_list = None;
         l.cancel();
         let cancelled = Err(Failure::Cancelled.why());
@@ -3328,10 +3320,10 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let beside = read_beside(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().flights[0].2.clone();
         let view = read_view(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.cancel();
         let cancelled = Err(Failure::Cancelled.why());
         assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
@@ -3346,10 +3338,10 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&tar, &go);
         let view = read_view(&l, &tar);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
         let beside = read_beside(&l, &tar);
-        until(|| Arc::strong_count(&flight) == 4);
+        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.close_beside();
         let cancelled = Err(Failure::Cancelled.why());
         assert_eq!(beside.recv_timeout(ANSWER).unwrap(), cancelled);
@@ -3365,12 +3357,12 @@ pub(crate) mod tests {
         let go = Arc::new(AtomicBool::new(false));
         let (l, started) = holding(&zip, &go);
         let beside = read_beside(&l, &zip);
-        until(|| started.load(SeqCst) == 1);
+        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let first = l.0.lock().unwrap().flights[0].2.clone();
         let opened = l.check_key(&zip, key("pw")).expect("checked");
         l.keep(opened.expect("pw opens it"));
         assert!(first.meter.cancelled(), "keep stops the listing without it");
-        until(|| started.load(SeqCst) == 2);
+        reprisebus::testbus::until("two reads start", || started.load(SeqCst) == 2);
         go.store(true, SeqCst);
         let names = |listed: Listed| {
             let entries = listed.expect("it lists with the password");
