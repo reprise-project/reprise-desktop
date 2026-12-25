@@ -1267,7 +1267,6 @@ impl State {
         if surface.is_some() {
             self.end_bar_keys();
         }
-        log::debug!("keyboard enter {surface:?}");
         if let Some(keyboard) = self.seat.get_keyboard() {
             if keyboard.current_focus() != surface {
                 let to_x11 = surface.as_ref().map(|s| {

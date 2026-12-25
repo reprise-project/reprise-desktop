@@ -1473,14 +1473,6 @@ pub fn save(state: &mut State) {
     };
     restore_finished(state);
     if state.session.apps != saved || state.session.tabs != tabs || state.session.snaps != snaps {
-        log::info!(
-            "session: saved {:?}, tabs {:?}, snaps {:?}",
-            saved.iter().map(|s| &s.app_id).collect::<Vec<_>>(),
-            tabs.iter().map(|t| &t.apps).collect::<Vec<_>>(),
-            (snaps.iter())
-                .map(|g| g.members.iter().map(|m| (m.zone, &m.app)).collect::<Vec<_>>())
-                .collect::<Vec<_>>()
-        );
         crate::state::save_session(read, state.session.salt, &saved, &tabs, &snaps);
         state.session.apps = saved;
         state.session.tabs = tabs;

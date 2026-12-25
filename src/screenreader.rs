@@ -132,7 +132,6 @@ impl State {
                 }
                 Step::Missing => Switched::Missing,
             };
-            log::info!("screen reader: {}", switched.title());
             Box::new(move |state: &mut State| state.screen_reader_switched(switched))
         });
         if !spawned {
@@ -155,7 +154,6 @@ impl State {
     /// sound, which would start a player.
     fn toggle_greeter_reader(&mut self, program: &Path) {
         if self.stop_greeter_reader() {
-            log::info!("screen reader: {}", Switched::Off.title());
             self.show_osd(&Report::ScreenReader(Switched::Off));
             return;
         }

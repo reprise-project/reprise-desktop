@@ -136,7 +136,6 @@ fn open(state: &mut State, w: WindowId) {
     };
     state.mini_views.minis.push(mini);
     rebuild(state, id);
-    log::info!("mini view {id}: {:?} at {rect:?}", state.win(w).map(|x| x.app()));
 }
 
 /// For its rect and the output under it.

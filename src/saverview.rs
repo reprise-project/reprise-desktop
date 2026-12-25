@@ -152,7 +152,6 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
     stop(state);
     state.saver.generation += 1;
     let generation = state.saver.generation;
-    log::info!("screen saver: {}{}", kind.name(), if preview { " (preview)" } else { "" });
     let outputs: Vec<Output> = (state.scene.outputs().iter())
         .filter(|o| crate::console::on_desk(state, o))
         .cloned()

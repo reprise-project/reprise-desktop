@@ -279,7 +279,6 @@ impl WlrLayerShellHandler for State {
         if layer == Layer::Background {
             raise_desktop(self);
         }
-        log::debug!("layer surface {namespace:?} on layer {layer:?}");
         self.layers_shell.surfaces.push(LayerSurface {
             surface,
             output,
@@ -608,7 +607,6 @@ fn configure(state: &mut State, output: &Output) -> bool {
             usable = reserve(&placement, usable);
         }
     }
-    log::debug!("arrange {full:?} -> usable {usable:?}");
     // The placing may move the glass onto or off an output edge, where its corners are square.
     for i in 0..state.layers_shell.surfaces.len() {
         if state.layers_shell.surfaces[i].output == *output {

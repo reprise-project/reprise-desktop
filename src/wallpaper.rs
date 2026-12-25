@@ -100,13 +100,11 @@ fn draw_builtin(b: Builtin, cut: Option<Cut>) -> Loaded {
 }
 
 pub fn draw(b: Builtin, w: u32, h: u32) -> Canvas {
-    let t = std::time::Instant::now();
     let name = wallpapers::cache_name(b, w, h, wallpapers::SEED);
     let dir = reprisefs::drawncache::default_dir();
     let px = reprisefs::drawncache::get_or_make(dir.as_deref(), &name, w, h, || {
         wallpapers::render(b, w, h, wallpapers::SEED).pixels
     });
-    log::info!("wallpaper {b} {w}x{h} in {} ms", t.elapsed().as_millis());
     Canvas::from_pixels(w, h, px)
 }
 

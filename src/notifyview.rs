@@ -892,10 +892,6 @@ pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
         drop_leaving(state);
         display_next(state);
     }
-    match state.notify.log.dnd_until {
-        Some(t) => log::info!("do not disturb on until {}", crate::taskbar::time_text(t)),
-        None => log::info!("do not disturb {}", if on { "on" } else { "off" }),
-    }
     changed(state);
 }
 

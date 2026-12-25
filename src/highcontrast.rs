@@ -84,7 +84,6 @@ impl State {
             let req = repriselogin::greeter::GreeterRequest::HighContrast { on };
             return crate::greeterlink::send(self, &req);
         }
-        log::info!("High Contrast turned {} from the keyboard", if on { "on" } else { "off" });
         crate::configwrite::save_values(&self.config_path, edits(&self.config, on));
     }
 }

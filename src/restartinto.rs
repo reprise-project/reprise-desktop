@@ -292,7 +292,6 @@ fn answered(state: &mut State, targets: Vec<BootTarget>) {
     if state.boot_targets == targets {
         return;
     }
-    log::info!("restart into: {} targets", targets.len());
     state.boot_targets = targets;
     let on = !state.boot_targets.is_empty();
     for i in 0..state.dialogs.views.len() {
@@ -383,7 +382,6 @@ pub fn pick(state: &mut State, target: BootTarget) {
     if updates.is_some() {
         state.apply_dialog(crate::dialog::Outcome::Close);
     }
-    log::info!("restart into: {:?}", target.entry);
     let cmd = state.config.power.reboot.clone();
     let updates = updates.unwrap_or(reprisekit::powerpanel::Updates::Leave);
     crate::sessionend::begin_into(state, cmd, target, updates);

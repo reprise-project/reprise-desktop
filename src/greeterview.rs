@@ -192,11 +192,6 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
 /// High Contrast is Classic's): the screen then starts afresh, cancelling a login in progress.
 fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let worn = worn(fresh);
-    log::info!(
-        "greeter: the login screen wears {} {}",
-        worn.0.name(),
-        worn.1.as_deref().unwrap_or("in its default scheme")
-    );
     crate::configwatch::reload(state, crate::greeter::config_from(fresh));
     let Some(g) = state.greeter.login.as_mut() else {
         return false;

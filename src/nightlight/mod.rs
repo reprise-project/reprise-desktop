@@ -180,7 +180,6 @@ pub fn update(state: &mut State) {
     let now = now();
     let cfg = state.config.night_light.clone();
     let nl = &mut state.night;
-    let before = nl.kelvin;
     let shown_before = (nl.cfg.enabled, nl.paused_until.is_some(), warming(nl));
     if cfg != nl.cfg {
         if cfg.enabled != nl.cfg.enabled || cfg.schedule != nl.cfg.schedule {
@@ -203,12 +202,6 @@ pub fn update(state: &mut State) {
         nl.kelvin = None;
         nl.warm_until = None;
         nl.next_start = None;
-    }
-    if nl.kelvin != before {
-        match nl.kelvin {
-            Some(k) => log::info!("night light: {k} K"),
-            None => log::info!("night light: neutral"),
-        }
     }
     let shown = (nl.cfg.enabled, nl.paused_until.is_some(), warming(nl));
     apply_all(state);
@@ -429,13 +422,11 @@ pub fn pause(state: &mut State, pause: Pause) {
     let plan = plan_of(&nl.cfg, &mut nl.zone);
     let until = pause_end(pause, now, &schedule::nights(plan, now, &Local), &Local);
     nl.paused_until = Some(until);
-    log::info!("night light: paused until {}", crate::taskbar::time_text(until));
     update(state);
 }
 
 pub fn resume(state: &mut State) {
     if state.night.paused_until.take().is_some() {
-        log::info!("night light: resumed");
         update(state);
     }
 }

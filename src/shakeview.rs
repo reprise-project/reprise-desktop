@@ -92,11 +92,9 @@ fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
                     }
                 }
             });
-            log::info!("shake {w:?}: minimized {}", done.len());
             state.wm.shake.memo = Some(Memo { window: home, minimized: done });
         }
         Toggle::Restore(list) => {
-            log::info!("shake {w:?}: restoring {}", list.len());
             state.bulk_minimize(&list, |state| {
                 for &x in &list {
                     state.set_minimized(x, false);

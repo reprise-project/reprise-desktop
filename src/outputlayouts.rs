@@ -565,7 +565,6 @@ impl State {
         if !shown {
             return false;
         }
-        log::info!("output {name}: the primary one");
         self.saved_layouts.primary = Some(name.to_string());
         self.save_layout();
         self.update_layout();

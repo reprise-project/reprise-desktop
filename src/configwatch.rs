@@ -525,12 +525,6 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.keyboard_reconfigured(&old.keyboard);
     }
     state.aids_configured();
-    let (was, now) = (&old.accessibility, &state.config.accessibility);
-    if (was.color_filter, was.color_filter_intensity)
-        != (now.color_filter, now.color_filter_intensity)
-    {
-        log::info!("color filter: {} at {}%", now.color_filter.name(), now.color_filter_intensity);
-    }
     state.sync_focus_reports();
     state.mousekeys_configured();
     crate::nightlight::update(state);

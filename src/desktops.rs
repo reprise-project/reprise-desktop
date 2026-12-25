@@ -198,11 +198,9 @@ impl State {
 
     /// `show_desktop`, starting the switch animation when `animate` (a swipe's slide is already on screen).
     fn show_desktop_as(&mut self, n: usize, animate: bool) -> bool {
-        let d = &mut self.desktops;
-        if n >= d.count || n == d.current {
+        if n >= self.desktops.count || n == self.desktops.current {
             return false;
         }
-        log::info!("desktop {} of {}", n + 1, d.count);
         // The switch animation takes its stills before `current` changes.
         if animate {
             self.switch_leaving();
@@ -338,7 +336,6 @@ impl State {
         if d == self.desktops {
             return;
         }
-        log::info!("desktop count {}", d.count);
         for w in &mut self.windows {
             w.desktop = w.desktop.min(d.count - 1);
         }

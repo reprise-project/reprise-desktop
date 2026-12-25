@@ -298,9 +298,6 @@ impl Magnifier {
                     .map_err(|e| log::warn!("color filter: the shader did not compile: {e}"))
                     .ok();
                 crate::shaders::release_compiler(renderer);
-                if fx.is_some() {
-                    log::info!("color filter: shader compiled");
-                }
                 fx
             })
             .clone()
@@ -328,7 +325,6 @@ impl State {
             z.track.pan = None;
             zoomed.push(z.output.clone());
         }
-        log::info!("magnifier: off");
         self.sync_focus_reports();
         self.sync_grey_text();
         for o in &zoomed {
@@ -374,7 +370,6 @@ impl State {
                 frame: None,
             }),
         }
-        log::info!("magnifier: {}x", zoom.level());
         self.sync_focus_reports();
         self.sync_grey_text();
         crate::backend::schedule(self, &output);
@@ -404,7 +399,6 @@ impl State {
             Filter::None
         };
         a.color_filter = next;
-        log::info!("color filter: {}", next.name());
         let key = repriseconf::key("accessibility", "color_filter");
         crate::configwrite::save_value(&self.config_path, key, next.name().into());
         self.redraw_all();
@@ -508,17 +502,7 @@ pub fn output_elements(
     let on_output = geo.to_f64().contains(pointer);
     if zoomed {
         let seen = on_output.then_some(p);
-        let now = Instant::now();
-        z.zoom = track(z.zoom, &mut z.track, seen, focus, size, now, pan);
-        if let (Some(pan), Some((x, y, w, h))) = (z.track.pan, focus)
-            && pan.started == now
-        {
-            log::debug!(
-                "magnifier: panning to hold {x:.0},{y:.0} {w:.0}x{h:.0}, view from {:.0},{:.0}",
-                pan.to.0,
-                pan.to.1
-            );
-        }
+        z.zoom = track(z.zoom, &mut z.track, seen, focus, size, Instant::now(), pan);
     }
     let scale = output.current_scale().fractional_scale();
     let px = physical_size(geo.size, scale);

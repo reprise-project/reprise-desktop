@@ -471,7 +471,6 @@ async fn follow(
                 max.store(if on { EXACT } else { 0 }, Ordering::Relaxed);
                 let iface = conn.object_server().interface::<_, Agent>(AGENT_PATH).await?;
                 iface.get().await.max_accuracy_level_changed(iface.signal_emitter()).await?;
-                log::info!("location: turned {}", if on { "on" } else { "off" });
             }
             Wake::Geoclue(reprisebus::Signal::Message(msg)) => {
                 if clients.changed(&msg) {
