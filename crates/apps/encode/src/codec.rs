@@ -6,7 +6,7 @@ use std::ffi::{CStr, CString, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Format, Reply, Request};
+use crate::{Reply, Request};
 
 pub const LIBRARY: &str = "libreprise_encode_jxl.so";
 /// Where the package installs [`LIBRARY`]; a build tree keeps it beside `reprise-encode`.
@@ -75,7 +75,6 @@ impl JxlCodec {
             }
         }
         let mut out: Vec<u8> = Vec::new();
-        let Format::Jxl(s) = r.format;
         let n = r.channels.count();
         assert_eq!(Some(px.len()), r.pixels_len());
         // SAFETY: the pointer has EncodeFn's contract; px holds w * h * n bytes, `profile`
@@ -86,9 +85,9 @@ impl JxlCodec {
                 n.into(),
                 r.w,
                 r.h,
-                s.lossless,
-                s.quality,
-                s.effort,
+                r.jxl.lossless,
+                r.jxl.quality,
+                r.jxl.effort,
                 profile.as_ptr(),
                 profile.len(),
                 budget,

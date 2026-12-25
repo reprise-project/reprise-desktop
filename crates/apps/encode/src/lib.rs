@@ -31,7 +31,7 @@ pub struct Request {
     pub w: u32,
     pub h: u32,
     pub channels: Channels,
-    pub format: Format,
+    pub jxl: Jxl,
     /// The bytes of the ICC profile the pixels are in, at most [`PROFILE_MAX`]; 0 for sRGB.
     pub profile: u32,
 }
@@ -61,11 +61,6 @@ impl Channels {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Jxl(Jxl),
-}
-
 /// `[screenshot] jxl_lossless`, `jxl_quality` and `jxl_effort`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Jxl {
@@ -81,14 +76,10 @@ impl Request {
         b[2..6].copy_from_slice(&self.w.to_le_bytes());
         b[6..10].copy_from_slice(&self.h.to_le_bytes());
         b[10] = self.channels.count();
-        match self.format {
-            Format::Jxl(j) => {
-                b[1] = FORMAT_JXL;
-                b[11] = j.lossless.into();
-                b[12] = j.quality;
-                b[13] = j.effort;
-            }
-        }
+        b[1] = FORMAT_JXL;
+        b[11] = self.jxl.lossless.into();
+        b[12] = self.jxl.quality;
+        b[13] = self.jxl.effort;
         b[15..].copy_from_slice(&self.profile.to_le_bytes());
         b
     }
@@ -98,10 +89,9 @@ impl Request {
             return Err(Unknown::Protocol(b[0]));
         }
         let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-        let format = match b[1] {
-            FORMAT_JXL => Format::Jxl(Jxl { lossless: b[11] != 0, quality: b[12], effort: b[13] }),
-            other => return Err(Unknown::Format(other)),
-        };
+        if b[1] != FORMAT_JXL {
+            return Err(Unknown::Format(b[1]));
+        }
         let profile = word(15);
         if profile as usize > PROFILE_MAX {
             return Err(Unknown::Profile(profile));
@@ -110,7 +100,7 @@ impl Request {
             w: word(2),
             h: word(6),
             channels: Channels::of_count(b[10]).ok_or(Unknown::Channels(b[10]))?,
-            format,
+            jxl: Jxl { lossless: b[11] != 0, quality: b[12], effort: b[13] },
             profile,
         })
     }
@@ -257,11 +247,9 @@ pub fn serve(
                 input.read_exact(&mut profile)?;
                 let mut px = vec![0; len];
                 input.read_exact(&mut px)?;
-                match (r.format, jxl) {
-                    (Format::Jxl(_), Ok(codec)) => {
-                        codec.encode(r, &profile, &px, budget, threads as u32)
-                    }
-                    (Format::Jxl(_), Err(why)) => Reply::Unavailable(why.clone()),
+                match jxl {
+                    Ok(codec) => codec.encode(r, &profile, &px, budget, threads as u32),
+                    Err(why) => Reply::Unavailable(why.clone()),
                 }
             }
             _ => Reply::Memory,
@@ -280,7 +268,7 @@ mod tests {
             w: 1920,
             h: 1080,
             channels: Channels::Rgb,
-            format: Format::Jxl(Jxl { lossless: false, quality: 90, effort: 7 }),
+            jxl: Jxl { lossless: false, quality: 90, effort: 7 },
             profile: 3144,
         };
         let b = r.to_bytes();
@@ -373,7 +361,7 @@ mod serve_tests {
         w: 64,
         h: 48,
         channels: Channels::Rgb,
-        format: Format::Jxl(Jxl { lossless: true, quality: 90, effort: 3 }),
+        jxl: Jxl { lossless: true, quality: 90, effort: 3 },
         profile: 0,
     };
 

@@ -9,7 +9,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Channels, Format, Jxl, Limits, Reply, Request};
+use reprise_encode::{Channels, Jxl, Limits, Reply, Request};
 
 const LIMITS: Limits = Limits { budget: 512 << 20, deadline: Duration::from_secs(120) };
 
@@ -55,8 +55,7 @@ fn encode_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl:
 fn reply_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl: Jxl) -> Reply {
     let mut child = helper().spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let request =
-        Request { w, h, channels, format: Format::Jxl(jxl), profile: profile.len() as u32 };
+    let request = Request { w, h, channels, jxl, profile: profile.len() as u32 };
     stdin.write_all(&request.to_bytes()).unwrap();
     stdin.write_all(profile).unwrap();
     stdin.write_all(px).unwrap();
