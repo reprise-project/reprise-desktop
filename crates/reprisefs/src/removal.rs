@@ -392,108 +392,104 @@ impl RemoveJob {
         let fills = filled.clone();
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
-        let spawned =
-            std::thread::Builder::new().name("reprisefs-remove".into()).spawn(move || {
-                #[cfg(test)]
-                crate::netshare::silent::ROOT.set(gvfs);
-                let _batch = crate::bincap::batch();
-                let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
-                    .map(|undos| undos.hold_bins());
-                let finish = |holds: Option<Filled>| {
-                    if !ended.swap(true, Ordering::AcqRel) {
-                        *fills.lock().unwrap_or_else(PoisonError::into_inner) = holds;
-                        let _ = tx.send(RemoveEvent::Finished);
-                        (*wake)();
-                    }
-                };
-                let Some(sizes) = items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, it)| {
-                        m.set_at(index);
-                        let t = it.totals(&m);
-                        m.add_totals(t.unwrap_or_default());
-                        t
-                    })
-                    .collect::<Option<Vec<Totals>>>()
-                else {
-                    finish(holds);
-                    return;
-                };
-                let places: Vec<_> = (items.iter())
-                    .map(|it| {
-                        m.stir();
-                        if m.cancelled() {
-                            return None;
-                        }
-                        let (path, folder) = it.place()?;
-                        let drive = progress::drive_of(&folder);
-                        Some((path, folder, drive))
-                    })
-                    .collect();
-                m.set_phase(Phase::Copying);
-                let mut done = Totals::default();
-                let mut index = 0;
-                while let Some(it) = items.get(index) {
-                    // A Cancel, or a pause, waits for the steps that belong together.
-                    let amid = matches!(it, Removal::Undo(step) if step.amid);
-                    if matches!(it, Removal::Undo(_)) {
-                        m.put_off_cancel(amid);
-                    }
-                    let stops = match amid {
-                        true => m.cancel.load(Ordering::Acquire),
-                        false => m.hold().is_err(),
-                    };
-                    if stops {
-                        break;
-                    }
-                    m.set_at(index);
-                    m.set_current(it.name());
-                    let r = progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m));
-                    let stop = r.is_err() && !matches!(it, Removal::Empty(_));
-                    let cause = match (&r, &places[index]) {
-                        (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
-                        (Err(e), None) => Cause::of(e),
-                        (Ok(_), _) => Cause::Item,
-                    };
-                    let ev = match r {
-                        Ok(removed) => RemoveEvent::Done { index, removed },
-                        // A zip's rewrite past its own deadline cancels the meter too.
-                        Err(e) if m.cancelled() && e.kind() != io::ErrorKind::TimedOut => break,
-                        Err(e) => {
-                            let error = match &places[index] {
-                                Some((path, folder, _)) => {
-                                    crate::netshare::met(folder, crate::netshare::met(path, e))
-                                }
-                                None => e,
-                            };
-                            RemoveEvent::Failed { index, error }
-                        }
-                    };
-                    if stop {
-                        m.ask(cause);
-                    }
-                    if tx.send(ev).is_err() {
-                        ended.store(true, Ordering::Release);
-                        return;
-                    }
+        reprisebus::thread::start("reprisefs-remove", move || {
+            #[cfg(test)]
+            crate::netshare::silent::ROOT.set(gvfs);
+            let _batch = crate::bincap::batch();
+            let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
+                .map(|undos| undos.hold_bins());
+            let finish = |holds: Option<Filled>| {
+                if !ended.swap(true, Ordering::AcqRel) {
+                    *fills.lock().unwrap_or_else(PoisonError::into_inner) = holds;
+                    let _ = tx.send(RemoveEvent::Finished);
                     (*wake)();
-                    if stop {
-                        match m.decision() {
-                            Decision::Retry => continue,
-                            Decision::Skip => {}
-                            Decision::Pending | Decision::Abort => break,
-                        }
-                    }
-                    done = done + sizes[index];
-                    m.settle(done);
-                    index += 1;
                 }
+            };
+            let Some(sizes) = items
+                .iter()
+                .enumerate()
+                .map(|(index, it)| {
+                    m.set_at(index);
+                    let t = it.totals(&m);
+                    m.add_totals(t.unwrap_or_default());
+                    t
+                })
+                .collect::<Option<Vec<Totals>>>()
+            else {
                 finish(holds);
-            });
-        if let Err(e) = spawned {
-            log::error!("reprisefs: cannot spawn the removal thread: {e}");
-        }
+                return;
+            };
+            let places: Vec<_> = (items.iter())
+                .map(|it| {
+                    m.stir();
+                    if m.cancelled() {
+                        return None;
+                    }
+                    let (path, folder) = it.place()?;
+                    let drive = progress::drive_of(&folder);
+                    Some((path, folder, drive))
+                })
+                .collect();
+            m.set_phase(Phase::Copying);
+            let mut done = Totals::default();
+            let mut index = 0;
+            while let Some(it) = items.get(index) {
+                // A Cancel, or a pause, waits for the steps that belong together.
+                let amid = matches!(it, Removal::Undo(step) if step.amid);
+                if matches!(it, Removal::Undo(_)) {
+                    m.put_off_cancel(amid);
+                }
+                let stops = match amid {
+                    true => m.cancel.load(Ordering::Acquire),
+                    false => m.hold().is_err(),
+                };
+                if stops {
+                    break;
+                }
+                m.set_at(index);
+                m.set_current(it.name());
+                let r = progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m));
+                let stop = r.is_err() && !matches!(it, Removal::Empty(_));
+                let cause = match (&r, &places[index]) {
+                    (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
+                    (Err(e), None) => Cause::of(e),
+                    (Ok(_), _) => Cause::Item,
+                };
+                let ev = match r {
+                    Ok(removed) => RemoveEvent::Done { index, removed },
+                    // A zip's rewrite past its own deadline cancels the meter too.
+                    Err(e) if m.cancelled() && e.kind() != io::ErrorKind::TimedOut => break,
+                    Err(e) => {
+                        let error = match &places[index] {
+                            Some((path, folder, _)) => {
+                                crate::netshare::met(folder, crate::netshare::met(path, e))
+                            }
+                            None => e,
+                        };
+                        RemoveEvent::Failed { index, error }
+                    }
+                };
+                if stop {
+                    m.ask(cause);
+                }
+                if tx.send(ev).is_err() {
+                    ended.store(true, Ordering::Release);
+                    return;
+                }
+                (*wake)();
+                if stop {
+                    match m.decision() {
+                        Decision::Retry => continue,
+                        Decision::Skip => {}
+                        Decision::Pending | Decision::Abort => break,
+                    }
+                }
+                done = done + sizes[index];
+                m.settle(done);
+                index += 1;
+            }
+            finish(holds);
+        });
         RemoveJob { events, meter, finished: false, filled }
     }
 

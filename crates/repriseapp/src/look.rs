@@ -489,7 +489,7 @@ impl Host {
         self.icon_watch = Some(stop);
         let theme = self.ctx.icons.theme();
         let tx = self.portal_done.clone();
-        let spawned = std::thread::Builder::new().name("icon-watch".into()).spawn(move || {
+        reprisebus::thread::start("icon-watch", move || {
             theme.warm();
             let dirs = theme.watch_dirs();
             // A theme read without home's takes the whole theme once that read found one.
@@ -505,9 +505,6 @@ impl Host {
                 let _ = tx.send(Box::new(move |host: &mut Host| host.icons_changed(&watched)));
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("icon theme watch: {e}");
-        }
     }
 
     fn icons_changed(&mut self, watched: &std::sync::Weak<IconTheme>) {

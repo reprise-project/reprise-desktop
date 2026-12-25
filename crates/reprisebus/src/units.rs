@@ -234,7 +234,7 @@ pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static
     if FOLLOWING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("graphical-session".into()).spawn(move || {
+    crate::thread::start("graphical-session", move || {
         let mut back = Restore::default();
         let mut pause = Duration::ZERO;
         loop {
@@ -246,9 +246,6 @@ pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static
             std::thread::sleep(pause);
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("{GRAPHICAL_SESSION} watch: {e}");
-    }
 }
 
 /// Look at `graphical-session.target` after each job the user manager ends, until the

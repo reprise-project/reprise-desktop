@@ -209,9 +209,7 @@ pub fn start() {
             }
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("bin-age".into()).spawn(run) {
-        log::warn!("recycle bin: no auto-empty thread: {e}");
-    }
+    reprisebus::thread::start("bin-age", run);
 }
 
 /// The Recycle Bin settings may have changed: the [`start`]ed thread rereads them.

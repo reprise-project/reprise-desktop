@@ -508,7 +508,7 @@ fn spawn_probe(
     connect: fn() -> Result<wayland_client::Connection, String>,
 ) -> display::Probed {
     let (tx, rx) = watch::channel(None);
-    let spawned = std::thread::Builder::new().name("reprise-rdp-probe".into()).spawn({
+    if !reprisebus::thread::start("reprise-rdp-probe", {
         let tx = tx.clone();
         move || {
             let connected = connect();
@@ -532,9 +532,7 @@ fn spawn_probe(
                 },
             );
         }
-    });
-    if let Err(e) = spawned {
-        log::error!("no probe thread: {e}");
+    }) {
         tx.send_replace(Some(Arc::default()));
     }
     rx

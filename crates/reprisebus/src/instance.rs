@@ -489,7 +489,7 @@ fn keep(
     app: Application,
     connect: impl Fn() -> zbus::Result<Connection> + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new().name("instance".into()).spawn(move || {
+    crate::thread::start("instance", move || {
         let (mut conn, mut pause) = (conn, Duration::ZERO);
         loop {
             let up = Instant::now();
@@ -514,9 +514,6 @@ fn keep(
             };
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("no thread to own a single-instance name again after a bus restart: {e}");
-    }
 }
 
 /// `/org/reprise/Settings` for `org.reprise.Settings`.

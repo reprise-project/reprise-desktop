@@ -97,9 +97,7 @@ pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
             log::info!("appearance: {e}; the look stays as the program started");
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("appearance".into()).spawn(run) {
-        log::warn!("appearance thread: {e}");
-    }
+    crate::thread::start("appearance", run);
 }
 
 fn follow(conn: &Connection, changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {

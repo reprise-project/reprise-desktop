@@ -44,20 +44,11 @@ pub fn hold_logout(reason: Option<&str>) {
         }
     }
     let (tx, rx) = mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("logout-inhibit".into())
-        .spawn(move || follow(rx, crate::session));
-    if let Err(e) = spawned {
-        log::warn!("logout inhibitor: no thread: {e}");
+    if !crate::thread::start("logout-inhibit", move || follow(rx, crate::session)) {
         return;
     }
     let again = tx.clone();
-    let watch = std::thread::Builder::new()
-        .name("logout-inhibit-restarts".into())
-        .spawn(move || tell_restarts(&again));
-    if let Err(e) = watch {
-        log::warn!("logout inhibitor: no thread for portal restarts: {e}");
-    }
+    crate::thread::start("logout-inhibit-restarts", move || tell_restarts(&again));
     let _ = tx.send(want);
     *worker = Some(tx);
 }
@@ -171,15 +162,10 @@ fn close(conn: &Connection, handle: &OwnedObjectPath) -> zbus::Result<()> {
 /// When the session starts to end, holds off log off while `reason()`, asked every [`RECHECK`],
 /// gives one. `reason` runs on a thread of its own.
 pub fn on_query_end(reason: impl Fn() -> Option<String> + Send + 'static) {
-    let spawned = std::thread::Builder::new().name("query-end".into()).spawn(move || {
-        match crate::session() {
-            Ok(c) => follow_query_end(&c, reason),
-            Err(e) => log::info!("query-end monitor: {e}"),
-        }
+    crate::thread::start("query-end", move || match crate::session() {
+        Ok(c) => follow_query_end(&c, reason),
+        Err(e) => log::info!("query-end monitor: {e}"),
     });
-    if let Err(e) = spawned {
-        log::warn!("query-end monitor: no thread: {e}");
-    }
 }
 
 #[derive(Debug, PartialEq)]

@@ -981,11 +981,7 @@ impl AppsWatch {
             dir.running = Some(false);
             dir.watched = None;
             let apps = self.clone();
-            let spawned = std::thread::Builder::new()
-                .name("apps-scan".into())
-                .spawn(move || apps.scan_dir(i));
-            if let Err(e) = spawned {
-                log::warn!("explorer: no thread to scan the applications folders: {e}");
+            if !reprisebus::thread::start("apps-scan", move || apps.scan_dir(i)) {
                 dir.running = None;
             }
         }

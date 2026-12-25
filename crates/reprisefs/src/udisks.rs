@@ -711,11 +711,7 @@ const SETTLE: Duration = Duration::from_millis(150);
 /// `post` gets a whole [`Snapshot`] at once and after every burst of changes, nothing for a read
 /// that failed, which is tried again, and one empty snapshot without a system bus.
 pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
-    if let Err(e) =
-        std::thread::Builder::new().name("udisks".into()).spawn(move || zbus::block_on(run(post)))
-    {
-        log::warn!("could not start the UDisks2 thread: {e}");
-    }
+    reprisebus::thread::start("udisks", move || zbus::block_on(run(post)));
 }
 
 async fn run(mut post: impl FnMut(Snapshot)) {

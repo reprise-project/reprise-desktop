@@ -126,15 +126,10 @@ fn rules() -> Vec<OwnedMatchRule> {
 /// Hands `on` the devices at once and after each change, kdeconnectd's start and exit included, on
 /// its own thread.
 pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
-    let spawned = std::thread::Builder::new().name("reprise-kdeconnect".into()).spawn(move || {
-        match crate::session() {
-            Ok(conn) => follow_on(&conn, on),
-            Err(e) => log::info!("kdeconnect: no session bus ({e})"),
-        }
+    crate::thread::start("reprise-kdeconnect", move || match crate::session() {
+        Ok(conn) => follow_on(&conn, on),
+        Err(e) => log::info!("no session bus ({e})"),
     });
-    if let Err(e) = spawned {
-        log::warn!("kdeconnect: cannot start its thread: {e}");
-    }
 }
 
 /// [`follow`], blocking for as long as the bus is up. A burst of signals costs one more read, and

@@ -322,11 +322,7 @@ impl Scan {
         let work = Arc::new(Work::new(root, mounts, probe, notify));
         for _ in 0..threads.max(1) {
             let w = work.clone();
-            let spawned =
-                std::thread::Builder::new().name("usage-scan".into()).spawn(move || run(&w));
-            if let Err(e) = spawned {
-                log::warn!("usage: no scan thread: {e}");
-            }
+            reprisebus::thread::start("usage-scan", move || run(&w));
         }
         Scan { work }
     }

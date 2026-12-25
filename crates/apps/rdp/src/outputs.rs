@@ -18,15 +18,11 @@ pub fn changes() -> watch::Receiver<Option<Names>> {
     let changes = CHANGES.get_or_init(|| {
         let changes = watch::Sender::new(None);
         let bumps = changes.clone();
-        let spawned =
-            std::thread::Builder::new().name("reprise-rdp-outputs".into()).spawn(move || {
-                if let Err(e) = watch_outputs(bumps) {
-                    log::warn!("plugged and removed screens are not followed: {e}");
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("no output watch thread: {e}");
-        }
+        reprisebus::thread::start("reprise-rdp-outputs", move || {
+            if let Err(e) = watch_outputs(bumps) {
+                log::warn!("plugged and removed screens are not followed: {e}");
+            }
+        });
         changes
     });
     changes.subscribe()

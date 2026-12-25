@@ -252,12 +252,7 @@ fn devices(mut volumes: Vec<Volume>) -> Vec<Device> {
 /// Posts the plugged-in devices once each monitor answered or is not installed, then after a burst
 /// of plugs and unplugs, from its own thread. Asking starts an installed monitor that has not run.
 pub fn follow(post: impl FnMut(Vec<Device>) + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new()
-        .name("gvfs-devices".into())
-        .spawn(move || zbus::block_on(run(post)))
-    {
-        log::warn!("could not start the gvfs devices thread: {e}");
-    }
+    reprisebus::thread::start("gvfs-devices", move || zbus::block_on(run(post)));
 }
 
 async fn run(mut post: impl FnMut(Vec<Device>)) {

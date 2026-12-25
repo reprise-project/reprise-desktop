@@ -58,6 +58,7 @@ pub mod services;
 pub mod sessions;
 pub mod testbus;
 pub mod testsession;
+pub mod thread;
 pub mod tray;
 pub mod units;
 pub mod view;

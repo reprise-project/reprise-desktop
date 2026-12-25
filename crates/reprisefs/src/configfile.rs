@@ -37,15 +37,13 @@ pub fn watch(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Option<Wat
         Watch::new(wake).map_err(|e| log::warn!("the config file is not watched: {e}")).ok()?;
     let add = w.watch_all_later();
     let path = path.to_path_buf();
-    let spawned = std::thread::Builder::new().name("config-watch".into()).spawn(move || {
+    if !reprisebus::thread::start("config-watch", move || {
         let entries: Vec<_> = watch_targets(&path)
             .into_iter()
             .flat_map(|(dir, names)| names.into_iter().map(move |n| (dir.clone(), Some(n))))
             .collect();
         add.run_then_wake(&entries);
-    });
-    if let Err(e) = spawned {
-        log::warn!("the config file is not watched: {e}");
+    }) {
         return None;
     }
     Some(w)

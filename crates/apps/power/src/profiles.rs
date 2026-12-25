@@ -164,20 +164,16 @@ impl Setter {
     ) -> Setter {
         let (picks, waiting) = std::sync::mpsc::channel::<Pick>();
         let (failed, failures) = std::sync::mpsc::channel();
-        let spawned =
-            std::thread::Builder::new().name("reprise-power-profile".into()).spawn(move || {
-                for first in &waiting {
-                    let pick = waiting.try_iter().last().unwrap_or(first);
-                    if let Err((why, state)) = reprisebus::wait(switch(bus(), pick)) {
-                        let _ = failed.send(why);
-                        let _ = states.send(state);
-                        waker.wake();
-                    }
+        reprisebus::thread::start("reprise-power-profile", move || {
+            for first in &waiting {
+                let pick = waiting.try_iter().last().unwrap_or(first);
+                if let Err((why, state)) = reprisebus::wait(switch(bus(), pick)) {
+                    let _ = failed.send(why);
+                    let _ = states.send(state);
+                    waker.wake();
                 }
-            });
-        if let Err(e) = spawned {
-            log::warn!("could not start the profile thread: {e}");
-        }
+            }
+        });
         Setter { picks, failures }
     }
 
@@ -237,34 +233,28 @@ impl Hold {
     pub fn start(waker: repriseapp::Waker) -> Hold {
         let (tx, rx) = std::sync::mpsc::channel::<bool>();
         let (answer, answers) = std::sync::mpsc::channel::<bool>();
-        let spawned =
-            std::thread::Builder::new().name("reprise-power-hold".into()).spawn(move || {
-                // The proxy keeps the connection, and with it the hold, alive.
-                let mut held: Option<(Proxy<'static>, u32)> = None;
-                for on in rx {
-                    held = zbus::block_on(async {
-                        match (on, held.take()) {
-                            (true, None) => take_hold().await,
-                            (false, Some((daemon, cookie))) => {
-                                if let Err(e) =
-                                    daemon.call_method("ReleaseProfile", &(cookie,)).await
-                                {
-                                    log::debug!("hold {cookie} was already gone: {e}");
-                                }
-                                None
+        reprisebus::thread::start("reprise-power-hold", move || {
+            // The proxy keeps the connection, and with it the hold, alive.
+            let mut held: Option<(Proxy<'static>, u32)> = None;
+            for on in rx {
+                held = zbus::block_on(async {
+                    match (on, held.take()) {
+                        (true, None) => take_hold().await,
+                        (false, Some((daemon, cookie))) => {
+                            if let Err(e) = daemon.call_method("ReleaseProfile", &(cookie,)).await {
+                                log::debug!("hold {cookie} was already gone: {e}");
                             }
-                            (_, kept) => kept,
+                            None
                         }
-                    });
-                    if on {
-                        let _ = answer.send(held.is_some());
-                        waker.wake();
+                        (_, kept) => kept,
                     }
+                });
+                if on {
+                    let _ = answer.send(held.is_some());
+                    waker.wake();
                 }
-            });
-        if let Err(e) = spawned {
-            log::warn!("could not start the profile hold thread: {e}");
-        }
+            }
+        });
         Hold { tx, answers }
     }
 

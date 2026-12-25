@@ -24,9 +24,7 @@ pub fn when_bus_ready(ready: impl FnOnce() + Send + 'static) {
         Ok(session) => wait_for_bus(&session, ready),
         Err(e) => log::warn!("session bus: {e}; screen readers get no trees"),
     };
-    if let Err(e) = std::thread::Builder::new().name("a11y bus wait".into()).spawn(run) {
-        log::warn!("a11y bus wait thread: {e}");
-    }
+    crate::thread::start("a11y bus wait", run);
 }
 
 const LAUNCHER: &str = "org.a11y.Bus";
@@ -141,9 +139,7 @@ pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
             log::info!("accessibility bus watch: {e}; a restarted bus is not rejoined");
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("a11y bus watch".into()).spawn(run) {
-        log::warn!("a11y bus watch thread: {e}");
-    }
+    crate::thread::start("a11y bus watch", run);
 }
 
 /// accesskit_unix hears the same signal and must join the new bus first.
@@ -327,9 +323,7 @@ impl KeyEcho {
                 }
             }
         };
-        if let Err(e) = std::thread::Builder::new().name("a11y keys".into()).spawn(run) {
-            log::warn!("a11y keys thread: {e}");
-        }
+        crate::thread::start("a11y keys", run);
         KeyEcho { waiting, wake }
     }
 

@@ -616,7 +616,7 @@ impl Pins {
         let (out, gone) = (shared.clone(), Arc::downgrade(&alive));
         let from_watch = poke.clone();
         let read = file.clone();
-        let spawned = std::thread::Builder::new().name("pins".to_string()).spawn(move || {
+        reprisebus::thread::start("pins", move || {
             let watch = crate::folderwatch::Watch::new(move || {
                 let _ = from_watch.send(Job::Read);
             });
@@ -667,9 +667,6 @@ impl Pins {
                 }
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("bookmarks: no reader thread: {e}");
-        }
         let _ = poke.send(Job::Read);
         Pins { shared, file, seen: 0, poke, alive: Some(alive), wake }
     }

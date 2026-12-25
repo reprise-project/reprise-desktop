@@ -144,11 +144,7 @@ fn start_writer() -> Option<Writer> {
         return None;
     }
     let (tx, rx) = mpsc::sync_channel(MAX_QUEUED);
-    let spawned = std::thread::Builder::new()
-        .name("pipe-write".into())
-        .spawn(move || run_writer(&woken, &rx));
-    if let Err(e) = spawned {
-        log::warn!("pipe write: cannot spawn: {e}");
+    if !reprisebus::thread::start("pipe-write", move || run_writer(&woken, &rx)) {
         return None;
     }
     Some(Writer { jobs: tx, wake })

@@ -374,12 +374,9 @@ pub enum Told {
 
 /// Sends until `told` is dropped, waking the host after each.
 pub fn follow(told: Sender<Told>, waker: repriseapp::Waker) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-accounts-follow".into())
-        .spawn(move || zbus::block_on(follow_bus(told, waker)));
-    if let Err(e) = spawned {
-        log::warn!("could not start the account signal thread: {e}");
-    }
+    reprisebus::thread::start("reprise-accounts-follow", move || {
+        zbus::block_on(follow_bus(told, waker))
+    });
 }
 
 async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {

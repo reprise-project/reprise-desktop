@@ -573,10 +573,7 @@ fn wait_late(
         drop(held);
         ended();
     };
-    let spawned = (std::thread::Builder::new()).name("reprise-updates-snap".into()).spawn(late);
-    if let Err(e) = spawned {
-        log::warn!("could not wait on the snap password prompt: {e}");
-    }
+    reprisebus::thread::start("reprise-updates-snap", late);
 }
 
 fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(), Error> {

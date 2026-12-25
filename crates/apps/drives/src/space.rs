@@ -155,9 +155,7 @@ pub fn watch(poster: repriseapp::Poster<Round>) {
             std::thread::sleep(INTERVAL);
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("low-space".into()).spawn(run) {
-        log::warn!("low disk space warning off: {e}");
-    }
+    reprisebus::thread::start("low-space", run);
 }
 
 #[cfg(test)]

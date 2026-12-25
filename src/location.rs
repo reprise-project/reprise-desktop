@@ -103,12 +103,9 @@ impl Location {
             }
         });
         let (en_tx, en_rx) = async_channel::unbounded::<bool>();
-        let spawned = std::thread::Builder::new()
-            .name("geoclue-agent".into())
-            .spawn(move || zbus::block_on(agent(tx, en_rx, enabled)));
-        if let Err(e) = spawned {
-            log::warn!("location: no agent thread: {e}");
-        }
+        reprisebus::thread::start("geoclue-agent", move || {
+            zbus::block_on(agent(tx, en_rx, enabled))
+        });
         Location { enabled: Some(en_tx), ..Location::default() }
     }
 

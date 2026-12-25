@@ -262,9 +262,7 @@ impl KeyMonitor {
             serve(address.as_deref(), &grabs, reports, host_only);
             lock(&grabs).clear();
         };
-        if let Err(e) = std::thread::Builder::new().name("a11y monitor".into()).spawn(run) {
-            log::warn!("keyboard monitor thread: {e}");
-        }
+        crate::thread::start("a11y monitor", run);
         monitor
     }
 
@@ -375,8 +373,7 @@ fn serve(
             }
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("a11y key reports".into()).spawn(send) {
-        log::warn!("keyboard monitor reports thread: {e}");
+    if !crate::thread::start("a11y key reports", send) {
         return;
     }
     for departed in crate::blocking_iter(gone) {

@@ -209,15 +209,12 @@ impl Watch {
             return;
         };
         let bus = bus.to_string();
-        let spawned = std::thread::Builder::new().name("mpris-call".into()).spawn(move || {
+        crate::thread::start("mpris-call", move || {
             let call = conn.call_method(Some(bus.as_str()), PATH, Some(PLAYER), method, &());
             if let Err(e) = zbus::block_on(call) {
                 log::info!("{bus}: {method} failed: {e}");
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("no thread for the player call: {e}");
-        }
     }
 }
 

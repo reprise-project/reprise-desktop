@@ -32,7 +32,7 @@ pub struct Holder {
 /// The thread sends the holders once at the start and each time they change. It starts the watch
 /// again when that fails.
 pub fn start(tx: Sender<Vec<Holder>>) {
-    let spawned = std::thread::Builder::new().name("camera-devices".into()).spawn(move || {
+    reprisebus::thread::start("camera-devices", move || {
         let mut backoff = crate::privacy::Backoff::new();
         loop {
             let began = Instant::now();
@@ -43,9 +43,6 @@ pub fn start(tx: Sender<Vec<Holder>>) {
             std::thread::sleep(backoff.after(began.elapsed()));
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("privacy: camera device thread: {e}");
-    }
 }
 
 fn is_camera_node(name: &OsStr) -> bool {

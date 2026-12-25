@@ -127,12 +127,9 @@ pub fn start<D>(handle: &LoopHandle<'static, D>) {
         log::warn!("stall watch: no backtraces: {e}");
     }
     let weak = Arc::downgrade(&beacon);
-    let spawned = std::thread::Builder::new()
-        .name("stall-watch".into())
-        .spawn(move || watch(weak, target, |level, line| log::log!(level, "{line}")));
-    if let Err(e) = spawned {
-        log::warn!("stall watch: {e}");
-    }
+    reprisebus::thread::start("stall-watch", move || {
+        watch(weak, target, |level, line| log::log!(level, "{line}"))
+    });
 }
 
 #[derive(Clone, Copy)]

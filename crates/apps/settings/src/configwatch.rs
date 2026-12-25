@@ -26,9 +26,7 @@ pub fn spawn(name: &str, path: &Path, changed: Arc<AtomicBool>, wake: impl Fn() 
             log::warn!("{} is not watched: {e}", path.display());
         }
     };
-    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(run) {
-        log::warn!("{name} thread: {e}");
-    }
+    reprisebus::thread::start(name, run);
 }
 
 fn watch(path: &Path) -> io::Result<Option<(Inotify, OsString)>> {

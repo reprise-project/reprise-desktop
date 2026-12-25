@@ -628,31 +628,27 @@ pub(crate) fn watch(
     let (m, ended) = (meter.clone(), ended.clone());
     let every = (deadline / 4).min(Duration::from_secs(1));
     let flush_deadline = deadline * FLUSH_ALLOWANCE;
-    let spawned =
-        std::thread::Builder::new().name(format!("reprisefs-{job}-watch")).spawn(move || {
-            let mut headway = Headway::new(m.stirring().0, clock.now());
-            while !ended.load(Ordering::Acquire) {
-                std::thread::sleep(every);
-                if m.sleep_while_parked() {
-                    headway = Headway::new(m.stirring().0, clock.now());
-                    continue;
-                }
-                if !headway.stalled(m.stirring(), clock.now(), deadline, flush_deadline)
-                    || ended.swap(true, Ordering::AcqRel)
-                {
-                    continue;
-                }
-                #[cfg(test)]
-                crate::testfs::dead::at("give up", &give_up_key(&m));
-                m.cut();
-                log::warn!("reprisefs: a {job} stood still past its deadline; giving up");
-                give_up(&m);
-                return;
+    reprisebus::thread::start(&format!("reprisefs-{job}-watch"), move || {
+        let mut headway = Headway::new(m.stirring().0, clock.now());
+        while !ended.load(Ordering::Acquire) {
+            std::thread::sleep(every);
+            if m.sleep_while_parked() {
+                headway = Headway::new(m.stirring().0, clock.now());
+                continue;
             }
-        });
-    if let Err(e) = spawned {
-        log::warn!("reprisefs: no watch on a {job}: {e}");
-    }
+            if !headway.stalled(m.stirring(), clock.now(), deadline, flush_deadline)
+                || ended.swap(true, Ordering::AcqRel)
+            {
+                continue;
+            }
+            #[cfg(test)]
+            crate::testfs::dead::at("give up", &give_up_key(&m));
+            m.cut();
+            log::warn!("reprisefs: a {job} stood still past its deadline; giving up");
+            give_up(&m);
+            return;
+        }
+    });
 }
 
 /// Where a test holds [`watch`]: after it claimed the job's end, before it cancels the job.

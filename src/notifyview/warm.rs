@@ -121,13 +121,11 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
         }
     }
     let (tx, jobs) = std::sync::mpsc::channel::<WarmSend>();
-    let spawned = std::thread::Builder::new().name("notify-warm".into()).spawn(move || {
+    if !reprisebus::thread::start("notify-warm", move || {
         paint_warm_jobs(jobs, build_warm, |serial, generation, built| {
             done.send((serial, generation, built)).is_ok()
         });
-    });
-    if let Err(e) = spawned {
-        log::warn!("notify: no warm thread: {e}");
+    }) {
         return None;
     }
     state.notify.warm_spawns += 1;

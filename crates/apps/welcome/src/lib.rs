@@ -662,16 +662,13 @@ impl WelcomeApp {
         land: impl FnOnce(&mut Landed, T) + Send + 'static,
     ) {
         let (late, wake) = (self.late.clone(), self.home_wake.clone());
-        let spawned = std::thread::Builder::new().name("welcome-draw".into()).spawn(move || {
+        reprisebus::thread::start("welcome-draw", move || {
             let got = job();
             land(&mut lock(&late), got);
             if let Some(w) = wake.get() {
                 w.wake();
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("no thread to draw on: {e}");
-        }
     }
 
     fn follow_background(&mut self, ctx: &Ctx) {

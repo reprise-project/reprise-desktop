@@ -234,14 +234,11 @@ impl Changes {
         all.push(Arc::downgrade(&l));
         drop(all);
         STARTED.call_once(|| {
-            let spawned = std::thread::Builder::new().name("gvfs-metadata".into()).spawn(|| {
+            reprisebus::thread::start("gvfs-metadata", || {
                 if let Err(e) = listen() {
                     log::info!("gvfs metadata changes: {e}");
                 }
             });
-            if let Err(e) = spawned {
-                log::warn!("gvfs metadata changes: {e}");
-            }
         });
         Changes(l)
     }

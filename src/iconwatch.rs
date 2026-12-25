@@ -78,7 +78,7 @@ fn watch(state: &mut State) {
     };
     state.icon_watch.stop = Some(stop);
     let theme = state.icons.theme();
-    let spawned = std::thread::Builder::new().name("icon-watch".into()).spawn(move || {
+    reprisebus::thread::start("icon-watch", move || {
         theme.warm();
         let (dirs, read) = (theme.watch_dirs(), home_read(&theme));
         let watched = Arc::downgrade(&theme);
@@ -88,9 +88,6 @@ fn watch(state: &mut State) {
             let _ = tx.send(watched);
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("icon theme watch: {e}");
-    }
 }
 
 /// For a theme read without home's roots: the end of that read, with the whole theme once it found

@@ -114,11 +114,7 @@ fn commands() -> &'static mpsc::Sender<Command> {
     static COMMANDS: OnceLock<mpsc::Sender<Command>> = OnceLock::new();
     COMMANDS.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
-        if let Err(e) =
-            std::thread::Builder::new().name("reprise-rdp-portal".into()).spawn(move || serve(rx))
-        {
-            log::error!("no portal thread: {e}");
-        }
+        reprisebus::thread::start("reprise-rdp-portal", move || serve(rx));
         tx
     })
 }

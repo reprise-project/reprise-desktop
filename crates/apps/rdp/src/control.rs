@@ -85,7 +85,7 @@ fn spawn_on(
         Server::HandOver => (true, None),
     };
     let (claimed, claim) = std::sync::mpsc::sync_channel(1);
-    let spawned = std::thread::Builder::new().name("reprise-rdp-control".into()).spawn(move || {
+    reprisebus::thread::start("reprise-rdp-control", move || {
         let served = zbus::block_on(async {
             let iface = RemoteDesktop {
                 status: status.clone(),
@@ -102,9 +102,6 @@ fn spawn_on(
             log::error!("{NAME} is not on the session bus: {e}");
         }
     });
-    if let Err(e) = spawned {
-        log::error!("no control thread: {e}");
-    }
     claim
 }
 

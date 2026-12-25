@@ -238,12 +238,10 @@ impl Paint {
         let run = self.effect_run;
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         let (poster, answer) = repriseapp::Poster::channel(waker);
-        let worker = std::thread::Builder::new().name("paint-effect".into()).spawn(move || {
+        if !reprisebus::thread::start("paint-effect", move || {
             let job = std::panic::AssertUnwindSafe(|| run(&src, want.work));
             poster.post(std::panic::catch_unwind(job).ok());
-        });
-        if let Err(e) = worker {
-            log::warn!("effect worker: {e}");
+        }) {
             return self.effect_failed(want);
         }
         self.fx.running = Some(Job { generation: self.fx.generation, want, rect, answer });

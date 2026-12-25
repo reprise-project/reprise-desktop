@@ -89,11 +89,7 @@ fn retrying(away: &Away, retry: Duration, mut follow: impl FnMut(&Away) -> zbus:
 /// The seat `follow` reads on a thread of its own.
 fn on_thread(follow: impl FnOnce(&Away) + Send + 'static) -> Seat {
     let (away, seat) = watch::channel(None);
-    let spawned =
-        std::thread::Builder::new().name("reprise-rdp-seat".into()).spawn(move || follow(&away));
-    if let Err(e) = spawned {
-        log::warn!("no seat thread: {e}");
-    }
+    reprisebus::thread::start("reprise-rdp-seat", move || follow(&away));
     Seat(seat)
 }
 
