@@ -1450,6 +1450,10 @@ fn find_opens_beside_the_window_and_closes_with_it() {
 fn a_miss_says_so() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
+    t.event(MAIN, key(0x46, true, true), &mut ctx);
+    t.event(FIND, key(0xff0d, false, false), &mut ctx);
+    assert_eq!(question(&t, MAIN), None, "nothing to look for");
+    t.event(FIND, Event::CloseRequest, &mut ctx);
     t.last_find.text = "zzqq-not-there".into();
     t.event(MAIN, key(0x46, true, true), &mut ctx);
     t.event(FIND, key(0xff0d, false, false), &mut ctx);
