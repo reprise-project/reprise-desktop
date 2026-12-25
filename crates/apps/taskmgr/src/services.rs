@@ -222,18 +222,10 @@ pub fn description(unit_file: &str) -> Option<String> {
     found.filter(|d| !d.is_empty())
 }
 
-/// Empty for a masked unit's link to `/dev/null` and anything but a plain file. Opened without
-/// blocking, so a FIFO in its place never holds the reader.
+/// Empty for a masked unit's link to `/dev/null` and anything but a plain file.
 fn describe_file(path: &str) -> String {
-    use std::os::unix::fs::OpenOptionsExt as _;
     let read = || {
-        let file = (std::fs::OpenOptions::new().read(true))
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-            .open(path)
-            .ok()?;
-        if !file.metadata().ok()?.is_file() {
-            return None;
-        }
+        let file = reprisefs::ops::open_regular(path.as_ref()).ok()?;
         let mut text = String::new();
         file.take(64 * 1024).read_to_string(&mut text).ok()?;
         description(&text)

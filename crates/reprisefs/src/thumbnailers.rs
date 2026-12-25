@@ -500,11 +500,7 @@ impl Runner {
             return Err(RunError::Failed(format!("{}: {status}", t.id)));
         }
         // The jail could write here: a link it left must not be followed out.
-        let png = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
-            .open(&output)
-            .and_then(|f| crate::ops::read_opened(&f, MAX_PNG_BYTES))
+        let png = crate::ops::read_regular_nofollow(&output, MAX_PNG_BYTES)
             .map_err(|e| fail(&t.id, e))?;
         let header = png::Decoder::new(std::io::Cursor::new(&png))
             .read_info()

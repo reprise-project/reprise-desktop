@@ -32,7 +32,7 @@ pub fn program(path: &Path, meta: &std::fs::Metadata) -> Option<Program> {
 
 /// [`program`] through one open of `path`, whose fstat stands for the stat.
 pub fn program_at(path: &Path) -> Option<Program> {
-    let file = open(path).ok()?;
+    let file = crate::ops::open_regular(path).ok()?;
     if !runs(path, &file.metadata().ok()?) {
         return None;
     }
@@ -55,9 +55,9 @@ fn of_head(head: &[u8]) -> Option<Program> {
 /// What a regular file its owner may not run holds, as a browser saves a script or binary.
 fn unmarked(path: &Path) -> Option<Program> {
     use std::os::unix::fs::PermissionsExt;
-    let file = open(path).ok()?;
+    let file = crate::ops::open_regular(path).ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.permissions().mode() & 0o100 != 0 || is_entry(path) {
+    if meta.permissions().mode() & 0o100 != 0 || is_entry(path) {
         return None;
     }
     of_head(&first(file, 4).ok()?)
@@ -96,11 +96,16 @@ pub fn allow_running(path: &Path, shown: Shown) -> io::Result<Shown> {
 /// [`allow_running`], `checked` run between the look at the file and the bit.
 fn allow_running_after(path: &Path, shown: Shown, checked: impl FnOnce()) -> io::Result<Shown> {
     use std::os::unix::fs::PermissionsExt;
-    let file = open(path)?;
+    let not_a_program = || io::Error::from_raw_os_error(libc::ENOEXEC);
+    let file = crate::ops::open_regular(path).map_err(|e| match e.kind() {
+        // A folder or a FIFO.
+        io::ErrorKind::InvalidInput => not_a_program(),
+        _ => e,
+    })?;
     let meta = file.metadata()?;
     shown.is(&meta)?;
-    if !meta.is_file() || is_entry(path) || of_head(&first(file.try_clone()?, 4)?).is_none() {
-        return Err(io::Error::from_raw_os_error(libc::ENOEXEC));
+    if is_entry(path) || of_head(&first(file.try_clone()?, 4)?).is_none() {
+        return Err(not_a_program());
     }
     let mode = |m: &std::fs::Metadata| m.permissions().mode() & 0o7777;
     let set = |mode| file.set_permissions(std::fs::Permissions::from_mode(mode));
@@ -161,13 +166,9 @@ pub fn is_document(path: &Path) -> bool {
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 == 0)
 }
 
-/// Up to the first `n` bytes of the regular file at `path`; the open does not block on a FIFO.
+/// Up to the first `n` bytes of the regular file at `path`.
 fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
-    let file = open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
-    }
-    first(file, n)
+    first(crate::ops::open_regular(path)?, n)
 }
 
 /// Whether the file reads as text by its start: UTF-8 without control characters a text file does
@@ -200,15 +201,6 @@ pub fn shows_as_text(path: &Path) -> bool {
         false => head.contains(&0),
     };
     !head.is_empty() && !nul
-}
-
-/// Opens `path` for reading without blocking on a FIFO.
-fn open(path: &Path) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
 }
 
 fn first(file: std::fs::File, n: u64) -> io::Result<Vec<u8>> {
@@ -1702,6 +1694,8 @@ mod tests {
             assert_eq!(refused.raw_os_error(), Some(libc::ENOEXEC), "{name}");
             assert_eq!(mode(&other), 0o640, "{name}");
         }
+        let refused = allow_running(d.path(), Shown::at(d.path())).unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(libc::ENOEXEC), "a folder");
     }
 
     #[test]

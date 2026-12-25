@@ -87,16 +87,9 @@ pub fn fresh_dir(parent: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// A FIFO or device is refused before it is read.
 fn copy_regular(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let mut src = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(from)?;
-    if !src.metadata()?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
-    }
+    let mut src = reprisefs::ops::open_regular(from)?;
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(to)?;
     io::copy(&mut src, &mut dst)?;
     Ok(())

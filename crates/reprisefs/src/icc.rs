@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -346,13 +346,9 @@ pub fn parse(bytes: &[u8]) -> io::Result<Profile> {
 }
 
 fn open(path: &Path) -> io::Result<(File, u64)> {
-    // Non-blocking, so a FIFO in a profile folder fails at once instead of waiting for a writer.
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Err(bad("not a file"));
-    }
-    Ok((file, meta.len()))
+    let file = crate::ops::open_regular(path)?;
+    let len = file.metadata()?.len();
+    Ok((file, len))
 }
 
 pub fn read(path: &Path) -> io::Result<Profile> {
