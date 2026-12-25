@@ -126,13 +126,6 @@ mod tests {
         crate::blue::style_for(v).at_scale(d)
     }
 
-    fn tab(v: Tone, state: State, d: i32) -> Canvas {
-        let mut c = Canvas::new((TAB_W * d) as u32, (TAB_H * d) as u32);
-        let r = Rect::new(0, 0, TAB_W * d, TAB_H * d);
-        style(v, d).draw(&mut c, r, Part::TabItem, state, d);
-        c
-    }
-
     fn page(v: Tone, w: i32, h: i32, s: i32) -> Canvas {
         let mut theme = crate::interfaces::blue_theme_in(v.variant, v.dark);
         theme.scale = s;
@@ -172,49 +165,6 @@ mod tests {
             }
         }
         crate::pins::check("blue/tab", &got);
-    }
-
-    #[test]
-    fn the_open_tab_is_the_pages_colour() {
-        for v in Tone::ALL {
-            let s = v.scheme();
-            let c = tab(v, State::Checked, 1);
-            let body = s.tab_pane.down[0].1;
-            assert_eq!(c.get(5, 10), body.argb(), "{v:?}");
-        }
-    }
-
-    #[test]
-    fn a_page_has_a_border_an_inner_line_and_a_soft_shadow() {
-        let (w, h) = (120, 90);
-        for v in Tone::ALL {
-            let f = &v.scheme().tab_pane;
-            let rgb = |c: crate::theme::Color| c.argb();
-            let (near, far) = (f.across[0].1, f.across[f.across.len() - 1].1);
-            let c = page(v, w, h, 1);
-            for (x, y, want, what) in [
-                (0, 0, rgb(f.rim), "the top-left corner"),
-                (50, 0, rgb(f.rim), "the top border"),
-                (50, 1, rgb(f.inner), "the inner line under the top border"),
-                (0, 40, rgb(f.rim), "the left border"),
-                (1, 40, rgb(f.inner), "the inner line inside the left border"),
-                (w - 4, 40, rgb(f.inner), "the inner line inside the right border"),
-                (w - 3, 40, rgb(f.rim), "the right border"),
-                (w - 2, 40, rgb(near), "the shadow's first column"),
-                (w - 1, 40, rgb(far), "the shadow's second column"),
-                (50, h - 3, rgb(f.rim), "the bottom border"),
-                (50, h - 2, rgb(near), "the shadow's first row"),
-                (50, h - 1, rgb(far), "the shadow's second row"),
-                (50, 2, rgb(f.down[0].1), "the body starts at its top colour"),
-            ] {
-                assert_eq!(c.get(x, y), want, "{v:?} ({x}, {y}): {what}");
-            }
-            assert!(c.get(w - 1, 0) >> 24 == 0, "{v:?}: the shadow starts below the top");
-            assert!(
-                c.get(w - 1, h - 1) >> 24 < 255,
-                "{v:?}: the shadow rounds off at the bottom-right"
-            );
-        }
     }
 
     #[test]

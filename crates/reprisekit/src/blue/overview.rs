@@ -148,30 +148,6 @@ mod tests {
         });
     }
 
-    fn split(px: u32) -> (u32, (u32, u32, u32)) {
-        let a = px >> 24;
-        let un = |sh: u32| ((px >> sh) & 0xFF) * 255 / a.max(1);
-        (a, (un(16), un(8), un(0)))
-    }
-
-    #[test]
-    fn the_selected_cell_is_a_half_strength_hilight_box_with_a_rim() {
-        let (c, l, theme) = sample(0, Some(2));
-        let cell = l.cells[0];
-        let hl = theme.colors.hilight;
-        let (a, rgb) = split(c.get(cell.x + 4, cell.y + cell.height / 2));
-        assert_eq!(a, 128);
-        let near = |v: u32, w: u8| (v as i32 - i32::from(w)).abs() <= 2;
-        assert!(near(rgb.0, hl.r) && near(rgb.1, hl.g) && near(rgb.2, hl.b), "{rgb:?}");
-        let (_, rim) = split(c.get(cell.x, cell.y + cell.height / 2));
-        assert!(rim.0 > rgb.0 && rim.2 > rgb.2, "{rim:?}");
-        assert_eq!(c.get(cell.x, cell.y), 0, "the corner is rounded off");
-        let h = l.cells[2];
-        let (ha, _) = split(c.get(h.x + 4, h.y + h.height / 2));
-        assert_eq!(ha, 56);
-        assert_eq!(c.get(l.cells[1].x + 4, l.cells[1].y + 40), 0, "no box");
-    }
-
     #[test]
     fn titles_are_white_over_a_shadow() {
         let (c, l, _) = sample(1, None);

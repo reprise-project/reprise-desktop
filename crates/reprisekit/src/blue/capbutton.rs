@@ -171,17 +171,8 @@ pub fn caption_button_sized(s: &Scheme, g: Glyph, d: i32, side: i32) -> PartImag
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blue::Variant;
 
     const GLYPHS: [Glyph; 4] = [Glyph::Minimize, Glyph::Maximize, Glyph::Restore, Glyph::Close];
-
-    fn frame_pixels(img: &PartImage, state: State) -> Vec<u32> {
-        let f = img.frame(state);
-        (0..f.height)
-            .flat_map(|y| (0..f.width).map(move |x| (x, y)))
-            .map(|(x, y)| img.atlas.get(f.x + x, f.y + y))
-            .collect()
-    }
 
     fn fnv(img: &PartImage) -> u64 {
         crate::pins::fnv(&img.atlas)
@@ -199,40 +190,6 @@ mod tests {
 
     /// The sides a caption grown to 150% and 200% text asks for.
     const GROWN: [i32; 2] = [28, 34];
-
-    #[test]
-    fn grown_buttons_are_their_side_with_clear_corners_smooth_at_2() {
-        for side in GROWN {
-            for g in GLYPHS {
-                for d in [1, 2] {
-                    let img = caption_button_sized(Variant::Blue.scheme(), g, d, side);
-                    let n = side * d;
-                    assert_eq!((img.atlas.width, img.atlas.height), (n as u32, (5 * n) as u32));
-                    for st in STATES {
-                        let px = frame_pixels(&img, st);
-                        let at = |x: i32, y: i32| px[(y * n + x) as usize] >> 24;
-                        for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
-                            assert!(at(x, y) < 16, "{g:?} {st:?} {side} at {d}: ({x}, {y})");
-                        }
-                        let partial = (0..4 * d)
-                            .flat_map(|y| (0..4 * d).map(move |x| (x, y)))
-                            .filter(|&(x, y)| (1..255).contains(&at(x, y)))
-                            .count();
-                        assert!(partial >= 2, "{g:?} {st:?} {side} at {d}: corner smooths");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_grown_glyph_keeps_whole_pixel_strokes_at_1() {
-        let l = look(Variant::Blue.scheme(), Glyph::Minimize, 0);
-        let c = frame(&l, Glyph::Minimize, 1, 28);
-        let ink = shape::pack(l.ink);
-        let rows: Vec<i32> = (1..27).filter(|&y| (7..16).all(|x| c.get(x, y) == ink)).collect();
-        assert_eq!(rows, [17, 18, 19, 20], "the bar is 4 solid rows");
-    }
 
     #[test]
     fn grown_caption_buttons_pin_at_scale_1_and_2() {

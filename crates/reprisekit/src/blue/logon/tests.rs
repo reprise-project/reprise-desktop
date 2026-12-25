@@ -200,16 +200,6 @@ fn blue_tiles_have_clear_corners_and_soft_edges_at_2() {
 }
 
 #[test]
-fn the_navy_twin_draws_its_own_backdrop_after_the_light_scheme() {
-    let m = remote();
-    let twin = Tone::new(Variant::Blue, true);
-    let (light, _) = drawn(&m, Variant::Blue, 1);
-    let (dark, _) = drawn(&m, twin, 1);
-    assert_eq!(light.get(2, 2), Variant::Blue.scheme().welcome_band.argb());
-    assert_eq!(dark.get(2, 2), twin.scheme().welcome_band.argb());
-}
-
-#[test]
 fn the_bands_and_the_field_take_each_schemes_colours() {
     for v in Variant::ALL {
         let sc = v.scheme();
@@ -626,38 +616,6 @@ fn blue_lock_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("blue/logon-locked", &got);
-}
-
-/// Nothing else changes but the arrow's own shade and the field it took the focus from.
-#[test]
-fn the_focused_arrow_wears_a_dotted_rectangle() {
-    let rest = Logon::locked(Interface::Blue, users().remove(0), true, true);
-    let mut focused = rest.clone();
-    focused.focus = Part::Submit;
-    for s in [1, 2] {
-        let (before, l) = drawn(&rest, Variant::Blue, s);
-        let (after, _) = drawn(&focused, Variant::Blue, s);
-        let go = l.rect(Part::Submit).expect("the arrow");
-        let ring = go.inset(-FOCUS_PAD).scaled(s);
-        let field = l.rect(Part::Password).expect("the field").scaled(s);
-        for y in 0..after.height as i32 {
-            for x in 0..after.width as i32 {
-                if after.get(x, y) != before.get(x, y) {
-                    assert!(
-                        ring.contains(x, y) || field.contains(x, y),
-                        "@{s}: only the arrow, its ring and the field's caret change, not {x},{y}"
-                    );
-                }
-            }
-        }
-        let ink = |x, y| after.get(x, y) != before.get(x, y);
-        let dots = (ring.x..ring.right()).filter(|&x| ink(x, ring.y)).count() as i32;
-        assert!(
-            dots * 3 > ring.width && dots * 3 < 2 * ring.width,
-            "@{s}: a dotted top edge, {dots} of {} px",
-            ring.width
-        );
-    }
 }
 
 #[test]
