@@ -6,9 +6,7 @@
 //! Encoding and writing run off the loop; the PNG becomes the selection once encoded, and a balloon
 //! says where the file went once written.
 
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -501,8 +499,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
         &tr!("screenshot-saving-body"),
     );
     let deadline = Instant::now() + wait;
-    let then = Rc::new(Cell::new(Some(then)));
-    let fire = Rc::clone(&then);
+    let mut then = Some(then);
     crate::timers::every(&state.handle, SAVED_POLL, move |state| {
         if saves.count() > 0 && Instant::now() < deadline {
             return TimeoutAction::ToDuration(SAVED_POLL);
@@ -510,7 +507,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
         if saves.count() > 0 {
             log::warn!("screenshot: {} file(s) not saved in {wait:?}", saves.count());
         }
-        if let Some(then) = fire.take() {
+        if let Some(then) = then.take() {
             then(state);
         }
         TimeoutAction::Drop
@@ -680,6 +677,9 @@ pub fn compose(area: Rect, shots: &[Shot]) -> Canvas {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
     fn shot(layout: Rect, scale: f32, w: u32, h: u32, px: &[u32]) -> Shot {
