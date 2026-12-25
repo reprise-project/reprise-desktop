@@ -106,7 +106,7 @@ fn the_remote_idle_lock_covers_the_remote_screens_only() {
     assert!(active.elapsed() >= Duration::from_secs(1), "locked after lock_after");
     assert_remote_locked(&h);
     let remote = &crate::virtualout::remote_outputs(&h.state)[0];
-    let area = reprisescene::output_rect(remote).expect("in the layout");
+    let area = reprisescene::output_rect(remote);
     let leaves = h.state.scene.leaves_in(area);
     assert!(
         leaves.iter().any(|&n| under_lock_layer(&h, n)),

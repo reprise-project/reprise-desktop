@@ -387,10 +387,7 @@ impl GlassCtx {
         self.own.borrow_mut().clear();
         self.made.borrow_mut().clear();
         self.unseen.borrow_mut().clear();
-        let size = output
-            .current_mode()
-            .map(|m| output.current_transform().transform_size(m.size))
-            .unwrap_or_default();
+        let size = reprisescene::shown_size(output);
         let mut screen = std::hash::DefaultHasher::new();
         output.name().hash(&mut screen);
         let scale = output.current_scale().fractional_scale();
@@ -453,11 +450,8 @@ impl GlassCtx {
             self.beneath.borrow_mut().clear();
             return;
         }
-        let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
-        else {
-            return;
-        };
-        let seen = output.current_transform().transform_size(mode.size);
+        let area = reprisescene::output_rect(output);
+        let seen = reprisescene::shown_size(output);
         let scale = output.current_scale().fractional_scale();
         let name = output.name();
         self.find_unseen(scene, output);
@@ -665,14 +659,11 @@ impl GlassCtx {
     /// The drawing window's own glass keeps its lookups clear of its client (its first hole,
     /// `keep_reach`), so it reads what the window draws only outside that hole.
     fn readers(&self, scene: &DeskScene, output: &Output, d: Drawn) -> Readers {
-        let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
-        else {
-            return Readers::Other;
-        };
+        let area = reprisescene::output_rect(output);
         let Some(r) = d.r.intersection(area) else {
             return Readers::Nobody;
         };
-        let seen = output.current_transform().transform_size(mode.size);
+        let seen = reprisescene::shown_size(output);
         let scale = output.current_scale().fractional_scale();
         let r = Rectangle::new(r.loc - area.loc, r.size).to_physical_precise_up(scale);
         let pass = self.pass.get();
@@ -774,11 +765,8 @@ impl GlassCtx {
         clear: Color32F,
         own: &[Stacked],
     ) {
-        let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
-        else {
-            return;
-        };
-        let seen = output.current_transform().transform_size(mode.size);
+        let area = reprisescene::output_rect(output);
+        let seen = reprisescene::shown_size(output);
         let scale = output.current_scale().fractional_scale();
         let name = output.name();
         let pass = self.pass.get();
@@ -891,7 +879,7 @@ impl GlassCtx {
         needed: &[Rectangle<i32, Physical>],
     ) -> Option<Source> {
         let name = output.name();
-        let mode = output.current_mode()?;
+        let mode = reprisescene::mode(output);
         let fx = self.glass_fx(renderer)?;
         let d = reprisefx::blur::backdrop_downscale(output.current_scale().fractional_scale());
         // Without a capturing element the damage is known before drawing, so the picture's blur
@@ -1200,11 +1188,8 @@ impl GlassCtx {
         output: &Output,
         beneath: &HashMap<BeneathKey, Beneath>,
     ) -> Vec<(Option<BeneathKey>, Reads)> {
-        let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
-        else {
-            return Vec::new();
-        };
-        let seen = output.current_transform().transform_size(mode.size);
+        let area = reprisescene::output_rect(output);
+        let seen = reprisescene::shown_size(output);
         let scale = output.current_scale().fractional_scale();
         let name = output.name();
         let pass = Pass { lead: 0, ..self.pass.get() };

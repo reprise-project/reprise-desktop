@@ -1663,7 +1663,7 @@ mod tests {
         h.settle_animations();
         let windows = h.state.layers.windows;
         assert!(asks(&mut h, &mut c, t));
-        (h.state.scene).set_hidden_in(windows, reprisescene::output_rect(&o));
+        (h.state.scene).set_hidden_in(windows, Some(reprisescene::output_rect(&o)));
         assert!(!asks(&mut h, &mut c, t), "under the 3D switcher's stack");
         h.state.scene.set_hidden_in(windows, None);
         assert!(asks(&mut h, &mut c, t));
@@ -1904,7 +1904,7 @@ mod tests {
         b.change_current_state(None, Some(Transform::_90), Some(Scale::Integer(2)), None);
         let mut c = h.connect();
         let cursor = h.bare_surface(&mut c);
-        let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+        let b_at = reprisescene::output_rect(&b).loc;
         h.pointer_to(f64::from(b_at.x + 100), f64::from(b_at.y + 100));
         h.state.cursor = CursorImageStatus::Surface(cursor);
         crate::backend::send_frame_callbacks(&mut h.state, &a);
@@ -1928,7 +1928,7 @@ mod tests {
             Some((vec![], false)),
             "no output has drawn the cursor yet"
         );
-        let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+        let b_at = reprisescene::output_rect(&b).loc;
         h.pointer_to(f64::from(b_at.x + 100), f64::from(b_at.y + 100));
         h.state.zoom(crate::magnifier::ZoomStep::In);
         h.state.cursor = CursorImageStatus::Surface(cursor.clone());

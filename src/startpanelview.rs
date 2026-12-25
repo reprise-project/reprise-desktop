@@ -147,9 +147,6 @@ impl State {
         let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
         };
-        if self.layout_box(Some(&output)).width <= 0 {
-            return;
-        }
         let scale = self.draw_scale_at(Some(&output)).max(1);
         let px = PICTURE * scale;
         let user = crate::lock::shown_name();

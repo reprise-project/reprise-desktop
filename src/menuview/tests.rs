@@ -864,7 +864,7 @@ fn a_menu_at_an_outputs_edge_asks_and_draws_only_on_its_own_output() {
         let size = scene.buffer_size(m.shadow).expect("the shadow is drawn");
         let full = smithay::utils::Rectangle::new(pos, size);
         let shown = scene.extents(m.shadow).expect("the shadow shows");
-        let on_right = (scene.leaves_in(reprisescene::output_rect(&right).unwrap()).iter())
+        let on_right = (scene.leaves_in(reprisescene::output_rect(&right)).iter())
             .filter(|&&n| scene.find_data(n).map(|(t, _)| t) == Some(m.tree.into()))
             .count();
         (full, shown, on_right, scene.outputs_of(m.tree))

@@ -164,12 +164,12 @@ fn ask_frame(state: &mut State, output: &Output, ask: Ask, change: impl FnOnce(&
 /// Whether a pointer ask needs a render on the output at `geo`. Any other output would render an
 /// empty frame for every pointer report; a scene edit asks the outputs it changes itself.
 pub(super) fn pointer_ask_renders(
-    geo: Option<Rectangle<i32, Logical>>,
+    geo: Rectangle<i32, Logical>,
     pointer: Point<f64, Logical>,
     shows: bool,
     zooms: bool,
 ) -> bool {
-    shows || zooms || geo.is_some_and(|g| g.to_f64().contains(pointer))
+    shows || zooms || geo.to_f64().contains(pointer)
 }
 
 /// Renders `head` from an idle callback, unless one is armed or a frame is in flight.
@@ -209,7 +209,7 @@ pub fn schedule_step(state: &mut State, output: &Output, at: std::time::Instant)
     let Some(s) = surface_mut(state, head) else {
         return;
     };
-    let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
+    let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
     let now = std::time::Instant::now();
     match crate::framepace::ask_at(at, now, s.last_flip, !s.track.idle(), interval) {
         Some(wait) => arm_frame(state, head, now + wait, Ask::Content),
@@ -234,7 +234,7 @@ pub fn schedule_shows_at(state: &mut State, output: &Output, at: std::time::Dura
     let Some(s) = surface_mut(state, head) else {
         return;
     };
-    let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
+    let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
     let start = crate::framepace::start_for(at, s.last_flip, interval);
     if start <= std::time::Instant::now() {
         request(state, output, Ask::Timed);

@@ -1013,7 +1013,7 @@ fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_clie
     let b = h.output("TEST-2", 1280, 960);
     b.change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
     h.state.update_layout();
-    let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+    let b_at = reprisescene::output_rect(&b).loc;
     assert_eq!((b_at.x, b_at.y), (1024, 0), "TEST-2 right of TEST-1");
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.app", 400, 300);

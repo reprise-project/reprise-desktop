@@ -359,16 +359,12 @@ impl State {
         }
     }
 
-    /// `o` while it is in the scene with a non-empty box.
     fn live_output(&self, o: Output) -> Option<Output> {
-        let laid_out = self.layout_box(Some(&o)).width > 0;
-        (laid_out && self.scene.outputs().contains(&o)).then_some(o)
+        self.scene.outputs().contains(&o).then_some(o)
     }
 
     fn live_output_named(&self, name: &str) -> Option<Output> {
-        (self.scene.outputs().iter())
-            .find(|o| o.name() == name && self.layout_box(Some(o)).width > 0)
-            .cloned()
+        (self.scene.outputs().iter()).find(|o| o.name() == name).cloned()
     }
 
     /// The output `want` names, by connector or monitor id, else [`State::input_output`]. In

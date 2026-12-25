@@ -1731,9 +1731,6 @@ impl State {
             position,
             bg: self.config.theme.colors.background,
         };
-        if b.width <= 0 {
-            return None;
-        }
         // A missing file's outputs show what they hold, stretched.
         let stretched = (w.picture_at(&name, position)).is_some_and(|p| p.missing.is_some());
         let node = (w.nodes.iter())

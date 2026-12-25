@@ -192,7 +192,7 @@ impl State {
 
     fn motion_interval(&self, at: Option<Point<f64, Logical>>) -> Duration {
         let rates: Vec<_> = (self.scene.outputs().iter())
-            .filter_map(|o| Some((reprisescene::output_rect(o)?, o.current_mode()?.refresh)))
+            .map(|o| (reprisescene::output_rect(o), reprisescene::mode(o).refresh))
             .collect();
         crate::framepace::interval(pace_refresh(&rates, at))
     }

@@ -44,12 +44,6 @@ pub fn fit(source: Size<i32, Physical>, target: Size<i32, Physical>) -> Rectangl
     Rectangle::new(((target.w - w) / 2, (target.h - h) / 2).into(), (w, h).into())
 }
 
-/// In physical pixels, turned as the output is laid out.
-fn frame_size(output: &Output) -> Option<Size<i32, Physical>> {
-    let mode = output.current_mode()?;
-    Some(output.current_transform().transform_size(mode.size))
-}
-
 /// By the copying output's name: the copied frame, kept for its damage.
 #[derive(Default)]
 pub struct CopyFrames(HashMap<String, CopyFrame>);
@@ -84,7 +78,7 @@ impl State {
                 continue;
             };
             let area = reprisescene::output_rect(&outputs[src]);
-            reprisescene::set_copied(&outputs[i], area);
+            reprisescene::set_copied(&outputs[i], Some(area));
             copies.push((outputs[i].clone(), outputs[src].clone()));
         }
         for (copy, src) in &copies {
@@ -112,8 +106,8 @@ impl State {
     /// fitted ([`elements`]).
     pub fn fitted_source(&self, output: &Output) -> Option<Output> {
         let (_, src) = self.copies.iter().find(|(c, _)| c == output)?;
-        let own = frame_size(output)?;
-        let area = reprisescene::output_rect(src)?;
+        let own = reprisescene::shown_size(output);
+        let area = reprisescene::output_rect(src);
         let at_scale = physical_size(area.size, output.current_scale().fractional_scale());
         (at_scale != own).then(|| src.clone())
     }
@@ -130,9 +124,7 @@ pub fn elements(
     origin: Point<i32, Physical>,
     with_cursor: bool,
 ) -> Vec<OutputElement> {
-    let (Some(size), Some(own)) = (frame_size(source), frame_size(target)) else {
-        return Vec::new();
-    };
+    let (size, own) = (reprisescene::shown_size(source), reprisescene::shown_size(target));
     let scale = source.current_scale().fractional_scale();
     let name = target.name();
     let frame = match frames.0.remove(&name) {

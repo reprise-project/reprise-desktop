@@ -1362,7 +1362,7 @@ mod tests {
     fn a_fullscreen_window_keeps_its_screen_while_another_screen_has_the_keyboard() {
         let mut two = TwoScreens::new();
         assert_eq!(two.bars_reached(), [false, true], "a window there has it");
-        let at = reprisescene::output_rect(&two.outputs[1]).expect("its place").loc;
+        let at = reprisescene::output_rect(&two.outputs[1]).loc;
         two.h.click(f64::from(at.x + 900), f64::from(at.y + 600));
         assert_eq!(two.h.state.focused, None, "the desktop took it");
         assert_eq!(two.bars_reached(), [false, true], "the desktop there has it");

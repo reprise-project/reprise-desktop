@@ -30,8 +30,7 @@ impl State {
 
     /// Those in the layout; every id is taken from this list.
     pub fn monitors(&self) -> Vec<(Output, MonitorId)> {
-        let outputs: Vec<&Output> =
-            (self.scene.outputs().iter()).filter(|o| self.layout_box(Some(o)).width > 0).collect();
+        let outputs: Vec<&Output> = self.scene.outputs().iter().collect();
         let ids = crate::outputlayouts::monitor_ids(&outputs);
         (outputs.into_iter().cloned()).zip(ids.into_iter().map(MonitorId)).collect()
     }

@@ -484,10 +484,6 @@ impl State {
         else {
             return;
         };
-        let b = self.layout_box(Some(&output));
-        if b.width <= 0 {
-            return;
-        }
         let entries = self.config.startmenu.clone();
         let scale = self.draw_scale_at(Some(&output)).max(1);
         let style = MenuStyle::root(&self.config.theme).at_scale(scale);

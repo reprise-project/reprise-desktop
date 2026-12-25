@@ -517,17 +517,15 @@ impl State {
         self.console_primary()
     }
 
-    /// The remote side's primary output: its first with a non-empty layout box.
+    /// The remote side's primary output: its first.
     pub(crate) fn remote_primary(&self) -> Option<Output> {
-        (crate::virtualout::remote_outputs(self).into_iter())
-            .find(|o| self.layout_box(Some(o)).width > 0)
+        crate::virtualout::remote_outputs(self).into_iter().next()
     }
 
     /// The computer's own primary output: the one [`State::primary_name`] names while in the
-    /// layout, else the first with a non-empty layout box.
+    /// layout, else the first.
     pub(crate) fn console_primary(&self) -> Option<Output> {
-        let shown =
-            |o: &&Output| !crate::virtualout::is_remote(o) && self.layout_box(Some(o)).width > 0;
+        let shown = |o: &&Output| !crate::virtualout::is_remote(o);
         let outputs = self.scene.outputs();
         let primary = self.primary_name();
         outputs

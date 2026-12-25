@@ -81,7 +81,7 @@ impl State {
         let before = BarLook::of(&self.scene, bar);
         let b = self.layout_box(Some(&bar.output));
         // A bar whose output no longer has one waits for `sync_bars` to drop it.
-        if b.width <= 0 || !self.has_bar(&bar.output) {
+        if !self.has_bar(&bar.output) {
             self.scene.set_enabled(bar.tree, false);
             self.scene.set_enabled(bar.orb_tree, false);
             bar.glass.set(&mut self.scene, &self.glass, bar.glass_tree, None);

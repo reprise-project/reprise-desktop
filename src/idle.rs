@@ -780,9 +780,6 @@ fn cover_outputs(state: &mut State, color: [f32; 4]) -> Vec<RectId> {
     let mut rects = Vec::new();
     for o in &outputs {
         let b = state.layout_box(Some(o));
-        if b.width <= 0 {
-            continue;
-        }
         let r = state.scene.rect_create(state.layers.lock, (b.width, b.height), color);
         state.scene.set_position(r, b.x, b.y);
         rects.push(r);

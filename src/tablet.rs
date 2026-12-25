@@ -183,9 +183,7 @@ impl State {
             .scene
             .outputs()
             .iter()
-            .filter_map(|o| {
-                reprisescene::output_rect(o).map(|r| (o.name(), o.current_transform(), r))
-            })
+            .map(|o| (o.name(), o.current_transform(), reprisescene::output_rect(o)))
             .collect();
         let names: Vec<&str> = outputs.iter().map(|(n, ..)| n.as_str()).collect();
         let (transform, mut area) = tablet_output(entry.and_then(|e| e.output.as_deref()), &names)

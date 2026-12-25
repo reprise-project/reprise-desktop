@@ -92,7 +92,7 @@ impl<R: Renderer, D> Scene<R, D> {
     /// surface's tree; what changes a tree without a commit waits for the next frame, which
     /// compares all, or calls [`Scene::surface_gone`].
     fn cover_of(&self, output: &Output, committed: Option<&WlSurface>) -> Option<Ref<'_, Memo>> {
-        let view = View::of(output)?;
+        let view = View::of(output);
         let scale = view.scale.x;
         let current = (self.cover.borrow().iter()).find(|m| m.output == *output).is_some_and(|m| {
             m.view == view
@@ -175,7 +175,7 @@ impl<R: Renderer, D> Scene<R, D> {
             }
         }
         out.retain(|o| match self.seek_on(o, &|n| nodes.contains(&n)) {
-            Seek::NoView | Seek::Shown => true,
+            Seek::Shown => true,
             Seek::Not(s) => nodes.iter().any(|n| s.shown.contains(n)),
         });
         out
@@ -189,12 +189,10 @@ impl<R: Renderer, D> Scene<R, D> {
         output: &Output,
     ) -> bool {
         let id = node.into();
-        let (Some(n), Some(view), Some((pos, _))) =
-            (self.node(id), View::of(output), self.coords(id))
-        else {
+        let (Some(n), Some((pos, _))) = (self.node(id), self.coords(id)) else {
             return false;
         };
-        self.shown(id, Mode::Screen, &view).is_some_and(|(alpha, _)| alpha == 1.0)
+        self.shown(id, Mode::Screen, &View::of(output)).is_some_and(|(alpha, _)| alpha == 1.0)
             && area.subtract_rects(opaque_parts(n, pos)).is_empty()
     }
 
@@ -202,7 +200,6 @@ impl<R: Renderer, D> Scene<R, D> {
     /// [`Seek::Not`] holds what the output shows, which may still hold one (glass reads it).
     pub(crate) fn seek_on(&self, output: &Output, sought: &dyn Fn(NodeId) -> bool) -> Seek {
         match self.leaves_on(output, Some(&|id| self.draws_for(id, sought))) {
-            Leaves::NoView => Seek::NoView,
             Leaves::Stopped => Seek::Shown,
             Leaves::All(leaves) => Seek::Not(self.shows_of(output, leaves)),
         }
@@ -248,9 +245,7 @@ impl<R: Renderer, D> Scene<R, D> {
     /// [`Veil`]; a custom node that cannot say reads everything beneath it. Ends at the first leaf
     /// outside the opaque leaves above it that `stop` takes.
     fn leaves_on(&self, output: &Output, stop: Option<&dyn Fn(NodeId) -> bool>) -> Leaves {
-        let Some(view) = View::of(output) else {
-            return Leaves::NoView;
-        };
+        let view = View::of(output);
         let stopped = Cell::new(false);
         let inset = rounding_inset(view.scale.x);
         let mut opaque: Vec<Rectangle<i32, Logical>> = Vec::new();
@@ -394,14 +389,12 @@ impl Input {
 }
 
 enum Leaves {
-    NoView,
     /// A leaf its `stop` took.
     Stopped,
     All(Vec<Leaf>),
 }
 
 pub(crate) enum Seek {
-    NoView,
     Shown,
     Not(Shows),
 }

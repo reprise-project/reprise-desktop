@@ -182,9 +182,8 @@ impl<R: Renderer, D> Scene<R, D> {
         (self.outputs.iter())
             .filter(|o| {
                 w.was.contains(o)
-                    || output_rect(o).is_some_and(|r| rects.iter().any(|e| e.overlaps(r)))
+                    || rects.iter().any(|e| e.overlaps(output_rect(o)))
                         && match self.seek_on(o, &sought) {
-                            Seek::NoView => false,
                             Seek::Shown => true,
                             Seek::Not(s) => nodes.iter().any(|n| s.shown.contains(n)),
                         }
@@ -219,7 +218,7 @@ impl<R: Renderer, D> Scene<R, D> {
         let rect = self.reach(id);
         let entered = self.entered(id);
         for o in &self.outputs {
-            let on = rect.is_some_and(|e| output_rect(o).is_some_and(|r| r.overlaps(e)));
+            let on = rect.is_some_and(|e| output_rect(o).overlaps(e));
             let entered_o = entered.iter().filter(|(_, e)| e == o).map(|(s, _)| *s);
             if w.was.contains(o) || !on && entered_o.clone().next().is_none() {
                 continue;
@@ -228,7 +227,7 @@ impl<R: Renderer, D> Scene<R, D> {
             let showed = match w.calm.iter().find(|s| s.output == *o) {
                 Some(s) => s.shown.contains(&id) || dropped(s),
                 None => match self.seek_on(o, &|n| n == id || w.nodes.contains(&n)) {
-                    Seek::NoView | Seek::Shown => true,
+                    Seek::Shown => true,
                     Seek::Not(s) => {
                         let edited = (w.nodes.iter()).any(|n| s.shown.contains(n));
                         let showed = edited || s.shown.contains(&id) || dropped(&s);

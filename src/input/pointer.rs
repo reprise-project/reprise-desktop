@@ -37,7 +37,7 @@ impl State {
         self.scene
             .outputs()
             .iter()
-            .filter_map(reprisescene::output_rect)
+            .map(reprisescene::output_rect)
             .reduce(|a, b| a.merge(b))
             .unwrap_or_else(|| Rectangle::from_size((1, 1).into()))
     }
@@ -49,7 +49,7 @@ impl State {
         }
         (self.scene.outputs().iter())
             .filter(|o| crate::console::side_of(o) == crate::console::Side::Console)
-            .filter_map(reprisescene::output_rect)
+            .map(reprisescene::output_rect)
             .reduce(|a, b| a.merge(b))
             .unwrap_or_else(|| self.output_area())
     }

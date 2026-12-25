@@ -265,7 +265,7 @@ impl FractionalScaleHandler for State {
         let outputs = self.scene.outputs();
         let output = outputs
             .iter()
-            .find(|o| reprisescene::output_rect(o).is_some_and(|r| r.to_f64().contains(pointer)))
+            .find(|o| reprisescene::output_rect(o).to_f64().contains(pointer))
             .or(outputs.first());
         let Some(scale) = output.map(|o| o.current_scale().fractional_scale()) else {
             return;
@@ -365,8 +365,7 @@ fn ask_frame(state: &mut State, output: &Output, at: Duration) {
 
 /// The fastest output's refresh interval; 60 Hz with no output.
 fn refresh(state: &State) -> Duration {
-    let fastest =
-        (state.scene.outputs().iter()).filter_map(|o| o.current_mode()).map(|m| m.refresh).max();
+    let fastest = (state.scene.outputs().iter()).map(|o| reprisescene::mode(o).refresh).max();
     crate::framepace::interval(fastest.unwrap_or(0))
 }
 

@@ -204,7 +204,7 @@ pub fn unseen(state: &State, node: Option<NodeId>) -> bool {
     !outputs.iter().any(|o| {
         presents(state, o)
             && state.wake.presenting.contains(o)
-            && reprisescene::output_rect(o).is_some_and(|r| r.contains(middle))
+            && reprisescene::output_rect(o).contains(middle)
     })
 }
 
@@ -670,16 +670,12 @@ mod tests {
         assert!(h.state.dialogs.views.is_empty(), "Escape closes it");
     }
 
-    fn output_rect(o: &Output) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
-        reprisescene::output_rect(o).unwrap()
-    }
-
     /// Outputs `o` and `p` side by side, both on, and the pointer on `p`.
     fn two_monitors(h: &mut Harness) -> (Output, Output) {
         let o = monitor(h);
         let p = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((p.clone(), true));
-        let r = output_rect(&p);
+        let r = reprisescene::output_rect(&p);
         h.pointer_to(f64::from(r.loc.x + 400), 300.0);
         (o, p)
     }
@@ -688,8 +684,8 @@ mod tests {
     /// of its frame lie on `sliver` and the rest on `mostly`.
     fn straddle(h: &mut Harness, t: &Toplevel, mostly: &Output, sliver: &Output) {
         let r = h.state.win(t.id).unwrap().frame_rect();
-        let m = output_rect(mostly);
-        let x = match m.loc.x < output_rect(sliver).loc.x {
+        let m = reprisescene::output_rect(mostly);
+        let x = match m.loc.x < reprisescene::output_rect(sliver).loc.x {
             true => m.loc.x + m.size.w - r.width + 20,
             false => m.loc.x - 20,
         };
@@ -784,7 +780,7 @@ mod tests {
         let (_c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         h.state.set_output_power(&p, false);
         assert_eq!(h.state.fit_output(t.id), Some(o.clone()));
-        let (r, to) = (h.state.win(t.id).unwrap().frame_rect(), output_rect(&p));
+        let (r, to) = (h.state.win(t.id).unwrap().frame_rect(), reprisescene::output_rect(&p));
         h.state.move_to(t.id, to.loc.x + 100, r.y);
         assert_eq!(h.state.fit_output(t.id), Some(p));
         h.state.refit_maximized();

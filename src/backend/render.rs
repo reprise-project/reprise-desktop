@@ -112,7 +112,7 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
         log::warn!("{}: frame submit: {e}", s.output.name());
     }
     if let Some(mut feedback) = s.presenting.take() {
-        let refresh = s.output.current_mode().map_or(60_000, |m| m.refresh.max(1));
+        let refresh = reprisescene::mode(&s.output).refresh.max(1);
         let refresh = Duration::from_micros(1_000_000_000 / refresh as u64);
         feedback.presented::<_, Monotonic>(time, Refresh::fixed(refresh), seq, kind);
     }
@@ -193,15 +193,14 @@ pub(super) fn render(state: &mut State, head: Head) {
     let Some(s) = b.surfaces.get_mut(&head) else {
         return;
     };
-    s.pointer_shown =
-        reprisescene::output_rect(&output).is_some_and(|g| g.to_f64().contains(pointer));
+    s.pointer_shown = reprisescene::output_rect(&output).to_f64().contains(pointer);
     let scene_kept = s.scene_seen == scene.changes() && !s.captures_owed;
     s.scene_seen = scene.changes();
     let now = std::time::Instant::now();
     let at = asked_at.unwrap_or(now);
     let cap = crate::reblur::cap(
         config.glass.blur_rate,
-        crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh)),
+        crate::framepace::interval(reprisescene::mode(&output).refresh),
     );
     let catch_up = std::mem::take(&mut s.catch_up);
     let hold = crate::reblur::holds(
@@ -301,12 +300,8 @@ pub(super) fn render(state: &mut State, head: Head) {
                     PrimaryPlaneElement::Element(e) => Some(e.id()),
                     PrimaryPlaneElement::Swapchain(_) => None,
                 };
-                let area = (output.current_mode()).map(|m| {
-                    Rectangle::from_size(output.current_transform().transform_size(m.size))
-                });
-                let primary = area
-                    .map(|a| feedback::on_primary(&elements, scanned, scale, a))
-                    .unwrap_or_default();
+                let area = Rectangle::from_size(reprisescene::shown_size(&output));
+                let primary = feedback::on_primary(&elements, scanned, scale, area);
                 let default = &b.default_feedback;
                 scene.send_dmabuf_feedback(&pass, &r.states, default, |s| {
                     let primary = primary.contains(&Id::from(s));
@@ -487,7 +482,7 @@ fn release_timed(state: &mut State, head: Head, output: &Output) {
     let Some(s) = surface_mut(state, head) else {
         return;
     };
-    let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
+    let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
     let now = std::time::Instant::now();
     let wait = crate::framepace::next_refresh(now, s.last_flip, interval) - now;
     let shows_at = state.now() + wait;
@@ -520,7 +515,7 @@ pub(super) fn pointer_frame(
         return None;
     }
     let drew = pointer_drew(s.captures_owed);
-    let geo = reprisescene::output_rect(output)?;
+    let geo = reprisescene::output_rect(output);
     if !geo.to_f64().contains(pointer) {
         return (!s.pointer_shown).then_some(Some(Ended::Empty(drew)));
     }
@@ -764,7 +759,7 @@ fn finish(
     let drawn = matches!(ended, Ended::Shown(_));
     let empty = matches!(ended, Ended::Empty(_));
     if let Some(s) = surface_mut(state, head) {
-        let interval = crate::framepace::interval(output.current_mode().map_or(0, |m| m.refresh));
+        let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
         s.pace.not_before = crate::framepace::next_render(drawn, s.needs_redraw, started, interval);
     }
     crate::sessionlock::rendered(state, output, drawn, empty);
@@ -896,10 +891,8 @@ fn count_damage(
             s.stats.damage(n, area);
         }
         None => {
-            let full = output
-                .current_mode()
-                .map_or(0, |m| (m.size.w.max(0) as u64) * (m.size.h.max(0) as u64));
-            s.stats.damage(1, full);
+            let full = reprisescene::mode(output).size;
+            s.stats.damage(1, full.w as u64 * full.h as u64);
         }
     }
 }
@@ -921,7 +914,7 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
     let Some(s) = b.surfaces.get_mut(&head) else {
         return;
     };
-    let refresh = s.output.current_mode().map_or(0, |m| m.refresh);
+    let refresh = reprisescene::mode(&s.output).refresh;
     let interval = callback_interval(refresh, active);
     let wait = match s.pace.done(shown, std::time::Instant::now(), interval) {
         Done::Now if shown => {

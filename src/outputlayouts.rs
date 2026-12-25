@@ -588,10 +588,9 @@ impl State {
         let ids = ids_of(&heads);
         let on_screen: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| !crate::virtualout::is_remote(o))
-            .filter(|o| reprisescene::output_rect(o).is_some())
             .cloned()
             .collect();
-        let shown: Vec<_> = on_screen.iter().filter_map(reprisescene::output_rect).collect();
+        let shown: Vec<_> = on_screen.iter().map(reprisescene::output_rect).collect();
         let places = crate::output::chosen_places(&on_screen);
         let right = (shown.iter())
             .max_by_key(|r| r.loc.x + r.size.w)
@@ -1004,10 +1003,10 @@ mod tests {
         h.state.test_modes = crate::backend::fake::Modes::Busy;
         h.state.saved_layouts.set.clear();
         assert!(h.state.monitors_changed(), "the saved layout is taken");
-        let width = |o: &Output| reprisescene::output_rect(o).map(|r| r.size.w);
-        assert_eq!(width(&a), Some(1920), "refused while busy");
+        let width = |o: &Output| reprisescene::output_rect(o).size.w;
+        assert_eq!(width(&a), 1920, "refused while busy");
         crate::backend::fake::idle(&mut h.state);
-        assert_eq!(width(&a), Some(2560));
+        assert_eq!(width(&a), 2560);
         assert_eq!(b.current_location().x, 2560, "no gap between the two");
     }
 
@@ -1155,7 +1154,7 @@ mod tests {
         let monitor = plugged(&mut h, "HDMI-A-1", "B");
         h.state.set_in_layout(&panel, true);
         h.state.set_in_layout(&monitor, true);
-        let rect = |o: &Output| reprisescene::output_rect(o).unwrap();
+        let rect = |o: &Output| reprisescene::output_rect(o);
         assert_eq!(rect(&panel).size.w, rect(&monitor).loc.x, "no gap");
     }
 

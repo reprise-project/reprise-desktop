@@ -159,7 +159,7 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
             return;
         }
         let Clicked { output, icon, at: (x, y), .. } = clicked;
-        if !state.scene.outputs().contains(&output) || state.layout_box(Some(&output)).width <= 0 {
+        if !state.scene.outputs().contains(&output) {
             return;
         }
         // An unreadable menu comes with no rows: the item gets `ContextMenu`, as one without a menu

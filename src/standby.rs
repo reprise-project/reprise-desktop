@@ -68,16 +68,16 @@ pub fn spec(last: Option<Spec>, outputs: &[OutputConfig]) -> Spec {
     }
 }
 
-fn spec_of(output: &Output) -> Option<Spec> {
-    let mode = output.current_mode()?;
+fn spec_of(output: &Output) -> Spec {
+    let mode = reprisescene::mode(output);
     let at = output.current_location();
-    Some(Spec {
+    Spec {
         size: (mode.size.w, mode.size.h),
         refresh: mode.refresh,
         scale: output.current_scale().fractional_scale(),
         transform: output.current_transform(),
         position: (at.x, at.y),
-    })
+    }
 }
 
 /// Never while remote screens hold the desktop.
@@ -163,9 +163,7 @@ pub fn monitor_removed(state: &mut State, output: &Output) {
     if crate::backend::is_virtual(output) {
         return;
     }
-    if let Some(s) = spec_of(output) {
-        state.standby.last = Some(s);
-    }
+    state.standby.last = Some(spec_of(output));
     let exists = state.standby.output.is_some();
     if change(exists, wanted_now(state)) == Change::Add {
         let standby = add(state);

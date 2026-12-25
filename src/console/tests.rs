@@ -497,10 +497,10 @@ fn a_lock_from_before_lock_mode_covers_no_remote_output() {
 fn in_lock_mode_a_capture_of_a_remote_output_shows_the_desktop() {
     let (h, _portal, _lock) = in_lock_mode();
     let remote = &crate::virtualout::remote_outputs(&h.state)[0];
-    let area = reprisescene::output_rect(remote).expect("in the layout");
+    let area = reprisescene::output_rect(remote);
     let leaves = h.state.scene.leaves_in(area);
     assert!(!leaves.iter().any(|&n| under_lock_layer(&h, n)), "no cover node meets {area:?}");
-    let console = reprisescene::output_rect(&h.state.scene.outputs()[0]).unwrap();
+    let console = reprisescene::output_rect(&h.state.scene.outputs()[0]);
     let leaves = h.state.scene.leaves_in(console);
     assert!(leaves.iter().any(|&n| under_lock_layer(&h, n)), "eDP-1 shows the cover");
 }

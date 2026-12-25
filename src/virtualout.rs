@@ -206,7 +206,7 @@ pub fn remote_outputs(state: &State) -> Vec<Output> {
 pub fn remote_origin(state: &State) -> (i32, i32) {
     let right = (state.scene.outputs().iter())
         .filter(|o| !is_remote(o))
-        .filter_map(reprisescene::output_rect)
+        .map(reprisescene::output_rect)
         .map(|r| r.loc.x + r.size.w)
         .max();
     (right.unwrap_or(0), 0)
@@ -415,7 +415,7 @@ fn frame(state: &mut State, output: &Output, mut drew: Drew, shows_at: Duration)
         }
     }
     let pointer = state.pointer_location();
-    let on = reprisescene::output_rect(output).is_some_and(|g| g.to_f64().contains(pointer));
+    let on = reprisescene::output_rect(output).to_f64().contains(pointer);
     let changes = state.scene.changes();
     if let Some(s) = screen_mut(state, output) {
         s.pointer_shown = on;

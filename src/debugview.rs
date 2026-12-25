@@ -147,16 +147,9 @@ pub fn rows(stats: &FrameStats, secs: f64, own: u32, pixels: u64, totals: &Total
 }
 
 fn title(output: &Output) -> String {
-    match output.current_mode() {
-        Some(m) => format!(
-            "{} ({}x{} at {:.0} Hz)",
-            output.name(),
-            m.size.w,
-            m.size.h,
-            f64::from(m.refresh) / 1000.0
-        ),
-        None => output.name(),
-    }
+    let m = reprisescene::mode(output);
+    let hz = f64::from(m.refresh) / 1000.0;
+    format!("{} ({}x{} at {hz:.0} Hz)", output.name(), m.size.w, m.size.h)
 }
 
 fn rss() -> Option<u64> {
@@ -248,8 +241,8 @@ fn tick(state: &mut State) {
     for o in &outputs {
         let stats =
             crate::backend::take_stats(state, o).filter(|_| last.is_some()).unwrap_or_default();
-        let pixels =
-            o.current_mode().map_or(1, |m| (m.size.w.max(0) as u64) * (m.size.h.max(0) as u64));
+        let size = reprisescene::mode(o).size;
+        let pixels = size.w as u64 * size.h as u64;
         let at = panels.iter().position(|p| &p.output == o);
         let own = at.map_or(0, |i| std::mem::take(&mut panels[i].own));
         let want = StatsPanel { title: title(o), rows: rows(&stats, secs, own, pixels, &totals) };

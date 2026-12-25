@@ -403,12 +403,7 @@ impl State {
     }
 
     fn overview_outputs(&self) -> Vec<(Output, Rect)> {
-        self.scene
-            .outputs()
-            .iter()
-            .map(|o| (o.clone(), self.layout_box(Some(o))))
-            .filter(|(_, b)| b.width > 0 && b.height > 0)
-            .collect()
+        self.scene.outputs().iter().map(|o| (o.clone(), self.layout_box(Some(o)))).collect()
     }
 
     /// By the output each window lies mostly on, in the order of `boxes`; and each group's size.
@@ -2234,20 +2229,6 @@ mod tests {
         h.state.update_layout();
         let v = h.state.overview.view.as_ref().expect("the overview");
         assert_eq!(v.rows[0].area, h.state.layout_box(Some(&o)));
-    }
-
-    #[test]
-    fn a_refresh_while_a_screen_has_no_mode_keeps_the_overview_open() {
-        let mut h = crate::harness::Harness::new();
-        let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
-        h.state.open_overview();
-        let mode = o.current_mode().unwrap();
-        o.delete_mode(mode);
-        h.state.overview_refresh();
-        assert!(h.state.overview.view.is_some());
-        o.change_current_state(Some(mode), None, None, None);
     }
 
     #[test]

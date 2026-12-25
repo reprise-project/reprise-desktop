@@ -219,7 +219,7 @@ impl State {
     /// `cell` is the indicator's, in layout coordinates.
     pub fn open_layout_menu(&mut self, output: &Output, cell: Rect) {
         let layouts = &self.key_input.layouts;
-        if !layouts.switchable() || self.layout_box(Some(output)).width <= 0 {
+        if !layouts.switchable() {
             return;
         }
         let (mut items, mut rows): (Vec<_>, Vec<_>) = (0..)

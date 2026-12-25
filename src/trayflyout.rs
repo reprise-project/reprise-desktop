@@ -518,7 +518,7 @@ mod tests {
             "the flyout's shadow stops at TEST-1's bottom edge"
         );
         assert!(asked.iter().all(|(o, _)| o != "TEST-2"), "TEST-2 is not asked: {asked:?}");
-        let below = reprisescene::output_rect(&below).unwrap();
+        let below = reprisescene::output_rect(&below);
         assert!(
             (h.state.scene.leaves_in(below).iter()).all(|&n| h
                 .state

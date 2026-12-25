@@ -43,9 +43,8 @@ impl View {
         View { area, scale: scale.into(), scanout: false }
     }
 
-    /// `None` without a mode.
-    pub fn of(output: &Output) -> Option<View> {
-        Some(View::new(output_rect(output)?, output.current_scale().fractional_scale()))
+    pub fn of(output: &Output) -> View {
+        View::new(output_rect(output), output.current_scale().fractional_scale())
     }
 
     /// `pos`, layout, as physical pixels from the view's top-left.
@@ -432,9 +431,8 @@ where
         out
     }
 
-    /// Empty without a mode.
     pub fn render_elements_for(&self, renderer: &mut R, output: &Output) -> Vec<SceneElement<R>> {
-        View::of(output).map_or_else(Vec::new, |v| self.render_elements(renderer, &v))
+        self.render_elements(renderer, &View::of(output))
     }
 
     /// `node`'s subtree alone, where it stands in the layout, for a picture of one window. `node`

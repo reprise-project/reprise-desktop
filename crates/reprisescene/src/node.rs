@@ -252,7 +252,7 @@ pub(crate) struct Node<R: Renderer, D> {
 
 impl<R: Renderer, D> Node<R, D> {
     pub(crate) fn kept_rect(&self) -> Option<Rectangle<i32, Logical>> {
-        crate::output_rect(&self.kept_on.as_ref()?.upgrade()?)
+        Some(crate::output_rect(&self.kept_on.as_ref()?.upgrade()?))
     }
 
     pub(crate) fn hidden_over(&self, area: Rectangle<i32, Logical>) -> bool {

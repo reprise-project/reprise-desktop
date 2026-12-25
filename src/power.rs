@@ -960,11 +960,11 @@ pub fn lid_forgets(state: &mut State, name: &str) {
 
 /// Whether a monitor besides the built-in panels shows the desktop; the standby screen is none.
 fn external_in_layout(state: &State) -> bool {
-    state.scene.outputs().iter().any(|o| {
-        !repriseconf::displays::is_built_in(&o.name())
-            && !crate::backend::is_virtual(o)
-            && state.layout_box(Some(o)).width > 0
-    })
+    state
+        .scene
+        .outputs()
+        .iter()
+        .any(|o| !repriseconf::displays::is_built_in(&o.name()) && !crate::backend::is_virtual(o))
 }
 
 /// Clamshell mode: take the built-in panels out of the layout while the lid

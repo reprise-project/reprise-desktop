@@ -304,9 +304,9 @@ impl Magnifier {
     }
 }
 
-fn geometry(output: &Output) -> Option<(Rectangle<i32, Logical>, (f64, f64))> {
-    let geo = reprisescene::output_rect(output)?;
-    Some((geo, (f64::from(geo.size.w), f64::from(geo.size.h))))
+fn geometry(output: &Output) -> (Rectangle<i32, Logical>, (f64, f64)) {
+    let geo = reprisescene::output_rect(output);
+    (geo, (f64::from(geo.size.w), f64::from(geo.size.h)))
 }
 
 pub fn filter_matrix(a: &crate::config::AccessibilityConfig) -> Option<Matrix> {
@@ -338,14 +338,12 @@ impl State {
             .scene
             .outputs()
             .iter()
-            .find(|o| reprisescene::output_rect(o).is_some_and(|r| r.to_f64().contains(pointer)))
+            .find(|o| reprisescene::output_rect(o).to_f64().contains(pointer))
             .cloned()
         else {
             return;
         };
-        let Some((geo, size)) = geometry(&output) else {
-            return;
-        };
+        let (geo, size) = geometry(&output);
         let m = &mut self.magnifier;
         m.retain(self.scene.outputs());
         let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
@@ -427,7 +425,7 @@ impl State {
 
     fn zoomed_at(&self, pos: Point<f64, Logical>) -> Option<(Rectangle<i32, Logical>, Zoom)> {
         self.magnifier.outputs.iter().find_map(|z| {
-            let geo = reprisescene::output_rect(&z.output)?;
+            let geo = reprisescene::output_rect(&z.output);
             (z.zoom.active() && geo.to_f64().contains(pos)).then_some((geo, z.zoom))
         })
     }
@@ -446,7 +444,7 @@ impl State {
                 let w = self.win(self.focused?)?;
                 Some(w.frame_rect())
             })?;
-        let geo = reprisescene::output_rect(output)?;
+        let geo = reprisescene::output_rect(output);
         let on = Rect::new(geo.loc.x, geo.loc.y, geo.size.w, geo.size.h);
         // A caret may be 0 px wide: its middle says which output it is on.
         if !on.contains(r.x + r.width / 2, r.y + r.height / 2) {
@@ -474,13 +472,13 @@ pub fn output_elements(
 ) -> Vec<OutputElement> {
     let at = magnifier.outputs.iter().position(|z| z.output == *output);
     let zoomed = at.is_some_and(|i| magnifier.outputs[i].zoom.active());
-    let geometry = geometry(output);
-    let (Some((geo, size)), true) = (geometry, zoomed || filter.is_some()) else {
+    if !zoomed && filter.is_none() {
         if let Some(i) = at {
             magnifier.outputs.remove(i);
         }
         return crate::render::output_elements(renderer, parts, output, (0, 0).into(), true);
-    };
+    }
+    let (geo, size) = geometry(output);
     let fx = match filter {
         Some(_) => magnifier.color_fx(renderer),
         None => None,

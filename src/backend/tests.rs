@@ -74,8 +74,8 @@ fn a_head_renders_only_when_ready_on_its_session() {
 
 #[test]
 fn a_pointer_ask_renders_only_the_output_the_pointer_is_on_or_left() {
-    let left = Some(Rectangle::new((0, 0).into(), (1920, 1080).into()));
-    let right = Some(Rectangle::new((1920, 0).into(), (1920, 1080).into()));
+    let left = Rectangle::new((0, 0).into(), (1920, 1080).into());
+    let right = Rectangle::new((1920, 0).into(), (1920, 1080).into());
     let on_left = Point::from((960.0, 540.0));
     let right_edge = Point::from((1920.0, 0.0));
     assert!(pointer_ask_renders(left, on_left, false, false));
@@ -89,7 +89,6 @@ fn a_pointer_ask_renders_only_the_output_the_pointer_is_on_or_left() {
     );
     assert!(pointer_ask_renders(right, on_left, false, true));
     assert!(pointer_ask_renders(right, right_edge, false, false));
-    assert!(!pointer_ask_renders(None, on_left, false, false));
 }
 
 #[test]
