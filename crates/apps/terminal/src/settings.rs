@@ -97,11 +97,7 @@ pub struct Loaded {
 impl Loaded {
     /// The settings, with `live` for the values that do not read.
     pub fn over(&self, live: &Settings) -> Settings {
-        let key = |k: &String| match k.as_str() {
-            SIZE_PX => "size".to_owned(),
-            k => k.to_owned(),
-        };
-        overlay(&self.settings, live, &self.dropped.iter().map(key).collect())
+        overlay(&self.settings, live, &self.dropped.iter().cloned().collect())
     }
 }
 
@@ -126,30 +122,16 @@ pub fn try_load(path: &Path) -> Result<Option<Loaded>, Unread> {
     let table = text.parse::<toml::Table>().map_err(|e| line(e.span().map_or(0, |s| s.start)))?;
     let mut out = Loaded::default();
     let mut good = toml::Table::new();
-    for (key, value) in upgraded(table) {
+    for (key, value) in table {
         let mut with = good.clone();
         with.insert(key.clone(), value);
         match with.clone().try_into() {
-            Ok(s) if key != SIZE_PX => (out.settings, good) = (s, with),
+            Ok(s) => (out.settings, good) = (s, with),
             _ => out.dropped.push(key),
         }
     }
     out.settings.scrollback = out.settings.scrollback.min(SCROLLBACK_MAX);
     Ok(Some(out))
-}
-
-/// An older file's size, in pixels.
-const SIZE_PX: &str = "size_px";
-
-/// Takes [`SIZE_PX`] as the nearest size in points, unless the file names `size` too. One that is
-/// no whole number stays.
-fn upgraded(mut t: toml::Table) -> toml::Table {
-    if let Some(px) = t.get(SIZE_PX).and_then(toml::Value::as_integer) {
-        t.remove(SIZE_PX);
-        let pt = (px.clamp(0, i64::from(u32::MAX)) * 72 + 48) / 96;
-        t.entry("size").or_insert(toml::Value::Integer(pt));
-    }
-    t
 }
 
 /// What a box says of a file at `path` that did not read whole.
@@ -310,22 +292,6 @@ mod tests {
     }
 
     #[test]
-    fn a_size_in_pixels_reads_as_points_and_is_written_as_points() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("terminal.toml");
-        for (px, pt) in [(13, 10), (16, 12), (11, 8), (20, 15), (0, 0)] {
-            std::fs::write(&p, format!("size_px = {px}\n")).unwrap();
-            assert_eq!(load(&p).size, pt, "{px} px");
-        }
-        std::fs::write(&p, "size_px = 20\nsize = 9\n").unwrap();
-        assert_eq!(load(&p).size, 9, "a size in points wins");
-        std::fs::write(&p, "size_px = 16\n").unwrap();
-        save(&p, &load(&p)).unwrap();
-        let text = std::fs::read_to_string(&p).unwrap();
-        assert!(text.contains("size = 12") && !text.contains("size_px"), "{text}");
-    }
-
-    #[test]
     fn a_value_that_does_not_read_costs_only_its_key() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
@@ -333,8 +299,6 @@ mod tests {
         for (bad, keys) in [
             ("size = 10.5", &["size"][..]),
             ("cursor = \"beam\"\nopacity = 300", &["cursor", "opacity"]),
-            ("size_px = 13.5", &["size_px"]),
-            ("size_px = \"13\"", &["size_px"]),
         ] {
             std::fs::write(&p, format!("{bad}\nshell = \"/bin/zsh\"\n{profile}")).unwrap();
             let mut l = try_load(&p).unwrap().unwrap();
