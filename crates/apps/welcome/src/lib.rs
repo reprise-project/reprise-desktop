@@ -3,11 +3,11 @@
 //! `--first-login` (its autostart entry) shows them only while `repriseconf::welcome` says so.
 //!
 //! Home may be a network mount that stopped answering, so its files are read and written on a
-//! worker. Past [`HOME_WAIT`] the loop goes on: a first-login start stays hidden, the pages open on
-//! the default picks, a pick is written once home answers, and the links start nothing. What Import
-//! finds is read on a worker of its own: a picture on a dead mount would hold the home worker's
-//! writes and Welcome's end. A browsed picture is read on the loop, as the dialog has just listed
-//! it.
+//! worker, but for the first login's flag, without which no window opens. Past [`HOME_WAIT`] the
+//! pages open on the default picks, a pick is written once home answers, and the links start
+//! nothing. What Import finds is read on a worker of its own: a picture on a dead mount would hold
+//! the home worker's writes and Welcome's end. A browsed picture is read on the loop, as the dialog
+//! has just listed it.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -106,16 +106,6 @@ enum BrowseFor {
     Wallpaper,
 }
 
-/// Whether the first login's flag was set, once its read lands.
-type Flag = Arc<Mutex<Option<bool>>>;
-
-enum Login {
-    Show,
-    Skip,
-    /// Not read within [`HOME_WAIT`]: Welcome waits hidden for it.
-    Waiting(Flag),
-}
-
 const IMPORT: &str = "import";
 
 /// The last page's buttons and the desktop entries they start; a button shows only while its
@@ -177,12 +167,6 @@ struct WelcomeApp {
     /// Close came while `home` was still out: the window is hidden and Welcome ends once it is
     /// done.
     closing: bool,
-    /// While the first login's flag is not read: the window is hidden, shows once the flag
-    /// lands set, and Welcome ends if it lands unset.
-    login: Option<Flag>,
-    /// Reads [`settings::first_login_interface`] for a first login whose flag lands set past the
-    /// wait.
-    late_look: Option<fn() -> Option<Interface>>,
     browse: Option<(BrowseFor, FileDlg)>,
     browse_host: Host,
     primed: bool,
@@ -274,8 +258,6 @@ impl WelcomeApp {
             home_wake,
             late: Arc::default(),
             closing: false,
-            login: None,
-            late_look: None,
             browse: None,
             browse_host: Host::default(),
             primed: false,
@@ -400,13 +382,8 @@ impl WelcomeApp {
             }
             self.closing = false;
         }
-        let shown = match self.login.as_ref().map(|flag| lock(flag).take()) {
-            Some(Some(true)) => self.login.take().is_some(),
-            Some(Some(false)) => return Reply::quit(),
-            Some(None) | None => false,
-        };
         let pictures = self.take_picture_thumbs();
-        if !shown && !landed.any() && !pictures {
+        if !landed.any() && !pictures {
             return Reply::none();
         }
         if let Some(text) = landed.config {
@@ -455,15 +432,6 @@ impl WelcomeApp {
         }
         if drawn {
             self.follow_background(ctx);
-        }
-        // The window shows on this wake, so no pick is touched yet.
-        if shown
-            && let Some(look) = self.late_look.take()
-            && let Some(Some(text)) = self.read_config(look)
-        {
-            // An older read left behind the flag landed while this one ran; home is serial.
-            lock(&self.late).config = None;
-            self.took_config(text, ctx);
         }
         Reply::redraw()
     }
@@ -967,8 +935,7 @@ impl App for WelcomeApp {
 
     fn start(&mut self, waker: Waker) -> Start {
         let _ = self.home_wake.set(waker.clone());
-        let flag = (self.login.as_ref()).is_some_and(|flag| lock(flag).is_some());
-        if flag || lock(&self.late).any() {
+        if lock(&self.late).any() {
             waker.wake();
         }
         Start::Continue
@@ -1037,7 +1004,7 @@ impl repriseapp::Extended for WelcomeApp {
     }
 
     fn hidden(&self) -> bool {
-        self.closing || self.login.is_some()
+        self.closing
     }
 
     fn caption(&self, _win: WinId) -> Caption {
@@ -1092,57 +1059,24 @@ impl repriseapp::Extended for WelcomeApp {
 }
 
 /// Whether a `--first-login` start has anything to show: the flag in `state` is set, and is
-/// cleared on `home` so Welcome runs once. A flag that cannot be cleared shows nothing.
-fn first_login(home: &Worker, state: PathBuf) -> Login {
-    let shown = state.display().to_string();
-    let named = shown.clone();
-    let flag = Flag::default();
-    let landed = flag.clone();
-    let take = move || repriseconf::welcome::take(&state);
-    let late = move |taken: Result<bool, String>| {
-        if let Err(e) = &taken {
-            log::warn!("{named}: {e}");
-        }
-        *lock(&landed) = Some(taken == Ok(true));
-    };
-    match home.ask_or_leave("first-login", HOME_WAIT, take, late) {
-        Some(Ok(true)) => Login::Show,
-        Some(Ok(false)) => {
-            log::info!("not a first login, nothing to show");
-            Login::Skip
-        }
-        Some(Err(e)) => {
-            log::warn!("{shown}: {e}");
-            Login::Skip
-        }
-        None => {
-            log::warn!("{shown} does not answer; Welcome shows once it says this is a first login");
-            Login::Waiting(flag)
-        }
-    }
+/// cleared so Welcome runs once. A flag that cannot be cleared shows nothing.
+fn first_login(state: &Path) -> bool {
+    repriseconf::welcome::take(state).unwrap_or_else(|e| {
+        log::warn!("{}: {e}", state.display());
+        false
+    })
 }
 
 /// `args` are the command line after the program's name.
 pub fn main(args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let home = home();
     let first = args.iter().any(|a| a == "--first-login");
-    let login = match first {
-        true => first_login(&home.0, repriseconf::state_path()),
-        false => Login::Show,
-    };
-    let login_look = match (first, &login) {
-        (true, Login::Show) => settings::first_login_interface(),
-        _ => None,
-    };
-    let waiting = match login {
-        Login::Show => None,
-        Login::Skip => return,
-        Login::Waiting(flag) => Some(flag),
-    };
-    let mut app = WelcomeApp::new(repriseconf::config_path(), home, login_look);
-    app.late_look = waiting.is_some().then_some(settings::first_login_interface as fn() -> _);
-    app.login = waiting;
+    if first && !first_login(&repriseconf::state_path()) {
+        log::info!("not a first login, nothing to show");
+        return;
+    }
+    let login_look = first.then(settings::first_login_interface).flatten();
+    let mut app = WelcomeApp::new(repriseconf::config_path(), home(), login_look);
     app.find_entries(settings::entry);
     app.find_import(settings::importable);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -1585,77 +1519,6 @@ mod tests {
             }
             woke.recv_timeout(Duration::from_secs(30)).expect(what);
         }
-    }
-
-    /// A Welcome started by `--first-login` on a state file whose read is held past the wait,
-    /// with the flag `set`; the sender lets the read go.
-    fn first_login_held(
-        tag: &str,
-        set: bool,
-    ) -> (WelcomeApp, PathBuf, std::sync::mpsc::Sender<()>, Receiver<()>) {
-        let dir = scratch(tag);
-        let state = dir.join("state.toml");
-        repriseconf::welcome::set(&state, set).unwrap();
-        let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(dir.join("config.toml"), home, None);
-        let go = stop(&app.home);
-        let Login::Waiting(flag) = first_login(&app.home, state.clone()) else {
-            panic!("the read is held past the wait");
-        };
-        app.login = Some(flag);
-        app.start(Waker::noop());
-        assert!(repriseapp::Extended::hidden(&app), "hidden until it lands");
-        (app, state, go, woke)
-    }
-
-    #[test]
-    fn a_first_login_whose_flag_lands_set_past_the_wait_shows_then_and_clears_it() {
-        let (mut app, state, go, woke) = first_login_held("late-set", true);
-        go.send(()).unwrap();
-        wake_until(&mut app, &woke, "it never showed", |app, reply| {
-            assert!(!reply.quit, "a first login does not end");
-            !repriseapp::Extended::hidden(app)
-        });
-        assert!(!repriseconf::welcome::pending(&state).unwrap(), "the flag is cleared");
-    }
-
-    #[test]
-    fn a_first_login_whose_flag_lands_past_the_wait_opens_on_login_tomls_interface() {
-        let dir = scratch("late-look");
-        let (home, woke) = signalled();
-        let go = stop(&home.0);
-        let flag = Flag::default();
-        // Holds the first config read, left behind the stuck job, until the wake that shows
-        // Welcome has taken what landed: it then lands while the adopting read is answered.
-        let taken = flag.clone();
-        home.0.send(move || {
-            while lock(&taken).is_some() {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        });
-        let mut app = WelcomeApp::new(dir.join("config.toml"), home, None);
-        app.late_look = Some(|| Some(Interface::Glass));
-        *lock(&flag) = Some(true);
-        app.login = Some(flag);
-        go.send(()).unwrap();
-        woke.recv_timeout(Duration::from_secs(30)).expect("the stuck job ends");
-        let mut ctx = test_ctx(100);
-        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert!(!repriseapp::Extended::hidden(&app), "it shows");
-        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert_eq!(app.wanted.interface, Interface::Glass);
-        let text = std::fs::read_to_string(&app.config).unwrap();
-        assert_eq!(settings::read(&text).interface, Interface::Glass, "{text}");
-    }
-
-    #[test]
-    fn a_login_whose_flag_lands_unset_past_the_wait_ends_without_showing() {
-        let (mut app, _, go, woke) = first_login_held("late-unset", false);
-        go.send(()).unwrap();
-        wake_until(&mut app, &woke, "it never ended", |app, reply| {
-            assert!(repriseapp::Extended::hidden(app), "it never shows");
-            reply.quit
-        });
     }
 
     #[test]
