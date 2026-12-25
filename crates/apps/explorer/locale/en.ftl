@@ -252,7 +252,6 @@ volumes-read-only-drive = { $name } is read-only, so it can't be renamed.
 volumes-drive-changed-the-drive-changed-nothing-was-renamed = The drive changed; nothing was renamed.
 volumes-leading-hyphen-a-drive-s-name-cannot-start = A drive's name cannot start with a hyphen (-).
 volumes-too-long-text-the-name-is-too-long-for = The name is too long for this drive (at most { $n } characters).
-volumes-too-long-text-the-name-is-too-long-for-2 = The name is too long for this drive.
 volumes-bad-char-control = A drive's name cannot contain control characters.
 volumes-bad-char-space = This drive's name cannot contain spaces.
 volumes-bad-char-listed =

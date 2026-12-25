@@ -696,7 +696,7 @@ impl Explorer {
                     Err(e) if e.kind == ErrorKind::Cancelled => shown,
                     Err(e) => {
                         log::info!("explorer: relabelling {}: {e}", picked.path);
-                        let text = relabel_failed_text(&name, &picked.fs_type, &e);
+                        let text = relabel_failed_text(&name, &e);
                         let title = tr!("rename-title");
                         shown.and(ex.message_over(on.map(|(s, _)| s), &title, text, ctx))
                     }
@@ -846,7 +846,7 @@ fn refused_label(fs_type: &str, label: &str) -> Option<String> {
         return Some(bad_char_text(bad));
     }
     (reprisefs::udisks::label_limit(fs_type).filter(|l| !l.fits(label)))
-        .map(|limit| too_long_text(Some(limit.max())))
+        .map(|limit| too_long_text(limit.max()))
 }
 
 /// Whether `it` is a disk image file, which opens by mounting.
@@ -881,16 +881,12 @@ pub(crate) fn bad_char_text(bad: BadLabelChar) -> String {
     }
 }
 
-fn too_long_text(limit: Option<usize>) -> String {
-    match limit {
-        Some(n) => tr!("volumes-too-long-text-the-name-is-too-long-for", n = n.to_string()),
-        None => tr!("volumes-too-long-text-the-name-is-too-long-for-2"),
-    }
+fn too_long_text(limit: usize) -> String {
+    tr!("volumes-too-long-text-the-name-is-too-long-for", n = limit.to_string())
 }
 
-/// Why a drive named `name` with an `fs_type` file system kept its label, for the Rename box.
-/// UDisks2's own reason is put in words where its shape is known.
-pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> String {
+/// Why a drive named `name` kept its label, for the Rename box.
+pub(crate) fn relabel_failed_text(name: &str, e: &Error) -> String {
     match e.kind {
         ErrorKind::Changed => drive_changed(),
         ErrorKind::TimedOut | ErrorKind::GaveUp | ErrorKind::NoService => e.message.clone(),
@@ -900,23 +896,8 @@ pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> Strin
         ErrorKind::Busy => {
             tr!("volumes-relabel-failed-text-name-is-in-use-close-any", name = name)
         }
-        _ if label_too_long(&e.message) => too_long_text(label_limit(&e.message, fs_type)),
         _ => tr!("volumes-relabel-failed-text-cannot-rename-name", name = name),
     }
-}
-
-/// libblockdev's "Label for VFAT filesystem must be at most 11 characters long.", or a plain
-/// "too long".
-fn label_too_long(message: &str) -> bool {
-    let m = message.to_lowercase();
-    m.contains("too long") || (m.contains("at most") && m.contains("characters long"))
-}
-
-/// The longest label in characters: the number UDisks2's `message` names, else `fs_type`'s own.
-fn label_limit(message: &str, fs_type: &str) -> Option<usize> {
-    let named =
-        (message.split("at most ").nth(1)).and_then(|rest| rest.split(' ').next()?.parse().ok());
-    named.or(reprisefs::udisks::label_limit(fs_type).map(|l| l.max()))
 }
 
 #[cfg(test)]
