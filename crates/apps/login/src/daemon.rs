@@ -1084,7 +1084,6 @@ impl Daemon {
         self.high_contrast_at = Some(now);
         self.high_contrast_warned = false;
         self.remembered.high_contrast = next;
-        log::info!("login screen: High Contrast turned {}", if on { "on" } else { "off" });
         out.push(Effect::Remember(self.remembered.clone()));
         self.regreet = true;
     }

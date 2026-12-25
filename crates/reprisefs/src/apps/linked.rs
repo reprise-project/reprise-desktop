@@ -313,7 +313,6 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
     drop(held);
     ENDED.notify_all();
     if missed {
-        log::info!("apps: {} answered", key.0.display());
         let hooks = lock(&HOOKS).answered(&key.0);
         for hook in hooks {
             hook(&key.0);
