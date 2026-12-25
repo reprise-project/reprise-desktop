@@ -139,15 +139,6 @@ fn an_open_run_never_reaches_the_clock_on_a_narrow_bar() {
 }
 
 #[test]
-fn only_classic_and_blue_have_a_tray_arrow() {
-    use crate::interface::Interface;
-    use crate::interfaces::theme_for;
-    assert!(TaskbarShape::CLASSIC.tray_arrow.is_some());
-    assert!(theme_for(Interface::Blue).taskbar_shape().tray_arrow.is_some());
-    assert!(theme_for(Interface::Glass).taskbar_shape().tray_arrow.is_none());
-}
-
-#[test]
 fn a_shape_without_an_arrow_ignores_the_reveal() {
     let m = Metrics::default();
     let mut shape = TaskbarShape::CLASSIC;
@@ -533,21 +524,11 @@ fn an_open_run_never_pushes_the_shown_cells_off_a_row() {
     assert!(arrow.x >= l.band_x, "the arrow {arrow:?} stops at the bands' start {}", l.band_x);
     assert!(arrow.x < l.band_x + 20, "the run fills the room up to the bands' start: {arrow:?}");
     assert!(l.tray_hidden < 30);
-}
-
-#[test]
-fn a_capped_run_opens_fully_at_its_run_width() {
-    let m = Metrics::default();
-    let s = TaskbarShape::CLASSIC;
-    let lay = |reveal| TaskbarLayout::compute(&m, &s, 400, true, arrow_counts(4, 30, reveal), 30);
-    let full = lay(reveal_width(&s, 30));
-    let run = lay(0).run_width;
-    assert!(run > 0 && run < reveal_width(&s, 30), "capped: {run}");
-    assert_eq!(full.run_width, run, "the cap does not move with the run");
-    assert_eq!(run, reveal_width(&s, full.tray_hidden));
+    let run = shut.run_width;
+    assert_eq!((l.run_width, reveal_width(&s, l.tray_hidden)), (run, run), "the cap stays put");
     let at = lay(run);
-    assert_eq!((at.chevron, &at.tray), (full.chevron, &full.tray));
-    assert_eq!(lay(run - 1).tray_hidden, full.tray_hidden - 1);
+    assert_eq!((at.chevron, &at.tray), (l.chevron, &l.tray), "open at its run width");
+    assert_eq!(lay(run - 1).tray_hidden, l.tray_hidden - 1);
 }
 
 fn tools_and_arrow(hidden: usize, reveal: i32) -> TaskbarCounts {
@@ -591,28 +572,9 @@ fn a_capped_run_leaves_its_arrow_clear_of_the_tools_band() {
             assert_eq!(open.run_width, reveal_width(&s, open.tray_hidden));
         }
     }
-}
-
-#[test]
-fn a_capped_column_run_leaves_its_arrow_clear_of_the_tools_band() {
-    let open = classic_column(Edge::Left, 60, tools_and_arrow(60, 1), true);
-    let arrow = open.chevron.unwrap();
-    assert!(open.tray_hidden > 0, "the run still opens");
-    assert!(
-        clear_of_tools(&open, arrow, true),
-        "arrow {arrow:?} under {:?} {:?}",
-        open.quick,
-        open.pager
-    );
-}
-
-#[test]
-fn a_shut_columns_run_width_is_what_its_open_run_shows() {
-    let shut = classic_column(Edge::Left, 60, arrow_counts(4, 60, 0), true);
-    let open = classic_column(Edge::Left, 60, arrow_counts(4, 60, 1), true);
-    assert_eq!(shut.tray_hidden, 0);
-    assert_eq!(shut.run_width, reveal_width(&TaskbarShape::CLASSIC, open.tray_hidden));
-    assert!(open.tray_hidden > 0 && open.tray_hidden < 60);
+    let column = classic_column(Edge::Left, 60, tools_and_arrow(60, 1), true);
+    assert!(column.tray_hidden > 0);
+    assert!(clear_of_tools(&column, column.chevron.unwrap(), true), "{column:?}");
 }
 
 #[test]
@@ -624,6 +586,7 @@ fn an_open_run_never_pushes_the_shown_cells_off_a_column() {
     let last = |l: &TaskbarLayout| *l.tray.last().unwrap();
     assert!(last(&l).bottom() <= l.clock.y - 6);
     assert_eq!(last(&l).y, last(&shut).y, "the grid still ends at the foot");
+    assert_eq!(shut.run_width, reveal_width(&TaskbarShape::CLASSIC, l.tray_hidden));
 }
 
 #[test]

@@ -25,6 +25,27 @@ fn classic_full(edge: Edge) -> TaskbarLayout {
         .on_edge(edge)
 }
 
+fn parts(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
+    let mut v = vec![(TaskbarHit::Start, l.start)];
+    let mut all = |rects: &[Rect], hit: fn(usize) -> TaskbarHit| {
+        v.extend(rects.iter().enumerate().map(|(i, r)| (hit(i), *r)));
+    };
+    all(&l.grips, TaskbarHit::Grip);
+    all(&l.quick, TaskbarHit::Quick);
+    all(&l.pager, TaskbarHit::Pager);
+    all(&l.tasks, TaskbarHit::Task);
+    all(&l.tray, TaskbarHit::Tray);
+    v.extend(l.quick_more.map(|r| (TaskbarHit::QuickMore, r)));
+    v.extend(l.more.map(|r| (TaskbarHit::More, r)));
+    v.extend(l.chevron.map(|r| (TaskbarHit::Chevron, r)));
+    v.extend(l.meter.map(|r| (TaskbarHit::Meter, r)));
+    v.extend(l.show_desktop.map(|r| (TaskbarHit::ShowDesktop, r)));
+    if !l.clock.is_empty() {
+        v.push((TaskbarHit::Clock, l.clock));
+    }
+    v
+}
+
 fn counts(quick: usize, tasks: usize, tray: usize) -> TaskbarCounts {
     TaskbarCounts {
         quick,

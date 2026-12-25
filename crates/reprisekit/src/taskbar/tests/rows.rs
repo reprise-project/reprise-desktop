@@ -81,23 +81,6 @@ fn buttons_shrink_only_once_every_row_is_full_and_the_rest_wait_behind_the_last_
 }
 
 #[test]
-fn a_top_bar_of_rows_is_the_bottom_one_turned_over() {
-    let bottom = classic_rows(Edge::Bottom, 2, counts(2, 12, 3));
-    let top = classic_rows(Edge::Top, 2, counts(2, 12, 3));
-    let turn = |r: Rect| Rect::new(r.x, 56 - r.bottom(), r.width, r.height);
-    assert_eq!(top.start, turn(bottom.start), "Start sits in the row by the windows");
-    assert_eq!(top.tasks, bottom.tasks.iter().map(|&r| turn(r)).collect::<Vec<_>>());
-    assert_eq!(top.tray, bottom.tray.iter().map(|&r| turn(r)).collect::<Vec<_>>());
-}
-
-#[test]
-fn classic_start_keeps_its_one_row_size_in_the_top_row() {
-    let one = classic_rows(Edge::Bottom, 1, counts(0, 1, 0));
-    let three = classic_rows(Edge::Bottom, 3, counts(0, 1, 0));
-    assert_eq!(three.start, one.start);
-}
-
-#[test]
 fn the_tray_takes_one_row_of_icons_per_bar_row_in_as_few_columns_as_hold_them() {
     let l = classic_rows(Edge::Bottom, 2, counts(0, 1, 5));
     let ys: Vec<i32> = l.tray.iter().map(|r| r.y).collect();

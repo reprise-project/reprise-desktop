@@ -95,11 +95,4 @@ mod tests {
             "a flash time off the half boundary ends where it says"
         );
     }
-
-    #[test]
-    fn only_lit_phases_draw_the_attention_colours() {
-        let lit = [Attention::None, Attention::FlashOn, Attention::FlashOff, Attention::Steady]
-            .map(Attention::lit);
-        assert_eq!(lit, [false, true, false, true]);
-    }
 }

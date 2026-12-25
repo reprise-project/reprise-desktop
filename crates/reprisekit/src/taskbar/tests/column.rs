@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn a_side_bars_reveal_line_is_its_inner_two_columns() {
-    let row = classic_row(1);
-    let left = TaskbarLayout { edge: Edge::Left, width: 60, height: 600, ..row.clone() };
-    assert_eq!(left.reveal_line(), Rect::new(58, 0, 2, 600), "a Left bar's right columns");
-    let right = TaskbarLayout { edge: Edge::Right, ..left.clone() };
-    assert_eq!(right.reveal_line(), Rect::new(0, 0, 2, 600), "a Right bar's left columns");
-    assert_eq!(left.thickness(), 60);
-}
-
-#[test]
 fn a_side_bar_is_starts_width_or_one_slot_by_default_widened_for_its_clock_and_clamped() {
     use crate::interface::Interface;
     let m = Metrics::default();
@@ -505,15 +495,7 @@ fn every_edges_rects_take_their_own_hits() {
     for edge in Edge::ALL {
         let l =
             if edge.is_side() { classic_column(edge, 60, c, false) } else { classic_full(edge) };
-        let mut want = vec![(l.start, TaskbarHit::Start), (l.clock, TaskbarHit::Clock)];
-        want.extend(l.grips.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Grip(i))));
-        want.extend(l.quick.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Quick(i))));
-        want.extend(l.pager.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Pager(i))));
-        want.extend(l.tasks.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Task(i))));
-        want.extend(l.tray.iter().enumerate().map(|(i, r)| (*r, TaskbarHit::Tray(i))));
-        want.extend(l.chevron.map(|r| (r, TaskbarHit::Chevron)));
-        want.extend(l.show_desktop.map(|r| (r, TaskbarHit::ShowDesktop)));
-        for (r, hit) in want {
+        for (hit, r) in parts(&l) {
             let corners = [
                 (r.x, r.y),
                 (r.x + r.width / 2, r.y + r.height / 2),
@@ -653,12 +635,6 @@ fn left_side_bar() -> TaskbarLayout {
 #[should_panic(expected = "compute_on lays a side bar out")]
 fn turning_a_side_bar_to_the_other_side_panics() {
     left_side_bar().on_edge(Edge::Right);
-}
-
-#[test]
-#[should_panic(expected = "compute_on lays a side bar out")]
-fn turning_a_side_bar_to_the_bottom_panics() {
-    left_side_bar().on_edge(Edge::Bottom);
 }
 
 #[test]

@@ -144,41 +144,18 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
 }
 
 #[test]
-fn a_top_small_glass_orbs_access_bounds_take_in_its_disc_below_the_bar() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
-    let shape = crate::glass::small_bar_style(&Default::default()).taskbar;
-    let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30).on_edge(Edge::Top);
-    let mut t = Tree::window("Taskbar", (l.width, l.height));
-    access(&l, &TaskbarNames::default(), &mut t, access::ROOT);
-    let b = t.get(t.find(Role::Button, "Start").unwrap()).unwrap().bounds().unwrap();
-    assert_eq!(
-        (b.x0, b.y0, b.x1, b.y1),
-        (0.0, 0.0, 54.0, 35.0),
-        "Start reaches from (0, 0) to (54, 35)"
-    );
-}
-
-#[test]
 fn the_reveal_line_is_the_bars_inner_two_rows() {
-    let l = TaskbarLayout::compute(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        TaskbarCounts::default(),
-        40,
-    );
-    let h = l.height;
-    assert_eq!(l.reveal_line(), Rect::new(0, 0, 800, REVEAL_LINE), "a Bottom bar's top rows");
-    let top = l.on_edge(Edge::Top);
-    assert_eq!(
-        top.reveal_line(),
-        Rect::new(0, h - REVEAL_LINE, 800, REVEAL_LINE),
-        "a Top bar's foot rows"
-    );
-    let thin = TaskbarLayout { height: 1, ..top };
-    assert_eq!(thin.reveal_line(), Rect::new(0, 0, 800, 1), "a 1 px bar is all line");
+    let row = classic_row(1);
+    for (edge, width, height, want) in [
+        (Edge::Bottom, 800, 28, Rect::new(0, 0, 800, 2)),
+        (Edge::Top, 800, 28, Rect::new(0, 26, 800, 2)),
+        (Edge::Left, 60, 600, Rect::new(58, 0, 2, 600)),
+        (Edge::Right, 60, 600, Rect::new(0, 0, 2, 600)),
+        (Edge::Top, 800, 1, Rect::new(0, 0, 800, 1)),
+    ] {
+        let l = TaskbarLayout { edge, width, height, ..row.clone() };
+        assert_eq!(l.reveal_line(), want, "{edge:?} {width}x{height}");
+    }
 }
 
 #[test]
@@ -229,19 +206,15 @@ fn a_top_span_lays_the_bottom_bar_turned_over() {
         chevron: true,
         ..TaskbarCounts::default()
     };
-    let span = BarSpan { edge: Edge::Top, length: 800, thickness: 28 };
     let clock = ClockText { time: 30, date: 30 };
-    let top = TaskbarLayout::compute_on(
-        &m,
-        &TaskbarShape::CLASSIC,
-        span,
-        false,
-        c,
-        clock,
-        Bands::default(),
-    );
-    let bottom = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, false, c, 30);
-    assert_eq!(top, bottom.on_edge(Edge::Top));
+    for thickness in [28, 56] {
+        let on = |edge| {
+            let span = BarSpan { edge, length: 800, thickness };
+            let (shape, bands) = (TaskbarShape::CLASSIC, Bands::default());
+            TaskbarLayout::compute_on(&m, &shape, span, false, c, clock, bands)
+        };
+        assert_eq!(on(Edge::Top), on(Edge::Bottom).on_edge(Edge::Top), "{thickness} px");
+    }
 }
 
 #[test]

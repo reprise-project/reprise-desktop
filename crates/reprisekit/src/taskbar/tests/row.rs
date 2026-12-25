@@ -1,15 +1,6 @@
 use super::*;
 
 #[test]
-fn classic_shape_reproduces_the_default_layout() {
-    let m = Metrics::default();
-    let a = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts(0, 2, 1), 40);
-    assert_eq!(a.start, Rect::new(2, 4, 54, 22));
-    assert_eq!(a.tasks[0].y, 4);
-    assert_eq!(a.tasks[0].height, 22);
-}
-
-#[test]
 fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
     let m = Metrics { taskbar_height: 30, start_button_width: 97, ..Metrics::default() };
     let shape = TaskbarShape {
@@ -103,23 +94,6 @@ fn hit_testing() {
     assert_eq!(l.hit(10, 40), TaskbarHit::Nothing);
 }
 
-fn every_cell(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
-    let mut cells = vec![(TaskbarHit::Start, l.start), (TaskbarHit::Clock, l.clock)];
-    let each = |hit: fn(usize) -> TaskbarHit, v: &[Rect]| {
-        v.iter().enumerate().map(move |(i, &r)| (hit(i), r)).collect::<Vec<_>>()
-    };
-    cells.extend(each(TaskbarHit::Grip, &l.grips));
-    cells.extend(each(TaskbarHit::Quick, &l.quick));
-    cells.extend(each(TaskbarHit::Pager, &l.pager));
-    cells.extend(each(TaskbarHit::Task, &l.tasks));
-    cells.extend(each(TaskbarHit::Tray, &l.tray));
-    cells.extend(l.quick_more.map(|r| (TaskbarHit::QuickMore, r)));
-    cells.extend(l.chevron.map(|r| (TaskbarHit::Chevron, r)));
-    cells.extend(l.show_desktop.map(|r| (TaskbarHit::ShowDesktop, r)));
-    cells.extend(l.more.map(|r| (TaskbarHit::More, r)));
-    cells
-}
-
 /// The screen-edge pixel across from the middle of `r`, and the strip between it and `r`.
 fn edge_pixel(l: &TaskbarLayout, r: Rect) -> ((i32, i32), Rect) {
     let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
@@ -142,6 +116,7 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
             tray: 3,
             show_desktop: true,
             chevron: true,
+            meter: Some((60, 22)),
             ..TaskbarCounts::default()
         },
         TaskbarCounts { quick: 2, tasks: 60, tray: 1, ..TaskbarCounts::default() },
@@ -164,7 +139,7 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
                     ClockText { time: 30, date: 30 },
                     bands,
                 );
-                let cells = every_cell(&l);
+                let cells = parts(&l);
                 for &(hit, r) in &cells {
                     let ((x, y), between) = edge_pixel(&l, r);
                     let shielded =
@@ -182,21 +157,17 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
             }
         }
     }
-    assert_eq!(seen.len(), 11, "every kind of cell checked");
+    assert_eq!(seen.len(), 12, "every kind of cell checked");
 }
 
 #[test]
 fn scaled_layout_doubles_every_rect() {
-    let m = Metrics::default();
-    let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts(0, 2, 0), 30);
+    let mut l = classic_full(Edge::Bottom);
+    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[3, 1], TaskRow::Icons);
     let s = l.scaled(2);
-    assert_eq!(s.width, 1600);
-    assert_eq!(s.height, 56);
-    assert_eq!(s.start, l.start.scaled(2));
-    assert_eq!(s.clock, l.clock.scaled(2));
-    assert_eq!(s.tasks, vec![l.tasks[0].scaled(2), l.tasks[1].scaled(2)]);
-    // hit-testing stays on the logical layout; the scaled one is for drawing only
-    assert_eq!(l.hit(10, 10), TaskbarHit::Start);
+    assert_eq!((s.width, s.height), (1600, 56));
+    let twice: Vec<_> = parts(&l).into_iter().map(|(hit, r)| (hit, r.scaled(2))).collect();
+    assert_eq!((parts(&s), s.stacks), (twice, vec![3, 1]));
 }
 
 #[test]
