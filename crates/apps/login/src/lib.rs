@@ -14,6 +14,7 @@ pub mod pam;
 pub mod pidfd;
 pub mod remembered;
 pub mod remotepw;
+pub mod running;
 pub mod table;
 pub mod users;
 pub mod vt;
