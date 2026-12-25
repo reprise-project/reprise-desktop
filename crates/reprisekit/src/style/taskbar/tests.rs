@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use super::buttons::draw_image_nth;
-use super::start::{ORB_MARK_SHARE, start_icon_box};
+use super::start::ORB_MARK_SHARE;
 use super::*;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::raster::Rect;
-use crate::style::startbloom::IconKey;
 use crate::style::{Part, PartImage};
 use crate::taskbar::{Edge, TaskEntry, TaskbarCounts};
 use crate::theme::{Color, FontConfig};
@@ -168,19 +167,6 @@ fn newly_inked(hot: &Canvas, idle: &Canvas, r: Rect, ink: u32) -> i32 {
 fn lum(px: u32) -> i32 {
     let [r, g, b] = over_grey(px);
     (r * 299 + g * 587 + b * 114) / 1000
-}
-
-fn glass_pager(
-    mark: crate::taskbar::PagerMark,
-    hot: Option<usize>,
-    small: bool,
-) -> (Canvas, Vec<Rect>, Canvas) {
-    let mut theme = theme_for(Interface::Glass);
-    if small {
-        theme.metrics.taskbar_height = crate::glass::SMALL_TASKBAR_HEIGHT;
-        theme.look = crate::paint::Look::Styled(crate::glass::small_bar_style(&Default::default()));
-    }
-    pager_bar(&theme, mark, hot)
 }
 
 fn over_veil_at(s: &Style, l: &TaskbarLayout, sc: i32) -> Canvas {

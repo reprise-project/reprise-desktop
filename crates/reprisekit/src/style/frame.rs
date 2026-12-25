@@ -576,7 +576,6 @@ mod tests {
 
     #[test]
     fn a_captions_icon_title_and_buttons_pin_grown_with_the_text() {
-        crate::pins::fonts();
         let mut got = Vec::new();
         for look in [Interface::Blue, Interface::Glass] {
             for (pct, s) in [(100, 1), (100, 2), (150, 1), (150, 2), (200, 1), (200, 2)] {
