@@ -1,33 +1,20 @@
-//! A wake: the input or power change that lifts the dark, the presses it swallows, and the
-//! prompts' wait for the picture after it.
-//!
-//! The dark is Reprise's own idle darkness: the saver (a Preview too), the dim before the lock
-//! and screen-off. An output a client switched off is no part of it, since input leaves it off.
-//! Neither rule below applies while the lock or the login screen is up ([`guarded`]).
-//! - The input that lifts the dark only wakes the screen when it presses something: a key, a
-//!   button, a wheel step, a finger, a tablet tip, a stylus or pad button, a pad ring, strip or
-//!   dial step. That press, every press from the same source while it is held, and their
-//!   releases reach no client, no shell surface and no shortcut. Motion, gestures and a
-//!   touchpad's scroll are delivered.
-//! - A lift, a client powering an output on (after an off [`CLIENT_OFF_FLOOR`] says counts)
-//!   and a return to the seat each start an episode: prompts ([`State::prompt_window`] and the
-//!   compositor's consent forms) take no input until every output on has presented a frame,
-//!   or [`PICTURE_CAP`] after the episode started, then start their arm delay again
-//!   ([`State::rearm_consent`]). Outputs joining an episode never move its deadline; one
-//!   switched off or removed leaves it.
-//! - A prompt shown on an output a client keeps switched off takes no input unless its middle
-//!   lies on an output that is on and presented a frame since it came on ([`unseen`]). One that
-//!   maps or takes the keyboard there, or whose output a client switches off, moves to an output
-//!   that is on, when there is one ([`show_prompt`], [`show_prompts`]); so does one a placer pass
-//!   leaves there. Reprise's own screen-off is no part of it.
+//! A wake: the input or power change that lifts the dark (the saver, the dim before the lock and
+//! screen-off), the presses it swallows, and the prompts' wait for the picture after it. None of it
+//! applies while the lock or the login screen is up ([`guarded`]).
+//! - The press that lifts the dark only wakes the screen: it, any press from the same source while
+//!   it is held, and their releases reach no client, no shell surface and no shortcut.
+//! - A lift, a client powering an output on and a return to the seat each start an episode:
+//!   prompts take no input until every output on has presented a frame, or [`PICTURE_CAP`] after it
+//!   started, then start their arm delay again ([`State::rearm_consent`]).
+//! - An output a client keeps off is no part of the dark, since input leaves it off. A prompt on it
+//!   takes no input ([`unseen`]) and moves to an output that is on ([`show_prompts`]).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use smithay::backend::input::AxisSource;
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 
-use reprisekit::controls::form::CONSENT_ARM;
 use reprisescene::NodeId;
 
 use crate::compositor::State;
@@ -37,14 +24,6 @@ use crate::window::WindowId;
 
 /// How long after an episode starts prompts arm without a picture.
 pub const PICTURE_CAP: Duration = Duration::from_secs(5);
-
-/// How long a client keeps an output off before its power-on starts an episode, so a client
-/// toggling the power cannot keep restarting the prompts' arm delay. A shorter off still starts
-/// one when the keyboard moved or prompts re-armed while the output was off, when a prompt
-/// changed on the output ([`prompt_changed`]) since its last frame presented, or when a prompt
-/// took the keyboard there, or an episode re-armed it there ([`Shown::rearmed`]), less than
-/// [`CONSENT_ARM`] before the off.
-pub const CLIENT_OFF_FLOOR: Duration = Duration::from_secs(1);
 
 /// A press a wake swallowed, held until its release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,57 +48,19 @@ pub struct Wake {
     /// The presses swallowed and not yet released, by source.
     pub(crate) held: Vec<(InputSource, Press)>,
     picture: Option<Picture>,
-    client_off: Vec<ClientOff>,
-    /// Counts each keyboard focus change and each re-arm of the prompts.
-    moves: u64,
-    shown: Vec<Shown>,
-    /// The window the keyboard entered last; None after a surface of no window or nothing.
-    entered: Option<WindowId>,
+    /// The outputs a client keeps switched off.
+    client_off: Vec<Output>,
     /// Outputs that presented a frame since they were added or last came on.
     presenting: Vec<Output>,
-    /// A re-arm moves the keyboard: its leave and enter change no prompt.
+    /// A re-arm moves the keyboard ([`rearming`]).
     rearming: bool,
-}
-
-/// An output a client switched off.
-struct ClientOff {
-    output: Output,
-    at: Instant,
-    moves: u64,
-    /// [`Shown::changes`] then, when the output had presented every one.
-    shown: Option<u64>,
-}
-
-/// How many times a prompt changed on `output` ([`prompt_changed`]), as of now, of the frame it
-/// queued last and of the frame it presented last.
-#[derive(Clone)]
-struct Shown {
-    output: Output,
-    changes: u64,
-    queued: u64,
-    presented: u64,
-    /// The count just after a prompt last took the keyboard there ([`Change::Keyboard`]).
-    keyboard: u64,
-    /// When the first frame showing that presented.
-    keyboard_shown: Option<Instant>,
-    /// When an episode's end re-armed a prompt shown here, its picture already up.
-    rearmed: Option<Instant>,
-}
-
-/// What changed on a prompt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// It drew something new.
-    Drew,
-    /// It took the keyboard, which starts its arm delay.
-    Keyboard,
 }
 
 /// One episode's wait for the picture.
 struct Picture {
     wait: CoverWait<Output>,
     #[cfg(test)]
-    deadline: Instant,
+    deadline: std::time::Instant,
     timer: Option<RegistrationToken>,
     /// A frame ended the wait; the prompts re-arm once the frame's work is done.
     ending: bool,
@@ -217,7 +158,7 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
     state.wake.picture = Some(Picture {
         wait: CoverWait::new(on),
         #[cfg(test)]
-        deadline: Instant::now() + PICTURE_CAP,
+        deadline: std::time::Instant::now() + PICTURE_CAP,
         timer: Some(timer),
         ending: false,
     });
@@ -226,97 +167,21 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
 
 /// A client is about to switch `output` off.
 pub fn client_off(state: &mut State, output: &Output) {
-    let shown = shown(&state.wake, output);
-    let w = &mut state.wake;
-    w.client_off.retain(|c| c.output != *output);
-    w.client_off.push(ClientOff {
-        output: output.clone(),
-        at: Instant::now(),
-        moves: w.moves,
-        shown: shown.seen().then_some(shown.changes),
-    });
+    if !state.wake.client_off.contains(output) {
+        state.wake.client_off.push(output.clone());
+    }
 }
 
-/// A client switched `output` back on: an episode starts unless the output was off for less than
-/// [`CLIENT_OFF_FLOOR`], neither the keyboard nor the prompts moved meanwhile, and no prompt
-/// changed on it since the last frame it presented before the off.
+/// A client switched `output` back on: an episode starts.
 pub fn client_on(state: &mut State, output: &Output) {
-    let changes = shown(&state.wake, output).changes;
-    let w = &mut state.wake;
-    let off = (w.client_off.iter().position(|c| c.output == *output))
-        .map(|i| w.client_off.swap_remove(i));
-    let blip = off.is_some_and(|c| {
-        c.at.elapsed() < CLIENT_OFF_FLOOR && c.moves == w.moves && c.shown == Some(changes)
-    });
-    if !blip {
-        wait_for(state, vec![output.clone()]);
-    }
-}
-
-fn shown(w: &Wake, output: &Output) -> Shown {
-    let fresh = || Shown {
-        output: output.clone(),
-        changes: 0,
-        queued: 0,
-        presented: 0,
-        keyboard: 0,
-        keyboard_shown: None,
-        rearmed: None,
-    };
-    (w.shown.iter().find(|s| s.output == *output)).map_or_else(fresh, Shown::clone)
-}
-
-fn shown_mut<'a>(w: &'a mut Wake, output: &Output) -> &'a mut Shown {
-    let i = match w.shown.iter().position(|s| s.output == *output) {
-        Some(i) => i,
-        None => {
-            w.shown.push(shown(w, output));
-            w.shown.len() - 1
-        }
-    };
-    &mut w.shown[i]
-}
-
-impl Shown {
-    /// Whether the output presented every prompt change, the last keyboard change and re-arm at
-    /// least [`CONSENT_ARM`] ago, so a prompt that armed there armed in sight.
-    fn seen(&self) -> bool {
-        let old = |t: Option<Instant>| t.is_none_or(|t| t.elapsed() >= CONSENT_ARM);
-        self.presented == self.changes && old(self.keyboard_shown) && old(self.rearmed)
-    }
-}
-
-/// A prompt changed on `outputs`, or on every output when none shows it (hidden, or not placed
-/// yet): a client switching one off before it presented that may hide a prompt that arms unseen.
-pub fn prompt_changed(state: &mut State, outputs: Vec<Output>, change: Change) {
-    let outputs = match outputs.is_empty() {
-        true => state.scene.outputs().to_vec(),
-        false => outputs,
-    };
-    for o in &outputs {
-        let s = shown_mut(&mut state.wake, o);
-        s.changes += 1;
-        if change == Change::Keyboard {
-            s.keyboard = s.changes;
-        }
-    }
-}
-
-/// [`prompt_changed`] for prompt window `w`, on the outputs showing it.
-pub fn prompt_window_changed(state: &mut State, w: WindowId, change: Change) {
-    let outputs = window_outputs(state, w);
-    prompt_changed(state, outputs, change);
+    state.wake.client_off.retain(|o| o != output);
+    wait_for(state, vec![output.clone()]);
 }
 
 /// The scene node of window `w`'s surface.
 fn window_node(state: &State, w: WindowId) -> Option<NodeId> {
     let node = (state.win(w)).and_then(|x| state.scene.surface_node(x.wl_surface()));
     node.map(Into::into)
-}
-
-/// The outputs showing window `w`.
-pub(crate) fn window_outputs(state: &State, w: WindowId) -> Vec<Output> {
-    window_node(state, w).map_or_else(Vec::new, |n| state.scene.outputs_of(n))
 }
 
 /// Whether prompt `node` shows on an output a client keeps off with its middle on no output that is
@@ -327,8 +192,7 @@ pub fn unseen(state: &State, node: Option<NodeId>) -> bool {
     };
     let outputs = state.scene.outputs_of(node);
     let held_off = |o: &Output| {
-        crate::backend::output_power(state, o) == Some(false)
-            && state.wake.client_off.iter().any(|c| c.output == *o)
+        crate::backend::output_power(state, o) == Some(false) && state.wake.client_off.contains(o)
     };
     if !outputs.iter().any(held_off) {
         return false;
@@ -372,7 +236,7 @@ pub fn show_prompts(state: &mut State) {
 }
 
 /// Prompt window `w` mapped, took the keyboard or lost its output: [`unseen`] there, it moves to a
-/// lit output, and a short off there waits until it was in sight for its arm.
+/// lit output.
 pub fn show_prompt(state: &mut State, w: WindowId) {
     if !state.prompt_window(w) || !window_unseen(state, w) {
         return;
@@ -394,24 +258,18 @@ pub fn show_prompt(state: &mut State, w: WindowId) {
     } else {
         state.move_to_output(w, &o);
     }
-    if state.win(w).map(|x| x.frame_rect()) == Some(before) {
-        return;
-    }
     // Placed anew, as a user move places it: the placer won't take it back home.
-    if let Some(win) = state.win_mut(w) {
+    if let Some(win) = state.win_mut(w)
+        && win.frame_rect() != before
+    {
         win.way = None;
     }
-    prompt_window_changed(state, w, Change::Keyboard);
 }
 
-/// The keyboard entered window `w`, or (None) a surface of no window or nothing: a prompt window
-/// it was not in last counts as changed, unless a re-arm moved it ([`rearming`]).
-pub fn entered(state: &mut State, w: Option<WindowId>) {
-    let last = std::mem::replace(&mut state.wake.entered, w);
-    let rearming = state.wake.rearming;
-    let changed = w.filter(|&w| last != Some(w) && !rearming && state.prompt_window(w));
-    if let Some(w) = changed {
-        prompt_window_changed(state, w, Change::Keyboard);
+/// The keyboard entered window `w`, unless a re-arm moved it ([`rearming`]): a prompt goes where it
+/// is seen.
+pub fn entered(state: &mut State, w: WindowId) {
+    if !state.wake.rearming && state.prompt_window(w) {
         // Smithay calls this with the keyboard locked; the move waits for the loop.
         state.insert_idle_woken(move |state| show_prompt(state, w));
     }
@@ -422,42 +280,11 @@ pub fn is_rearming(state: &State) -> bool {
     state.wake.rearming
 }
 
-/// Runs `f`, a re-arm's keyboard leave and enter, as no prompt change.
+/// Runs `f`, a re-arm's keyboard leave and enter.
 pub fn rearming(state: &mut State, f: impl FnOnce(&mut State)) {
     let was = std::mem::replace(&mut state.wake.rearming, true);
     f(state);
     state.wake.rearming = was;
-}
-
-/// [`prompt_changed`]'s count on `output` now, which a frame composed now shows.
-pub fn changes(state: &State, output: &Output) -> u64 {
-    shown(&state.wake, output).changes
-}
-
-/// A frame composed when the count on `output` was `changes` ([`changes`]) is on its way to the
-/// screen.
-pub fn queued(state: &mut State, output: &Output, changes: u64) {
-    shown_mut(&mut state.wake, output).queued = changes;
-}
-
-/// The keyboard moved, or the prompts re-armed: a prompt may have armed while no picture showed.
-pub fn keyboard_moved(state: &mut State) {
-    state.wake.moves = state.wake.moves.wrapping_add(1);
-}
-
-/// Backdates each client power-off by `by`.
-#[cfg(test)]
-pub fn age_client_off(state: &mut State, by: Duration) {
-    (state.wake.client_off.iter_mut()).for_each(|c| c.at -= by);
-}
-
-/// Backdates when each output showed a prompt taking the keyboard or re-arming by `by`.
-#[cfg(test)]
-pub fn age_shown(state: &mut State, by: Duration) {
-    for s in &mut state.wake.shown {
-        s.keyboard_shown = s.keyboard_shown.map(|t| t - by);
-        s.rearmed = s.rearmed.map(|t| t - by);
-    }
 }
 
 fn presents(state: &State, output: &Output) -> bool {
@@ -471,7 +298,7 @@ pub fn awaits_picture(state: &State) -> bool {
 
 /// The running episode's deadline.
 #[cfg(test)]
-pub fn deadline(state: &State) -> Option<Instant> {
+pub fn deadline(state: &State) -> Option<std::time::Instant> {
     state.wake.picture.as_ref().map(|p| p.deadline)
 }
 
@@ -510,14 +337,6 @@ pub(crate) fn end(state: &mut State) {
         return;
     }
     state.rearm_consent();
-    if let Some(outputs) = state.keyboard_prompt_outputs() {
-        let outputs = match outputs.is_empty() {
-            true => state.scene.outputs().to_vec(),
-            false => outputs,
-        };
-        let now = Instant::now();
-        (outputs.iter()).for_each(|o| shown_mut(&mut state.wake, o).rearmed = Some(now));
-    }
 }
 
 /// `output` finished a frame: `drawn` queued one to present, `empty` had nothing new to show.
@@ -538,11 +357,6 @@ pub fn presented(state: &mut State, output: &Output) {
     if presents(state, output) && !state.wake.presenting.contains(output) {
         state.wake.presenting.push(output.clone());
     }
-    let s = shown_mut(&mut state.wake, output);
-    if s.presented < s.keyboard && s.keyboard <= s.queued {
-        s.keyboard_shown = Some(Instant::now());
-    }
-    s.presented = s.queued;
     let Some(p) = state.wake.picture.as_mut() else {
         return;
     };
@@ -562,8 +376,7 @@ pub fn output_off(state: &mut State, output: &Output) {
 
 pub fn outputs_changed(state: &mut State) {
     let live: Vec<Output> = state.scene.outputs().to_vec();
-    (state.wake.client_off).retain(|c| live.contains(&c.output));
-    (state.wake.shown).retain(|s| live.contains(&s.output));
+    (state.wake.client_off).retain(|o| live.contains(o));
     (state.wake.presenting).retain(|o| live.contains(o));
     let Some(p) = state.wake.picture.as_mut() else {
         return;
@@ -586,7 +399,6 @@ mod tests {
         TEST_BLUETOOTH_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
     };
     use crate::outputpower::OutputPowerHandler;
-    use reprisekit::controls::form::CONSENT_ARM;
 
     const KEY_ESC: u32 = 1;
     const KEY_LEFTCTRL: u32 = 29;
@@ -656,8 +468,6 @@ mod tests {
 
     /// `o` drew and presented a frame.
     fn present(h: &mut Harness, o: &Output) {
-        let changes = crate::wake::changes(&h.state, o);
-        crate::wake::queued(&mut h.state, o, changes);
         crate::wake::rendered(&mut h.state, o, true, false);
         crate::wake::presented(&mut h.state, o);
         h.dispatch();
@@ -795,7 +605,6 @@ mod tests {
         input(&mut h, |s| s.pointer_to((10.0, 10.0).into(), InputTime::now()));
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters, "motion re-arms nothing");
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.state.set_output_power(&o, true);
         h.roundtrip(&mut c);
         assert!(crate::wake::awaits_picture(&h.state), "the picture is awaited");
@@ -812,7 +621,6 @@ mod tests {
         h.state.test_power.push((other.clone(), true));
         h.state.set_output_power(&o, false);
         h.state.set_output_power(&other, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.pointer_to(1200.0, 300.0);
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         let use_it = |h: &mut Harness, c: &mut TestClient| {
@@ -837,7 +645,6 @@ mod tests {
         let other = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((other.clone(), true));
         h.state.set_output_power(&other, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.pointer_to(1200.0, 300.0);
         let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         assert_eq!(h.state.fit_output(t.id), Some(o));
@@ -855,7 +662,6 @@ mod tests {
         let other = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((other.clone(), true));
         h.state.set_output_power(&other, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.pointer_to(1200.0, 300.0);
         open_location_prompt(&mut h);
         assert_eq!(h.state.dialogs.views[0].output, o);
@@ -1012,246 +818,8 @@ mod tests {
     }
 
     #[test]
-    fn a_client_toggling_power_restarts_no_wait_for_a_prompt_in_sight_past_its_arm() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        let enters = c.side.enters;
-        let toggle = |h: &mut Harness| {
-            for _ in 0..3 {
-                h.state.set_output_power(&o, false);
-                h.state.set_output_power(&o, true);
-                assert!(
-                    !crate::wake::awaits_picture(&h.state),
-                    "a power-on after a short off starts no wait"
-                );
-            }
-        };
-        toggle(&mut h);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters, "nor re-arms the prompt");
-        h.state.set_output_power(&o, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
-        h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "a power-on after 1 s off waits for the picture"
-        );
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters + 1);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state), "a short off right after that re-arm waits");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        toggle(&mut h);
-    }
-
-    #[test]
-    fn short_client_offs_right_after_waits_keep_a_prompt_waiting_until_in_sight_past_its_arm() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        h.state.set_output_power(&o, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
-        h.state.set_output_power(&o, true);
-        let enters = c.side.enters;
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters + 1, "the wait's end re-armed it");
-        for round in 2..4 {
-            h.state.set_output_power(&o, false);
-            h.state.set_output_power(&o, true);
-            assert!(crate::wake::awaits_picture(&h.state), "short off {round}");
-            present(&mut h, &o);
-            h.roundtrip(&mut c);
-            assert_eq!(c.side.enters, enters + round, "it arms again once the picture is back");
-        }
-    }
-
-    #[test]
-    fn a_short_client_off_long_after_a_long_offs_wait_rearmed_a_prompt_lets_it_be() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (_c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        h.state.set_output_power(&o, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
-        h.state.set_output_power(&o, true);
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(!crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_client_toggling_power_after_a_wait_a_short_off_started_waits_until_in_sight_past_the_arm()
+    fn a_prompt_that_takes_the_keyboard_while_a_client_keeps_its_output_off_waits_for_the_picture()
     {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        h.state.set_output_power(&o, false);
-        h.draw_self(&mut c, t, 0xff10_2030);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-        present(&mut h, &o);
-        assert!(!crate::wake::awaits_picture(&h.state));
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state), "right after the re-arm");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        for _ in 0..3 {
-            h.state.set_output_power(&o, false);
-            h.state.set_output_power(&o, true);
-            assert!(!crate::wake::awaits_picture(&h.state));
-        }
-    }
-
-    #[test]
-    fn a_prompt_shown_for_less_than_its_arm_before_a_short_client_off_waits_for_the_picture() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-        let enters = c.side.enters;
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
-    }
-
-    #[test]
-    fn a_prompt_the_keyboard_returns_to_from_a_dialog_before_a_short_client_off_waits_for_it() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (_c, prompt) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-        h.dispatch();
-        let kb = h.state.seat.get_keyboard().unwrap();
-        assert_eq!(kb.current_focus(), None, "the Run box has the keyboard");
-        present(&mut h, &o);
-        crate::wake::age_shown(&mut h.state, CONSENT_ARM);
-        h.state.dismiss_dialog();
-        h.dispatch();
-        assert_eq!(h.state.focused, Some(prompt.id));
-        assert!(kb.current_focus().is_some());
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_prompt_that_takes_the_keyboard_in_the_frame_before_a_short_client_off_waits_for_it() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        present(&mut h, &o);
-        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        let changes = crate::wake::changes(&h.state, &o);
-        crate::wake::queued(&mut h.state, &o, changes);
-        crate::wake::rendered(&mut h.state, &o, true, false);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "the frame showing the prompt was never presented"
-        );
-        let enters = c.side.enters;
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
-    }
-
-    #[test]
-    fn a_consent_form_that_opens_in_the_frame_before_a_short_client_off_waits_for_it() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        present(&mut h, &o);
-        open_location_prompt(&mut h);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_prompt_window_drawing_a_new_request_during_a_short_client_off_waits_for_the_picture() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        h.state.set_output_power(&o, false);
-        h.draw_self(&mut c, t, 0xff10_2030);
-        h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "the new request armed while nothing showed"
-        );
-        let enters = c.side.enters;
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
-    }
-
-    #[test]
-    fn a_prompt_drawing_after_the_presented_frame_was_composed_waits_for_the_picture() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        let composed = crate::wake::changes(&h.state, &o);
-        h.draw_self(&mut c, t, 0xff10_2030);
-        crate::wake::queued(&mut h.state, &o, composed);
-        crate::wake::rendered(&mut h.state, &o, true, false);
-        crate::wake::presented(&mut h.state, &o);
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_shown_prompt_that_takes_the_keyboard_in_the_frame_before_a_short_client_off_waits_for_it()
-    {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (_c, editor) = window(&mut h, None, "org.example.Editor");
-        let (_p, prompt) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        h.state.focus_window(editor.id);
-        present(&mut h, &o);
-        h.state.focus_window(prompt.id);
-        assert_eq!(h.state.focused, Some(prompt.id));
-        h.state.set_output_power(&o, false);
-        h.state.set_output_power(&o, true);
-        assert!(crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_prompt_drawing_on_another_output_lets_a_short_client_off_pass() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let other = h.add_output("p", 800, 600, Some((800, 0)));
-        h.state.test_power.push((other.clone(), true));
-        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        present(&mut h, &o);
-        h.draw_self(&mut c, t, 0xff10_2030);
-        h.state.set_output_power(&other, false);
-        h.draw_self(&mut c, t, 0xff40_5060);
-        h.state.set_output_power(&other, true);
-        assert!(!crate::wake::awaits_picture(&h.state));
-    }
-
-    #[test]
-    fn a_prompt_that_takes_the_keyboard_during_a_short_client_off_waits_for_the_picture() {
         let mut h = Harness::new();
         let o = monitor(&mut h);
         h.state.set_output_power(&o, false);
@@ -1265,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_client_off_during_a_wait_does_not_cut_it_short() {
+    fn a_client_off_during_a_wait_does_not_cut_it_short() {
         let mut h = Harness::new();
         let o = monitor(&mut h);
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
@@ -1595,7 +1163,6 @@ mod tests {
         let mut h = Harness::new();
         let o = monitor(&mut h);
         h.state.set_output_power(&o, false);
-        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         open_location_prompt(&mut h);
         arm(&mut h);
         let v = &h.state.dialogs.views[0];

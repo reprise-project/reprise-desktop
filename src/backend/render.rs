@@ -168,7 +168,6 @@ pub(super) fn render(state: &mut State, head: Head) {
         }
     }
     advance(state, &output);
-    let prompts = crate::wake::changes(state, &output);
     let border = crate::captureborder::elements(state, &output);
     let (fade, fade_next) = crate::sessionfade::element(state, &output);
     let (pointer, own) =
@@ -346,7 +345,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     let water_moves = water.next_step(&output).is_some();
     let held = crate::reblur::catch_up(held, water_moves);
     let owed = crate::reblur::catch_up(owed, water_moves);
-    let flight = InFlight { started, held, feedback, pointer: false, drew, prompts: Some(prompts) };
+    let flight = InFlight { started, held, feedback, pointer: false, drew };
     let flipping = drawn && send_flip(s, modeset, flight);
     // The late glass update runs after the flip is sent, so its blur stays off this frame's path.
     let late_changed = late && glass.update_late(&mut b.renderer, scene, &output, clear);
@@ -410,7 +409,6 @@ fn render_copy(
     }
     let (pointer, own) = crate::console::pointer::drawn_on(state, source, state.pointer_location());
     let (fade, _) = crate::sessionfade::element(state, output);
-    let prompts = crate::wake::changes(state, output);
     let State {
         backend,
         scene,
@@ -463,14 +461,8 @@ fn render_copy(
     };
     drop(compositor);
     drop(elements);
-    let flight = InFlight {
-        started,
-        held: None,
-        feedback: None,
-        pointer: false,
-        drew: Drew::Scene,
-        prompts: Some(prompts),
-    };
+    let flight =
+        InFlight { started, held: None, feedback: None, pointer: false, drew: Drew::Scene };
     let flipping = drawn && send_flip(s, modeset, flight);
     if !flipping {
         let ended = match empty {
@@ -562,8 +554,7 @@ pub(super) fn pointer_frame(
     let ready = quiet && s.track.idle();
     let mut here = None;
     let ended = cursor_moved(moved, drew, |drew| {
-        let flight =
-            InFlight { started, held: None, feedback: None, pointer: true, drew, prompts: None };
+        let flight = InFlight { started, held: None, feedback: None, pointer: true, drew };
         if !s.thread.main_commits(kind, ready) {
             return send_flip(s, modeset, flight);
         }
@@ -706,9 +697,6 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     if let Some(f) = flight {
         if ok && let Some(s) = surface_mut(state, head) {
             count_frame(s, overlay, f.started, f.pointer);
-        }
-        if ok && let Some(changes) = f.prompts {
-            crate::wake::queued(state, &output, changes);
         }
         let ended = match ok {
             true => Ended::Shown(f.drew),

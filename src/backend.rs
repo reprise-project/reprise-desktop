@@ -234,8 +234,6 @@ struct InFlight {
     pointer: bool,
     /// What the frame's captures may find new.
     drew: crate::capture::Drew,
-    /// `wake::changes` when the scene frame was composed; None for a cursor-only frame.
-    prompts: Option<u64>,
 }
 
 /// Never waits: the thread holds the lock only while it runs a job, and main locks only while none
