@@ -124,12 +124,11 @@ fn every_line_of_the_example_is_a_default_and_every_switch_works() {
 }
 
 #[test]
-fn every_section_is_a_table_and_two_let_an_unknown_key_through() {
+fn every_section_is_a_table_and_one_lets_an_unknown_key_through() {
     for (key, ..) in example_lines() {
         let section = key.rsplit_once('.').map_or("", |(section, _)| section);
         let unknown = Config::parse(&file(section, "nope = 1"));
-        let lets_through = matches!(section, "remote_desktop" | "recording");
-        assert_eq!(unknown.is_ok(), lets_through, "[{section}] nope = 1");
+        assert_eq!(unknown.is_ok(), section == "recording", "[{section}] nope = 1");
         if !section.is_empty() {
             assert!(Config::parse(&format!("{section} = []\n")).is_err(), "{section} = []");
         }

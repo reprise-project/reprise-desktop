@@ -1,5 +1,4 @@
 //! `[remote_desktop]`: reprise-rdp's settings, each key described in config.example.toml.
-//! An unknown key is let through.
 
 use crate::config::read::{one_of, within};
 use crate::recording::Codec;
@@ -99,7 +98,7 @@ reprisexdg::names! {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct RemoteDesktop {
     #[serde(deserialize_with = "within::<1, 65535, _, _>")]
     pub port: u16,
@@ -122,9 +121,6 @@ pub struct RemoteDesktop {
     pub capture_border: bool,
     pub laptop_screen: LaptopScreen,
     pub second_client: SecondClient,
-    /// AVC444 codes each view on its own encoder and merges the two streams; off codes both on
-    /// one encoder.
-    pub avc444_split_encoders: bool,
     /// Whether TLS also offers X25519 and P-256 key exchange, for clients without P-384.
     pub allow_256_bit_key_exchange: bool,
 }
@@ -143,7 +139,6 @@ impl Default for RemoteDesktop {
             capture_border: false,
             laptop_screen: LaptopScreen::Lock,
             second_client: SecondClient::Join,
-            avc444_split_encoders: true,
             allow_256_bit_key_exchange: false,
         }
     }
