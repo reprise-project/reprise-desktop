@@ -1299,7 +1299,7 @@ struct Kept {
     apps: Apps,
     screensaver: screensaver::Shared,
     view: view::Shared,
-    /// [`reprisebus::view::name`]; None outside a session of our own.
+    /// [`reprisebus::view::name`]; None outside a logind session.
     view_name: Option<String>,
     /// So a notification's id is never reused by a later connection.
     next_id: Arc<AtomicU32>,
@@ -1538,7 +1538,7 @@ pub struct Names {
     pub defers: bool,
     /// False lets a later Reprise session replace a retaken tray name.
     pub keeps_tray: bool,
-    /// [`reprisebus::view::name`]; None outside a session of our own.
+    /// [`reprisebus::view::name`]; None outside a logind session.
     pub view: Option<String>,
 }
 

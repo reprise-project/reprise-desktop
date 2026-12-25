@@ -8,6 +8,7 @@ use super::pointer::click_command;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::raster::{Canvas, Rect};
+use crate::spawn::SessionEnv;
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
@@ -1274,6 +1275,15 @@ fn a_tray_item_without_tooltip_or_title_is_named_by_its_key() {
     assert_eq!(item.name(), "nm-applet");
     let titled = super::TrayItem { title: "Network".into(), ..item.clone() };
     assert_eq!(titled.name(), "Network");
+}
+
+#[test]
+fn a_text_logins_view_has_a_name() {
+    let h = crate::harness::Harness::new();
+    let session_id = Some("7".into());
+    let env = SessionEnv { logind_session: None, session_id, ..h.state.env.clone() };
+    let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
+    assert_eq!(super::names(&env).view, Some(format!("reprise.view.session{own}")));
 }
 
 #[test]
