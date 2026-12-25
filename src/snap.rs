@@ -1355,10 +1355,6 @@ mod tests {
             "size limits keep it short"
         );
         assert_eq!(zone_of(&halves, Rect::new(961, 0, 700, 990)), Some(1), "a pixel off");
-    }
-
-    #[test]
-    fn a_window_is_found_by_the_zone_it_mostly_covers() {
         let z = zl("1|1:2").zones(WORK);
         let off = Rect::new(z[1].x - 11, z[1].y, z[1].width - 5, z[1].height - 7);
         assert_eq!(zone_of(&z, off), Some(1), "a few px off after a moved split");
@@ -1483,29 +1479,14 @@ mod tests {
             (WindowId::next(), WindowId::next(), WindowId::next(), WindowId::next());
         let mut r = Recents::default();
         r.record(arr(1, "1|1", &[(0, a), (1, b)]));
-        r.record(arr(2, "1|1:2", &[(0, a), (2, me)]));
+        r.record(arr(2, "1|1:2", &[(0, a), (1, shut), (2, me)]));
         r.record(arr(3, "2|1", &[(0, shut)]));
         let open = |w: WindowId| w != shut;
         let s = r.suggestions("DP-1", me, open);
         assert_eq!(s.len(), 1, "halves are full; the shut window's entry has nobody open");
         assert_eq!(s[0].layout, zl("1|1:2"));
-        assert_eq!(s[0].filled, vec![(0, a)], "the window being snapped is left out");
+        assert_eq!(s[0].filled, vec![(0, a)], "neither the window being snapped nor the shut one");
         assert_eq!(s[0].free(), vec![1, 2]);
         assert!(r.suggestions("HDMI-A-1", me, open).is_empty(), "another output's");
-    }
-
-    #[test]
-    fn a_closed_member_leaves_the_suggestion() {
-        let (a, b, me) = (WindowId::next(), WindowId::next(), WindowId::next());
-        let mut r = Recents::default();
-        r.record(Arrangement {
-            group: 1,
-            output: "DP-1".into(),
-            layout: zl("1:2|1:2"),
-            members: vec![(0, a), (1, b)],
-        });
-        let s = r.suggestions("DP-1", me, |w| w != b);
-        assert_eq!(s[0].filled, vec![(0, a)]);
-        assert_eq!(s[0].free(), vec![1, 2, 3]);
     }
 }
