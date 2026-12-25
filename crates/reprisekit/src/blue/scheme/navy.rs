@@ -1662,24 +1662,6 @@ pub const NAVY: Scheme = Scheme {
             mark: None,
         },
     },
-    calendar_band: GreyedFaces {
-        normal: Face {
-            rim: Color::rgb(0x76, 0x8E, 0xDE),
-            inner: Color::rgb(0x76, 0x8E, 0xDE),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_NORMAL_DOWN; 0x768EDE],
-            across: stops![ramps::CALENDAR_BAND_NORMAL_ACROSS; 0x768EDE],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0x76, 0x8E, 0xDE),
-            inner: Color::rgb(0x76, 0x8E, 0xDE),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_DISABLED_DOWN; 0x768EDE],
-            across: stops![ramps::CALENDAR_BAND_DISABLED_ACROSS; 0x768EDE],
-            mark: None,
-        },
-    },
     toolbar_button: ToolbarFaces {
         hot: Face {
             rim: Color::rgb(0xCC, 0xCC, 0xC1),
@@ -1826,24 +1808,6 @@ pub const NAVY: Scheme = Scheme {
             halo: None,
             down: stops![0.025: 0xEDECD7, 0.825: 0xEDECD7, 0.975: 0xC9C6B6],
             across: stops![ramps::HEADER_FILLER_NORMAL_ACROSS; 0xEDECD7],
-            mark: None,
-        },
-    },
-    header_sort_arrow: HeaderSortArrowFaces {
-        normal: Face {
-            rim: Color::rgb(0xAA, 0xA7, 0x96),
-            inner: Color::rgb(0xAA, 0xA7, 0x96),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_NORMAL_DOWN; 0xAAA796],
-            across: stops![ramps::HEADER_SORT_ARROW_NORMAL_ACROSS; 0xAAA796],
-            mark: None,
-        },
-        checked: Face {
-            rim: Color::rgb(0xAA, 0xA7, 0x96),
-            inner: Color::rgb(0xAA, 0xA7, 0x96),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_CHECKED_DOWN; 0xAAA796],
-            across: stops![ramps::HEADER_SORT_ARROW_CHECKED_ACROSS; 0xAAA796],
             mark: None,
         },
     },

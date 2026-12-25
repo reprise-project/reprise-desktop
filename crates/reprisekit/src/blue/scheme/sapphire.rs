@@ -1678,24 +1678,6 @@ pub const SAPPHIRE: Scheme = Scheme {
             mark: None,
         },
     },
-    calendar_band: GreyedFaces {
-        normal: Face {
-            rim: Color::rgb(0x6F, 0xA1, 0xD9),
-            inner: Color::rgb(0x6F, 0xA1, 0xD9),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_NORMAL_DOWN; 0x6FA1D9],
-            across: stops![ramps::CALENDAR_BAND_NORMAL_ACROSS; 0x6FA1D9],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0x6F, 0xA1, 0xD9),
-            inner: Color::rgb(0x6F, 0xA1, 0xD9),
-            halo: None,
-            down: stops![ramps::CALENDAR_BAND_DISABLED_DOWN; 0x6FA1D9],
-            across: stops![ramps::CALENDAR_BAND_DISABLED_ACROSS; 0x6FA1D9],
-            mark: None,
-        },
-    },
     toolbar_button: ToolbarFaces {
         hot: Face {
             rim: Color::rgb(0xCD, 0xCC, 0xD0),
@@ -1842,24 +1824,6 @@ pub const SAPPHIRE: Scheme = Scheme {
             halo: None,
             down: stops![0.025: 0xFFFFFF, 0.925: 0xFFFFFF, 0.975: 0xDEDEDF],
             across: stops![ramps::HEADER_FILLER_NORMAL_ACROSS; 0xFFFFFF],
-            mark: None,
-        },
-    },
-    header_sort_arrow: HeaderSortArrowFaces {
-        normal: Face {
-            rim: Color::rgb(0xA7, 0xA6, 0xAA),
-            inner: Color::rgb(0xA7, 0xA6, 0xAA),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_NORMAL_DOWN; 0xA7A6AA],
-            across: stops![ramps::HEADER_SORT_ARROW_NORMAL_ACROSS; 0xA7A6AA],
-            mark: None,
-        },
-        checked: Face {
-            rim: Color::rgb(0xA7, 0xA6, 0xAA),
-            inner: Color::rgb(0xA7, 0xA6, 0xAA),
-            halo: None,
-            down: stops![ramps::HEADER_SORT_ARROW_CHECKED_DOWN; 0xA7A6AA],
-            across: stops![ramps::HEADER_SORT_ARROW_CHECKED_ACROSS; 0xA7A6AA],
             mark: None,
         },
     },
