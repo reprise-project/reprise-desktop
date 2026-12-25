@@ -842,14 +842,14 @@ pub struct AppIndex {
     apps: Vec<reprisefs::apps::AppEntry>,
     scan: Option<Job<Vec<reprisefs::apps::AppEntry>>>,
     waited: bool,
-    /// The process's watch on the applications folders, and the last of its scans taken in.
+    /// The watch on the applications folders, and the last of its scans taken in.
     rescan: Option<(std::sync::Arc<AppsWatch>, u64)>,
     /// Ids taken in from a scan that lacked a folder, which a later scan may override or mask.
     provisional: std::collections::HashSet<reprisefs::apps::DesktopId>,
 }
 
-/// One inotify watch on the applications folders for all of a process's windows. Each folder is
-/// walked, watched and scanned on its own thread, so one on a dead mount holds only itself.
+/// The window's inotify watch on the applications folders. Each folder is walked, watched and
+/// scanned on its own thread, so one on a dead mount holds only itself.
 pub(crate) struct AppsWatch {
     dirs: Vec<PathBuf>,
     scan: fn(&Path) -> reprisefs::apps::DirApps,
@@ -859,12 +859,9 @@ pub(crate) struct AppsWatch {
     armed: std::sync::Mutex<Vec<(PathBuf, Option<std::ffi::OsString>)>>,
     /// Per folder of `dirs`.
     each: std::sync::Mutex<Vec<AppsDir>>,
-    started: std::sync::Once,
     /// The count of scans, the programs of all folders' last scans, and whether every folder had one.
     found: std::sync::Mutex<(u64, std::sync::Arc<Vec<reprisefs::apps::AppEntry>>, bool)>,
     scanned: std::sync::Condvar,
-    /// Whether a window's first wait for every folder ran out, so later windows skip it.
-    waited_out: std::sync::atomic::AtomicBool,
 }
 
 /// Where [`AppsWatch`] finds a Wine that brings no entry.
@@ -899,16 +896,12 @@ impl AppsWatch {
             wine,
             watch: Default::default(),
             armed: Default::default(),
-            started: std::sync::Once::new(),
             found: Default::default(),
             scanned: Default::default(),
-            waited_out: Default::default(),
         });
         let weak = std::sync::Arc::downgrade(&apps);
         reprisefs::apps::when_linked_folder_answers(move |_| {
-            if let Some(apps) = weak.upgrade()
-                && apps.started.is_completed()
-            {
+            if let Some(apps) = weak.upgrade() {
                 apps.rescan();
             }
         });
@@ -920,27 +913,6 @@ impl AppsWatch {
         })?;
         *reprisebus::mutex::lock(&apps.watch) = Some(watch);
         Ok(apps)
-    }
-
-    /// The process's watch on [`reprisefs::apps::default_dirs`], started by the first call.
-    fn shared() -> Option<std::sync::Arc<AppsWatch>> {
-        static WATCH: std::sync::OnceLock<Option<std::sync::Arc<AppsWatch>>> =
-            std::sync::OnceLock::new();
-        let watch = WATCH.get_or_init(|| {
-            let dirs = reprisefs::apps::default_dirs();
-            let wine = WineLookup {
-                folders: Box::new(reprisefs::wine::watched_folders),
-                entry: Box::new(reprisefs::wine::entry),
-            };
-            match AppsWatch::new(dirs, reprisefs::apps::scan_dir, wine) {
-                Ok(watch) => Some(watch),
-                Err(e) => {
-                    log::warn!("explorer: no watch on the applications folders: {e}");
-                    None
-                }
-            }
-        });
-        watch.clone()
     }
 
     /// Starts a scan of each folder whose thread is not running, and has each running one scan
@@ -1026,9 +998,9 @@ impl AppsWatch {
         again
     }
 
-    /// The programs once every folder was scanned, starting the scans on the first call.
+    /// The programs once every folder was scanned, by the scans it starts.
     fn all_scanned(self: &std::sync::Arc<Self>) -> Vec<reprisefs::apps::AppEntry> {
-        self.started.call_once(|| self.rescan());
+        self.rescan();
         let mut found = reprisebus::mutex::lock(&self.found);
         while !found.2 {
             found = self.scanned.wait(found).unwrap_or_else(|e| e.into_inner());
@@ -1093,46 +1065,37 @@ impl AppIndex {
     /// The programs in [`reprisefs::apps::default_dirs`], with those installed since taken in by
     /// [`AppIndex::ready`].
     fn installed(wake: &repriseapp::Waker) -> AppIndex {
-        use reprisefs::apps::{default_dirs, scan};
-        match AppsWatch::shared() {
-            Some(watch) => AppIndex::watching(wake, watch),
-            None => AppIndex::scanning(wake, || scan(&default_dirs())),
+        use reprisefs::apps::{default_dirs, scan, scan_dir};
+        let wine = WineLookup {
+            folders: Box::new(reprisefs::wine::watched_folders),
+            entry: Box::new(reprisefs::wine::entry),
+        };
+        match AppsWatch::new(default_dirs(), scan_dir, wine) {
+            Ok(watch) => AppIndex::watching(wake, watch),
+            Err(e) => {
+                log::warn!("no watch on the applications folders: {e}");
+                AppIndex::scanning(wake, || scan(&default_dirs()))
+            }
         }
     }
 
-    /// The programs in `watch`'s folders once each was scanned (not waited for while a window's
-    /// wait ran out on one), then the watch's scans after each change.
+    /// The programs in `watch`'s folders once each was scanned, then the watch's scans after each
+    /// change.
     pub(crate) fn watching(wake: &repriseapp::Waker, watch: std::sync::Arc<AppsWatch>) -> AppIndex {
-        let stalled = watch.waited_out.load(std::sync::atomic::Ordering::Relaxed)
-            && !reprisebus::mutex::lock(&watch.found).2;
         let first = watch.clone();
-        let index = if stalled {
-            AppIndex::from(Vec::new())
-        } else {
-            AppIndex::scanning(wake, move || first.all_scanned())
-        };
+        let index = AppIndex::scanning(wake, move || first.all_scanned());
         AppIndex { rescan: Some((watch, 0)), ..index }
     }
 
-    /// [`AppIndex::land`], waiting [`repriseapp::listjob::WAIT`] for the scan the first time unless
-    /// a window's wait already ran out, then the watch's latest scan when it is newer.
+    /// [`AppIndex::land`], waiting [`repriseapp::listjob::WAIT`] for the scan the first time, then
+    /// the watch's latest scan when it is newer.
     pub(crate) fn ready(&mut self) {
-        let landed = self.land();
-        let watch = self.rescan.as_ref().map(|(w, _)| w.clone());
-        let waited_out = |w: &AppsWatch| w.waited_out.load(std::sync::atomic::Ordering::Relaxed);
-        if !landed
+        if !self.land()
             && !std::mem::replace(&mut self.waited, true)
-            && !watch.as_deref().is_some_and(waited_out)
             && let Some(scan) = &self.scan
+            && let Some(found) = scan.wait(repriseapp::listjob::WAIT)
         {
-            match scan.wait(repriseapp::listjob::WAIT) {
-                Some(found) => self.merge(found, true),
-                None => {
-                    if let Some(w) = &watch {
-                        w.waited_out.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                }
-            }
+            self.merge(found, true);
         }
         if let Some((watch, seen)) = &mut self.rescan
             && let Some((found, complete)) = watch.found_since(seen)
