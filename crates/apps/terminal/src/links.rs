@@ -69,7 +69,7 @@ pub fn target(uri: &str, host: &str) -> Option<Target> {
             Some(Target::Uri(uri.into()))
         }
         "mailto" if !rest.is_empty() => Some(Target::Uri(uri.into())),
-        "file" => cwd::osc7_path(&format!("file:{rest}"), host).map(Target::File),
+        "file" => cwd::file_uri_path(&format!("file:{rest}"), host).map(Target::File),
         _ => None,
     }
 }

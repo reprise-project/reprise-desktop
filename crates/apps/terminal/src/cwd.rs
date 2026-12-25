@@ -1,10 +1,9 @@
-//! Where a tab's shell is and what runs in its foreground, from `/proc` and the shell's OSC 7.
+//! Where a tab's shell is and what runs in its foreground, from `/proc`.
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::AsRawFd;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::escapes;
@@ -153,7 +152,7 @@ pub fn command(comm: &str, args: &[String]) -> String {
 }
 
 /// The directory a `file://host/path` URI names, when `host` is empty, `localhost` or `local`.
-pub fn osc7_path(uri: &str, local: &str) -> Option<PathBuf> {
+pub fn file_uri_path(uri: &str, local: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let (host, path) = rest.split_at(rest.find('/')?);
     if !(host.is_empty() || host == "localhost" || host == local) {
@@ -182,28 +181,15 @@ pub fn osc7_path(uri: &str, local: &str) -> Option<PathBuf> {
     Some(std::ffi::OsString::from_vec(out).into())
 }
 
-/// None unless `path` is `shell_cwd` itself: a host reached through ssh reports its own
-/// directories, which this machine may also have.
-pub fn osc7_dir(path: PathBuf, shell_cwd: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::MetadataExt;
-    let (at, cwd) = (std::fs::metadata(&path).ok()?, std::fs::metadata(shell_cwd).ok()?);
-    (at.is_dir() && at.dev() == cwd.dev() && at.ino() == cwd.ino()).then_some(path)
-}
-
 /// A dead network mount never answers. Tests stat only local folders, which a loaded machine may
 /// still answer past 200 ms.
 const CHECK_WAIT: Duration =
     if cfg!(test) { Duration::from_secs(30) } else { Duration::from_millis(200) };
 
-/// `reported`, the shell's last OSC 7, when that is its own directory, else the shell's; home when
-/// the stat takes past [`CHECK_WAIT`].
-pub fn start_dir(reported: Option<PathBuf>, pid: u32) -> Option<PathBuf> {
-    let found = within(CHECK_WAIT, move || {
-        let shell = PathBuf::from(format!("/proc/{pid}/cwd"));
-        let named = reported.and_then(|p| osc7_dir(p, &shell));
-        named.or_else(|| cwd_of(pid).filter(|d| d.is_dir()))
-    });
-    found.unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+/// The folder `pid` is in while it still exists; home when the stat takes past [`CHECK_WAIT`].
+pub fn start_dir(pid: u32) -> Option<PathBuf> {
+    within(CHECK_WAIT, move || cwd_of(pid).filter(|d| d.is_dir()))
+        .unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from))
 }
 
 /// None past [`CHECK_WAIT`] too.
@@ -220,33 +206,22 @@ fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'sta
     rx.recv_timeout(wait).ok()
 }
 
-/// The PTY's reader. It keeps the last OSC 7 path in `cwd` unchecked: this thread also writes the
-/// keys, so it touches no file system.
+/// The PTY's reader. Its thread also writes the keys, so it touches no file system.
 pub struct Reader {
     file: File,
-    /// An OSC 7 counts only while the tab's shell holds the foreground.
-    leader: Leader,
     filter: escapes::Filter,
     /// What the filter passed on; `out[sent..]` did not fit the caller's buffer yet.
     out: Vec<u8>,
     sent: usize,
-    host: String,
-    cwd: Arc<Mutex<Option<PathBuf>>>,
 }
 
 impl Reader {
-    pub fn new(file: File, leader: Leader, host: String, cwd: Arc<Mutex<Option<PathBuf>>>) -> Self {
-        Reader { file, leader, filter: Default::default(), out: Vec::new(), sent: 0, host, cwd }
+    pub fn new(file: File) -> Self {
+        Reader { file, filter: Default::default(), out: Vec::new(), sent: 0 }
     }
 
     pub fn opened(&self) -> Arc<std::sync::atomic::AtomicUsize> {
         self.filter.opened()
-    }
-
-    fn shell_in_front(&self) -> bool {
-        // SAFETY: tcgetpgrp only reads the foreground group of the open PTY master `file` holds.
-        let pgrp = unsafe { libc::tcgetpgrp(self.file.as_raw_fd()) };
-        u32::try_from(pgrp).is_ok_and(|g| g == self.leader.shell_under(g))
     }
 }
 
@@ -258,13 +233,7 @@ impl Read for Reader {
             let n = self.file.read(buf)?;
             self.out.clear();
             self.sent = 0;
-            let uri = self.filter.feed(&buf[..n], &mut self.out);
-            if let Some(uri) = uri
-                && self.shell_in_front()
-                && let Some(path) = osc7_path(&uri, &self.host)
-            {
-                *self.cwd.lock().unwrap() = Some(path);
-            }
+            self.filter.feed(&buf[..n], &mut self.out);
         }
         let n = buf.len().min(self.out.len() - self.sent);
         buf[..n].copy_from_slice(&self.out[self.sent..][..n]);
@@ -359,9 +328,7 @@ mod tests {
     }
 
     fn reader(rx: std::os::unix::net::UnixStream) -> Reader {
-        let file = File::from(std::os::fd::OwnedFd::from(rx));
-        let leader = Leader { pid: 0, runs: Runs::Shell };
-        Reader::new(file, leader, String::new(), Default::default())
+        Reader::new(File::from(std::os::fd::OwnedFd::from(rx)))
     }
 
     #[test]
@@ -405,39 +372,6 @@ mod tests {
         assert_eq!(got, sent, "a 4-byte buffer takes every waiting byte");
     }
 
-    /// The PTY thread also writes the keys typed: a stat on a dead mount would freeze the tab.
-    #[test]
-    fn the_reader_keeps_an_osc7_unchecked() {
-        use alacritty_terminal::event::WindowSize;
-        use alacritty_terminal::tty::{self, Options, Shell};
-        let script = r"printf '\033]7;file:///nonexistent-reprise\007'; exec sleep 5";
-        let options = Options {
-            shell: Some(Shell::new("/bin/sh".into(), vec!["-c".into(), script.into()])),
-            working_directory: None,
-            drain_on_exit: false,
-            env: Default::default(),
-        };
-        let size = WindowSize { num_lines: 24, num_cols: 80, cell_width: 8, cell_height: 16 };
-        let pty = tty::new(&options, size, 0).unwrap();
-        let cwd = Arc::new(Mutex::new(None));
-        let file = pty.file().try_clone().unwrap();
-        let leader = Leader { pid: pty.child().id(), runs: Runs::Shell };
-        let mut r = Reader::new(file, leader, String::new(), cwd.clone());
-        let mut buf = [0u8; 256];
-        for _ in 0..500 {
-            if cwd.lock().unwrap().is_some() {
-                break;
-            }
-            match r.read(&mut buf) {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                Err(_) => break,
-                Ok(_) => {}
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(*cwd.lock().unwrap(), Some("/nonexistent-reprise".into()));
-    }
-
     #[test]
     fn a_check_past_its_wait_gives_up() {
         let slow = || std::thread::sleep(Duration::from_secs(1));
@@ -446,33 +380,12 @@ mod tests {
     }
 
     #[test]
-    fn osc7_paths_are_local_and_decoded() {
-        let p = |u: &str| osc7_path(u, "box");
+    fn file_uris_are_local_and_decoded() {
+        let p = |u: &str| file_uri_path(u, "box");
         assert_eq!(p("file://box/home/u"), Some("/home/u".into()));
         assert_eq!(p("file:///tmp"), Some("/tmp".into()));
         assert_eq!(p("file://localhost/a%20b"), Some("/a b".into()));
         assert_eq!(p("file://other/home/u"), None, "another machine's path");
         assert_eq!(p("http://box/x"), None);
-    }
-
-    #[test]
-    fn an_osc7_counts_only_for_the_directory_the_shell_is_in() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (here, other) = (tmp.path().join("here"), tmp.path().join("other"));
-        std::fs::create_dir(&here).unwrap();
-        std::fs::create_dir(&other).unwrap();
-        let link = tmp.path().join("link");
-        std::os::unix::fs::symlink(&here, &link).unwrap();
-        let at = |uri: String| osc7_path(&uri, "box").and_then(|p| osc7_dir(p, &here));
-        let (h, o, l) = (here.display(), other.display(), link.display());
-        assert_eq!(at(format!("file://{h}")), Some(here.clone()));
-        assert_eq!(at(format!("file://box{l}")), Some(link.clone()), "a link keeps its name");
-        assert_eq!(
-            at(format!("file://{o}")),
-            None,
-            "a directory the shell is not in, as an ssh host reports"
-        );
-        assert_eq!(at(format!("file://{h}/gone")), None, "a missing directory");
-        assert_eq!(at(format!("file://elsewhere{h}")), None, "another machine");
     }
 }

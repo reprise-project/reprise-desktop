@@ -190,8 +190,6 @@ pub struct Tab {
     reflow: Cell<Option<crate::reflow::Held>>,
     exit: Option<i32>,
     leader: Leader,
-    /// The directory the shell last reported with OSC 7, unchecked.
-    osc7: Arc<Mutex<Option<PathBuf>>>,
     /// The OSC 8 links the PTY thread passed on since the last [`links::sweep`].
     links: Arc<AtomicUsize>,
     search: RefCell<Option<Search>>,
@@ -238,9 +236,7 @@ impl Tab {
         let window = window_size(size, cell);
         let pty = tty::new(&options, window, 0)?;
         let leader = Leader { pid: pty.child().id(), runs: launch.runs };
-        let osc7 = Arc::new(Mutex::new(None));
-        let reader =
-            cwd::Reader::new(pty.file().try_clone()?, leader, cwd::hostname(), osc7.clone());
+        let reader = cwd::Reader::new(pty.file().try_clone()?);
         let links = reader.opened();
         let pty = Watched { pty, reader };
         let inbox = Arc::new(Mutex::new(Inbox::default()));
@@ -264,7 +260,6 @@ impl Tab {
             reflow: Cell::new(None),
             exit: None,
             leader,
-            osc7,
             links,
             #[cfg(test)]
             written: RefCell::default(),
@@ -278,7 +273,7 @@ impl Tab {
 
     /// The directory a new tab opened from this one starts in ([`cwd::start_dir`]).
     pub fn cwd(&self) -> Option<PathBuf> {
-        cwd::start_dir(self.osc7.lock().unwrap().clone(), self.leader.at_work())
+        cwd::start_dir(self.leader.at_work())
     }
 
     /// The shell's own, read without touching its file system; None once the shell ended.

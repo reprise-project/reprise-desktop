@@ -1,5 +1,5 @@
 //! Filters the PTY's output for vte 0.15's parser, whose states it follows: drops overlong OSCs,
-//! cuts overlong titles, ends OSC 8 links past their caps and picks out OSC 7.
+//! cuts overlong titles, and ends OSC 8 links past their caps.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,9 +50,8 @@ impl Filter {
         self.links.clone()
     }
 
-    /// `out` grows by at most `input.len()` and the held bytes. Returns the last OSC 7's URI.
-    pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) -> Option<String> {
-        let mut found = None;
+    /// `out` grows by at most `input.len()` and the held bytes.
+    pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) {
         let mut i = 0;
         while i < input.len() {
             match self.state {
@@ -72,12 +71,9 @@ impl Filter {
             if i == input.len() {
                 break;
             }
-            if let Some(uri) = self.byte(input[i], out) {
-                found = Some(uri);
-            }
+            self.byte(input[i], out);
             i += 1;
         }
-        found
     }
 
     /// How much of `input`, from Ground, passes on unchanged: text and the start of each escape but
@@ -93,7 +89,7 @@ impl Filter {
         }
     }
 
-    fn byte(&mut self, b: u8, out: &mut Vec<u8>) -> Option<String> {
+    fn byte(&mut self, b: u8, out: &mut Vec<u8>) {
         match &mut self.state {
             State::Ground => self.escape(out),
             State::Esc => match b {
@@ -113,14 +109,10 @@ impl Filter {
             },
             State::Osc => match b {
                 0x07 | 0x18 | 0x1a | ESC => {
-                    let uri = self.held[2..]
-                        .strip_prefix(b"7;")
-                        .map(|u| String::from_utf8_lossy(u).into_owned());
                     self.link();
                     self.cut_title();
                     out.append(&mut self.held);
                     self.end_osc(b, out);
-                    return uri;
                 }
                 _ if osc_skips(b) => {}
                 _ if self.held.len() - 2 < OSC_MAX => self.held.push(b),
@@ -155,7 +147,6 @@ impl Filter {
                 _ => {}
             },
         }
-        None
     }
 
     /// Counts the held OSC 8 open, or makes it the link's end past a cap.
@@ -404,23 +395,5 @@ mod tests {
             let osc = [before, &long[..], &b"after"[..]].concat();
             assert_eq!(first_line(&osc), "after", "{what} then a long OSC");
         }
-    }
-
-    #[test]
-    fn osc7_found_across_chunks_with_either_terminator() {
-        let mut f = Filter::default();
-        let mut out = Vec::new();
-        assert_eq!(f.feed(b"hi \x1b]0;title\x07 \x1b]7;file://h", &mut out), None);
-        assert_eq!(
-            f.feed(b"/x\x1b", &mut out),
-            Some("file://h/x".into()),
-            "an ESC ends an OSC, as in vte"
-        );
-        assert_eq!(f.feed(b"\\ more", &mut out), None);
-        assert_eq!(
-            f.feed(b"\x1b]7;file:///a\x07\x1b]7;file:///b\x07", &mut out),
-            Some("file:///b".into())
-        );
-        assert_eq!(f.feed(b"\x1b[31m\x1b]70;x\x07", &mut out), None, "OSC 70 is not OSC 7");
     }
 }

@@ -342,51 +342,6 @@ fn new_tab_inherits_cwd() {
     assert_eq!(t.w.tabs.list.len(), 2, "Ctrl+Shift+T opens a tab");
     assert_eq!(t.w.tabs.strip.open, 1);
     until("the new tab starts in /", || t.w.tabs.list[1].cwd().as_deref() == Some(Path::new("/")));
-
-    let tmp = tempfile::tempdir().unwrap();
-    let link = tmp.path().join("usr");
-    std::os::unix::fs::symlink("/usr", &link).unwrap();
-    let l = link.display();
-    let osc7 = format!("cd {l} && printf '\\033]7;file://localhost{l}\\007'; exec cat");
-    t.spawn_tab(&launch(&["/bin/sh", "-c", &osc7]), None).unwrap();
-    until("the shell reports its directory by the link's name", || {
-        t.w.tabs.list[2].cwd() == Some(link.clone())
-    });
-    assert_eq!(cwd::cwd_of(t.w.tabs.list[2].pid()).as_deref(), Some(Path::new("/usr")));
-    t.new_tab(&Choice::Shell, &mut ctx);
-    until("the tab opened from it starts in /usr", || {
-        t.w.tabs.list[3].cwd().as_deref() == Some(Path::new("/usr"))
-    });
-}
-
-fn cwd_when_done(t: &mut Terminal, ctx: &mut Ctx, tab: usize) -> Option<std::path::PathBuf> {
-    until("the title after the OSC 7 arrives", || {
-        t.event(MAIN, Event::Wake, ctx);
-        t.w.tabs.list[tab].title() == "done"
-    });
-    t.w.tabs.list[tab].cwd()
-}
-
-#[test]
-fn an_osc7_from_a_program_other_than_the_shell_is_ignored() {
-    let mut ctx = test_ctx();
-    let tmp = tempfile::tempdir().unwrap();
-    let link = tmp.path().join("here");
-    std::os::unix::fs::symlink(std::env::current_dir().unwrap(), &link).unwrap();
-    let l = link.display();
-    let child = format!("printf '\\033]7;file://{l}\\007\\033]0;done\\007'; sleep 5");
-    let mut t = terminal(&["/bin/sh", "-c", &format!("set -m; sh -c \"{child}\"")]);
-    let shell = cwd::cwd_of(t.w.tabs.list[0].pid());
-    assert_eq!(cwd_when_done(&mut t, &mut ctx, 0), shell, "not the link's name");
-}
-
-#[test]
-fn an_osc7_naming_no_directory_falls_back_to_the_shell_s() {
-    let mut ctx = test_ctx();
-    let script = "printf '\\033]7;file:///nonexistent-reprise\\007\\033]0;done\\007'; exec cat";
-    let mut t = terminal(&["/bin/sh", "-c", script]);
-    let shell = cwd::cwd_of(t.w.tabs.list[0].pid());
-    assert_eq!(cwd_when_done(&mut t, &mut ctx, 0), shell);
 }
 
 #[test]
