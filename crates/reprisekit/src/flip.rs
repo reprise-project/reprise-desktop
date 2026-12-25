@@ -6,6 +6,9 @@
 //! front card and a card between -1 and 0 is on its way from front to back, so animating `pos`
 //! between whole numbers rolls the stack. Hosts draw each card's picture through the inverse of its
 //! [`Homography`].
+//!
+//! The cards stand on one path: at step `p` a card's bottom-left corner lands on the screen at
+//! `FAR + (FRONT - FAR) * SHRINK^p`, each axis on its own.
 
 use crate::raster::Rect;
 
@@ -70,72 +73,38 @@ impl Homography {
     }
 }
 
-/// The stack's shape, in fractions of the area so it holds at any size.
-///
-/// The cards stand on one path that recedes up and to the left of the
-/// front. At path step `p` a card's bottom-left corner lands on the
-/// screen at `far + (front - far) · shrink^p` (each axis on its own, in
-/// area widths and heights), so every step moves `shrink` of the one
-/// before, and it stands `back.0 + back.1 · p` area heights behind the
-/// screen, a window `wide_back` further for each area width it is wide.
-/// The eye looks at the area's centre from `focal` area heights away.
-///
-/// Up to `full` cards take one step each; more share the run from a
-/// front pushed `spread · √(cards - full)` steps forward to step
-/// `far_step`, so a long stack packs tighter and starts nearer. `shown`
-/// cards are drawn, the last fading; past them nothing.
-///
-/// A `w` wide window is drawn at `scale / (1 + w / (squeeze · area
-/// width))` of its size at the front: every window shrinks, wide ones
-/// more. Each card leans `tilt` degrees in its own plane (its bottom
-/// toward the right), tips its top `pitch` degrees toward the eye, and
-/// turns `yaw` degrees about its upright left edge, its right edge away.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Geometry {
-    pub focal: f64,
-    pub front: (f64, f64),
-    pub far: (f64, f64),
-    pub shrink: (f64, f64),
-    pub back: (f64, f64),
-    pub wide_back: f64,
-    pub scale: f64,
-    pub squeeze: f64,
-    pub yaw: f64,
-    pub tilt: f64,
-    pub pitch: f64,
-    pub full: usize,
-    pub spread: f64,
-    pub far_step: f64,
-    pub shown: usize,
-}
+/// The eye's distance from the area's centre, in area heights.
+const FOCAL: f64 = 1.61;
+/// Where the path starts and ends, and each step's share of the one before; in area widths, heights.
+const FRONT: (f64, f64) = (0.456, 0.791);
+const FAR: (f64, f64) = (0.016, 0.406);
+const SHRINK: (f64, f64) = (0.653, 0.525);
+/// How far behind the screen the front stands and each step adds, in area heights; an area width of
+/// window adds [`WIDE_BACK`].
+const BACK: (f64, f64) = (0.315, 0.402);
+const WIDE_BACK: f64 = -0.234;
+/// A window's size at the front: `SCALE / (1 + width / (SQUEEZE * area width))` of its own.
+const SCALE: f64 = 0.71;
+const SQUEEZE: f64 = 2.48;
+/// Degrees, as in [`Pose`].
+const YAW: f64 = 26.0;
+const TILT: f64 = -2.16;
+const PITCH: f64 = 10.6;
+/// Up to this many cards take one step each.
+const FULL: usize = 5;
+/// More start `SPREAD * sqrt(cards - FULL)` steps forward and end at step [`FAR_STEP`].
+const SPREAD: f64 = 0.11;
+const FAR_STEP: f64 = 4.2;
+/// Cards drawn, the last fading.
+const SHOWN: usize = 10;
 
-pub const GEOMETRY: Geometry = Geometry {
-    focal: 1.61,
-    front: (0.456, 0.791),
-    far: (0.016, 0.406),
-    shrink: (0.653, 0.525),
-    back: (0.315, 0.402),
-    wide_back: -0.234,
-    scale: 0.71,
-    squeeze: 2.48,
-    yaw: 26.0,
-    tilt: -2.16,
-    pitch: 10.6,
-    full: 5,
-    spread: 0.11,
-    far_step: 4.2,
-    shown: 10,
-};
-
-impl Geometry {
-    fn step(&self, n: usize, depth: f64) -> f64 {
-        let m = n.min(self.shown);
-        if m <= self.full {
-            return depth;
-        }
-        let start = -self.spread * ((m - self.full) as f64).sqrt();
-        start + depth * (self.far_step - start) / (m - 1) as f64
+fn step(n: usize, depth: f64) -> f64 {
+    let m = n.min(SHOWN);
+    if m <= FULL {
+        return depth;
     }
+    let start = -SPREAD * ((m - FULL) as f64).sqrt();
+    start + depth * (FAR_STEP - start) / (m - 1) as f64
 }
 
 /// Entry `entry` at `depth` (0 front, below 0 leaving). `to_screen` maps its picture of `size`
@@ -151,8 +120,8 @@ pub struct Card {
 }
 
 /// Back to front (draw order). Cards past the tail or fully faded are not drawn.
-pub fn layout(area: Rect, sizes: &[(i32, i32)], pos: f64, g: &Geometry) -> Vec<Card> {
-    fly(area, sizes, &vec![None; sizes.len()], 0, pos, 1.0, g)
+pub fn layout(area: Rect, sizes: &[(i32, i32)], pos: f64) -> Vec<Card> {
+    fly(area, sizes, &vec![None; sizes.len()], 0, pos, 1.0)
 }
 
 /// The cards on their way between the desktop and the stack, back to front: `out` 0 is every window
@@ -167,7 +136,6 @@ pub fn fly(
     top: usize,
     pos: f64,
     out: f64,
-    g: &Geometry,
 ) -> Vec<Card> {
     let n = sizes.len();
     let mut cards: Vec<(f64, Card)> = sizes
@@ -175,8 +143,8 @@ pub fn fly(
         .enumerate()
         .filter_map(|(k, &size)| {
             let depth = depth(k, n, pos);
-            let (place, stacked) = place(depth, n, g);
-            let pose = Pose::stack(area, size, place, n, g);
+            let (place, stacked) = place(depth, n);
+            let pose = Pose::stack(area, size, place, n);
             let (pose, alpha) = match flat.get(k).copied().flatten() {
                 Some(r) => (
                     Pose::flat(r).lerp(&pose, out),
@@ -186,7 +154,7 @@ pub fn fly(
             };
             (alpha > 0.0).then(|| {
                 let rank = if k == top { -1.0 } else { k as f64 };
-                let to_screen = pose.homography(area, size, g);
+                let to_screen = pose.homography(area, size);
                 let card = Card {
                     entry: k,
                     depth,
@@ -206,10 +174,10 @@ pub fn fly(
 /// The most screen pixels a pixel of a `size` picture takes anywhere in the stack [`layout`] draws
 /// in `area`: a card drawn only there needs its picture at no more than this share of its size. On
 /// its way to or from the desktop ([`Pose::flat`]) a card reaches 1.
-pub fn stack_scale(area: Rect, size: (i32, i32), g: &Geometry) -> f64 {
+pub fn stack_scale(area: Rect, size: (i32, i32)) -> f64 {
     // A card is last seen half a step forward of the front, as it leaves; the perspective
     // scale of a plane peaks at a corner.
-    let m = Pose::stack(area, size, -0.5, 1, g).homography(area, size, g);
+    let m = Pose::stack(area, size, -0.5, 1).homography(area, size);
     let (w, h) = (f64::from(size.0), f64::from(size.1));
     [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
         .iter()
@@ -297,10 +265,10 @@ fn depth(k: usize, n: usize, pos: f64) -> f64 {
 
 /// A card's depth on the path and its opacity. A card leaving the front (depth -1 to 0) fades out
 /// in the first half of its step, moving on forward, and fades in at the back in the second. With
-/// more than `shown` cards the last shown one is half faded and the ones behind it are not drawn.
-fn place(depth: f64, n: usize, g: &Geometry) -> (f64, f32) {
+/// more than [`SHOWN`] cards the last shown one is half faded and the ones behind it are not drawn.
+fn place(depth: f64, n: usize) -> (f64, f32) {
     let tail = |d: f64| {
-        if n <= g.shown { 1.0 } else { ((g.shown as f64 - d) / 2.0).clamp(0.0, 1.0) }
+        if n <= SHOWN { 1.0 } else { ((SHOWN as f64 - d) / 2.0).clamp(0.0, 1.0) }
     };
     if depth >= 0.0 {
         return (depth, tail(depth) as f32);
@@ -345,18 +313,18 @@ impl Pose {
         }
     }
 
-    pub fn stack(area: Rect, size: (i32, i32), depth: f64, n: usize, g: &Geometry) -> Pose {
+    pub fn stack(area: Rect, size: (i32, i32), depth: f64, n: usize) -> Pose {
         let (aw, ah) = (f64::from(area.width), f64::from(area.height));
         let (cx, cy) = (f64::from(area.x) + aw / 2.0, f64::from(area.y) + ah / 2.0);
         let w = f64::from(size.0);
-        let p = g.step(n, depth);
+        let p = step(n, depth);
         let on_screen = |front: f64, far: f64, shrink: f64| far + (front - far) * shrink.powf(p);
-        let sx = f64::from(area.x) + on_screen(g.front.0, g.far.0, g.shrink.0) * aw;
-        let sy = f64::from(area.y) + on_screen(g.front.1, g.far.1, g.shrink.1) * ah;
-        let eye = g.focal * ah;
-        let wide = g.wide_back * w / aw;
-        let z = -(g.back.0 + g.back.1 * p + wide) * ah;
-        let front_z = -(g.back.0 + wide) * ah;
+        let sx = f64::from(area.x) + on_screen(FRONT.0, FAR.0, SHRINK.0) * aw;
+        let sy = f64::from(area.y) + on_screen(FRONT.1, FAR.1, SHRINK.1) * ah;
+        let eye = FOCAL * ah;
+        let wide = WIDE_BACK * w / aw;
+        let z = -(BACK.0 + BACK.1 * p + wide) * ah;
+        let front_z = -(BACK.0 + wide) * ah;
         // Back along the eye's ray from where the corner lands on the
         // screen to its depth; the scale is the front's, at the depth the
         // window would stand in front.
@@ -365,10 +333,10 @@ impl Pose {
             x: cx + (sx - cx) * k,
             y: cy + (sy - cy) * k,
             z,
-            scale: g.scale / (1.0 + w / (g.squeeze * aw)) * (eye - front_z) / eye,
-            yaw: g.yaw,
-            tilt: g.tilt,
-            pitch: g.pitch,
+            scale: SCALE / (1.0 + w / (SQUEEZE * aw)) * (eye - front_z) / eye,
+            yaw: YAW,
+            tilt: TILT,
+            pitch: PITCH,
         }
     }
 
@@ -385,11 +353,11 @@ impl Pose {
         }
     }
 
-    pub fn homography(&self, area: Rect, size: (i32, i32), g: &Geometry) -> Homography {
+    pub fn homography(&self, area: Rect, size: (i32, i32)) -> Homography {
         let (aw, ah) = (f64::from(area.width), f64::from(area.height));
         let h = f64::from(size.1);
         let (cx, cy) = (f64::from(area.x) + aw / 2.0, f64::from(area.y) + ah / 2.0);
-        let eye = g.focal * ah;
+        let eye = FOCAL * ah;
         let s = self.scale;
         let (st, ct) = self.tilt.to_radians().sin_cos();
         let (sp, cp) = self.pitch.to_radians().sin_cos();
@@ -451,7 +419,7 @@ mod tests {
 
     #[test]
     fn the_front_card_of_five_stands_at_the_lower_right_of_centre() {
-        let cards = layout(HD, &[(800, 500); 5], 0.0, &GEOMETRY);
+        let cards = layout(HD, &[(800, 500); 5], 0.0);
         let m = card(&cards, 0).to_screen;
         for ((u, v), want) in [
             ((0.0, 0.0), (861.78, 556.31)),
@@ -469,7 +437,7 @@ mod tests {
 
     #[test]
     fn the_stack_recedes_up_and_left_in_ever_shorter_steps() {
-        let cards = layout(HD, &[(800, 500); 5], 0.0, &GEOMETRY);
+        let cards = layout(HD, &[(800, 500); 5], 0.0);
         let at: Vec<(f64, f64)> = (0..5).map(|k| corner(&card(&cards, k))).collect();
         let steps: Vec<(f64, f64)> =
             at.windows(2).map(|p| (p[1].0 - p[0].0, p[1].1 - p[0].1)).collect();
@@ -487,10 +455,8 @@ mod tests {
     #[test]
     fn every_window_in_a_place_shares_its_bottom_left_corner() {
         let sizes = [(300, 200), (800, 500), (1600, 1000), (1920, 1080)];
-        let corners: Vec<(f64, f64)> = sizes
-            .iter()
-            .map(|&s| corner(&card(&layout(HD, &[s, (800, 500)], 0.0, &GEOMETRY), 0)))
-            .collect();
+        let corners: Vec<(f64, f64)> =
+            sizes.iter().map(|&s| corner(&card(&layout(HD, &[s, (800, 500)], 0.0), 0))).collect();
         for c in &corners {
             assert!(close(*c, corners[0]), "{corners:?}");
         }
@@ -499,12 +465,12 @@ mod tests {
     #[test]
     fn no_card_of_a_stack_draws_a_picture_larger_than_its_stack_scale() {
         for size in [(300, 200), (800, 500), (1920, 1080), (600, 1000)] {
-            let most = stack_scale(HD, size, &GEOMETRY);
+            let most = stack_scale(HD, size);
             let mut drawn = 0.0f64;
             for n in [1, 2, 5, 8, 10, 14] {
                 for step in 0..n * 20 {
                     let pos = step as f64 / 20.0;
-                    for c in layout(HD, &vec![size; n], pos, &GEOMETRY) {
+                    for c in layout(HD, &vec![size; n], pos) {
                         let (w, h) = (f64::from(size.0), f64::from(size.1));
                         for (u, v) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 2.0, h / 2.0)] {
                             drawn = drawn.max(c.to_screen.stretch(u, v));
@@ -516,14 +482,14 @@ mod tests {
             assert!(drawn > most * 0.95, "{size:?}: {drawn} far under {most}");
             assert!(most < 0.8, "{size:?}: {most}");
         }
-        let flat = Pose::flat(Rect::new(10, 20, 300, 200)).homography(HD, (300, 200), &GEOMETRY);
+        let flat = Pose::flat(Rect::new(10, 20, 300, 200)).homography(HD, (300, 200));
         assert!((flat.stretch(150.0, 100.0) - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn every_window_shrinks_and_wide_ones_more() {
         let shown = |size: (i32, i32)| {
-            let c = card(&layout(HD, &[size, (800, 500)], 0.0, &GEOMETRY), 0);
+            let c = card(&layout(HD, &[size, (800, 500)], 0.0), 0);
             let (top, bottom) = (c.to_screen.map(0.0, 0.0).unwrap(), corner(&c));
             (bottom.1 - top.1).hypot(bottom.0 - top.0) / f64::from(size.1)
         };
@@ -534,8 +500,8 @@ mod tests {
 
     #[test]
     fn a_longer_stack_starts_nearer_and_ends_where_a_short_one_does() {
-        let five = layout(HD, &[(800, 500); 5], 0.0, &GEOMETRY);
-        let nine = layout(HD, &[(800, 500); 9], 0.0, &GEOMETRY);
+        let five = layout(HD, &[(800, 500); 5], 0.0);
+        let nine = layout(HD, &[(800, 500); 9], 0.0);
         let (f5, f9) = (corner(&card(&five, 0)), corner(&card(&nine, 0)));
         assert!(f9.0 > f5.0 + 50.0 && f9.1 > f5.1 + 40.0, "{f5:?} {f9:?}");
         let (e5, e9) = (corner(&card(&five, 4)), corner(&card(&nine, 8)));
@@ -545,14 +511,14 @@ mod tests {
     #[test]
     fn a_card_between_places_stands_between_them() {
         let sizes = [(800, 500); 5];
-        let at = |pos: f64| corner(&card(&layout(HD, &sizes, pos, &GEOMETRY), 2));
+        let at = |pos: f64| corner(&card(&layout(HD, &sizes, pos), 2));
         let (a, m, b) = (at(1.0), at(0.5), at(0.0));
         assert!(b.0 < m.0 && m.0 < a.0 && b.1 < m.1 && m.1 < a.1, "{b:?} {m:?} {a:?}");
     }
 
     #[test]
     fn a_map_after_another_runs_the_first_then_itself() {
-        let c = card(&layout(AREA, &[(640, 480)], 0.0, &GEOMETRY), 0);
+        let c = card(&layout(AREA, &[(640, 480)], 0.0), 0);
         let texels = Homography::affine(2.0, 2.0, 0.0, 0.0);
         let view = Homography::affine(2.0, 2.0, 10.0, 20.0);
         let m = view.after(&c.to_screen).after(&texels);
@@ -565,7 +531,7 @@ mod tests {
     #[test]
     fn the_inverse_takes_every_corner_back() {
         let sizes = [(640, 480), (300, 900), (1200, 700)];
-        for c in layout(AREA, &sizes, 0.4, &GEOMETRY) {
+        for c in layout(AREA, &sizes, 0.4) {
             let back = c.to_screen.inverse().unwrap();
             let (w, h) = (f64::from(c.size.0), f64::from(c.size.1));
             for (u, v) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 3.0, h / 2.0)] {
@@ -582,7 +548,7 @@ mod tests {
 
     #[test]
     fn the_right_edge_turns_away_and_draws_shorter() {
-        let c = card(&layout(AREA, &[(400, 300)], 0.0, &GEOMETRY), 0);
+        let c = card(&layout(AREA, &[(400, 300)], 0.0), 0);
         let m = c.to_screen;
         let left = m.map(0.0, 300.0).unwrap().1 - m.map(0.0, 0.0).unwrap().1;
         let right = m.map(400.0, 300.0).unwrap().1 - m.map(400.0, 0.0).unwrap().1;
@@ -591,7 +557,7 @@ mod tests {
 
     #[test]
     fn cards_come_back_to_front_with_the_front_entry_last() {
-        let cards = layout(AREA, &[(400, 300); 4], 2.0, &GEOMETRY);
+        let cards = layout(AREA, &[(400, 300); 4], 2.0);
         let order: Vec<usize> = cards.iter().map(|c| c.entry).collect();
         assert_eq!(order, [1, 0, 3, 2]);
     }
@@ -599,15 +565,15 @@ mod tests {
     #[test]
     fn a_step_fades_the_front_card_out_forward_then_in_at_the_back() {
         let sizes = [(400, 300); 4];
-        let front = corner(&card(&layout(AREA, &sizes, 0.0, &GEOMETRY), 0));
-        let back = corner(&card(&layout(AREA, &sizes, 1.0, &GEOMETRY), 0));
-        let early = layout(AREA, &sizes, 0.25, &GEOMETRY);
+        let front = corner(&card(&layout(AREA, &sizes, 0.0), 0));
+        let back = corner(&card(&layout(AREA, &sizes, 1.0), 0));
+        let early = layout(AREA, &sizes, 0.25);
         let c = card(&early, 0);
         assert_eq!((c.depth, c.alpha), (-0.25, 0.5));
         let at = corner(&c);
         assert!(at.0 > front.0 && at.1 > front.1, "on forward: {at:?} {front:?}");
         assert_eq!(early.last().unwrap().entry, 0, "drawn in front");
-        let late = layout(AREA, &sizes, 0.75, &GEOMETRY);
+        let late = layout(AREA, &sizes, 0.75);
         let c = card(&late, 0);
         assert_eq!(c.alpha, 0.5);
         let at = corner(&c);
@@ -618,7 +584,7 @@ mod tests {
 
     #[test]
     fn stepping_back_brings_the_last_entry_in_at_the_front() {
-        let cards = layout(AREA, &[(400, 300); 3], -0.75, &GEOMETRY);
+        let cards = layout(AREA, &[(400, 300); 3], -0.75);
         let c = card(&cards, 2);
         assert_eq!((c.depth, c.alpha), (-0.25, 0.5));
         assert_eq!(cards.last().unwrap().entry, 2);
@@ -627,23 +593,23 @@ mod tests {
 
     #[test]
     fn past_the_shown_cards_the_last_fades_and_the_rest_stop() {
-        let cards = layout(AREA, &[(400, 300); 16], 0.0, &GEOMETRY);
+        let cards = layout(AREA, &[(400, 300); 16], 0.0);
         assert_eq!(cards.len(), 10);
         assert_eq!(card(&cards, 9).alpha, 0.5);
         assert_eq!(card(&cards, 8).alpha, 1.0);
-        let nine = layout(AREA, &[(400, 300); 9], 0.0, &GEOMETRY);
+        let nine = layout(AREA, &[(400, 300); 9], 0.0);
         assert!(nine.iter().all(|c| c.alpha == 1.0), "nine are all whole");
     }
 
     #[test]
     fn one_entry_stays_in_front_whatever_the_position() {
-        let cards = layout(AREA, &[(400, 300)], 0.7, &GEOMETRY);
+        let cards = layout(AREA, &[(400, 300)], 0.7);
         assert_eq!((cards[0].depth, cards[0].alpha), (0.0, 1.0));
     }
 
     #[test]
     fn hit_takes_the_frontmost_card_under_the_point() {
-        let cards = layout(AREA, &[(400, 300); 2], 0.0, &GEOMETRY);
+        let cards = layout(AREA, &[(400, 300); 2], 0.0);
         let (front, back) = (card(&cards, 0), card(&cards, 1));
         let (x, y) = front.to_screen.map(200.0, 150.0).unwrap();
         assert_eq!(hit(&cards, x, y), Some(0));
@@ -656,7 +622,7 @@ mod tests {
     #[test]
     fn a_flat_pose_maps_the_picture_onto_its_rect() {
         let r = Rect::new(130, 75, 640, 480);
-        let m = Pose::flat(r).homography(AREA, (640, 480), &GEOMETRY);
+        let m = Pose::flat(r).homography(AREA, (640, 480));
         for (u, v) in [(0.0, 0.0), (640.0, 0.0), (0.0, 480.0), (640.0, 480.0), (17.0, 301.0)] {
             let (x, y) = m.map(u, v).unwrap();
             assert!(
@@ -670,7 +636,7 @@ mod tests {
     #[test]
     fn a_lerp_runs_from_one_pose_to_the_other() {
         let a = Pose::flat(Rect::new(0, 0, 1100, 480));
-        let b = Pose::stack(AREA, (1100, 480), 2.0, 4, &GEOMETRY);
+        let b = Pose::stack(AREA, (1100, 480), 2.0, 4);
         assert_eq!(a.lerp(&b, 0.0), a);
         assert_eq!(a.lerp(&b, 1.0), b);
         let m = a.lerp(&b, 0.25);
@@ -688,27 +654,21 @@ mod tests {
     fn flown_all_the_way_out_the_cards_are_the_stack() {
         let sizes = [(400, 300), (640, 480), (300, 200)];
         let flat = [Some(Rect::new(10, 10, 400, 300)), None, None];
-        assert_eq!(
-            fly(AREA, &sizes, &flat, 0, 0.0, 1.0, &GEOMETRY),
-            layout(AREA, &sizes, 0.0, &GEOMETRY)
-        );
+        assert_eq!(fly(AREA, &sizes, &flat, 0, 0.0, 1.0), layout(AREA, &sizes, 0.0));
     }
 
     #[test]
     fn unflown_the_windows_lie_on_the_desktop_with_the_top_one_last() {
         let sizes = [(400, 300), (640, 480), (300, 200)];
         let flat = [Some(Rect::new(10, 10, 400, 300)), Some(Rect::new(200, 100, 640, 480)), None];
-        let cards = fly(AREA, &sizes, &flat, 1, 0.0, 0.0, &GEOMETRY);
+        let cards = fly(AREA, &sizes, &flat, 1, 0.0, 0.0);
         let order: Vec<usize> = cards.iter().map(|c| c.entry).collect();
         assert_eq!(order, [0, 1], "the minimized one is not drawn; 1 on top");
         assert_eq!(card(&cards, 1).bounds, Rect::new(200, 100, 640, 480));
         assert_eq!(card(&cards, 1).alpha, 1.0);
-        let half = fly(AREA, &sizes, &flat, 1, 0.0, 0.5, &GEOMETRY);
+        let half = fly(AREA, &sizes, &flat, 1, 0.0, 0.5);
         assert_eq!(card(&half, 2).alpha, 0.5, "it fades in where it stacks");
-        assert_eq!(
-            card(&half, 2).to_screen,
-            card(&layout(AREA, &sizes, 0.0, &GEOMETRY), 2).to_screen
-        );
+        assert_eq!(card(&half, 2).to_screen, card(&layout(AREA, &sizes, 0.0), 2).to_screen);
     }
 
     #[test]
@@ -716,8 +676,8 @@ mod tests {
         let n = 5;
         for k in 0..n {
             for pos in [0.0, 0.3, 1.0, 2.6, 3.0, 3.4, 4.0, 4.7] {
-                let before = layout(AREA, &vec![(400, 300); n], pos, &GEOMETRY);
-                let after = layout(AREA, &vec![(400, 300); n - 1], forget(pos, n, k), &GEOMETRY);
+                let before = layout(AREA, &vec![(400, 300); n], pos);
+                let after = layout(AREA, &vec![(400, 300); n - 1], forget(pos, n, k));
                 let gone = card(&before, k).depth;
                 let gone = if gone < 0.0 { gone + n as f64 } else { gone };
                 for j in (0..n).filter(|&j| j != k) {
@@ -749,9 +709,9 @@ mod tests {
         let n = 4;
         for i in 0..=n {
             for pos in [0.0, 1.0, 2.0, 3.0, 0.3, 2.6] {
-                let before = layout(AREA, &vec![(400, 300); n], pos, &GEOMETRY);
+                let before = layout(AREA, &vec![(400, 300); n], pos);
                 let now = insert(pos, n, i);
-                let after = layout(AREA, &vec![(400, 300); n + 1], now, &GEOMETRY);
+                let after = layout(AREA, &vec![(400, 300); n + 1], now);
                 let new = card(&after, i).depth;
                 if pos.fract() == 0.0 {
                     assert!(new > 0.0, "entry joining at {i} at {pos} takes the front");
@@ -793,9 +753,9 @@ mod tests {
         let n = 5;
         for k in 0..n {
             for (pos, to) in [(0.3, 1.0), (0.7, 1.0), (2.4, 3.0), (1.6, 1.0), (4.2, 5.0)] {
-                let before = layout(AREA, &vec![(400, 300); n], pos, &GEOMETRY);
+                let before = layout(AREA, &vec![(400, 300); n], pos);
                 let (now, _) = forget_roll(pos, to, n, k);
-                let after = layout(AREA, &vec![(400, 300); n - 1], now, &GEOMETRY);
+                let after = layout(AREA, &vec![(400, 300); n - 1], now);
                 for j in (0..n).filter(|&j| j != k) {
                     let was = card(&before, j).depth;
                     let is = card(&after, if j > k { j - 1 } else { j }).depth;

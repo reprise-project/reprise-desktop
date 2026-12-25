@@ -145,46 +145,28 @@ pub enum Force {
     Clear,
 }
 
-/// Every gesture threshold; distances are logical px, times ms.
-pub struct Feel {
-    pub tap_ms: u32,
-    pub tap_slop: f32,
-    pub hold_ms: u32,
-    pub hold_slop: f32,
-    pub flick_speed: f32,
-    pub flick_boost: f32,
-    pub flick_window_ms: u32,
-    pub twist_deg: f32,
-    pub double_ms: u32,
-    pub double_slop: f32,
-    pub mouse_drift_px: f32,
-    /// Dye a moving finger or held pointer lays per second.
-    pub stroke_dye: f32,
-    /// Dye the pointer lays per second moving with no button held.
-    pub hover_dye: f32,
-    /// Dye a held, still finger pours per second.
-    pub pour_dye: f32,
-    /// Seconds a pour takes to spread from a stroke's width to its widest.
-    pub pour_grow_s: f32,
-}
-
-pub const FEEL: Feel = Feel {
-    tap_ms: 200,
-    tap_slop: 8.0,
-    hold_ms: 300,
-    hold_slop: 4.0,
-    flick_speed: 1500.0,
-    flick_boost: 3.0,
-    flick_window_ms: 50,
-    twist_deg: 20.0,
-    double_ms: 350,
-    double_slop: 30.0,
-    mouse_drift_px: 600.0,
-    stroke_dye: 15.0,
-    hover_dye: 2.0,
-    pour_dye: 2.5,
-    pour_grow_s: 0.7,
-};
+/// Gesture thresholds: slops are logical px.
+const TAP_MS: u32 = 200;
+const TAP_SLOP: f32 = 8.0;
+const HOLD_MS: u32 = 300;
+const HOLD_SLOP: f32 = 4.0;
+/// Logical px a second.
+const FLICK_SPEED: f32 = 1500.0;
+const FLICK_BOOST: f32 = 3.0;
+const FLICK_WINDOW_MS: u32 = 50;
+const TWIST_DEG: f32 = 20.0;
+const DOUBLE_MS: u32 = 350;
+const DOUBLE_SLOP: f32 = 30.0;
+/// Logical px of travel per palette step.
+const MOUSE_DRIFT_PX: f32 = 600.0;
+/// Dye a moving finger or held pointer lays per second.
+const STROKE_DYE: f32 = 15.0;
+/// Dye the pointer lays per second moving with no button held.
+const HOVER_DYE: f32 = 2.0;
+/// Dye a held, still finger pours per second.
+const POUR_DYE: f32 = 2.5;
+/// Seconds a pour takes to spread from a stroke's width to its widest.
+const POUR_GROW_S: f32 = 0.7;
 
 /// Idle seconds before the fluid starts to fade.
 pub const DRIFT_S: f32 = 60.0;
@@ -396,20 +378,20 @@ impl Hands {
         h.last_ms = h.last_ms.max(ms);
         h.samples.push((at, ms));
         // `up` reads the flick window and the one point before it.
-        let cutoff = h.last_ms.saturating_sub(FEEL.flick_window_ms);
+        let cutoff = h.last_ms.saturating_sub(FLICK_WINDOW_MS);
         if let Some(k) = h.samples.iter().rposition(|p| p.1 < cutoff) {
             h.samples.drain(..k);
         }
-        if dist(h.start, at) > FEEL.tap_slop {
+        if dist(h.start, at) > TAP_SLOP {
             h.left_tap_slop = true;
         }
-        if dist(h.hold_anchor, at) > FEEL.hold_slop {
+        if dist(h.hold_anchor, at) > HOLD_SLOP {
             h.hold_anchor = at;
             h.hold_since = ms;
             h.poured = None;
         }
         if let Tint::Drift(p) = &mut h.tint {
-            *p += step / FEEL.mouse_drift_px;
+            *p += step / MOUSE_DRIFT_PX;
             self.pointer_pos = *p;
         }
     }
@@ -424,7 +406,7 @@ impl Hands {
         h.seg_from = (to, to_ms);
         let (s, tint) = (h.source, h.tint);
         let vel = velocity(from, to, to_ms - from_ms);
-        let dye = laid(FEEL.stroke_dye, to_ms - from_ms);
+        let dye = laid(STROKE_DYE, to_ms - from_ms);
         self.splat(Some(s), from, to, vel, STROKE_RADIUS, tint, dye);
     }
 
@@ -451,7 +433,7 @@ impl Hands {
         }
         let vel = velocity(from, to, span);
         let tint = Tint::Drift(self.pointer_pos);
-        let dye = laid(FEEL.hover_dye, span);
+        let dye = laid(HOVER_DYE, span);
         self.splat(None, from, to, vel, HOVER_RADIUS, tint, dye);
     }
 
@@ -461,10 +443,10 @@ impl Hands {
         self.stroke(i);
         let h = self.held.remove(i);
         self.retwist(ms);
-        let burst = ms.saturating_sub(h.start_ms) <= FEEL.tap_ms && !h.left_tap_slop;
+        let burst = ms.saturating_sub(h.start_ms) <= TAP_MS && !h.left_tap_slop;
         if burst {
             let double = self.last_tap.take().filter(|&(p, t)| {
-                ms.saturating_sub(t) <= FEEL.double_ms && dist(p, h.start) <= FEEL.double_slop
+                ms.saturating_sub(t) <= DOUBLE_MS && dist(p, h.start) <= DOUBLE_SLOP
             });
             if double.is_some() {
                 self.queue.push((None, Force::Clear));
@@ -475,8 +457,7 @@ impl Hands {
             }
             return;
         }
-        let window: Vec<_> =
-            h.samples.iter().filter(|p| p.1 + FEEL.flick_window_ms >= ms).collect();
+        let window: Vec<_> = h.samples.iter().filter(|p| p.1 + FLICK_WINDOW_MS >= ms).collect();
         let from = match window.first() {
             Some(&&f) if window.len() >= 2 => Some(f),
             Some(&&f) => h.samples.iter().rev().find(|p| p.1 < f.1).copied(),
@@ -484,15 +465,11 @@ impl Hands {
         };
         let to = h.samples.last().copied();
         if let (Some(a), Some(b)) = (from, to) {
-            let dt = b.1.saturating_sub(a.1);
-            if dt > 0 && !window.is_empty() {
-                let k = 1000.0 / dt as f32;
-                let vel = ((b.0.0 - a.0.0) * k, (b.0.1 - a.0.1) * k);
-                if vel.0.hypot(vel.1) > FEEL.flick_speed {
-                    let boosted = (vel.0 * FEEL.flick_boost, vel.1 * FEEL.flick_boost);
-                    let at = h.last;
-                    self.splat(None, at, at, boosted, STROKE_RADIUS, h.tint, 1.0);
-                }
+            let vel = velocity(a.0, b.0, b.1.saturating_sub(a.1));
+            if vel.0.hypot(vel.1) > FLICK_SPEED {
+                let boosted = (vel.0 * FLICK_BOOST, vel.1 * FLICK_BOOST);
+                let at = h.last;
+                self.splat(None, at, at, boosted, STROKE_RADIUS, h.tint, 1.0);
             }
         }
     }
@@ -539,15 +516,15 @@ impl Hands {
         let mut out: Vec<Force> = self.queue.drain(..).map(|(_, f)| f).collect();
         let mut pours = Vec::new();
         for h in &mut self.held {
-            let start = h.hold_since + FEEL.hold_ms;
+            let start = h.hold_since + HOLD_MS;
             let from = h.poured.unwrap_or(start);
             if ms <= from || ms < start {
                 continue;
             }
             h.poured = Some(ms);
-            let grown = ((ms - start) as f32 / 1000.0 / FEEL.pour_grow_s).min(1.0);
+            let grown = ((ms - start) as f32 / 1000.0 / POUR_GROW_S).min(1.0);
             let radius = STROKE_RADIUS + (POUR_RADIUS - STROKE_RADIUS) * grown;
-            pours.push((h.last, h.tint, radius, laid(FEEL.pour_dye, ms - from)));
+            pours.push((h.last, h.tint, radius, laid(POUR_DYE, ms - from)));
         }
         for (at, tint, radius, amount) in pours {
             out.push(Force::Splat {
@@ -572,7 +549,7 @@ impl Hands {
             t.prev_angle = angle;
             let dt = ms.saturating_sub(t.prev_ms);
             t.prev_ms = ms;
-            if t.total.abs().to_degrees() > FEEL.twist_deg {
+            if t.total.abs().to_degrees() > TWIST_DEG {
                 t.turning = true;
             }
             if t.turning && delta != 0.0 && dt > 0 {
@@ -720,7 +697,7 @@ mod tests {
         h.down(Source::Pointer, (0.0, 0.0), 0);
         h.moved(Source::Pointer, (1.0, 0.0), 10);
         let first = splats(&forces(&mut h, 10))[0].3;
-        h.moved(Source::Pointer, (1.0 + FEEL.mouse_drift_px, 0.0), 20);
+        h.moved(Source::Pointer, (1.0 + MOUSE_DRIFT_PX, 0.0), 20);
         let later = splats(&forces(&mut h, 20))[0].3;
         assert_ne!(first, later);
         h.up(Source::Pointer, 30);
@@ -747,10 +724,10 @@ mod tests {
     fn hands_hold_pours_each_frame() {
         let mut h = hands();
         h.down(Source::Finger(0), (10.0, 10.0), 0);
-        assert!(forces(&mut h, FEEL.hold_ms - 1).is_empty());
+        assert!(forces(&mut h, HOLD_MS - 1).is_empty());
         let mut n = 0;
         for i in 0..4 {
-            n += splats(&forces(&mut h, FEEL.hold_ms + i * 16)).len();
+            n += splats(&forces(&mut h, HOLD_MS + i * 16)).len();
         }
         assert_eq!(n, 3, "one a frame once the hold has lasted");
     }
@@ -775,7 +752,7 @@ mod tests {
     #[test]
     fn a_strokes_dye_follows_its_time_not_its_events() {
         let mouse = dye_in_a_second(60, 60);
-        assert!((mouse - FEEL.stroke_dye).abs() < 0.05 * FEEL.stroke_dye, "{mouse}");
+        assert!((mouse - STROKE_DYE).abs() < 0.05 * STROKE_DYE, "{mouse}");
         for (event_hz, frame_hz) in [(1000, 60), (120, 60), (1000, 144), (60, 144)] {
             let got = dye_in_a_second(event_hz, frame_hz);
             assert!(
@@ -827,7 +804,7 @@ mod tests {
         let f = forces(&mut h, 50);
         let s = splats(&f);
         assert_eq!(s.len(), 1);
-        assert!((s[0].1.0 - 2500.0 * FEEL.flick_boost).abs() < 1.0, "{}", s[0].1.0);
+        assert!((s[0].1.0 - 2500.0 * FLICK_BOOST).abs() < 1.0, "{}", s[0].1.0);
     }
 
     #[test]
@@ -839,13 +816,13 @@ mod tests {
             forces(&mut h, t * 10);
         }
         let kept = &h.held[0].samples;
-        let window = (FEEL.flick_window_ms / 10 + 1) as usize;
+        let window = (FLICK_WINDOW_MS / 10 + 1) as usize;
         assert_eq!(kept.len(), window + 1, "{kept:?}");
         h.up(Source::Finger(0), 10_000);
         let f = forces(&mut h, 10_000);
         let s = splats(&f);
         assert_eq!(s.len(), 1, "the flick still fires");
-        assert!((s[0].1.0 - 2000.0 * FEEL.flick_boost).abs() < 1.0, "{}", s[0].1.0);
+        assert!((s[0].1.0 - 2000.0 * FLICK_BOOST).abs() < 1.0, "{}", s[0].1.0);
     }
 
     #[test]
@@ -937,7 +914,7 @@ mod tests {
         let f = forces(&mut h, 16);
         let s = splats(&f);
         assert_eq!(s.len(), 1);
-        assert_eq!(s[0].4, FEEL.hover_dye * 0.016);
+        assert_eq!(s[0].4, HOVER_DYE * 0.016);
         assert!(!h.active());
     }
 
@@ -951,7 +928,7 @@ mod tests {
         let s = splats(&f);
         assert_eq!(s.len(), 1, "the held stroke goes on");
         let dark = Profile::Ink.look().palettes[1];
-        assert_eq!(s[0].3, at_position(dark, 10.0 / FEEL.mouse_drift_px));
+        assert_eq!(s[0].3, at_position(dark, 10.0 / MOUSE_DRIFT_PX));
         assert!(h.active());
     }
 

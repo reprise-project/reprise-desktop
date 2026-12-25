@@ -1412,7 +1412,7 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     let area = reprisekit::raster::Rect::new(0, 0, 320, 240);
-    let cards = flip::layout(area, &[(64, 48)], 0.0, &flip::GEOMETRY);
+    let cards = flip::layout(area, &[(64, 48)], 0.0);
     let m = cards[0].to_screen;
     let card = FlipCard::new();
     let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
