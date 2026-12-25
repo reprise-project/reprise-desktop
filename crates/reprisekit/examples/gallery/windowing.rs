@@ -215,15 +215,7 @@ pub fn render_caption_tabs(pct: u32) -> Canvas {
         (cued(interfaces::theme_for(Interface::Blue)), 1),
         (cued(interfaces::blue_theme(reprisekit::blue::Variant::Silver)), 1),
         (cued(interfaces::theme_for(Interface::Glass)), 1),
-        (
-            cued(interfaces::theme_with(
-                Interface::Glass,
-                reprisekit::blue::Variant::Blue,
-                false,
-                &dark,
-            )),
-            1,
-        ),
+        (cued(interfaces::glass(&dark)), 1),
         (cued(interfaces::classic()), 2),
     ];
     let text = TextRenderer::load(&FontConfig::default());

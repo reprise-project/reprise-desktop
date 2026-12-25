@@ -4,7 +4,6 @@ use crate::interfaces;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, RightItem};
 use reprisekit::controls::menu::{ContextBitmaps, MenuItem, MenuLayout, MenuStyle, draw_menu};
-use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
 use reprisekit::theme::{Color, FontConfig, Theme};
@@ -58,7 +57,7 @@ fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
         .into_iter()
         .map(|mode| {
             let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let t = interfaces::glass(&g);
             (format!("{name} {mode:?}"), t)
         })
         .collect()

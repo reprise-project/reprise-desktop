@@ -13,15 +13,10 @@ pub fn render_task_progress(scale: i32) -> Canvas {
         TaskEntry, TaskProgress, TaskbarCounts, TaskbarLayout, TaskbarState,
     };
     let text = TextRenderer::load(&FontConfig::default());
-    let glass_dark = cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &reprisekit::glass::Settings {
-            mode: reprisekit::glass::Mode::Dark,
-            ..reprisekit::glass::Settings::default()
-        },
-    ));
+    let glass_dark = cued(interfaces::glass(&reprisekit::glass::Settings {
+        mode: reprisekit::glass::Mode::Dark,
+        ..reprisekit::glass::Settings::default()
+    }));
     let themes = [
         cued(interfaces::theme_for(Interface::Classic)),
         cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue)),
@@ -181,14 +176,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
         Attention, TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState,
     };
     let text = TextRenderer::load(&FontConfig::default());
-    let glass_with = |s: reprisekit::glass::Settings| {
-        cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &s,
-        ))
-    };
+    let glass_with = |s: reprisekit::glass::Settings| cued(interfaces::glass(&s));
     let mut themes: Vec<_> = vec![cued(interfaces::theme_for(Interface::Classic))];
     themes.extend(
         reprisekit::blue::Variant::ALL.into_iter().map(|v| cued(interfaces::blue_theme(v))),
@@ -281,12 +269,7 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
     use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
     let onyx = |s: Settings| {
-        let mut t = cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &s,
-        ));
+        let mut t = cued(interfaces::glass(&s));
         interfaces::small_bar(&mut t, &s);
         t
     };
@@ -1111,12 +1094,10 @@ pub fn render_orb_glow(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes((3 * (w + gap) + gap) * n, 4 * row_h * n);
     for (li, mode) in looks.into_iter().enumerate() {
-        let one = cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &reprisekit::glass::Settings { mode, ..reprisekit::glass::Settings::default() },
-        ));
+        let one = cued(interfaces::glass(&reprisekit::glass::Settings {
+            mode,
+            ..reprisekit::glass::Settings::default()
+        }));
         for (ii, icon) in [None, Some(quads.clone())].into_iter().enumerate() {
             for (col, (hot, held)) in
                 [(false, false), (true, false), (true, true)].into_iter().enumerate()
@@ -1137,12 +1118,7 @@ pub fn render_onyx_orb(n: i32) -> Canvas {
         style: reprisekit::glass::Style::Onyx,
         ..reprisekit::glass::Settings::default()
     };
-    let mut one = cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &onyx,
-    ));
+    let mut one = cued(interfaces::glass(&onyx));
     interfaces::small_bar(&mut one, &onyx);
     let quads = four_colour_icon(24 * n);
     let rows = [(None, 100), (Some(quads), 100), (None, 0)];
@@ -1557,7 +1533,7 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
         interfaces::theme_for(Interface::Blue),
         interfaces::theme_for(Interface::Glass),
         small,
-        interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx),
+        interfaces::glass(&onyx),
     ];
     let (w, gap) = (640, 10);
     let height: i32 = bars.iter().map(|t| 6 * t.metrics.taskbar_height + 3 * gap).sum();

@@ -6,7 +6,6 @@ use reprisekit::controls::menu::{MenuCtx, MenuItem};
 use reprisekit::controls::ribbon::{
     self, Command, Group, Icon, Key, Kind, Layout, Ribbon, Size, Tab, Target,
 };
-use reprisekit::interface::Interface;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -142,7 +141,7 @@ fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for mode in reprisekit::glass::Mode::ALL {
         let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let t = interfaces::glass(&g);
         out.push((format!("Glass {mode:?}"), t));
     }
     out

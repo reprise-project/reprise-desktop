@@ -1,7 +1,7 @@
 //! The login screen's transitions a quarter of their way apart, a row each, then Glass's ring at
 //! five steps.
 
-use crate::interfaces::{default_wallpaper, theme_with};
+use crate::interfaces::{default_wallpaper, glass, theme_with};
 use reprisekit::blue::Variant;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::logon::{Drawn, Transition, draw_logon, logon_layout};
@@ -81,8 +81,7 @@ pub fn render(scale: i32) -> Canvas {
     }
     let mut busy = start(Interface::Glass);
     busy.set_busy(true);
-    let theme =
-        theme_with(Interface::Glass, Variant::Blue, false, &Default::default()).scaled(scale);
+    let theme = glass(&Default::default()).scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
     let l = logon_layout(&busy, &theme, &text, OUTPUT);
     for k in 0..COLS as u32 {

@@ -534,15 +534,10 @@ pub fn render_copy_progress(scale: i32) -> Canvas {
         waiting: 1,
         ..Status::default()
     };
-    let glass_dark = cued(interfaces::theme_with(
-        Interface::Glass,
-        reprisekit::blue::Variant::default(),
-        false,
-        &reprisekit::glass::Settings {
-            mode: reprisekit::glass::Mode::Dark,
-            ..reprisekit::glass::Settings::default()
-        },
-    ));
+    let glass_dark = cued(interfaces::glass(&reprisekit::glass::Settings {
+        mode: reprisekit::glass::Mode::Dark,
+        ..reprisekit::glass::Settings::default()
+    }));
     let mut boxes: Vec<(Theme, Kind, Phase, bool)> = vec![
         (cued(interfaces::classic()), Kind::Move, Phase::Preparing, true),
         (cued(interfaces::classic()), Kind::Move, Phase::Copying, true),
@@ -649,7 +644,7 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     use reprisekit::glass::{Frame, Mode, Settings};
     let glass = |mode, frame| {
         let s = Settings { mode, frame, ..Settings::default() };
-        cued(interfaces::theme_with(Interface::Glass, Variant::default(), false, &s))
+        cued(interfaces::glass(&s))
     };
     let looks = [
         cued(interfaces::classic()),
@@ -837,7 +832,7 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
     c.fill_rect(c.bounds(), Color::rgb(0x23, 0x60, 0x9C));
     for (i, mode) in modes.into_iter().enumerate() {
         let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
-        let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = interfaces::glass(&g);
         let place = |label: &str, pinned| reprisekit::controls::placesbar::Place {
             label: label.into(),
             icon: None,

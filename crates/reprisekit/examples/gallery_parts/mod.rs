@@ -6,9 +6,8 @@
 
 use crate::interfaces;
 use crate::write_preview;
-use reprisekit::blue::{Tone, Variant};
+use reprisekit::blue::Tone;
 use reprisekit::glass::{Material, Mode, Settings};
-use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::style::{Check, Part, State, Style};
 use reprisekit::text::{Align, TextRenderer};
@@ -46,8 +45,7 @@ pub fn write_all(n: i32) {
         ("onyx-opaque-bar", reprisekit::glass::opaque_bar(&onyx_opaque)),
     ];
     for (name, s) in glass {
-        let theme =
-            interfaces::theme_with(Interface::Glass, Variant::default(), false, &s).scaled(n);
+        let theme = interfaces::glass(&s).scaled(n);
         let st = theme.look.style().expect("Glass is styled");
         write_preview(
             || page(st, Color::rgb(0x3A, 0x6E, 0xA5), Color::rgb(0, 0, 0), n),

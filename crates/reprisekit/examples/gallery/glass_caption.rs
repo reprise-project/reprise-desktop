@@ -2,7 +2,6 @@ use super::blurred_stripes;
 use crate::interfaces;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::glass::Mode;
-use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -14,7 +13,7 @@ pub fn render_glass_bare_captions(n: i32) -> Canvas {
     let mut c = blurred_stripes(950 * n, 230 * n);
     for (row, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = interfaces::glass(&g);
         let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let at = theme.scaled(n);
         let y = 10 + 110 * row as i32;

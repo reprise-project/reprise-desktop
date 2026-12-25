@@ -227,20 +227,9 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
     c.fill_rect(c.bounds(), Theme::default().colors.background);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings { mode, style, ..Settings::default() };
-        let theme = cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &g,
-        ))
-        .scaled(scale);
+        let theme = cued(interfaces::glass(&g)).scaled(scale);
         let mut sheet = PropSheet::with_list(groups, vec![page(), page()], (398, 424));
-        let unscaled = interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::default(),
-            false,
-            &g,
-        );
+        let unscaled = interfaces::glass(&g);
         sheet.set_row(true, &unscaled.controls());
         let crumb = |label: &str| reprisekit::controls::breadcrumb::Crumb {
             label: label.into(),
