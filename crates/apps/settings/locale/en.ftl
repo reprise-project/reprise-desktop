@@ -725,7 +725,7 @@ backup-file-dialog-folders-views-and-sizes = File dialog folders, views and size
 backup-explorer-view-settings = Explorer view settings
 backup-image-viewer-slide-show-options = Image Viewer slide show options
 backup-cannot-read-settings = Cannot read the settings: { $why }.
-backup-cannot-write = Cannot write { $path }: { $why }.
+backup-cannot-write = Cannot write { $path }: { $why }
 backup-cannot-read = Cannot read { $path }: { $why }.
 backup-cannot-import = The settings could not be imported: { $why }.
 # The reason in backup-cannot-import; $why is an error or backup-not-text.

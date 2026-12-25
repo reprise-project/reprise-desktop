@@ -732,10 +732,7 @@ impl Printing {
                         announce(&path);
                         Msg::Sent(Ok(missed))
                     }
-                    Err(e) => {
-                        log::warn!("print: {}: {e}", path.display());
-                        Msg::PdfFailed(topdf::Failure::Write(e.to_string()))
-                    }
+                    Err(e) => Msg::PdfFailed(e),
                 }
             });
         });

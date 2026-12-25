@@ -8,6 +8,7 @@ use crate::document::{Format, same_file};
 use crate::{Ask, Notepad, Reply, WinId};
 use repriseapp::stamp::{Seen, Stamp};
 use reprisebus::mutex::lock;
+use reprisefs::names;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use reprisexdg::worker::{Answer, Worker};
@@ -60,7 +61,9 @@ pub(crate) enum Found {
     Clear,
     /// Before it wrote.
     Cancelled,
-    Written(io::Result<()>, Option<Stamp>),
+    Written(Option<Stamp>),
+    /// The text of its box.
+    Failed(String),
 }
 
 #[derive(Clone, Copy)]
@@ -91,7 +94,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if let Some(stamp) = l.unchanged {
         let now = match Seen::now(p) {
             Ok(now) => now,
-            Err(e) => return Found::Written(Err(e), None),
+            Err(e) => return Found::Failed(unsaved(p, &e)),
         };
         let ours = || {
             let wrote = lock(wrote);
@@ -130,13 +133,27 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if (step.compare_exchange(WAITING, WRITING, Ordering::AcqRel, Ordering::Acquire)).is_err() {
         return Found::Cancelled;
     }
-    let written = reprisefs::ops::write_document_stat(p, &bytes);
-    let stamp = (written.as_ref().ok().and_then(Option::as_ref))
-        .map(|m| Stamp::from(Seen::of(m)).holding(&bytes));
+    let stat = match reprisefs::ops::write_document_stat(p, &bytes) {
+        Ok(stat) => stat,
+        Err(e) => return Found::Failed(unsaved(p, &e)),
+    };
+    let stamp = stat.map(|m| Stamp::from(Seen::of(&m)).holding(&bytes));
     if let Some(s) = stamp {
         *lock(wrote) = Some((p.clone(), s));
     }
-    Found::Written(written.map(drop), stamp)
+    Found::Written(stamp)
+}
+
+/// Why `p` was not written, for a box. Asks the drive ([`reprisefs::ops::save_why`]), so never on
+/// the loop.
+pub(crate) fn unsaved(p: &Path, e: &io::Error) -> String {
+    log::warn!("save {}: {e}", p.display());
+    match e.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput => {
+            tr!("save-failed", path = p.display().to_string())
+        }
+        _ => tr!("save-failed-why", name = names::of(p), why = reprisefs::ops::save_why(p, e)),
+    }
 }
 
 impl Notepad {
@@ -186,7 +203,7 @@ impl Notepad {
         match answer.try_take() {
             Ok(found) => return Some(found),
             // No thread ran the job, or it panicked: no wake will come for it.
-            Err(TryRecvError::Disconnected) => return Some(stopped()),
+            Err(TryRecvError::Disconnected) => return Some(stopped(&path)),
             Err(TryRecvError::Empty) => {}
         }
         let name = (path.file_name())
@@ -201,10 +218,11 @@ impl Notepad {
 
     /// None while the save is still out.
     pub(crate) fn take_saving(&mut self) -> Option<repriseapp::Reply> {
-        let found = match self.saving.as_ref()?.answer.try_take() {
+        let saving = self.saving.as_ref()?;
+        let found = match saving.answer.try_take() {
             Ok(found) => found,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => stopped(),
+            Err(TryRecvError::Disconnected) => stopped(&saving.path),
         };
         let s = self.saving.take()?;
         self.asks.withdraw(|ask| matches!(ask, Ask::Saving));
@@ -251,8 +269,9 @@ impl Notepad {
     }
 }
 
-fn stopped() -> Found {
-    Found::Written(Err(io::Error::other("the save stopped")), None)
+fn stopped(p: &Path) -> Found {
+    log::warn!("save {}: the job stopped", p.display());
+    Found::Failed(tr!("not-saved", name = names::of(p)))
 }
 
 #[cfg(test)]

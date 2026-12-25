@@ -145,7 +145,7 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         Ok(now) => {
             now.filter(|now| !l.stamp.is_some_and(|s| s.holds(path, *now))).map(Found::Changed)
         }
-        Err(e) => Some(Found::Failed(reprisekit::ioerr::why(&e))),
+        Err(e) => Some(Found::Failed(reprisekit::ioerr::why_ended(&e))),
     };
     if let Some(stop) = over.then(changed).flatten() {
         return stop;

@@ -196,24 +196,7 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
-    reprisefs::ops::write_document(to, bytes).map_err(|e| write_failed(to, &e))
-}
-
-/// Why writing `to` failed, worded for the file `to` links to when it is a link, else for `to`
-/// in the folder as picked. A link the save refused to follow is worded by its own folder, as the
-/// walk reached it.
-pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
-    let link = std::fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink());
-    let refused = (e.get_ref()).and_then(|i| i.downcast_ref::<reprisefs::ops::LinkRefused>());
-    let target = (link && refused.is_none())
-        .then(|| std::fs::canonicalize(to).ok())
-        .flatten()
-        .unwrap_or_else(|| to.to_path_buf());
-    let at = refused.map_or(target.as_path(), |r| r.link.as_path());
-    let folder = at.parent().unwrap_or(Path::new("/"));
-    let name = reprisefs::bincap::label(to);
-    let read_only = reprisefs::ops::is_read_only(&target).then_some(name.as_str());
-    reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
+    reprisefs::ops::write_document(to, bytes).map_err(|e| reprisefs::ops::save_why(to, &e))
 }
 
 /// A file that changed after it opened goes as it is now, unless it was turned or edited here. The
@@ -284,7 +267,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
 
 /// Writes nothing when the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
-    let file = read(&from.path).map_err(|e| e.to_string())?;
+    let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }
@@ -301,7 +284,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 /// Decoded again from the file, so no pixel passes through the screen's copy
 /// ([`pngturn::turned_png`]). Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
-    let file = read(&from.path).map_err(|e| e.to_string())?;
+    let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }

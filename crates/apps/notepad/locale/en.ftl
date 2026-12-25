@@ -111,10 +111,8 @@ show-other-text = &Show Other Text
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.
-# $why is a sentence with no full stop: "The server nas no longer answers", "The drive is read-only".
-save-failed-why =
-    { $name } was not saved.
-    { $why }.
+# $why says it whole: "you do not have permission to save in /srv.", "the drive is full.".
+save-failed-why = { $name } was not saved: { $why }
 # Save As named the file Notepad keeps the recovered text in: nothing was written or removed.
 saveas-recovery-file =
     { $path } holds this unsaved text until it is saved to another file.
@@ -220,7 +218,7 @@ paged-copy-shrank = { $name } has shrunk on disk since Notepad opened it, so it 
 paged-follow-failed =
     { $name } was copied to { $path }, but Notepad cannot open the copy and goes on showing { $name }.
     { $error }
-# error is the system's own message.
+# error is a sentence: "The location is not responding."
 paged-read-failed =
     Notepad cannot read { $name }.
     { $error }

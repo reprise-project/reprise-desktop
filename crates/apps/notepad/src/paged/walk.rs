@@ -4,7 +4,7 @@
 use super::{Page, Paged};
 use crate::Stamp;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, Pos};
-use std::io;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -47,6 +47,8 @@ pub(crate) enum Outcome {
     Found(Found),
     /// The copy, opened, and its stamp.
     Copied(Box<io::Result<(Paged, Option<Stamp>)>>),
+    /// The text of its box.
+    NotCopied(String),
     Cancelled,
     Failed(io::Error),
 }
@@ -267,8 +269,16 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
             find(p, &query, &opts, shown, past, ctl).map(Outcome::Found)
         }
         Task::Copy(to) => {
-            if !p.is(&to) {
-                reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))?;
+            if !p.is(&to)
+                && let Err(e) = reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))
+            {
+                return match e.kind() {
+                    io::ErrorKind::UnexpectedEof | io::ErrorKind::Interrupted => Err(e),
+                    // The file stands where the copy ended: a read that fails there ended it.
+                    _ => (&p.file)
+                        .read(&mut [0])
+                        .map(|_| Outcome::NotCopied(crate::saving::unsaved(&to, &e))),
+                };
             }
             let opened = Paged::open(&to, Some(p.encoding()), p.page_bytes())
                 .map(|copy| (copy, Stamp::of(&to)));
@@ -364,7 +374,7 @@ fn across(page: &Page, next: &Page, query: &str, opts: &FindOpts) -> Option<Pos>
 
 /// Up to the size when opened; a file that shrank since fails the copy.
 fn copy(p: &Paged, out: &std::fs::File, ctl: &Ctl) -> io::Result<()> {
-    use std::io::{Read, Seek};
+    use std::io::Seek;
     let mut src = &p.file;
     src.seek(io::SeekFrom::Start(0))?;
     let mut done = 0;

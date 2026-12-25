@@ -3795,27 +3795,21 @@ fn a_save_over_an_older_save_put_back_since_the_file_was_opened_again_asks_first
 }
 
 #[test]
-fn a_save_that_failed_with_its_drive_gone_says_why_without_the_errno() {
-    let mut np = Notepad::new(None);
-    let e = std::io::Error::from_raw_os_error(libc::ENOTCONN);
-    np.save_failed(Path::new("/mnt/nas/notes.txt"), &e);
-    let (b, _) = np.asks.up().expect("a box");
-    let said = format!("notes.txt was not saved.\n{}.", reprisekit::ioerr::why(&e));
-    assert_eq!(b.fields.text, said);
-    assert!(!said.contains("os error"), "{said}");
-}
-
-#[test]
-fn a_save_to_a_read_only_or_full_drive_says_so() {
-    for (errno, why) in
-        [(libc::EROFS, "The drive is read-only."), (libc::ENOSPC, "The drive is full.")]
-    {
-        let mut np = Notepad::new(None);
+fn a_failed_save_names_its_reason_and_doubts_the_path_only_when_the_folder_is_missing() {
+    let unsaved = |errno| {
         let e = std::io::Error::from_raw_os_error(errno);
-        np.save_failed(Path::new("/run/media/ann/DISC/notes.txt"), &e);
-        let (b, _) = np.asks.up().expect("a box");
-        assert_eq!(b.fields.text, format!("notes.txt was not saved.\n{why}"));
+        crate::saving::unsaved(Path::new("/run/media/ann/DISC/notes.txt"), &e)
+    };
+    for (errno, why) in [
+        (libc::ENOTCONN, "/run/media/ann/DISC is not responding."),
+        (libc::EROFS, "/run/media/ann/DISC is on a read-only drive."),
+        (libc::ENOSPC, "the drive is full."),
+        (libc::ENAMETOOLONG, "the name is too long."),
+    ] {
+        assert_eq!(unsaved(errno), format!("notes.txt was not saved: {why}"));
     }
+    let missing = unsaved(libc::ENOENT);
+    assert!(missing.ends_with("Make sure that the path and file name are correct."), "{missing}");
 }
 
 #[test]

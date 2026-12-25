@@ -124,8 +124,8 @@ pub fn encode_with(
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole
 /// ([`reprisefs::ops::write_document`]). The written file's stamp.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<Option<Stamp>, String> {
-    let written =
-        reprisefs::ops::write_document_stat(path, bytes).map_err(|e| reprisekit::ioerr::why(&e))?;
+    let written = reprisefs::ops::write_document_stat(path, bytes)
+        .map_err(|e| reprisefs::ops::save_why(path, &e))?;
     Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
 }
 

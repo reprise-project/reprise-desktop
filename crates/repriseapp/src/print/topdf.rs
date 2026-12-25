@@ -29,7 +29,7 @@ pub enum Failure {
     NoDialog,
     /// The Save dialog started and then failed or was killed.
     DialogFailed,
-    /// Writing the file failed, with the system's message.
+    /// Writing the file failed, with why.
     Write(String),
 }
 
@@ -117,11 +117,19 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
 /// Written as every document is ([`reprisefs::ops::write_document_with`]), once the PDF is whole
 /// in a file of its own: a save may rewrite the old file in place, which must not wait on the
 /// drawing. A failed write, or one with no page, leaves what is at `path` as it was.
-pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Missed> {
-    let (mut pdf, missed) = spool::to_file(laid, range)?;
+pub fn write(laid: &Laid, range: Range, path: &Path) -> Result<Missed, Failure> {
+    let undrawn = |e: io::Error| {
+        log::warn!("save as pdf: drawing the pages: {e}");
+        Failure::Write(reprisekit::ioerr::why_ended(&e))
+    };
+    let (mut pdf, missed) = spool::to_file(laid, range).map_err(undrawn)?;
     if !missed.nothing {
-        pdf.rewind()?;
-        reprisefs::ops::write_document_with(path, |mut f| io::copy(&mut pdf, &mut f).map(drop))?;
+        pdf.rewind().map_err(undrawn)?;
+        reprisefs::ops::write_document_with(path, |mut f| io::copy(&mut pdf, &mut f).map(drop))
+            .map_err(|e| {
+                log::warn!("save as pdf: {}: {e}", path.display());
+                Failure::Write(reprisefs::ops::save_why(path, &e))
+            })?;
     }
     Ok(missed)
 }
@@ -208,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_write_leaves_the_file_it_would_replace_as_it_was() {
+    fn a_failed_write_says_why_and_leaves_the_file_it_would_replace_as_it_was() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("report.pdf");
@@ -218,9 +226,32 @@ mod tests {
         assert!(write(&laid, Range::All, &target).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
-        assert!(write(&laid, Range::All, &dir.path().join("new.pdf")).is_err());
+        let shut = write(&laid, Range::All, &dir.path().join("new.pdf")).unwrap_err();
+        let why = format!("you do not have permission to save in {}.", dir.path().display());
+        assert_eq!(shut.text(), format!("The PDF was not written: {why}"));
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside it");
+    }
+
+    #[test]
+    fn pages_that_cannot_be_drawn_into_the_cache_blame_no_folder_the_pdf_goes_into() {
+        // Other tests draw into the cache folder this one spoils: run alone.
+        const ALONE: &str = "REPRISE_TOPDF_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let name = std::thread::current().name().unwrap().to_string();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name, "--quiet", "--test-threads=1"])
+                .env(ALONE, "1")
+                .status();
+            assert!(status.unwrap().success(), "the test passes in a process of its own");
+            return;
+        }
+        std::fs::write(reprisexdg::cache_home().unwrap().join("reprise"), "").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
+        let failed = write(&laid, Range::All, &dir.path().join("new.pdf")).unwrap_err();
+        let why = "The file or folder no longer exists.";
+        assert_eq!(failed.text(), format!("The PDF was not written: {why}"));
     }
 
     #[test]

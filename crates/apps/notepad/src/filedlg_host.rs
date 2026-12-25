@@ -270,7 +270,7 @@ impl Notepad {
                 let b = self.unheld_box(&path, format);
                 self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
             }
-            Found::Written(Ok(()), stamp) => {
+            Found::Written(stamp) => {
                 self.recent.record(&path);
                 self.format = format;
                 self.stamp = stamp;
@@ -284,7 +284,7 @@ impl Notepad {
                     None => Reply::redraw_all(),
                 };
             }
-            Found::Written(Err(e), _) => self.save_failed(&path, &e),
+            Found::Failed(why) => self.fail(&why),
         }
         Reply::redraw_all()
     }
