@@ -8,98 +8,57 @@ use std::time::Instant;
 
 use repriseapp::detailslist::List;
 use repriseapp::{Ctx, Reply};
-use reprisekit::controls::listview::{self, Column, Group};
+use reprisekit::controls::listview::{self, Group};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::columns::rate_text;
+use crate::columns::Kind::{Figure, Id, Text};
+use crate::columns::{Cols, Shown, Spec, rate_text};
 use crate::resolve::{self, Hosts};
 use crate::sample::ProcRow;
 use crate::sockets::{Conn, Key, Net, Proto, State};
 use crate::{Act, Page, TaskMgr, kb_text};
 
-reprisekit::names! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Col {
-        Process = "process",
-        Pid = "pid",
-        Protocol = "protocol",
-        Local = "local",
-        Remote = "remote",
-        RemoteHost = "remote_host",
-        State = "state",
-        SentRate = "sent_rate",
-        ReceivedRate = "received_rate",
-        Sent = "sent",
-        Received = "received",
-        Rtt = "rtt",
-        Retransmits = "retransmits",
-        SendQueue = "send_queue",
-        RecvQueue = "receive_queue",
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Col {
+    Process,
+    Pid,
+    Protocol,
+    Local,
+    Remote,
+    RemoteHost,
+    State,
+    SentRate,
+    ReceivedRate,
+    Sent,
+    Received,
+    Rtt,
+    Retransmits,
+    SendQueue,
+    RecvQueue,
 }
 
-impl Col {
-    pub fn defaults() -> Vec<Col> {
-        (Col::ALL.into_iter())
-            .filter(|c| {
-                !matches!(
-                    c,
-                    Col::RemoteHost | Col::Rtt | Col::Retransmits | Col::SendQueue | Col::RecvQueue
-                )
-            })
-            .collect()
-    }
-
-    pub fn title(self) -> String {
-        match self {
-            Col::Process => tr!("col-net-process"),
-            Col::Pid => tr!("col-pid"),
-            Col::Protocol => tr!("col-net-protocol"),
-            Col::Local => tr!("col-net-local"),
-            Col::Remote => tr!("col-net-remote"),
-            Col::RemoteHost => tr!("col-net-remote-host"),
-            Col::State => tr!("details-col-state"),
-            Col::SentRate => tr!("col-net-sent-rate"),
-            Col::ReceivedRate => tr!("col-net-received-rate"),
-            Col::Sent => tr!("figure-net-tx"),
-            Col::Received => tr!("figure-net-rx"),
-            Col::Rtt => tr!("col-net-rtt"),
-            Col::Retransmits => tr!("col-net-retransmits"),
-            Col::SendQueue => tr!("col-net-send-queue"),
-            Col::RecvQueue => tr!("col-net-receive-queue"),
-        }
-    }
-
-    /// 100% px; Process takes at least this and fills what the others leave.
-    pub fn width(self) -> i32 {
-        match self {
-            Col::Process => 100,
-            Col::Pid => 48,
-            Col::Protocol => 60,
-            Col::Local | Col::Remote | Col::RemoteHost => 130,
-            Col::State => 80,
-            Col::SentRate | Col::ReceivedRate | Col::Sent | Col::Received => 72,
-            Col::Rtt => 72,
-            Col::Retransmits => 80,
-            Col::SendQueue | Col::RecvQueue => 92,
-        }
-    }
-
-    /// A figure, whose first click sorts it largest first.
-    fn figure(self) -> bool {
-        !matches!(
-            self,
-            Col::Process
-                | Col::Pid
-                | Col::Protocol
-                | Col::Local
-                | Col::Remote
-                | Col::RemoteHost
-                | Col::State
-        )
-    }
+/// Process takes at least its width and fills what the others leave.
+impl Cols for Col {
+    const SPECS: &'static [Spec<Self>] = &[
+        Spec::new(Self::Process, "process", 100, Text, || tr!("col-net-process")).shown(),
+        Spec::new(Self::Pid, "pid", 48, Id, || tr!("col-pid")).shown(),
+        Spec::new(Self::Protocol, "protocol", 60, Text, || tr!("col-net-protocol")).shown(),
+        Spec::new(Self::Local, "local", 130, Text, || tr!("col-net-local")).shown(),
+        Spec::new(Self::Remote, "remote", 130, Text, || tr!("col-net-remote")).shown(),
+        Spec::new(Self::RemoteHost, "remote_host", 130, Text, || tr!("col-net-remote-host")),
+        Spec::new(Self::State, "state", 80, Text, || tr!("details-col-state")).shown(),
+        Spec::new(Self::SentRate, "sent_rate", 72, Figure, || tr!("col-net-sent-rate")).shown(),
+        Spec::new(Self::ReceivedRate, "received_rate", 72, Figure, || tr!("col-net-received-rate"))
+            .shown(),
+        Spec::new(Self::Sent, "sent", 72, Figure, || tr!("figure-net-tx")).shown(),
+        Spec::new(Self::Received, "received", 72, Figure, || tr!("figure-net-rx")).shown(),
+        Spec::new(Self::Rtt, "rtt", 72, Figure, || tr!("col-net-rtt")),
+        Spec::new(Self::Retransmits, "retransmits", 80, Figure, || tr!("col-net-retransmits")),
+        Spec::new(Self::SendQueue, "send_queue", 92, Figure, || tr!("col-net-send-queue")),
+        Spec::new(Self::RecvQueue, "receive_queue", 92, Figure, || tr!("col-net-receive-queue")),
+    ];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,9 +242,7 @@ pub fn rows(
 pub struct NetPage {
     pub list: List,
     pub rows: Vec<Row>,
-    /// In order, Process first.
-    pub cols: Vec<Col>,
-    pub sort: (Col, bool),
+    pub cols: Shown<Col>,
     pub options: Options,
     pub hosts: Hosts,
 }
@@ -297,33 +254,15 @@ impl NetPage {
         list.view.sorts = true;
         list.view.reorder = true;
         list.view.full_row = true;
-        let mut page = NetPage {
+        let cols = Shown::new();
+        cols.show(&mut list.view);
+        NetPage {
             list,
             rows: Vec::new(),
-            cols: Col::defaults(),
-            sort: (Col::Process, true),
+            cols,
             options: Options::default(),
             hosts: Hosts::new(resolve::reverse),
-        };
-        page.show_columns();
-        page
-    }
-
-    /// The sort falls back to Process when its column goes. The rows take their cells at the next
-    /// [`TaskMgr::refresh_net`].
-    pub fn show_columns(&mut self) {
-        if !self.cols.contains(&self.sort.0) {
-            self.sort = (Col::Process, true);
         }
-        let v = &mut self.list.view;
-        v.columns = (self.cols.iter())
-            .map(|&c| Column {
-                right: c.figure() || c == Col::Pid,
-                ..Column::new(&c.title(), c.width())
-            })
-            .collect();
-        let at = self.cols.iter().position(|&c| c == self.sort.0);
-        v.sort = at.map(|i| (i, self.sort.1));
     }
 }
 
@@ -346,7 +285,7 @@ impl TaskMgr {
             .collect();
         let name_of = |k: Key| names.get(&k).cloned();
         let mut hosts: HashMap<IpAddr, String> = HashMap::new();
-        if self.net.cols.contains(&Col::RemoteHost) {
+        if self.net.cols.order.contains(&Col::RemoteHost) {
             let now = Instant::now();
             for c in net.conns.iter().filter(|c| !c.socket.listening()) {
                 let ip = c.socket.remote.ip();
@@ -356,7 +295,7 @@ impl TaskMgr {
             }
         }
         let host_of = |ip: IpAddr| hosts.get(&ip).cloned();
-        let (rows, groups) = rows(net, name_of, host_of, self.net.options, self.net.sort);
+        let (rows, groups) = rows(net, name_of, host_of, self.net.options, self.net.cols.sort);
         let mut words: HashMap<(Proto, State), [String; 2]> = HashMap::new();
         let view = &mut self.net.list.view;
         view.rows = (rows.iter())
@@ -365,7 +304,7 @@ impl TaskMgr {
                 let [protocol, state] = words
                     .entry((s.proto, s.state))
                     .or_insert_with(|| [r.text(Col::Protocol), r.text(Col::State)]);
-                let cells = (self.net.cols.iter())
+                let cells = (self.net.cols.order.iter())
                     .map(|&c| match c {
                         Col::Protocol => protocol.clone(),
                         Col::State => state.clone(),
@@ -392,15 +331,7 @@ impl TaskMgr {
     }
 
     pub(crate) fn sort_net(&mut self, i: usize) {
-        let Some(&col) = self.net.cols.get(i) else {
-            return;
-        };
-        let ascending = match self.net.sort {
-            (old, asc) if old == col => !asc,
-            _ => !col.figure(),
-        };
-        self.net.sort = (col, ascending);
-        self.net.list.view.sort = Some((i, ascending));
+        self.net.cols.sort_by(i, &mut self.net.list.view);
         self.refresh_net();
         self.persist();
     }
@@ -413,7 +344,7 @@ impl TaskMgr {
 
     /// Drops the Remote Host lookups not made yet once the column or the page is gone.
     pub(crate) fn follow_hosts(&mut self) {
-        if self.page() != Page::Networking || !self.net.cols.contains(&Col::RemoteHost) {
+        if self.page() != Page::Networking || !self.net.cols.order.contains(&Col::RemoteHost) {
             self.net.hosts.stop();
         }
     }

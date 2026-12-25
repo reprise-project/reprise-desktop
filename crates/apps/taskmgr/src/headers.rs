@@ -7,19 +7,23 @@ use reprisekit::controls::listview::Column;
 use reprisekit::raster::Rect;
 
 use crate::apptree::Col as TreeCol;
+use crate::columns::{Cols, Column as ProcColumn, Shown, at};
 use crate::netpage::Col as NetCol;
-use crate::selectcols::{self, PickCol};
+use crate::selectcols;
 use crate::svcpage::SvcCol;
-use crate::{Act, Page, TaskMgr, columns};
+use crate::{Act, Page, TaskMgr};
 
 impl TaskMgr {
-    /// None where they are fixed.
-    pub(crate) fn shown_cols(&self, page: Page) -> Option<Vec<PickCol>> {
+    /// By their rows in the page's table ([`Cols::SPECS`]); None where they are fixed.
+    pub(crate) fn shown_cols(&self, page: Page) -> Option<Vec<usize>> {
+        fn rows<C: Cols>(shown: &Shown<C>) -> Vec<usize> {
+            shown.order.iter().map(|&c| at(c)).collect()
+        }
         Some(match page {
-            Page::Applications => self.app_cols.iter().map(|&c| PickCol::App(c)).collect(),
-            Page::Processes => self.columns.iter().map(|&c| PickCol::Proc(c)).collect(),
-            Page::Services => self.svc.cols.iter().map(|&c| PickCol::Svc(c)).collect(),
-            Page::Networking => self.net.cols.iter().map(|&c| PickCol::Net(c)).collect(),
+            Page::Applications => rows(&self.app_cols),
+            Page::Processes => rows(&self.columns),
+            Page::Services => rows(&self.svc.cols),
+            Page::Networking => rows(&self.net.cols),
             Page::Performance | Page::Users => return None,
         })
     }
@@ -35,11 +39,11 @@ impl TaskMgr {
     }
 
     /// A column still shown keeps its width.
-    pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<PickCol>, ctx: &mut Ctx) {
+    pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<usize>, ctx: &mut Ctx) {
         let Some(before) = self.shown_cols(page) else {
             return;
         };
-        let mut widths: Vec<(PickCol, i32)> = match self.list_columns(page) {
+        let mut widths: Vec<(usize, i32)> = match self.list_columns(page) {
             Some(list) => before.into_iter().zip(list.iter().map(|c| c.width)).collect(),
             None => Vec::new(),
         };
@@ -50,23 +54,21 @@ impl TaskMgr {
         }
         match page {
             Page::Applications => {
-                self.app_cols = TreeCol::shown(cols.into_iter().filter_map(PickCol::app));
+                self.app_cols.set(cols.iter().map(|&i| TreeCol::SPECS[i].col));
                 self.show_app_columns();
             }
             Page::Processes => {
-                self.columns = columns::shown(cols.into_iter().filter_map(PickCol::proc));
+                self.columns.set(cols.iter().map(|&i| ProcColumn::SPECS[i].col));
                 self.show_columns();
             }
             Page::Services => {
-                let picked = cols.into_iter().filter_map(PickCol::svc);
-                self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
+                self.svc.cols.set(cols.iter().map(|&i| SvcCol::SPECS[i].col));
                 self.show_svc_columns();
                 self.refit = true;
             }
             Page::Networking => {
-                let picked = cols.into_iter().filter_map(PickCol::net);
-                self.net.cols = selectcols::first_then(NetCol::Process, picked);
-                self.net.show_columns();
+                self.net.cols.set(cols.iter().map(|&i| NetCol::SPECS[i].col));
+                self.net.cols.show(&mut self.net.list.view);
                 self.refresh_net();
                 self.follow_hosts();
                 self.refit = true;
@@ -129,7 +131,7 @@ impl TaskMgr {
         Some(Reply::redraw())
     }
 
-    pub(crate) fn header_act(&mut self, a: HeaderAct<PickCol>, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn header_act(&mut self, a: HeaderAct<usize>, ctx: &mut Ctx) -> Reply {
         let page = self.page();
         match a {
             HeaderAct::Toggle(c) => {

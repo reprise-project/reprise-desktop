@@ -18,6 +18,7 @@ use reprisekit::tr;
 
 use super::read::{FdKind, Got, OpenFile, Thread, printable};
 use super::{Sheet, Tab, percent, state_text};
+use crate::columns::turned;
 use crate::sample::share;
 use crate::sockets::{Proto, socket_inode};
 
@@ -234,13 +235,8 @@ impl<T: Line> Table<T> {
         view.top = view.top.min(self.rows.len().saturating_sub(1));
     }
 
-    /// A second click on the same title sorts the other way.
     pub(super) fn sort_by(&mut self, col: usize, words: &Words) {
-        let ascending = match self.sort {
-            (old, asc) if old == col => !asc,
-            _ => true,
-        };
-        self.sort = (col, ascending);
+        self.sort = turned(self.sort, col, true);
         self.list.view.sort = Some(self.sort);
         let keep = self.kept();
         self.refill(keep, words);

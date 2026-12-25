@@ -18,14 +18,14 @@ pub struct State {
     pub columns: Option<Vec<String>>,
     /// Processes column widths the user set, in 100% px, by key.
     pub widths: BTreeMap<String, i32>,
-    /// By [`crate::apptree::Col::name`], in order; None shows the defaults.
+    /// As `columns`.
     pub app_columns: Option<Vec<String>>,
-    /// By [`crate::svcpage::SvcCol::name`], in order; None shows them all.
+    /// As `columns`.
     pub svc_columns: Option<Vec<String>>,
     /// Services column widths the user set, in 100% px, by key.
     pub svc_widths: BTreeMap<String, i32>,
     pub system_services: bool,
-    /// By [`crate::netpage::Col::name`], in order; None shows the defaults.
+    /// As `columns`.
     pub net_columns: Option<Vec<String>>,
     pub net_options: crate::netpage::Options,
     pub app_sort: Option<Sort>,
