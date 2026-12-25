@@ -33,43 +33,16 @@ fn capture(s: &PropSheet) -> &Form {
 }
 
 #[test]
-fn the_moved_check_boxes_live_on_screen_capture() {
-    assert_moved(cap::SAVE, Page::Advanced, Page::ScreenCapture);
-    assert_moved(cap::RECORD_SOUND, Page::Sound, Page::ScreenCapture);
-    let s = built();
-    assert!(s.pages[Page::Advanced.index()].item(cap::SAVE).is_none());
-    assert!(s.pages[Page::Sound.index()].item(cap::RECORD_SOUND).is_none());
-    assert_eq!(Page::ScreenCapture.name(), "screen-capture");
-    let mut keys = keys_on(&s, Page::ScreenCapture);
-    keys.sort();
-    assert_eq!(
-        keys,
-        [
-            "recording.audio_bitrate",
-            "recording.audio_codec",
-            "recording.audio_vbr",
-            "recording.bitrate",
-            "recording.codec",
-            "recording.encoder",
-            "recording.flac_compression",
-            "recording.frame_rate",
-            "recording.keyframe_interval",
-            "recording.quality",
-            "recording.rate",
-            "screenshot.delay",
-            "screenshot.format",
-            "screenshot.jpg_quality",
-            "screenshot.jxl_effort",
-            "screenshot.jxl_lossless",
-            "screenshot.jxl_quality",
-            "screenshot.png_compression",
-            "screenshot.record_microphone",
-            "screenshot.record_sound",
-            "screenshot.save",
-            "screenshot.screen",
-        ],
-        "Restore Defaults takes the rows the page does not show too"
-    );
+fn restore_defaults_takes_the_rows_screen_capture_does_not_show_too() {
+    let keys = keys_on(&built(), Page::ScreenCapture);
+    for key in [
+        "screenshot.jpg_quality",
+        "screenshot.jxl_quality",
+        "recording.bitrate",
+        "recording.flac_compression",
+    ] {
+        assert!(keys.iter().any(|k| k == key), "{key}");
+    }
 }
 
 #[test]

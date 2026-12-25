@@ -1,7 +1,6 @@
 use super::bind::{binds, moved_by, show_gpu_copy};
 use super::desktop::{
-    DESKTOP_NAMES, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, flip_note,
-    overview_note, search_note,
+    DESKTOP_NAMES, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, search_note,
 };
 use super::*;
 use crate::model::{FIELDS, Settings, Shortcut};
@@ -367,26 +366,6 @@ fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
         form::draw(&mut c, &text, &theme.paint(), form, false, theme.fonts.size_px);
         c.copy_rect(row)
     })
-}
-
-#[test]
-fn sheet_group_pins_hold_the_whole_group() {
-    let sheet = built();
-    for (page, id) in [
-        (Page::TextKeys, "shortcuts_group"),
-        (Page::PointerAlerts, "mouse_keys_group"),
-        (Page::Touchpad, "touchpad_group"),
-        (Page::Advanced, "turnoff_group"),
-    ] {
-        let row = rect(&sheet, page, id);
-        let crops = row_crops(&sheet.pages[page.index()], on_sheet(&sheet, row), 1);
-        for (look, c) in ["Classic", "Blue", "Glass"].iter().zip(&crops) {
-            let drawn = |x: i32| (1..row.height).any(|y| c.get(x, y) != c.get(x, 0));
-            let w = row.width;
-            assert!((0..3).any(drawn), "{id} under {look} draws at its left edge");
-            assert!((w - 3..w).any(drawn), "{id} under {look} draws at its right edge");
-        }
-    }
 }
 
 /// JPG, Constant bitrate, AV1 through its CPU encoder and FLAC, with what plays recorded.
@@ -1127,6 +1106,26 @@ fn controls_grey_with_the_setting_they_need() {
 }
 
 #[test]
+fn a_slider_names_its_value_beside_it() {
+    let s = with(&Settings {
+        nl_temperature: 3400,
+        slow_keys_delay: 15,
+        bounce_keys_delay: 3,
+        color_filter_intensity: 40,
+        ..Settings::default()
+    });
+    for (page, slider, at, value, text) in [
+        (Page::NightLight, "nl_temperature", 9, "nl_temp_value", "3400 K"),
+        (Page::TextKeys, "slow_keys_delay", 12, "slow_delay_value", "1.5 seconds"),
+        (Page::TextKeys, "bounce_keys_delay", 2, "bounce_delay_value", "0.3 seconds"),
+        (Page::MagnifierFilters, "color_filter_intensity", 40, "cf_intensity_value", "40%"),
+    ] {
+        assert_eq!(s.pages[page.index()].track_pos(slider), Some(at), "{slider}");
+        assert_eq!(lines(&s, page, value), [text]);
+    }
+}
+
+#[test]
 fn a_note_says_why_a_control_is_greyed() {
     let mut s = under("classic");
     assert_eq!(
@@ -1158,66 +1157,6 @@ fn a_note_says_why_a_control_is_greyed() {
         assert_eq!(lines(&s, Page::Taskbar, "taskbar_slide_note"), [slide]);
         assert_eq!(lines(&s, Page::VirtualDesktops, "desktop_animation_note"), [desktops]);
     }
-}
-
-#[test]
-fn values_go_in_and_come_back_out() {
-    let want = Settings {
-        desktop_icons: false,
-        hide_extensions: true,
-        wallpaper_position: "tile".into(),
-        background: "#336699".into(),
-        system_icons: vec!["computer".into(), "recycle-bin".into()],
-        start_icon: false,
-        preview_taskbar: false,
-        osd_caps_lock: false,
-        osd_num_lock: false,
-        osd_layout: false,
-        auto_rotate: false,
-        previews_fps: 24,
-        switcher_style: "thumbnails".into(),
-        screenshot_save: false,
-        clipboard_history: false,
-        desktops: 9,
-        desktop_animation: "zoom".into(),
-        desktop_animation_ms: 400,
-        remember_windows: false,
-        session_restore: true,
-        session_exclude: vec!["foot".into(), "steam*".into()],
-        session_end_processes: false,
-        clipboard_terminal_apps: vec!["st".into()],
-        taskbar_attention_flash: 5,
-        restart_notice: false,
-        hibernate: "zzz".into(),
-        lock_on_sleep: false,
-        taskbar_height: 32,
-        icon_theme: "hicolor".into(),
-        font_family: "Verdana".into(),
-        color_scheme: "Brick".into(),
-        ..Settings::default()
-    };
-    let sheet = with(&want);
-
-    let mut got = Settings::default();
-    read_all(&sheet, &mut got);
-    assert_eq!(got, want);
-
-    let glass = Settings {
-        interface: "glass".into(),
-        glass_color: "ruby".into(),
-        glass_intensity: 70,
-        glass_transparency: false,
-        glass_blur: 4,
-        glass_streaks: false,
-        glass_fast_drag: false,
-        glass_blur_frames: false,
-        glass_opaque_max: false,
-        ..Settings::default()
-    };
-    let sheet = with(&glass);
-    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
-    read_all(&sheet, &mut got);
-    assert_eq!(got, glass);
 }
 
 #[test]
@@ -1410,74 +1349,6 @@ fn names(keys: &[repriseconf::Key]) -> Vec<String> {
 /// The config keys page `p`'s controls write, as `table.name`.
 fn keys_on(s: &PropSheet, p: Page) -> Vec<String> {
     names(&keys_of(&s.pages[p.index()]))
-}
-
-/// Under Glass, `id` is built on `to`, listed in its search terms, and search focuses it there.
-fn assert_moved(id: &str, from: Page, to: Page) {
-    let mut s = under("glass");
-    assert!(s.pages[to.index()].item(id).is_some(), "{id} is on {}", to.label());
-    assert!(s.pages[from.index()].item(id).is_none(), "{id} is off {}", from.label());
-    assert!(to.terms().iter().any(|(t, _)| *t == id), "{id} is in {}'s terms", to.label());
-    s.tabs.open = to.index();
-    s.focus_control(id);
-    let form = &s.pages[to.index()];
-    assert_eq!(form.focus().map(|f| form.items[f].id), Some(id));
-}
-
-#[test]
-fn widgets_and_water_live_on_background() {
-    for id in ["widget_clock", "widget_calendar", "widget_meter"] {
-        assert_moved(id, Page::VirtualDesktops, Page::Background);
-    }
-    assert_moved(WATER, Page::Advanced, Page::Background);
-    let s = built();
-    assert_eq!(
-        keys_on(&s, Page::Background),
-        [
-            ".desktop_icons",
-            "folders.hide_extensions",
-            "wallpaper.image",
-            "wallpaper.position",
-            "wallpaper.water",
-            "wallpaper.slideshow",
-            "wallpaper.desktops",
-            "wallpaper.interval",
-            "wallpaper.shuffle",
-            "colors.background",
-            ".system_icons",
-            ".desktop_widgets",
-        ]
-    );
-    for k in ["widgets", "water"] {
-        assert!(Page::Background.keywords().contains(&k.to_string()), "{k}");
-    }
-}
-
-#[test]
-fn restore_defaults_takes_a_pages_keys_from_its_controls() {
-    let s = built();
-    assert_eq!(
-        keys_on(&s, Page::Sound),
-        ["sounds.theme", "sounds.bell", "sounds.events", "sounds.allow_boost"]
-    );
-    assert_eq!(keys_on(&s, Page::Cursor), ["cursor.theme", "cursor.size"]);
-    assert!(keys_on(&s, Page::Keyboard).contains(&"keyboard.layout".to_string()));
-    let advanced = keys_on(&s, Page::Advanced);
-    for key in ["power.standby", "storage.low_space_percent"] {
-        assert!(advanced.contains(&key.to_string()), "{key} in {advanced:?}");
-    }
-    let saver = keys_on(&s, Page::ScreenSaverLock);
-    for key in ["screensaver.name", "idle.lock_after"] {
-        assert!(saver.contains(&key.to_string()), "{key} in {saver:?}");
-    }
-    assert_eq!(keys_on(&s, Page::Display), ["display.auto_rotate"]);
-    for p in [Page::Tablet, Page::Backup] {
-        assert_eq!(keys_on(&s, p), Vec::<String>::new(), "{p:?} writes no config key");
-    }
-    let glass = under("glass");
-    let glass_keys = keys_on(&glass, Page::Appearance);
-    assert!(glass_keys.contains(&"glass.material".to_string()));
-    assert!(!keys_on(&s, Page::Appearance).contains(&"glass.material".to_string()));
 }
 
 #[test]

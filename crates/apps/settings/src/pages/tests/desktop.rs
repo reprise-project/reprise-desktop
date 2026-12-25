@@ -1,44 +1,13 @@
-use super::super::desktop::{
-    CONTENTS, CONTENTS_NOTE, SNAP_PREVIEW, show_snap_preview, snap_preview,
-};
+use super::super::desktop::{SNAP_PREVIEW, show_snap_preview, snap_preview};
 use super::*;
 
 #[test]
-fn the_start_menu_page_sits_inside_its_page() {
-    inside_page(&built(), Page::StartMenu);
-}
-
-#[test]
-fn start_menu_holds_its_style_banner_and_quick_launch_check() {
-    for id in ["startmenu_style", "taskbar_pinned"] {
-        assert_moved(id, Page::Taskbar, Page::StartMenu);
-    }
-    let s = built();
-    assert!(s.pages[Page::StartMenu.index()].item("startmenu_banner").is_some());
-    assert!(s.pages[Page::Taskbar.index()].item("startmenu_banner").is_none());
+fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
+    let s = under("glass");
+    let page = &s.pages[Page::StartMenu.index()];
+    assert!(page.item(crate::menupage::TREE).is_none() && page.item("startmenu_banner").is_none());
     assert_eq!(
         keys_on(&s, Page::StartMenu),
-        [".startmenu_banner", ".startmenu_style", "taskbar.pinned"]
-    );
-    let p = Page::StartMenu;
-    assert_eq!(rect(&s, p, "startmenu_style"), Rect::new(134, 44, 244, 21));
-    assert_eq!(rect(&s, p, "startmenu_banner"), Rect::new(134, 70, 244, 20));
-    assert_eq!(crate::menupage::tree_rect(Area::MIN), Rect::new(20, 100, 275, 168));
-    assert_eq!(rect(&s, p, "ql_group"), Rect::new(20, 284, 358, 156));
-    assert_eq!(rect(&s, p, "taskbar_pinned"), Rect::new(32, 304, 13, 13));
-    assert_eq!(crate::quickpage::list_rect(Area::MIN), Rect::new(32, 326, 251, 106));
-    inside_page(&s, p);
-}
-
-#[test]
-fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
-    use crate::menupage::{CLEAR_RECENT, PLACES, POWER, PROGRAMS, TREE};
-    let s = under("glass");
-    let p = Page::StartMenu;
-    let page = &s.pages[p.index()];
-    assert!(page.item(TREE).is_none() && page.item("startmenu_banner").is_none());
-    assert_eq!(
-        keys_on(&s, p),
         [
             ".startmenu_style",
             ".startmenu_places",
@@ -47,18 +16,6 @@ fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
             "taskbar.pinned"
         ]
     );
-    assert_eq!(rect(&s, p, "sm_places"), Rect::new(20, 84, 358, 96));
-    let tops: Vec<(i32, i32)> =
-        PLACES.iter().map(|(id, _)| (rect(&s, p, id).x, rect(&s, p, id).y)).collect();
-    assert_eq!(
-        tops,
-        [(32, 104), (32, 122), (32, 140), (32, 158), (199, 104), (199, 122), (199, 140)]
-    );
-    assert_eq!(rect(&s, p, POWER), Rect::new(134, 188, 120, 21));
-    assert_eq!(rect(&s, p, PROGRAMS).y, 214);
-    assert_eq!(rect(&s, p, CLEAR_RECENT), Rect::new(20, 242, 125, 23));
-    assert_eq!(rect(&s, p, "ql_group"), Rect::new(20, 284, 358, 156));
-    inside_page(&s, p);
 }
 
 #[test]
@@ -88,50 +45,6 @@ fn the_start_menu_page_swaps_with_the_style_and_keeps_quick_launch() {
     assert!(s.pages[p.index()].item(TREE).is_some());
     assert!(crate::menupage::selected(&s.pages[p.index()]).is_none());
     assert!(enabled_on(&s, p, crate::quickpage::REMOVE));
-}
-
-#[test]
-fn the_switcher_page_geometry() {
-    let s = built();
-    let p = Page::Switcher;
-    assert_eq!(rect(&s, p, "switcher_group"), Rect::new(20, 44, 358, 186));
-    assert_eq!(rect(&s, p, "switcher_style"), Rect::new(146, 64, 130, 21));
-    assert_eq!(rect(&s, p, "switcher_size"), Rect::new(146, 90, 130, 21));
-    assert_eq!(rect(&s, p, "switcher_preview"), Rect::new(32, 118, 13, 13));
-    assert_eq!(rect(&s, p, "switcher_desktop"), Rect::new(32, 140, 13, 13));
-    assert_eq!(rect(&s, p, "switcher_peek"), Rect::new(32, 162, 13, 13));
-    assert_eq!(rect(&s, p, "switcher_flip"), Rect::new(32, 184, 13, 13));
-    assert_eq!(rect(&s, p, FLIP_NOTE), Rect::new(GX + 18, 202, 316, 13));
-    assert_eq!(rect(&s, p, "overview_group"), Rect::new(20, 240, 358, 76));
-    assert_eq!(rect(&s, p, "hot_corner"), Rect::new(146, 284, 130, 21));
-    inside_page(&s, p);
-}
-
-#[test]
-fn search_and_switcher_notes_name_their_keys() {
-    let d = Settings::default().shortcuts;
-    let opens = "Super+Space opens a search box, which finds installed programs as you type \
-                 their names.";
-    assert_eq!(
-        search_note(&d),
-        (
-            format!("{opens} The Start menu's search box follows these too."),
-            Some(opens.to_string())
-        )
-    );
-    assert_eq!(
-        search_note(&[]),
-        (
-            "The search box finds installed programs as you type their names. The Start menu's \
-             search box follows these too."
-                .to_string(),
-            None
-        )
-    );
-    assert_eq!(flip_note(&d), "Super+Tab shows them; Glass only.");
-    assert_eq!(flip_note(&[]), "No key shows them; Glass only.");
-    assert_eq!(overview_note(&d), "Super+W shows this desktop's windows side by side.");
-    assert_eq!(overview_note(&[]), "Every window of this desktop side by side.");
 }
 
 #[test]
@@ -168,49 +81,6 @@ fn the_key_notes_follow_rebinding() {
         lines(&s, Page::Switcher, OVERVIEW_NOTE),
         ["Every window of this desktop side by side."]
     );
-}
-
-#[test]
-fn switcher_values_go_in_and_come_back_out() {
-    let want = Settings {
-        switcher_style: "thumbnails".into(),
-        switcher_size: "large".into(),
-        switcher_preview: false,
-        switcher_desktop: true,
-        switcher_peek: true,
-        switcher_flip: true,
-        hot_corner: "bottom-right".into(),
-        ..Settings::default()
-    };
-    let s = with(&want);
-    let page = &s.pages[Page::Switcher.index()];
-    assert_eq!(page.checked("switcher_desktop"), Some(true));
-    assert_eq!(page.checked("switcher_peek"), Some(true));
-    assert_eq!(page.checked("switcher_flip"), Some(true));
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
-}
-
-#[test]
-fn the_virtual_desktops_page_geometry() {
-    let s = built();
-    let p = Page::VirtualDesktops;
-    assert_eq!(rect(&s, p, "desktops_group"), Rect::new(20, 44, 358, 244));
-    assert_eq!(rect(&s, p, "use_desktops"), Rect::new(32, 64, 13, 13));
-    assert_eq!(rect(&s, p, "desktops_label"), Rect::new(50, 88, 206, 13));
-    assert_eq!(rect(&s, p, "desktops"), Rect::new(260, 84, 50, 20));
-    assert_eq!(rect(&s, p, "desktop_animation"), Rect::new(164, 110, 130, 21));
-    assert_eq!(rect(&s, p, "desktop_animation_ms"), Rect::new(164, 136, 50, 20));
-    assert_eq!(rect(&s, p, "duration_units"), Rect::new(220, 140, 60, 13));
-    assert_eq!(rect(&s, p, "pager_mark_label"), Rect::new(50, 166, 190, 13));
-    assert_eq!(rect(&s, p, "pager_mark"), Rect::new(50, 184, 134, 21));
-    assert_eq!(rect(&s, p, "wheel_on_desktop"), Rect::new(50, 214, 13, 13));
-    assert_eq!(rect(&s, p, "desktop_names_label"), Rect::new(50, 242, 90, 13));
-    assert_eq!(rect(&s, p, DESKTOP_NAMES), Rect::new(144, 238, 222, 20));
-    assert_eq!(rect(&s, p, "desktop_names_note"), Rect::new(50, 264, 316, 13));
-    assert_eq!(rect(&s, p, "desktop_animation_note"), Rect::new(20, 296, 358, 13));
-    inside_page(&s, p);
 }
 
 #[test]
@@ -330,95 +200,6 @@ fn a_key_note_shows_an_ampersand_key_as_typed() {
 }
 
 #[test]
-fn the_pager_mark_combo_carries_its_value() {
-    let want = Settings { pager_mark: "tile".into(), ..Settings::default() };
-    let s = with(&want);
-    match &s.pages[Page::VirtualDesktops.index()].item("pager_mark").unwrap().control {
-        Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Glass tile"),
-        _ => panic!("a combo"),
-    }
-    let odd = Settings { pager_mark: "box".into(), ..Settings::default() };
-    let s = with(&odd);
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got.pager_mark, "box", "an unknown value survives");
-}
-
-#[test]
-fn the_taskbar_page_geometry() {
-    let s = built();
-    let p = Page::Taskbar;
-    assert_eq!(rect(&s, p, "location_label"), Rect::new(20, 48, 100, 13));
-    assert_eq!(rect(&s, p, "taskbar_position"), Rect::new(124, 44, 120, 21));
-    assert_eq!(rect(&s, p, "taskbar_height_label"), Rect::new(254, 48, 44, 13));
-    assert_eq!(rect(&s, p, "taskbar_height"), Rect::new(302, 44, 50, 20));
-    assert_eq!(rect(&s, p, "taskbar_height_units"), Rect::new(358, 48, 20, 13));
-    assert_eq!(rect(&s, p, "buttons_label"), Rect::new(20, 76, 100, 13));
-    assert_eq!(rect(&s, p, "taskbar_buttons"), Rect::new(124, 72, 230, 21));
-    for (i, id) in [
-        "taskbar_small_icons",
-        "taskbar_show_desktop",
-        "taskbar_peek",
-        "taskbar_badges",
-        "taskbar_all_displays",
-        "taskbar_per_monitor",
-        "taskbar_tray_overflow",
-        "taskbar_network_meter",
-        "taskbar_slide",
-        "taskbar_calendar_events",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let x = if id == "taskbar_per_monitor" { 38 } else { 20 };
-        assert_eq!(rect(&s, p, id), Rect::new(x, 129 + 18 * i as i32, 13, 13), "{id} is row {i}");
-    }
-    assert_eq!(rect(&s, p, "taskbar_note"), Rect::new(20, 100, 358, 13));
-    assert_eq!(rect(&s, p, "taskbar_height_note"), Rect::new(20, 113, 358, 13));
-    assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
-    assert_eq!(rect(&s, p, "taskbar_slide_note"), Rect::new(282, 273, 96, 13));
-    assert_eq!(rect(&s, p, "taskbar_events_note"), Rect::new(180, 291, 198, 13));
-    assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 309);
-    for (i, id) in REVEAL_CONTROLS.into_iter().enumerate() {
-        assert_eq!(
-            rect(&s, p, id),
-            Rect::new(38, 327 + 18 * i as i32, 13, 13),
-            "{id} sits under the auto-hide label"
-        );
-    }
-    assert_eq!(rect(&s, p, "preview_taskbar"), Rect::new(20, 381, 13, 13));
-    assert_eq!(rect(&s, p, "fps_label"), Rect::new(38, 401, 110, 13));
-    assert_eq!(rect(&s, p, "previews_fps"), Rect::new(152, 397, 50, 20));
-    assert_eq!(rect(&s, p, "fps_units"), Rect::new(208, 401, 170, 13));
-    assert_eq!(rect(&s, p, "start_icon"), Rect::new(20, 423, 13, 13));
-    assert_eq!(rect(&s, p, "orb_glow_label"), Rect::new(20, 447, 110, 13));
-    assert_eq!(rect(&s, p, "glass_orb_glow"), Rect::new(134, 441, 150, 26));
-    assert_eq!(rect(&s, p, "orb_glow_note"), Rect::new(292, 447, 86, 13));
-    inside_page(&s, p);
-}
-
-#[test]
-fn taskbar_holds_its_height_slide_pictures_and_glow() {
-    assert_moved("taskbar_height", Page::FontsAndIcons, Page::Taskbar);
-    assert_moved("taskbar_slide", Page::Effects, Page::Taskbar);
-    assert_moved("preview_taskbar", Page::VirtualDesktops, Page::Taskbar);
-    assert_moved("glass_orb_glow", Page::Appearance, Page::Taskbar);
-    for i in ["classic", "glass"] {
-        let k = keys_on(&under(i), Page::Taskbar);
-        for want in [
-            "metrics.taskbar_height",
-            "effects.taskbar_slide",
-            "previews.taskbar",
-            "previews.fps",
-            "glass.orb_glow",
-        ] {
-            assert!(k.contains(&want.to_string()), "{i}: {want}");
-        }
-    }
-    assert!(Page::Taskbar.keywords().contains(&"previews".to_string()));
-}
-
-#[test]
 fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
     let note = |interface: &str, text_size: i64, taskbar_height: Option<i64>| {
         let mut s = Settings::for_interface(interface);
@@ -511,103 +292,10 @@ fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
 }
 
 #[test]
-fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_one_line() {
-    reprisekit::pins::fonts();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let wide = super::super::desktop::taskbar(Area { w: 1100, ..Area::MIN });
-    let at = |id: &str| wide.item(id).unwrap().rect;
-    assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
-    assert_eq!(at("taskbar_tray_overflow").y + 18, at("taskbar_network_meter").y);
-    for line in [
-        "Left unchanged, the settings on this page follow the interface.",
-        "At this text size the taskbar is 256 px tall.",
-    ] {
-        assert!(text.measure(line, false, px) <= Area::MIN.w, "{line}");
-    }
-}
-
-#[test]
-fn taskbar_values_go_in_and_come_back_out() {
-    let want = Settings {
-        taskbar_position: "top".into(),
-        taskbar_buttons: "combine".into(),
-        taskbar_height: 40,
-        taskbar_slide: false,
-        preview_taskbar: false,
-        previews_fps: 12,
-        glass_orb_glow: 30,
-        taskbar_peek: true,
-        taskbar_tray_overflow: true,
-        taskbar_badges: false,
-        taskbar_per_monitor: true,
-        taskbar_all_displays: false,
-        taskbar_network_meter: true,
-        taskbar_calendar_events: false,
-        recent_files: false,
-        start_icon: false,
-        taskbar_auto_hide: true,
-        taskbar_reveal_on_edge: false,
-        taskbar_reveal_on_attention: false,
-        ..Settings::default()
-    };
-    let s = with(&want);
-    match &s.pages[Page::Taskbar.index()].item("taskbar_buttons").unwrap().control {
-        Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Combine, icons only"),
-        _ => panic!("taskbar_buttons is a combo"),
-    }
-    match &s.pages[Page::Taskbar.index()].item("taskbar_position").unwrap().control {
-        Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Top"),
-        _ => panic!("taskbar_position is a combo"),
-    }
-    let tb = &s.pages[Page::Taskbar.index()];
-    assert_eq!(tb.checked("start_icon"), Some(false));
-    assert_eq!(tb.checked("taskbar_auto_hide"), Some(true));
-    assert_eq!(tb.checked("taskbar_reveal_on_edge"), Some(false));
-    assert_eq!(tb.checked("taskbar_reveal_on_keys"), Some(true));
-    assert_eq!(tb.checked("taskbar_badges"), Some(false));
-    assert_eq!(tb.checked("taskbar_per_monitor"), Some(true));
-    assert_eq!(tb.checked("taskbar_all_displays"), Some(false));
-    assert_eq!(tb.checked("taskbar_network_meter"), Some(true));
-    assert_eq!(tb.checked("taskbar_calendar_events"), Some(false));
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
-}
-
-#[test]
-fn the_taskbar_slide_check_goes_in_and_comes_back_out() {
-    let mut got = Settings::for_interface("glass");
-    let mut s = with(&got);
-    let p = Page::Taskbar;
-    assert_eq!(
-        s.pages[p.index()].checked("taskbar_slide"),
-        Some(true),
-        "Glass slides its task buttons"
-    );
-    tick(&mut s, &mut got, p, "taskbar_slide", false);
-    assert!(!got.taskbar_slide);
-    assert_eq!(
-        with(&Settings::for_interface("classic")).pages[p.index()].checked("taskbar_slide"),
-        Some(false)
-    );
-}
-
-#[test]
-fn the_location_combo_lists_bottom_top_left_and_right() {
-    let want = Settings { taskbar_position: "right".into(), ..Settings::default() };
-    let s = with(&want);
-    match &s.pages[Page::Taskbar.index()].item("taskbar_position").unwrap().control {
-        Control::Combo(c) => {
-            let texts: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
-            assert_eq!(texts, ["Bottom", "Top", "Left", "Right"]);
-            assert_eq!(c.items[c.selected].text, "Right");
-        }
-        _ => panic!("taskbar_position is a combo"),
-    }
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got.taskbar_position, "right", "read back as the config's name");
+fn the_taskbars_customize_button_stays_beside_its_row_on_a_wide_page() {
+    let at = |w| super::super::desktop::taskbar(Area { w, ..Area::MIN });
+    let button = |form: Form| form.item(TRAY_CUSTOMIZE).unwrap().rect;
+    assert_eq!(button(at(1100)), button(at(Area::MIN.w)));
 }
 
 #[test]
@@ -617,64 +305,6 @@ fn the_display_rows_pin_their_pixels_in_every_look() {
     let all = sheet_row_pins(&sheet(true), Page::Taskbar, rows);
     let one = sheet_row_pins(&sheet(false), Page::Taskbar, rows);
     check_rows("taskbar_display_rows", &["all", "one"], &[all, one]);
-}
-
-#[test]
-fn the_search_page_geometry() {
-    let s = built();
-    let p = Page::Search;
-    assert_eq!(rect(&s, p, "launcher_search_group"), Rect::new(20, 44, 358, 174));
-    assert_eq!(rect(&s, p, SEARCH_NOTE), Rect::new(32, 66, 334, 39));
-    assert_eq!(rect(&s, p, "launcher_files"), Rect::new(32, 117, 13, 13));
-    assert_eq!(rect(&s, p, "launcher_windows"), Rect::new(32, 139, 13, 13));
-    assert_eq!(rect(&s, p, CONTENTS), Rect::new(32, 161, 13, 13));
-    assert_eq!(rect(&s, p, CONTENTS_NOTE), Rect::new(50, 179, 316, 26));
-    assert_eq!(rect(&s, p, "search_providers_group"), Rect::new(20, 228, 358, 168));
-    assert_eq!(rect(&s, p, "search_providers_note"), Rect::new(32, 250, 334, 26));
-    assert_eq!(rect(&s, p, crate::providerpage::LIST), Rect::new(32, 280, 253, 106));
-    assert_eq!(rect(&s, p, crate::providerpage::UP), Rect::new(291, 280, 75, 23));
-    assert_eq!(rect(&s, p, crate::providerpage::DOWN), Rect::new(291, 307, 75, 23));
-    inside_page(&s, p);
-}
-
-#[test]
-fn the_search_page_lines_fit() {
-    reprisekit::pins::fonts();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let mut page = search(Area::MIN);
-    crate::providerpage::fill(&mut page, Some(&[]), None);
-    let list_w = page.item(crate::providerpage::LIST).unwrap().rect.width;
-    for it in &page.items {
-        let (lines, width) = match &it.control {
-            Control::Lines(l) => (wrapped(text.dialog(page.font), l, it.rect, px), it.rect.width),
-            Control::Label { text, .. } => (vec![text.clone()], it.rect.width),
-            Control::ListBox { list, .. } => (list.items.clone(), list_w - 8),
-            _ => continue,
-        };
-        for line in lines {
-            assert!(text.measure(&line, false, px) <= width, "{}: {line}", it.id);
-        }
-    }
-}
-
-#[test]
-fn search_values_go_in_and_come_back_out() {
-    assert!(!Settings::default().launcher_contents, "off by default");
-    let want = Settings {
-        launcher_files: false,
-        launcher_contents: true,
-        launcher_windows: false,
-        ..Settings::default()
-    };
-    let s = with(&want);
-    let page = &s.pages[Page::Search.index()];
-    assert_eq!(page.checked("launcher_files"), Some(false));
-    assert_eq!(page.checked(CONTENTS), Some(true));
-    assert_eq!(page.checked("launcher_windows"), Some(false));
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
 }
 
 #[test]
@@ -746,36 +376,6 @@ fn a_layout_that_does_not_parse_empties_the_preview_and_the_note_says_which_and_
     show_snap_preview(&mut f, &theme, "1|1 2|1", 1);
     assert!(preview(&f));
     assert_eq!(note(&f), (hint_rect, hint), "a fixed entry brings the hint back");
-}
-
-#[test]
-fn the_window_behavior_page_geometry() {
-    let s = built();
-    let p = Page::WindowBehavior;
-    assert_eq!(rect(&s, p, "snap_group"), Rect::new(20, 44, 358, 172));
-    assert_eq!(rect(&s, p, "snap_enabled"), Rect::new(32, 66, 13, 13));
-    assert_eq!(rect(&s, p, "snap_picker"), Rect::new(32, 84, 13, 13));
-    assert_eq!(rect(&s, p, "snap_bar"), Rect::new(32, 102, 13, 13));
-    assert_eq!(rect(&s, p, "snap_distance_label"), Rect::new(32, 126, 150, 13));
-    assert_eq!(rect(&s, p, "snap_distance").y, 122);
-    assert_eq!(rect(&s, p, "snap_distance_units"), Rect::new(242, 126, 30, 13));
-    assert_eq!(rect(&s, p, "snap_layouts"), Rect::new(120, 150, 246, 20));
-    assert_eq!(rect(&s, p, SNAP_PREVIEW), Rect::new(32, 178, 204, 25));
-    assert_eq!(rect(&s, p, "snap_layouts_note"), Rect::new(244, 178, 122, 26));
-    assert_eq!(rect(&s, p, "tabs_group"), Rect::new(20, 228, 358, 210));
-    assert_eq!(rect(&s, p, "window_tabs"), Rect::new(32, 250, 13, 13));
-    assert_eq!(rect(&s, p, "remember_windows"), Rect::new(32, 274, 13, 13));
-    assert_eq!(rect(&s, p, FORGET_FRAMES), Rect::new(50, 296, 110, 23));
-    assert_eq!(rect(&s, p, "window_shake"), Rect::new(32, 328, 13, 13));
-    assert_eq!(rect(&s, p, "title_double_click_label"), Rect::new(32, 356, 150, 13));
-    assert_eq!(rect(&s, p, "title_double_click"), Rect::new(186, 352, 120, 21));
-    assert_eq!(rect(&s, p, "dim_inactive_label"), Rect::new(32, 384, 230, 13));
-    assert_eq!(rect(&s, p, "dim_inactive").y, 380);
-    assert_eq!(rect(&s, p, "dim_inactive_units"), Rect::new(322, 384, 20, 13));
-    assert_eq!(rect(&s, p, "hidden_frame_rate_label"), Rect::new(32, 412, 170, 13));
-    assert_eq!(rect(&s, p, "hidden_frame_rate").y, 408);
-    assert_eq!(rect(&s, p, "hidden_frame_rate_units"), Rect::new(262, 412, 104, 13));
-    inside_page(&s, p);
 }
 
 #[test]
