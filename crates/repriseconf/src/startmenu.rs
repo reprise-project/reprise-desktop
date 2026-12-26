@@ -637,13 +637,17 @@ pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> T {
 }
 
 /// [`merged`] for the menu, folder by folder. None where one side moved a row to another folder
-/// that the other changed, moved or took out: where it belongs then would be a guess.
+/// that the other changed, moved or took out, or out of one that stays as the other changed it:
+/// where it belongs then would be a guess.
 pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     let [base, mine, theirs] = menus;
     let sides = [Edits::of(base, mine), Edits::of(base, theirs)];
     let clash = |a: &Edits, b: &Edits| {
-        let touched = |row: &Entry| b.changed.iter().chain(&b.gone).any(|o| std::ptr::eq(*o, row));
-        a.moved().any(touched)
+        let holds = |rows: &[&Entry], row: &Entry| rows.iter().any(|o| std::ptr::eq(*o, row));
+        // A folder the other changed stays as that side has it, with the row that went out of it.
+        let stays = a.gone.iter().filter(|folder| holds(&b.changed, folder));
+        let stay: Vec<&Entry> = stays.flat_map(|folder| with_below(folder)).collect();
+        a.moved().any(|row| [&b.changed, &b.gone, &stay].iter().any(|rows| holds(rows, row)))
     };
     if mine != theirs && (clash(&sides[0], &sides[1]) || clash(&sides[1], &sides[0])) {
         return None;
@@ -1923,14 +1927,14 @@ items = []
         let base = vec![item("A"), folder, item("B"), item("C")];
         let at =
             |path: &[(usize, &str)]| -> RowPath { path.iter().map(|(i, l)| step(*i, l)).collect() };
-        let named =
-            |path: &[(usize, &str)], to: &str| RowEdit::Rename { at: at(path), to: to.into() };
-        let gone = |path: &[(usize, &str)]| RowEdit::Delete { at: at(path) };
-        let moved = |from: &[(usize, &str)], into: &[(usize, &str)], slot| RowEdit::Move {
-            from: at(from),
-            into: at(into),
-            slot,
+        let named = |path: &[(usize, &str)], to: &str| {
+            vec![RowEdit::Rename { at: at(path), to: to.into() }]
         };
+        let gone = |path: &[(usize, &str)]| vec![RowEdit::Delete { at: at(path) }];
+        let moved = |from: &[(usize, &str)], into: &[(usize, &str)], slot| {
+            vec![RowEdit::Move { from: at(from), into: at(into), slot }]
+        };
+        let emptied = [moved(&[(1, "F"), (0, "x")], &[], 0), gone(&[(2, "F")])].concat();
         let (x, f, b) = ([(1, "F"), (0, "x")], [(1, "F")], [(2, "B")]);
         for (mine, theirs, met) in [
             (named(&b, "B1"), named(&b, "B2"), Some("A F{x y} B1 C")),
@@ -1947,10 +1951,11 @@ items = []
             (named(&x, "x1"), moved(&x, &[], 0), None),
             (moved(&b, &f, 0), gone(&b), None),
             (moved(&b, &f, 0), gone(&f), Some("A F{B x y} C")),
+            (moved(&b, &f, 0), emptied, None),
         ] {
-            let sides = [&mine, &theirs].map(|edit| {
+            let sides = [&mine, &theirs].map(|edits| {
                 let mut side = base.clone();
-                edit.apply(&mut side).unwrap();
+                edits.iter().for_each(|edit| edit.apply(&mut side).unwrap());
                 side
             });
             let merged = merge([&base, &sides[0], &sides[1]]);
