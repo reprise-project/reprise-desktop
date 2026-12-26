@@ -1561,12 +1561,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     let (sub, mnt) = (top.join("sub"), top.join("sub/drive"));
     std::fs::create_dir_all(&mnt).unwrap();
     sub.file("mine", "");
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
-    let mounted = unsafe {
-        libc::mount(c"tmpfs".as_ptr(), c(&mnt).as_ptr(), c"tmpfs".as_ptr(), 0, std::ptr::null())
-    };
-    assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
+    crate::testfs::mount_tmpfs(&mnt);
     std::fs::create_dir(mnt.join("folder")).unwrap();
     mnt.file("theirs", "");
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -1587,8 +1582,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     for p in [&mnt, &mnt.join("folder"), &mnt.join("theirs")] {
         assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());
     }
-    // SAFETY: a NUL-terminated path that outlives the call.
-    unsafe { libc::umount2(c(&mnt).as_ptr(), 0) };
+    crate::testfs::unmount(&mnt);
 }
 
 #[test]

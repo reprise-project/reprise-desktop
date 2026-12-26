@@ -172,6 +172,21 @@ pub(crate) mod testfs {
         assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
     }
 
+    /// Mounts an empty tmpfs over `at`, in a test's own namespace.
+    pub fn mount_tmpfs(at: &std::path::Path) {
+        run_on(at, &["mount", "-t", "tmpfs", "none"]);
+    }
+
+    pub fn unmount(at: &std::path::Path) {
+        run_on(at, &["umount"]);
+    }
+
+    fn run_on(at: &std::path::Path, command: &[&str]) {
+        let mut c = std::process::Command::new(command[0]);
+        let done = c.args(&command[1..]).arg(at).status().unwrap();
+        assert!(done.success(), "{command:?} {}", at.display());
+    }
+
     /// `f`'s answer; panics when it takes over five seconds, as a read blocked on a FIFO does.
     pub fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         let (tx, rx) = std::sync::mpsc::channel();

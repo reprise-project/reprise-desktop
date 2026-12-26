@@ -41,7 +41,8 @@ impl Shared {
             self.changed.extend(all);
             return true;
         }
-        let gone = (e.mask).intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF);
+        let unmounted = e.mask.contains(EventMask::UNMOUNT);
+        let gone = unmounted || (e.mask).intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF);
         let entry = e.mask.intersects(
             EventMask::CREATE | EventMask::DELETE | EventMask::MOVED_FROM | EventMask::MOVED_TO,
         );
@@ -56,6 +57,10 @@ impl Shared {
             }
             if !gone {
                 return false;
+            }
+            if unmounted {
+                // The folder above tells a mount point from a plain folder, and hears nothing.
+                self.changed.extend(paths.iter().filter_map(|p| Some(p.parent()?.to_path_buf())));
             }
             self.changed.extend(paths);
             return true;
@@ -244,6 +249,7 @@ impl SubfolderAdder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::path::Path;
     use std::time::Duration;
 
@@ -367,6 +373,20 @@ mod tests {
         assert!(w.watching(&sub), "the same set adds the new folder");
         std::fs::create_dir(sub.join("x")).unwrap();
         assert_eq!(changed_soon(&mut w), vec![sub]);
+    }
+
+    #[test]
+    fn an_unmounted_folder_names_itself_and_the_folder_above() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let top = tempfile::tempdir().unwrap();
+        let share = top.folder("share");
+        crate::testfs::mount_tmpfs(&share);
+        share.folder("sub");
+        let mut w = watch(&[share.as_path()]);
+        crate::testfs::unmount(&share);
+        assert_eq!(changed_soon(&mut w), [top.path().to_path_buf(), share]);
     }
 
     #[test]
