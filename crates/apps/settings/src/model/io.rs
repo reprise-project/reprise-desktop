@@ -171,7 +171,7 @@ fn merge_moved(
         *out = met.unwrap_or_else(|| have.to_vec());
         fits
     }
-    out.programs = merge_programs(&want.programs, &base.programs, &have.programs);
+    let programs = merge_programs(&want.programs, &base.programs, &have.programs);
     let binds = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
     let rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
@@ -183,6 +183,7 @@ fn merge_moved(
     lists.extend([
         (take(&mut out.denied, denied, &have.denied), DENIED.name),
         (take(&mut out.shortcuts, binds, &have.shortcuts), KEYBINDS.name),
+        (take(&mut out.programs, programs, &have.programs), GLOBALS.name),
         (take(&mut out.window_rules, rules, &have.window_rules), crate::windowrules::KEY.name),
         (take(&mut out.output_wallpapers, papers, &have.output_wallpapers), "outputs"),
     ]);

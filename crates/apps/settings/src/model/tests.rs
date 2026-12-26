@@ -309,6 +309,19 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     let locks = both.iter().filter(|b| b.action == "lock");
     let keys: Vec<&str> = locks.map(|b| b.keys.as_str()).collect();
     assert_eq!(keys, ["Super+l", "Super+F10", "Super+F9"]);
+    let on_f10 = |s: &mut Settings| s.shortcuts.push(Shortcut::new("Super+F10", "run", ""));
+    assert_eq!(met("", on_f10, bind), None, "two new binds on one chord");
+    let elsewhere = |s: &mut Settings| {
+        let i = s.shortcuts.iter().position(|b| b.keys == "Super+F10").expect("the bind");
+        replace(s, i, Shortcut::new("Super+F9", "lock", ""));
+    };
+    assert_eq!(met(bind, elsewhere, &bind.replace("lock", "run")), None, "one bind");
+    // The file's bind now stands for Super+l, which is no change to it.
+    let off = format!("{bind}[[keybinds]]\nkeys = \"Super+l\"\naction = \"none\"\n");
+    let both = met(bind, elsewhere, &off).expect("a bind and a default").shortcuts;
+    let locks: Vec<&str> =
+        both.iter().filter(|b| b.action == "lock").map(|b| b.keys.as_str()).collect();
+    assert_eq!(locks, ["Super+F9"]);
 
     let asked =
         PROGRAMS.replace("[portal]", "[[global_shortcuts]]\napp = \"new\"\nid = \"x\"\n[portal]");
@@ -319,6 +332,10 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     let s = met(PROGRAMS, forgot, &asked.replace("\"n\"", "\"n\", \"o\"")).expect("programs");
     let ids: Vec<&str> = s.programs.iter().map(|p| p.id.as_str()).collect();
     assert_eq!((ids, s.denied), (vec!["talk", "x"], vec!["o".to_string()]));
+    let f9 = |s: &mut Settings| s.programs[0].keys = "Super+F9".into();
+    let s = met(PROGRAMS, f9, &PROGRAMS.replace("Hold to", "Press to")).expect("keys and a text");
+    assert_eq!(s.programs[0], p("t", "talk", "Press to talk", "Super+F9"));
+    assert_eq!(met(PROGRAMS, f9, &PROGRAMS.replace("Pause", "Super+F8")), None, "two new keys");
 
     let picture = |s: &mut Settings| {
         let (name, wallpaper) = ("DP-1".to_string(), "/a.png".to_string());

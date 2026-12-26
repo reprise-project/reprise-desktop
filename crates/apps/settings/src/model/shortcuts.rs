@@ -1,5 +1,5 @@
 use super::Settings;
-use repriseconf::startmenu::{merged, mine_first, paired, tables, write_list};
+use repriseconf::startmenu::{merged, one_each, one_side, paired, tables, write_list};
 use repriseconf::{Key, key as k};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::keycap::shown_chord;
@@ -290,15 +290,21 @@ fn one_bind(pass: usize, r: &Shortcut, w: &Shortcut) -> bool {
     }
 }
 
-/// `want`'s edits since `base` over `have`, what the file holds now, as [`merged`].
+/// `want`'s edits since `base` over `have`, what the file holds now, as [`merged`] and
+/// [`one_each`].
 pub(super) fn merge_shortcuts(
     want: &[Shortcut],
     base: &[Shortcut],
     have: &[Shortcut],
 ) -> Option<Vec<Shortcut>> {
-    let mut binds = merged([base, want, have], one_bind, mine_first)?;
+    let mut binds = merged([base, want, have], one_bind, |[b, w, h]| {
+        // Another entry decides what one stands for, so that is no change to it.
+        let bare = |s: &Shortcut| Shortcut::new(&s.keys, &s.action, &s.command);
+        let met = one_side([&bare(b), &bare(w), &bare(h)])?;
+        [h, w].into_iter().find(|s| bare(s) == met).cloned()
+    })?;
     drop_void(&mut binds);
-    Some(binds)
+    one_each(binds, [want, have], |a, b| one_bind(1, a, b))
 }
 
 /// Whether a comment is above `t`'s header, beside it or among its keys.
@@ -364,18 +370,20 @@ pub(super) fn write_programs(
 }
 
 /// Applies `want`'s edits since `base` to `have`, what the file holds now: the portal may have
-/// added programs while the sheet was open.
+/// added programs while the sheet was open. None where both gave one other keys.
 pub(super) fn merge_programs(
     want: &[ProgramShortcut],
     base: &[ProgramShortcut],
     have: &[ProgramShortcut],
-) -> Vec<ProgramShortcut> {
+) -> Option<Vec<ProgramShortcut>> {
     let same = |a: &ProgramShortcut, b: &ProgramShortcut| a.app == b.app && a.id == b.id;
     have.iter()
         .filter(|h| !base.iter().any(|b| same(b, h)) || want.iter().any(|w| same(w, h)))
         .map(|h| match (want.iter().find(|w| same(w, h)), base.iter().find(|b| same(b, h))) {
-            (Some(w), Some(b)) if w != b => w.clone(),
-            _ => h.clone(),
+            // The page sets the keys alone.
+            (Some(w), Some(b)) => one_side([&b.keys, &w.keys, &h.keys])
+                .map(|keys| ProgramShortcut { keys, ..h.clone() }),
+            _ => Some(h.clone()),
         })
         .collect()
 }
