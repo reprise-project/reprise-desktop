@@ -53,7 +53,6 @@ impl Notepad {
             title: tr!("title-open"),
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],
         });
         let names: Vec<String> = std::iter::once(tr!("encoding-auto"))
@@ -78,7 +77,6 @@ impl Notepad {
             title: reprisekit::kit_tr!("save-as"),
             accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
-            multiple: false,
             filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],
         });
         let names = ENCODINGS.map(|(key, _, _)| shown_encoding(key));

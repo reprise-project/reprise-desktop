@@ -631,7 +631,6 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
             title: "Open".into(),
             accept_label: "Open".into(),
             mode: filedlg::DlgMode::Open,
-            multiple: false,
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         },
         vec![],
@@ -695,7 +694,6 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
                 title: "Open".into(),
                 accept_label: "Open".into(),
                 mode: filedlg::DlgMode::Open,
-                multiple: false,
                 filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
             },
             vec![

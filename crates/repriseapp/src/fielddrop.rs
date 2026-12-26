@@ -597,7 +597,6 @@ mod tests {
                 accept_label: "Open".into(),
                 filters: vec![],
                 mode: DlgMode::Open,
-                multiple: false,
             },
             reprisekit::theme::TextUnits::ONE,
         );
@@ -709,7 +708,6 @@ mod tests {
                 accept_label: "Save".into(),
                 filters: vec![],
                 mode: DlgMode::Save,
-                multiple: false,
             },
             reprisekit::theme::TextUnits::ONE,
         );

@@ -898,7 +898,6 @@ impl SchedTasks {
                 true => DlgMode::Open,
                 false => DlgMode::Folder,
             },
-            multiple: false,
             filters: program.then(|| tr!("browse-all")).into_iter().collect(),
         };
         self.browse = Some(self.browse_host.open_last(dir, fields, ctx.forms().text));

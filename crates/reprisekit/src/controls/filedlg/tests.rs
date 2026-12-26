@@ -50,7 +50,6 @@ fn sample() -> FileDlg {
             accept_label: "Open".into(),
             filters: vec!["All Files (*.*)".into()],
             mode: DlgMode::Open,
-            multiple: false,
         },
         vec![Place { label: "My Computer".into(), icon: None, enabled: true, pinned: false }],
     )
@@ -86,10 +85,10 @@ fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
             accept_label: "Open".into(),
             filters: vec!["All Files".into(), "Text".into()],
             mode,
-            multiple,
         },
         vec![],
     );
+    d.multiple = multiple;
     d.set_listing(folder(1, None, vec![dir("sub"), file("a.txt"), file("b.txt"), file("c.txt")]));
     d
 }

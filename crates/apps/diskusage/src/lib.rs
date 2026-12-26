@@ -315,7 +315,6 @@ impl DiskUsage {
             title: tr!("title-browse"),
             accept_label: reprisekit::kit_tr!("ok"),
             mode: DlgMode::Folder,
-            multiple: false,
             filters: Vec::new(),
         };
         self.pick = Some(self.host.open(&self.at, fields, ctx.forms().text));

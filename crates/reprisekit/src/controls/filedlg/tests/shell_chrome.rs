@@ -57,10 +57,10 @@ fn dialog(mode: DlgMode) -> FileDlg {
             accept_label: "Open".into(),
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
             mode,
-            multiple: mode == DlgMode::Open,
         },
         places(),
     );
+    d.multiple = mode == DlgMode::Open;
     d.set_place_folders(vec![Some(HOME), Some(DOCS), Some(ROOT), Some(30)]);
     d.set_drives(Some(2), vec![NavDrive { label: "Disk".into(), icon: None, id: DISK }]);
     d.set_listing(docs(vec![dir("Letters"), dir("Music"), file("notes.txt"), file("Report.txt")]));

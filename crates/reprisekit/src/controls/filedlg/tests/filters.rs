@@ -28,7 +28,6 @@ fn the_picked_type_gives_its_pattern() {
             accept_label: "Open".into(),
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
             mode: DlgMode::Open,
-            multiple: false,
         },
         vec![],
     );
@@ -97,13 +96,7 @@ fn a_listed_name_or_folder_mode_takes_no_pattern() {
 fn many_filters_open_a_list_no_taller_than_the_room_over_the_field() {
     let filters: Vec<String> = (0..40).map(|i| format!("Type {i}")).collect();
     let mut d = FileDlg::new(
-        Fields {
-            title: "Open".into(),
-            accept_label: "Open".into(),
-            filters,
-            mode: DlgMode::Open,
-            multiple: false,
-        },
+        Fields { title: "Open".into(), accept_label: "Open".into(), filters, mode: DlgMode::Open },
         vec![],
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
@@ -161,7 +154,6 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
             accept_label: "Save".into(),
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
             mode: DlgMode::Save,
-            multiple: false,
         },
         vec![],
     );
@@ -229,7 +221,6 @@ fn the_name_and_the_type_follow_each_other_under_a_hosts_plain_labels() {
             accept_label: "Save".into(),
             filters: vec!["PNG image".into(), "JPEG image".into(), "Scans".into()],
             mode: DlgMode::Save,
-            multiple: false,
         },
         vec![],
     );
@@ -257,7 +248,6 @@ fn save_adds_the_first_extension_of_a_type_with_several_globs() {
             accept_label: "Save".into(),
             filters: vec!["Web Page (*.html;*.htm)".into(), "Web Page, complete".into()],
             mode: DlgMode::Save,
-            multiple: false,
         },
         vec![],
     );
@@ -292,7 +282,6 @@ fn pictures_save() -> FileDlg {
                 "All Files (*.*)".into(),
             ],
             mode: DlgMode::Save,
-            multiple: false,
         },
         vec![],
     );

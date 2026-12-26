@@ -112,7 +112,6 @@ pub fn browse_fields() -> Fields {
         accept_label: reprisekit::kit_tr!("open"),
         filters: vec![tr!("browse-programs-programs"), tr!("browse-programs-all-files")],
         mode: DlgMode::Open,
-        multiple: false,
     }
 }
 

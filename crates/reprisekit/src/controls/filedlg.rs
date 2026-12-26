@@ -154,8 +154,6 @@ pub struct Fields {
     pub accept_label: String,
     pub filters: Vec<String>,
     pub mode: DlgMode,
-    /// Ctrl and Shift select several files. Honoured in `Open` only.
-    pub multiple: bool,
 }
 
 /// The client area at its opening size (563x477 frame).
@@ -512,6 +510,8 @@ struct Layout {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileDlg {
     fields: Fields,
+    /// Ctrl and Shift select several files. Honoured in `Open` only.
+    pub multiple: bool,
     /// The folder picked is one to save in ([`FileDlg::set_saves`]).
     saves: bool,
     places: PlacesBar,
@@ -732,6 +732,7 @@ impl FileDlg {
         let fit = ((FILETYPE_Y - 2) / combo::SHELL_ROW_H).max(1) as usize;
         filetype.rows = filetype.rows.min(fit);
         let mut dlg = FileDlg {
+            multiple: false,
             saves: false,
             toolbar: ToolBar {
                 items: vec![
@@ -1183,7 +1184,7 @@ impl FileDlg {
     }
 
     fn multi(&self) -> bool {
-        self.fields.multiple && self.fields.mode == DlgMode::Open
+        self.multiple && self.fields.mode == DlgMode::Open
     }
 
     /// Puts the selection in the File name field: several files quoted
