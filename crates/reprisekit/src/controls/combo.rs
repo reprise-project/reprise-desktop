@@ -29,7 +29,7 @@ use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::style::Part;
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, TextRenderer, escape_mnemonic};
 use crate::textedit::{Caret, TextEdit};
 use crate::theme::{Color, TextUnits};
 use accesskit::{Node, NodeId, Role};
@@ -873,7 +873,7 @@ pub fn draw(
                 text,
                 p,
                 tr,
-                &value,
+                &escape_mnemonic(&value),
                 Align::Left,
                 px,
                 Some(crate::style::Part::EditBorder),

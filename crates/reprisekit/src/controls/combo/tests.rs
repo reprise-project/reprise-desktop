@@ -239,6 +239,29 @@ fn a_greyed_blue_combos_ink_stays_off_the_page_ring() {
 }
 
 #[test]
+fn a_greyed_value_keeps_its_ampersand() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let width = |enabled: bool| {
+        let drawn = |label: &str| {
+            let mut combo = Combo::new(&[label], 0, 8);
+            combo.enabled = enabled;
+            let l = layout(&combo, Rect::new(0, 0, 100, COMBO_H), &theme.controls());
+            let mut c = Canvas::new(100, COMBO_H as u32);
+            let p = theme.paint();
+            draw(&mut c, &text, &p, &combo, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
+            c
+        };
+        drawn("R&D").differing_rect(&drawn("")).width
+    };
+    assert_eq!(
+        width(false),
+        width(true) + 1,
+        "the lit edge of greyed text is a pixel to the right"
+    );
+}
+
+#[test]
 fn an_editable_combo_steps_its_field_through_the_items() {
     let mut c = Combo::new(&["notepad", "mspaint", "calc", "cmd"], 0, 3);
     c.edit = Some(TextEdit::new("typed", false));
