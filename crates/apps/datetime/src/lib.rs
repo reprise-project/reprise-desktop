@@ -49,7 +49,7 @@ struct DateTimeApp {
     applying: Option<Applying>,
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
-    /// Each zone's offset from UTC, from a worker thread.
+    /// Each zone's offset from UTC, from a worker thread; None until the Time Zone page opens.
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
@@ -155,10 +155,6 @@ impl DateTimeApp {
                 &regional,
             );
             s.shield_apply(reprisebus::polkit::is_admin());
-            if let Some(waker) = &self.waker {
-                let (zones, at) = s.offsets_wanted();
-                self.offsets = Some(work_out_offsets(zones, at, waker));
-            }
             self.sheet = Some(s);
         }
         self.sheet.as_mut().expect("the sheet is built")
@@ -196,7 +192,6 @@ impl DateTimeApp {
             && let Some(offsets) = self.offsets.as_ref().and_then(|rx| rx.try_recv().ok())
         {
             s.offsets_landed(offsets);
-            self.offsets = None;
         }
         if let Some(a) = &self.applying
             && let Ok(result) = a.result.try_recv()
@@ -310,6 +305,13 @@ impl App for DateTimeApp {
             return Reply::none();
         };
         let outcome = s.event(ev);
+        if self.offsets.is_none()
+            && let Some(waker) = &self.waker
+            && let Some(s) = self.sheet.as_ref().filter(|s| s.sheet.tabs.open == sheet::TAB_ZONE)
+        {
+            let (zones, at) = s.offsets_wanted();
+            self.offsets = Some(work_out_offsets(zones, at, waker));
+        }
         self.answer(outcome)
     }
 
@@ -544,6 +546,20 @@ mod tests {
         assert_eq!(s.pending_zone(), "Europe/London");
         assert_eq!(s.sheet.pages[TAB_ZONE].checked("auto"), Some(true));
         assert_eq!(s.change(), sheet::Change { ntp: Some(false), ..Default::default() });
+    }
+
+    #[test]
+    fn the_offsets_are_asked_for_when_the_time_zone_page_opens() {
+        let (mut app, _tx) = applying();
+        app.waker = Some(repriseapp::waker());
+        let ctrl = repriseapp::Mods { ctrl: true, ..Default::default() };
+        let mut press = |sym| {
+            let key = repriseapp::KeyInput { sym, utf8: None, mods: ctrl, edit: None };
+            app.event(MAIN, Event::Key(key), &mut test_ctx());
+            (app.ensure().sheet.tabs.open, app.offsets.is_some())
+        };
+        assert_eq!(press(reprisekit::textedit::keysym::SHIFT_L), (TAB_DATE, false));
+        assert_eq!(press(reprisekit::textedit::keysym::TAB), (TAB_ZONE, true));
     }
 
     #[test]
