@@ -2737,7 +2737,7 @@ fn a_closed_window_waits_a_bounded_time_for_a_drag_that_never_ends_and_hands_its
 }
 
 /// The middle of the Folders tree's row for `place`, scrolled into view, and the row.
-fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize) {
+pub(crate) fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize) {
     let path = ex.tree_path_of(place).expect("the place's node");
     let rows = ex.tree.visible();
     let i = rows.iter().position(|r| r.path == path).expect("its row");

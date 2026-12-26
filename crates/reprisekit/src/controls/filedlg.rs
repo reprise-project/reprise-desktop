@@ -968,6 +968,7 @@ impl FileDlg {
             return false;
         };
         self.focus = Focus::Shell;
+        self.context = None;
         let mut ed = TextEdit::rename(typed, true);
         ed.select_all();
         self.shell.edit = Some((i, ed));

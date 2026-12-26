@@ -1963,6 +1963,48 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
 }
 
 #[test]
+fn delete_takes_the_entry_whose_press_ended_a_rename() {
+    let key = || press(keysym::DELETE, false, false, None);
+    let menu_row = || press('d' as u32, false, false, Some("d"));
+    // "0.txt" sorts first, so b.txt moves down.
+    for (button, to, delete, left) in [
+        (crate::BTN_LEFT, "0.txt", key(), ["0.txt", "c.txt"]),
+        (crate::BTN_RIGHT, "0.txt", menu_row(), ["0.txt", "c.txt"]),
+        (crate::BTN_LEFT, "a.txt", key(), ["a.txt", "c.txt"]),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.folder("docs");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            dir.file(name, name);
+        }
+        let _bins = fake_bins(t.path(), "confirm = false\n");
+        let mut h = host_in(&dir);
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut dlg = open_dlg(&mut h);
+        h.thumbs_on(&crate::waker());
+        h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+        assert!(dlg.resume_rename("a.txt", to));
+        let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+        let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+        let b = Hit::Shell(reprisekit::controls::shellview::Hit::Entry(1));
+        let (x, y) = (0..r.width * r.height)
+            .map(|i| (i % r.width, i / r.width))
+            .find(|&(x, y)| dlg.hit(&text, 11, r, x, y) == Some(b))
+            .expect("b.txt is on screen");
+        let mods = crate::Mods::default();
+        let ev = Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods });
+        send(&mut h, &mut dlg, &ev);
+        until(&mut h, &mut dlg, &mut icons, |d| has(d, to));
+        send(&mut h, &mut dlg, &delete);
+        settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
+        let mut names: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, left, "{button:#x} {to}");
+    }
+}
+
+#[test]
 fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_read() {
     let t = tempfile::tempdir().unwrap();
     let mut h = host_in(t.path());
