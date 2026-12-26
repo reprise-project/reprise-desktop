@@ -407,6 +407,7 @@ fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
     };
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     d.draw(&mut c, &text(), &p, R, 11);
+    assert_eq!(c.take_across(), [hb]);
     assert_eq!(d.hit(&text(), 11, R, x, y), back);
 }
 

@@ -5229,6 +5229,9 @@ fn a_photo_fits_the_window_and_zooms_on_from_there_by_the_steps() {
         l.bars.bar.is_some() || l.bars.hbar.is_some()
     };
     assert!(bars(&p, &ctx));
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    p.draw(MAIN, &mut c, &ctx);
+    assert_eq!(c.take_across(), [p.lay(&ctx).bars.hbar.expect("a bar")]);
     p.event(MAIN, key(0x31, true), &mut ctx);
     assert!(!bars(&p, &ctx), "Ctrl+1 shows the whole picture");
     let fit = p.zoom;

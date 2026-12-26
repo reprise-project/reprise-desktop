@@ -364,6 +364,7 @@ impl Viewer {
         }
         let paint = ctx.theme.paint();
         imageview::draw_bars(c, &paint, &self.pages, &f.lay);
+        c.report_across(f.lay.hscroll);
     }
 
     pub(crate) fn draw_layer_pages(&mut self, c: &mut Canvas, ctx: &Ctx) {

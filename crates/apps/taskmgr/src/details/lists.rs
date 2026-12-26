@@ -495,6 +495,7 @@ impl Sheet {
         let p = self.sheet.open().on_content(p);
         let lit = list.view.bars.lit();
         let clip = self.sheet.page_clip(&ctx.text, px).unwrap_or(c.bounds());
+        c.report_across(lay.hscroll);
         c.with_clip(clip, |c| listview::draw(c, &ctx.text, &p, &list.view, &lay, lit, px));
     }
 

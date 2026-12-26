@@ -440,6 +440,10 @@ impl Host {
             spot
         });
         self.arm_blink();
+        let (across, told) = (&mut self.slots[i].across, canvas.take_across());
+        // A partial frame may leave out a pane, whose bar then stays as last told.
+        across.retain(|b| canvas.clipped() && !told.contains(b));
+        across.extend(told);
         let drawn = Drawn {
             spot,
             tip: self.slots[i].tip,

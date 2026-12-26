@@ -206,6 +206,10 @@ impl Notepad {
         for r in self.client(ctx).around(&el.frame) {
             c.fill_rect(r, cs.button_face);
         }
+        let (mono, m, across) =
+            (self.mono.get(), &self.metrics, reprisekit::pointer::Axis::Horizontal);
+        let bar = multiedit::bar_parts(mono, m, &self.edit, &el, self.view, across);
+        c.report_across(el.hscroll.filter(|_| bar.is_some_and(|b| b.thumb.is_some())));
         multiedit::draw(
             c,
             self.mono.get(),

@@ -1936,6 +1936,10 @@ fn a_wide_page_and_long_bookmarks_scroll_sideways() {
     v.command(title::VIEW, row::ACTUAL, &ctx);
     settle(&mut v, &mut ctx, 1);
     v.pages.left = 0;
+    let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+    v.draw(MAIN, &mut c, &ctx);
+    let bars = [v.frame(&ctx).unwrap().lay.hscroll, v.outline_layout(&ctx).unwrap().hscroll];
+    assert_eq!(c.take_across(), bars.map(|b| b.expect("a bar")));
     let across = |x, cols| PointerInput::ScrollAcross { x, y: 200, cols };
     assert!(pointer(&mut v, across(400, 3), &mut ctx).redraw);
     assert_eq!((v.pages.left, v.outline.left), (48, 0), "the page under the pointer");

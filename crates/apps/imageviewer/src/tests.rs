@@ -227,6 +227,9 @@ fn a_swipe_and_ctrl_arrows_move_a_wide_picture_sideways_and_step_to_no_other() {
     assert!(!v.event(MAIN, across(3), &mut ctx).redraw, "a picture that fits");
     ctrl(&mut v, u32::from(b'0'), &mut ctx);
     v.view.left = 0;
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    v.draw(MAIN, &mut c, &ctx);
+    assert_eq!(c.take_across(), [v.view_layout(&ctx).hscroll.expect("a bar")]);
     assert!(v.event(MAIN, across(3), &mut ctx).redraw);
     assert_eq!(v.view.left, 48);
     ctrl(&mut v, keysym::RIGHT, &mut ctx);

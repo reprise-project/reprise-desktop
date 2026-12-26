@@ -628,6 +628,26 @@ fn a_double_click_on_a_divider_fits_the_column_and_keeps_the_width() {
 }
 
 #[test]
+fn the_view_and_the_folder_tree_tell_the_host_their_bars_across() {
+    use reprisekit::controls::{explorerbar, treeview};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for mut ctx in [test_ctx(), glass(false)] {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.settings.folders = true;
+        (ex.settings.bar_width, ex.settings.nav_width) = (explorerbar::MIN_W, explorerbar::MIN_W);
+        ex.sv.set_mode(shellview::Mode::Details);
+        ex.sv.columns[0].width = 3000;
+        let lay = ex.layout(&ctx);
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let tree = treeview::layout(&ex.tree, &ctx.text, px, lay.tree.expect("a tree"), &cm);
+        let bars = [ex.view_layout(lay.view, &ctx).hscroll, tree.hscroll];
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        crate::window::draw(&ex, &mut c, &ctx);
+        assert_eq!(c.take_across(), bars.map(|b| b.expect("a bar")));
+    }
+}
+
+#[test]
 fn a_folder_opens_with_name_wide_enough_for_its_longest_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let long = "Screenshot 2026-09-25 01-02-03 of the whole desktop.png";

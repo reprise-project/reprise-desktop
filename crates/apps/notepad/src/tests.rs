@@ -406,12 +406,19 @@ fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
     np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
     let left = np.view.left;
     assert!(left > 0);
+    let told = |np: &mut Notepad, ctx: &Ctx| {
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        np.draw(MAIN, &mut c, ctx);
+        c.take_across()
+    };
+    assert_eq!(told(&mut np, &ctx), [np.edit_layout(&ctx).hscroll.expect("a bar")]);
     ctx.size.0 += 40;
     np.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(np.view.left, left - 40, "the end of the line stays at the edge");
     ctx.size.0 = 2000;
     np.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(np.view.left, 0);
+    assert!(np.edit_layout(&ctx).hscroll.is_some() && told(&mut np, &ctx).is_empty(), "greyed");
 }
 
 #[test]

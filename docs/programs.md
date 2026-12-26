@@ -1,6 +1,6 @@
 # Programs
 
-Reprise bundles built-in programs that match your active [interface](interfaces.md). GTK, Qt and X11 apps run alongside them.
+Reprise bundles built-in programs that match your active [interface](interfaces.md). GTK, Qt and X11 apps run alongside them. `Shift` with the mouse wheel scrolls a list, text, page or picture sideways where it is wider than its view; Terminal keeps its own use of it.
 
 ## Explorer
 

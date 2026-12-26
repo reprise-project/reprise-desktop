@@ -1,6 +1,7 @@
 //! The seat: keyboard, pointer and input method.
 
 use crate::{Event, Host, KeyInput, MAIN, Mods, PointerInput, Shell, WinId, textinput};
+use reprisekit::raster::Rect;
 use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3;
 use smithay_client_toolkit::{
@@ -544,6 +545,13 @@ impl PointerHandler for Host {
                     let rows = v.lines(vertical.value120, vertical.absolute);
                     let menu_took = rows != 0 && !own && self.menu_wheel(x, y, rows);
                     let rows = if menu_took { 0 } else { rows };
+                    let across = self.slots.iter().find(|s| wheel && own && s.id == id);
+                    let across = across.map_or(&[][..], |s| &s.across);
+                    let turned = turns_across(self.seat_mods(), across, (x, y)) && cols == 0;
+                    let (v120, cols, rows) = match turned {
+                        true => ((v120.1, 0), rows, 0),
+                        false => (v120, cols, rows),
+                    };
                     if wheel && v120 != (0, 0) {
                         let mods = self.seat_mods();
                         let lines = (cols, rows);
@@ -570,6 +578,12 @@ impl PointerHandler for Host {
     }
 }
 
+/// Whether a wheel at `at` scrolls sideways: Shift is down over a view above one of `bars`.
+fn turns_across(mods: Mods, bars: &[Rect], (x, y): (i32, i32)) -> bool {
+    let above = |b: &Rect| (b.x..b.right()).contains(&x) && y < b.bottom();
+    mods.shift && !mods.ctrl && bars.iter().any(above)
+}
+
 /// Whether serial `a` was handed out before `b`, across the wrap. The compositor takes a press's
 /// serial before the keyboard focus that press moves, so the click that gave a window the
 /// keyboard reaches it after the keyboard did, with the older serial.
@@ -594,8 +608,26 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownSyms, Withheld, precedes, pressed};
+    use super::{DownSyms, Rect, Withheld, precedes, pressed, turns_across};
     use crate::{Event, KeyInput, Mods};
+
+    #[test]
+    fn shift_turns_the_wheel_over_a_view_that_scrolls_sideways() {
+        let bar = Rect::new(100, 200, 80, 16);
+        let shift = Mods { shift: true, ..Mods::default() };
+        for (mods, at, turns) in [
+            (shift, (100, 0), true),
+            (shift, (179, 215), true),
+            (shift, (99, 0), false),
+            (shift, (180, 0), false),
+            (shift, (100, 216), false),
+            (Mods::default(), (100, 0), false),
+            (Mods { ctrl: true, ..shift }, (100, 0), false),
+        ] {
+            assert_eq!(turns_across(mods, &[bar], at), turns, "{mods:?} at {at:?}");
+        }
+        assert!(!turns_across(shift, &[], (100, 0)));
+    }
 
     #[test]
     fn a_serial_precedes_the_ones_handed_out_after_it_across_the_wrap() {
