@@ -73,8 +73,8 @@ impl PartialEq<&str> for AppId {
     }
 }
 
-/// Its own entry, else one whose app id or `StartupWMClass` [`AppId::is_like`] it. Only entries
-/// `want` takes count.
+/// Its own entry, else the one whose file name it is, else one whose app id or `StartupWMClass`
+/// [`AppId::is_like`] it. Only entries `want` takes count.
 pub fn entry_for_app_id<'a>(
     entries: &'a [AppEntry],
     app_id: &AppId,
@@ -82,6 +82,7 @@ pub fn entry_for_app_id<'a>(
 ) -> Option<&'a AppEntry> {
     let take = |f: &dyn Fn(&AppEntry) -> bool| entries.iter().find(|e| want(e) && f(e));
     own_entry(entries, app_id, &want)
+        .or_else(|| take(&|e| e.id == app_id.as_str()))
         .or_else(|| take(&|e| app_id.is_like(e.id.stem())))
         .or_else(|| take(&|e| e.startup_wm_class.as_deref().is_some_and(|c| app_id.is_like(c))))
 }
@@ -98,7 +99,8 @@ fn own_entry<'a>(
     want: impl Fn(&AppEntry) -> bool,
 ) -> Option<&'a AppEntry> {
     let take = |f: &dyn Fn(&AppEntry) -> bool| entries.iter().find(|e| want(e) && f(e));
-    (app_id.desktop_ids().iter()).find_map(|id| take(&|e| e.id == *id)).or_else(|| {
+    let own = format!("{app_id}.desktop");
+    take(&|e| e.id == own).or_else(|| {
         let snap = app_id.0.strip_prefix("snap.")?;
         // A snap's files are `<instance>_<app>.desktop`, and an instance name can hold a `_`.
         take(&|e| e.id.stem().rsplit_once('_').is_some_and(|(s, _)| s == snap))
@@ -172,6 +174,7 @@ mod tests {
             ("org.example.Paint", Some("org.example.Paint"), Some("org.example.Paint")),
             ("org.example.paint", None, Some("org.example.Paint")),
             ("org.example.Code", None, Some("code")),
+            ("org.example.Paint.desktop", None, Some("org.example.Paint")),
             ("snap.chat", Some("chat_chat"), Some("chat_chat")),
             ("snap.chat_beta", Some("chat_beta_chat"), Some("chat_beta_chat")),
             ("snap.cha", None, None),
