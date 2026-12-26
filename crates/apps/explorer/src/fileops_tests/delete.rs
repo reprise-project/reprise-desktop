@@ -955,6 +955,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
+    assert!(ex.by_itself(ex.dialog_win()), "it came as the undo stopped");
 }
 
 #[test]

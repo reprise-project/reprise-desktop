@@ -572,6 +572,7 @@ impl Explorer {
     /// box raised so far, so a job's question is never stuck behind it.
     pub(crate) fn raise(&mut self, d: Dialog) -> Reply {
         let mut up = self.dialogs.is_empty() || self.answered;
+        self.job_box = None;
         if std::mem::take(&mut self.answered) {
             self.dialogs.restore(d);
             // `restore` gives back the window of the box taken; this one is another box.
@@ -1237,6 +1238,25 @@ impl Explorer {
                 Some(Dialog::Login(b)) => repriseapp::keys::has_password_field(&b.form),
                 _ => false,
             }
+    }
+
+    /// Runs `answer`, which takes what a job sends: a box that it puts up is the job's.
+    pub(crate) fn of_job<T>(&mut self, answer: impl FnOnce(&mut Self) -> T) -> T {
+        let up = |ex: &Self| ex.dialog().map(|_| ex.dialog_win());
+        let before = up(self);
+        let done = answer(self);
+        if up(self) != before {
+            self.job_box = up(self);
+        }
+        done
+    }
+
+    /// [`repriseapp::Extended::unasked`]: what a job puts up, and a replace prompt, which can wait
+    /// on a slow drive.
+    pub(crate) fn by_itself(&self, win: WinId) -> bool {
+        crate::copydlg::WINDOWS.contains(&win)
+            || self.job_box == Some(win)
+            || win == self.dialog_win() && matches!(self.dialog(), Some(Dialog::Replace(_)))
     }
 
     /// The program Browse is a file dialog and keeps the plain caption, which tags it

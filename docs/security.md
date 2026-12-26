@@ -330,7 +330,9 @@ This page uses two words for that:
 - It shares a Wayland connection, process, session or owner with the focused window, or comes from a multiplexer pane in the focused terminal.
 - It is a prompt from `reprise-portal`, `reprise-polkit`, `reprise-drives` or `reprise-bluetooth`, or `reprise-netagent`'s box for a connection you just started. [Prompts wait for each other](#prompts-wait-for-each-other).
 - It is the keyring's prompt or a listed program's password box ([Password prompts of other programs](#password-prompts-of-other-programs)).
-- No window has the keyboard, and you did not press on the desktop last. After such a press the desktop keeps the keyboard until a window or panel takes it, you press in a window or another program's panel, or you switch desktops. A new window then needs one of the other cases.
+- No window has the keyboard, and you did not press on the desktop last or open a name box there. After that the desktop keeps the keyboard until a window or panel takes it, you press in a window or another program's panel, or you switch desktops. A new window then needs one of the other cases.
+
+Explorer marks what a file job puts up by itself, such as its progress. A window with this mark opens on top without the keyboard while you type into a field, in all of these cases.
 
 In four more cases a window follows one of its own program, as long as the keyboard has not moved on since and you have not turned:
 

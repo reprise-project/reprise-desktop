@@ -962,7 +962,7 @@ mod tests {
         let mut c = h.connect_as(TEST_NETWORK_PID);
         let list = h.map_toplevel(&mut c, "reprise.network", 400, 300);
         let (mut a, one) = prompt(&mut h, POLKIT);
-        let tag = reprisebus::passwordbox::onto("");
+        let tag = reprisebus::tagmark::PASSWORD.onto("");
         let key_box = h.map_dialog(&mut c, "reprise.network", Some(list), &tag, (300, 150));
         assert_eq!(h.state.focused, Some(one.id));
         assert!(above(&h, one.id, key_box.id));
@@ -1019,7 +1019,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(key_box.id));
         let (mut b, two) = prompt(&mut h, POLKIT);
         assert_eq!(h.state.focused, Some(two.id), "the one its answer needs");
-        let tag = reprisebus::passwordbox::onto(crate::window::FIXED_DIALOG_TAG);
+        let tag = reprisebus::tagmark::PASSWORD.onto(crate::window::FIXED_DIALOG_TAG);
         h.state.set_tag(key_box.id, &tag);
         close(&mut h, &mut b, two);
         assert_eq!(h.state.focused, Some(key_box.id), "asked again");
@@ -1103,7 +1103,7 @@ mod tests {
     fn the_password_mark_of_another_program_queues_nothing() {
         let mut h = desk();
         let mut c = h.connect_as(OTHER_APP);
-        let tag = reprisebus::passwordbox::onto("");
+        let tag = reprisebus::tagmark::PASSWORD.onto("");
         h.map_dialog(&mut c, "other", None, &tag, (300, 150));
         let (_a, one) = prompt(&mut h, POLKIT);
         assert_eq!(h.state.focused, Some(one.id));

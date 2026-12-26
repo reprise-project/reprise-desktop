@@ -2550,7 +2550,7 @@ impl Explorer {
             let looked = look();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.undim(&lit);
-                Reply::redraw().and(looked(ex, ctx))
+                Reply::redraw().and(ex.of_job(|ex| looked(ex, ctx)))
             })
         });
         if !spawned {

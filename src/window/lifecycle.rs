@@ -154,6 +154,7 @@ impl State {
             consent: false,
             prompt: false,
             password: false,
+            unasked: false,
             asks: false,
             waits: false,
             held: None,
@@ -753,7 +754,7 @@ impl State {
                 // It lost the keyboard to the user's turn: weighed as a new map.
                 _ => self.takes_focus_on_map(w, a),
             };
-            match restored_focus {
+            let takes = match restored_focus {
                 Some(RestoredFocus::Active) => true,
                 Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
                     quiet = true;
@@ -761,7 +762,13 @@ impl State {
                     false
                 }
                 _ => weighed,
+            };
+            // The Enter that ends a name would press a button of it.
+            if takes && self.comes_over_field(w) {
+                on_top = true;
+                return false;
             }
+            takes
         });
         if let Some(win) = self.win_mut(w)
             && !activated
