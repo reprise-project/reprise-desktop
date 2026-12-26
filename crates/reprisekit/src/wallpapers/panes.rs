@@ -475,10 +475,20 @@ const SLABS: [SlabSpec; 2] = [
     },
 ];
 
+/// How far in from the right, in picture heights, and how many times as far away both slabs stand
+/// for a `w`x`h` picture to hold them whole.
+fn framing(w: usize, h: usize) -> (f32, f32) {
+    // What they take up with some room at each side, and where that ends right of the middle.
+    const WIDE: f32 = 0.62;
+    const RIGHT: f32 = 0.7;
+    let shape = w as f32 / h as f32;
+    let back = (WIDE / shape).max(1.0);
+    ((shape * 0.5 - RIGHT / back).min(0.0), back)
+}
+
 pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
-    // Both slabs move in from the right by what a picture narrower than 1.3:1 would cut off.
-    let in_by = (w as f32 / h as f32 * 0.5 - 0.65).min(0.0);
+    let (in_by, back) = framing(w, h);
     let slabs = SLABS
         .iter()
         .map(|s| {
@@ -492,7 +502,8 @@ pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
             };
             let (a0, up, a2) = (rot([1.0, 0.0, 0.0]), rot([0.0, 1.0, 0.0]), rot([0.0, 0.0, 1.0]));
             let low = s.hw * a0[1].abs() + s.hh * up[1].abs() + s.ht * a2[1].abs();
-            let c = [s.x + in_by * s.z / FOCAL, EYE - low, s.z];
+            let z = s.z * back;
+            let c = [s.x + in_by * z / FOCAL, EYE - low, z];
             let tl = if dark { 0.80 } else { 0.88 };
             let tint = oklch(tl, 0.13, lit(hue, 12.0 * s.hue));
             let absorb = tint.map(|t| t.max(1e-3).ln() / REF);
