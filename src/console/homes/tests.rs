@@ -292,7 +292,7 @@ fn lock_mode_keeps_the_last_session_and_writes_no_open_here_rule() {
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "app", 400, 300);
     crate::session::save(&mut h.state);
-    assert!(h.state.session.apps.is_empty(), "{:?}", h.state.session.apps);
+    assert!(h.state.session.lists.apps.is_empty(), "{:?}", h.state.session.lists.apps);
     assert_eq!(h.state.open_here_state(t.id), crate::winmenu::OpenHereState::Greyed);
     h.state.toggle_open_here(t.id);
     assert!(!crate::windowrules::has_open_here(&h.state.config.window_rules, "app"));
