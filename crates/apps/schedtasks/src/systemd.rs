@@ -70,6 +70,8 @@ pub enum Update {
     /// Edit wrote this timer's files, but the manager did not load them.
     Unloaded(String, String),
     Output(Source, Result<String, String>),
+    /// The files hold this task of a Create or an Edit.
+    Written(NewTask),
     /// New Task made this timer.
     Created(String),
     /// Disable stopped this timer, but a link outside the own folders starts it at the next log on.
@@ -144,6 +146,11 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
             Err(e) => {
                 log::info!("no session bus: {e}");
                 post.post(Update::Tasks(Err(told(&e))));
+                for cmd in batch {
+                    if matches!(cmd, Cmd::Create { .. } | Cmd::Edit { .. }) {
+                        post.post(Update::Refused(cmd, told(&e)));
+                    }
+                }
                 if end {
                     return;
                 }
@@ -155,11 +162,14 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
         for cmd in batch.iter().filter(asked) {
             let done = match cmd {
                 Cmd::Create { task, taken } => {
-                    reprisebus::wait(create(&conn, folders.as_ref(), task, taken))
-                        .map(|timer| post.post(Update::Created(timer)))
+                    reprisebus::wait(create(&conn, folders.as_ref(), task, taken)).map(|timer| {
+                        post.post(Update::Written(task.clone()));
+                        post.post(Update::Created(timer));
+                    })
                 }
                 Cmd::Edit { timer, was, task } => {
                     reprisebus::wait(edit(&conn, folders.as_ref(), timer, was, task)).map(|e| {
+                        post.post(Update::Written(task.clone()));
                         if let Edited::Unloaded(why) = e {
                             log::warn!("{timer} is written and not loaded: {why}");
                             post.post(Update::Unloaded(timer.clone(), why));

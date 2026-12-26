@@ -106,7 +106,7 @@ refused-stop = { $unit } did not stop: { $why }
 refused-create = The task was not made: { $why }
 refused-edit = { $unit } was not changed: { $why }
 # The next five are the $why of a refusal above.
-# In refused-edit, with the edit box open again. Edit is menu-edit, Cancel reprisekit's cancel.
+# In refused-edit, with the edit box still open. Edit is menu-edit, Cancel reprisekit's cancel.
 edit-changed = Its files were changed since Edit opened them. To change the task as it is now, choose Cancel, then Edit again.
 not-ours = Scheduled Tasks did not make this task.
 no-unit-folder = The service manager lists no folder for your own tasks.

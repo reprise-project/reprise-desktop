@@ -111,6 +111,8 @@ pub struct NewTaskBox {
     twelve: bool,
     /// The timer Edit opened on and the task its files held then; None for New Task.
     pub editing: Option<(String, NewTask)>,
+    /// The task sent to be written, until its answer comes.
+    pub sent: Option<NewTask>,
     /// The Run row the Day combo holds rows for, and the day picked for weekly and monthly.
     shown: Kind,
     weekday: usize,
@@ -211,6 +213,7 @@ impl NewTaskBox {
             clock,
             twelve,
             editing: None,
+            sent: None,
             shown: Kind::AtLogOn,
             weekday: 0,
             month_day: 0,
@@ -224,22 +227,16 @@ impl NewTaskBox {
         b
     }
 
-    /// `was` is the task as the files of `timer` hold it, `task` what the fields show.
-    pub fn edit(
-        clock: fn() -> Local,
-        twelve: bool,
-        timer: &str,
-        was: &NewTask,
-        task: &NewTask,
-    ) -> NewTaskBox {
+    /// `task` is as the files of `timer` hold it.
+    pub fn edit(clock: fn() -> Local, twelve: bool, timer: &str, task: &NewTask) -> NewTaskBox {
         let mut b = NewTaskBox::new(clock, twelve);
-        b.editing = Some((timer.to_string(), was.clone()));
+        b.editing = Some((timer.to_string(), task.clone()));
         b.form.set_text(CREATE, &reprisekit::kit_tr!("ok"));
         b.filled(task)
     }
 
     /// Fills the fields of a box just made.
-    pub fn filled(mut self, task: &NewTask) -> NewTaskBox {
+    fn filled(mut self, task: &NewTask) -> NewTaskBox {
         let b = &mut self;
         b.form.show_edit_text(NAME, &task.name);
         b.form.show_edit_text(PROGRAM, &task.program.to_string_lossy());
@@ -291,6 +288,12 @@ impl NewTaskBox {
         self.taken = taken;
         self.sync();
         self
+    }
+
+    /// Create is grey while `sent` waits for its answer, and None is a refusal.
+    pub fn waits_for(&mut self, sent: Option<NewTask>) {
+        self.sent = sent;
+        self.sync();
     }
 
     fn kind(&self) -> Kind {
@@ -409,11 +412,12 @@ impl NewTaskBox {
             Ok(_) => String::new(),
         };
         let helper = self.helper.is_some();
+        let ready = task.is_ok() && self.sent.is_none();
         let f = &mut self.form;
         f.set_enabled(COPY, helper);
         f.set_text(SETTING, &setting);
         f.set_text(HINT, &hint);
-        f.set_enabled(CREATE, task.is_ok());
+        f.set_enabled(CREATE, ready);
     }
 
     pub fn browsed(&mut self, path: &Path) {
@@ -468,8 +472,8 @@ impl NewTaskBox {
                 return Outcome::Calendar(typed.unwrap_or_else(|| next_day((self.clock)())));
             }
             form::Event::Pressed(CREATE) | form::Event::Default => match self.task() {
-                Ok(t) => return Outcome::Create(t),
-                Err(_) => Outcome::Redraw,
+                Ok(t) if self.sent.is_none() => return Outcome::Create(t),
+                _ => Outcome::Redraw,
             },
             // Pointer moves and blinks end here, and `sync` looks the program up on the disk.
             form::Event::None => return Outcome::None,
@@ -675,7 +679,7 @@ mod tests {
         typed(&mut b, NAME, "Back up 2");
         assert!(enabled(&b, CREATE));
         let task = filled().task().unwrap();
-        let mut e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task)
+        let mut e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task)
             .with_taken(taken());
         assert!(enabled(&e, CREATE), "two that share a name already");
         typed(&mut e, NAME, "back up");
@@ -743,7 +747,7 @@ mod tests {
         assert_eq!(b.schedule(), Ok(Schedule::MonthEnd { at: (9, 0) }));
         assert_eq!(label(&b, SETTING), "Last day of every month at 09:00");
         let task = b.task().unwrap();
-        let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task);
+        let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
         assert_eq!(e.schedule(), Ok(task.schedule), "Edit opens on Last day");
     }
 
@@ -883,7 +887,7 @@ mod tests {
                 schedule,
                 run_missed: run_missed && schedule.catches_up(),
             };
-            let mut b = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task);
+            let mut b = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
             b.helper = Some(HELPER.into());
             b.sync();
             assert_eq!(label(&b, HINT), "", "{schedule:?}");

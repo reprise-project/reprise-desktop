@@ -509,7 +509,7 @@ impl SchedTasks {
         if self.new_task.is_none()
             && let Some(task) = self.read_task(t)
         {
-            let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task, &task);
+            let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
             self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
         }
         Reply::redraw_all()
@@ -541,27 +541,8 @@ impl SchedTasks {
         Reply::redraw_all()
     }
 
-    /// Opens the box behind the refused `cmd` again as it was filled. False for a command with
-    /// nothing typed, and while another such box is open.
-    fn reopen(&mut self, cmd: &Cmd) -> bool {
-        if self.new_task.is_some() {
-            return false;
-        }
-        let (now, is_12h) = (newtask::now, self.is_12h);
-        let (b, own) = match cmd {
-            Cmd::Create { task, .. } => (newtask::NewTaskBox::new(now, is_12h).filled(task), ""),
-            Cmd::Edit { timer, was, task } => {
-                let run_missed = task.run_missed;
-                if *task == (units::NewTask { run_missed, ..was.clone() }) {
-                    // The check box of Properties.
-                    return false;
-                }
-                (newtask::NewTaskBox::edit(now, is_12h, timer, was, task), &**timer)
-            }
-            _ => return false,
-        };
-        self.new_task = Some(b.with_taken(self.names_but(own)));
-        true
+    fn waits_for(&self, task: &units::NewTask) -> bool {
+        self.new_task.as_ref().is_some_and(|d| d.sent.as_ref() == Some(task))
     }
 
     fn names_but(&self, own: &str) -> Vec<String> {
@@ -584,6 +565,11 @@ impl SchedTasks {
                     self.unanswered = Some(why);
                     self.sync();
                 }
+                Update::Written(task) => {
+                    if self.waits_for(&task) {
+                        self.close_new();
+                    }
+                }
                 Update::Created(timer) => self.want_pick = Some(timer),
                 Update::Output(source, read) => {
                     if let Some(o) = self.output.as_mut().filter(|o| o.source == source) {
@@ -591,7 +577,13 @@ impl SchedTasks {
                     }
                 }
                 Update::Refused(cmd, why) => {
-                    let typed = self.reopen(&cmd);
+                    let typed = match &cmd {
+                        Cmd::Create { task, .. } | Cmd::Edit { task, .. } => self.waits_for(task),
+                        _ => false,
+                    };
+                    if let Some(d) = self.new_task.as_mut().filter(|_| typed) {
+                        d.waits_for(None);
+                    }
                     let text = match cmd {
                         Cmd::Run(unit) => tr!("refused-run", unit = unit, why = why),
                         Cmd::Stop(unit) => tr!("refused-stop", unit = unit, why = why),
@@ -838,14 +830,16 @@ impl SchedTasks {
                 Reply::redraw_all()
             }
             newtask::Outcome::Create(task) => {
-                match d.editing.clone() {
-                    Some((timer, was)) => self.send(Cmd::Edit { timer, was, task }),
+                d.waits_for(Some(task.clone()));
+                let cmd = match d.editing.clone() {
+                    Some((timer, was)) => Cmd::Edit { timer, was, task },
                     None => {
                         let taken = self.tasks.iter().map(|t| t.timer.clone()).collect();
-                        self.send(Cmd::Create { task, taken });
+                        Cmd::Create { task, taken }
                     }
-                }
-                self.close_new()
+                };
+                self.send(cmd);
+                Reply::redraw()
             }
             newtask::Outcome::Cancel => self.close_new(),
         }

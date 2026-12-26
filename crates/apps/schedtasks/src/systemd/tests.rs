@@ -1423,6 +1423,20 @@ fn an_edit_cut_short_never_runs_the_task_nor_leaves_it_on_with_half_of_the_chang
 }
 
 #[test]
+fn with_no_session_bus_a_task_sent_is_refused() {
+    let (cmds, rx) = channel();
+    let (post, updates) = Poster::channel(repriseapp::waker());
+    let create = Cmd::Create { task: new_task(), taken: Vec::new() };
+    for cmd in [create.clone(), Cmd::End] {
+        cmds.send(cmd).unwrap();
+    }
+    serve(rx, post, Default::default());
+    let updates: Vec<Update> = updates.iter().collect();
+    let [Update::Tasks(Err(why)), refused] = &updates[..] else { panic!("{updates:?}") };
+    assert_eq!(*refused, Update::Refused(create, why.clone()));
+}
+
+#[test]
 fn a_closed_window_waits_for_the_commands_it_sent() {
     let (cmds, rx) = channel();
     let (_updates, updates) = channel();
