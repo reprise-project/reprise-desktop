@@ -323,7 +323,7 @@ async fn report(stream: &UnixStream, report: &IntakeReport) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::Client;
+    use reprisebus::remote::Client;
     use repriselogin::fdpass;
     use repriselogin::handover::{Cipher, DirectionKeys, HandOver, TlsState, TlsVersion};
     use std::io::Write;

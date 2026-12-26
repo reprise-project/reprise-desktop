@@ -11,7 +11,7 @@ use crate::auth::{Login, Logins};
 use crate::client;
 use crate::clipboard::Cut;
 use crate::console::{Console, Place};
-use crate::control::{Client, Request, Status};
+use crate::control::{Request, Status};
 use crate::intake::{Admission, Arrival, Intake};
 use crate::portal::Screen;
 use crate::viewers::{Kick, LOGGING_IN_PER_IP, Refused, ViewerId, Viewers};
@@ -23,7 +23,7 @@ use ironrdp_server::{
     SoundServerFactory,
 };
 use log::Level;
-use reprisebus::remote::Refusal;
+use reprisebus::remote::{Client, Refusal};
 use repriseconf::remote::{RemoteDesktop, SecondClient};
 use repriselogin::handover::{HandOver, Step};
 use repriselogin::refusals::REPORT_EVERY;
