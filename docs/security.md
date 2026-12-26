@@ -280,7 +280,7 @@ A remote login of a user without a session starts a locked one on the first free
 - **`pam_faillock`.** On Arch, wrong passwords at `account.sock` or in an administrator box count toward it. A login cancelled or timed out at its first question does not, unless the fingerprint reader reported an error first. The `.deb` counts none ([install.md](install.md#install-on-ubuntu-2604)).
 - **polkit.** A background session gets what polkit grants inactive sessions (`allow_inactive`), or active ones (`allow_active`) if the user is active elsewhere, such as over SSH.
 - **Denial of service.** 10 failed logins pause remote logins for 10 minutes. Several addresses can keep every login place taken by reconnecting before each 70 s limit. Repeated failures grow the journal.
-- **A user against the daemon.** A FUSE mount on `$XDG_RUNTIME_DIR` can stall that user's own hand-over, not other logins. A user's hand-over server can keep the computer from sleeping. It loses its link when it sends more than 1024 reports within 250 ms.
+- **A user against the daemon.** A FUSE mount on `$XDG_RUNTIME_DIR` can stall that user's own hand-over, not other logins. A user's hand-over server can keep the computer from sleeping. It loses its link when it sends more than 1024 reports within 250 ms, and a lost link opens again at most 20 times a second.
 - **A compromised front.** Its password guesses meet only the pause of all logins. The waits per address and `PAM_RHOST` use the address it claims, until it hands over the client's connection.
 - **Refusals after the right password.** They can tell that it was right.
 - **System accounts.** One in the remote group with a login shell can log in over TLS. NLA blocks a UID under 1000.
