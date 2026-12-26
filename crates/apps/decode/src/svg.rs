@@ -3,14 +3,16 @@
 use std::io::{self, Read, Write};
 
 use reprise_decode_protocol::serve::{Drawn, SvgRequest};
+use reprisesvg::Svg;
 
 pub fn serve(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     while let Some(r) = SvgRequest::read_from(input)? {
         let mut bytes = vec![0; r.len as usize];
         input.read_exact(&mut bytes)?;
+        let svg = Svg::parse(&bytes, r.images);
         for &px in &r.sizes {
-            let drawn = match reprisesvg::draw(&bytes, px, r.images) {
-                Ok(image) => Drawn::Picture { side: image.side, pixels: image.pixels },
+            let drawn = match svg.as_ref().map_err(String::clone).and_then(|svg| svg.draw(px)) {
+                Ok(pixels) => Drawn::Picture { side: px, pixels },
                 Err(why) => Drawn::Refused(why),
             };
             drawn.write_to(output)?;
@@ -39,21 +41,25 @@ mod tests {
     fn each_request_gets_one_reply_per_size_until_stdin_closes() {
         let mut input = request(ICON.as_bytes(), &[16, 48]);
         input.extend(request(DASHES.as_bytes(), &[16]));
+        input.extend(request(b"<svg", &[16, 48]));
         input.extend(request(ICON.as_bytes(), &[24]));
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out).unwrap();
         let mut out = out.as_slice();
         for px in [16, 48] {
-            let want = reprisesvg::draw(ICON.as_bytes(), px, false).unwrap();
+            let pixels = Svg::parse(ICON.as_bytes(), false).unwrap().draw(px).unwrap();
             assert_eq!(
                 Drawn::read_from(&mut out, px).unwrap(),
-                Drawn::Picture { side: px, pixels: want.pixels }
+                Drawn::Picture { side: px, pixels }
             );
         }
         let Drawn::Refused(why) = Drawn::read_from(&mut out, 16).unwrap() else {
             panic!("refused")
         };
         assert!(why.contains("past the render budget"), "{why}");
+        for px in [16, 48] {
+            assert!(matches!(Drawn::read_from(&mut out, px).unwrap(), Drawn::Refused(_)), "{px}");
+        }
         assert!(matches!(Drawn::read_from(&mut out, 24).unwrap(), Drawn::Picture { side: 24, .. }));
         assert!(out.is_empty());
     }

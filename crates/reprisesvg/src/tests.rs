@@ -1,8 +1,13 @@
 use super::{
-    Image, MAX_SIDE, SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK,
-    draw, parse_xml, svg_over_budget, svg_side,
+    MAX_SIDE, SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, Svg,
+    parse_xml, svg_over_budget, svg_side,
 };
 use std::fs;
+
+struct Image {
+    side: u32,
+    pixels: Vec<u32>,
+}
 
 impl Image {
     fn get(&self, x: u32, y: u32) -> u32 {
@@ -11,7 +16,14 @@ impl Image {
 }
 
 fn drawn(bytes: &[u8], px: u32, images: bool) -> Option<Image> {
-    draw(bytes, px, images).ok()
+    let pixels = Svg::parse(bytes, images).ok()?.draw(px).ok()?;
+    Some(Image { side: px, pixels })
+}
+
+/// The side `svg` is drawn at before it is scaled up to `px`.
+fn drawn_side(svg: &str, px: u32) -> Result<u32, &'static str> {
+    let svg = Svg::parse(svg.as_bytes(), true).unwrap();
+    svg_side(&svg.tree, true, px, SVG_MAX_WORK - svg.built)
 }
 
 /// An 8x8 baseline JPEG of #ff0000.
@@ -389,9 +401,9 @@ fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
         r##"<filter id="f">{}</filter><g filter="url(#f)"><rect width="16" height="16" fill="#00f"/></g>"##,
         r#"<feOffset dx="0"/>"#.repeat(1000)
     ));
+    assert!(drawn_side(&svg, 256).is_ok_and(|side| side < 256));
     let c = drawn(svg.as_bytes(), 256, true).expect("drawn smaller");
-    assert!(c.drawn_side < 256, "drawn smaller, not at {}", c.drawn_side);
-    assert_eq!((c.side, c.get(128, 128)), (256, 0xFF00_00FF));
+    assert_eq!((c.pixels.len(), c.get(128, 128)), (256 * 256, 0xFF00_00FF));
 }
 
 #[test]
@@ -404,9 +416,10 @@ fn an_svgs_own_size_changes_neither_what_it_draws_nor_what_it_may_cost() {
     let circle = r##"<circle cx="8" cy="8" r="7" fill="#0a0"/>"##;
     let small = drawn(sized("16", "16", circle).as_bytes(), 48, false).unwrap();
     for side in ["1110", "65536", "1e9"] {
-        let c = drawn(sized(side, side, circle).as_bytes(), 48, false)
+        let svg = sized(side, side, circle);
+        assert_eq!(drawn_side(&svg, 48), Ok(48), "{side}");
+        let c = drawn(svg.as_bytes(), 48, false)
             .unwrap_or_else(|| panic!("an icon of {side} px draws at 48"));
-        assert_eq!((c.side, c.drawn_side), (48, 48));
         assert_eq!(c.get(24, 24), 0xFF00_AA00, "{side}: its middle");
         assert_eq!(c.get(0, 0), 0, "{side}: its corner");
         let off = (c.pixels.iter().zip(&small.pixels)).filter(|(a, b)| {
@@ -416,7 +429,7 @@ fn an_svgs_own_size_changes_neither_what_it_draws_nor_what_it_may_cost() {
     }
     for (w, h) in [("3e38", "3e38"), ("1e-30", "1e-30"), ("3e38", "1e-30")] {
         if let Some(c) = drawn(sized(w, h, circle).as_bytes(), 48, false) {
-            assert_eq!(c.side, 48, "{w}x{h}");
+            assert_eq!(c.pixels.len(), 48 * 48, "{w}x{h}");
         }
     }
 
