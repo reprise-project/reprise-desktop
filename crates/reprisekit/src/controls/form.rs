@@ -28,6 +28,7 @@ use crate::textedit::{Caret, TextEdit};
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
 
+pub use crate::keys::{Key, flat_key, special_key};
 pub use consent::{ARM as CONSENT_ARM, Arm};
 pub(crate) use draw::greyed_field_scheme;
 pub use draw::{draw, draw_on_face, draw_only, draw_popups, draw_tip};
@@ -35,7 +36,7 @@ use field::FieldDrop;
 pub use field::{FieldLanding, FocusedEdit};
 pub(crate) use field::{index_under, scroll_to_caret, visible_from};
 pub use item::{Indent, Item, Screen};
-pub use keys::{Key, ctrl_key, flat_key, next_focus, shove_dir, special_key};
+pub use keys::{ctrl_key, next_focus, shove_dir};
 pub use shown::Shown;
 use tip::LabelTip;
 pub use tip::OfferedTip;
