@@ -28,7 +28,8 @@ impl State {
         }
     }
 
-    /// Past the slop, aims at the edge whose triangle holds the pointer on the output under it.
+    /// Past the slop, aims at the edge whose triangle holds the pointer on the output under it, or
+    /// on the one bar's output when the others have none.
     fn bar_move_moved(
         &mut self,
         bar: TreeId,
@@ -43,8 +44,11 @@ impl State {
         let Some(out) = self.output_at(p.x, p.y) else {
             return;
         };
-        let b = self.layout_box(Some(&out));
-        let edge = crate::barplace::edge_for(b, p.x, p.y);
+        let lands = self.bar_for(&out).map_or(out, |bar| bar.output.clone());
+        let b = self.layout_box(Some(&lands));
+        let x = p.x.clamp(f64::from(b.x), f64::from(b.right()));
+        let y = p.y.clamp(f64::from(b.y), f64::from(b.bottom()));
+        let edge = crate::barplace::edge_for(b, x, y);
         self.interaction = Interaction::BarMove { bar, p0, target: Some(edge) };
         if target.is_none() {
             self.set_cursor("move");
@@ -239,6 +243,24 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert_eq!(drawn_height(&h, &out), ROW);
         assert_eq!(h.state.config.taskbar.rows, 1);
+    }
+
+    #[test]
+    fn one_bar_dragged_over_a_screen_without_one_is_outlined_where_it_lands() {
+        let mut config = crate::config::Config::default();
+        config.taskbar.all_displays = false;
+        let (mut h, out) = unlocked_with(config);
+        h.output("TEST-2", 1024, 768);
+        h.state.config_path = crate::harness::scratch_dir("bardrag-one").join("config.toml");
+        let bar = h.state.bars[0].tree;
+        h.pointer_to(400.0, 599.0);
+        h.button(BTN_LEFT, true);
+        h.state.begin_bar_move(bar);
+        h.pointer_to(1200.0, 300.0);
+        let outline = h.state.bar_shared.outline.as_ref().expect("an outline").1;
+        h.button(BTN_LEFT, false);
+        assert_eq!(h.state.config.taskbar.position, reprisekit::taskbar::Edge::Right);
+        assert_eq!(outline, h.state.bar_placement(&out).shown);
     }
 
     #[test]
