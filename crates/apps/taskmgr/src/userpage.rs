@@ -22,6 +22,7 @@ pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"]
 
 pub const FULL_NAME: usize = 1;
 pub const FULL_NAME_W: i32 = 160;
+pub const SESSION: usize = 4;
 
 pub struct UsersPage {
     pub list: List,
@@ -120,6 +121,7 @@ impl TaskMgr {
         self.users.list.view.selection.set_only(at);
         let n = rows.len();
         self.users.list.view.clamp_top(n.saturating_sub(1));
+        self.refit = true;
     }
 
     pub(crate) fn sort_users(&mut self, col: usize) {

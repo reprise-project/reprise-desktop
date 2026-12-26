@@ -16,7 +16,7 @@ use crate::focus::Stop;
 use crate::users::Verb;
 use crate::{Page, Reach, TaskMgr, perf};
 
-pub const CLIENT: (i32, i32) = (760, 560);
+pub const CLIENT: (i32, i32) = (824, 560);
 pub const MIN: (i32, i32) = (440, 360);
 
 pub const END_TASK: &str = "end_task";

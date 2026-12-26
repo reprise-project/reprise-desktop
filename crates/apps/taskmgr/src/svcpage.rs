@@ -17,7 +17,7 @@ use reprisekit::raster::Rect;
 use reprisekit::tr;
 
 use crate::columns::Kind::Text;
-use crate::columns::{Cols, Shown, Spec, spec};
+use crate::columns::{self, Cols, Shown, Spec};
 use crate::servicelog::{self, Log};
 use crate::services::{self, Job, Msg, Read, Service};
 use crate::{Act, Ask, Page, Reach, TaskMgr};
@@ -95,10 +95,8 @@ impl Svc {
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let i = self.filler();
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
-        for (c, col) in self.cols.order.iter().zip(&mut self.list.view.columns) {
-            let values = c.values();
-            let widest = values.iter().map(|v| listview::cell_width(v, &ctx.text, px, u)).max();
-            col.least = spec(*c).width.max(widest.unwrap_or(0));
+        for (&c, col) in self.cols.order.iter().zip(&mut self.list.view.columns) {
+            col.least = columns::least(c, ctx);
         }
         let own = self.list.view.columns[i].least;
         let wide = self.list.layout(room, ctx).body.width;
@@ -133,11 +131,8 @@ impl Cols for SvcCol {
         Spec::new(Self::Startup, "startup", 75, Text, || tr!("col-svc-startup")).shown(),
         Spec::new(Self::Group, "group", 60, Text, || tr!("col-svc-group")).shown(),
     ];
-}
 
-impl SvcCol {
-    /// Every text a column of a fixed set of values shows, empty for the others.
-    pub(crate) fn values(self) -> Vec<String> {
+    fn widest(self) -> Vec<String> {
         match self {
             SvcCol::Status => services::Status::ALL.map(services::Status::text).to_vec(),
             SvcCol::Startup => services::Startup::ALL.map(services::Startup::text).to_vec(),
@@ -145,7 +140,9 @@ impl SvcCol {
             SvcCol::Name | SvcCol::Description => Vec::new(),
         }
     }
+}
 
+impl SvcCol {
     fn text(self, s: &Service) -> String {
         match self {
             SvcCol::Name => s.shown_name(),

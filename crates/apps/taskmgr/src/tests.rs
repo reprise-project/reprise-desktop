@@ -874,11 +874,7 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
     let l = t.procs.layout(r, &ctx);
     assert!(l.hscroll.is_none());
     let widths = |t: &TaskMgr| t.procs.view.columns.iter().map(|c| c.width).collect::<Vec<_>>();
-    let own_width = |c: ProcColumn| match c {
-        ProcColumn::Pid => pid_width(&ctx),
-        _ => columns::spec(c).width,
-    };
-    let own: Vec<i32> = t.columns.order.iter().map(|&c| own_width(c)).collect();
+    let own: Vec<i32> = t.columns.order.iter().map(|&c| columns::least(c, &ctx)).collect();
     let before = widths(&t);
     assert_eq!(before[1..], own[1..], "every column but Image Name keeps its own width");
     assert!(before[0] > own[0], "Image Name takes the rest: {before:?}");
@@ -1013,37 +1009,53 @@ fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_ar
     );
 }
 
+/// The columns past the first narrower than a cell: title, width and need.
+fn cut_cells<R: listview::Rows>(v: &listview::ListView<R>, ctx: &Ctx) -> Vec<(String, i32, i32)> {
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+    let need = |i| listview::cells_width(&v.rows, i, &ctx.text, px, u);
+    let past = v.columns.iter().enumerate().skip(1);
+    past.map(|(i, col)| (col.title.clone(), col.width, need(i))).filter(|c| c.1 < c.2).collect()
+}
+
 #[test]
-fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
+fn a_long_pid_rate_amount_and_address_and_a_sorted_title_show_whole_in_every_interface() {
     reprisekit::pins::fonts();
-    let mut ctx = themed_ctx(Theme::default());
-    let mut s = with_others(snapshot());
-    s.procs.push(proc(4_194_303, "worker", UID, 0.0, 1_024));
-    let mut t = mgr();
-    t.take(s, &mut ctx);
-    t.event(MAIN, Event::Resized, &mut ctx);
-    let col = |t: &TaskMgr, c| t.app_cols.order.iter().position(|&x| x == c).unwrap();
-    let memory = col(&t, TreeCol::Memory);
-    t.sort_apps(memory, &mut ctx);
-    pages::follow_form(&mut t, &ctx);
-    let r = pages::layout(&t, &ctx).apps_list;
-    let lay = t.apps.layout(r, &ctx);
-    let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
-    let over = listview::header_overflows(&t.apps.view, &lay, &ctx.text, &p, px);
-    assert!(over.is_empty(), "every title fits: {over:?}");
-    let pid = col(&t, TreeCol::Pid);
-    let need = listview::cells_width(&t.apps.view.rows, pid, &ctx.text, px, u);
-    let width = t.apps.view.columns[pid].width;
-    assert!(width >= need, "Applications: PID is {width} wide and its cells need {need}");
-    open(&mut t, &mut ctx, Page::Processes);
-    let pid = t.columns.order.iter().position(|&c| c == ProcColumn::Pid).unwrap();
-    let need = listview::cells_width(&t.procs.view.rows, pid, &ctx.text, px, u);
-    let width = t.procs.view.columns[pid].width;
-    assert!(width >= need, "Processes: PID is {width} wide and its cells need {need}");
-    open(&mut t, &mut ctx, Page::Networking);
-    let pid = t.net.cols.order.iter().position(|&c| c == crate::netpage::Col::Pid).unwrap();
-    let (width, need) = (t.net.list.view.columns[pid].width, pid_width(&ctx));
-    assert!(width >= need, "Networking: PID is {width} wide and its cells need {need}");
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for (look, bigger) in looks.into_iter().flat_map(|i| [(i, 0), (i, 4)]) {
+        let mut theme = reprisekit::interfaces::theme_for(look);
+        theme.fonts.size_px += bigger;
+        let mut ctx = themed_ctx(theme);
+        let mut s = netpage::tests::with_net(with_others(snapshot()));
+        s.procs.push(ProcRow {
+            io: Some(sample::Io { read_rate: 3 << 30, ..Default::default() }),
+            swap_kb: Some(12_345_678),
+            gpu_mem: Some(12 << 30),
+            ..proc(4_194_303, "worker", UID, 0.0, 12_345_678)
+        });
+        let conn = &mut s.net.as_mut().unwrap().conns[0];
+        conn.socket.local = "192.168.100.235:57344".parse().unwrap();
+        conn.socket.remote = "192.168.100.206:33718".parse().unwrap();
+        conn.recv_rate = Some(1 << 30);
+        let mut t = mgr();
+        t.take(s, &mut ctx);
+        t.event(MAIN, Event::Resized, &mut ctx);
+        let memory = t.app_cols.order.iter().position(|&c| c == TreeCol::Memory).unwrap();
+        t.sort_apps(memory, &mut ctx);
+        open(&mut t, &mut ctx, Page::Processes);
+        open(&mut t, &mut ctx, Page::Networking);
+        pages::follow_form(&mut t, &ctx);
+        let r = pages::layout(&t, &ctx).apps_list;
+        let lay = t.apps.layout(r, &ctx);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let over = listview::header_overflows(&t.apps.view, &lay, &ctx.text, &p, px);
+        assert!(over.is_empty(), "{look:?} +{bigger} px: every title fits: {over:?}");
+        let cells = [
+            cut_cells(&t.apps.view, &ctx),
+            cut_cells(&t.procs.view, &ctx),
+            cut_cells(&t.net.list.view, &ctx),
+        ];
+        assert_eq!(cells, [const { Vec::new() }; 3], "{look:?} +{bigger} px: title, width, need");
+    }
 }
 
 #[test]
@@ -2017,7 +2029,7 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
         for c in [SvcCol::Status, SvcCol::Startup, SvcCol::Group] {
             let at = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
             let width = t.svc.list.view.columns[at].width;
-            for v in c.values() {
+            for v in c.widest() {
                 let need = listview::cell_width(&v, &ctx.text, px, u);
                 assert!(
                     width >= need,
@@ -2494,7 +2506,7 @@ fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
         let list = pages::layout(&t, &ctx).list.unwrap();
         let used: i32 = now.iter().map(|&w| ctx.theme.text.len(w)).sum();
         assert!(
-            list.width - used >= 1000,
+            list.width - used >= 900,
             "{page:?} leaves the room past its last column: {used} of {}",
             list.width
         );

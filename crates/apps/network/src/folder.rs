@@ -22,7 +22,7 @@ use crate::status;
 mod shell;
 pub use shell::{ME, Part};
 
-pub const CLIENT: (i32, i32) = (792, 470);
+pub const CLIENT: (i32, i32) = (840, 470);
 
 pub const PLACE_ICON: &str = "preferences-system-network";
 
@@ -31,11 +31,16 @@ const PANE_W: i32 = 200;
 const LIST_X: i32 = 210;
 const LIST_Y: i32 = 1;
 
-/// Device Name takes the rest of the body ([`Folder::fit_columns`]), so the columns never overflow into a horizontal scrollbar.
+/// Before [`Folder::fit_columns`].
 const NAME_W: i32 = 240;
 const TYPE_W: i32 = 144;
 const STATUS_W: i32 = 144;
 const DEVICE_W: i32 = CLIENT.0 - LIST_X - (NAME_W + TYPE_W + STATUS_W);
+
+const NAME: usize = 0;
+const TYPE: usize = 1;
+const STATUS: usize = 2;
+const DEVICE: usize = 3;
 
 fn type_lan() -> String {
     tr!("folder-type-lan")
@@ -453,10 +458,27 @@ impl Folder {
         self.filter(s);
     }
 
-    /// Device Name gets what the body has left. The host calls it on resize.
+    /// Type and Status widen to their cells. Device Name takes the rest of the body, so no
+    /// horizontal bar comes, and Name gives it what its title and cells lack.
     pub fn fit_columns(&mut self, ctx: &Ctx) {
         let (_, list_r) = self.layout(ctx);
+        let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+        let v = &mut self.list.view;
+        for i in [TYPE, STATUS] {
+            v.fit_cells(i, &ctx.text, px, u, i32::MAX);
+        }
+        let need = |i: usize| {
+            let title = listview::title_width(&v.columns[i].title, &ctx.text, &p, px, u);
+            listview::cells_width(&v.rows, i, &ctx.text, px, u).max(title)
+        };
+        let (name, device) = (need(NAME).min(NAME_W), need(DEVICE));
+        v.columns[NAME].least = NAME_W;
         self.list.fit_last(list_r, ctx);
+        let lacks = device - self.list.view.columns[DEVICE].width;
+        if lacks > 0 {
+            self.list.view.columns[NAME].least = (NAME_W - lacks).max(name);
+            self.list.fit_last(list_r, ctx);
+        }
     }
 
     fn set_details(&mut self, s: &nm::Snapshot) {
@@ -880,8 +902,6 @@ mod tests {
         Click { x, y, time: 1, double_ms: 500 }
     }
 
-    const DIVIDERS: [i32; 3] = [450, 594, 738];
-
     fn ctx() -> Ctx {
         ctx_sized(CLIENT)
     }
@@ -1140,35 +1160,30 @@ mod tests {
     }
 
     #[test]
-    fn the_columns_fill_the_list_and_the_last_takes_a_wider_clients_px() {
-        let mut f = folder();
-        let last = f.list.view.columns[3].width;
-        for wider in [0, 100] {
-            let ctx = ctx_sized((CLIENT.0 + wider, CLIENT.1));
-            f.fit_columns(&ctx);
-            assert_eq!(f.list.view.columns[3].width, last + wider);
-            let (_, list_r) = f.layout(&ctx);
-            let ll = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
-            assert_eq!(ll.total_w, ll.body.width, "{wider} px wider");
-            assert!(ll.hscroll.is_none() && ll.scrollbar.is_none());
+    fn the_columns_fill_the_list_and_all_but_name_show_whole_in_every_interface() {
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for (percent, wider) in [(100, 0), (100, 300), (200, 0)] {
+                let theme = reprisekit::interfaces::theme_for(i).with_text_size(percent);
+                let size = theme.text.size((CLIENT.0 + wider, CLIENT.1));
+                let mut ctx = ctx_sized(size);
+                ctx.text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
+                (ctx.theme, ctx.text_size) = (theme, percent);
+                let mut f = folder();
+                f.fit_columns(&ctx);
+                let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+                let v = &f.list.view;
+                for (k, col) in v.columns.iter().enumerate().skip(1) {
+                    let title = listview::title_width(&col.title, &ctx.text, &p, px, u);
+                    let need = listview::cells_width(&v.rows, k, &ctx.text, px, u).max(title);
+                    let (at, width) = (format!("{i:?} {percent}% +{wider}"), col.width);
+                    assert!(width >= need, "{at}: {} is {width} wide, needs {need}", col.title);
+                }
+                let (_, list_r) = f.layout(&ctx);
+                let ll = listview::layout(v, list_r, &ctx.theme.controls());
+                assert_eq!(ll.total_w, ll.body.width, "{i:?} {percent}% +{wider}");
+                assert!(ll.hscroll.is_none());
+            }
         }
-    }
-
-    #[test]
-    fn at_200_percent_the_columns_grow_and_device_name_takes_the_rest() {
-        let mut ctx = ctx_sized((2 * CLIENT.0, 2 * CLIENT.1));
-        ctx.theme = ctx.theme.with_text_size(200);
-        ctx.text_size = 200;
-        let mut f = Folder::new();
-        f.refresh(&snapshot(), None);
-        f.fit_columns(&ctx);
-        let widths: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
-        assert_eq!(widths, [NAME_W, TYPE_W, STATUS_W, DEVICE_W], "kept at 100%");
-        let (_, list_r) = f.layout(&ctx);
-        let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
-        assert_eq!(ll.col_w(&f.list.view.columns[0]), 2 * NAME_W);
-        assert_eq!(ll.total_w, ll.body.width, "the columns fill the body");
-        assert!(ll.hscroll.is_none());
     }
 
     #[test]
@@ -1652,6 +1667,7 @@ mod tests {
     fn render_folder() {
         let ctx = ctx();
         let mut f = folder();
+        f.fit_columns(&ctx);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         f.draw(&mut c, &ctx);
         reprisekit::raster::write_preview(&c, "netconn-folder.png");
@@ -1665,12 +1681,14 @@ mod tests {
         f.fit_columns(&ctx);
         let (_, list_r) = f.layout(&ctx);
         let lay = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
-        let (x, y) = (DIVIDERS[0], lay.header.y + 4);
+        let before: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
+        let (x, y) = (lay.header.x + before[NAME], lay.header.y + 4);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.motion(x + 30, y, &ctx), Outcome::Redraw);
         f.release(&ctx);
         let widths: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
-        assert_eq!(widths, [NAME_W + 30, TYPE_W, STATUS_W, DEVICE_W - 30]);
+        let moved = [before[NAME] + 30, before[TYPE], before[STATUS], before[DEVICE] - 30];
+        assert_eq!(widths, moved);
         let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
         assert_eq!(ll.total_w, ll.body.width, "the columns still fill the body");
     }

@@ -11,7 +11,7 @@ use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::tr;
 
 use crate::columns::Kind::{Figure, Id, Percent, Text};
-use crate::columns::{Cols, Spec, rate_text};
+use crate::columns::{self, Cols, Spec, rate_text};
 use crate::is_program_window;
 use crate::sample::{Io, ProcRow};
 use crate::scopes::Scope;
@@ -337,6 +337,17 @@ impl Cols for Col {
             .label(|| tr!("pick-tcp-out")),
         Spec::new(Self::CommandLine, "command_line", 200, Text, || tr!("col-cmdline")),
     ];
+
+    fn widest(self) -> Vec<String> {
+        match self {
+            Self::Pid => columns::widest_pid(),
+            Self::Memory | Self::Swap | Self::GpuMemory => columns::widest_amount(),
+            Self::Disk | Self::TcpIn | Self::TcpOut => columns::widest_rate(),
+            Self::Name | Self::Cpu | Self::Gpu | Self::Connections | Self::CommandLine => {
+                Vec::new()
+            }
+        }
+    }
 }
 
 impl Col {

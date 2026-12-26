@@ -913,10 +913,11 @@ impl TaskMgr {
         let near = |r: Rect| Rect::new(r.x, r.y, (r.width - spare).max(1), r.height);
         let r = lay.list_area;
         let cm = ctx.theme.controls();
-        let pid = pid_width(ctx);
-        self.app_cols.set_least(TreeCol::Pid, pid, &mut self.apps.view);
-        self.columns.set_least(ProcColumn::Pid, pid, &mut self.procs.view);
-        self.net.cols.set_least(netpage::Col::Pid, pid, &mut self.net.list.view);
+        self.app_cols.fit_least(&mut self.apps.view, ctx);
+        self.columns.fit_least(&mut self.procs.view, ctx);
+        self.net.cols.fit_least(&mut self.net.list.view, ctx);
+        let (px, u) = (ctx.theme.fonts.size_px, cm.text);
+        self.users.list.view.fit_cells(userpage::SESSION, &ctx.text, px, u, i32::MAX);
         self.apps.fit(0, self.apps.view.beside_bar(near(lay.apps_list), &cm), ctx);
         self.procs.fit(0, self.procs.view.beside_bar(near(r), &cm), ctx);
         self.svc.fit(near(svc_list), svc_list, ctx);
@@ -2240,14 +2241,6 @@ pub fn count_text(n: u64) -> String {
 fn end_process_box(text: String) -> MsgBox {
     MsgBox::warn(tr!("warning-title"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
         .yes_no(1)
-}
-
-/// The widest PID: systemd sets the kernel's `pid_max` to 4194304.
-const PID_MAX: &str = "4194304";
-
-fn pid_width(ctx: &Ctx) -> i32 {
-    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
-    listview::cell_width(PID_MAX, &ctx.text, px, u)
 }
 
 fn end_now_box(name: &str, text: String) -> MsgBox {
