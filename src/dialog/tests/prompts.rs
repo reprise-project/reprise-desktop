@@ -470,6 +470,20 @@ fn enter_on_the_new_ending_question_presses_no() {
 }
 
 #[test]
+fn a_key_that_may_be_typed_for_another_window_keeps_no_deny_of_the_location_prompt() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    for (key, kept) in [(Key::Space, false), (Key::Enter, false), (Key::Access('d'), true)] {
+        let mut d = super::frame::location_prompt(&theme, &text);
+        let answer = match d.key(key.clone()) {
+            Outcome::Location { answer, .. } => (answer.allow, answer.remember),
+            other => panic!("{key:?}: {other:?}"),
+        };
+        assert_eq!(answer, (false, kept), "{key:?}");
+    }
+}
+
+#[test]
 fn enter_on_the_session_end_list_shows_the_row_and_elsewhere_cancels() {
     use reprisekit::controls::endsession::{self, Choice};
     let text = TextRenderer::load(&FontConfig::default());

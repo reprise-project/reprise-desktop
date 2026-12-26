@@ -36,14 +36,14 @@ pub struct Answer {
     pub remember: bool,
 }
 
-/// Enter presses Deny, the default, so it never grants by accident. Escape and the close box deny
-/// without remembering: closing the prompt is no decision to keep. None is no answer yet.
+/// Enter denies as Escape and the close box do, without remembering: it may be typed for another
+/// window. None is no answer yet.
 pub fn answer(form: &Form, ev: &Event) -> Option<Answer> {
     let remember = form.checked(REMEMBER).unwrap_or(false);
     match ev {
         Event::Pressed(ALLOW) => Some(Answer { allow: true, remember }),
-        Event::Pressed(DENY) | Event::Default => Some(Answer { allow: false, remember }),
-        Event::Cancel => Some(Answer { allow: false, remember: false }),
+        Event::Pressed(DENY) => Some(Answer { allow: false, remember }),
+        Event::Default | Event::Cancel => Some(Answer { allow: false, remember: false }),
         _ => None,
     }
 }
@@ -142,7 +142,7 @@ mod tests {
         let yes = |allow, remember| Some(Answer { allow, remember });
         assert_eq!(answer(&f, &Event::Pressed(ALLOW)), yes(true, true));
         assert_eq!(answer(&f, &Event::Pressed(DENY)), yes(false, true));
-        assert_eq!(answer(&f, &Event::Default), yes(false, true));
+        assert_eq!(answer(&f, &Event::Default), yes(false, false));
         assert_eq!(answer(&f, &Event::Cancel), yes(false, false));
         assert_eq!(answer(&f, &Event::Redraw), None);
         if let Some(form::Control::Check { checked, .. }) =
