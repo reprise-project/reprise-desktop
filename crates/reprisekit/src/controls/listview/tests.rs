@@ -1,4 +1,5 @@
 use super::*;
+use crate::classic::widgets::scrollbar_parts;
 use crate::interface::Interface;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};

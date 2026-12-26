@@ -1,6 +1,7 @@
 const LINE_GRAY: Color = Color::rgb(128, 128, 128);
 
 use super::*;
+use crate::classic::widgets::scrollbar_parts;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};
 

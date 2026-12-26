@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use crate::classic::widgets::{
-    BarHit, LINE_H, ScrollParts, scrollbar_hit, scrollbar_parts, scrollbar_pos_at,
+    BarHit, LINE_H, ScrollParts, bar_hit, scrollbar_parts, scrollbar_pos_at,
 };
 use crate::pointer::{Axis, Interaction, Lit, Pointer, ScrollHit};
 use crate::raster::Rect;
@@ -249,14 +249,8 @@ impl RowScroll {
 
     /// `None` on the track where no part is.
     pub fn hit(self, sb: Rect, thumb_min: i32, x: i32, y: i32) -> Option<BarHit> {
-        let p = self.parts(sb, thumb_min);
-        Some(match scrollbar_hit(&p, x, y, false)? {
-            ScrollHit::Back => BarHit::Back,
-            ScrollHit::Forward => BarHit::Forward,
-            ScrollHit::PageBack => BarHit::PageBack,
-            ScrollHit::PageForward => BarHit::PageForward,
-            ScrollHit::Thumb => BarHit::Thumb(y - p.thumb.map_or(0, |t| t.y)),
-        })
+        let hit = bar_hit(&self.parts(sb, thumb_min), x, y, false);
+        (hit != BarHit::Track).then_some(hit)
     }
 
     /// The top row a thumb grabbed `grab` px below its own top scrolls to with the pointer at `y`.

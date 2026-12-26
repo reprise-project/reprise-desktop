@@ -3,14 +3,13 @@
 //! stock one).
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{
-    LINE_H, ScrollHit, scrollbar_hit, scrollbar_parts, scrollbar_pos_at,
-};
+use crate::classic::widgets::{BarHit, LINE_H, ScrollHit};
 use crate::controls::form;
 #[cfg(test)]
 use crate::controls::listview;
 use crate::controls::listview::{GROUP_H, GroupRule, draw_group_header, list_rule};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::scrollbar::RowScroll;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
@@ -83,7 +82,7 @@ pub struct Layout {
 pub enum Hit {
     Row(usize),
     Header,
-    Scroll(ScrollHit),
+    Scroll(BarHit),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,23 +250,23 @@ impl TileList {
             }
         };
         let bar = match h {
-            Some(Hit::Scroll(sh)) => Some(sh),
+            Some(Hit::Scroll(b)) => b.part(),
             _ => None,
         };
         self.bars.press(bar, bar == Some(ScrollHit::Thumb));
         match h {
-            Some(Hit::Scroll(sh)) => {
+            Some(Hit::Scroll(b)) => {
                 let page = lay.page as i32;
-                let delta = match sh {
-                    ScrollHit::Back => -1,
-                    ScrollHit::Forward => 1,
-                    ScrollHit::PageBack => -page,
-                    ScrollHit::PageForward => page,
-                    ScrollHit::Thumb => {
-                        let parts = self.parts(&lay);
-                        self.thumb_drag = Some(y - parts.map_or(0, |p| p.thumb.map_or(0, |t| t.y)));
+                let delta = match b {
+                    BarHit::Back => -1,
+                    BarHit::Forward => 1,
+                    BarHit::PageBack => -page,
+                    BarHit::PageForward => page,
+                    BarHit::Thumb(grab) => {
+                        self.thumb_drag = Some(grab);
                         return Press::None;
                     }
+                    BarHit::Track => return Press::None,
                 };
                 if self.scroll(delta, rect, cm.text) { Press::Redraw } else { Press::None }
             }
@@ -283,10 +282,8 @@ impl TileList {
         }
     }
 
-    fn parts(&self, lay: &Layout) -> Option<crate::classic::widgets::ScrollParts> {
-        lay.scrollbar.map(|sb| {
-            scrollbar_parts(sb, 1, self.top, lay.page, self.entries.len(), false, lay.thumb_min)
-        })
+    fn at(&self, lay: &Layout) -> RowScroll {
+        RowScroll { top: self.top, visible: lay.page, total: self.entries.len() }
     }
 
     pub fn drag(&mut self, rect: Rect, y: i32, cm: &ControlMetrics) -> bool {
@@ -294,10 +291,10 @@ impl TileList {
             return false;
         };
         let lay = layout(self, rect, cm);
-        let Some(parts) = self.parts(&lay) else {
+        let Some(sb) = lay.scrollbar else {
             return false;
         };
-        let top = scrollbar_pos_at(&parts, y - grab, lay.page, self.entries.len(), false);
+        let top = self.at(&lay).top_at(sb, lay.thumb_min, y, grab);
         self.scroll(top as i32 - self.top as i32, rect, cm.text)
     }
 
@@ -315,7 +312,7 @@ impl TileList {
     pub fn hover(&mut self, rect: Rect, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let lay = layout(self, rect, cm);
         let bar = match hit(self, &lay, x, y) {
-            Some(Hit::Scroll(sh)) => Some(sh),
+            Some(Hit::Scroll(b)) => b.part(),
             _ => None,
         };
         self.bars.motion(bar)
@@ -371,9 +368,7 @@ pub fn hit(list: &TileList, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if let Some(sb) = lay.scrollbar
         && sb.contains(x, y)
     {
-        let parts =
-            scrollbar_parts(sb, 1, list.top, lay.page, list.entries.len(), false, lay.thumb_min);
-        return scrollbar_hit(&parts, x, y, false).map(Hit::Scroll);
+        return list.at(lay).hit(sb, lay.thumb_min, x, y).map(Hit::Scroll);
     }
     let slot = lay.slots.iter().find(|s| s.rect.intersect(&lay.inner).contains(x, y))?;
     Some(match list.entries[slot.entry] {

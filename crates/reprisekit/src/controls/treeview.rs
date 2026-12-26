@@ -18,12 +18,10 @@
 use crate::access::{self, accesskit};
 use crate::anim::HoverFade;
 use crate::classic::widgets::{self, Axis, ScrollHit, axis_lit};
-use crate::classic::widgets::{
-    BarHit, ScrollParts, bar_hit, draw_focus_ring, scrollbar_parts, scrollbar_pos_at,
-};
+use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, draw_focus_ring};
 use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar;
+use crate::controls::scrollbar::{self, RowScroll};
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_hscrollbar, draw_scrollbar};
@@ -471,7 +469,7 @@ impl TreeView {
 
     pub fn hit(&self, lay: &Layout, x: i32, y: i32) -> Hit {
         if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
-            let p = self.vparts(lay, sb);
+            let p = self.at(lay).parts(sb, lay.thumb_min);
             return Hit::VBar(bar_hit(&p, x, y, false));
         }
         if let Some(hb) = lay.hscroll.filter(|hb| hb.contains(x, y)) {
@@ -873,8 +871,8 @@ impl TreeView {
         scrollbar::held(self.left, lay.body.width, lay.content_w)
     }
 
-    fn vparts(&self, lay: &Layout, sb: Rect) -> ScrollParts {
-        scrollbar_parts(sb, 1, self.top, lay.rows, self.visible().len(), false, lay.thumb_min)
+    fn at(&self, lay: &Layout) -> RowScroll {
+        RowScroll { top: self.top, visible: lay.rows, total: self.visible().len() }
     }
 
     fn hparts(&self, lay: &Layout, hb: Rect) -> ScrollParts {
@@ -883,13 +881,7 @@ impl TreeView {
 
     /// For a thumb grabbed `grab` px below its own top, the pointer at `y`.
     pub fn top_at(&self, lay: &Layout, y: i32, grab: i32) -> usize {
-        match lay.scrollbar {
-            Some(sb) => {
-                let p = self.vparts(lay, sb);
-                scrollbar_pos_at(&p, y - grab, lay.rows, self.visible().len(), false)
-            }
-            None => self.top,
-        }
+        lay.scrollbar.map_or(self.top, |sb| self.at(lay).top_at(sb, lay.thumb_min, y, grab))
     }
 
     /// For a horizontal thumb grabbed `grab` px right of its left edge, the pointer at `x`.
