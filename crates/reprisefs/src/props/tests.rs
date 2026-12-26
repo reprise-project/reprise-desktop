@@ -1029,9 +1029,7 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
     let entry = local.join("tool.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
     std::fs::write(&entry, text).unwrap();
-    let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
-        return;
-    };
+    let stopped = reprisebus::testsession::StoppedMount::over(&home);
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let player = vec![app("player.desktop", &["application/x-reprise-test"])];
     let read = crate::testfs::within(move || {

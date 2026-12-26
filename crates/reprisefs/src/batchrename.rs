@@ -1431,19 +1431,16 @@ mod tests {
                 if cancel {
                     meter.cancel();
                 }
-                let mut mount = crate::testfs::StoppedMount::over(t.path());
-                mount.iter_mut().for_each(|m| m.die());
+                let mut mount = reprisebus::testsession::StoppedMount::over(t.path());
+                mount.die();
                 dead::let_go("rename", before);
                 let back = reached("name back", first);
-                let mounted = mount.take().is_some();
+                drop(mount);
                 dead::let_go("name back", first);
                 let done = renamed.join().unwrap();
                 assert!(held && back, "{row}");
-                mounted.then_some(done)
+                done
             });
-            let Some(done) = done else {
-                return;
-            };
             let left = done.expect_err(&row).left;
             assert_eq!(left.len() == steps.len(), !cancel, "{row}: {left:?}");
             let mut u = crate::undo::UndoStack::default();

@@ -76,9 +76,7 @@ mod tests {
         std::fs::create_dir(&nas).unwrap();
         std::fs::create_dir_all(home.join("Documents")).unwrap();
         std::os::unix::fs::symlink(nas.join("share"), home.join("server")).unwrap();
-        let Some(_stopped) = crate::testfs::StoppedMount::over(&nas) else {
-            return;
-        };
+        let _stopped = reprisebus::testsession::StoppedMount::over(&nas);
         let mut got = crate::testfs::within(move || entries(&home));
         got.sort_by(|a, b| a.name.cmp(&b.name));
         let want = |name: &str, dir| Entry { name: name.into(), dir };

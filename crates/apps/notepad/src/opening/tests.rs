@@ -196,59 +196,13 @@ fn a_missing_name_opens_as_a_new_file_only_where_asked() {
     assert!(failed.is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
 }
 
-/// Never answers, as a network mount that stopped: a call under it blocks until the mount is
-/// dropped, which fails it with `ENOTCONN`.
-struct StoppedMount {
-    dir: std::ffi::CString,
-    device: Option<std::fs::File>,
-}
-
-impl StoppedMount {
-    /// None where the host allows no FUSE mount.
-    fn over(dir: &Path) -> Option<StoppedMount> {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::ffi::OsStrExt;
-        let device = (std::fs::OpenOptions::new().read(true).write(true)).open("/dev/fuse").ok();
-        let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).expect("a path");
-        let mounted = device.filter(|d| {
-            let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", d.as_raw_fd());
-            // SAFETY: every pointer is a NUL-terminated string that outlives the call.
-            let done = unsafe {
-                libc::mount(
-                    c"stopped".as_ptr(),
-                    target.as_ptr(),
-                    c"fuse".as_ptr(),
-                    0,
-                    options.as_ptr().cast(),
-                )
-            };
-            done == 0
-        });
-        if mounted.is_none() {
-            reprisebus::testsession::no_mounts("no FUSE mount here");
-        }
-        Some(StoppedMount { dir: target, device: Some(mounted?) })
-    }
-}
-
-impl Drop for StoppedMount {
-    fn drop(&mut self) {
-        // Closing the last device aborts the connection, failing every call waiting on it.
-        drop(self.device.take());
-        // SAFETY: `dir` is a NUL-terminated path that outlives the call.
-        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_DETACH) };
-    }
-}
-
 #[test]
 fn an_open_on_a_stopped_mount_never_holds_the_window() {
     if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let tmp = tempfile::tempdir().expect("tempdir");
-    let Some(_stopped) = StoppedMount::over(tmp.path()) else {
-        return;
-    };
+    let _stopped = reprisebus::testsession::StoppedMount::over(tmp.path());
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("old");
     let mut ctx = test_ctx();

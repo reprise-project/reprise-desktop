@@ -4,6 +4,8 @@
 //! writes the user's session. The system data folder links the machine's [`MIME`].
 
 use crate::testbus::CEILING;
+use std::ffi::CString;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -191,18 +193,20 @@ pub fn alone(set: impl FnOnce(&mut Command)) -> bool {
     run_again(&[], set)
 }
 
-/// [`alone`] as root of a user and mount namespace of its own; false, as [`no_mounts`] reports,
-/// where the host allows none.
+/// [`alone`] as root of a user and mount namespace of its own, for a [`StoppedMount`]; false, as
+/// [`no_mounts`] reports, where the host allows no namespace or no FUSE mount.
 #[track_caller]
 pub fn alone_with_mounts() -> bool {
     // Without `--fork`, unshare becomes the test, so killing the child kills the test.
     const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
-    if std::env::var_os(ALONE).is_none() {
-        let probe = Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
-        if !probe.is_ok_and(|s| s.success()) {
-            no_mounts("no user and mount namespace here");
-            return false;
-        }
+    if std::env::var_os(ALONE).is_some() {
+        let mounted = StoppedMount::try_over(&std::env::temp_dir());
+        return mounted.map_err(|e| no_mounts(&format!("no FUSE mount here: {e}"))).is_ok();
+    }
+    let probe = Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
+    if !probe.is_ok_and(|s| s.success()) {
+        no_mounts("no user and mount namespace here");
+        return false;
     }
     run_again(&UNSHARE, |_| ())
 }
@@ -216,7 +220,7 @@ fn run_again(wrap: &[&str], set: impl FnOnce(&mut Command)) -> bool {
     let name = std::thread::current().name().expect("a test's own thread").to_string();
     std::fs::create_dir_all(dir()).unwrap();
     let said = dir().join(format!("alone-{}", NEXT.fetch_add(1, Relaxed)));
-    let out = std::fs::File::create(&said).unwrap();
+    let out = File::create(&said).unwrap();
     let exe = std::env::current_exe().unwrap().into_os_string();
     let mut words = wrap.iter().map(Into::into).chain([exe]);
     let mut command = Command::new(words.next().unwrap());
@@ -241,7 +245,7 @@ fn run_again(wrap: &[&str], set: impl FnOnce(&mut Command)) -> bool {
 /// Reports a test that gets no mount of its own here: fails it where `REPRISE_TEST_MOUNTS` is set
 /// to anything but 0.
 #[track_caller]
-pub fn no_mounts(why: &str) {
+fn no_mounts(why: &str) {
     let required = std::env::var_os("REPRISE_TEST_MOUNTS").is_some_and(|v| v != "0");
     assert!(!required, "{why}, and REPRISE_TEST_MOUNTS is set");
     past_capture(&format!("skipped: {why}"));
@@ -251,6 +255,47 @@ pub fn no_mounts(why: &str) {
 fn past_capture(line: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// A FUSE mount over a folder that never answers, like a stopped network mount: a call under it
+/// blocks until the drop unmounts it, which fails the call with `ENOTCONN`.
+pub struct StoppedMount {
+    dir: CString,
+    device: Option<File>,
+}
+
+impl StoppedMount {
+    /// Behind [`alone_with_mounts`].
+    #[track_caller]
+    pub fn over(dir: &Path) -> StoppedMount {
+        StoppedMount::try_over(dir).unwrap()
+    }
+
+    fn try_over(dir: &Path) -> std::io::Result<StoppedMount> {
+        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+        let device = File::options().read(true).write(true).open("/dev/fuse")?;
+        let dir = CString::new(dir.as_os_str().as_bytes())?;
+        let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", device.as_raw_fd());
+        let (name, kind, options) = (c"stopped".as_ptr(), c"fuse".as_ptr(), options.as_ptr());
+        // SAFETY: every pointer is a NUL-terminated string that outlives the call.
+        match unsafe { libc::mount(name, dir.as_ptr(), kind, 0, options.cast()) } {
+            0 => Ok(StoppedMount { dir, device: Some(device) }),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+
+    /// Ends its server and keeps the mount: every call at it fails with `ENOTCONN`.
+    pub fn die(&mut self) {
+        self.device = None;
+    }
+}
+
+impl Drop for StoppedMount {
+    fn drop(&mut self) {
+        // MNT_FORCE, as a child waiting on its exec may hold a copy of the device.
+        // SAFETY: `dir` is a NUL-terminated path that outlives the call.
+        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH) };
+    }
 }
 
 #[cfg(test)]

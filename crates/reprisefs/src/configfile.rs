@@ -153,9 +153,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let conf = t.path().join("conf");
         std::fs::create_dir_all(&conf).unwrap();
-        let Some(stopped) = crate::testfs::StoppedMount::over(&conf) else {
-            return;
-        };
+        let stopped = reprisebus::testsession::StoppedMount::over(&conf);
         let (tx, rx) = std::sync::mpsc::channel();
         let path = conf.join("reprise").join("config.toml");
         let mut w = crate::testfs::within(move || {

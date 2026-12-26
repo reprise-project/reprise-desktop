@@ -849,9 +849,7 @@ mod tests {
             let (db, local) = (db.clone(), local.clone());
             move || read_dir(&local, &db).into_iter().map(|it| it.kind).collect::<Vec<_>>()
         };
-        let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
-            return;
-        };
+        let stopped = reprisebus::testsession::StoppedMount::over(&home);
         let unread = crate::testfs::within(kinds.clone());
         assert_eq!(unread, [shortcut_text(), "RHOME File".to_string()], "the link first");
         drop(stopped);

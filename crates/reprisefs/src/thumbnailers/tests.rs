@@ -441,9 +441,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     std::fs::create_dir_all(system).unwrap();
     let theirs = entry("/bin/sh %i %o", "image/x-system");
     std::fs::write(system.join("system.thumbnailer"), theirs).unwrap();
-    let Some(stopped) = crate::testfs::StoppedMount::over(mine) else {
-        return;
-    };
+    let stopped = reprisebus::testsession::StoppedMount::over(mine);
     let list = crate::testfs::within(installed);
     assert!(list.for_mime("image/x-system").is_some(), "the system's thumbnailer");
     let read = home_read().expect("the read of home's folder is out");
