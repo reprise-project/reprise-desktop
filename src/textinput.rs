@@ -37,11 +37,11 @@ use smithay::{
             },
             zwp_virtual_keyboard_v1::server::{
                 zwp_virtual_keyboard_manager_v1::{self, ZwpVirtualKeyboardManagerV1},
-                zwp_virtual_keyboard_v1::{self, ZwpVirtualKeyboardV1},
+                zwp_virtual_keyboard_v1,
             },
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource, ResourceData,
+            DisplayHandle, Resource,
             backend::{
                 ClientId, Handle, ObjectData, ObjectId,
                 protocol::{Argument, Message},
@@ -51,7 +51,6 @@ use smithay::{
     },
     utils::{Logical, Rectangle, SERIAL_COUNTER, Serial},
     wayland::{
-        Dispatch2, GlobalData, GlobalDispatch2,
         compositor::add_destruction_hook,
         input_method::{
             InputMethodHandle, InputMethodHandler, InputMethodKeyboardGrab, InputMethodSeat,
@@ -127,8 +126,9 @@ impl Ime {
         seat.text_input().set_compositor_input_method(true);
         dh.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(
             1,
-            VkGlobal {
+            crate::imefield::TapGlobal {
                 filter: Box::new(crate::sandbox::filter("zwp_virtual_keyboard_manager_v1")),
+                tap: |inner| Arc::new(VkMaker { inner }),
             },
         );
         Ime {
@@ -499,81 +499,21 @@ fn vk_request_passes(opcode: u16, shut: bool) -> bool {
         )
 }
 
-pub struct VkGlobal {
-    filter: Box<dyn Fn(&Client) -> bool + Send + Sync>,
-}
+/// A virtual keyboard asked for while the keys are shut: its requests go nowhere, also later.
+struct VkRefused;
 
-pub struct VkManager;
-
-pub struct VkRefused;
-
-impl GlobalDispatch2<ZwpVirtualKeyboardManagerV1, State> for VkGlobal {
-    fn bind(
-        &self,
-        _state: &mut State,
-        dh: &DisplayHandle,
-        client: &Client,
-        resource: New<ZwpVirtualKeyboardManagerV1>,
-        data_init: &mut DataInit<'_, State>,
-    ) {
-        // Smithay's dispatch wants the manager's data as wayland-server
-        // makes it, which only an object it inits holds: a stand-in made
-        // for the client lends its data and goes.
-        let Ok(stand_in) =
-            client.create_resource::<ZwpVirtualKeyboardManagerV1, _, State>(dh, 1, VkManager)
-        else {
-            data_init.init(resource, VkManager);
-            return;
-        };
-        let handle = dh.backend_handle();
-        let inner = handle.get_object_data::<State>(stand_in.id());
-        let _ = handle.destroy_object::<State>(&stand_in.id());
-        match inner {
-            Ok(inner) => data_init.custom_init(resource, Arc::new(VkMaker { inner })),
-            Err(_) => data_init.init(resource, VkManager),
-        };
-    }
-
-    fn can_view(&self, client: &Client) -> bool {
-        (self.filter)(client)
-    }
-}
-
-impl Dispatch2<ZwpVirtualKeyboardManagerV1, State> for VkManager {
+impl ObjectData<State> for VkRefused {
     fn request(
-        &self,
-        state: &mut State,
-        client: &Client,
-        resource: &ZwpVirtualKeyboardManagerV1,
-        request: zwp_virtual_keyboard_manager_v1::Request,
-        dh: &DisplayHandle,
-        data_init: &mut DataInit<'_, State>,
-    ) {
-        match request {
-            zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, .. }
-                if keys_shut(state) =>
-            {
-                log::debug!("virtual keyboard refused under the lock or a capture");
-                data_init.init(id, VkRefused);
-            }
-            request => {
-                Dispatch2::request(&GlobalData, state, client, resource, request, dh, data_init)
-            }
-        }
+        self: Arc<Self>,
+        _handle: &Handle,
+        _data: &mut State,
+        _client_id: ClientId,
+        _msg: Message<ObjectId, std::os::fd::OwnedFd>,
+    ) -> Option<Arc<dyn ObjectData<State>>> {
+        None
     }
-}
 
-impl Dispatch2<ZwpVirtualKeyboardV1, State> for VkRefused {
-    fn request(
-        &self,
-        _state: &mut State,
-        _client: &Client,
-        _resource: &ZwpVirtualKeyboardV1,
-        _request: zwp_virtual_keyboard_v1::Request,
-        _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, State>,
-    ) {
-    }
+    fn destroyed(self: Arc<Self>, _: &Handle, _: &mut State, _: ClientId, _: ObjectId) {}
 }
 
 struct VkMaker {
@@ -588,12 +528,15 @@ impl ObjectData<State> for VkMaker {
         client_id: ClientId,
         msg: Message<ObjectId, std::os::fd::OwnedFd>,
     ) -> Option<Arc<dyn ObjectData<State>>> {
-        let inner = self.inner.clone();
-        let made = forward(self, inner, handle, data, client_id, msg)?;
-        if made.is::<ResourceData<ZwpVirtualKeyboardV1, VkRefused>>() {
-            return Some(made);
+        if msg.opcode == zwp_virtual_keyboard_manager_v1::REQ_CREATE_VIRTUAL_KEYBOARD_OPCODE
+            && keys_shut(data)
+        {
+            log::debug!("virtual keyboard refused under the lock or a capture");
+            return Some(Arc::new(VkRefused));
         }
-        Some(Arc::new(VkGuard { inner: made, passes: vk_passes, divert: vk_divert }))
+        let inner = self.inner.clone();
+        let inner = forward(self, inner, handle, data, client_id, msg)?;
+        Some(Arc::new(VkGuard { inner }))
     }
 
     fn destroyed(
@@ -611,21 +554,19 @@ impl ObjectData<State> for VkMaker {
 /// Smithay's dispatch reads the object's data back as its own
 /// `ResourceData`, so a request that passes goes on with that data put
 /// back on the object, and the guard returns after it.
-struct VkGuard<D> {
-    inner: Arc<dyn ObjectData<D>>,
-    passes: fn(&D, u16) -> bool,
-    divert: fn(&mut D, &Message<ObjectId, std::os::fd::OwnedFd>) -> bool,
+struct VkGuard {
+    inner: Arc<dyn ObjectData<State>>,
 }
 
-impl<D: 'static> ObjectData<D> for VkGuard<D> {
+impl ObjectData<State> for VkGuard {
     fn request(
         self: Arc<Self>,
         handle: &Handle,
-        data: &mut D,
+        data: &mut State,
         client_id: ClientId,
         msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<D>>> {
-        if !(self.passes)(data, msg.opcode) || (self.divert)(data, &msg) {
+    ) -> Option<Arc<dyn ObjectData<State>>> {
+        if !vk_request_passes(msg.opcode, keys_shut(data)) || vk_divert(data, &msg) {
             return None;
         }
         let msg = if msg.opcode == zwp_virtual_keyboard_v1::REQ_KEYMAP_OPCODE {
@@ -651,7 +592,7 @@ impl<D: 'static> ObjectData<D> for VkGuard<D> {
     fn destroyed(
         self: Arc<Self>,
         handle: &Handle,
-        data: &mut D,
+        data: &mut State,
         client_id: ClientId,
         object_id: ObjectId,
     ) {
@@ -894,10 +835,6 @@ pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
     found
 }
 
-fn vk_passes(state: &State, opcode: u16) -> bool {
-    vk_request_passes(opcode, keys_shut(state))
-}
-
 /// Only the input method's keys: another client's are typed by its own keymap.
 fn vk_divert(state: &mut State, msg: &Message<ObjectId, std::os::fd::OwnedFd>) -> bool {
     let im = state.ime.im.as_ref();
@@ -1089,11 +1026,7 @@ impl State {
         if mods.ctrl || mods.alt || mods.logo {
             return false;
         }
-        let sym = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it outlives the lock.
-            unsafe { xkb.state() }.key_get_one_sym(code).raw()
-        });
+        let sym = self.with_xkb(|xkb, _| xkb.key_get_one_sym(code).raw());
         let Some(table) = self.compose.as_ref() else {
             return false;
         };
@@ -1118,11 +1051,7 @@ impl State {
         if !(mods.ctrl || mods.alt || mods.logo) || keyboard.pressed_keys().contains(&code) {
             return;
         }
-        let sym = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it outlives the lock.
-            unsafe { xkb.state() }.key_get_one_sym(code).raw()
-        });
+        let sym = self.with_xkb(|xkb, _| xkb.key_get_one_sym(code).raw());
         let mut field = None;
         (self.seat.text_input()).with_active_text_input(|ti, _| field = Some(ti.id()));
         // The keyring's prompt hides its text and does not say so.
@@ -2212,7 +2141,7 @@ mod harness_tests {
     #[test]
     fn the_lock_lets_go_of_the_keys_and_modifiers_a_virtual_keyboard_holds() {
         const KEY_LEFTMETA: u32 = 125;
-        let (mut h, _c, _) = focused_client();
+        let (mut h, mut c, _) = focused_client();
         let (_, index) = h.state.xkb_mask();
         let (shift, logo) = (1 << index[0], 1 << index[6]);
         let mut v = h.connect();
@@ -2234,6 +2163,20 @@ mod harness_tests {
         h.roundtrip(&mut v);
         let lock = h.state.lock.console.as_ref().expect("locked");
         assert_eq!(lock.input(), "", "its keys type nothing into the password box");
+
+        let late = v.virtual_keyboard();
+        h.roundtrip(&mut v);
+        crate::lockview::unlock(&mut h.state);
+        h.roundtrip(&mut c);
+        c.side.keys.clear();
+        v.vk_key(late, KEY_A, true);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [], "one made under the lock types nothing after it");
+        v.vk_key(keys, KEY_A, true);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [(KEY_A, true)], "one made before it does");
     }
 }
 

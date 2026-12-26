@@ -56,12 +56,7 @@ pub fn from_keyboard(
     code: Keycode,
 ) -> Option<EditKey> {
     let mods = keyboard.modifier_state();
-    keyboard.with_xkb_state(data, |ctx| {
-        let x = ctx.xkb().lock().unwrap();
-        // SAFETY: the state is only read; no reference outlives the lock.
-        let state = unsafe { x.state() };
-        edit_key(state, code, &mods)
-    })
+    data.with_xkb(|xkb, _| edit_key(xkb, code, &mods))
 }
 
 /// The editing key `code` stands for under `state`, none under Super; a Ctrl chord on a non-Latin

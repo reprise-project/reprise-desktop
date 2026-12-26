@@ -457,11 +457,7 @@ impl State {
         if mods.ctrl || mods.alt || mods.logo {
             return false;
         }
-        let sym = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it outlives the lock.
-            unsafe { xkb.state() }.key_get_one_sym(code).raw()
-        });
+        let sym = self.with_xkb(|xkb, _| xkb.key_get_one_sym(code).raw());
         let Some(table) = self.compose.as_ref() else {
             return false;
         };
@@ -527,12 +523,7 @@ impl State {
     pub fn field_key_code(&mut self, editor: Editor, key: u32) {
         let keyboard = self.keyboard();
         let code = Keycode::new(key + 8);
-        let syms: Vec<u32> = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read; no reference outlives the lock.
-            let state = unsafe { xkb.state() };
-            state.key_get_syms(code).iter().map(|s| s.raw()).collect()
-        });
+        let syms = self.with_xkb(|xkb, _| xkb.key_get_syms(code).iter().map(|s| s.raw()).collect());
         let k = DialogKey {
             syms,
             mods: crate::keys::mask(&keyboard.modifier_state()),

@@ -916,12 +916,7 @@ impl State {
         let Some((code, 0)) = self.key_for_sym(sym, mods) else {
             return None;
         };
-        let keyboard = self.keyboard();
-        let gives = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it outlives the lock.
-            unsafe { xkb.state() }.key_get_one_sym(evdev_key(code)).raw()
-        });
+        let gives = self.with_xkb(|xkb, _| xkb.key_get_one_sym(evdev_key(code)).raw());
         (gives == sym).then_some(code)
     }
 
@@ -1035,15 +1030,8 @@ impl State {
     /// Made on first use after `eis_readvertise`. The size counts the trailing NUL: the client
     /// hands the mapping straight to `xkb_keymap_new_from_string`.
     fn keymap_fd(&mut self) -> Option<(BorrowedFd<'_>, u32)> {
-        use smithay::input::keyboard::xkb;
         if self.inputproto.eis.keymap.is_none() {
-            let keyboard = self.keyboard();
-            let text = keyboard.with_xkb_state(self, |ctx| {
-                let xkb = ctx.xkb().lock().unwrap();
-                // SAFETY: the keymap is only read here; no reference to it outlives the lock.
-                unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
-            });
-            let mut bytes = text.into_bytes();
+            let mut bytes = self.keymap_text().into_bytes();
             bytes.push(0);
             let fd = sealed_memfd(&bytes)?;
             self.inputproto.eis.keymap = Some((fd, bytes.len() as u32));

@@ -246,13 +246,7 @@ impl State {
         let keycode = code.raw();
         let mods_before = keyboard.modifier_state();
         let layout_before = self.locked_layout();
-        let k = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it
-            // outlives the lock.
-            let state = unsafe { xkb.state() };
-            decode(state, code, keys::mask(&mods_before), pressed)
-        });
+        let k = self.with_xkb(|xkb, _| decode(xkb, code, keys::mask(&mods_before), pressed));
         if aided && !self.aids_key(keycode, &k) {
             return;
         }
@@ -773,13 +767,7 @@ impl State {
         {
             return;
         }
-        let keyboard = self.keyboard();
-        let repeats = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the keymap is only read here; no reference to it outlives the lock.
-            unsafe { xkb.keymap() }.key_repeats(code)
-        });
-        if !repeats {
+        if !self.with_xkb(|_, keymap| keymap.key_repeats(code)) {
             return;
         }
         let delay = Duration::from_millis(self.config.keyboard.repeat_delay.max(1) as u64);
@@ -1191,15 +1179,22 @@ const MOD_NAMES: [&str; 8] = [
 ];
 
 impl State {
+    /// `read` returns no clone of the state or the keymap: only the lock held here makes them safe
+    /// to touch.
+    pub(crate) fn with_xkb<T>(&mut self, read: impl FnOnce(&xkb::State, &xkb::Keymap) -> T) -> T {
+        let (keyboard, mut read) = (self.keyboard(), Some(read));
+        keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // SAFETY: both are only read, and no reference outlives the lock.
+            let (state, keymap) = unsafe { (xkb.state(), xkb.keymap()) };
+            read.take().expect("called once")(state, keymap)
+        })
+    }
+
     /// The seat keyboard's xkb mask now, and the keymap's index of each
     /// `MOD_*` bit's modifier.
     pub fn xkb_mask(&mut self) -> (XkbMask, [u32; 8]) {
-        let keyboard = self.keyboard();
-        keyboard.with_xkb_state(self, |ctx| {
-            let x = ctx.xkb().lock().unwrap();
-            // SAFETY: the state and keymap are only read; no reference
-            // outlives the lock.
-            let (s, keymap) = unsafe { (x.state(), x.keymap()) };
+        self.with_xkb(|s, keymap| {
             let mask = XkbMask {
                 depressed: s.serialize_mods(xkb::STATE_MODS_DEPRESSED),
                 latched: s.serialize_mods(xkb::STATE_MODS_LATCHED),
@@ -1214,13 +1209,7 @@ impl State {
 
     /// The seat keyboard's keymap as xkb text.
     pub fn keymap_text(&mut self) -> String {
-        let keyboard = self.keyboard();
-        keyboard.with_xkb_state(self, |ctx| {
-            let x = ctx.xkb().lock().unwrap();
-            // SAFETY: the keymap is only read; no reference to it outlives
-            // the lock.
-            unsafe { x.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
-        })
+        self.with_xkb(|_, keymap| keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
     }
 
     /// Put `m` on the seat keyboard's xkb state and tell the focused client, layout group
