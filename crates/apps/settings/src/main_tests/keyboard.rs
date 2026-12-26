@@ -233,6 +233,9 @@ fn press_search_field(a: &mut SettingsApp, ctx: &mut Ctx) {
         mods: Mods::default(),
     };
     a.event(MAIN, Event::Pointer(press), ctx);
+    let (x, y) = (field.x + 4, field.y + 4);
+    let up = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
+    a.event(MAIN, Event::Pointer(up), ctx);
 }
 
 fn press_control(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, button: u32) {

@@ -253,9 +253,7 @@ impl Nav {
         let ev = self.row.press(hit, at, extend, l, text, px, &cm);
         match ev {
             navrow::Event::SearchFocus => {}
-            navrow::Event::EditAddress | navrow::Event::Crumb(breadcrumb::Event::OpenHistory) => {
-                self.set_focus(Some(Focus::Address))
-            }
+            navrow::Event::EditAddress => self.set_focus(Some(Focus::Address)),
             _ => self.blur(),
         }
         self.event(ev, l, ctx)
@@ -312,10 +310,6 @@ impl Nav {
     /// The row's keys work anywhere in the window. None for the keys it leaves to the program, Tab
     /// out of the row among them.
     pub fn key(&mut self, k: &KeyInput) -> Option<Out> {
-        let drop = form::special_key(k.sym, k.mods.shift, k.mods.alt) == Some(form::Key::Drop);
-        if drop && !k.mods.ctrl && self.focus == Some(Focus::Address) {
-            return Some(self.address_key(k));
-        }
         if let Some(out) = self.accelerator(k) {
             return Some(out);
         }

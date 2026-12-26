@@ -202,36 +202,6 @@ fn a_paste_after_the_field_lost_the_keyboard_goes_nowhere() {
 }
 
 #[test]
-fn f4_in_the_address_opens_its_history_and_a_history_press_keeps_the_edit() {
-    let mut n = nav();
-    let rows = vec![reprisekit::controls::combo::ListItem::new("Printers")];
-    n.row.crumbs.set_history(rows.clone());
-    n.key(&alt('d' as u32));
-    assert_eq!(n.key(&key(keysym::F4)), Some(Out::Redraw));
-    assert!(n.row.crumbs.edit.combo.open.is_some(), "F4 drops the history");
-    let down = alt(keysym::DOWN);
-    n.key(&key(keysym::ESCAPE));
-    assert_eq!(n.key(&down), Some(Out::Redraw));
-    assert!(n.row.crumbs.edit.combo.open.is_some(), "Alt+Down drops it");
-
-    let ctx = ctx();
-    let mut n = nav();
-    n.row.crumbs.set_history(rows);
-    let l = n.layout(&ctx);
-    let h = n.crumbs_layout(&l, &ctx).history;
-    let press = PointerInput::Press {
-        x: h.x + h.width / 2,
-        y: h.y + h.height / 2,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
-    n.pointer(&press, &l, &ctx);
-    assert_eq!(n.focus(), Some(Focus::Address));
-    assert!(n.row.crumbs.editing(), "the press's own edit stays");
-}
-
-#[test]
 fn the_place_icon_grows_with_the_text_and_the_scale() {
     let root = tempfile::tempdir().expect("a temp dir");
     let mut c = ctx();
