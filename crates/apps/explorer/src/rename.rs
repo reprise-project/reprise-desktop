@@ -79,6 +79,7 @@ impl Explorer {
     ) -> Option<Reply> {
         let mut holders = BTreeSet::new();
         let mut shown = None;
+        let picked = self.selection_paths();
         for (from, to) in steps {
             self.sheet_follows_rename(from, to, ctx);
             if crate::foldertree::follow_rename(&mut self.tree_places, from, to) {
@@ -95,7 +96,14 @@ impl Explorer {
         }
         self.favorites_follow_renames(steps);
         self.results_follow_renames(steps);
-        Some(self.show(shown?, ctx))
+        let shown = shown?;
+        let now = |path: PathBuf, (from, to): &(PathBuf, PathBuf)| {
+            names::renamed_path(&path, from, to).unwrap_or(path)
+        };
+        let picked = picked.into_iter().map(|path| steps.iter().fold(path, now)).collect();
+        let moved = self.show(shown.clone(), ctx);
+        self.select_once_listed(shown, picked, Some(self.touches), ctx);
+        Some(moved)
     }
 
     /// [`Explorer::follow_renames`] for the entry `from` of `zip`, now `to`.

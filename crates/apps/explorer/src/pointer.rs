@@ -679,16 +679,23 @@ impl Explorer {
         ctx: &mut Ctx,
         press: impl FnOnce(&mut Explorer, &mut Ctx) -> Reply,
     ) -> Reply {
-        let Some(on) = self.pressed(at, ctx) else {
+        let Some(mut on) = self.pressed(at, ctx) else {
             return self.commit_rename(ctx);
         };
-        let boxes = self.dialogs.len();
+        let (boxes, shown) = (self.dialogs.len(), self.place.path());
         let renamed = self.commit_rename(ctx);
         // Behind the work of a paste it is not up yet.
         if self.dialogs.len() > boxes {
             return renamed;
         }
         self.touches += 1;
+        // The tree's box may have renamed the folder shown.
+        if let Pressed::View(Some(path)) = &mut on
+            && let Some((from, to)) = shown.zip(self.place.path())
+            && let Some(now) = reprisefs::names::renamed_path(path, &from, &to)
+        {
+            *path = now;
+        }
         if self.pressed(at, ctx).as_ref() == Some(&on) {
             return renamed.and(press(self, ctx));
         }

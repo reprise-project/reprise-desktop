@@ -95,6 +95,17 @@ fn sub_in_tree(ex: &mut Explorer, ctx: &mut Ctx) {
 
 fn name_node(ex: &mut Explorer, name: &str, ctx: &mut Ctx) -> Option<Held> {
     sub_in_tree(ex, ctx);
+    name_followed(ex, name, ctx)
+}
+
+fn name_shown(ex: &mut Explorer, ctx: &mut Ctx) -> Option<Held> {
+    ex.folders.show_hidden = true;
+    ex.build_tree(ctx);
+    ex.tree_follow(&ex.place.clone(), ctx);
+    name_followed(ex, "made", ctx)
+}
+
+fn name_followed(ex: &mut Explorer, name: &str, ctx: &mut Ctx) -> Option<Held> {
     ex.focus = Focus::Tree;
     ex.event(MAIN, key_event(keysym::F2), ctx);
     ex.tree.edit.as_mut().expect("the tree's rename box").1 = TextEdit::new(name, false);
@@ -176,7 +187,11 @@ fn delete_takes_what_was_picked_while_a_job_ran_and_not_what_the_job_made() {
     };
     let first_node: Start = |ex, ctx| name_node(ex, "made", ctx);
     let last_node: Start = |ex, ctx| name_node(ex, "with", ctx);
-    let rows: [(&str, bool, Start, Pick); 22] = [
+    let shown_late: Start = |ex, ctx| {
+        name_shown(ex, ctx);
+        Some(Held::reads(ex))
+    };
+    let rows: [(&str, bool, Start, Pick); 24] = [
         ("a paste, clicked", false, paste, click),
         ("a paste, its menu open", false, paste, menu),
         ("a paste, its name typed", false, paste, typed),
@@ -199,6 +214,8 @@ fn delete_takes_what_was_picked_while_a_job_ran_and_not_what_the_job_made() {
         ("a name typed, ended by the menu and there later", false, first_late, menu),
         ("a new folder's name, ended by the click", false, named_new, click),
         ("a name typed in the tree, ended by the click", false, first_node, click),
+        ("the shown folder's name, ended by the click", false, name_shown, click),
+        ("the shown folder's name, there after the click", false, shown_late, click),
     ];
     let taken: Start = |ex, ctx| name_old(ex, "keep.txt", ctx);
     let ending: Start = |ex, ctx| name_old(ex, "old.md", ctx);
@@ -249,9 +266,15 @@ fn delete_takes_what_was_picked_while_a_job_ran_and_not_what_the_job_made() {
         ex.undos = reprisefs::undo::SharedUndo::at(home.path().join("reprise-undo"));
         ex.focus = Focus::View;
         ex.keyboard = true;
+        // Some rows rename the folder itself.
+        let dir = zip.parent().expect("its folder");
+        let dirs = [dir.to_path_buf(), dir.with_file_name("made")];
         let names = || match in_zip {
             true => zip_holds(&zip).into_iter().map(|(name, _)| name).collect(),
-            false => crate::rename::tests::names(zip.parent().expect("its folder")),
+            false => {
+                let dir = dirs.iter().find(|dir| dir.is_dir()).expect("the folder");
+                crate::rename::tests::names(dir)
+            }
         };
 
         let held = start(&mut ex, &mut ctx);
