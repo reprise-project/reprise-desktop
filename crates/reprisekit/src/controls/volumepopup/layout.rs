@@ -185,12 +185,7 @@ pub fn layout(
     let field_w = (field_w.min(avail - label_w - l(LABEL_GAP))).max(field_least);
     let rows_w = label_w + l(LABEL_GAP) + field_w;
     let strip_w = col_w + divider_w + programs_w;
-    let player_w = if vp.playing.is_some() { l(STRIP_MIN_W).min(avail) } else { 0 };
-    let inner_w = strip_w.max(rows_w).max(player_w);
-    let w = 2 * margin + inner_w;
     let bar_h = if scrolls { l(BAR_GAP) + cm.scroll } else { 0 };
-    let strip_h =
-        if vp.playing.is_some() { l(SEP_GAP) + SEP_H + l(SEP_GAP) + l(STRIP_H) } else { 0 };
     let link_h = l(LINK_GAP) + l(ROW_H);
     let rest = margin
         + l(COMBO_H)
@@ -200,9 +195,16 @@ pub fn layout(
         + SEP_H
         + l(SEP_GAP)
         + bar_h
-        + strip_h
         + link_h
         + margin;
+    let player_h = l(SEP_GAP) + SEP_H + l(SEP_GAP) + l(STRIP_H);
+    let least = rest + column_h(vp, u, l(TRACK_H) - l(TRACK_LEAST));
+    // The player stays out only where the panel would run off the screen with it.
+    let playing = vp.playing.as_ref().filter(|_| least + player_h <= bounds.height);
+    let (player_w, strip_h) = playing.map_or((0, 0), |_| (l(STRIP_MIN_W).min(avail), player_h));
+    let rest = rest + strip_h;
+    let inner_w = strip_w.max(rows_w).max(player_w);
+    let w = 2 * margin + inner_w;
     let space = match edge {
         Edge::Bottom => anchor.1 - bounds.y,
         Edge::Top => bounds.bottom() - anchor.1,
@@ -267,10 +269,7 @@ pub fn layout(
         first,
         bar: scrolls.then(|| Rect::new(px0, cy + col_h + l(BAR_GAP), programs_w, cm.scroll)),
         bar_thumb_min: cm.thumb_min,
-        strip: vp
-            .playing
-            .as_ref()
-            .map(|np| strip_layout(np, u, x + margin, foot + l(SEP_GAP), w - 2 * margin)),
+        strip: playing.map(|np| strip_layout(np, u, x + margin, foot + l(SEP_GAP), w - 2 * margin)),
         settings,
     }
 }

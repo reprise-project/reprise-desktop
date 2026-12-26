@@ -1290,7 +1290,7 @@ impl Mixer {
             Hit::Advanced => Focus::Advanced,
             _ => return Event::None,
         };
-        self.focus_to(f)
+        self.focus_to(lay, f)
     }
 
     /// A reader's ScrollIntoView; the focus stays where it is.
@@ -1653,7 +1653,7 @@ impl Strip for Mixer {
     }
 
     /// The live columns' controls, the Advanced button after the first column's.
-    fn focus_order(&self) -> Vec<Focus> {
+    fn focus_order(&self, _: &Layout) -> Vec<Focus> {
         let mut v = Vec::new();
         for (i, c) in self.columns.iter().enumerate() {
             if c.live {

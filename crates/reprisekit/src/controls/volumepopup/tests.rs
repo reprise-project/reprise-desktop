@@ -462,6 +462,7 @@ fn keys_move_the_volume_tab_to_mute_and_escape_closes() {
     assert_eq!(vp.key(&l, form::Key::Tab { back: false }), Event::Redraw);
     assert_eq!(vp.focus, Focus::Mute(0));
     assert_eq!(vp.key(&l, form::Key::Space), Event::Mute(Channel::Master, true));
+    assert_eq!(vp.key(&l, form::Key::Enter), Event::Mute(Channel::Master, false));
     assert_eq!(vp.key(&l, form::Key::Up), Event::None, "Mute has the keys");
     assert_eq!(vp.key(&l, form::Key::Escape), Event::Close);
 }
@@ -1417,6 +1418,24 @@ fn at_200_percent_on_a_720_line_screen_the_trackbars_give_up_height_and_the_pane
     let from_top = layout(&vp, &theme, &text, (1100, 44), Edge::Top, screen);
     assert_eq!(from_top.panel.y, 44, "under a top bar");
     assert!(from_top.panel.bottom() <= 720, "{:?}", from_top.panel);
+
+    let apps = [app("mpv", 8)];
+    let one = VolumePopup::new(&Mix { playing: Some(track(true)), ..one_output(&apps) });
+    let l = layout(&one, &theme, &text, (1100, taskbar_top), Edge::Bottom, screen);
+    assert!(l.strip.is_some());
+    assert_eq!(l.panel.intersect(&screen), l.panel, "on the screen, over the taskbar");
+    let mut two = VolumePopup::new(&with_track(&apps, track(true)));
+    let l = layout(&two, &theme, &text, (1100, taskbar_top), Edge::Bottom, screen);
+    assert!(l.strip.is_none(), "no room for the player");
+    assert_eq!(l.panel.bottom(), taskbar_top);
+    assert!(l.panel.y >= 0, "{:?}", l.panel);
+    let first = two.focus;
+    while {
+        two.key(&l, form::Key::Tab { back: false });
+        two.focus != first
+    } {
+        assert!(!matches!(two.focus, Focus::Media(_)), "Tab stops on a button that is not shown");
+    }
 }
 
 use crate::pins::fnv;
