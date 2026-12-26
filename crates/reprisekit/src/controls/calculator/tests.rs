@@ -358,7 +358,7 @@ fn paste_shows_a_number_or_works_an_expression_as_typed() {
 
 #[test]
 fn paste_reads_a_comma_decimal_locales_separators() {
-    let seps = crate::i18n::Separators { group: ".".into(), decimal: ",".into() };
+    let seps = crate::i18n::Separators::new(".", ",");
     for mode in [Mode::Standard, Mode::Scientific] {
         let pasted = |text: &str| {
             let mut calc = Calc::new(mode);
@@ -374,7 +374,7 @@ fn paste_reads_a_comma_decimal_locales_separators() {
 
 #[test]
 fn a_comma_decimal_locale_sees_and_copies_its_comma() {
-    let seps = crate::i18n::Separators { group: ".".into(), decimal: ",".into() };
+    let seps = crate::i18n::Separators::new(".", ",");
     let calc = after(Mode::Standard, "450+320.5+129.99=");
     assert_eq!(calc.copy_text_in(&seps).as_deref(), Some("900,49"));
     assert_eq!(view::shown(&calc, &seps), ("900,49".into(), "770,5 + 129,99 =".into()));

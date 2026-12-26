@@ -220,6 +220,7 @@ mod tests {
     fn conversions_read_and_round_to_six_digits() {
         for (text, row, copied) in [
             ("5 km in mi", "5 km = 3.10686 mi", "3.10686"),
+            ("5 tb in mib", "5 TB = 4768372 MiB", "4768372"),
             ("5km to miles", "5 km = 3.10686 mi", "3.10686"),
             ("1 mile = km", "1 mi = 1.60934 km", "1.60934"),
             ("500 g in lb", "500 g = 1.10231 lb", "1.10231"),
