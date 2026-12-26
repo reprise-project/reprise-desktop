@@ -44,6 +44,8 @@ pub(crate) struct Extracting {
     sources: Vec<PathBuf>,
     /// The title of a password job's, or a Delete's or Rename's in a zip, error box.
     title: Option<String>,
+    /// How many items a change in a zip was asked for: the job counts every entry of the new zip.
+    asked: Option<usize>,
     /// A Delete in a zip: its zip and entries, asked again to delete for good once one Undo was to
     /// take back ends having deleted nothing ([`ArchiveEvent::Unkept`]).
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
@@ -413,6 +415,12 @@ impl Explorer {
             Batch::RenameInZip { .. } => Some(tr!("rename-title")),
             _ => None,
         };
+        let asked = match &batch {
+            Batch::AddToZip { adds, .. } => Some(adds.iter().map(|a| a.names.len()).sum()),
+            Batch::DeleteInZip { roots, .. } => Some(roots.len()),
+            Batch::RenameInZip { .. } | Batch::MakeInZip { .. } => Some(1),
+            _ => None,
+        };
         let deleting = match &batch {
             Batch::DeleteInZip { zip, roots, .. } => Some((zip.clone(), roots.clone())),
             _ => None,
@@ -509,6 +517,7 @@ impl Explorer {
             links_left,
             sources,
             title,
+            asked,
             deleting,
             unkept: None,
             skipped: Default::default(),
@@ -706,9 +715,10 @@ impl Explorer {
         let landed = ex.landed.concat();
         let shown_after =
             (landed.first()).filter(|_| ex.show.as_ref() == Some(&self.place)).cloned();
-        let done = match zipping {
-            true => ex.job.meter().snapshot().items as usize,
-            false => ex.landed.len(),
+        let done = match ex.asked {
+            Some(asked) if !ex.landed.is_empty() => asked,
+            None if zipping => ex.job.meter().snapshot().items as usize,
+            _ => ex.landed.len(),
         };
         ex.progress.ended(&first, done, balloon);
         self.publish_task_progress();
@@ -765,13 +775,16 @@ impl Explorer {
         }
     }
 
-    /// Waits for the extraction and the batches queued behind it, answering a failed archive's
-    /// box with `d`.
+    /// Waits, with no eye on their windows, for the extraction and the batches queued behind it,
+    /// answering a failed archive's box with `d`.
     #[cfg(test)]
     pub(crate) fn finish_extracts(&mut self, d: reprisefs::progress::Decision, ctx: &mut Ctx) {
         reprisebus::testbus::until("the extraction ends", || {
             if self.holds_a_job() {
                 self.answer_failed(d, ctx);
+            }
+            if let Some(ex) = self.extracting.as_mut().filter(|ex| ex.progress.shown.is_none()) {
+                ex.progress.show_unwatched();
             }
             let _ = self.poll_extract(ctx);
             self.extracting.is_none()

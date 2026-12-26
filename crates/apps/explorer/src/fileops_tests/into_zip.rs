@@ -1,4 +1,5 @@
 use super::*;
+use crate::copydlg::TOLD;
 use std::os::unix::fs::PermissionsExt;
 
 /// [`unread_zip_beside`] once the window read the mime-apps lists, as a menu or a drag entering
@@ -527,6 +528,7 @@ fn news_queued_in_a_compressed_folder_each_put_a_new_name_into_the_zip() {
     ex.run(Command::NewFolder, &mut ctx);
     ex.run(Command::NewTextDocument, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert_eq!(TOLD.take(), Some(("Created 1 item".into(), "In a.zip".into())));
     let entries = reprisefs::archive::list(&zip, &Default::default()).expect("the zip lists");
     let mut held: Vec<(String, reprisefs::archive::Kind)> =
         (entries.iter()).map(|e| (e.path.display().to_string(), e.kind)).collect();
@@ -598,6 +600,7 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
     with_earlier(&mut ex, &mut ctx, &earlier);
 
     paste_into(&mut ex, vec![zip.with_file_name("new.txt"), sub.clone()], &mut ctx);
+    assert_eq!(TOLD.take(), Some(("Compressed 2 items".into(), "Into a.zip".into())));
     assert_eq!(zip_holds(&zip).len(), 4, "the file and the folder went in");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 
@@ -719,6 +722,7 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
         _ => panic!("the Confirm box"),
     }
     answer_yes(&mut ex, &mut ctx);
+    assert_eq!(TOLD.take(), Some(("Deleted 1 item".into(), "From a.zip".into())));
     assert_eq!(
         zip_holds(&zip),
         [("docs/zed.txt".into(), "zed".into()), ("top.txt".into(), "top".into())]
@@ -934,11 +938,8 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     ex.run(Command::Rename, &mut ctx);
     ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c\u{301}.txt", false)));
     ex.commit_rename(&mut ctx);
-    let progress = &mut ex.extracting.as_mut().expect("the rename runs").progress;
-    progress.show_unwatched();
-    let note = progress.end_note("", 1, None).expect("a balloon");
-    assert_eq!(note, ("Renamed 1 item".into(), "In a.zip".into()));
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert_eq!(TOLD.take(), Some(("Renamed 1 item".into(), "In a.zip".into())));
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), ("\u{107}.txt".into(), "a".into())]);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
