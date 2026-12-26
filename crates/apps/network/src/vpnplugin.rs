@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::keyfile::KeyFile;
 
 /// In search order.
-pub const DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
+const DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
 const NAME_MAX: u64 = 64 * 1024;
 
 const CONNECTION: &str = "VPN Connection";
@@ -72,20 +72,33 @@ fn flag(k: &KeyFile, group: &str, key: &str) -> bool {
     })
 }
 
+fn name_files(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut files: Vec<PathBuf> =
+        entries.map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "name")).collect();
+    files.sort();
+    files
+}
+
 impl Plugins {
     /// `service` is a profile's `vpn.service-type`.
     pub fn find(&self, service: &str) -> Option<Plugin> {
         self.dirs.iter().find_map(|dir| self.find_in(dir, service))
     }
 
+    /// Each plugin's short name once, such as `openvpn`.
+    pub fn names(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for file in self.dirs.iter().flat_map(|dir| name_files(dir)) {
+            let name = self.read(&file).and_then(|k| k.string(CONNECTION, "name").ok().flatten());
+            let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+            out.extend(name.filter(|n| !out.contains(n)));
+        }
+        out
+    }
+
     fn find_in(&self, dir: &Path, service: &str) -> Option<Plugin> {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-            .ok()?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|x| x == "name"))
-            .collect();
-        files.sort();
-        files.into_iter().find_map(|file| {
+        name_files(dir).into_iter().find_map(|file| {
             let k = self.read(&file)?;
             let names = |key| k.string(CONNECTION, key).ok().flatten();
             let named = names("service").is_some_and(|s| s.trim() == service)
@@ -217,7 +230,9 @@ mod tests {
         let d = TestDir::new();
         let dialog = d.script("auth-dialog", "exit 0");
         d.file("openvpn.name", &name_file(&dialog, OPENVPN, ""), 0o666);
+        d.file("vpnc.name", "[GNOME]\nname=x\n\n[VPN Connection]\nname = vpnc \n", 0o644);
         assert!(ours(&[d.path()]).find(OPENVPN).is_none(), "world-writable");
+        assert_eq!(ours(&[d.path(), d.path()]).names(), ["vpnc"]);
         d.file("openvpn.name", &name_file(&dialog, OPENVPN, ""), 0o644);
         let root = Plugins { owner: u32::MAX, ..ours(&[d.path()]) };
         assert!(root.find(OPENVPN).is_none(), "another owner");

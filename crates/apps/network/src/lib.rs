@@ -683,7 +683,11 @@ impl NetApp {
                 return None;
             }
         };
-        match import::plan(&path, std::str::from_utf8(&bytes).ok(), &import::installed_plugins()) {
+        match import::plan(
+            &path,
+            std::str::from_utf8(&bytes).ok(),
+            &vpnplugin::Plugins::default().names(),
+        ) {
             Ok(import::Plan::WireGuard(mut cfg, skipped)) => {
                 cfg.iface = wg::free_iface(&cfg.iface, &self.ifaces());
                 let raise = self.show_vpn(VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, None)));

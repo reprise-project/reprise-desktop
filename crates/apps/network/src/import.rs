@@ -9,48 +9,11 @@ use reprisekit::tr;
 use crate::nm::vpn_kind_label;
 use crate::wg;
 
-const PLUGIN_DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plan {
     /// With the names of the file's commands, which are left out.
     WireGuard(Box<wg::Config>, Vec<&'static str>),
     Plugins(Vec<String>),
-}
-
-/// From the `name=` line of each `.name` file's `[VPN Connection]` group.
-pub fn installed_plugins() -> Vec<String> {
-    let mut out = Vec::new();
-    for dir in PLUGIN_DIRS {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-        files.sort();
-        for f in files {
-            if f.extension().is_some_and(|e| e == "name")
-                && let Ok(text) = std::fs::read_to_string(&f)
-                && let Some(name) = plugin_name(&text)
-                && !out.contains(&name)
-            {
-                out.push(name);
-            }
-        }
-    }
-    out
-}
-
-pub fn plugin_name(text: &str) -> Option<String> {
-    let mut in_group = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_group = line == "[VPN Connection]";
-        } else if in_group && let Some(v) = line.strip_prefix("name=") {
-            let v = v.trim();
-            return (!v.is_empty()).then(|| v.to_string());
-        }
-    }
-    None
 }
 
 /// `.pcf` is a Cisco profile, and a `.conf` that is no WireGuard file is taken for OpenVPN's.
@@ -162,12 +125,5 @@ mod tests {
     fn the_plugin_package_takes_the_systems_name() {
         assert_eq!(plugin_package(Family::Arch, "openvpn"), "networkmanager-openvpn");
         assert_eq!(plugin_package(Family::Debian, "openvpn"), "network-manager-openvpn");
-    }
-
-    #[test]
-    fn a_name_file_gives_its_plugin_name() {
-        let text = "[VPN Connection]\nname=openvpn\nservice=org.freedesktop.NetworkManager.openvpn\n\n[libnm]\nplugin=x\n";
-        assert_eq!(plugin_name(text).as_deref(), Some("openvpn"));
-        assert_eq!(plugin_name("[GNOME]\nname=x\n"), None);
     }
 }
