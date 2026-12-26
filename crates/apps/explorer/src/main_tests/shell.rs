@@ -997,6 +997,8 @@ fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
 
 #[test]
 fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
+    // Another test's settings may turn the prompt off.
+    let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     let a = dir.file("a.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
