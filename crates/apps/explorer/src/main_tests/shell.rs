@@ -470,8 +470,7 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/navrow.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("navrow", &got);
 }
 
 #[test]
@@ -500,8 +499,7 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
             got.push((format!("{look} @{s}"), fnv_in(&c, view)));
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/search_miss.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("search_miss", &got);
 }
 
 #[test]
@@ -529,8 +527,7 @@ fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/onyx_shell.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("onyx_shell", &got);
 }
 
 #[test]
@@ -750,8 +747,7 @@ fn the_navigation_divider_pins_light_and_dark_at_scale_1_and_2() {
             got.push((format!("{look} divider @{s}"), fnv_in(&c, r)));
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/navpane_divider.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("navpane_divider", &got);
 }
 
 #[test]

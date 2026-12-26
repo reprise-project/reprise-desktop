@@ -627,7 +627,7 @@ mod tests {
             dialog_key(&KeyInput {
                 sym: keysym::ESCAPE,
                 utf8: None,
-                mods: repriseapp::Mods { ctrl: false, shift: false, alt: true },
+                mods: repriseapp::Mods::ALT,
                 edit: None,
             }),
             Some(form::Key::Escape)
@@ -829,8 +829,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/screenshot_picker.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("screenshot_picker", &got);
     }
 
     #[test]
@@ -884,8 +883,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/picker_full_size.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("picker_full_size", &got);
     }
 
     #[test]

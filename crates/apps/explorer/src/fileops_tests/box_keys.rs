@@ -257,7 +257,7 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput::pressed(
         u32::from(b'c'),
         None,
-        repriseapp::Mods { ctrl: true, ..repriseapp::Mods::default() },
+        repriseapp::Mods::CTRL,
     ));
     let reply = ex.event(ex.dialog_win(), ctrl_c, &mut ctx);
     let copied = reply.copy.expect("the list");

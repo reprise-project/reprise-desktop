@@ -167,8 +167,7 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/search_crumb.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("search_crumb", &got);
 }
 
 #[test]

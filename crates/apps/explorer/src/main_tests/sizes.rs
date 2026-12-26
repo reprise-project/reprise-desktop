@@ -331,8 +331,7 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/text_200.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("text_200", &got);
 }
 
 #[test]

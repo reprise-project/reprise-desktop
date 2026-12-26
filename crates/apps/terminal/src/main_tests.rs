@@ -1134,7 +1134,7 @@ fn a_selection_copies_to_primary_and_shift_overrides_mouse_mode() {
     let reply = drag(&mut t, &mut ctx, (1, 0), (5, 0), Mods::default());
     assert_eq!(reply.copy_primary, None, "the press went to the program");
     assert_eq!(t.w.tabs.current().unwrap().selection(), None);
-    let shift = Mods { shift: true, ..Mods::default() };
+    let shift = Mods::SHIFT;
     let reply = drag(&mut t, &mut ctx, (1, 0), (5, 0), shift);
     assert_eq!(reply.copy_primary.as_deref(), Some("bc de"));
 }
@@ -2222,8 +2222,7 @@ fn the_caption_mode_toolbar_pins_in_every_interface() {
         top.blit_canvas(0, 0, &c);
         got.push((format!("{i:?}"), fnv(&top)));
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/caption_mode_toolbar.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("caption_mode_toolbar", &got);
 }
 
 #[test]
@@ -2272,7 +2271,7 @@ fn output_in_one_caption_tab_redraws_only_its_window() {
     let alt_a = Event::Key(KeyInput {
         sym: u32::from(b'a'),
         utf8: None,
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
     });
     assert!(t.event(OPTIONS, alt_a, &mut ctx).redraw_all, "Apply draws every window");
@@ -2339,7 +2338,7 @@ fn linked(settings: Settings, uri: &str, text: &str, ctx: &mut Ctx) -> Terminal 
 
 fn ctrl_click(t: &mut Terminal, ctx: &mut Ctx, col: i32) -> Reply {
     let (x, y) = cell_point(t, ctx, col, 0, false);
-    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let ctrl = Mods::CTRL;
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: ctrl };
     let reply = pointer(t, ctx, press);
     let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: ctrl };
@@ -2554,8 +2553,7 @@ fn a_linked_line_pins_plain_and_hovered_in_every_interface() {
             pointer(&mut t, &mut ctx, PointerInput::Leave);
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/linked_line.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("linked_line", &got);
 }
 
 #[test]

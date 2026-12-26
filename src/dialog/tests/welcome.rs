@@ -409,12 +409,8 @@ fn the_framed_dialog_draws_and_names_the_check_box() {
 #[test]
 fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
     use reprisekit::glass::{Settings, Style as Glass};
-    let onyx = reprisekit::interfaces::theme_with(
-        Interface::Glass,
-        Default::default(),
-        false,
-        &Settings { style: Glass::Onyx, ..Settings::default() },
-    );
+    let onyx =
+        reprisekit::interfaces::glass(&Settings { style: Glass::Onyx, ..Settings::default() });
     let dots = Cues { focus: true, keys: false };
     let mut got = Vec::new();
     for (name, theme) in [("Glass", theme_for(Interface::Glass)), ("Onyx", onyx)] {
@@ -448,6 +444,5 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
             assert!(differs > 40, "{name} @{s}: Turn Off shows its focus ({differs} px)");
         }
     }
-    let pins = reprisekit::crate_dir!().join("tests/pins/welcome_focus.txt");
-    reprisekit::pins::check_file(&pins, &got);
+    reprisekit::check_pins!("welcome_focus", &got);
 }

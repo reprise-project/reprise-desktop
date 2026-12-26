@@ -633,7 +633,7 @@ mod tests {
         let sgr = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
         assert_eq!(report(0, true, (4, 2), sgr), Some(b"\x1b[<0;5;3M".to_vec()));
         assert_eq!(report(0, false, (4, 2), sgr), Some(b"\x1b[<0;5;3m".to_vec()));
-        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        let ctrl = Mods::CTRL;
         assert_eq!(report(2 + mods_code(ctrl), true, (0, 0), sgr), Some(b"\x1b[<18;1;1M".to_vec()));
         let normal = TermMode::MOUSE_REPORT_CLICK;
         assert_eq!(report(0, true, (4, 2), normal), Some(b"\x1b[M %#".to_vec()));

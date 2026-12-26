@@ -491,14 +491,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
 fn ctrl_l_focuses_the_address_with_its_text_selected() {
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.focus = Focus::View;
-    ex.key(
-        repriseapp::KeyInput::pressed(
-            'l' as u32,
-            None,
-            repriseapp::Mods { ctrl: true, ..Default::default() },
-        ),
-        &mut ctx,
-    );
+    ex.key(repriseapp::KeyInput::pressed('l' as u32, None, repriseapp::Mods::CTRL), &mut ctx);
     assert_eq!(ex.focus, Focus::Address);
     let edit = ex.address.combo.edit.as_ref().expect("the field's edit");
     assert_eq!(edit.selection(), 0..ex.address.text().len());

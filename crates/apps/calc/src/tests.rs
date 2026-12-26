@@ -150,12 +150,8 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     assert!(
         matches!(row, MenuItem::Entry { label, enabled: true, .. } if label == "About Calculator")
     );
-    let alt_h = Event::Key(KeyInput {
-        sym: 0x68,
-        edit: None,
-        utf8: Some("h".into()),
-        mods: Mods { alt: true, ..Default::default() },
-    });
+    let alt_h =
+        Event::Key(KeyInput { sym: 0x68, edit: None, utf8: Some("h".into()), mods: Mods::ALT });
     app.event(MAIN, alt_h, &mut ctx);
     app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
     let kids = app.children(&ctx);

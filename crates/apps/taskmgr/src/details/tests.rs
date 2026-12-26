@@ -4,7 +4,7 @@ use super::*;
 use crate::procfs::Status;
 use crate::sample::Watch;
 use crate::sockets::{Proto, Socket, State};
-use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
+use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, proc, sent, themed_ctx};
 use crate::{Act, Page, TaskMgr, worker};
 use reprise_taskmgr_helper::proto::Memory;
 use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
@@ -365,12 +365,7 @@ fn the_parent_link_opens_the_parent_and_close_closes() {
 }
 
 fn alt_enter() -> Event {
-    Event::Key(KeyInput {
-        sym: keysym::RETURN,
-        utf8: None,
-        mods: Mods { alt: true, ..Mods::default() },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::ALT, edit: None })
 }
 
 #[test]
@@ -559,7 +554,7 @@ fn the_details_sheet_is_pinned_in_every_interface_at_1_and_2() {
             }
         }
     }
-    pins("details", &got);
+    reprisekit::check_pins!("details", &got);
 }
 
 #[test]

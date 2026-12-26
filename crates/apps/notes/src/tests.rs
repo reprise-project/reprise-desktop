@@ -416,12 +416,7 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
     assert_eq!(handed.activate.map(|(w, _)| w), Some(n.notes[1].win));
     n.event(
         win,
-        Event::Key(KeyInput {
-            sym: 0x6e,
-            utf8: Some("n".into()),
-            mods: Mods { ctrl: true, ..Mods::default() },
-            edit: None,
-        }),
+        Event::Key(KeyInput { sym: 0x6e, utf8: Some("n".into()), mods: Mods::CTRL, edit: None }),
         &mut ctx,
     );
     n.event(MAIN, Event::Handoff(instance::Handoff::default()), &mut ctx);
@@ -537,8 +532,7 @@ fn a_note_pins_in_every_interface_at_scale_1_and_2() {
             got.push((format!("{i:?}@{scale}"), fnv(&long_note(i, scale))));
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/note.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("note", &got);
 }
 
 #[test]

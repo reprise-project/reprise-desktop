@@ -1350,8 +1350,7 @@ pub(crate) mod tests {
         let show = drawn(names::Extensions::Show);
         assert_ne!(show, drawn(names::Extensions::Hide));
         let got = [("label".into(), show[0]), ("rename box".into(), show[1])];
-        let pins = reprisekit::crate_dir!().join("tests/pins/shown_extension.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("shown_extension", &got);
     }
 
     #[test]

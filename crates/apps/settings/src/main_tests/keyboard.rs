@@ -29,7 +29,7 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
     a.open_page(Page::WindowBehavior, Some("snap_layouts"));
     a.event(MAIN, Event::Key(ctrl(b'v')), &mut ctx);
     a.event(MAIN, Event::Pasted("1|1 2".into()), &mut ctx);
-    let shift = Mods { shift: true, ..Mods::default() };
+    let shift = Mods::SHIFT;
     press_key(&mut a, &ctx, keysym::HOME, shift);
     let up = key_input(keysym::SHIFT_L, Mods::default(), None);
     a.event(MAIN, Event::KeyUp(up), &mut ctx);
@@ -286,7 +286,7 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
 
 #[test]
 fn a_side_list_never_fires_the_pages_access_keys() {
-    let alt = Mods { alt: true, ..Mods::default() };
+    let alt = Mods::ALT;
     for (page, letter) in [(Page::Startup, "r"), (Page::Shortcuts, "d")] {
         let (mut a, mut ctx) = (app("side-list-letters"), test_ctx());
         a.open_page(page, None);
@@ -498,7 +498,7 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
     let (mut a, mut ctx) = (app("access-after-list"), test_ctx());
     press_page_row(&mut a, &mut ctx, Page::ScreenCapture);
     assert!(a.sheet.tabs.focused, "the click focuses the list");
-    let alt = Mods { alt: true, ..Mods::default() };
+    let alt = Mods::ALT;
     a.key(key_input(u32::from(b'y'), alt, Some("y")), &ctx.forms().controls());
     assert_eq!(focused_id(&a), Some(capturepage::DELAY));
     assert_eq!(holders(&a), PAGE);
@@ -518,7 +518,7 @@ fn alt_a_applies_a_change_on_the_glass_appearance_page() {
     a.open_page(Page::Appearance, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     let alt = |a: &mut SettingsApp, ch: &str| {
-        let mods = Mods { alt: true, ..Mods::default() };
+        let mods = Mods::ALT;
         let k = key_input(u32::from(ch.as_bytes()[0]), mods, Some(ch));
         a.key(k, &ctx.forms().controls());
     };

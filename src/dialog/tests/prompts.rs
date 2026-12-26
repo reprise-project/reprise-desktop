@@ -13,8 +13,7 @@ fn delete_badge_pins_at_scale_1_and_2() {
         draw_delete_badge(&mut c, 0, 0, s);
         got.push((format!("@{s}"), reprisekit::pins::fnv(&c)));
     }
-    let pins = reprisekit::crate_dir!().join("tests/pins/delete_badge.txt");
-    reprisekit::pins::check_file(&pins, &got);
+    reprisekit::check_pins!("delete_badge", &got);
 }
 
 #[test]
@@ -129,8 +128,7 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
             }
         }
     }
-    let pins = reprisekit::crate_dir!().join("tests/pins/confirm_delete.txt");
-    reprisekit::pins::check_file(&pins, &got);
+    reprisekit::check_pins!("confirm_delete", &got);
 }
 
 #[test]

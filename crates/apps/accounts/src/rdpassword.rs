@@ -365,7 +365,6 @@ mod tests {
                     .map(move |(look, h)| (format!("{state} {look}"), h))
             })
             .collect();
-        let file = reprisekit::crate_dir!().join("tests/pins/remote_password_dialogs.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("remote_password_dialogs", &got);
     }
 }

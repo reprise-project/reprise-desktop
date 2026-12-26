@@ -846,8 +846,7 @@ mod tests {
                 }
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/program_menu.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("program_menu", &got);
     }
 
     #[test]

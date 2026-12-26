@@ -149,7 +149,7 @@ fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     assert_eq!(sel.focus, Some(1), "and the keyboard on b");
 
     let (x, y) = centre(2);
-    let shift = repriseapp::Mods { shift: true, ..repriseapp::Mods::default() };
+    let shift = repriseapp::Mods::SHIFT;
     ex.pointer(
         repriseapp::PointerInput::Press { x, y, button: BTN_LEFT, time: 20000, mods: shift },
         &mut ctx,
@@ -174,10 +174,7 @@ fn a_folder_just_opened_ranges_a_shift_click_from_a_ctrl_click_or_its_focus() {
         let ev = repriseapp::PointerInput::Release { x, y, button, mods };
         ex.event(MAIN, Event::Pointer(ev), ctx);
     };
-    let (ctrl, shift) = (
-        repriseapp::Mods { ctrl: true, ..repriseapp::Mods::default() },
-        repriseapp::Mods { shift: true, ..repriseapp::Mods::default() },
-    );
+    let (ctrl, shift) = (repriseapp::Mods::CTRL, repriseapp::Mods::SHIFT);
     let opened = |ctx: &mut Ctx| {
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
         ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
@@ -1059,7 +1056,7 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     ex.run(Command::Mode(Mode::Details), &mut ctx);
     let view = ex.layout(&ctx).view;
     let (x, y) = (view.x + view.width / 2, view.y + view.height / 2);
-    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let ctrl = Mods::CTRL;
     // As the host sends a turn: the Wheel, then a Scroll only for whole rows.
     let turn = |ex: &mut Explorer, ctx: &mut Ctx, v: i32, mods: Mods| {
         let rows = v / 40;

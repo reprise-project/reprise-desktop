@@ -24,11 +24,7 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     repriseapp::fake_clipboard(|c| c.files = false);
     assert!(!ex.menu_state().can_paste);
 
-    let ctrl_v = repriseapp::KeyInput::pressed(
-        'v' as u32,
-        None,
-        repriseapp::Mods { ctrl: true, shift: false, alt: false },
-    );
+    let ctrl_v = repriseapp::KeyInput::pressed('v' as u32, None, repriseapp::Mods::CTRL);
     assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files);
 
     ex.pasted(FileClip::default(), &mut ctx);
@@ -1127,11 +1123,7 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
     let (mut ctx, mut ex) = folder_window(&dest);
     let mut wait = repriseapp::PasteWait::default();
     let mut asked_for = Vec::new();
-    let ctrl_v = repriseapp::KeyInput::pressed(
-        'v' as u32,
-        None,
-        repriseapp::Mods { ctrl: true, ..Default::default() },
-    );
+    let ctrl_v = repriseapp::KeyInput::pressed('v' as u32, None, repriseapp::Mods::CTRL);
     for ev in [repriseapp::Event::Key(ctrl_v), enter()] {
         if let Some(ev) = wait.hold(repriseapp::MAIN, ev)
             && ex.event(repriseapp::MAIN, ev, &mut ctx).paste_files

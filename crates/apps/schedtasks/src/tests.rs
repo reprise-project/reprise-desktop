@@ -330,7 +330,7 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     let alt_d = Event::Key(KeyInput {
         sym: 'd' as u32,
         utf8: Some("d".into()),
-        mods: repriseapp::Mods { alt: true, ..Default::default() },
+        mods: repriseapp::Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
     });
     w.app.event(MAIN, alt_d, &mut ctx);
@@ -1059,8 +1059,7 @@ use reprisekit::pins::fnv;
 fn the_window_and_its_properties_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::fonts();
     let got: Vec<(String, u64)> = drawn().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
-    let file = reprisekit::crate_dir!().join("tests/pins/window.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("window", &got);
 }
 
 #[test]
