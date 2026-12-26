@@ -600,7 +600,8 @@ impl Explorer {
                             ),
                         ),
                         Purpose::Empty => empty_failure(&error),
-                        Purpose::Rename => (tr!("rename-title"), why.clone()),
+                        // Only a give-up comes this way.
+                        Purpose::Rename => (tr!("rename-title"), tr!("rename-not-responding")),
                         Purpose::Rights => (
                             tr!("removing-poll-removal-error-changing-permissions"),
                             tr!(

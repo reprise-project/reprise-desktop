@@ -305,6 +305,7 @@ rename-names-kept = { $count ->
     [one] 1 item keeps its new name. Undo gives it the old one back.
    *[other] { $count } items keep their new names. Undo gives them the old ones back.
 }
+rename-not-responding = The location is not responding. The old names come back once it answers.
 rename-replan-not-a-valid-name = not a valid name
 # Beside a new name in the Rename preview.
 rename-replan-slash = cannot contain /
