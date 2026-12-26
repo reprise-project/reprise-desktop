@@ -274,8 +274,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         cancels: Cancels::default(),
         drops: HashMap::new(),
     };
-    st.keep_subscribed();
-    st.refresh();
+    st.start();
     let mut next = Instant::now() + st.interval();
     // An event came in and the next tick reads.
     let mut stale = false;
@@ -447,6 +446,15 @@ impl State {
 
     fn polling(&self) -> bool {
         self.schedule().1
+    }
+
+    /// The list comes first: a cupsd that hangs takes a minute for each request, and a subscription
+    /// is two. What changed before that one was made sends no event, so it is read again.
+    fn start(&mut self) {
+        self.refresh();
+        if self.keep_subscribed() {
+            self.refresh();
+        }
     }
 
     /// True when a new subscription was made: none while the bus is not there to hear it, or for
@@ -1323,9 +1331,11 @@ mod tests {
             client.server.own = own;
             let (mut st, _rx) = state(client);
             st.listening = true;
-            assert_eq!(st.keep_subscribed(), own);
-            assert_eq!(cupsd.requests().is_empty(), !own);
-            st.refresh();
+            st.start();
+            let first = format!("0x{:04x}", notifier::GET_SUBSCRIPTIONS);
+            let events = cupsd.requests().iter().position(|r| *r == first);
+            assert_eq!(events.is_some(), own);
+            assert_ne!(events, Some(0), "the list comes first");
             assert_eq!(st.interval(), if own { LEASE_CHECK } else { SLOW });
         }
     }
