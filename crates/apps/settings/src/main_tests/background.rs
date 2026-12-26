@@ -56,6 +56,23 @@ fn the_background_list_picks_and_writes_a_builtin() {
 }
 
 #[test]
+fn the_background_list_marks_the_picture_of_the_look_picked_on_appearance() {
+    let path = tmp("look-picked").join("config.toml");
+    std::fs::write(&path, "[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut a = opened(path);
+    for (look, picture) in [("glass", "reprise:flow/glass"), ("blue", "reprise:tarn/blue")] {
+        let appearance = Page::Appearance.index();
+        let row = crate::model::INTERFACES.iter().position(|(v, _)| *v == look).unwrap();
+        a.sheet.pages[appearance].set_combo("interface", row);
+        a.sheet_event(propsheet::Event::Page(appearance, form::Event::Changed("interface")));
+        let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
+        let marked = at.and_then(|i| a.list_rows.row(i));
+        let want = backgroundpage::Row::Builtin(backgroundpage::builtin(picture).unwrap());
+        assert_eq!(marked, Some(want), "{look}");
+    }
+}
+
+#[test]
 fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     let dir = tmp("per-desktop");
     let path = dir.join("config.toml");

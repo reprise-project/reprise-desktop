@@ -659,6 +659,7 @@ impl SettingsApp {
     pub(crate) fn interface_moved(&mut self, from: &str) {
         model::switch_interface(&mut self.want, from, &self.config_text, &self.loaded);
         pages::write_forms(&mut self.sheet, &self.want);
+        self.fill_wallpapers();
     }
 
     /// The unset defaults follow the new style.
