@@ -18,7 +18,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 4] = b"RPF2";
@@ -100,7 +100,10 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
 #[derive(Default)]
 struct LateFonts {
     read: HashMap<PathBuf, (u64, FontBytes)>,
-    reading: HashSet<PathBuf>,
+    /// Until when the thread that asked waits for the read.
+    reading: HashMap<PathBuf, Instant>,
+    /// Told when a read ends.
+    over: Arc<Condvar>,
     /// Files whose read hung past the wait and then failed: the next open asks without waiting,
     /// so a mount that keeps hanging costs no block per hang. The file's next answer clears it.
     failed_late: HashSet<PathBuf>,
@@ -356,16 +359,24 @@ fn read_unmapped_on(
 ) -> Result<FontBytes, Unread> {
     let ask = {
         let mut fonts = lock(late);
-        if let Some((_, bytes)) = fonts.read.remove(path) {
-            return Ok(bytes);
+        let over = Arc::clone(&fonts.over);
+        loop {
+            if let Some((_, bytes)) = fonts.read.remove(path) {
+                return Ok(bytes);
+            }
+            let Some(until) = fonts.reading.get(path).copied() else { break };
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Unread::Waiting);
+            }
+            fonts = over.wait_timeout(fonts, left).unwrap_or_else(PoisonError::into_inner).0;
         }
-        if !fonts.reading.insert(path.to_path_buf()) {
-            return Err(Unread::Waiting);
-        }
-        match fonts.failed_late.contains(path) {
+        let ask = match fonts.failed_late.contains(path) {
             true => Duration::ZERO,
             false => wait,
-        }
+        };
+        fonts.reading.insert(path.to_path_buf(), Instant::now() + ask);
+        ask
     };
     let retry = ask.is_zero();
     let (file, landed_at) = (path.to_path_buf(), path.to_path_buf());
@@ -379,6 +390,7 @@ fn read_unmapped_on(
         move |(read, took)| {
             let mut fonts = lock(late);
             fonts.reading.remove(&landed_at);
+            fonts.over.notify_all();
             let lands = match read {
                 Ok(bytes) => {
                     fonts.failed_late.remove(&landed_at);
@@ -406,6 +418,7 @@ fn read_unmapped_on(
     if answer.is_some() {
         let mut fonts = lock(late);
         fonts.reading.remove(path);
+        fonts.over.notify_all();
         fonts.failed_late.remove(path);
     }
     match answer.map(|(read, _)| read) {
@@ -1179,6 +1192,32 @@ mod tests {
         let gone = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
         assert_eq!(gone, Err(Unread::Failed), "taken once, then read again");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_font_that_two_threads_open_at_once_opens_for_both() {
+        static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
+        static WAKE: WakeSlot = Mutex::new(None);
+        let font = Path::new("/srv/fonts/a.ttf");
+        let reads = Worker::new("test");
+        let bytes = || Ok(b"bytes".to_vec().into());
+        let (begun, begins) = std::sync::mpsc::channel();
+        let read = move |_: &Path| {
+            begun.send(()).unwrap();
+            // The second thread holds the signal while it waits.
+            let end = Instant::now() + LONG / 2;
+            while Arc::strong_count(&lock(&LATE).over) == 1 && Instant::now() < end {
+                std::thread::yield_now();
+            }
+            bytes()
+        };
+        std::thread::scope(|s| {
+            let first = s.spawn(|| read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, read));
+            begins.recv_timeout(LONG).unwrap();
+            let second = read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, move |_| bytes());
+            assert_eq!(second.as_deref(), Ok(&b"bytes"[..]));
+            assert_eq!(first.join().unwrap().as_deref(), Ok(&b"bytes"[..]));
+        });
     }
 
     #[test]
