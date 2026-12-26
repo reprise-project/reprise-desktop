@@ -1324,8 +1324,10 @@ impl Explorer {
     }
 
     pub fn show_caps_lock(&mut self, on: bool) {
-        if let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() {
-            u.set_caps_lock(on);
+        match self.dialogs.up_mut() {
+            Some(Dialog::Unlock(u, _)) => u.set_caps_lock(on),
+            Some(Dialog::Login(b)) => b.set_caps_lock(on),
+            _ => {}
         }
     }
 

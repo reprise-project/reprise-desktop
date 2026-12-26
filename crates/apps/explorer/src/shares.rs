@@ -41,6 +41,8 @@ pub struct LoginBox {
     pub host: String,
     /// The message unwrapped, wrapped again at each text size.
     message: String,
+    /// The last password typed was wrong.
+    retry: bool,
     pub(crate) icon: IconSlot,
 }
 
@@ -102,7 +104,7 @@ impl LoginBox {
     fn open(l: &mount::Login, host: &str, ctx: &mut Ctx) -> LoginBox {
         let icon = slot(ctx, nc::LOGIN_ICON);
         let lines = wrapped(&l.message, ctx);
-        let mut form = nc::login_form(
+        let form = nc::login_form(
             &Login {
                 lines: &lines,
                 user: &l.user,
@@ -112,10 +114,18 @@ impl LoginBox {
             },
             icon.icon(),
         );
-        if l.retry {
-            form.set_text(nc::STATUS, &nc::wrong());
-        }
-        LoginBox { form, host: host.to_string(), message: l.message.clone(), icon }
+        LoginBox { form, host: host.to_string(), message: l.message.clone(), retry: l.retry, icon }
+    }
+
+    /// Read as the box draws.
+    pub(crate) fn set_caps_lock(&mut self, on: bool) {
+        // One line: Caps Lock's note stands in for the wrong password's until it goes.
+        let status = match (on, self.retry) {
+            (true, _) => reprisekit::kit_tr!("caps-lock-on"),
+            (false, true) => nc::wrong(),
+            (false, false) => String::new(),
+        };
+        self.form.set_text(nc::STATUS, &status);
     }
 
     fn credentials(&self) -> Credentials {
@@ -699,11 +709,18 @@ pub(crate) mod tests {
 
         tx.send(Step::Login(login(true))).unwrap();
         ex.poll_connection(&mut ctx);
-        let Some(Dialog::Login(b)) = ex.dialog() else {
-            panic!("asked again");
-        };
-        assert_eq!(status(&b.form), nc::wrong());
-        assert_eq!(b.form.edit_text(nc::PASSWORD), "", "the field starts empty");
+        for (caps, says) in [
+            (false, nc::wrong()),
+            (true, reprisekit::kit_tr!("caps-lock-on")),
+            (false, nc::wrong()),
+        ] {
+            ex.show_caps_lock(caps);
+            let Some(Dialog::Login(b)) = ex.dialog() else {
+                panic!("asked again");
+            };
+            assert_eq!(status(&b.form), says);
+            assert_eq!(b.form.edit_text(nc::PASSWORD), "", "the field starts empty");
+        }
     }
 
     /// A box raised at a wake while the password box is up waits behind it, and comes up once the
