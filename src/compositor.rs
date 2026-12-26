@@ -723,7 +723,7 @@ impl State {
         let style = config.theme.look.style();
         let caption_text = style.map(reprisekit::look::caption_text);
         let start_text = style.map(|s| TextRenderer::load(&s.start_text.font()));
-        let start_panel_text = reprisekit::interfaces::start_panel_text();
+        let start_panel_text = start_panel_text(&config);
         let roots = if matches!(host, Host::Session | Host::Greeter) {
             IconTheme::default_roots()
         } else {
@@ -1396,6 +1396,15 @@ pub struct Globals {
     /// Offered to Xwayland alone.
     pub xwayland_keyboard_grab: XWaylandKeyboardGrabState,
     pub system_bell: crate::bell::Bell,
+}
+
+/// Read ahead while the Start menu is Glass's, so its first opening waits for no font.
+pub fn start_panel_text(config: &Config) -> TextRenderer {
+    let text = reprisekit::interfaces::start_panel_text();
+    if config.startmenu_style == reprisekit::interface::Interface::Glass {
+        text.read_fonts();
+    }
+    text
 }
 
 /// How far a client may fall behind on its events, past the ~280 writes its

@@ -661,8 +661,9 @@ pub fn blue_start_menus(theme: &Theme, variant: blue::Tone) -> Theme {
     }
 }
 
+/// Reads its fonts at the first draw.
 pub fn start_panel_text() -> TextRenderer {
-    TextRenderer::load(&glass::startpanel::font())
+    TextRenderer::deferred(&glass::startpanel::font())
 }
 
 /// Onto a clear `canvas`, reusing the frame `back` kept from an earlier draw.
