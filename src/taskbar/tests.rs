@@ -92,8 +92,9 @@ fn render_window_list() {
     use crate::theme::{FontConfig, Theme};
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let titles = ["~/projects - foot", "~/notes - foot", "htop - foot"].map(String::from);
-    let (items, _) = split(window_list(&titles, 4, false));
+    let titled = ["~/projects - foot", "~/notes - foot", "htop - foot"]
+        .map(|title| (WindowId::next(), title.to_string()));
+    let (items, _) = split(window_list(&titled, 4, false));
     let style = MenuStyle::submenu(&theme).fit(&text, &items, theme.fonts.size_px, i32::MAX);
     let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
     let mut c = Canvas::new(layout.width as u32, layout.height as u32);
@@ -1209,7 +1210,7 @@ fn jump_lists_follow_what_the_button_stands_for() {
             .collect()
     };
     let recent = [PathBuf::from("/h/b.txt"), PathBuf::from("/h/a.txt")];
-    let titles = |n: usize| (1..=n).map(|k| format!("w{k}")).collect::<Vec<_>>();
+    let windows = [1, 2, 3].map(|k| (WindowId::next(), format!("w{k}")));
     let task = |name: &str| reprisefs::apps::DesktopAction {
         id: name.into(),
         name: name.into(),
@@ -1218,7 +1219,7 @@ fn jump_lists_follow_what_the_button_stands_for() {
     };
     let tasks = [task("New Window"), task("New Tab")];
     let sections = jump_sections(&recent, 0, &tasks);
-    let (items, rows) = split(jump_list(&sections, "Terminal", true, true, &titles(3), 1));
+    let (items, rows) = split(jump_list(&sections, "Terminal", true, true, &windows, 1));
     assert_eq!(
         labels(&items),
         [
@@ -1253,9 +1254,9 @@ fn jump_lists_follow_what_the_button_stands_for() {
     assert_eq!(
         rows[7..],
         [
-            Some(JumpRow::Window(0)),
-            Some(JumpRow::Window(1)),
-            Some(JumpRow::Window(2)),
+            Some(JumpRow::Window(windows[0].0)),
+            Some(JumpRow::Window(windows[1].0)),
+            Some(JumpRow::Window(windows[2].0)),
             None,
             Some(JumpRow::Launch),
             Some(JumpRow::Unpin),
@@ -1283,13 +1284,13 @@ fn jump_lists_follow_what_the_button_stands_for() {
         "the pinned files head the list under their own heading"
     );
     assert_eq!(rows[1], Some(JumpRow::Recent(recent[0].clone())));
-    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &titles(1), 1));
+    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &windows[..1], 1));
     assert_eq!(labels(&items), ["Editor", "Pin this program to taskbar", "Close window"]);
     assert_eq!(rows[1], Some(JumpRow::Pin));
     assert!(matches!(items[1], MenuItem::Entry { enabled: true, .. }));
-    let (items, _) = split(jump_list(&none[..], "Editor", false, false, &titles(1), 1));
+    let (items, _) = split(jump_list(&none[..], "Editor", false, false, &windows[..1], 1));
     assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
-    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &titles(2), 4));
+    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &windows[..2], 4));
     assert_eq!(
         labels(&items)[4..],
         ["Pin this program to taskbar", "Move to desktop", "Close all windows"]
@@ -1306,16 +1307,14 @@ fn a_group_title_keeps_its_window_count_whole() {
 #[test]
 fn a_window_list_moves_the_group_only_with_several_desktops() {
     use WindowListRow::*;
-    let titles = ["a", "b"].map(String::from);
-    let (items, rows) = split(window_list(&titles, 4, false));
-    assert_eq!(
-        rows,
-        [Some(Window(0)), Some(Window(1)), None, Some(Minimize), Some(MoveToMenu), Some(Close)]
-    );
+    let titled = ["a", "b"].map(|title| (WindowId::next(), title.to_string()));
+    let (items, rows) = split(window_list(&titled, 4, false));
+    let [a, b] = titled.each_ref().map(|(w, _)| Some(Window(*w)));
+    assert_eq!(rows, [a, b, None, Some(Minimize), Some(MoveToMenu), Some(Close)]);
     assert!(
         matches!(&items[4], MenuItem::Entry { submenu: true, label, .. } if label == "Move to Desktop")
     );
-    let (_, rows) = split(window_list(&titles, 1, false));
+    let (_, rows) = split(window_list(&titled, 1, false));
     assert_eq!(rows[3..], [Some(Minimize), Some(Close)]);
 }
 

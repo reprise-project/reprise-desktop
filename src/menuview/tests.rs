@@ -1088,10 +1088,11 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
     );
     h.state.close_menu();
 
-    let titles = ["a".to_string(), "b".to_string()];
-    let (items, rows) = split(crate::taskbar::window_list(&titles, 2, true));
+    let windows = [window, WindowId::next()];
+    let titled = windows.map(|w| (w, "a".to_string()));
+    let (items, rows) = split(crate::taskbar::window_list(&titled, 2, true));
     let button = (h.state.bars[0].tree, 0);
-    let kind = MenuKind::WindowList { windows: vec![window, WindowId::next()], rows, button };
+    let kind = MenuKind::WindowList { windows: windows.into(), rows, button };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);
     let opens: Vec<bool> = (0..items.len()).map(|i| h.state.row_opens_submenu(0, i)).collect();
     assert_eq!(opens, arrows(&items), "Recent Files and Move to Desktop open submenus");

@@ -1399,6 +1399,39 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
 }
 
 #[test]
+fn a_window_that_ends_leaves_the_open_list_of_its_button() {
+    for jump in [false, true] {
+        let (mut h, mut c, [a, b, _], i, (x, y)) = labelled_group();
+        let d = h.map_titled(&mut c, "test.app", "Delta", (300, 200));
+        let tree = h.state.bars[0].tree;
+        match jump {
+            true => h.state.open_jump_list(tree, i, (x as i32, y as i32)),
+            false => h.state.open_window_list(tree, i),
+        }
+        let row = |h: &crate::harness::Harness, title: &str| {
+            use crate::startmenu::MenuItem;
+            let is_it = |i: &MenuItem| matches!(i, MenuItem::Entry { label, .. } if label == title);
+            h.state.menus[0].items.iter().position(is_it)
+        };
+        assert!(row(&h, "Alpha").is_some());
+        h.state.menus[0].hovered = row(&h, "Beta");
+        c.destroy(a);
+        h.roundtrip(&mut c);
+        let beta = row(&h, "Beta");
+        assert_eq!((row(&h, "Alpha"), h.state.menus[0].hovered), (None, beta), "{jump}");
+        h.state.menu_activate(0, beta.unwrap());
+        assert_eq!(h.state.focused, Some(b.id), "{jump}");
+
+        h.state.open_window_list(tree, i);
+        for w in [b, d] {
+            c.destroy(w);
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.menu_root(), None, "none of its windows is left");
+    }
+}
+
+#[test]
 fn a_button_opens_its_menu_while_that_of_the_same_button_on_another_bar_is_open() {
     let (mut h, _c, _, i, _) = labelled_group();
     h.output("TEST-2", 1024, 768);

@@ -2575,8 +2575,8 @@ fn enter_on_task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
         h.tap_key(KEY_ENTER);
     }
     let row = h.state.menus.first().map(|m| match &m.kind {
-        MenuKind::WindowList { windows, rows, .. } => (rows.iter())
-            .position(|r| matches!(r, Some(WindowListRow::Window(k)) if windows[*k] == w))
+        MenuKind::WindowList { rows, .. } => (rows.iter())
+            .position(|r| *r == Some(WindowListRow::Window(w)))
             .expect("the window's row"),
         _ => panic!("no window list"),
     });

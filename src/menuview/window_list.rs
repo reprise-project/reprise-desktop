@@ -26,22 +26,48 @@ impl State {
             return;
         }
         self.close_menu();
-        let px = self.context_icon_px(&output);
-        let titles: Vec<String> = wins
-            .iter()
-            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
-            .collect();
         let recent = self.has_recent(wins[0]);
-        let mut rows = crate::taskbar::window_list(&titles, self.desktops.count, recent);
+        let (items, kind, waits) = self.window_list_menu(wins, recent, (tree, i), &output);
+        self.push_bar_menu(output, btn, items, kind, waits);
+    }
+
+    /// `recent`: with a row for the program's files ([`State::has_recent`]).
+    pub(crate) fn window_list_menu(
+        &mut self,
+        windows: Vec<WindowId>,
+        recent: bool,
+        button: (TreeId, usize),
+        output: &Output,
+    ) -> (Vec<MenuItem>, MenuKind, RowIcons) {
+        let px = self.context_icon_px(output);
+        let titled = self.titled(&windows);
+        let mut rows = crate::taskbar::window_list(&titled, self.desktops.count, recent);
         let mut waits = RowIcons::default();
         for (n, (item, row)) in rows.iter_mut().enumerate() {
-            if let (MenuItem::Entry { icon, .. }, Some(WindowListRow::Window(k))) = (item, row) {
-                *icon = self.menu_window_icon(n, wins[*k], px, &mut waits);
+            if let (MenuItem::Entry { icon, .. }, Some(WindowListRow::Window(w))) = (item, row) {
+                *icon = self.menu_window_icon(n, *w, px, &mut waits);
             }
         }
         let (items, rows) = split(rows);
-        let kind = MenuKind::WindowList { windows: wins, rows, button: (tree, i) };
-        self.push_bar_menu(output, btn, items, kind, waits);
+        (items, MenuKind::WindowList { windows, rows, button }, waits)
+    }
+
+    pub(super) fn titled(&self, windows: &[WindowId]) -> Vec<(WindowId, String)> {
+        let title = |&w: &WindowId| Some((w, self.win(w)?.shown_title()));
+        windows.iter().filter_map(title).collect()
+    }
+
+    /// Called as the bar redraws: a window that ended leaves the open list of its button.
+    pub(crate) fn drop_ended_windows(&mut self) {
+        let windows = match self.menus.first().map(|m| &m.kind) {
+            Some(MenuKind::WindowList { windows, .. }) => windows,
+            Some(MenuKind::JumpList { target, .. }) => &target.windows,
+            _ => return,
+        };
+        let live = self.task_windows();
+        if windows.iter().any(|w| !live.contains(w)) {
+            self.relist_menus();
+        }
     }
 
     pub fn open_task_overflow(&mut self, tree: TreeId) {
@@ -163,10 +189,8 @@ impl State {
         let all = self.task_windows();
         let live: Vec<WindowId> = windows.iter().copied().filter(|w| all.contains(w)).collect();
         match row {
-            WindowListRow::Window(k) => {
-                if let Some(&w) = windows.get(k)
-                    && live.contains(&w)
-                {
+            WindowListRow::Window(w) => {
+                if live.contains(&w) {
                     self.bring_up(w);
                 }
             }
