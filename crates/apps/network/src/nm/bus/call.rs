@@ -103,6 +103,7 @@ fn plain(raw: &str) -> Option<String> {
         "ConnectionNotAvailable" | "UnknownDevice" => Some(tr!("nm-not-ready")),
         _ if msg.contains("because device") => Some(tr!("nm-not-ready")),
         "NoSecrets" => Some(tr!("nm-no-secret")),
+        "ServiceUnknown" | "NameHasNoOwner" => Some(reprisekit::kit_tr!("polkit-no-service")),
         _ => None,
     }
 }

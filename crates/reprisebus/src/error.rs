@@ -52,7 +52,15 @@ pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told>
     if name(&e).is_some() && dismissed() {
         return None;
     }
-    Some(Told::Text(message(&e).map_or_else(|| e.to_string(), String::from)))
+    Some(words(&e))
+}
+
+/// For a call that no prompt and no time limit ended.
+pub(crate) fn words(e: &zbus::Error) -> Told {
+    match no_service(e) {
+        true => Told::NoService,
+        false => Told::Text(message(e).map_or_else(|| e.to_string(), String::from)),
+    }
 }
 
 /// For tests: the error of a call answered with this error reply. Panics on an invalid name.
@@ -111,6 +119,9 @@ mod tests {
             to_tell(unknown(), || false),
             Some(Told::Text("No such method \u{201c}EnableChargeThreshold\u{201d}".into()))
         );
+        let gone =
+            reply("org.freedesktop.DBus.Error.ServiceUnknown", "The name is not activatable");
+        assert_eq!(to_tell(gone, || false), Some(Told::NoService));
         let lost = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
         let told = to_tell(lost, || panic!("only an error reply follows a prompt"));
         assert!(told.is_some());

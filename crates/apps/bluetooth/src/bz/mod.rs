@@ -545,6 +545,7 @@ pub fn plain_error(name: &str, detail: &str) -> String {
         "AlreadyExists" => tr!("error-already-added"),
         "DoesNotExist" => tr!("error-gone"),
         "Blocked" => tr!("error-blocked"),
+        "ServiceUnknown" | "NameHasNoOwner" => reprisekit::kit_tr!("polkit-no-service"),
         _ if !detail.is_empty() => detail.to_string(),
         _ => name.to_string(),
     }
@@ -749,6 +750,10 @@ mod tests {
         assert_eq!(
             plain_error("org.bluez.Error.Failed", "br-connection-page-timeout"),
             "The device could not be reached. Make sure it is turned on and in range."
+        );
+        assert_eq!(
+            plain_error("org.freedesktop.DBus.Error.ServiceUnknown", "The name is not activatable"),
+            reprisekit::kit_tr!("polkit-no-service")
         );
         assert_eq!(
             plain_error("org.bluez.Error.AuthenticationTimeout", "timeout"),

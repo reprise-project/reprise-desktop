@@ -221,6 +221,8 @@ pub enum Told {
     TimedOut,
     /// The password was refused, or polkit allows no one.
     NotAllowed,
+    /// The service that makes the change does not run and cannot be started.
+    NoService,
     /// Any other failure, in the service's own words.
     Text(String),
 }
@@ -236,8 +238,8 @@ impl Told {
     }
 }
 
-/// A [`Told`] as the user's words, from reprisekit's `polkit-gave-up`, `polkit-timed-out` and
-/// `polkit-not-allowed`. The caller links reprisekit.
+/// A [`Told`] as the user's words, from reprisekit's `polkit-` messages. The caller links
+/// reprisekit.
 #[macro_export]
 macro_rules! told_text {
     ($told:expr) => {
@@ -245,6 +247,7 @@ macro_rules! told_text {
             $crate::polkit::Told::GaveUp => ::reprisekit::kit_tr!("polkit-gave-up"),
             $crate::polkit::Told::TimedOut => ::reprisekit::kit_tr!("polkit-timed-out"),
             $crate::polkit::Told::NotAllowed => ::reprisekit::kit_tr!("polkit-not-allowed"),
+            $crate::polkit::Told::NoService => ::reprisekit::kit_tr!("polkit-no-service"),
             $crate::polkit::Told::Text(text) => text,
         }
     };
@@ -399,7 +402,7 @@ pub fn told(
     if crate::error::name(e).is_some_and(|name| refused(&name)) {
         return (!dismissed()).then_some(Told::NotAllowed);
     }
-    Some(Told::Text(crate::error::message(e).map_or_else(|| e.to_string(), String::from)))
+    Some(crate::error::words(e))
 }
 
 /// Whether polkit lets the owner of `conn` do `action` with no password prompt. A service that
