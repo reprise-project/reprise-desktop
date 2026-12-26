@@ -49,15 +49,20 @@ fn ctrl_adds_the_band_to_the_selection_and_escape_puts_it_back() {
 }
 
 #[test]
-fn a_dialog_that_picks_one_draws_no_band() {
-    let mut d = multi(DlgMode::Open, false);
-    d.click(R, entry_hit(1), Mods::default());
-    let (lay, corner) = list(&d);
-    d.click_at(R, BACKGROUND, Mods::default(), corner);
-    let first = lay.cells[0];
-    drag_to(&mut d, (first.x + 2, first.y + 2));
-    assert!(d.shell.marquee.is_none());
-    assert_eq!(picked(&d), ["a.txt"]);
+fn a_dialog_that_picks_one_draws_no_band_and_a_press_beside_its_files_picks_none() {
+    for mode in [Mode::List, Mode::Details] {
+        let mut d = multi(DlgMode::Open, false);
+        d.shell.set_mode(mode);
+        d.click(R, entry_hit(1), Mods::default());
+        assert_eq!((picked(&d), d.file_name()), (vec!["a.txt"], "a.txt"), "{mode:?}");
+        let (lay, corner) = list(&d);
+        let hit = d.hit(&text(), 11, R, corner.0, corner.1);
+        d.click_at(R, hit, Mods::default(), corner);
+        assert_eq!((picked(&d), d.file_name()), (vec![], ""), "{mode:?}");
+        let first = lay.cells[0];
+        drag_to(&mut d, (first.x + 2, first.y + 2));
+        assert!(d.shell.marquee.is_none() && picked(&d).is_empty(), "{mode:?}");
+    }
 }
 
 #[test]
