@@ -503,7 +503,7 @@ mod tests {
 
     type Step = (&'static str, fn(&mut Logon));
 
-    const LIVED: [Step; 20] = [
+    const LIVED: [Step; 21] = [
         ("busy", |m| m.set_busy(true)),
         ("ring turned", |m| m.spin = 7),
         ("failed", |m| drop(m.fail(tr!("logon-incorrect")))),
@@ -522,6 +522,7 @@ mod tests {
             m.key(LogonKey::Text("42"));
         }),
         ("busy again", |m| m.set_busy(true)),
+        ("told", |m| m.info("Touch your security key.".into())),
         ("idle", |m| m.set_busy(false)),
         ("escape", |m| {
             m.key(LogonKey::Escape);

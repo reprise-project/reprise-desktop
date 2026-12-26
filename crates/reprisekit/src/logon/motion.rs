@@ -157,6 +157,7 @@ impl Logon {
         self.note(Change::Busy);
         self.wipe_password();
         self.busy = true;
+        self.told = false;
         self.starting = false;
     }
 
@@ -166,6 +167,7 @@ impl Logon {
         self.wipe_password();
         self.starting = true;
         self.busy = true;
+        self.told = false;
     }
 
     pub fn take_motion(&mut self) -> Option<Motion> {

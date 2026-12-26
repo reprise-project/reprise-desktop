@@ -4,7 +4,7 @@
 use reprisekit::logon::Logon;
 use reprisekit::tr;
 use repriselogin::greeter::AuthKind;
-use repriselogin::{add_prompt_lines, is_login_prompt};
+use repriselogin::is_login_prompt;
 use reprisepam::{Converse, Pam, PamError, ffi};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -64,12 +64,9 @@ pub enum Passed {
     Expired,
 }
 
-/// Answers a PAM prompt after the password, given its text and whether it echoes; None ends the
-/// conversation.
-pub type Ask<'a> = dyn FnMut(&str, bool) -> Option<Zeroizing<String>> + 'a;
-
 pub trait Verifier {
-    fn verify(&self, user: &str, password: &str, ask: &mut Ask<'_>) -> Verdict;
+    /// `screen` gets what PAM says and each prompt after the password. None refuses.
+    fn verify(&self, user: &str, password: &str, screen: &mut dyn Converse) -> Option<Passed>;
 }
 
 pub fn failure_text(notices: &[String]) -> String {
@@ -138,23 +135,20 @@ impl PamVerifier {
 }
 
 impl Verifier for PamVerifier {
-    fn verify(&self, user: &str, password: &str, ask: &mut Ask<'_>) -> Verdict {
+    fn verify(&self, user: &str, password: &str, screen: &mut dyn Converse) -> Option<Passed> {
         // No account stack for the console's unlock: an expired password, /run/nologin or a time
         // rule would leave the live session behind it unreachable.
-        let mut creds = Credentials::new(user, password, ask);
-        let checked = match Pam::start(self.service, user, Box::new(&mut creds)) {
+        let creds = Credentials::new(user, password, screen);
+        let checked = match Pam::start(self.service, user, Box::new(creds)) {
             Ok(mut pam) => {
                 authenticate_then_account(self.account, pam.authenticate(), || pam.acct_mgmt())
             }
             Err(e) => {
                 log::error!("pam: cannot start service {}: {e}", self.service);
-                return Err(Vec::new());
+                return None;
             }
         };
-        if let Err(e) = &checked {
-            log::warn!("pam: refused {user}: {e} {:?}", creds.notices);
-        }
-        checked.map_err(|_| creds.notices)
+        checked.inspect_err(|e| log::warn!("pam: refused {user}: {e}")).ok()
     }
 }
 
@@ -176,54 +170,46 @@ fn authenticate_then_account(
     }
 }
 
-/// Lives across every round of one `pam_authenticate`. The password is zeroed with it; `notices`
-/// collects the error and info text for the screen.
+/// Lives across every round of one `pam_authenticate`. The password is zeroed with it.
 struct Credentials<'a> {
     user: String,
     password: Zeroizing<String>,
-    notices: Vec<String>,
     prompted: bool,
     password_sent: bool,
-    ask: &'a mut Ask<'a>,
+    screen: &'a mut dyn Converse,
 }
 
 impl<'a> Credentials<'a> {
-    fn new(user: &str, password: &str, ask: &'a mut Ask<'a>) -> Credentials<'a> {
+    fn new(user: &str, password: &str, screen: &'a mut dyn Converse) -> Credentials<'a> {
         Credentials {
             user: user.to_owned(),
             password: Zeroizing::new(password.to_owned()),
-            notices: Vec::new(),
             prompted: false,
             password_sent: false,
-            ask,
+            screen,
         }
     }
 
     /// The login name for a login prompt that comes first, the password for the first blind one,
-    /// and `ask`'s answer to any further one (a one-time code, a second password).
-    fn answer(&mut self, echo: bool, text: &str) -> Option<Zeroizing<String>> {
+    /// and `screen`'s answer to any further one (a one-time code, a second password).
+    fn answer(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>> {
         let first = !std::mem::replace(&mut self.prompted, true);
-        if echo && first && is_login_prompt(text) {
+        if kind == AuthKind::Visible && first && is_login_prompt(text) {
             return Some(Zeroizing::new(self.user.clone()));
         }
-        if !echo && !std::mem::replace(&mut self.password_sent, true) {
+        if kind == AuthKind::Secret && !std::mem::replace(&mut self.password_sent, true) {
             return Some(self.password.clone());
         }
-        (self.ask)(text, echo)
+        self.screen.prompt(kind, text)
     }
 }
 
 impl Converse for Credentials<'_> {
     fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>> {
-        let echo = match kind {
-            AuthKind::Visible => true,
-            AuthKind::Secret => false,
-            AuthKind::Info | AuthKind::Error => {
-                add_prompt_lines(&mut self.notices, text);
-                return None;
-            }
-        };
-        let answer = self.answer(echo, text);
+        if matches!(kind, AuthKind::Info | AuthKind::Error) {
+            return self.screen.prompt(kind, text);
+        }
+        let answer = self.answer(kind, text);
         if answer.is_none() {
             log::warn!("pam: no answer for a further prompt, ending the conversation");
         }
@@ -456,12 +442,24 @@ mod tests {
         assert_eq!(pick_shown(String::new(), s("newbie")), "newbie");
     }
 
-    fn creds<'a>(ask: &'a mut Ask<'a>) -> Credentials<'a> {
-        Credentials::new("someone", "hunter2", ask)
+    fn creds(screen: &mut Screen) -> Credentials<'_> {
+        Credentials::new("someone", "hunter2", screen)
     }
 
-    fn no_answer(_: &str, _: bool) -> Option<Zeroizing<String>> {
-        None
+    /// Keeps what it is told and asked, and answers each prompt with the next of `answers`.
+    #[derive(Default)]
+    struct Screen {
+        heard: Vec<(AuthKind, String)>,
+        answers: std::collections::VecDeque<&'static str>,
+    }
+
+    impl Converse for Screen {
+        fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>> {
+            self.heard.push((kind, text.to_owned()));
+            matches!(kind, AuthKind::Visible | AuthKind::Secret)
+                .then(|| self.answers.pop_front())?
+                .map(|a| Zeroizing::new(a.to_owned()))
+        }
     }
 
     /// The code and the answers.
@@ -476,9 +474,9 @@ mod tests {
     }
 
     #[test]
-    fn converse_answers_the_prompts_and_keeps_the_notices() {
-        let mut none = no_answer;
-        let mut creds = creds(&mut none);
+    fn converse_answers_the_prompts_and_passes_on_the_notices() {
+        let mut screen = Screen::default();
+        let mut creds = creds(&mut screen);
         let msgs = [
             (ffi::PAM_PROMPT_ECHO_ON, "login:"),
             (ffi::PAM_PROMPT_ECHO_OFF, "Password:"),
@@ -488,17 +486,15 @@ mod tests {
         let (rc, answers) = ask(&mut creds, &msgs);
         assert_eq!(rc, ffi::PAM_SUCCESS);
         assert_eq!(answers, [Some("someone".into()), Some("hunter2".into()), None, None]);
-        assert_eq!(creds.notices, ["note", "Account locked."]);
+        drop(creds);
+        let heard = [(AuthKind::Info, "note"), (AuthKind::Error, "Account locked.")];
+        assert_eq!(screen.heard, heard.map(|(kind, text)| (kind, text.to_owned())));
     }
 
     #[test]
     fn converse_asks_for_an_echoed_first_prompt_that_is_no_login_prompt() {
-        let mut asked = Vec::new();
-        let mut answer = |text: &str, echo: bool| {
-            asked.push((text.to_string(), echo));
-            Some(Zeroizing::new("123456".to_string()))
-        };
-        let mut creds = creds(&mut answer);
+        let mut screen = Screen { answers: ["123456"].into(), ..Default::default() };
+        let mut creds = creds(&mut screen);
         let msgs = [
             (ffi::PAM_PROMPT_ECHO_ON, "Verification code: "),
             (ffi::PAM_PROMPT_ECHO_OFF, "Password:"),
@@ -507,14 +503,14 @@ mod tests {
         assert_eq!(rc, ffi::PAM_SUCCESS);
         assert_eq!(answers, [Some("123456".into()), Some("hunter2".into())]);
         drop(creds);
-        assert_eq!(asked, [("Verification code:".to_string(), true)]);
+        assert_eq!(screen.heard, [(AuthKind::Visible, "Verification code:".to_string())]);
     }
 
     #[test]
     fn converse_refuses_a_prompt_after_the_password_without_an_answer() {
         for second in [ffi::PAM_PROMPT_ECHO_OFF, ffi::PAM_PROMPT_ECHO_ON] {
-            let mut none = no_answer;
-            let mut creds = creds(&mut none);
+            let mut screen = Screen::default();
+            let mut creds = creds(&mut screen);
             let (rc, answers) = ask(&mut creds, &[(ffi::PAM_PROMPT_ECHO_OFF, "Password:")]);
             assert_eq!(rc, ffi::PAM_SUCCESS);
             assert_eq!(answers, [Some("hunter2".into())]);
@@ -522,20 +518,16 @@ mod tests {
             assert_eq!(rc, ffi::PAM_CONV_ERR);
             assert_eq!(answers, []);
         }
-        let mut none = no_answer;
-        let mut creds = creds(&mut none);
+        let mut screen = Screen::default();
+        let mut creds = creds(&mut screen);
         let msgs = [(ffi::PAM_PROMPT_ECHO_ON, "login:"), (ffi::PAM_PROMPT_ECHO_ON, "Code:")];
         assert_eq!(ask(&mut creds, &msgs), (ffi::PAM_CONV_ERR, Vec::new()));
     }
 
     #[test]
     fn converse_asks_for_each_further_prompt() {
-        let mut asked = Vec::new();
-        let mut answer = |text: &str, echo: bool| {
-            asked.push((text.to_string(), echo));
-            Some(Zeroizing::new(format!("answer {}", asked.len())))
-        };
-        let mut creds = creds(&mut answer);
+        let mut screen = Screen { answers: ["answer 1", "answer 2"].into(), ..Default::default() };
+        let mut creds = creds(&mut screen);
         let msgs = [
             (ffi::PAM_PROMPT_ECHO_OFF, "Password:"),
             (ffi::PAM_PROMPT_ECHO_ON, "Verification code:"),
@@ -547,7 +539,8 @@ mod tests {
         assert_eq!(rc, ffi::PAM_SUCCESS);
         assert_eq!(answers, [Some("answer 2".into())]);
         drop(creds);
-        assert_eq!(asked, [("Verification code:".into(), true), ("PIN:".into(), false)]);
+        let heard = [(AuthKind::Visible, "Verification code:"), (AuthKind::Secret, "PIN:")];
+        assert_eq!(screen.heard, heard.map(|(kind, text)| (kind, text.to_owned())));
     }
 
     #[test]
@@ -570,8 +563,8 @@ mod tests {
 
     #[test]
     fn libpam_starts_a_handle_through_the_declared_bindings() {
-        let mut none = no_answer;
-        let mut creds = creds(&mut none);
+        let mut screen = Screen::default();
+        let mut creds = creds(&mut screen);
         let pam = Pam::start(PamVerifier::lock_service(), "nobody", Box::new(&mut creds));
         assert!(pam.is_ok(), "pam_start returns PAM_SUCCESS and a handle");
     }

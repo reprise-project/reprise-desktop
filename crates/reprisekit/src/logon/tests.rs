@@ -615,7 +615,10 @@ fn the_message_label_spans_the_rows_it_draws_in() {
         lock.fail(tr!("logon-incorrect"));
         let mut caps = Logon::new(i, Vec::new(), false, Some("alice"));
         caps.caps_lock = true;
-        for (what, m) in [("wrong password", lock), ("caps lock", caps)] {
+        let mut told = locked(i, false);
+        told.sent();
+        told.info("Touch your security key.".into());
+        for (what, m) in [("wrong password", lock), ("caps lock", caps), ("told", told)] {
             let output = Rect::new(0, 0, 1920, 1080);
             let l = logon_layout(&m, &theme, &text, output);
             let said = l.said.expect("the screen has rows for its notes");
@@ -1045,6 +1048,23 @@ fn a_hint_shows_while_no_message_does_and_outlasts_escape() {
         assert_eq!(m.said().as_deref(), Some("Place your finger"), "{i:?}");
         m.hint = None;
         assert_eq!(m.said(), heading, "{i:?}");
+    }
+}
+
+#[test]
+fn a_message_that_comes_in_during_the_check_shows_until_the_next_step() {
+    for i in ALL {
+        let mut m = locked(i, false);
+        m.info(tr!("logon-incorrect"));
+        m.sent();
+        assert_eq!(m.said(), Some(tr!("logon-verifying")), "{i:?}: an older message waits");
+        m.info("Touch your security key.".into());
+        assert_eq!(m.said().as_deref(), Some("Touch your security key."), "{i:?}");
+        m.sent();
+        assert_eq!(m.said(), Some(tr!("logon-verifying")), "{i:?}");
+        m.info("Your password expires in 3 days.".into());
+        m.starting();
+        assert_eq!(m.said(), Some(tr!("logon-welcome")), "{i:?}");
     }
 }
 

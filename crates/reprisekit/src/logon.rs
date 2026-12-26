@@ -219,6 +219,8 @@ pub struct Logon {
     /// When a remote client took the session; the lock then says that unlocking disconnects it.
     pub remote_since: Option<RemoteSince>,
     pub busy: bool,
+    /// `message` came in during the check, so it shows beside or in place of the busy text.
+    told: bool,
     pub caps_lock: bool,
     pub layout: Option<String>,
     pub focus: Part,
@@ -283,6 +285,7 @@ impl Logon {
             hint: None,
             remote_since: None,
             busy: false,
+            told: false,
             caps_lock: false,
             layout: None,
             focus: Part::Name,
@@ -772,6 +775,7 @@ impl Logon {
         self.wipe_password();
         self.going_down = true;
         self.busy = true;
+        self.told = false;
     }
 
     /// Shown where a message goes when there is none. Only Classic's lock says it is locked there,
@@ -798,10 +802,15 @@ impl Logon {
         }
     }
 
+    /// The message came in during the check that still runs.
+    pub fn told(&self) -> bool {
+        self.busy && self.told
+    }
+
     /// The texts every look keeps room for whole: a remote client's notice, and what the
-    /// conversation says beside its question.
+    /// conversation says beside its question or during the check.
     pub fn whole_texts(&self) -> impl Iterator<Item = String> {
-        let beside = self.message.clone().filter(|_| self.prompt.is_some());
+        let beside = self.message.clone().filter(|_| self.prompt.is_some() || self.told());
         self.remote_notice().into_iter().chain(beside)
     }
 
@@ -819,7 +828,7 @@ impl Logon {
     }
 
     pub fn said(&self) -> Option<String> {
-        if self.busy {
+        if self.busy && !self.told {
             return Some(self.busy_text());
         }
         self.standing()
@@ -1054,6 +1063,7 @@ impl Logon {
 
     pub fn info(&mut self, text: String) {
         self.message = Some(text);
+        self.told = self.busy;
     }
 
     /// Ending a check without an answer is [`Change::Idle`].

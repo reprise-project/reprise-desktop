@@ -102,7 +102,7 @@ pub fn password_command(user: &str, purpose: PasswordFor) -> Command {
     c
 }
 
-/// The text lines are the notices of a rejection.
+/// The text lines since the last [`PasswordAnswer::take_notices`] are a rejection's reason.
 #[derive(Default)]
 pub struct PasswordAnswer {
     notices: Vec<String>,
@@ -121,6 +121,10 @@ impl PasswordAnswer {
             Line::Result(ffi::PAM_NEW_AUTHTOK_REQD) => Some(Ok(lock::Passed::Expired)),
             Line::Result(_) => Some(Err(std::mem::take(&mut self.notices))),
         }
+    }
+
+    pub fn notices(&self) -> &[String] {
+        &self.notices
     }
 
     /// For the screen to show with a further prompt.
@@ -325,35 +329,48 @@ fn lines_out() -> Option<std::fs::File> {
     Some(out.into())
 }
 
-/// The verdict goes out as lines. A further prompt is a `?` or `??` line, its answer the next line
-/// of `input`; at EOF it has none.
-fn password_conversation(v: &dyn Verifier, user: &str, mut input: impl Read, mut out: impl Write) {
-    let verdict = match read_answer(&mut input) {
-        Some(password) => {
-            let mut ask = |text: &str, echo: bool| {
-                let text = clean_prompt(text).join(" ");
-                let tag = if echo { "??" } else { "?" };
-                out.write_all(format!("{tag} {text}\n").as_bytes()).ok()?;
-                out.flush().ok()?;
-                read_answer(&mut input)
-            };
-            v.verify(user, &password, &mut ask)
-        }
-        None => Err(Vec::new()),
+/// The password is the first line of `input`.
+fn password_conversation(v: &dyn Verifier, user: &str, input: impl Read, out: impl Write) {
+    let mut lines = Lines { input, out };
+    let passed = read_answer(&mut lines.input).and_then(|p| v.verify(user, &p, &mut lines));
+    let rc = match passed {
+        Some(lock::Passed::Current) => ffi::PAM_SUCCESS,
+        Some(lock::Passed::Expired) => ffi::PAM_NEW_AUTHTOK_REQD,
+        None => ffi::PAM_AUTH_ERR,
     };
-    let mut lines = String::new();
-    match &verdict {
-        Ok(lock::Passed::Current) => lines.push_str(&format!("= {}\n", ffi::PAM_SUCCESS)),
-        Ok(lock::Passed::Expired) => lines.push_str(&format!("= {}\n", ffi::PAM_NEW_AUTHTOK_REQD)),
-        Err(notices) => {
-            for t in notices {
-                lines.push_str(&format!("E {t}\n"));
-            }
-            lines.push_str(&format!("= {}\n", ffi::PAM_AUTH_ERR));
-        }
+    let _ = lines.say("=", &[rc.to_string()]);
+}
+
+/// What PAM says goes out as `I` and `E` lines at once. A prompt is one `?` or `??` line, its
+/// answer the next line of `input`; at EOF it has none.
+struct Lines<R, W> {
+    input: R,
+    out: W,
+}
+
+impl<R, W: Write> Lines<R, W> {
+    fn say(&mut self, tag: &str, lines: &[String]) -> std::io::Result<()> {
+        let tagged: String = lines.iter().map(|l| format!("{tag} {l}\n")).collect();
+        self.out.write_all(tagged.as_bytes())?;
+        self.out.flush()
     }
-    let _ = out.write_all(lines.as_bytes());
-    let _ = out.flush();
+}
+
+impl<R: Read, W: Write> Converse for Lines<R, W> {
+    fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<zeroize::Zeroizing<String>> {
+        // A line without its tag could pass for the verdict.
+        let lines = clean_prompt(text);
+        let tag = match kind {
+            AuthKind::Info | AuthKind::Error => {
+                let _ = self.say(if kind == AuthKind::Info { "I" } else { "E" }, &lines);
+                return None;
+            }
+            AuthKind::Visible => "??",
+            AuthKind::Secret => "?",
+        };
+        self.say(tag, &[lines.join(" ")]).ok()?;
+        read_answer(&mut self.input)
+    }
 }
 
 /// Read a byte at a time so nothing past the line is taken. None at EOF before any byte, for a line
@@ -398,11 +415,8 @@ pub fn child_main(user: &str) -> i32 {
     let Some(mut out) = lines_out() else {
         return 1;
     };
-    let Ok(lines) = out.try_clone() else {
-        return 1;
-    };
     let last = if service_installed() && reprisebus::fprint::has_finger(user) {
-        format!("= {}", authenticate(user, lines))
+        format!("= {}", authenticate(user, &mut out))
     } else {
         NO_FINGER.to_string()
     };
@@ -412,8 +426,9 @@ pub fn child_main(user: &str) -> i32 {
 }
 
 /// A prompt fails it: there is no password in this conversation.
-fn authenticate(user: &str, out: std::fs::File) -> c_int {
-    let mut pam = match Pam::start(SERVICE, user, Box::new(FingerLines(out))) {
+fn authenticate(user: &str, out: impl Write) -> c_int {
+    let lines = Lines { input: std::io::empty(), out };
+    let mut pam = match Pam::start(SERVICE, user, Box::new(lines)) {
         Ok(pam) => pam,
         Err(e) => {
             log::error!("pam: cannot start service {SERVICE}: {e}");
@@ -427,22 +442,6 @@ fn authenticate(user: &str, out: std::fs::File) -> c_int {
     // libpam's delay after one would only hold the lock's SIGINT up.
     let _ = pam.skip_fail_delay();
     pam.authenticate().err().map_or(ffi::PAM_SUCCESS, |e| e.code)
-}
-
-/// A prompt ends the conversation: there is nothing to answer it with.
-struct FingerLines(std::fs::File);
-
-impl Converse for FingerLines {
-    fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<zeroize::Zeroizing<String>> {
-        let tag = match kind {
-            AuthKind::Info => 'I',
-            AuthKind::Error => 'E',
-            AuthKind::Visible | AuthKind::Secret => return None,
-        };
-        let lines: String = text.lines().map(|l| format!("{tag} {l}\n")).collect();
-        let _ = self.0.write_all(lines.as_bytes());
-        None
-    }
 }
 
 #[cfg(test)]
@@ -497,10 +496,23 @@ pub(crate) mod tests {
 
     struct FakeVerifier(Verdict);
     impl Verifier for FakeVerifier {
-        fn verify(&self, user: &str, password: &str, _: &mut lock::Ask<'_>) -> Verdict {
+        fn verify(
+            &self,
+            user: &str,
+            password: &str,
+            screen: &mut dyn Converse,
+        ) -> Option<lock::Passed> {
             assert_eq!(user, "someone");
             assert_eq!(password, "hunter2");
-            self.0.clone()
+            match &self.0 {
+                Ok(passed) => Some(*passed),
+                Err(said) => {
+                    for text in said {
+                        screen.prompt(AuthKind::Error, text);
+                    }
+                    None
+                }
+            }
         }
     }
 
@@ -530,17 +542,43 @@ pub(crate) mod tests {
     /// Accepts only the password it holds, "123456" and "4321".
     struct TwoPrompts(String);
     impl Verifier for TwoPrompts {
-        fn verify(&self, user: &str, password: &str, ask: &mut lock::Ask<'_>) -> Verdict {
+        fn verify(
+            &self,
+            user: &str,
+            password: &str,
+            screen: &mut dyn Converse,
+        ) -> Option<lock::Passed> {
             assert_eq!(user, "someone");
-            let code = ask("Verification code:", true);
-            let pin = ask("PIN:", false);
+            let code = screen.prompt(AuthKind::Visible, "Verification code:");
+            let pin = screen.prompt(AuthKind::Secret, "PIN:");
             let answers = [code, pin].map(|a| a.map(|a| a.to_string()));
-            if password == self.0 && answers == [Some("123456".into()), Some("4321".into())] {
-                Ok(lock::Passed::Current)
-            } else {
-                Err(Vec::new())
-            }
+            (password == self.0 && answers == [Some("123456".into()), Some("4321".into())])
+                .then_some(lock::Passed::Current)
         }
+    }
+
+    /// A module's text that holds a verdict, then its prompt.
+    struct ToldThenAsked;
+    impl Verifier for ToldThenAsked {
+        fn verify(&self, _: &str, _: &str, screen: &mut dyn Converse) -> Option<lock::Passed> {
+            screen.prompt(AuthKind::Info, "Code sent to your phone\n= 0");
+            screen.prompt(AuthKind::Visible, "Verification code:");
+            None
+        }
+    }
+
+    /// What reaches the lock before the prompt has its answer.
+    pub(crate) fn told_then_asked() -> String {
+        let mut out = Vec::new();
+        password_conversation(&ToldThenAsked, "someone", &b"hunter2\n"[..], &mut out);
+        let out = String::from_utf8(out).unwrap();
+        out.strip_suffix("= 7\n").expect("a prompt without an answer refuses").to_owned()
+    }
+
+    #[test]
+    fn what_a_module_says_never_passes_for_the_verdict() {
+        let lines = "I Code sent to your phone\nI = 0\n?? Verification code:\n";
+        assert_eq!(told_then_asked(), lines);
     }
 
     #[test]
