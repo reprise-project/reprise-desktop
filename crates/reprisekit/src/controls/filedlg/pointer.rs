@@ -242,12 +242,15 @@ impl FileDlg {
             return self.context_click(hit, mods.shift);
         }
         if let Some((_, ed)) = &mut self.shell.edit {
-            // A press outside the rename box closes it on the name typed, and goes no further.
-            let Some(Hit::Rename(at)) = hit else {
-                return self.commit_rename();
-            };
-            ed.place(at, mods.shift);
-            return Event::Redraw;
+            if let Some(Hit::Rename(at)) = hit {
+                ed.place(at, mods.shift);
+                return Event::Redraw;
+            }
+            let (renamed, goes_on) = self.end_rename(hit);
+            if goes_on {
+                self.click_inner(r, hit, mods, at, cm);
+            }
+            return renamed;
         }
         if self.off_list(hit) {
             self.lookin.open = None;
@@ -334,6 +337,18 @@ impl FileDlg {
             }
             None => Event::None,
         }
+    }
+
+    /// Commits the rename that a press on `hit` off its box ends, and whether the press goes on: on
+    /// another entry and on the background, as the rows move only once the host renamed.
+    fn end_rename(&mut self, hit: Option<Hit>) -> (Event, bool) {
+        let renamed = self.shell.edit.as_ref().map(|(i, _)| *i);
+        let goes_on = match hit {
+            Some(Hit::Shell(shellview::Hit::Entry(i))) => renamed != Some(i),
+            Some(Hit::Shell(shellview::Hit::Background)) => true,
+            _ => false,
+        };
+        (self.commit_rename(), goes_on)
     }
 
     /// A list is open and `hit` is off its control: a press only closes it, and the pointer lights
@@ -880,7 +895,8 @@ impl FileDlg {
     /// already and opens the entries' menu, on the list's background it clears the selection and
     /// opens the background's. On File name, which takes the focus, and in the open rename box
     /// it moves the caret there unless it lands in the selection, for the host's edit menu.
-    /// Outside its box a rename closes on the name typed, an open menu closes first.
+    /// Outside its box a rename closes on the name typed, and the press goes on in the list; an
+    /// open menu closes first.
     pub fn right_click(
         &mut self,
         text: &TextRenderer,
@@ -897,7 +913,13 @@ impl FileDlg {
                     ed.press_for_menu(at);
                     Event::Redraw
                 }
-                _ => self.commit_rename(),
+                _ => {
+                    let (renamed, goes_on) = self.end_rename(hit);
+                    if goes_on {
+                        self.right_click(text, px, r, hit, at);
+                    }
+                    renamed
+                }
             };
         }
         match hit {

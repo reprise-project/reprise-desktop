@@ -1699,7 +1699,12 @@ impl Host {
                 let (path, old, typed) = (path_of(&from), from.clone(), to.clone());
                 let job = Job::spawn(None, move || dialogops::rename(&path, &old, &typed, &taken));
                 match waited(&dir, job) {
-                    Some(Ok(name)) => dlg.expect(&name, false),
+                    Some(Ok(name)) => {
+                        // A press that ended the rename may have picked another entry.
+                        if dlg.selected().iter().map(|e| &e.name).eq([&from]) {
+                            dlg.expect(&name, false);
+                        }
+                    }
                     Some(Err(why)) => {
                         dlg.resume_rename(&from, &to);
                         self.tell(&tr!("file-dialog-rename"), why);

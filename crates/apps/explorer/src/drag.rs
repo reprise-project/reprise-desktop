@@ -1667,7 +1667,7 @@ fn writable_dir(place: &Place) -> Option<PathBuf> {
 
 #[cfg(test)]
 #[path = "drag_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// `icon` as `s` device px per logical px, one canvas px each: what a theme scaled to `s` draws.
 fn device_px(icon: Canvas, s: i32) -> Canvas {

@@ -166,6 +166,18 @@ fn a_press_outside_the_rename_box_renames() {
         Event::Rename { to, .. } => assert_eq!(to, "b2.txt"),
         other => panic!("a press elsewhere renames, got {other:?}"),
     }
+    for menu in [false, true] {
+        assert!(d.resume_rename("a.txt", "b2.txt"));
+        let ended = match menu {
+            true => d.right_click(&text, 11, R, entry_hit(3), (300, 120)),
+            false => d.click(R, entry_hit(3), Mods::default()),
+        };
+        assert!(matches!(ended, Event::Rename { .. }));
+        assert_eq!((picked(&d), d.context.is_some()), (vec!["c.txt"], menu));
+        assert!(d.resume_rename("a.txt", "b2.txt"), "the host was refused the name");
+        assert_eq!((picked(&d), d.context.is_some()), (vec!["a.txt"], false));
+        d.shell.edit = None;
+    }
 }
 
 #[test]
