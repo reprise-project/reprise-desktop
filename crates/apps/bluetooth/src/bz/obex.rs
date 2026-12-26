@@ -335,7 +335,7 @@ fn refusal(e: &zbus::Error) -> String {
 /// still lists writes them: a run that exited mid-transfer leaves its file there.
 async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
     let mut live = HashSet::new();
-    if reprisebus::name_owner(conn, NAME).await.is_some() {
+    if reprisebus::on_bus(conn, NAME).await != Some(false) {
         let list = Some(OBJECT_MANAGER);
         let asked = conn.call_method(Some(NAME), "/", list, "GetManagedObjects", &());
         let objects = reprisebus::within(reprisebus::METHOD_TIMEOUT, asked)
