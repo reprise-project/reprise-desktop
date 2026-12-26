@@ -229,17 +229,18 @@ impl Options {
         });
     }
 
-    /// A size it cannot read selects the size field again. True when the box changed or closed.
-    pub fn font_event(&mut self, ev: form::Event) -> bool {
+    /// Whether the box changed or closed; `Err` says why OK was refused.
+    pub fn font_event(&mut self, ev: form::Event) -> Result<bool, String> {
         let Some(b) = &mut self.font_box else {
-            return false;
+            return Ok(false);
         };
         match outcome(&mut b.form, &mut b.sample, ev) {
-            FontOutcome::None => false,
-            FontOutcome::Redraw | FontOutcome::BadSize => true,
+            FontOutcome::None => Ok(false),
+            FontOutcome::Redraw => Ok(true),
+            FontOutcome::Refused(why) => Err(why),
             FontOutcome::Cancel => {
                 self.font_box = None;
-                true
+                Ok(true)
             }
             FontOutcome::Accept => {
                 let pick = fontdlg::pick(&b.form);
@@ -256,7 +257,7 @@ impl Options {
                 self.font_box = None;
                 self.show_font();
                 self.sheet.set_apply_enabled(self.dirty());
-                true
+                Ok(true)
             }
         }
     }
@@ -525,7 +526,7 @@ mod tests {
         assert_eq!(b.form.edit_text(fontdlg::FAMILY), FACE);
         let families = vec!["DejaVu Sans Mono".to_string(), FACE.to_string()];
         b.form = fontdlg::size_form(&families, "DejaVu Sans Mono", 14);
-        assert!(o.font_event(form::Event::Pressed(form::OK)));
+        assert_eq!(o.font_event(form::Event::Pressed(form::OK)), Ok(true));
         assert!(o.font_box.is_none());
         assert_eq!(font_line(&o), "DejaVu Sans Mono, 14 pt");
         let s = o.settings();
@@ -534,24 +535,27 @@ mod tests {
 
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         o.font_box.as_mut().unwrap().form = fontdlg::size_form(&families, FACE, 10);
-        o.font_event(form::Event::Default);
+        assert_eq!(o.font_event(form::Event::Default), Ok(true));
         assert_eq!(o.settings().font, "", "the face an empty family draws in is kept as empty");
         assert!(!o.dirty());
 
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         o.font_box.as_mut().unwrap().form = fontdlg::size_form(&families, FACE, 300);
-        o.font_event(form::Event::Default);
+        assert_eq!(o.font_event(form::Event::Default), Ok(true));
         assert_eq!(o.settings().size, crate::SIZE_PT.1, "a size past the largest is cut to it");
 
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
-        assert!(o.font_event(form::Event::Cancel));
+        o.font_box.as_mut().unwrap().form.show_edit_text(fontdlg::SIZE, "0");
+        assert!(o.font_event(form::Event::Default).is_err(), "the program says why");
+        assert!(o.font_box.is_some());
+        assert_eq!(o.font_event(form::Event::Cancel), Ok(true));
         assert!(o.font_box.is_none());
         assert_eq!(o.settings().size, crate::SIZE_PT.1, "Cancel changes nothing");
     }
 
     fn ok_on_the_font_box_unchanged(o: &mut Options) {
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
-        assert!(o.font_event(form::Event::Pressed(form::OK)));
+        assert_eq!(o.font_event(form::Event::Pressed(form::OK)), Ok(true));
     }
 
     #[test]

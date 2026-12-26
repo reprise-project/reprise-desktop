@@ -67,9 +67,8 @@ impl Notepad {
                 self.close_font();
                 Reply::redraw_all()
             }
-            Outcome::BadSize => {
-                let max = fontdlg::MAX_PT;
-                self.fail(&tr!("font-size-range", max = max));
+            Outcome::Refused(why) => {
+                self.fail(&why);
                 Reply::redraw_all()
             }
             Outcome::Accept => {

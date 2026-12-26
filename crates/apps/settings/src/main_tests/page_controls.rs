@@ -1702,6 +1702,7 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
     let dlg = a.font_dlg.as_mut().unwrap();
     assert!(dlg.form.item(fontdlg::SIZE).is_none(), "family only");
     dlg.form.select_list(fontdlg::FAMILY_LIST, Some(first));
+    fontdlg::follow(&mut dlg.form, &form::Event::Changed(fontdlg::FAMILY_LIST));
     a.event(FONT_WIN, enter(), &mut ctx);
     assert!(a.font_dlg.is_none(), "Enter is OK");
     assert_eq!(a.want.font_family, format!("{}, Verdana, DejaVu Sans", families[first]));
@@ -1710,6 +1711,7 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(pages::SHELL_DLG_BROWSE)));
     let dlg = a.font_dlg.as_mut().unwrap();
     dlg.form.select_list(fontdlg::FAMILY_LIST, Some(second));
+    fontdlg::follow(&mut dlg.form, &form::Event::Changed(fontdlg::FAMILY_LIST));
     a.event(FONT_WIN, enter(), &mut ctx);
     assert_eq!(a.want.font_shell_dlg, families[second]);
     assert_eq!(a.sheet.pages[p].edit_text("font_shell_dlg"), families[second]);

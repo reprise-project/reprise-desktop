@@ -1595,9 +1595,13 @@ impl Terminal {
                 Event::CloseRequest => Some(form::Event::Cancel),
                 _ => (o.font_box.as_mut()).and_then(|b| form_input(&mut b.form, &ev, ctx)),
             };
-            match fev.is_some_and(|fev| o.font_event(fev)) {
-                true => Reply::redraw_all(),
-                false => Reply::none(),
+            match fev.map_or(Ok(false), |fev| o.font_event(fev)) {
+                Ok(true) => Reply::redraw_all(),
+                Ok(false) => Reply::none(),
+                Err(why) => {
+                    self.tell(tr!("title"), why);
+                    Reply::redraw_all()
+                }
             }
         } else if matches!(ev, Event::CloseRequest) {
             self.options = None;
