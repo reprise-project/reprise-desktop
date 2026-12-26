@@ -715,12 +715,12 @@ mod tests {
         assert!(!first.hit);
         assert!(j.start().is_none(), "one sync out at a time");
         let added = first.adder.run(&want);
-        assert!(j.landed(&want, added), "the one asked meanwhile follows");
+        assert!(j.landed(&want, added));
         dir.file("a", "");
         assert!(j.drain(), "the directory is watched");
         let next = j.start().expect("the next sync starts");
         assert!(next.hit, "it reports the event");
-        assert!(!j.landed(&want, next.adder.run(&want)), "nothing asked meanwhile");
+        assert!(!j.landed(&want, next.adder.run(&want)));
     }
 
     #[test]
@@ -797,7 +797,7 @@ mod tests {
         w.adopt(c);
         assert!(w.replay(), "the write in C counts once C's add lands");
         home.file("D/c", "");
-        assert!(!w.drain(), "D's add is still out");
+        assert!(!w.drain());
         w.adopt(d);
         assert!(w.replay(), "the writes in D count once D's add lands");
         assert!(w.held.is_none(), "the last replay stops keeping events");
@@ -850,7 +850,7 @@ mod tests {
         assert!(w.adopt(first), "the first path is newly watched");
         let alias = w.plan(&want).run();
         assert!(w.adopt(alias), "the second path is newly recorded");
-        assert!(w.plan(&want).dirs.is_empty(), "both paths are watched");
+        assert!(w.plan(&want).dirs.is_empty());
         let again = w.plan(&want).run();
         assert!(!w.adopt(again), "nothing more to add");
 

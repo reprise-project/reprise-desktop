@@ -562,7 +562,7 @@ mod tests {
         let mut t = other.ext_session(&mut h);
         other.ext_frame(&mut h, &mut t);
         other.ext_frame(&mut h, &mut t);
-        assert_eq!(current_edges(&h.state), screen, "another capture is bordered");
+        assert_eq!(current_edges(&h.state), screen);
     }
 
     #[test]

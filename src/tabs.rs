@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(g.shown_of(1), 2);
         assert!(g.is_hidden(1));
         assert!(!g.is_hidden(2));
-        assert!(!g.is_hidden(3), "a window in no group shows");
+        assert!(!g.is_hidden(3));
         assert_eq!(g.members_of(3), vec![3]);
     }
 

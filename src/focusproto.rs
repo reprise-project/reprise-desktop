@@ -316,7 +316,7 @@ mod tests {
         let popup = h.map_popup(&mut c, t, 120, 90);
 
         let server: WlSurface = h.server_object(&c, &popup.surface);
-        assert_eq!(h.state.client_hearing_keys(), Some(server), "the menu takes the keys");
+        assert_eq!(h.state.client_hearing_keys(), Some(server));
         assert_eq!(held(&h), reported, "the toplevel's reported control");
     }
 

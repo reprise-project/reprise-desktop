@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(r.h.state.focused, Some(r.game.id), "the panel takes no keys");
         r.a.destroy(r.game);
         r.h.roundtrip(&mut r.a);
-        assert_eq!(r.h.state.focused, Some(r.other.id), "the keyboard falls");
+        assert_eq!(r.h.state.focused, Some(r.other.id));
         assert!(!r.h.state.key_input.inhibit.active(), "no input while it had the keyboard");
         click_corner(&mut r.h, &mut r.b, r.other, true);
         assert!(r.h.state.key_input.inhibit.active());
@@ -732,7 +732,7 @@ mod tests {
         assert!(!balloon_up(&h), "no balloon while the menu shows");
         h.hide_x11(&x, menu);
         h.run_for(1);
-        assert!(balloon_up(&h), "the balloon as it closed");
+        assert!(balloon_up(&h));
     }
 
     #[test]

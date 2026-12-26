@@ -1335,7 +1335,7 @@ mod tests {
         let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
         let named = "application/octet-stream;name=\"../cat.png\"";
         let picture = &[MOZ_URL, named][..];
-        assert_eq!(drop(picture, gif, false), (true, 0), "a picture is taken");
+        assert_eq!(drop(picture, gif, false), (true, 0));
         assert_eq!(drop(picture, b"#!/bin/sh\n", false), (false, 1), "a script is none");
         let locked = drop(link, b"https://b.test/\nA page", true);
         assert_eq!(locked, (false, 0), "locked between the release and the drop");
@@ -1776,7 +1776,7 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1, "the staged read waits");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1);
 
         h.pointer_to(500.0, 400.0);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
@@ -1808,13 +1808,13 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1, "the staged read waits");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1);
         let id = h.state.dnd.drops.receiving[0].id;
         h.state.drop_gave_up(id);
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0);
         h.state.fsjobs.hold(Queue::Drops, false);
         h.run_for(50);
-        assert!(h.state.fsjobs.idle(Queue::Drops), "no thread reads for it");
+        assert!(h.state.fsjobs.idle(Queue::Drops));
     }
 
     #[test]
@@ -1830,11 +1830,11 @@ mod tests {
         drop_on_the_run_field(&mut h, &mut c, &["text/plain"], b"notepad");
         h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
         assert_eq!(c.side.source_ends, [false], "the source hears a refusal");
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");
+        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0);
         h.state.fsjobs.hold(Queue::Drops, false);
         h.run_for(100);
         h.roundtrip(&mut c);
-        assert_eq!(run_box_text(&h), "", "the field gets nothing");
+        assert_eq!(run_box_text(&h), "");
         assert_eq!(c.side.source_ends, [false], "answered once");
         assert!(h.state.fsjobs.idle(Queue::Drops));
     }

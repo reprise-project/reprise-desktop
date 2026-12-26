@@ -711,7 +711,7 @@ mod tests {
         let at = l.part(reprisekit::logon::Part::SwitchUser);
         let at = at.expect("Switch User shows");
         crate::lockview::button(&mut h.state, Side::Console, crate::input::BTN_LEFT, at);
-        assert!(h.state.console_locked(), "the lock stays up");
+        assert!(h.state.console_locked());
         assert_eq!(heard(&mut theirs), SessionRequest::SwitchUser);
     }
 
@@ -782,7 +782,7 @@ mod tests {
         h.dispatch();
         assert!(!connected(&h.state), "the daemon went");
         crate::backend::pause_session(&mut h.state);
-        assert!(h.state.console_locked(), "under reprise-login the session locks");
+        assert!(h.state.console_locked());
     }
 
     #[test]
@@ -836,7 +836,7 @@ mod tests {
         assert!(offers_on(&mut h, State::blue_log_off));
         crate::lockview::lock(&mut h.state);
         let l = h.state.lock.console.as_ref().unwrap();
-        assert!(l.part(reprisekit::logon::Part::SwitchUser).is_some(), "the lock offers it too");
+        assert!(l.part(reprisekit::logon::Part::SwitchUser).is_some());
     }
 
     #[test]
@@ -865,11 +865,7 @@ mod tests {
         switch_user(&mut h.state, Origin::Desktop);
         assert!(h.state.console_locked());
         let sent: Vec<Call> = std::iter::from_fn(|| calls.try_recv().ok()).collect();
-        assert_eq!(
-            sent,
-            [Call::Hint(Hint::Locked(true)), Call::SwitchToGreeter],
-            "locked before the seat is asked"
-        );
+        assert_eq!(sent, [Call::Hint(Hint::Locked(true)), Call::SwitchToGreeter]);
         assert!(!shown(&h), "the login screen comes next, not the lock");
         h.run_for(100);
         assert!(shown(&h), "no login screen came: the lock shows after the wait");
@@ -894,7 +890,7 @@ mod tests {
 
         let (mut h, _theirs) = linked();
         session_closing(&mut h.state);
-        assert!(crate::crash::is_ending(), "the session ends");
+        assert!(crate::crash::is_ending());
     }
 
     #[test]

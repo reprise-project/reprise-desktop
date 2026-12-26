@@ -106,7 +106,7 @@ mod tests {
         let stopped = StoppedMount::over(&dir);
         let config = crate::config::Config::default();
         let mut h = Harness::with_host(config, crate::compositor::Host::Session);
-        assert!(h.state.env.proxy.is_empty(), "the session starts without it");
+        assert!(h.state.env.proxy.is_empty());
         crate::fsjobs::setup(&mut h.state);
         setup(&mut h.state);
         h.dispatch();
@@ -149,10 +149,10 @@ mod tests {
         assert!(w.drain(), "the folder made");
         w.sync(&wants(&file));
         reprisefs::proxy::write(&file, &[("http_proxy", "http://a:1".into())]).unwrap();
-        assert!(w.drain(), "the file written");
+        assert!(w.drain());
         std::fs::write(file.with_file_name("10-other.conf"), "A=1\n").unwrap();
         assert!(!w.drain(), "another file in the folder");
         reprisefs::proxy::write(&file, &[]).unwrap();
-        assert!(w.drain(), "the file removed");
+        assert!(w.drain());
     }
 }

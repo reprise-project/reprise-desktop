@@ -1138,10 +1138,7 @@ mod tests {
     fn a_peeked_windows_whole_picture_is_the_one_it_has_unpeeked() {
         let mut r = reprisefx::headless::renderer();
         let shown = whole_picture(&mut r, None);
-        assert!(
-            shown.pixels.iter().any(|&p| p >> 24 == 0xFF),
-            "the unpeeked picture shows the window"
-        );
+        assert!(shown.pixels.iter().any(|&p| p >> 24 == 0xFF));
         for (when, d) in [("mid-fade", 60), ("at rest", 1000)] {
             let peeked = whole_picture(&mut r, Some(Duration::from_millis(d)));
             assert!(peeked.pixels == shown.pixels, "{when}: the unpeeked window's picture");

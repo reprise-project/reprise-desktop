@@ -390,7 +390,7 @@ mod tests {
         let roots = [home, system];
         let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
         assert!(READS.stuck(), "the read of home's root waits behind the held job");
-        assert!(!cursors.has("text"), "home's cursor is left out");
+        assert!(!cursors.has("text"));
         assert!(cursors.has("default"), "the system root's is read");
         cursors.get("text", 1);
         drop(release);

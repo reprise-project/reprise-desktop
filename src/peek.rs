@@ -750,7 +750,7 @@ mod tests {
         p.hide(w(1), true, alone);
         assert!(p.hides(w(1)), "the old target is one");
         p.left();
-        assert!(!p.hides(w(1)), "none once the peek ends");
+        assert!(!p.hides(w(1)));
     }
 
     #[test]
@@ -935,7 +935,7 @@ mod tests {
         );
         let middle = h.state.win(above).unwrap().sheet_middle();
         let pixels = h.state.scene.buffer_canvas(middle).expect("the sheet's middle");
-        assert_eq!(pixels[0] >> 24, 0xFF, "the sheet is opaque");
+        assert_eq!(pixels[0] >> 24, 0xFF);
         arm(&mut h.state, PeekTarget::Desktop);
         settle(&mut h);
         for w in [below, above] {
@@ -981,7 +981,7 @@ mod tests {
         h.run_for(700);
         h.state.finish_window_anims();
         let on_menu = near_start(&h, menu);
-        assert_eq!(window_at(&h, on_menu), Some(above), "the menu is under `above`");
+        assert_eq!(window_at(&h, on_menu), Some(above));
         arm(&mut h.state, PeekTarget::Window(below.id));
         h.run_for(700);
         assert!(h.state.is_sheet(above) && !h.state.is_sheet(menu));
@@ -1084,7 +1084,7 @@ mod tests {
         let (content, sheet) = (x.content, x.sheets[SheetNodes::of(Sheet::Outline)].tree);
         assert_eq!(h.state.scene.opacity(content), Some(1.0 - k));
         assert_eq!(h.state.scene.opacity(sheet), Some(k));
-        assert!(h.state.scene.enabled(content), "the content fades, not gone");
+        assert!(h.state.scene.enabled(content));
         crate::animclock::hold_clock_at(mid);
         key_up(&mut h.state);
         crate::animclock::release_clock();
@@ -1094,7 +1094,7 @@ mod tests {
         settle(&mut h);
         assert_eq!(h.state.peek.pose(above), None);
         assert_eq!(h.state.scene.opacity(content), Some(1.0));
-        assert!(!h.state.scene.enabled(sheet), "the sheet is gone");
+        assert!(!h.state.scene.enabled(sheet));
     }
 
     #[test]
@@ -1153,7 +1153,7 @@ mod tests {
         h.state.set_fullscreen(above, false);
         h.dispatch();
         settle(&mut h);
-        assert_eq!(drawn(&h, above).0, Some(Sheet::Glass), "the sheet is back");
+        assert_eq!(drawn(&h, above).0, Some(Sheet::Glass));
     }
 
     #[test]
@@ -1169,7 +1169,7 @@ mod tests {
         };
         crate::configwatch::reload(&mut h.state, look("classic"));
         settle(&mut h);
-        assert!(h.state.peek.hides(above), "the peek goes on");
+        assert!(h.state.peek.hides(above));
         assert_eq!(drawn(&h, above).0, None, "Classic draws no sheet");
         let x = h.state.win(above).unwrap();
         assert!(x.sheets.iter().all(|n| !h.state.scene.enabled(n.tree)));
@@ -1205,7 +1205,7 @@ mod tests {
         forget_window(&mut h.state, above);
         assert_eq!(h.state.peek.pose(above), None);
         assert_eq!(nodes(&h, above), unpeeked);
-        assert!(h.state.peek.pose(below).is_some(), "the other window fades on");
+        assert!(h.state.peek.pose(below).is_some());
     }
 
     #[test]
@@ -1259,9 +1259,9 @@ mod tests {
         let back = f.pose(w(0)).expect("still fading");
         assert_eq!(back.k, k, "no jump");
         assert!(!back.hidden);
-        assert_eq!(back.sheet, Some(Sheet::Outline), "fades back from the same sheet");
+        assert_eq!(back.sheet, Some(Sheet::Outline));
         f.step(at(t0, FADE_IN_MS / 2 + FADE_OUT_MS / 4));
-        assert!(f.pose(w(0)).expect("still fading").k < k, "runs back");
+        assert!(f.pose(w(0)).expect("still fading").k < k);
         assert_eq!(
             f.step(at(t0, FADE_IN_MS / 2 + FADE_OUT_MS)),
             (vec![], vec![w(0)]),
@@ -1303,7 +1303,7 @@ mod tests {
         assert_eq!(f.pose(w(0)).unwrap().outline, 1.0, "at once from none");
         assert!(!f.set_sheet(w(0), Some(Sheet::Outline), t0, FADE_IN_MS));
         assert!(f.set_sheet(w(0), Some(Sheet::Glass), t0, FADE_IN_MS));
-        assert_eq!(f.pose(w(0)).unwrap().outline, 1.0, "fades from the outline");
+        assert_eq!(f.pose(w(0)).unwrap().outline, 1.0);
         f.step(at(t0, FADE_IN_MS / 2));
         let m = f.pose(w(0)).unwrap().outline;
         assert!(m > 0.0 && m < 1.0, "partway: {m}");

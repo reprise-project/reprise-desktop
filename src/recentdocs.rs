@@ -522,7 +522,7 @@ mod tests {
             .open(&hang)
             .unwrap();
         job.join().unwrap();
-        assert_eq!(docs.current(10), [kept], "the pipe is not a file");
+        assert_eq!(docs.current(10), [kept]);
     }
 
     /// The stuck check landing later is stale.
@@ -752,7 +752,7 @@ mod tests {
         assert!(relist(&mut menu, &docs));
         assert_eq!(menu.items[2], MenuItem::entry("(Empty)").enabled(false));
         assert_eq!(menu.items.len(), 3);
-        assert_eq!(menu.hovered, Some(0), "(Empty) takes no hover");
+        assert_eq!(menu.hovered, Some(0));
 
         std::fs::write(&a, "").unwrap();
         checked(&mut docs);

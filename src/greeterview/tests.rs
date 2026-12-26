@@ -1290,7 +1290,7 @@ fn the_ring_draws_and_asks_for_frames_only_on_its_steps() {
         [since + ms(40)],
         "a frame between steps asks for the step again"
     );
-    assert!(shown(&mut h) == drawn, "and draws nothing");
+    assert!(shown(&mut h) == drawn);
 }
 
 #[test]
@@ -1300,7 +1300,7 @@ fn keys_typed_during_a_pick_reach_the_password_box() {
     next_frame(&mut h, Some(30));
     tap(&mut h, &[KEY_A, KEY_A, KEY_A]);
     assert_eq!(model(&h).password.text(), "aaa");
-    assert!(view(&mut h).play.is_some(), "the pick still plays");
+    assert!(view(&mut h).play.is_some());
     settle(&mut h);
     let rest = at_rest(&mut h);
     assert!(shown(&mut h) == rest, "three bullets in the box at rest");
@@ -1384,9 +1384,9 @@ fn a_greeting_that_changes_a_tiles_note_shows_it_in_place() {
     tap(&mut h, &[KEY_A, KEY_A, KEY_A]);
     d.says(&mut h, GreeterReply::Greeting(glass_greeting(Some(Note::Locked), None)));
     assert_eq!(model(&h).users[0].note, Some(UserNote::Locked));
-    assert!(view(&mut h).play.is_none(), "nothing plays");
+    assert!(view(&mut h).play.is_none());
     assert_eq!(model(&h).password.text(), "aaa", "the typed password stays");
-    assert!(shown(&mut h) == at_rest(&mut h), "the note shows at once");
+    assert!(shown(&mut h) == at_rest(&mut h));
     assert_eq!(next_frame(&mut h, None), Vec::<String>::new());
 }
 
@@ -1427,7 +1427,7 @@ fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
     h.rescale(&o, 2.0);
     let p = view(&mut h).play.as_ref().expect("the Enter carries on");
     assert_eq!(p.t.change, logon::Change::Enter);
-    assert_eq!(p.since, since, "it carries on from where it was");
+    assert_eq!(p.since, since);
     let l = view(&mut h).layout.as_ref().unwrap().output;
     assert_eq!((l.width, l.height), (512, 384), "laid out at scale 2");
     assert!(shown(&mut h) != at_rest(&mut h), "the tiles are still on their way in");

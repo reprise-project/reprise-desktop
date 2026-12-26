@@ -675,7 +675,7 @@ mod tests {
         assert_eq!(glass.glass.contrast, Some(Contrast::Black));
         assert_eq!(glass.wallpaper.image, None);
         let g = Greeting { background: Some(Background::Picture), ..switched(I::Blue, None, true) };
-        assert_eq!(background(&g), None, "the picture is left out");
+        assert_eq!(background(&g), None);
     }
 
     #[test]

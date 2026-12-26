@@ -134,7 +134,7 @@ mod tests {
         lists.get_from(fails);
         assert!(lists.late.is_none(), "a read that failed at once is dropped");
         let read = lists.get_from(answers);
-        assert!(!Arc::ptr_eq(&read, &first), "the next lookup reads again");
+        assert!(!Arc::ptr_eq(&read, &first));
 
         lists.wait = Duration::from_millis(10);
         lists.get_from(fails_late);
@@ -144,7 +144,7 @@ mod tests {
         let kept = lists.get_from(answers);
         assert!(lists.late.is_none(), "a read that failed late is dropped");
         assert!(Arc::ptr_eq(&kept, &read), "the last read stands");
-        assert!(!Arc::ptr_eq(&lists.get_from(answers), &read), "the next lookup reads again");
+        assert!(!Arc::ptr_eq(&lists.get_from(answers), &read));
     }
 
     /// Even while its worker is not stuck: the worker counts a job done before it sends the answer.

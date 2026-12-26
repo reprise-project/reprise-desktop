@@ -1319,11 +1319,7 @@ mod tests {
 
     #[test]
     fn a_scale_change_warms_each_draw_scale_no_output_runs_at_once() {
-        assert_eq!(
-            new_draw_scales(&[1], [1.25, 1.5, 1.0, 2.2, 1.1]),
-            vec![2, 3],
-            "1.25 and 1.5 draw at 2, 2.2 runs at 2.25 and draws at 3, 1.1 runs at 1"
-        );
+        assert_eq!(new_draw_scales(&[1], [1.25, 1.5, 1.0, 2.2, 1.1]), vec![2, 3]);
         assert_eq!(new_draw_scales(&[1, 2], [2.0, 1.75]), Vec::<i32>::new());
     }
 

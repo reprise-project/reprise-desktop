@@ -746,7 +746,7 @@ mod tests {
         assert!(!t.stall(t0 + secs(5.0)), "and only once");
         assert!(t.stalled());
         t.done(true, t0 + secs(6.0));
-        assert!(!t.stalled(), "the Done ends it");
+        assert!(!t.stalled());
         assert!(!t.stall(t0 + secs(7.0)), "a flip just queued is not stalled");
         assert!(t.stall(t0 + secs(8.1)), "a flip 2 s without its vblank is");
         t.vblank(7);
@@ -816,7 +816,7 @@ mod tests {
         assert!(held(&modeset, &idle, 2.1));
         assert!(held(&idle, &modeset, 2.1), "the idle output cannot render");
         modeset.done(true, t0 + secs(3.0));
-        assert!(!held(&idle, &modeset, 3.0), "the Done ends the hold");
+        assert!(!held(&idle, &modeset, 3.0));
         assert!(modeset.stall(t0 + secs(5.1)), "its flip lost a vblank");
         assert!(held(&idle, &modeset, 5.1), "a stalled flip holds it too");
         assert!(held(&modeset, &idle, 14.1));

@@ -1748,7 +1748,7 @@ mod tests {
             Some(lock::Prompt { text: "Verification code:".into(), echo: true })
         );
         assert!(!l.verifying());
-        assert_eq!(l.input(), "", "the field is cleared for the answer");
+        assert_eq!(l.input(), "");
         assert!(l.pending.as_ref().unwrap().timer.is_none());
         check(&mut h, "123456");
         assert!(!h.state.console_locked());
@@ -1810,7 +1810,7 @@ mod tests {
         let badge = |h: &crate::harness::Harness| {
             h.state.lock.console.as_ref().unwrap().view.model.layout.clone()
         };
-        assert_eq!(badge(&h), None, "one layout shows no badge");
+        assert_eq!(badge(&h), None);
         h.state.config.keyboard.layout = "us,hu".into();
         h.state.apply_keyboard();
         let described = |short: &str| reprisefs::xkb::Described {
@@ -1972,7 +1972,7 @@ mod tests {
         assert!(h.state.lock.console.as_ref().unwrap().finger.is_some());
         unlock(&mut h.state);
         crate::power::report(&mut h.state, crate::power::Report::Resumed);
-        assert!(h.state.lock.console.is_none(), "nothing to do unlocked");
+        assert!(h.state.lock.console.is_none());
     }
 
     /// Under reprise-login, with the lock's Switch User offered.
@@ -2152,7 +2152,7 @@ mod tests {
         h.run_for(50);
         assert!(h.state.console_locked());
         let l = h.state.lock.console.as_ref().unwrap();
-        assert_eq!(l.covered(), ["TEST-1"], "the cover stays");
+        assert_eq!(l.covered(), ["TEST-1"]);
     }
 
     #[test]
@@ -2198,10 +2198,10 @@ mod tests {
         redraw(&mut h.state);
         let m = &h.state.lock.console.as_ref().unwrap().view.model;
         assert_eq!(m.interface, Interface::Classic, "the screen waits");
-        assert!(m.prompt.is_some(), "its prompt stays");
+        assert!(m.prompt.is_some());
         check(&mut h, "123456");
         let m = &h.state.lock.console.as_ref().unwrap().view.model;
-        assert_eq!(m.interface, Interface::Blue, "the verdict is in");
+        assert_eq!(m.interface, Interface::Blue);
     }
 
     #[test]
@@ -2225,7 +2225,7 @@ mod tests {
         }];
         lock(&mut h.state);
         let l = h.state.lock.console.as_ref().unwrap();
-        assert_eq!(l.screens(), ["TEST-2"], "the primary output has it");
+        assert_eq!(l.screens(), ["TEST-2"]);
     }
 
     #[test]
@@ -2329,7 +2329,7 @@ mod tests {
     fn a_glass_lock_under_high_contrast_covers_the_wallpaper_with_the_desktop_colour() {
         let h = locked_glass();
         let l = h.state.lock.console.as_ref().unwrap();
-        assert!(l.view.covers[0].wall.is_some(), "Glass shows its wallpaper");
+        assert!(l.view.covers[0].wall.is_some());
         let h = locked_glass_with("color_scheme = \"High Contrast Black\"\n");
         let background = h.state.config.theme.colors.background;
         assert!(reprisekit::schemes::is_high_contrast(&h.state.config.theme.colors));
@@ -2457,11 +2457,7 @@ mod tests {
         lock(&mut h.state);
         h.state.settle_moves();
         assert_eq!(h.state.interaction, Interaction::Idle, "the move ends");
-        assert_eq!(
-            h.state.win(t.id).expect("the window").frame_rect(),
-            start,
-            "the window is back where the move started"
-        );
+        assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), start);
     }
 
     #[test]
@@ -2480,13 +2476,10 @@ mod tests {
         h.button(LEFT, true);
         h.pointer_to(px + 40.0, py + 30.0);
         h.state.settle_moves();
-        assert!(
-            matches!(h.state.interaction, Interaction::Move { .. }),
-            "the caption drag moves the window"
-        );
+        assert!(matches!(h.state.interaction, Interaction::Move { .. }));
         let held = h.state.win(t.id).expect("the window").frame_rect();
         lock(&mut h.state);
-        assert_eq!(h.state.interaction, Interaction::Idle, "the drag ends");
+        assert_eq!(h.state.interaction, Interaction::Idle);
         assert_eq!(h.state.buttons_down, 0, "no button counts as down");
         let focus = h.state.pointer().current_focus();
         assert!(focus.is_none_or(|f| f.surface().is_none()), "no client has the pointer");
@@ -2494,10 +2487,6 @@ mod tests {
         h.state.settle_moves();
         h.roundtrip(&mut c);
         assert!(c.side.buttons.is_empty(), "the window hears no button");
-        assert_eq!(
-            h.state.win(t.id).expect("the window").frame_rect(),
-            held,
-            "the window stays where the drag left it"
-        );
+        assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), held);
     }
 }

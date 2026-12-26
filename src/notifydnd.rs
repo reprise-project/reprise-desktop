@@ -192,14 +192,14 @@ mod tests {
         assert!((until - crate::nightlight::now() - 3600).abs() <= 2);
         let cfg = h.state.config.clone();
         crate::configwatch::reload(&mut h.state, cfg);
-        assert_eq!(h.state.notify.log.dnd_until, Some(until), "a reload keeps it");
+        assert_eq!(h.state.notify.log.dnd_until, Some(until));
         pick(&mut h.state, Row::Off);
         assert!(!h.state.notify.log.dnd);
         assert_eq!(h.state.notify.log.dnd_until, None, "turned off early");
         let past = crate::nightlight::now() - 1;
         crate::notifyview::set_dnd_until(&mut h.state, true, Some(past));
         h.run_for(50);
-        assert!(!h.state.notify.log.dnd, "it ends once its time is up");
+        assert!(!h.state.notify.log.dnd);
         assert_eq!(h.state.notify.log.dnd_until, None);
         pick(&mut h.state, Row::For(Span::Tomorrow));
         crate::notifyview::set_dnd(&mut h.state, false);

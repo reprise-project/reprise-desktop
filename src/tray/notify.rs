@@ -737,7 +737,7 @@ mod tests {
         let h = hints(raw);
         assert_eq!(h.urgency, Urgency::Critical);
         assert!(h.transient && !h.resident);
-        assert!(h.action_icons, "action-icons is read");
+        assert!(h.action_icons);
         assert_eq!(h.desktop_entry.as_deref(), Some("org.example.Mail"));
         assert_eq!(h.image_path.as_deref(), Some("/tmp/x.png"));
         let img = h.image.expect("image-data");

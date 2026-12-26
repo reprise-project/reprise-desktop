@@ -603,7 +603,7 @@ mod tests {
         assert!(!confirmed(&mut h.state), "the lock waits for its covers");
         rendered(&mut h.state, &output, false, false);
         assert!(!confirmed(&mut h.state), "a lost frame shows no cover");
-        assert!(keyboard_focus(&h).is_some(), "the locker holds the keyboard");
+        assert!(keyboard_focus(&h).is_some());
         lock.destroy();
         h.roundtrip(&mut c);
         assert!(h.state.console_locked(), "the session stays locked");
@@ -708,7 +708,7 @@ mod tests {
         crate::lockview::unlock(&mut held.h.state);
         held.h.pointer_to(held.at.0, held.at.1);
         assert!(!held.h.state.console_locked());
-        assert!(pointer_surface(&held.h).is_some(), "the window has the pointer again");
+        assert!(pointer_surface(&held.h).is_some());
         held.h.button(crate::harness::LEFT, false);
         held.h.roundtrip(&mut held.window);
         assert_eq!(held.window.side.buttons, [], "the window hears no button");
@@ -748,8 +748,8 @@ mod tests {
         assert!(!confirmed(&mut h.state), "the newer lock waits for its covers");
         old.unlock_and_destroy();
         h.roundtrip(&mut a);
-        assert!(h.state.console_locked(), "the console stays locked");
-        assert!(holds_input(&h.state), "the newer locker keeps its lock");
+        assert!(h.state.console_locked());
+        assert!(holds_input(&h.state));
     }
 
     /// A tapped key reaches locker `l` on `surface`.

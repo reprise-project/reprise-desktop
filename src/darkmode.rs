@@ -151,11 +151,7 @@ mod tests {
         let first = h.state.dark_mode.timer.as_ref().map(|t| t.0);
         assert!(first.is_some(), "set hours: a tick");
         config_changed(&mut h.state);
-        assert_eq!(
-            h.state.dark_mode.timer.as_ref().map(|t| t.0),
-            first,
-            "the same schedule keeps its tick"
-        );
+        assert_eq!(h.state.dark_mode.timer.as_ref().map(|t| t.0), first);
         h.state.config.mode.from = 21 * 60;
         config_changed(&mut h.state);
         let second = h.state.dark_mode.timer.as_ref().map(|t| t.0);

@@ -189,8 +189,7 @@ pub(crate) mod tests {
         ]);
         assert_eq!(
             picked(&p, 20, &["mpv"], &[10, 20]).as_deref(),
-            Some("org.mpris.MediaPlayer2.mpv.instance20"),
-            "the other mpv's player has a window of its own"
+            Some("org.mpris.MediaPlayer2.mpv.instance20")
         );
         assert_eq!(picked(&p, 30, &["mpv"], &[10, 20, 30]), None);
     }

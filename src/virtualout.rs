@@ -581,11 +581,7 @@ mod tests {
             Some(now + Duration::from_millis(60)),
             "a time sooner than the rate allows waits for the rate"
         );
-        assert_eq!(
-            due(None, Some(now - Duration::from_secs(1)), None, i, now),
-            Some(now),
-            "a time gone by ticks now"
-        );
+        assert_eq!(due(None, Some(now - Duration::from_secs(1)), None, i, now), Some(now));
     }
 
     #[test]

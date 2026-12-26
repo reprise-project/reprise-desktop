@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(opened(150, (500, 400)), Some((816, 732)));
         assert_eq!(opened(200, (500, 400)), Some((1088, 976)), "the same size");
         let zero = Remembered { text_size: 0, ..m.clone() };
-        assert_eq!(zero.want(true, 100).size, Some((1088, 976)), "a text size of 0 reads as 100");
+        assert_eq!(zero.want(true, 100).size, Some((1088, 976)));
         assert_eq!(
             opened(100, (766, 709)),
             Some((766, 709)),
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(grown((3000, 900)), Some((2176, 976)), "nor larger than twice that");
         let old: Remembered =
             toml::from_str("output = \"DP-1\"\nx = 0\ny = 0\nwidth = 900\nheight = 700\n").unwrap();
-        assert_eq!(old.text_size, 100, "a frame kept before the text size was");
+        assert_eq!(old.text_size, 100);
     }
 
     #[test]

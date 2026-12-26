@@ -252,7 +252,7 @@ mod tests {
         std::fs::write(&camera, "").unwrap();
         assert!(nodes.wait().unwrap(), "a camera plugged in");
         drop(std::fs::File::open(&camera).unwrap());
-        assert!(nodes.wait().unwrap(), "it was opened");
+        assert!(nodes.wait().unwrap());
         assert!(Nodes::new(&dir).unwrap().1, "a camera at the start");
     }
 

@@ -1586,19 +1586,11 @@ mod tests {
             idle(&mut h, 91);
             assert!(h.state.console_locked());
             assert!(crate::saverview::running(&h.state), "the saver runs");
-            assert_eq!(
-                crate::backend::output_power(&h.state, &out),
-                Some(false),
-                "the output is off"
-            );
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(false));
             crate::lockview::unlock(&mut h.state);
             assert!(!crate::saverview::running(&h.state), "the saver stops");
             assert!(!h.state.idle.steps.screen_off);
-            assert_eq!(
-                crate::backend::output_power(&h.state, &out),
-                Some(true),
-                "the output is on"
-            );
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(true));
             assert!(!h.state.idle.steps.is_idle(), "no idle step stays fired");
         }
 

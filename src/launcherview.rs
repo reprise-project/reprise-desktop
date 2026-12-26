@@ -674,7 +674,7 @@ mod tests {
         assert_eq!(v.windows, [editor], "found by its title");
         assert_eq!(v.model.picked(), Some(Pick::Window(0)));
         h.state.apply_launcher(Event::Launch(Pick::Window(0)));
-        assert!(h.state.launcher.is_none(), "the launcher closes");
+        assert!(h.state.launcher.is_none());
         let win = h.state.win(editor).unwrap();
         assert!(!win.minimized, "the window comes back");
         assert_eq!(h.state.desktops.current, 1, "on its own desktop");
@@ -956,7 +956,7 @@ mod tests {
         let waits = h.state.icons.waits();
         let big = calc_icon(&mut h.state.icons, launcher::ICON).expect("the big icon");
         assert!(crate::icon::red(&big), "applications-accessories at 32 px");
-        assert_eq!(h.state.icons.waits(), waits, "nothing left to wait on");
+        assert_eq!(h.state.icons.waits(), waits);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

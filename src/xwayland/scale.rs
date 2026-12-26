@@ -498,7 +498,7 @@ mod tests {
         let push = Point::from((40.0, 40.0));
         h.state.pointer_moved(push, (push, push), InputTime::now());
         let held = Point::from((f64::from(cx + 50), f64::from(cy + 25)));
-        assert_eq!(h.state.pointer_location(), held, "the lock holds the pointer");
+        assert_eq!(h.state.pointer_location(), held);
         // Xwayland moves the pointer it draws by the motion, 80x80 X pixels, and hints there.
         let moved = Some(Point::from((190.0, 90.0)));
         h.until("Xwayland hints where the motion took its pointer", |s| {
@@ -525,7 +525,7 @@ mod tests {
         h.state.move_to(w, 300, 200);
         h.x11_settle(w);
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
-        assert_ne!((cx, cy), old, "the window moved");
+        assert_ne!((cx, cy), old);
 
         h.state.drop_window_focus();
         h.run_for(20);
@@ -533,8 +533,7 @@ mod tests {
         assert_eq!(h.state.pointers.constrained, None, "the window lost the keys");
         assert_eq!(
             h.state.pointer_location(),
-            Point::from((f64::from(cx + 150), f64::from(cy + 50))),
-            "released at the hint in the window where it is now"
+            Point::from((f64::from(cx + 150), f64::from(cy + 50)))
         );
     }
 
@@ -697,7 +696,7 @@ mod tests {
         });
         assert!(h.state.win(w).unwrap().at_x11_kept(), "the window waits at its kept size");
         end_kept_wait(&mut h);
-        assert!(h.state.win(w).unwrap().x11_kept.is_none(), "the wait is over");
+        assert!(h.state.win(w).unwrap().x11_kept.is_none());
         drawn(&mut h, w);
         let win = h.state.win(w).unwrap();
         let (f, size) = (win.unshaded_frame(), win.client_size());
@@ -1205,7 +1204,7 @@ mod tests {
         native(&mut h, false);
         let want = "Xcursor.size:\t24\nXft.dpi:\t120\n".to_string();
         let got = x_answer(&mut h, &x, &want, |c| resources(c, x.root()));
-        assert_eq!(got, want, "the resources' own Xft.dpi of 120 is back");
+        assert_eq!(got, want);
         let values = |c: &RustConnection| {
             let (_, settings) = xsettings(c);
             settings.into_iter().map(|(n, _, v)| (n, v)).collect::<Vec<_>>()

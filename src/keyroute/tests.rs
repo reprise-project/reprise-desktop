@@ -56,11 +56,7 @@ fn a_remote_ctrl_alt_end_runs_security_on_its_own_chord_unless_the_user_bound_it
     assert_ne!(routed(&remote_binds(&binds())), KeyRoute::Binds(vec![Action::Security]));
     let mut own = moved.to_vec();
     own.push(Keybind { action: Action::Run, ..security(MOD_CTRL | MOD_ALT, KEY_End) });
-    assert_eq!(
-        routed(&remote_binds(&own)),
-        KeyRoute::Binds(vec![Action::Run]),
-        "the user's own Ctrl+Alt+End"
-    );
+    assert_eq!(routed(&remote_binds(&own)), KeyRoute::Binds(vec![Action::Run]));
 }
 
 #[test]
@@ -268,7 +264,7 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
     let mut with_sd = binds();
     with_sd.push(crate::config::keybinds::bind("Super+d", Action::ShowDesktop));
     let super_d = |m: &Modes| route(m, &press(KEY_d, MOD_LOGO), &with_sd, &[]).route;
-    assert_eq!(super_d(&m), KeyRoute::Field(Editor::Dialog), "Show Desktop stays the dialog's");
+    assert_eq!(super_d(&m), KeyRoute::Field(Editor::Dialog));
     m.dialog_modal = true;
     assert_eq!(r(&m, &alt_tab), KeyRoute::Swallow, "not Tab for the panel");
     assert_eq!(r(&m, &super_tab), KeyRoute::Swallow);
@@ -291,7 +287,7 @@ fn alt_tab_on_a_welcome_panel_moves_nothing() {
     h.tap_key(TAB);
     h.key(ALT, false);
     assert_eq!(focus(&h), before, "the box's focus stays");
-    assert!(!h.state.switcher.is_open(), "and no switcher opens");
+    assert!(!h.state.switcher.is_open());
     h.tap_key(TAB);
     assert_ne!(focus(&h), before, "Tab alone moves it");
 }
@@ -720,11 +716,7 @@ fn the_touchpad_keys_work_bare_and_with_the_firmwares_ctrl_super() {
         KeyRoute::Media(Action::Touchpad(None)),
         "the touchpad key works at the lock"
     );
-    assert_eq!(
-        r(&m, &press(KEY_XF86AudioMute, MOD_CTRL | MOD_LOGO)),
-        KeyRoute::Client,
-        "only the touchpad key takes Ctrl+Super"
-    );
+    assert_eq!(r(&m, &press(KEY_XF86AudioMute, MOD_CTRL | MOD_LOGO)), KeyRoute::Client);
     assert!(machine_key(&[KEY_XF86TouchpadToggle]));
 }
 
@@ -1149,11 +1141,7 @@ fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not()
         );
         assert_eq!(route(&overview, &press(sym, MOD_LOGO), &bind, &[]).route, KeyRoute::Overview);
     }
-    assert_eq!(
-        route(&assist, &press(KEY_e, MOD_CTRL), &bind, &[]).route,
-        KeyRoute::Overview,
-        "only a Super bind leaves snap assist"
-    );
+    assert_eq!(route(&assist, &press(KEY_e, MOD_CTRL), &bind, &[]).route, KeyRoute::Overview);
 }
 
 #[test]

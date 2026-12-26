@@ -302,14 +302,14 @@ mod tests {
         assert_eq!(read, [2], "its property keeps 2");
 
         let all = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[ALL]));
-        assert_eq!(h.state.desktop_of(all), None, "ALL opens on every desktop");
+        assert_eq!(h.state.desktop_of(all), None);
         let id = h.x11_id(all);
         let read = x_answer(&mut h, &x, &vec![ALL], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(read, [ALL]);
 
         h.state.switch_desktop(1);
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[0]));
-        assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1");
+        assert_eq!(h.state.desktop_of(w), Some(0));
         assert_eq!(h.state.desktops.current, 1, "desktop 2 stays shown");
     }
 
@@ -337,7 +337,7 @@ mod tests {
         x_answer(&mut h, &x, &vec![2], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         h.hide_x11(&x, w);
         let unset = x_answer(&mut h, &x, &vec![], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
-        assert_eq!(unset, Vec::<u32>::new(), "withdrawn, it has no desktop");
+        assert_eq!(unset, Vec::<u32>::new());
         h.state.switch_desktop(1);
         let again = h.show_x11(&x, id);
         assert_eq!(h.state.desktop_of(again), Some(1), "it opens on desktop 2");

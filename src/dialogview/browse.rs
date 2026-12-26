@@ -254,16 +254,16 @@ mod tests {
         assert_eq!(s.win(t.id).and_then(|w| w.over_dialog), Some(run));
         let tree = s.win(t.id).unwrap().tree;
         assert_eq!(s.scene.parent(tree), Some(s.layers.menu), "over the dialogs");
-        assert_eq!(s.focused, Some(t.id), "the child has the keyboard");
-        assert!(!s.dialogs.active, "Run lacks the keyboard");
+        assert_eq!(s.focused, Some(t.id));
+        assert!(!s.dialogs.active);
         assert!(!s.task_windows().contains(&t.id), "no task button");
         h.state.set_minimized(t.id, true);
-        assert!(!h.state.win(t.id).unwrap().minimized, "it does not minimize");
+        assert!(!h.state.win(t.id).unwrap().minimized);
         let ok = Some(crate::dialog::DialogHit::Button(0));
         h.state.dialog_press(0, ok, 0);
         h.state.dialog_release_button();
-        assert_eq!(h.state.dialogs.views.len(), 1, "Run's OK did nothing");
-        assert_eq!(h.state.focused, Some(t.id), "the press went to the child");
+        assert_eq!(h.state.dialogs.views.len(), 1);
+        assert_eq!(h.state.focused, Some(t.id));
     }
 
     fn run_with_a_child_starting(line: &str) -> (Harness, u64) {
@@ -293,17 +293,17 @@ mod tests {
         click_button(&mut h, 0);
         h.wait_out(200);
         assert!(h.state.dialogs.checking.is_empty(), "no line is checked");
-        assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "nothing runs");
-        assert_eq!(h.state.dialogs.views.len(), 1, "Run stays up");
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+        assert_eq!(h.state.dialogs.views.len(), 1);
         assert!(h.state.dialogs.browsing.iter().any(|b| b.over == run));
 
         h.tap_key(ESCAPE);
-        assert!(h.state.dialogs.views.is_empty(), "Escape closes Run");
+        assert!(h.state.dialogs.views.is_empty());
         assert!(h.state.dialogs.browsing.is_empty(), "and lets the child go");
 
         let (mut h, _) = run_with_a_child_starting("true");
         click_button(&mut h, 1);
-        assert!(h.state.dialogs.views.is_empty(), "Cancel closes Run");
+        assert!(h.state.dialogs.views.is_empty());
         assert!(h.state.dialogs.browsing.is_empty());
     }
 
@@ -313,7 +313,7 @@ mod tests {
         let (_run, _c, t) = run_under_child(&mut h, CHILD + 4);
         h.state.move_to(t.id, 600, 450);
         click_button(&mut h, 1);
-        assert!(h.state.dialogs.views.is_empty(), "Cancel closes Run");
+        assert!(h.state.dialogs.views.is_empty());
         assert!(h.state.dialogs.browsing.is_empty(), "its child is let go");
         assert_eq!(h.state.win(t.id).and_then(|w| w.over_dialog), None);
     }
@@ -346,7 +346,7 @@ mod tests {
         h.state.focus_taskbar(false);
         c.destroy(t);
         h.roundtrip(&mut c);
-        assert!(h.state.bar_shared.keys.is_some(), "the bar keeps the keys");
+        assert!(h.state.bar_shared.keys.is_some());
         assert!(!h.state.dialogs.active);
         h.tap_key(ESCAPE);
         assert!(h.state.bar_shared.keys.is_none());
@@ -363,7 +363,7 @@ mod tests {
         }));
         assert!(h.state.dialogs.browsing.is_empty());
         assert_eq!(h.state.win(t.id).and_then(|w| w.over_dialog), None);
-        assert!(h.state.task_windows().contains(&t.id), "its window is a window of its own again");
+        assert!(h.state.task_windows().contains(&t.id));
     }
 
     /// A harness whose `reprise-portal` is a script in folder `name` that notes its start in

@@ -380,7 +380,7 @@ mod tests {
              program learned"
         );
         let t2 = t0 + GAP * 5;
-        assert_eq!(l.done(":1.5", None, t2), None, "nothing waits");
+        assert_eq!(l.done(":1.5", None, t2), None);
         assert_eq!(l.heard(":1.5", "/d".into(), t2), read(":1.5", "/d", Some(WHO), t2, t2));
     }
 
@@ -389,7 +389,7 @@ mod tests {
         let t0 = Instant::now();
         let mut l = Limiter::default();
         assert!(l.heard(":1.1", "/a".into(), t0).is_some());
-        assert!(l.heard(":1.2", "/a".into(), t0).is_some(), "another sender reads at once");
+        assert!(l.heard(":1.2", "/a".into(), t0).is_some());
         for n in 3..=MAX_SENDERS {
             assert!(l.heard(&format!(":1.{n}"), "/a".into(), t0).is_some());
         }

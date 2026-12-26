@@ -621,7 +621,7 @@ pub(crate) mod tests {
         l.h.pointer_to(x, y);
         l.h.state.tip(&desc, &handle, true, InputTime::now());
         l.raise_on(down);
-        assert!(l.keyboard_on_busy(), "busy keeps the keyboard");
+        assert!(l.keyboard_on_busy());
     }
 
     #[test]

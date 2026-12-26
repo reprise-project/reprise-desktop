@@ -231,7 +231,7 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
     h.state.update_layout();
     let (doubled, lcd) = drawn(&mut h, Subpixel::Auto);
     assert_eq!(lcd, None);
-    assert_eq!(doubled, drawn(&mut h, Subpixel::Off).0, "grey at scale 2");
+    assert_eq!(doubled, drawn(&mut h, Subpixel::Off).0);
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
 
     h.state.zoom(ZoomStep::Toggle);
     assert_eq!(h.state.target_at(Some(&one)), grey);
-    assert_eq!(lcd(&h), Some(None), "grey once zoomed");
+    assert_eq!(lcd(&h), Some(None));
     assert_eq!(bar(&mut h, grey), (grey, true), "the bar draws whole in grey");
     h.state.dialogs.views[0].drawn_for = unseen;
     h.state.zoom(ZoomStep::In);
@@ -277,7 +277,7 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
     let mut rdp = h.connect_remote_capture((1024, 768));
     let s = rdp.ext_session(&mut h);
     assert_eq!(h.state.target_at(Some(&one)), grey);
-    assert_eq!(lcd(&h), Some(None), "grey once streamed");
+    assert_eq!(lcd(&h), Some(None));
     assert_eq!(bar(&mut h, grey), (grey, true));
     rdp.ext_end(&mut h, s);
     assert_eq!(h.state.target_at(Some(&one)), rgb);
@@ -425,11 +425,11 @@ fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
     h.state.open_dialog(Dialog::turn_off(&power, false));
     h.add_output("TEST-3", 640, 480, Some((0, 768)));
     h.dispatch();
-    assert!(!up(&h), "an output came");
+    assert!(!up(&h));
     h.state.open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser { live: true }));
     h.state.scene.remove_output(&two);
     h.state.update_layout();
-    assert!(!up(&h), "an output went");
+    assert!(!up(&h));
 }
 
 /// One box from each constructor in `dialog/build.rs`, named after it.
@@ -655,7 +655,7 @@ fn alt_f4_closes_the_box_with_the_keyboard() {
     };
     h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     alt_f4(&mut h);
-    assert!(h.state.dialogs.views.is_empty(), "the error box closes");
+    assert!(h.state.dialogs.views.is_empty());
     h.state.open_dialog(Dialog::run(&["notepad".into()]));
     alt_f4(&mut h);
     assert!(h.state.dialogs.views.is_empty(), "Run closes instead of dropping its list");
@@ -698,7 +698,7 @@ fn a_box_raised_under_a_welcome_panel_waits_until_the_panel_closes() {
     assert_eq!(h.state.dialogs.held, std::slice::from_ref(&error), "held once");
     h.state.close_dialog_at(0);
     let shown: Vec<_> = (h.state.dialogs.views.iter()).map(|v| v.dialog.identity()).collect();
-    assert_eq!(shown, [error.identity()], "up once the panel closed");
+    assert_eq!(shown, [error.identity()]);
     assert!(h.state.dialogs.held.is_empty());
 }
 
@@ -871,19 +871,19 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     assert!(h.state.switcher.is_open());
     h.until("drawn unlit under the switcher", |s| !keyed(s));
     assert!(!lit(&h.state), "under the switcher the field draws unlit");
-    assert!(h.state.dialog_has_keyboard(), "Run keeps the keyboard");
+    assert!(h.state.dialog_has_keyboard());
     h.tap_key(KEY_ESC);
     h.key(KEY_LEFTALT, false);
     assert!(!h.state.switcher.is_open());
     h.until("lit again once the switcher closes unpicked", keyed);
-    assert!(lit(&h.state), "and lit again once it closes");
+    assert!(lit(&h.state));
 
     h.key(KEY_LEFTALT, true);
     h.tap_key(KEY_TAB);
     h.key(KEY_LEFTALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
     h.until("drawn unlit under the window", |s| !keyed(s));
-    assert!(!lit(&h.state), "a picked window leaves it unlit");
+    assert!(!lit(&h.state));
     assert_eq!(selected(&h.state), "a", "the selection waits");
 }
 
@@ -1031,7 +1031,7 @@ fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
         Some(std::time::Instant::now().checked_sub(idle).expect("a minute of uptime"));
     h.state.dialogs.views[0].pulse = Some(Pulse::new(std::time::Duration::ZERO));
     h.state.redraw_dialog(0);
-    assert!(h.state.dialogs.motion.is_none(), "a rested pulse keeps no timer");
+    assert!(h.state.dialogs.motion.is_none());
     assert!(h.state.dialogs.views[0].rests);
 
     h.state.dialog_hover(Some((0, None)));

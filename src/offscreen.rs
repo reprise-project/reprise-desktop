@@ -261,7 +261,7 @@ mod tests {
         assert!(ch(24).abs_diff(128) <= 1, "alpha half: {p:08x}");
         assert!(ch(16).abs_diff(128) <= 1, "red premultiplied: {p:08x}");
         assert_eq!((ch(8), ch(0)), (0, 0), "{p:08x}");
-        assert_eq!(at(1, 0), 0, "left of the element");
+        assert_eq!(at(1, 0), 0);
         assert_eq!(at(2, 1), 0, "below it: the top row comes first");
     }
 

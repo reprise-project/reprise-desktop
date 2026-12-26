@@ -635,7 +635,7 @@ mod tests {
         draw_wanted(&mut d, &[s]);
         d.release();
         assert!(d.get(s).is_none(), "its pixels are let go");
-        assert!(d.has(s) && d.drew_any(), "the size still counts as drawn");
+        assert!(d.has(s) && d.drew_any());
         assert!(d.want(&[s]).is_empty(), "a refit does not draw it again by itself");
         assert!(d.redraw(s), "a fit that needs its pixels draws it again");
         assert!(!d.redraw(s), "once");
@@ -705,11 +705,7 @@ mod tests {
         assert_eq!(filled, Some((16, 12, (64, 48))), "covering 16x8 evenly from 1/4");
         assert_eq!(fitted, Some((32, 24, (64, 48))), "covering 30x6 evenly from 1/2");
         assert_eq!((loaded.image.width, loaded.image.height), (16, 12));
-        assert_eq!(
-            loaded.cut,
-            Some(cut(Position::Stretch, 16, 12)),
-            "a scaled decode covers only its own cut"
-        );
+        assert_eq!(loaded.cut, Some(cut(Position::Stretch, 16, 12)));
     }
 
     /// An 8x4 RGB picture decodes into 96 bytes; a quarter turn copies them once more.

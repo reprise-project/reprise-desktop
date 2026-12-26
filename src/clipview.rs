@@ -453,7 +453,7 @@ mod tests {
         let fringed = drawn(&h);
         h.state.zoom(ZoomStep::In);
         assert_eq!(h.state.target_at(Some(&out)).lcd(), None);
-        assert_ne!(drawn(&h), fringed, "drawn again in grey");
+        assert_ne!(drawn(&h), fringed);
         h.state.toggle_magnifier();
         assert_eq!(drawn(&h), fringed, "per subpixel again");
     }

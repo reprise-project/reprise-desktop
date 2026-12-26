@@ -432,7 +432,7 @@ mod tests {
         let theme = s.config.theme.scaled(1);
         let with = |text| statspanel::draw(&theme, text, &p.shown).pixels;
         assert!(drawn == with(s.text.for_target(p.target)), "drawn for its target");
-        assert!(drawn != with(s.text.for_output(1)), "the text draws per subpixel");
+        assert!(drawn != with(s.text.for_output(1)));
     }
 
     #[test]

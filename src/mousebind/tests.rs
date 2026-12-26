@@ -102,7 +102,7 @@ fn super_ctrl_and_a_wheel_notch_switch_desktops_and_the_window_hears_no_scroll()
     turn(&mut h, AxisSource::Wheel, 120);
     h.roundtrip(&mut c);
     assert_eq!(h.state.desktops.current, 0, "a plain wheel switches nothing");
-    assert!(c.side.axes.iter().any(|&(v, _)| v), "it scrolls the window");
+    assert!(c.side.axes.iter().any(|&(v, _)| v));
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_wheel_notch_that_wakes_the_screen_runs_no_bind() {
         s.handle_wheel(notch);
     });
     h.roundtrip(&mut c);
-    assert_eq!(h.state.desktops.current, 0, "the waking notch only wakes");
+    assert_eq!(h.state.desktops.current, 0);
     assert_eq!(c.side.axes, [], "and scrolls nothing");
     turn(&mut h, AxisSource::Wheel, 120);
     assert_eq!(h.state.desktops.current, 1, "the next notch switches");
@@ -217,7 +217,7 @@ fn a_part_notch_starts_afresh_after_a_pause_on_another_wheel_or_under_other_modi
     tick(&mut h, "a", 2001, 15);
     assert_eq!(h.state.desktops.current, 0, "1001 ms on, the 105 is gone");
     tick(&mut h, "b", 2100, 105);
-    assert_eq!(h.state.desktops.current, 0, "the other wheel starts at 0");
+    assert_eq!(h.state.desktops.current, 0);
     tick(&mut h, "b", 2200, 15);
     assert_eq!(h.state.desktops.current, 1, "the same wheel adds up");
     tick(&mut h, "b", 2300, 105);

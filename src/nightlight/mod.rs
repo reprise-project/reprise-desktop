@@ -636,7 +636,7 @@ mod tests {
         assert!((until - now() - 3600).abs() <= 2, "an hour from now");
         h.state.config.night_light.temperature += 100;
         update(&mut h.state);
-        assert_eq!(h.state.night.paused_until, Some(until), "a reload keeps it");
+        assert_eq!(h.state.night.paused_until, Some(until));
         resume(&mut h.state);
         assert_eq!(h.state.night.paused_until, None);
         pause(&mut h.state, Pause::Tomorrow);
@@ -645,7 +645,7 @@ mod tests {
         update(&mut h.state);
         assert_eq!(h.state.night.paused_until, None, "turning it off ends it");
         pause(&mut h.state, Pause::Hour);
-        assert_eq!(h.state.night.paused_until, None, "nothing pauses while off");
+        assert_eq!(h.state.night.paused_until, None);
     }
 
     #[test]

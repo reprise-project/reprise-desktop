@@ -660,7 +660,7 @@ mod tests {
             jobs.start_waiting(Instant::now());
             jobs.pools[FILES].waiting.is_empty() && running.load(Ordering::Acquire) == 0
         });
-        assert!(!jobs.pools[FILES].warned, "the wait is over");
+        assert!(!jobs.pools[FILES].warned);
         let _ = std::fs::remove_dir_all(hang.parent().unwrap());
     }
 
@@ -705,7 +705,7 @@ mod tests {
         until("the started job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
         jobs.pools[FILES].start_waiting(&tx, "file jobs", t0 + STALLED * 2);
         assert!(jobs.pools[FILES].waiting.is_empty());
-        assert!(!jobs.pools[FILES].warned, "the waiting jobs have started");
+        assert!(!jobs.pools[FILES].warned);
         assert_eq!(jobs.pools[FILES].check(t0 + STALLED * 9, "file jobs"), None);
         until("the last job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
         assert!(!jobs.pools[FILES].warned);
@@ -756,7 +756,7 @@ mod tests {
         assert!(jobs.pools[ACTIONS].spawn(tx, work, Instant::now()));
         let running = Arc::clone(&jobs.pools[ACTIONS].running);
         until("the action to start", || entered.load(Ordering::Acquire));
-        assert_eq!(gate.give_up(), Some(false), "no change had started");
+        assert_eq!(gate.give_up(), Some(false));
         answer(&hang, || running.load(Ordering::Acquire) == 0);
         assert!(!made.exists(), "the folder is not made after the give-up");
         let _ = std::fs::remove_dir_all(hang.parent().unwrap());

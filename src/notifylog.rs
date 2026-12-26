@@ -247,7 +247,7 @@ mod tests {
         log.record(&note(3), 3, false, &[16]);
         assert_eq!(log.newest_to_answer(), Some(2));
         log.close(2);
-        assert_eq!(log.newest_to_answer(), Some(1), "a closed one has none left");
+        assert_eq!(log.newest_to_answer(), Some(1));
         log.close(1);
         assert_eq!(log.newest_to_answer(), Some(3));
     }
@@ -263,7 +263,7 @@ mod tests {
         }
         let spam = log.entries.iter().filter(|e| e.n.key == "spam").count();
         assert_eq!(spam, MAX_PER_PROGRAM);
-        assert!(log.get(1).is_some(), "another program's entry stays");
+        assert!(log.get(1).is_some());
         assert_eq!(dropped, (2..=10).collect::<Vec<u32>>(), "the oldest close");
     }
 

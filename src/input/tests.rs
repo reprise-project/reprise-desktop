@@ -72,7 +72,7 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
         restore: Some(pre_snap),
         free: false,
     };
-    assert_eq!(maximized.restore_rect(None), pre_snap, "the rect a restore from maximized went to");
+    assert_eq!(maximized.restore_rect(None), pre_snap);
 }
 
 #[test]
@@ -777,7 +777,7 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     h.state.pointer_moved(push, (push, push), now);
     h.dispatch();
     let at = h.state.pointer_location();
-    assert_eq!(at.y, y + 10.0, "the pointer moves down");
+    assert_eq!(at.y, y + 10.0);
     assert!(at.x < f64::from(sx) + 101.0, "onto the client's last column, at {at:?}");
 }
 
@@ -911,8 +911,7 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
     h.pointer_to(x, y);
     h.roundtrip(&mut c);
     assert!(
-        matches!(h.state.scene_hit(h.state.pointer_location()), Hit::Surface { window: Some(w), .. } if w == a.id),
-        "the pointer rests on a"
+        matches!(h.state.scene_hit(h.state.pointer_location()), Hit::Surface { window: Some(w), .. } if w == a.id)
     );
     h.state.open_window_menu(a.id, at, false);
     h.dispatch();

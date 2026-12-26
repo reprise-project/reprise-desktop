@@ -125,7 +125,7 @@ fn a_letter_on_the_lock_menu_picks_no_row() {
         h.tap_key(code);
     }
     h.run_for(20);
-    assert!(menu_open(&h.state), "the menu stays open");
+    assert!(menu_open(&h.state));
     assert!(!ending(&h.state));
 }
 
@@ -179,7 +179,7 @@ fn the_glass_locks_power_button_opens_the_menu() {
     assert_eq!(h.state.config.interface, Interface::Glass);
     press(&mut h, Part::Power);
     assert_eq!(menu_rows(&mut h).len(), 3);
-    assert!(!ending(&h.state), "nothing ends on one press");
+    assert!(!ending(&h.state));
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn lock_mode_closes_the_power_menu_and_refuses_its_rows() {
     press(&mut h, Part::Power);
     menu_rows(&mut h);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-    assert!(!menu_open(&h.state), "the menu closes");
+    assert!(!menu_open(&h.state));
     assert_eq!(part(&h, Part::Power), None, "the button goes");
     pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);
     h.run_for(20);

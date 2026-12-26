@@ -1220,7 +1220,7 @@ mod tests {
         assert!(h.state.switcher.is_open());
         crate::backend::take_asks();
         h.button(crate::harness::LEFT, true);
-        assert!(!h.state.switcher.is_open(), "the press closes it");
+        assert!(!h.state.switcher.is_open());
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
     }
 
@@ -1736,7 +1736,7 @@ mod tests {
         h.state.open_switcher(crate::keys::MOD_ALT, false);
         assert_eq!(said(&mut h, "Playing").as_deref(), Some("Playing"));
         assert_eq!(said(&mut h, "Paused").as_deref(), Some("Paused"));
-        assert_eq!(said(&mut h, "Stopped"), None, "a stopped player says nothing");
+        assert_eq!(said(&mut h, "Stopped"), None);
     }
 
     #[test]

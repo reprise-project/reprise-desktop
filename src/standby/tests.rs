@@ -70,7 +70,7 @@ fn the_last_monitor_leaving_hands_its_mode_and_place_to_the_standby_and_windows_
     let standby = h.state.scene.outputs()[0].clone();
     assert_eq!(standby.current_mode().map(|m| m.size), Some((2560, 1440).into()));
     let r = h.state.win(t.id).unwrap().frame_rect();
-    assert_eq!((r.x, r.y), (700, 400), "the window keeps its place");
+    assert_eq!((r.x, r.y), (700, 400));
 }
 
 #[test]

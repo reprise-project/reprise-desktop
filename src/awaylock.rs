@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(w.seen(PHONE, false), Step::Arm, "drop");
         assert_eq!(w.seen(PHONE, false), Step::Nothing, "still away");
         assert_eq!(w.grace_over(), Step::Lock);
-        assert_eq!(w.grace_over(), Step::Nothing, "locks once");
+        assert_eq!(w.grace_over(), Step::Nothing);
         assert_eq!(w.seen(PHONE, false), Step::Nothing, "no second lock while away");
     }
 

@@ -270,11 +270,7 @@ mod tests {
         let unknown =
             ["Stop sharing your screen with an application", "Stop sharing your screen with obs"];
         assert_eq!(labels(&mut h, &["obs"]), unknown);
-        assert_eq!(
-            labels(&mut h, &["An application", "Brave", "obs"]),
-            unknown,
-            "one of two has no name"
-        );
+        assert_eq!(labels(&mut h, &["An application", "Brave", "obs"]), unknown);
         let mut recorder = h.connect_capture(SIZE);
         let _r = sharing(&mut h, &mut recorder);
         assert_eq!(
@@ -351,7 +347,7 @@ mod tests {
         h.state.menu_activate(0, 0);
         firefox.roundtrip(&mut h);
         obs.roundtrip(&mut h);
-        assert!(firefox.stopped(&s) && firefox.stopped(&s2), "both of its sessions stop");
+        assert!(firefox.stopped(&s) && firefox.stopped(&s2));
         assert!(!obs.stopped(&t), "another app's goes on");
         assert_eq!(crate::capture::sharers(&h.state), [share(app("obs"), true, false)]);
         assert!(h.state.privacy.sharing_shown(), "the dot stays while obs shares");
@@ -424,7 +420,7 @@ mod tests {
         assert_eq!(open_shares(&h), Some(row.clone()));
         let mut obs = h.connect_app_capture(SIZE, "obs");
         let _t = sharing(&mut h, &mut obs);
-        assert_eq!(open_shares(&h), Some(row), "open as obs started");
+        assert_eq!(open_shares(&h), Some(row));
         h.state.close_menu();
         click(&mut h, BTN_LEFT);
         assert_eq!(open_shares(&h).map(|s| s.len()), Some(2));
@@ -450,13 +446,13 @@ mod tests {
         let row = vec![share(app("firefox"), true, false)];
         assert_eq!(open_shares(&h), Some(row.clone()));
         firefox.ext_end(&mut h, s);
-        assert_eq!(open_shares(&h), Some(row.clone()), "open over its end");
+        assert_eq!(open_shares(&h), Some(row.clone()));
         one_frame_cast(&mut h, "firefox");
         assert_eq!(open_shares(&h), Some(row), "and over the next");
         h.until("the dot goes", |s| !s.privacy.sharing_shown());
         h.until("the menu closes", |s| s.menus.is_empty());
         click(&mut h, BTN_LEFT);
-        assert_eq!(open_shares(&h), None, "nothing to stop");
+        assert_eq!(open_shares(&h), None);
     }
 
     #[test]
@@ -596,7 +592,7 @@ mod tests {
         assert_eq!(crate::privacy::shares(&h.state), [control("org.example.B")]);
         pick(&mut h.state, app("org.example.B"));
         portal.roundtrip(&mut h);
-        assert!(!h.state.privacy.dot_shown(), "the dot goes at once");
+        assert!(!h.state.privacy.dot_shown());
         pick(&mut h.state, app("org.example.B"));
         portal.roundtrip(&mut h);
         assert_eq!(portal.app_stops(), ["org.example.A", "org.example.B"]);
@@ -774,7 +770,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         pick(&mut h.state, Sharer::RemoteDesktop);
-        assert!(h.state.ended_clients.is_empty(), "nothing shared, nothing asked");
+        assert!(h.state.ended_clients.is_empty());
         let mut rdp = h.connect_remote_capture(SIZE);
         let s = sharing(&mut h, &mut rdp);
         click(&mut h, BTN_LEFT);

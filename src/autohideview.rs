@@ -524,11 +524,11 @@ mod tests {
             (h.state.bar_hide.entry(&out)).is_some_and(|e| e.hide.headed_out())
         };
         h.run_for(wait);
-        assert!(!hiding(&h), "the menu in flight holds the bar");
+        assert!(!hiding(&h));
 
         events.emit(crate::tray::TrayEvent::Removed("a".into()));
         h.run_for(wait);
-        assert!(hiding(&h), "the bar hides once the item is gone");
+        assert!(hiding(&h));
     }
 
     #[test]

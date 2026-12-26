@@ -294,7 +294,7 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
     assert_eq!(panel_matches("no", &apps, &HashMap::new(), 1), [1], "capped");
     let mut apps = [app("Rechner", "Utility"), app("Notepad", "Utility")];
     apps[0].plain_name = Some("Calculator".into());
-    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), 8), [0], "its plain name");
+    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), 8), [0]);
 }
 
 fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
@@ -493,7 +493,7 @@ fn a_short_area_keeps_the_panels_bottom_inside() {
     // 493 tall over a 40 px bottom bar: the panel ends on the area's bottom
     // and the picture rises 9 px past its top.
     let y = at(Rect::new(0, 0, 1920, 533), Edge::Bottom);
-    assert_eq!(y + h, 493, "the panel's bottom is the area's");
+    assert_eq!(y + h, 493);
     assert_eq!(y - layout::OVERHANG, -9, "the picture rises past the top");
     // 470 tall under a 40 px top bar: the panel rises 6 px over the bar.
     let y = at(Rect::new(0, 0, 1920, 510), Edge::Top);
@@ -927,7 +927,7 @@ fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
     h.state.start_panel_pointer(Some(Spot::AllPrograms));
     assert_eq!(h.state.menus.len(), 1, "back on its row it stays");
     h.state.start_panel_pointer(Some(Spot::Place(0)));
-    assert!(h.state.menus.is_empty(), "another row closes it");
+    assert!(h.state.menus.is_empty());
     assert!(h.state.start_panel.is_some(), "the menu stays open");
 }
 
@@ -945,7 +945,7 @@ fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
     // The All Programs row reopens its menu on a press; this half guards that path.
     h.click(x, y);
     assert_eq!(h.state.start_flyout(), Some(Spot::AllPrograms));
-    assert_eq!(h.state.menus.len(), 1, "All Programs stays open");
+    assert_eq!(h.state.menus.len(), 1);
 
     let m = &h.state.menus[0];
     let r = m.layout.rows[0];
@@ -953,7 +953,7 @@ fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
     h.pointer_to(x, y);
     h.until("the hover opens the folder", |s| s.menus.len() == 2);
     h.click(x, y);
-    assert_eq!(h.state.menus.len(), 2, "the folder stays open");
+    assert_eq!(h.state.menus.len(), 2);
     assert_eq!(h.state.menus[1].parent_row, Some(0));
 }
 
@@ -1033,12 +1033,12 @@ fn the_blue_menus_menus_and_their_folders_wear_its_look_and_other_menus_keep_the
     h.state.set_menu_hover(0, Some(0));
     h.state.menu_key(crate::keys::KEY_Right);
     let sub = h.state.menus.get(1).expect("the folder opened");
-    assert_eq!(sub.skin, Skin::BlueStart, "a folder opens in the same look");
+    assert_eq!(sub.skin, Skin::BlueStart);
     assert_eq!(sub.layout.rows[0].x, 6);
     h.state.close_menu();
     h.state.close_start_panel();
     h.state.open_taskbar_menu((10, 760), None);
-    assert_eq!(h.state.menus[0].skin, Skin::Theme, "the taskbar's menu keeps the theme");
+    assert_eq!(h.state.menus[0].skin, Skin::Theme);
 }
 
 #[test]
@@ -1122,7 +1122,7 @@ fn a_program_menu_acts_on_its_program_after_a_rescan_moves_it() {
     h.state.start_panel_index_changed();
     crate::spawn::record();
     h.state.start_row(rows[0].clone().expect("Open"));
-    assert_eq!(crate::spawn::recorded(), ["Zoom"], "Open starts Zoom");
+    assert_eq!(crate::spawn::recorded(), ["Zoom"]);
     h.state.app_index.remove(1);
     let pin =
         (rows.iter().flatten()).find(|r| matches!(r, crate::startmenu::StartRow::PinStart(_)));
@@ -1371,7 +1371,7 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
         "c alone clears nothing"
     );
     h.state.menu_key(crate::keys::KEY_Return);
-    assert!(h.state.menus.is_empty(), "Enter runs it");
+    assert!(h.state.menus.is_empty());
     let text = std::fs::read_to_string(&xbel).unwrap();
     assert!(!text.contains("<bookmark "), "the xbel holds no bookmark: {text}");
     assert_eq!(labels(&mut h), [("(Empty)".to_string(), false)]);
@@ -1517,7 +1517,7 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     h.pointer_to(f64::from(x), f64::from(y));
     h.button(BTN_RIGHT, true);
     h.button(BTN_RIGHT, false);
-    assert_eq!(h.state.menus.len(), 2, "the file's menu opens over Recent Items");
+    assert_eq!(h.state.menus.len(), 2);
     let names: Vec<String> = labels_at(&h, 1).into_iter().map(|(l, _)| l).collect();
     assert_eq!(names, ["Open", "Open file location", "Remove from this list"]);
     h.state.menu_hover(0, Some(0));
@@ -1529,7 +1529,7 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
         !text.contains("a.txt") && text.contains("b.txt"),
         "only a.txt leaves the xbel: {text}"
     );
-    assert_eq!(h.state.menus.len(), 1, "Recent Items stays open");
+    assert_eq!(h.state.menus.len(), 1);
     let names: Vec<String> = labels_at(&h, 0).into_iter().map(|(l, _)| l).collect();
     assert_eq!(names, ["b.txt", "Clear Recent Items"], "relisted without it");
 
@@ -1543,7 +1543,7 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     let clear = h.state.menus[0].items.len() - 1;
     h.state.set_menu_hover(0, Some(clear));
     h.state.menu_key(keys::KEY_Menu);
-    assert_eq!(h.state.menus.len(), 1, "Clear Recent Items has no menu");
+    assert_eq!(h.state.menus.len(), 1);
     let output = h.state.menus[0].output.clone();
     h.state.scene.remove_output(&output);
     h.state.set_menu_hover(0, Some(0));
@@ -2039,7 +2039,7 @@ fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() 
     assert_eq!(rows, [open.clone(), open, None, Some(StartRow::FolderProperties(home))]);
     h.state.close_menu();
     let (_, rows) = right_click(&mut h, "Run...");
-    assert!(rows.is_empty() && h.state.menus.is_empty(), "Run has no menu");
+    assert!(rows.is_empty() && h.state.menus.is_empty());
     assert!(h.state.start_panel.is_some());
 }
 
@@ -2064,8 +2064,8 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
     assert_eq!(v.model.query(), "e", "and types nothing");
     tap(&mut h, KEY_R);
     h.key(META, false);
-    assert!(h.state.start_panel.is_none(), "Super+R closes the panel");
-    assert_eq!(h.state.dialogs.views.len(), 1, "and opens Run");
+    assert!(h.state.start_panel.is_none());
+    assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
 /// The Blue menu opened by the Start key or by Enter on the focused Start button underlines its
@@ -2186,7 +2186,7 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
         !std::fs::read_to_string(&xbel).unwrap().contains("notes.txt"),
         "the bookmark Mail alone used is gone"
     );
-    assert!(notes.exists(), "the file itself stays");
+    assert!(notes.exists());
 }
 
 #[test]
@@ -2235,7 +2235,7 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
     crate::spawn::record();
     tap(&mut h, KEY_ENTER);
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
-    assert!(h.state.start_panel.is_none(), "it closes the panel");
+    assert!(h.state.start_panel.is_none());
 }
 
 #[test]
@@ -2268,19 +2268,11 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
         (Some(ResultKind::Settings), Some(Setting::Page(repriseconf::pages::Page::Display))),
         "the Display page leads a program with Display only as a keyword"
     );
-    assert_eq!(
-        first(&mut h, "resolution").0,
-        Some(ResultKind::Programs),
-        "a page found by a keyword stays under the programs"
-    );
+    assert_eq!(first(&mut h, "resolution").0, Some(ResultKind::Programs));
     let mut calibrator = app("Display Calibrator", "Utility");
     calibrator.id = "calibrator.desktop".parse().unwrap();
     h.state.app_index.push(calibrator);
-    assert_eq!(
-        first(&mut h, "display").0,
-        Some(ResultKind::Programs),
-        "a program found by its name stays first"
-    );
+    assert_eq!(first(&mut h, "display").0, Some(ResultKind::Programs));
 }
 
 #[test]
@@ -2624,7 +2616,7 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     assert!(matches!(h.state.scene_hit(inside.into()), crate::input::Hit::StartPanel { .. }));
     h.state.close_start_panel();
     assert_eq!(h.state.popup_fades.leaving(), [tree]);
-    assert!(h.state.start_backdrop.is_none(), "its glass stays while it fades");
+    assert!(h.state.start_backdrop.is_none());
     assert!(
         !matches!(h.state.scene_hit(inside.into()), crate::input::Hit::StartPanel { .. }),
         "a click on it goes to what is under it"
@@ -2642,7 +2634,7 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     let tree = v.tree;
     assert!(!h.state.start_backing.is_empty(), "kept while it is open");
     h.state.close_start_panel();
-    assert!(h.state.start_backing.is_empty(), "and dropped as it closes");
+    assert!(h.state.start_backing.is_empty());
     crate::animclock::step(&mut h.state, late());
     assert_eq!(h.state.scene.opacity(tree), None, "gone at its end");
     assert!(h.state.start_backdrop.is_some(), "its glass is kept for the next open");

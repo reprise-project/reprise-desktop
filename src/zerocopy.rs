@@ -916,7 +916,7 @@ mod tests {
         commit(&mut cache, &a, true);
         assert!(cache.released.is_empty(), "a commit without a new buffer keeps a held");
         commit(&mut cache, &b, false);
-        assert_eq!(cache.released.len(), 1, "a is released once b replaces it");
+        assert_eq!(cache.released.len(), 1);
         assert!(*cache.released[0] == s.buffers[0].1);
     }
 
@@ -957,7 +957,7 @@ mod tests {
         s.buffers[0].0.destroy();
         s.h.roundtrip(&mut s.c);
         cache.commit(&s.surface, Some(&b), false, |_| Ok(texture(&mut made)));
-        assert!(made[0].upgrade().is_none(), "a's texture goes with a");
+        assert!(made[0].upgrade().is_none());
         assert!(made[1].upgrade().is_some(), "b's stays");
     }
 
@@ -1001,7 +1001,7 @@ mod tests {
         cache.commit(&s.surface, Some(&a), false, |_| Ok(texture(&mut made)));
         cache.set_copy(&s.surface.id(), texture(&mut copies));
         cache.clear();
-        assert_eq!(cache.released.len(), 1, "the held buffer is released");
+        assert_eq!(cache.released.len(), 1);
         assert!(made[0].upgrade().is_none(), "the wrapped texture goes");
         assert!(copies[0].upgrade().is_none(), "the surface's copy goes");
         assert!(!cache.shows(&s.surface.id()));
@@ -1020,7 +1020,7 @@ mod tests {
         s.h.roundtrip(&mut s.c);
         assert!(made[0].upgrade().is_some(), "kept until the buffer goes");
         cache.prune();
-        assert!(made[0].upgrade().is_none(), "a's texture goes with a");
+        assert!(made[0].upgrade().is_none());
     }
 
     #[test]
@@ -1099,7 +1099,7 @@ mod tests {
         pins.add(1, CLIENT_BUDGET - 10);
         assert!(pins.fits(&1, 10));
         assert!(!pins.fits(&1, 11), "past the client's share");
-        assert!(pins.fits(&2, CLIENT_BUDGET), "another client has its own");
+        assert!(pins.fits(&2, CLIENT_BUDGET));
         for client in 2..=4 {
             pins.add(client, CLIENT_BUDGET);
         }

@@ -205,7 +205,7 @@ fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
         ))
     };
     let (app, image) = shown(String::new());
-    assert_eq!(app.len(), NOTIFY_SIZES.len(), "the named icon is the app icon");
+    assert_eq!(app.len(), NOTIFY_SIZES.len());
     assert!(image.sources.is_empty(), "and no picture");
     let (app, image) = shown(blue_svg("named"));
     assert_eq!(app.len(), NOTIFY_SIZES.len());
@@ -382,7 +382,7 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     item.attention.name = Some("peer".into());
     item.overlay.name = Some("peer".into());
     decode(&mut item);
-    assert_eq!(item.attention.named.len(), drawn.len(), "the attention name decodes too");
+    assert_eq!(item.attention.named.len(), drawn.len());
     assert_eq!(item.overlay.named.len(), drawn.len(), "and the overlay's");
 
     item.icon.pixmaps = item_pixmaps(&[(1, 1, &[255u8, 255, 0, 0][..])], &drawn).into();
@@ -918,7 +918,7 @@ fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
         };
         futures_lite::future::or(busy, serve).await;
     });
-    assert_eq!(titles.load(Ordering::Relaxed), 1, "the Title read reached the item");
+    assert_eq!(titles.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -926,7 +926,7 @@ fn a_burst_of_changes_reads_the_item_once() {
     let (reads, updates) = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
+        assert!(matches!(added, Some(TrayEvent::Added(_))));
         for _ in 0..10 {
             let key = ":1.1/answering".to_string();
             h.wakes.send(Wake::ItemChanged(key)).await.unwrap();
@@ -944,7 +944,7 @@ fn a_change_during_the_first_read_reads_the_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/changing").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
+        assert!(matches!(added, Some(TrayEvent::Added(_))));
         reads_after(h, 2).await
     });
     assert_eq!(reads, 2, "the NewTitle sent during the first read gets a second read");
@@ -955,7 +955,7 @@ fn new_icon_sizes_read_every_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
+        assert!(matches!(added, Some(TrayEvent::Added(_))));
         let sizes = TrayCommand::IconSizes(vec![16, 24]);
         h.wakes.send(Wake::Command(sizes)).await.unwrap();
         reads_after(h, 2).await
@@ -987,7 +987,7 @@ fn the_first_app_index_reads_every_item_again_and_a_later_one_does_not() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
+        assert!(matches!(added, Some(TrayEvent::Added(_))));
         let apps = TrayCommand::Apps(index("mailer"));
         h.wakes.send(Wake::Command(apps)).await.unwrap();
         let first = reads_after(h, 2).await;
@@ -1003,7 +1003,7 @@ fn every_change_signal_reads_the_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let added = next_event(&h.events, CEILING).await;
-        assert!(matches!(added, Some(TrayEvent::Added(_))), "the item is added");
+        assert!(matches!(added, Some(TrayEvent::Added(_))));
         let mut reads = Vec::new();
         let signals = ["NewIcon", "NewTitle", "NewStatus", "NewToolTip", "NewMenu"];
         for (signal, n) in signals.into_iter().zip(2..) {
@@ -1040,11 +1040,7 @@ fn only_its_sender_replaces_or_closes_a_balloon() {
     };
     let a = senders.claim(":1.7", Some(7), "mail", 0, false, &mut fresh);
     assert_eq!(a, 1, "a new balloon gets a fresh id");
-    assert_eq!(
-        senders.claim(":1.7", Some(7), "mail", a, false, &mut fresh),
-        a,
-        "its sender replaces it"
-    );
+    assert_eq!(senders.claim(":1.7", Some(7), "mail", a, false, &mut fresh), a);
     assert_eq!(
         senders.claim(":1.8", Some(8), "chat", a, true, &mut fresh),
         2,
@@ -1923,7 +1919,7 @@ fn a_flatpak_items_icon_path_opens_inside_its_sandbox() {
     assert_eq!(colour, Some(BLUE), "a name under IconThemePath in the sandbox");
     let on_host = icons.join("hicolor/16x16/apps/org.example.App.svg");
     let (colour, _) = named_colour(&bus, ids(), on_host.to_str().unwrap(), "");
-    assert_eq!(colour, None, "a host path is not the sandbox's");
+    assert_eq!(colour, None);
 }
 
 #[test]
@@ -2236,7 +2232,7 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
         }
         (lp.items[&key].icon.named.clone(), reads)
     });
-    assert_eq!(named, picture, "the icons shown are kept");
+    assert_eq!(named, picture);
     assert_eq!(reads, 2, "one read, then one read again");
     assert!(
         events.try_iter().all(|e| !matches!(e, TrayEvent::Updated(_))),
@@ -2302,7 +2298,7 @@ fn a_removed_items_read_never_reaches_it() {
         )
         .await;
     });
-    assert_eq!(titles.load(Ordering::Relaxed), 0, "no Title read");
+    assert_eq!(titles.load(Ordering::Relaxed), 0);
 }
 
 /// Clients' links to a bus daemon through this process. [`Relay::cut`] ends one as dbus-broker
@@ -2846,7 +2842,7 @@ fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program(
         [denied("not Explorer"), denied("not the password agent")],
         "a host program other than theirs"
     );
-    assert!(received.try_recv().is_err(), "and starts nothing");
+    assert!(received.try_recv().is_err());
 }
 
 #[test]
@@ -2874,7 +2870,7 @@ fn a_saver_preview_runs_with_its_own_options_and_folder() {
     assert!(!saver.options.cycle_colors);
     let pictures =
         saver_preview(reprisebus::tray::SaverPreview { folder: String::new(), ..p.clone() });
-    assert_eq!(pictures.unwrap().folder, None, "no folder is Pictures");
+    assert_eq!(pictures.unwrap().folder, None);
     assert!(
         saver_preview(reprisebus::tray::SaverPreview { name: "aquarium".into(), ..p }).is_err()
     );

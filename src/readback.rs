@@ -334,7 +334,7 @@ mod tests {
         pool.give(key(4, 4), 2, t);
         assert_eq!(pool.take(key(4, 4)), Some(2), "the one freed last");
         assert_eq!(pool.take(key(4, 4)), Some(1));
-        assert_eq!(pool.take(key(4, 4)), None, "taken items leave the pool");
+        assert_eq!(pool.take(key(4, 4)), None);
     }
 
     #[test]

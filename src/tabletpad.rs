@@ -764,7 +764,7 @@ mod tests {
     fn a_strip_steps_up_toward_its_top() {
         let mut d = Dial::default();
         assert_eq!(d.strip(0.5, STRIP_STEP), 0);
-        assert_eq!(d.strip(0.29, STRIP_STEP), 2, "up the strip is up");
+        assert_eq!(d.strip(0.29, STRIP_STEP), 2);
         assert_eq!(d.strip(0.62, STRIP_STEP), -3);
         assert_eq!(d.strip(-1.0, STRIP_STEP), 0);
         assert_eq!(d.strip(0.0, STRIP_STEP), 0);

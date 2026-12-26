@@ -56,7 +56,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
         c.side.key_log
     );
     let seat = h.state.keyboard();
-    assert!(!seat.modifier_state().shift, "the seat holds no Shift");
+    assert!(!seat.modifier_state().shift);
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn in_lock_mode_the_physical_pointer_stays_on_the_physical_outputs() {
     let seat = h.state.pointer_location();
     h.pointer_to(2500.0, 300.0);
     assert_eq!(h.state.console.pointer, (1919.0, 300.0).into());
-    assert_eq!(h.state.pointer_location(), seat, "the seat pointer stays");
+    assert_eq!(h.state.pointer_location(), seat);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn remote_activity_does_not_wake_the_physical_monitors_in_lock_mode() {
     let (mut h, _portal, _lock) = in_lock_mode_with(config);
     h.run_for(2500);
     assert!(crate::idle::console_dark(&h.state), "the panel goes off at 2 s");
-    assert!(h.state.idle.steps.screen_off, "so do the remote screens");
+    assert!(h.state.idle.steps.screen_off);
     h.from(InputSource::Remote, crate::idle::notify_activity);
     assert!(!h.state.idle.steps.screen_off, "the remote screens wake");
     assert!(crate::idle::console_dark(&h.state), "the panel stays off");
@@ -261,7 +261,7 @@ fn a_mouse_keys_direction_held_at_lock_mode_start_stops_moving_the_remote_pointe
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let at = h.state.pointer_location();
     h.run_for(600);
-    assert_eq!(h.state.pointer_location(), at, "the remote pointer stays");
+    assert_eq!(h.state.pointer_location(), at);
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn a_sticky_modifier_latched_at_lock_mode_start_never_reaches_the_remote() {
     assert_ne!(h.state.xkb_mask().0.latched, 0, "Shift latched");
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let seat = h.state.keyboard();
-    assert!(!seat.modifier_state().shift, "the seat holds no Shift");
+    assert!(!seat.modifier_state().shift);
     let (mut c, _) = remote_window(&mut h);
     h.remote_key(KEY_A, true);
     h.remote_key(KEY_A, false);

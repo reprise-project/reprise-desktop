@@ -226,7 +226,7 @@ mod tests {
         let (h, a, b) = copied((1920, 1080));
         assert_eq!(h.state.layout_box(Some(&b)), h.state.layout_box(Some(&a)));
         assert_eq!(h.state.own_outputs(), std::slice::from_ref(&a));
-        assert_eq!(h.state.bars.len(), 1, "the copy has no taskbar of its own");
+        assert_eq!(h.state.bars.len(), 1);
         assert_eq!(h.state.fitted_source(&b), None, "same size: drawn as it is");
         assert_eq!(
             h.state.usable_area(Some(&b)),
@@ -281,7 +281,7 @@ mod tests {
         };
         assert_eq!(asked(&a, Ask::Scene), ["DP-1", "DP-2"]);
         assert_eq!(asked(&a, Ask::Content), ["DP-1", "DP-2"]);
-        assert_eq!(asked(&a, Ask::Glass), ["DP-1"], "each output has its own glass");
+        assert_eq!(asked(&a, Ask::Glass), ["DP-1"]);
         assert_eq!(asked(&b, Ask::Scene), ["DP-2"]);
     }
 
@@ -398,7 +398,7 @@ mod tests {
         let (_, plain) = frame(&mut h);
         crate::nightlight::tint::set(&a, Some([1.0, 0.5, 0.25]));
         let (ids, under_source) = frame(&mut h);
-        assert_eq!(under_source, plain, "the source's night light stays off the copy");
+        assert_eq!(under_source, plain);
         assert_eq!(ids.len(), 1, "the fitted frame alone");
         crate::nightlight::tint::set(&b, Some([1.0, 0.5, 0.25]));
         let own = crate::nightlight::tint::element(&b, (0, 0).into()).unwrap();
@@ -504,11 +504,7 @@ mod tests {
     fn outputs_at_one_top_left_copy_the_primary_else_the_first() {
         let places = [(0, 0), (0, 0), (1920, 0), (0, 0)];
         assert_eq!(sources(&places, None), [None, Some(0), None, Some(0)]);
-        assert_eq!(
-            sources(&places, Some(3)),
-            [Some(3), Some(3), None, None],
-            "the primary is copied"
-        );
+        assert_eq!(sources(&places, Some(3)), [Some(3), Some(3), None, None]);
         assert_eq!(
             sources(&places, Some(2)),
             [None, Some(0), None, Some(0)],

@@ -687,7 +687,7 @@ mod tests {
         let loaded = h.state.text.face_stamp();
         h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
         h.until("the popup is drawn again", |s| drawn(s).iter().any(|&p| p != 0));
-        assert!(h.state.text.face_stamp() != loaded, "the fonts were loaded again");
+        assert!(h.state.text.face_stamp() != loaded);
         let v = h.state.calendar.view.as_ref().expect("the popup");
         let scale = v.drawn.as_ref().expect("drawn").scale;
         let theme = h.state.config.theme.scaled(scale);
@@ -735,7 +735,7 @@ mod tests {
         let m = model(&h.state);
         assert_ne!((m.year, m.month), (today.0, today.1), "a month on");
         assert_eq!(m.day, Some(1), "the 1st of a month without today");
-        assert_eq!(m.agenda.unwrap().day, (m.year, m.month, 1), "the list follows");
+        assert_eq!(m.agenda.unwrap().day, (m.year, m.month, 1));
         key(&mut h.state, KEY_Home);
         let m = model(&h.state);
         assert_eq!((m.year, m.month, m.day), (today.0, today.1, Some(today.2)));
@@ -851,7 +851,7 @@ mod tests {
         key(&mut h.state, KEY_ISO_Left_Tab);
         let m = model(&h.state);
         assert_eq!(m.stop, PopupStop::Settings);
-        assert_eq!(m.popup_activate(), Some(PopupHit::Settings), "Enter clicks the link");
+        assert_eq!(m.popup_activate(), Some(PopupHit::Settings));
     }
 
     #[test]
@@ -861,7 +861,7 @@ mod tests {
         let bar = h.state.bars[0].tree;
         open(&mut h.state, bar);
         crate::consent::tests::open_location_prompt(&mut h);
-        assert!(!is_open(&h.state), "the prompt closed the popup");
+        assert!(!is_open(&h.state));
         crate::consent::tests::arm(&mut h);
         h.tap_key(KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape reached the prompt");
@@ -876,7 +876,7 @@ mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         assert_eq!(h.state.focused, Some(prompt.id));
-        assert!(!is_open(&h.state), "the prompt closed the popup");
+        assert!(!is_open(&h.state));
         h.tap_key(KEY_A);
         h.roundtrip(&mut p);
         assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
@@ -897,7 +897,7 @@ mod tests {
         assert!(is_open(&h.state));
         // A trusted activation.
         h.state.focus_window(other.id);
-        assert!(!is_open(&h.state), "taking the keyboard closed the popup");
+        assert!(!is_open(&h.state));
     }
 
     #[test]
@@ -928,11 +928,11 @@ mod tests {
         }];
         refresh(&mut h.state);
         assert_eq!(h.state.calendar.asked, 2);
-        assert_eq!(program(&h.state), None, "a read picks nothing");
+        assert_eq!(program(&h.state), None);
         open(&mut h.state, bar);
         assert_eq!(program(&h.state).as_ref().map(|p| p.as_str()), Some(GNOME_CALENDAR));
         let opens = h.state.calendar.view.as_ref().unwrap().model.agenda.as_ref().unwrap().opens;
-        assert!(opens, "its events open the program");
+        assert!(opens);
     }
 
     #[test]
@@ -1012,11 +1012,11 @@ mod tests {
         assert_eq!((m.today, m.year, m.month), (Some((2027, 2, 1)), 2027, 2));
         let mut browsed = popup(2027, 3, None);
         assert_eq!(turn_day(&mut browsed, (2027, 2, 1)), Some(true));
-        assert_eq!((browsed.year, browsed.month), (2027, 3), "a month browsed to stays");
+        assert_eq!((browsed.year, browsed.month), (2027, 3));
         let mut focused = popup(2027, 1, Some(12));
         focused.agenda = Some(Agenda::new((2027, 1, 12), false));
-        assert_eq!(turn_day(&mut focused, (2027, 2, 1)), Some(false), "day 12 stays listed");
-        assert_eq!((focused.month, focused.day), (1, Some(12)), "a focused day stays");
+        assert_eq!(turn_day(&mut focused, (2027, 2, 1)), Some(false));
+        assert_eq!((focused.month, focused.day), (1, Some(12)));
         let mut on_today = popup(2027, 1, Some(31));
         assert_eq!(
             turn_day(&mut on_today, (2027, 2, 1)),

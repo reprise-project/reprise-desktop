@@ -811,16 +811,16 @@ mod tests {
         assert!(h.state.shots.waiting.is_none(), "the second cancels it, whatever the delay");
         h.state.config.screenshot.delay = 1;
         h.state.shoot(Take::Content);
-        assert!(h.state.shots.waiting.is_some(), "the third waits again");
+        assert!(h.state.shots.waiting.is_some());
         assert!(shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shots.taken, [], "nothing is taken before the delay");
         h.run_for(1100);
-        assert_eq!(h.state.shots.taken, [Take::Content], "only the third is taken");
+        assert_eq!(h.state.shots.taken, [Take::Content]);
         assert!(!shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shot_countdown(), None);
         h.state.config.screenshot.delay = 0;
         h.state.shoot(Take::Screen);
-        assert_eq!(h.state.shots.taken, [Take::Content, Take::Screen], "no delay takes it now");
+        assert_eq!(h.state.shots.taken, [Take::Content, Take::Screen]);
     }
 
     #[test]
@@ -829,12 +829,12 @@ mod tests {
         h.state.config.screenshot.delay = 1;
         h.state.shoot(Take::Content);
         crate::lockview::lock(&mut h.state);
-        assert!(h.state.shots.waiting.is_none(), "the lock cancels it");
+        assert!(h.state.shots.waiting.is_none());
         h.state.shoot(Take::Screen);
         assert!(h.state.shots.waiting.is_some(), "a shot armed under the lock waits");
         h.run_for(1100);
         assert!(h.state.shots.waiting.is_none());
-        assert_eq!(h.state.shots.taken, [], "nothing is taken under the lock");
+        assert_eq!(h.state.shots.taken, []);
     }
 
     #[test]

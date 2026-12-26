@@ -620,7 +620,7 @@ mod tests {
         let r = place(SCREEN, Edge::Right, 60);
         let area = usable(SCREEN, &r);
         let icon = Rect::new(762, 500, 16, 16);
-        assert_eq!(bar_popup(&r, icon, (180, 60), area), (560, 500), "left of the bar");
+        assert_eq!(bar_popup(&r, icon, (180, 60), area), (560, 500));
     }
 
     #[test]

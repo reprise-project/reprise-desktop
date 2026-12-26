@@ -280,7 +280,7 @@ mod tests {
         reload(&mut h, false);
         assert_eq!(h.state.saved_primary(), Some("DP-2"), "a place edit");
         reload(&mut h, true);
-        assert_eq!(h.state.saved_primary(), Some("DP-1"), "primary = true moved");
+        assert_eq!(h.state.saved_primary(), Some("DP-1"));
     }
 
     #[test]

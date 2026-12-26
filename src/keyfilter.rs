@@ -901,7 +901,7 @@ mod tests {
         let (v, fx) = f.key(key(A, true), 100);
         assert_eq!(v, Verdict::Pass);
         assert!(fx.mods_changed);
-        assert_eq!(f.latched(), 0, "the latch goes with the key");
+        assert_eq!(f.latched(), 0);
         f.key(key(A, false), 150);
         f.key(key(B, true), 200);
         assert_eq!(f.latched(), 0, "b is plain");
@@ -915,7 +915,7 @@ mod tests {
         assert_eq!((f.latched(), f.locked()), (0, MOD_LOGO));
         f.key(key(A, true), 200);
         f.key(key(A, false), 250);
-        assert_eq!(f.locked(), MOD_LOGO, "a key leaves a lock");
+        assert_eq!(f.locked(), MOD_LOGO);
         tap(&mut f, SUPER, 300);
         assert_eq!((f.latched(), f.locked()), (0, 0));
     }
@@ -995,7 +995,7 @@ mod tests {
         assert_eq!(f.key(key(A, true), 0).0, Verdict::Swallow);
         assert_eq!(f.deadline(), Some(500));
         assert_eq!(f.key(key(A, false), 300).0, Verdict::Swallow);
-        assert_eq!(f.deadline(), None, "the tap is gone");
+        assert_eq!(f.deadline(), None);
         assert!(f.tick(600).accept.is_empty());
 
         assert_eq!(f.key(key(B, true), 1000).0, Verdict::Swallow);
@@ -1086,7 +1086,7 @@ mod tests {
         f.key(key(A, true), 1000);
         assert_eq!(f.latched(), MOD_CTRL);
         assert_eq!(f.deadline(), Some(1300), "a waits");
-        assert!(f.reset(), "the latch went");
+        assert!(f.reset());
         assert_eq!((f.latched(), f.deadline()), (0, None));
         assert_eq!(f.config(), &cfg);
         assert_eq!(f.key(key(A, true), 1100).0, Verdict::Swallow, "a waits anew");
@@ -1283,7 +1283,7 @@ mod tests {
         f.key(key(ALT, true), 0);
         f.key(key(LSHIFT, true), 10);
         let (v, fx) = f.key(key(NUMLOCK, true), 20);
-        assert_eq!(v, Verdict::Swallow, "Num Lock stays as it was");
+        assert_eq!(v, Verdict::Swallow);
         assert_eq!(fx.notice, Some(Notice::Prompt(Aid::MouseKeys)));
         assert_eq!(f.key(key(NUMLOCK, false), 60).0, Verdict::Swallow);
         f.key(key(LSHIFT, false), 70);
@@ -1532,7 +1532,7 @@ mod tests {
         assert_eq!(buttons, [("&Yes", true), ("&No", true), ("&Settings...", false)]);
         type_s(&mut h);
         assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
-        assert_eq!(h.state.dialogs.views.len(), 1, "the question stays");
+        assert_eq!(h.state.dialogs.views.len(), 1);
     }
 
     #[test]
@@ -1551,7 +1551,7 @@ mod tests {
         let mut h = asked_for_sticky_keys(crate::compositor::Host::Bare);
         type_s(&mut h);
         assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);
-        assert!(h.state.dialogs.views.is_empty(), "the question closes");
+        assert!(h.state.dialogs.views.is_empty());
     }
 
     /// Evdev codes, as `Harness::key` takes them.

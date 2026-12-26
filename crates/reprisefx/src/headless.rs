@@ -47,7 +47,7 @@ mod tests {
         let renderer = super::renderer();
         let display = Arc::downgrade(&renderer.egl_context().display().get_display_handle());
         drop(renderer);
-        assert!(display.upgrade().is_some(), "the display is still up with no renderer on it");
+        assert!(display.upgrade().is_some());
         let again = super::renderer();
         assert!(
             Arc::ptr_eq(

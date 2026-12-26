@@ -525,7 +525,7 @@ mod tests {
         assert!(!raise(&mut h, chars_window), "the pick is used up");
 
         h.state.picked_provider(&chars(), &Open::Result(meta(None)));
-        assert!(raise(&mut h, chars_window), "a result raises it too");
+        assert!(raise(&mut h, chars_window));
     }
 
     #[test]

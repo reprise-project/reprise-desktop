@@ -28,23 +28,23 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.pointer_to(4.0, 764.0);
-    assert!(h.state.bars[0].start_hot, "Start under the pointer");
+    assert!(h.state.bars[0].start_hot);
     let mut top = h.state.config.clone();
     top.taskbar.position = reprisekit::taskbar::Edge::Top;
     crate::configwatch::reload(&mut h.state, top);
     h.dispatch();
-    assert!(!h.state.bars[0].start_hot, "Start moved out from under the pointer");
+    assert!(!h.state.bars[0].start_hot);
     h.pointer_to(4.0, 4.0);
     let mut bottom = h.state.config.clone();
     bottom.taskbar.position = reprisekit::taskbar::Edge::Bottom;
     crate::configwatch::reload(&mut h.state, bottom);
     h.dispatch();
-    assert!(!h.state.bars[0].start_hot, "Start moved away again");
+    assert!(!h.state.bars[0].start_hot);
     let mut top = h.state.config.clone();
     top.taskbar.position = reprisekit::taskbar::Edge::Top;
     crate::configwatch::reload(&mut h.state, top);
     h.dispatch();
-    assert!(h.state.bars[0].start_hot, "Start moved in under the still pointer");
+    assert!(h.state.bars[0].start_hot);
 }
 
 /// A Glass bar with the pointer just moved onto its one task button.
@@ -69,7 +69,7 @@ fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
     let draws = h.state.bars[0].draws;
     h.run_for(u64::from(h.state.config.effects.hover_in_ms) + 200);
     let bar = &h.state.bars[0];
-    assert!(!bar.spot_fading, "the spot ends whole");
+    assert!(!bar.spot_fading);
     assert!(
         bar.draws > draws + 2,
         "the tick redrew the bar as it faded: {} draws",
@@ -409,7 +409,7 @@ mod per_bar {
         );
         h.state.set_minimized(one.id, true);
         h.dispatch();
-        assert_eq!(at(&h).1, ["one", "two"], "a minimized window keeps its screen");
+        assert_eq!(at(&h).1, ["one", "two"]);
     }
 
     fn bar_outputs(h: &Harness) -> Vec<String> {
@@ -511,7 +511,7 @@ mod per_bar {
         let (mut h, _c, _t) = two_outputs("[taskbar]\nall_displays = false");
         let one = output(&h, "TEST-1");
         let area = h.state.usable_area(Some(&one));
-        assert!(area.height < 768, "TEST-1 keeps its bar");
+        assert!(area.height < 768);
         let (_portal, _lock) =
             h.begin_lock_mode(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
         h.dispatch();
@@ -668,7 +668,7 @@ fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_fami
     );
     let mut sheet_only = h.connect();
     let sheet = h.map_dialog(&mut sheet_only, "explorer", None, HELP_DIALOG_TAG, (300, 400));
-    assert!(h.state.task_windows().contains(&sheet.id), "the sheet has one");
+    assert!(h.state.task_windows().contains(&sheet.id));
 
     let (mut editor, doc) = h.client("notepad", 400, 300);
     let save = h.map_dialog(&mut editor, "notepad", None, PROMPT_TAG, (250, 100));
@@ -878,10 +878,7 @@ fn a_button_that_becomes_a_group_while_held_opens_no_list_on_the_release() {
     let two = h.map_toplevel(&mut c, "test.app", 300, 200).id;
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
-    assert!(
-        (h.state.bars[0].slots.iter()).any(|s| s.windows == [one, two]),
-        "one button holds both windows"
-    );
+    assert!((h.state.bars[0].slots.iter()).any(|s| s.windows == [one, two]));
     let at = centre(h.state.task_button_rect(one).expect("the group's button"));
     h.pointer_to(at.0, at.1);
     h.button(crate::harness::LEFT, false);
@@ -915,7 +912,7 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     h.click(at.0, at.1);
     assert!(h.state.win(two).unwrap().minimized, "a click minimizes the active window");
     drag_off(&mut h, (900.0, 600.0));
-    assert!(h.state.win(two).unwrap().minimized, "a drag off leaves it minimized");
+    assert!(h.state.win(two).unwrap().minimized);
     h.click(at.0, at.1);
     assert!(!h.state.win(two).unwrap().minimized, "a click restores it");
     assert_eq!(h.state.active_task_window(), Some(two));
@@ -959,7 +956,7 @@ fn the_orb_goes_with_its_bar_as_it_hides() {
     assert_eq!(orb(&h), (true, Some(1.0)), "over the shown bar");
     h.pointer_to(512.0, 300.0);
     h.run_for(crate::autohide::HIDE_DELAY.as_millis() as u64 + 400);
-    assert_eq!(h.state.bar_hide.drawn(&output), 1.0, "the bar hid");
+    assert_eq!(h.state.bar_hide.drawn(&output), 1.0);
     assert_eq!(orb(&h), (false, Some(0.0)));
 }
 
@@ -1125,7 +1122,7 @@ fn a_pinned_drag_dropped_on_a_pager_number_leaves_every_desktops_order_as_it_was
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
     assert_eq!(h.state.win(far).unwrap().desktop, 2, "dropped");
-    assert_eq!(boxed(&h), box_place, "the box keeps its place");
+    assert_eq!(boxed(&h), box_place);
     h.state.move_to_desktop(&[far, away], 0);
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
@@ -1222,8 +1219,8 @@ fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     c.destroy(two);
     h.roundtrip(&mut c);
     h.dispatch();
-    assert_eq!(h.state.bars[0].pager_drop, None, "its window closed");
-    assert_eq!(drawn_pager_drop(&h), None, "its window closed");
+    assert_eq!(h.state.bars[0].pager_drop, None);
+    assert_eq!(drawn_pager_drop(&h), None);
     h.button(crate::harness::LEFT, false);
 }
 
@@ -1389,7 +1386,7 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
     let r = m.layout.rows[1];
     let (rx, ry) = (f64::from(m.x + r.x + 8), f64::from(m.y + r.y + r.height / 2));
     h.pointer_to(rx, ry);
-    assert_eq!(h.state.menus[0].hovered, Some(1), "the row under the pointer lights");
+    assert_eq!(h.state.menus[0].hovered, Some(1));
     h.button(crate::harness::LEFT, false);
     assert_eq!(
         h.state.menu_root(),
@@ -1554,13 +1551,10 @@ fn a_pager_under_a_fullscreen_window_takes_no_drop() {
         .position(|b| h.state.window_output(full.id) == Some(&b.output))
         .expect("the fullscreen window's bar");
     let to = pager_centre_on(&h, covered, 2);
-    assert!(
-        !matches!(
-            h.state.scene_hit(smithay::utils::Point::from(to)),
-            crate::input::Hit::Taskbar { .. }
-        ),
-        "the window covers the bar"
-    );
+    assert!(!matches!(
+        h.state.scene_hit(smithay::utils::Point::from(to)),
+        crate::input::Hit::Taskbar { .. }
+    ));
     let open = 1 - covered;
     let bar = &h.state.bars[open];
     let i = (bar.slots.iter())

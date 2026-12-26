@@ -818,7 +818,7 @@ mod tests {
         );
         save(&mut h, "[window_snapping]\ndistance = 20\n");
         assert_eq!(h.state.config.window_snapping.distance, 20, "the fix applies");
-        assert_eq!(h.state.config_notice, None, "a good save clears the notice");
+        assert_eq!(h.state.config_notice, None);
     }
 
     #[test]
@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(fresh(&mut shown, Some(broken.clone())), Some(broken.clone()));
         assert_eq!(fresh(&mut shown, Some(broken.clone())), None, "the same error");
         assert_eq!(fresh(&mut shown, Some(other.clone())), Some(other), "a new error");
-        assert_eq!(fresh(&mut shown, None), None, "a good read");
+        assert_eq!(fresh(&mut shown, None), None);
         assert_eq!(shown, None);
         assert_eq!(
             fresh(&mut shown, Some(broken.clone())),

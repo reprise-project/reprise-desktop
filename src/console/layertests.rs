@@ -66,7 +66,7 @@ fn in_lock_mode_a_layer_surface_naming_a_console_output_opens_under_the_remote_p
     let mut late = h.connect();
     let remote_1 = h.bound_output(&late, "REMOTE-1");
     h.map_exclusive_layer_on(&mut late, Some(&remote_1), Layer::Top);
-    assert_eq!(last_layer(&h).0, "REMOTE-1", "a named Remote output keeps it");
+    assert_eq!(last_layer(&h).0, "REMOTE-1");
 }
 
 #[test]
@@ -96,9 +96,9 @@ fn a_console_layer_surface_from_before_lock_mode_never_takes_the_remote_keyboard
     let mut console = h.connect();
     let (wl, console_layer) = h.map_exclusive_layer_on(&mut console, None, Layer::Overlay);
     let held = last_layer_wl(&h);
-    assert_eq!(keyboard(&h), Some(held.clone()), "it holds the keyboard");
+    assert_eq!(keyboard(&h), Some(held.clone()));
     let (_portal, _lock) = begin(&mut h);
-    assert_ne!(keyboard(&h), Some(held.clone()), "lock mode takes it");
+    assert_ne!(keyboard(&h), Some(held.clone()));
 
     let mut c = h.connect();
     let (_, window) = remote_window(&mut h, &mut c);
@@ -140,7 +140,7 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
     let mut c = h.connect();
     let (_, window) = remote_window(&mut h, &mut c);
     let menu = h.panel_popup(&mut console, &panel, 120, 90, true);
-    assert_eq!(keyboard(&h), Some(window.clone()), "the menu's grab takes nothing");
+    assert_eq!(keyboard(&h), Some(window.clone()));
 
     console.side.key_log.clear();
     c.side.key_log.clear();
@@ -207,7 +207,7 @@ fn a_console_layer_surface_that_gave_up_the_keyboard_in_lock_mode_gets_none_back
     let window = h.state.win(t.id).unwrap().wl_surface().clone();
     let (wl, layer) = h.map_exclusive_layer_on(&mut console, None, Layer::Overlay);
     let held = last_layer_wl(&h);
-    assert_eq!(keyboard(&h), Some(held.clone()), "it holds the keyboard");
+    assert_eq!(keyboard(&h), Some(held.clone()));
     let (_portal, _lock) = begin(&mut h);
     assert_eq!(keyboard(&h), Some(window.clone()), "the remote side gets the window under it");
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -217,7 +217,7 @@ fn a_console_layer_surface_that_gave_up_the_keyboard_in_lock_mode_gets_none_back
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the console unlock ends lock mode");
-    assert_eq!(keyboard(&h), Some(window), "the window gets it");
+    assert_eq!(keyboard(&h), Some(window));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn a_console_layer_surface_gets_no_remote_pointer() {
     let mut console = h.connect();
     h.map_exclusive_layer(&mut console, Layer::Overlay);
     let held = last_layer_wl(&h);
-    assert_eq!(pointer(&h), Some(held.clone()), "it has the pointer");
+    assert_eq!(pointer(&h), Some(held.clone()));
     let (_portal, _lock) = begin(&mut h);
     assert_ne!(pointer(&h), Some(held.clone()), "lock mode takes it");
     for (x, y) in [(100.0, 100.0), (1919.0, 500.0), (2000.0, 100.0)] {
@@ -257,7 +257,7 @@ fn in_lock_mode_the_console_cover_draws_over_its_layer_surfaces() {
     h.map_exclusive_layer(&mut console, Layer::Overlay);
     let (_portal, _lock) = begin(&mut h);
     let l = h.state.layers_shell.surfaces.last().expect("a layer surface");
-    assert!(l.mapped && l.output.name() == "eDP-1", "it stays mapped on eDP-1");
+    assert!(l.mapped && l.output.name() == "eDP-1");
     let area = reprisescene::output_rect(&h.state.scene.outputs()[0]);
     let leaves = h.state.scene.leaves_in(area);
     assert!(

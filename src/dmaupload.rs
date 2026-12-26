@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(imported(Ok::<_, &str>(7), &uploads.refused), Some(7));
         assert!(!uploads.refused.load(Ordering::Relaxed), "an import taken keeps uploads on");
         assert_eq!(imported(Err::<u8, _>("refused"), &uploads.refused), None);
-        assert!(uploads.refused.load(Ordering::Relaxed), "a refused import stops uploads");
+        assert!(uploads.refused.load(Ordering::Relaxed));
         assert!(uploads.fill(&Canvas::new(4, 4)).is_none());
         assert!(
             uploads.device.lock().unwrap().is_none(),
@@ -499,7 +499,7 @@ mod tests {
         assert!(next > now + IDLE / 2 && next <= now + IDLE);
         assert!(matches!(uploads.expire(next), Expired::Now(Some(_))));
         assert!(uploads.device.lock().unwrap().is_none());
-        assert!(uploads.fill(&picture).is_some(), "another is opened");
+        assert!(uploads.fill(&picture).is_some());
         assert_eq!(opens(&mut lp), 2, "and the loop hears of it");
     }
 
@@ -518,7 +518,7 @@ mod tests {
             skipped("the driver made a buffer 131072 wide");
             return;
         }
-        assert!(!uploads.refused.load(Ordering::Relaxed), "one refused size leaves uploads on");
+        assert!(!uploads.refused.load(Ordering::Relaxed));
         assert!(uploads.fill(&Canvas::new(8, 8)).is_some(), "the next picture fills");
     }
 

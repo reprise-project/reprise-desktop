@@ -1795,7 +1795,7 @@ mod tests {
         );
         assert!(got[1].is_empty(), "nothing on the other output");
         let got = drawn(&mut h, Some(Spot::Window(2)));
-        assert!(got.iter().all(Vec::is_empty), "the same hover draws nothing");
+        assert!(got.iter().all(Vec::is_empty));
     }
 
     #[test]
@@ -2016,7 +2016,7 @@ mod tests {
         h.rescale(&o, 2.0);
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(v.model.drag.is_none());
-        assert!(v.drag_icon.is_none(), "its icon goes");
+        assert!(v.drag_icon.is_none());
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(0), "the release drops nothing");
     }
@@ -2067,7 +2067,7 @@ mod tests {
         h.pointer_to(dx, dy);
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(3));
-        assert_eq!(h.state.desktops.current, 0, "the desktop stays");
+        assert_eq!(h.state.desktops.current, 0);
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(!v.windows.contains(&one), "it left this desktop's grid");
         assert!(v.drag_icon.is_none());
@@ -2096,7 +2096,7 @@ mod tests {
         assert_eq!(h.state.cursor, cursor("move"));
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(0));
-        assert!(h.state.overview.view.is_some(), "nothing activates");
+        assert!(h.state.overview.view.is_some());
         assert_eq!(h.state.cursor, cursor("default"), "the drag's cursor goes");
         press_cell(&mut h, one);
         h.pointer_to(x, 2.0);
@@ -2111,7 +2111,7 @@ mod tests {
         let (x, y) = press_cell(&mut h, one);
         h.pointer_to(x + 5.0, y);
         h.button(BTN_LEFT, false);
-        assert!(h.state.overview.view.is_none(), "the overview closed");
+        assert!(h.state.overview.view.is_none());
         assert_eq!(h.state.focused, Some(one));
     }
 
@@ -2214,9 +2214,9 @@ mod tests {
         h.roundtrip(&mut c);
         h.dispatch();
         let v = h.state.overview.view.as_ref().unwrap();
-        assert!(!v.windows.contains(&one), "it closed");
+        assert!(!v.windows.contains(&one));
         assert!(v.model.drag.is_none());
-        assert!(v.drag_icon.is_none(), "its icon goes");
+        assert!(v.drag_icon.is_none());
     }
 
     #[test]
@@ -2276,7 +2276,7 @@ mod tests {
         assert_eq!(h.state.desktop_of(one), Some(1));
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert_eq!(v.windows, [one], "alone on the second desktop");
-        assert_eq!(v.model.selected, 0, "still selected");
+        assert_eq!(v.model.selected, 0);
     }
 
     #[test]
@@ -2413,9 +2413,9 @@ mod tests {
             assert!(c.heard_suspended(*t), "a hidden tab sleeps");
         }
         h.state.overview_activate(1);
-        assert!(h.state.overview.view.is_none(), "the overview closed");
+        assert!(h.state.overview.view.is_none());
         assert_eq!(h.state.focused, Some(shown));
-        assert_eq!(h.state.tabs.groups.shown_of(tabs[0].id), shown, "the same tab shows");
+        assert_eq!(h.state.tabs.groups.shown_of(tabs[0].id), shown);
     }
 
     #[test]
@@ -2563,7 +2563,7 @@ mod tests {
         assert_eq!((cut.w, cut.h), (a.0.max(b.0), a.1.max(b.1)));
         let stop = v.walls[0]._stop.flag();
         h.state.close_overview();
-        assert!(stop.load(Ordering::Relaxed), "closing stops it");
+        assert!(stop.load(Ordering::Relaxed));
         std::fs::remove_dir_all(&dir).ok();
     }
 

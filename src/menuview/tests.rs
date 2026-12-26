@@ -36,7 +36,7 @@ fn under_reduce_motion_the_start_panel_and_its_menus_open_whole() {
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
     h.dispatch();
-    assert!(h.state.start_panel.is_some(), "the Start panel is open");
+    assert!(h.state.start_panel.is_some());
     h.pointer_to(600.0, 100.0);
     assert!(h.state.open_edit_menu(Some((600, 100))));
     let menu = h.state.menus.first().expect("the edit menu is open");
@@ -96,9 +96,9 @@ fn a_row_waiting_on_an_icon_file_shows_its_cold_stand_in_once_that_lands() {
         MenuItem::Entry { icon, .. } => icon.clone().expect("the row's icon"),
         MenuItem::Separator | MenuItem::Heading(_) => unreachable!(),
     };
-    assert!(icon(&h).pixels.iter().all(|&p| p == 0), "nothing has landed");
+    assert!(icon(&h).pixels.iter().all(|&p| p == 0));
     h.dispatch();
-    assert!(crate::icon::red(&icon(&h)), "the row shows the stand-in");
+    assert!(crate::icon::red(&icon(&h)));
     let waits = &h.state.menus[0].icons.waits;
     assert!(
         waits.iter().any(|(row, f, _)| *row == 0 && f == file),
@@ -128,7 +128,7 @@ fn a_rows_own_icon_ends_its_wait_on_the_stand_in() {
     let mut w = waits();
     assert!(!land_icon(&mut items, &mut w, stand_in, 16, &shown).is_empty());
     assert_eq!(width(&items), Some(8));
-    assert_eq!(w, [(0, file.to_string(), 16)], "the file is still waited on");
+    assert_eq!(w, [(0, file.to_string(), 16)]);
     assert!(!land_icon(&mut items, &mut w, file, 16, &own).is_empty());
     assert_eq!(width(&items), Some(16));
 }
@@ -205,10 +205,7 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
     assert_eq!(keyboard(&h), Some(save.id), "and the seat's keyboard");
     assert_eq!(stacking(&h), before, "stacked as before");
     let clock_tree = h.state.win(clock.id).expect("window").tree.node();
-    assert!(
-        h.state.scene.children(h.state.layers.on_top).contains(&clock_tree),
-        "the clock is still on top"
-    );
+    assert!(h.state.scene.children(h.state.layers.on_top).contains(&clock_tree));
 }
 
 #[test]
@@ -226,7 +223,7 @@ fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_activ
     h.state.toggle_show_desktop();
     h.click(900.0, 600.0);
     h.roundtrip(&mut c);
-    assert!(h.state.desktop_holds(), "the press lands on the desktop");
+    assert!(h.state.desktop_holds());
     h.state.toggle_show_desktop();
     assert_eq!(stacking(&h), before, "stacked as before");
     assert_eq!(h.state.focused, Some(left), "the left Explorer is active again");
@@ -251,7 +248,7 @@ fn show_desktop_back_leaves_the_desktop_the_keyboard_when_no_window_on_its_scree
     assert!(h.state.desktop_holds(), "the press lands on the desktop");
     h.state.toggle_show_desktop();
     assert!(!h.state.win(there).expect("the window").minimized, "the window on TEST-2 comes back");
-    assert!(h.state.desktop_holds(), "the desktop keeps the keyboard");
+    assert!(h.state.desktop_holds());
     assert_eq!(keyboard(&h), None, "no window has the seat's keyboard");
 }
 
@@ -282,7 +279,7 @@ fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focu
         assert!(!minimized(&h, w), "{w:?} comes back");
     }
     assert!(minimized(&h, explorer), "Explorer came back by other means");
-    assert!(minimized(&h, clock), "Clock was down before");
+    assert!(minimized(&h, clock));
     assert!(!minimized(&h, calc), "Calc opened after and stays");
     let order = |h: &crate::harness::Harness| {
         let mut s = stacking(h);
@@ -311,7 +308,7 @@ fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
     assert!(minimized(&h, notepad), "the first press minimizes Notepad");
     h.state.toggle_show_desktop();
     assert!(!minimized(&h, notepad), "the second press restores it");
-    assert!(minimized(&h, explorer), "Explorer stays minimized");
+    assert!(minimized(&h, explorer));
     assert_eq!(h.state.focused, Some(notepad));
 }
 
@@ -341,7 +338,7 @@ fn a_window_restored_on_its_own_between_the_presses_stays_out_of_the_second() {
     h.state.toggle_show_desktop();
     assert!(!minimized(&h, terminal), "the first press minimized Terminal");
     assert!(minimized(&h, notepad), "Notepad came back by other means");
-    assert!(minimized(&h, explorer), "Explorer was minimized before");
+    assert!(minimized(&h, explorer));
 }
 
 #[test]
@@ -357,7 +354,7 @@ fn a_press_on_another_desktop_leaves_this_desktops_record() {
     h.state.switch_desktop(0);
     h.state.toggle_show_desktop();
     assert!(!minimized(&h, notepad), "the press here minimized Notepad");
-    assert!(minimized(&h, explorer), "Explorer was minimized before");
+    assert!(minimized(&h, explorer));
 }
 
 #[test]
@@ -389,7 +386,7 @@ fn a_window_moved_to_another_desktop_and_back_leaves_the_record() {
     h.state.move_to_desktop(&[notepad], 0);
     h.state.toggle_show_desktop();
     assert!(!minimized(&h, explorer), "the press minimized Explorer");
-    assert!(minimized(&h, notepad), "Notepad left the record when it moved");
+    assert!(minimized(&h, notepad));
 }
 
 #[test]
@@ -583,7 +580,7 @@ fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon()
     h.state.quicklaunch = vec![quick_item("a.desktop", &icon)];
     open_quick_overflow(&mut h);
     land_menu_icons(&mut h);
-    assert_eq!(row_icon_middle(&h, 0), Some(RED), "the row shows the program icon");
+    assert_eq!(row_icon_middle(&h, 0), Some(RED));
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -601,11 +598,11 @@ fn a_quick_overflow_row_whose_icon_a_new_theme_lacks_shows_the_program_icon() {
     h.state.quicklaunch = vec![quick_item("a.desktop", "Icon=reprise-probe\n")];
     open_quick_overflow(&mut h);
     land_menu_icons(&mut h);
-    assert_eq!(row_icon_middle(&h, 0), Some(GREEN), "the row shows its own icon");
+    assert_eq!(row_icon_middle(&h, 0), Some(GREEN));
     h.state.icons.set_theme(IconTheme::load("test", std::slice::from_ref(&second)));
     h.state.relook_menu_icons();
     land_menu_icons(&mut h);
-    assert_eq!(row_icon_middle(&h, 0), Some(RED), "the row shows the program icon");
+    assert_eq!(row_icon_middle(&h, 0), Some(RED));
     for root in [first, second] {
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -643,7 +640,7 @@ fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
     let tree = bar.tree;
     h.state.open_task_overflow(tree);
     land_menu_icons(&mut h);
-    assert_eq!(row_icon_middle(&h, 0), Some(GREEN), "the row shows the app's icon");
+    assert_eq!(row_icon_middle(&h, 0), Some(GREEN));
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -693,7 +690,7 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
     ));
     assert_eq!(key_act(&items, Some(0), MenuKey::Escape, KeyStops::Enabled), KeyAct::CloseTopmost);
     let kind = MenuKind::StartPanel { rows };
-    assert!(!pick_closes_start_panel(&kind.pick(0).expect("Log off")), "Log off is the panel's");
+    assert!(!pick_closes_start_panel(&kind.pick(0).expect("Log off")));
     assert!(pick_closes_start_panel(&MenuPick::Taskbar(TaskbarCommand::Cascade)));
 }
 
@@ -903,7 +900,7 @@ fn an_open_menus_shadow_follows_its_output_when_the_output_grows() {
     let mode = smithay::output::Mode { size: (1280, 768).into(), refresh: 60_000 };
     left.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
-    assert!(!h.state.menus.is_empty(), "the menu stays open");
+    assert!(!h.state.menus.is_empty());
     assert_eq!(right.current_location().x, 1280);
     assert_eq!(
         h.state.scene.extents(shadow),
@@ -949,7 +946,7 @@ fn a_menus_fade_in_steps_on_its_outputs_frames_over_its_time() {
         opened + ms,
     );
     assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole at its end");
-    assert_eq!(h.state.menus[0].opening, None, "the opening ended");
+    assert_eq!(h.state.menus[0].opening, None);
 }
 
 #[test]
@@ -1009,7 +1006,7 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
     h.state.open_start_menu(bar);
     h.state.open_submenu(0, 0);
     let first = |h: &crate::harness::Harness| h.state.menus[1].layout.scroll.map(|sc| sc.first);
-    assert_eq!(first(&h), Some(0), "the folder scrolls in one column");
+    assert_eq!(first(&h), Some(0));
     h.state.menu_key(crate::keys::KEY_Up);
     let m = &h.state.menus[1];
     assert_eq!(m.hovered, Some(59));
@@ -1283,7 +1280,7 @@ fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_read
     assert!((tree.nodes()).any(|(_, n)| n.description() == Some(why.as_str())));
 
     h.pointer_to(f64::from(x), f64::from(y));
-    assert_eq!(h.state.tooltip.text_shown(), None, "the pointer just came");
+    assert_eq!(h.state.tooltip.text_shown(), None);
     h.run_for(1000);
     assert_eq!(h.state.tooltip.text_shown(), Some(why.as_str()));
 
@@ -1293,7 +1290,7 @@ fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_read
     h.button(crate::input::BTN_LEFT, true);
     h.button(crate::input::BTN_LEFT, false);
     assert_eq!(h.state.tooltip.text_shown(), Some(why.as_str()), "at once");
-    assert_eq!(h.state.menus.len(), 4, "the menu stays");
+    assert_eq!(h.state.menus.len(), 4);
 }
 
 #[test]
@@ -1309,10 +1306,10 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
 
     h.state.menu_key(keys::KEY_Escape);
     assert_eq!(h.state.menus.len(), 3, "Esc closes the program's menu only");
-    assert_eq!(h.state.menus[2].hovered, Some(0), "the keys stay on its row");
+    assert_eq!(h.state.menus[2].hovered, Some(0));
 
     h.state.menu_key(keys::KEY_Menu);
-    assert_eq!(h.state.menus.len(), 4, "the Menu key opens it over the cascade");
+    assert_eq!(h.state.menus.len(), 4);
     assert_eq!(h.state.menus[3].parent_row, Some(0));
     h.state.menu_key(keys::KEY_Escape);
 
@@ -1324,7 +1321,7 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
         .position(|r| matches!(r, Some(crate::startmenu::StartRow::PinStart(_))))
         .expect("Pin to Start Menu");
     h.state.menu_activate(3, pin);
-    assert_eq!(h.state.menus.len(), 3, "a pin leaves the cascade open");
+    assert_eq!(h.state.menus.len(), 3);
     let notepad = "reprise-notepad.desktop".parse().unwrap();
     assert!(h.state.launches.is_pinned(&notepad));
 
@@ -1336,7 +1333,7 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
         .position(|r| matches!(r, Some(crate::startmenu::StartRow::Open(_))))
         .expect("Open");
     h.state.menu_activate(3, open);
-    assert!(h.state.menus.is_empty(), "Open closes every menu");
+    assert!(h.state.menus.is_empty());
 }
 
 /// On screen.
@@ -1356,7 +1353,7 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
     h.pointer_to(x, y);
     h.until("the hover opens Accessories", |s| s.menus.len() == 3);
     h.click(x, y);
-    assert_eq!(h.state.menus.len(), 3, "Accessories stays open");
+    assert_eq!(h.state.menus.len(), 3);
     assert_eq!(h.state.menus[2].parent_row, Some(0));
     for key in [keys::KEY_Right, keys::KEY_Return, keys::KEY_Down] {
         h.state.set_menu_hover(2, None);
@@ -1441,7 +1438,7 @@ fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
 
     h.run_for(400);
     assert_eq!(h.state.menus.len(), 3, "Programs and Accessories stay open");
-    assert_eq!(h.state.menus[0].hovered, Some(programs), "Programs stays lit");
+    assert_eq!(h.state.menus[0].hovered, Some(programs));
 }
 
 /// An Unpin waits for the Pin before it, so the Pin's scan never lands last and brings the unpinned
@@ -1503,7 +1500,7 @@ fn an_open_menu_widens_to_its_labels_in_place_when_the_face_changes() {
     assert!(wanted.width > narrow.width, "DejaVu Sans runs wider than Tahoma");
     assert_eq!(m.layout.width, wanted.width, "the menu is as wide as its longest label");
     assert_eq!(m.layout.height, narrow.height, "the rows stay");
-    assert_eq!((m.x, m.y), at, "the menu stays where it opened");
+    assert_eq!((m.x, m.y), at);
 }
 
 #[test]
@@ -1581,7 +1578,7 @@ fn a_documents_menu_standing_left_keeps_its_right_edge_when_the_face_changes() {
     crate::configwatch::reload(&mut h.state, cfg);
     let m = &h.state.menus[0];
     assert!(m.layout.width > narrow, "DejaVu Sans runs wider than Tahoma");
-    assert_eq!(m.x + m.layout.width, right, "its right edge stays");
+    assert_eq!(m.x + m.layout.width, right);
     assert_eq!(m.y, 200);
 }
 
@@ -1663,7 +1660,7 @@ fn the_log_off_box_greys_the_screen_without_the_menu_that_opened_it() {
     h.state.run_action(&crate::config::Action::LogOff, 0);
     assert_eq!(h.state.dialogs.views.len(), 1, "the Log Off box");
     assert!(h.state.popup_fades.leaving().is_empty());
-    assert_eq!(h.state.scene.opacity(tree), None, "the closed menu is gone");
+    assert_eq!(h.state.scene.opacity(tree), None);
 }
 
 #[test]
@@ -1826,7 +1823,7 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
     );
 
     assert_eq!(menu.page(6), Some("control-panel-mouse"));
-    assert_eq!(menu.page(2), None, "a program is no page");
+    assert_eq!(menu.page(2), None);
 
     let without = super::submenu::control_panel_rows(&index[..2], None);
     let names: Vec<&str> = without.iter().map(|(_, name)| name).collect();
@@ -1886,7 +1883,7 @@ fn a_letter_no_classic_start_row_takes_opens_the_launcher_with_it_typed() {
     h.key(KEY_LEFTSHIFT, true);
     h.tap_key(KEY_T);
     h.key(KEY_LEFTSHIFT, false);
-    assert!(h.state.menus.is_empty(), "Start closes");
+    assert!(h.state.menus.is_empty());
     h.tap_key(KEY_E);
     assert_eq!(launcher_query(&h).as_deref(), Some("Te"));
 }
@@ -1932,7 +1929,7 @@ fn a_letter_in_classic_start_during_a_drag_leaves_start_open() {
     h.state.interaction =
         crate::input::Interaction::StartRowDrag { x0: 512.0, y0: 400.0, started: true };
     h.tap_key(KEY_Z);
-    assert_eq!(h.state.menus.len(), 1, "Start stays open under the drag");
+    assert_eq!(h.state.menus.len(), 1);
     assert_eq!(launcher_query(&h), None);
 }
 
@@ -1942,7 +1939,7 @@ fn a_letter_in_a_menu_outside_start_opens_no_launcher() {
     h.output("TEST-1", 1024, 768);
     h.state.open_desktop_menu((300, 300));
     h.tap_key(KEY_Z);
-    assert_eq!(h.state.menus.len(), 1, "the desktop menu stays open");
+    assert_eq!(h.state.menus.len(), 1);
     assert_eq!(launcher_query(&h), None);
 }
 
@@ -1986,7 +1983,7 @@ fn a_letter_no_blue_start_row_takes_opens_the_launcher_with_it_typed() {
     h.key(KEY_LEFTSHIFT, true);
     h.tap_key(KEY_Z);
     h.key(KEY_LEFTSHIFT, false);
-    assert!(h.state.start_panel.is_none(), "Start closes");
+    assert!(h.state.start_panel.is_none());
     h.tap_key(KEY_E);
     assert_eq!(launcher_query(&h).as_deref(), Some("Ze"));
 }

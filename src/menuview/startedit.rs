@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(drawn.editor, crate::caret::Editor::StartRename);
         assert_eq!(drawn.origin, origin);
         h.state.start_rename_key(&key(vec![keys::KEY_Escape], None));
-        assert!(h.state.ime.drawn.is_none(), "the field goes with the box");
+        assert!(h.state.ime.drawn.is_none());
     }
 
     #[test]
@@ -732,7 +732,7 @@ mod tests {
         assert_eq!(edit(&h).selection(), 0..0, "the caret goes to the start");
         h.pointer_to(f64::from(x + b.width - 2), f64::from(y));
         let len = edit(&h).text().len();
-        assert_eq!(edit(&h).selection(), 0..len, "the drag selects to the end");
+        assert_eq!(edit(&h).selection(), 0..len);
         h.button(LEFT, false);
         h.pointer_to(f64::from(x + 24), f64::from(y));
         for down in [true, false, true, false] {
@@ -782,8 +782,8 @@ mod tests {
         let edit = RowEdit::Rename { at: vec![(0, "&Programs".to_string())], to: "&Apps".into() };
         let text = repriseconf::startmenu::edit_text(CLASSIC, &edit).unwrap();
         crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
-        assert_eq!(h.state.start_renaming(), Some(0), "the box stays open");
-        assert_eq!(row_of(&h, 0, "&Programs"), 0, "on the rows it was opened on");
+        assert_eq!(h.state.start_renaming(), Some(0));
+        assert_eq!(row_of(&h, 0, "&Programs"), 0);
         h.state.start_rename_key(&key(vec![keys::KEY_Return], None));
         h.dispatch();
         assert_eq!(row_of(&h, 0, "&Apps"), 0, "then the menu opens on the new rows");
@@ -929,7 +929,7 @@ mod tests {
         saved_with(&mut h, "[[startmenu_changes]]");
         reload_file(&mut h);
         let settings = row_of(&h, 0, "&Settings");
-        assert_eq!(h.state.menus.len(), 1, "the folder stays closed");
+        assert_eq!(h.state.menus.len(), 1);
         assert_eq!(h.state.menus[0].hovered, Some(settings));
     }
 
@@ -953,7 +953,7 @@ mod tests {
         let moved = |p: &std::path::Path| std::fs::read_to_string(p).is_ok_and(|t| t != text);
         h.until("the move is saved", |_| moved(&path));
         reload_file(&mut h);
-        assert_eq!(row_of(&h, 0, "&Documents"), help - 1, "the namesake moved up");
+        assert_eq!(row_of(&h, 0, "&Documents"), help - 1);
         assert_eq!(h.state.menus[0].hovered, Some(run - 1), "the moved row, just above Run...");
     }
 
@@ -1021,7 +1021,7 @@ mod tests {
         let text = repriseconf::startmenu::edit_text(CLASSIC, &edit).unwrap();
         crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
         assert_eq!(row_of(&h, 0, "&Apps"), 0);
-        assert_eq!(h.state.menus.len(), 2, "the folder opens again");
+        assert_eq!(h.state.menus.len(), 2);
         assert_eq!(h.state.menus[1].parent_row, Some(settings));
         assert!(
             h.state.menus.iter().all(|m| m.opening.is_none()),

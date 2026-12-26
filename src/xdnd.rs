@@ -487,7 +487,7 @@ mod tests {
         h.x11_handled(&x, source, "dragging");
         h.finger_to(0, sx + 20.0, sy);
         assert!(h.state.x11_drag_running(), "the drag started");
-        assert!(h.state.drag_finger().is_some(), "the finger holds it");
+        assert!(h.state.drag_finger().is_some());
         h.finger_to(0, tx - 20.0, ty);
         h.finger_to(0, tx, ty);
         h.roundtrip(&mut c);
@@ -506,8 +506,8 @@ mod tests {
         h.finger_up(0);
         assert!(!pointer.is_grabbed(), "the button is up");
         h.roundtrip(&mut c);
-        assert!(!h.state.drag_running(), "the drag ended");
-        assert_eq!(c.side.drops, 1, "it dropped");
+        assert!(!h.state.drag_running());
+        assert_eq!(c.side.drops, 1);
     }
 
     #[test]
@@ -628,6 +628,6 @@ mod tests {
         h.finger_up(0);
         let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
         assert_eq!(ended.last().map(String::as_str), Some("XdndDrop"), "{ended:?}");
-        assert!(!h.state.drag_running(), "the drag ended");
+        assert!(!h.state.drag_running());
     }
 }

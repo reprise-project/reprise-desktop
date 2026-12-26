@@ -866,7 +866,7 @@ mod tests {
         }
         assert!(refused(&"n".repeat(256)).starts_with("Cannot rename a: "));
         assert!(dir.join("a").is_file(), "a stays where it was");
-        assert!(!dir.join("sub/x").exists(), "nothing lands in sub");
+        assert!(!dir.join("sub/x").exists());
     }
 
     #[test]
@@ -885,7 +885,7 @@ mod tests {
         assert_eq!(rename_file(&entry, "b", entry.hidden_ext()), taken);
         assert_eq!(rename_file(&entry, "c", entry.hidden_ext()), taken);
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"b");
-        assert!(dir.join("c.txt").is_symlink(), "the link is still there");
+        assert!(dir.join("c.txt").is_symlink());
         assert!(dir.join("a.txt").is_file());
     }
 
@@ -1131,7 +1131,7 @@ mod tests {
             names::Extensions::Hide,
             false,
         );
-        assert_eq!(list.len(), 1, "the file is listed");
+        assert_eq!(list.len(), 1);
         assert_eq!(list[0].path, path);
         assert_eq!(list[0].target, Target::Open(path.clone()));
         assert_eq!(list[0].name, "caf\u{fffd}.txt");
@@ -1327,8 +1327,7 @@ mod tests {
         let archive = hidden.iter().find(|e| e.name == "archive.tar.gz").unwrap();
         assert_eq!(
             rename_file(archive, "backup", archive.hidden_ext()),
-            Ok(Some(dir.join("backup.gz"))),
-            "a hidden extension is kept"
+            Ok(Some(dir.join("backup.gz")))
         );
     }
 
@@ -1360,7 +1359,7 @@ mod tests {
             [fnv(&cell), fnv(&rename)]
         };
         let show = drawn(names::Extensions::Show);
-        assert_ne!(show, drawn(names::Extensions::Hide), "the extension shows");
+        assert_ne!(show, drawn(names::Extensions::Hide));
         let got = [("label".into(), show[0]), ("rename box".into(), show[1])];
         let pins = reprisekit::crate_dir!().join("tests/pins/shown_extension.txt");
         reprisekit::pins::check_file(&pins, &got);

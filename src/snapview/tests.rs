@@ -320,7 +320,7 @@ fn a_corner_drop_outlines_where_it_lands_with_two_groups() {
     let (joins, _) = s.landing("DP-1", &layout, true, WORK, &all);
     assert_eq!(joins, s.group_of(a));
     let landed = s.apply(c, "DP-1", layout, true, true, WORK, zone, all);
-    assert_eq!(landed.map(|z| z[2]), Some(outline), "it lands on the outline");
+    assert_eq!(landed.map(|z| z[2]), Some(outline));
     assert_eq!(s.group_of(c), joins, "in the group the outline showed");
 }
 
@@ -373,13 +373,13 @@ fn a_super_arrow_step_swaps_with_the_member_holding_the_zone() {
         };
         s.key_zone(w, "DP-1", WORK, i, false, all).unwrap().swapped
     };
-    assert_eq!(step(&mut s, y, Dir::Down), Some((z, 1)), "z takes y's zone");
+    assert_eq!(step(&mut s, y, Dir::Down), Some((z, 1)));
     assert_eq!(zones(&s), [Some(0), Some(2), Some(1)]);
     assert_eq!(step(&mut s, y, Dir::Up), Some((z, 2)));
     assert_eq!(zones(&s), [Some(0), Some(1), Some(2)]);
     assert_eq!(step(&mut s, z, Dir::Up), Some((y, 2)), "z moves up, y down");
     assert_eq!(zones(&s), [Some(0), Some(2), Some(1)]);
-    assert!([x, y, z].iter().all(|&w| s.group_of(w) == g), "all stay grouped");
+    assert!([x, y, z].iter().all(|&w| s.group_of(w) == g));
 }
 
 #[test]
@@ -403,10 +403,10 @@ fn a_step_from_outside_a_zone_covers_the_occupant() {
     s.apply(b, "DP-1", halves(), true, true, WORK, 1, all);
     let l = s.key_zone(c, "DP-1", WORK, 1, false, all).unwrap();
     assert_eq!(l.swapped, None, "a free window");
-    assert_eq!(s.group_of(b), None, "b leaves, covered");
+    assert_eq!(s.group_of(b), None);
     let l = s.key_zone(a, "DP-1", WORK, 1, true, all).unwrap();
     assert_eq!(l.swapped, None, "a maximized window");
-    assert_eq!(s.group_of(c), None, "c leaves, covered");
+    assert_eq!(s.group_of(c), None);
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn a_drop_covers_only_an_occupant_on_screen() {
     assert_eq!(s.group_of(b), s.group_of(a));
     assert_eq!(s.group_of(c), s.group_of(a));
     s.apply(d, "DP-1", halves(), true, true, WORK, 0, shown);
-    assert_eq!(s.group_of(a), None, "a on screen is covered");
+    assert_eq!(s.group_of(a), None);
     assert_eq!(s.group_of(d), s.group_of(b));
 }
 
@@ -564,11 +564,7 @@ fn a_size_takes_its_window_off_its_zone_only_by_a_side_no_member_followed() {
     let end = end.expect("the size moved its window");
     assert_eq!(end.moves, vec![(true, 960, 1040)]);
     assert!(!end.off_zone, "the shared side moved: both stay in their zones");
-    assert_eq!(
-        (s.resize, s.last, s.partners.len(), s.open.len()),
-        (None, None, 0, 0),
-        "nothing of the size is left"
-    );
+    assert_eq!((s.resize, s.last, s.partners.len(), s.open.len()), (None, None, 0, 0));
     let shorter = Rect::new(0, 100, 1040, 932);
     let end = size(&mut s, a, Edges::RIGHT | Edges::TOP, shorter, Some(true)).1;
     let end = end.expect("moved");
@@ -1175,13 +1171,13 @@ fn the_snap_bar_thumbnail_asks_for_frames_only_where_it_and_its_window_show() {
     let (zx, zy) = crate::snapbarview::zone_middle(&h.state).expect("a zone on the bar");
     take_asked_outputs();
     to(&mut h, zx, zy);
-    assert!(crate::snapbarview::thumb_shown(&h.state), "the thumbnail shows");
-    assert_eq!(take_asked_outputs(), ["TEST-1"], "it shows on TEST-1");
+    assert!(crate::snapbarview::thumb_shown(&h.state));
+    assert_eq!(take_asked_outputs(), ["TEST-1"]);
     to(&mut h, zx + 4.0, zy);
     assert_eq!(take_asked_outputs(), ["TEST-1"], "it follows on TEST-1");
     to(&mut h, zx, zy + 150.0);
-    assert!(!crate::snapbarview::thumb_shown(&h.state), "the window shows again");
-    assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+    assert!(!crate::snapbarview::thumb_shown(&h.state));
+    assert_eq!(take_asked_outputs(), ["TEST-1"]);
 }
 
 #[test]
@@ -1201,7 +1197,7 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
     h.pointer_to(0.0, 1300.0);
     h.button(crate::harness::LEFT, false);
     assert_eq!(h.state.interaction, Interaction::Idle, "the drop ends the move");
-    assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_none()), "and snaps nothing");
+    assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_none()));
 }
 
 #[test]
@@ -1271,7 +1267,7 @@ fn super_shift_arrows_carry_a_window_that_fits_to_the_other_output_at_its_size()
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let back = frame(&h);
     assert_eq!((back.x, back.width), (before.x, before.width), "Right wraps to the first");
-    assert_eq!(back, before, "back where it was");
+    assert_eq!(back, before);
     super_shift_arrow(&mut h, &mut c, KEY_LEFT);
     assert_eq!(frame(&h).x, 1024 + 200, "Left wraps to the last");
 }
@@ -1380,7 +1376,7 @@ fn super_shift_arrows_shrink_only_a_window_too_large_for_the_other_output() {
         crate::snap::carried_frame(before, sw, tw),
         "too wide for TEST-2: the width in proportion, the height kept"
     );
-    assert_eq!(carried.height, before.height, "the height is kept");
+    assert_eq!(carried.height, before.height);
     assert!(
         carried.width <= tw.width && carried.width < before.width,
         "the width shrinks to fit TEST-2: {} of {}",
@@ -1477,7 +1473,7 @@ fn a_maximized_fullscreen_window_carried_to_the_other_output_leaves_fullscreen_m
 fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
     let (mut h, mut c, w, _, big) = two_sizes();
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.wm.snap.group_of(w).is_some(), "snapped left");
+    assert!(h.state.wm.snap.group_of(w).is_some());
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let bw = h.state.usable_area(Some(&big));
     let win = h.state.win(w).expect("window");
@@ -1704,11 +1700,7 @@ fn an_x11_window_drawing_its_own_shadow_dropped_above_the_work_area_shows_its_fr
     h.state.settle_moves();
     h.button(crate::harness::LEFT, false);
     let w = h.state.win(t).expect("window");
-    assert_eq!(
-        w.shown_frame(w.frame_rect()).y,
-        h.state.usable_area(Some(&out)).y,
-        "the frame's top is the work area's top, its shadow above it"
-    );
+    assert_eq!(w.shown_frame(w.frame_rect()).y, h.state.usable_area(Some(&out)).y);
 }
 
 #[test]
@@ -2308,7 +2300,7 @@ fn a_snapped_window_dragged_along_the_top_band_into_a_corner_takes_its_quarter()
     let work = h.state.usable_area(Some(&out));
     let quarter = crate::snap::quarters().zones(work)[0];
     let win = h.state.win(t.id).expect("window");
-    assert_eq!(win.frame_rect(), quarter, "the top-left quarter");
+    assert_eq!(win.frame_rect(), quarter);
     assert!(win.snapped.is_some(), "snapped");
 }
 
@@ -2548,7 +2540,7 @@ fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
     h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     h.button(crate::harness::LEFT, true);
     h.roundtrip(&mut c);
-    assert!(!h.state.snap_assist_open(), "the press closes snap assist");
+    assert!(!h.state.snap_assist_open());
     assert_eq!(c.side.buttons, [(crate::harness::LEFT, true)], "a hears the press");
     let seat = c.seat().clone();
     c.side.shells[t.shell].toplevel._move(&seat, c.side.button_serial);

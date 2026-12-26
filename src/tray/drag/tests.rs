@@ -220,7 +220,7 @@ fn alt_and_an_arrow_move_the_focused_icon_and_the_focus_with_it() {
     r.h.state.bar_key(LEFT, crate::keys::MOD_ALT);
     assert_eq!(r.shown(), ["a", "b", "c"], "no further than the first cell");
     r.h.state.bar_key(RIGHT, 0);
-    assert_eq!(r.shown(), ["a", "b", "c"], "a bare arrow only moves the focus");
+    assert_eq!(r.shown(), ["a", "b", "c"]);
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn a_drop_among_items_of_one_program_keeps_them_together_in_place() {
     let (x, y) = r.at(0);
     r.drag(1, (x - 3.0, y));
     r.h.button(BTN_LEFT, false);
-    assert_eq!(r.shown(), ["x1", "x2", "a"], "x stays before a");
+    assert_eq!(r.shown(), ["x1", "x2", "a"]);
     r.drag(2, (x - 3.0, y));
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["a", "x1", "x2"]);
@@ -315,7 +315,7 @@ fn alt_and_an_arrow_on_a_cell_with_no_item_walk_the_focus() {
         r.h.state.bar_shared.keys.map(|k| k.at)
     };
     let bare = walk(&mut r, 0);
-    assert_ne!(bare, Some(TaskbarHit::Tray(other)), "a bare Left walks");
+    assert_ne!(bare, Some(TaskbarHit::Tray(other)));
     assert_eq!(walk(&mut r, crate::keys::MOD_ALT), bare);
     assert_eq!(r.shown(), ["a", "b"]);
 }
@@ -396,10 +396,10 @@ fn a_click_in_the_flyout_activates_on_the_release() {
     r.open_flyout();
     r.press_in_flyout(0);
     assert!(r.clicks().is_empty(), "nothing on the press");
-    assert!(crate::trayflyout::open_on(&r.h.state).is_some(), "still open");
+    assert!(crate::trayflyout::open_on(&r.h.state).is_some());
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.clicks(), [("p".to_string(), ClickKind::Activate)]);
-    assert!(crate::trayflyout::open_on(&r.h.state).is_none(), "the click closes it");
+    assert!(crate::trayflyout::open_on(&r.h.state).is_none());
 
     r.open_flyout();
     r.press_in_flyout(0);
@@ -424,7 +424,7 @@ fn escape_or_a_release_off_the_row_leaves_a_flyout_icon_hidden() {
     assert_eq!(r.drawn(), None, "Escape takes the line down");
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.hidden(), ["p"]);
-    assert!(crate::trayflyout::open_on(&r.h.state).is_some(), "the flyout stays");
+    assert!(crate::trayflyout::open_on(&r.h.state).is_some());
 
     r.press_in_flyout(0);
     r.h.pointer_to(ax, ay - 300.0);
@@ -495,7 +495,7 @@ fn a_drop_while_customize_is_open_survives_its_ok() {
     let picked = view.dialog.tray_mut().expect("Customize").choices();
     assert!(picked.behaviours.contains(&("b".into(), Behaviour::Hide)), "the row shows the drop");
     r.h.state.apply_dialog(Outcome::TrayChoices(picked));
-    assert_eq!(r.choice("b"), Some(Behaviour::Hide), "OK keeps the drop");
+    assert_eq!(r.choice("b"), Some(Behaviour::Hide));
     assert_eq!(r.hidden(), ["b", "p"]);
 }
 
@@ -513,7 +513,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
     r.open_run();
     let (px, py) = r.cell(0);
     r.drag(0, (px, py));
-    assert!(r.h.state.bars[0].tray_drop_hides, "a run cell takes a hide");
+    assert!(r.h.state.bars[0].tray_drop_hides);
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["b"]);
     assert_eq!(r.choice("a"), Some(Behaviour::Hide));
@@ -532,7 +532,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
     r.h.button(BTN_LEFT, true);
     r.h.pointer_to(bx + 6.0, by);
     r.h.button(BTN_LEFT, false);
-    assert_eq!(r.shown(), ["b", "p"], "p shows after b");
+    assert_eq!(r.shown(), ["b", "p"]);
     assert_eq!(r.choice("p"), Some(Behaviour::Show));
     assert!(r.clicks().is_empty(), "a drag never activates");
 }
@@ -606,7 +606,7 @@ fn a_flyout_icon_that_turns_active_while_held_still_keeps_show_on_the_drop() {
         passive: false,
         ..Default::default()
     })]);
-    assert_eq!(r.hidden(), ["q"], "p shows on its own");
+    assert_eq!(r.hidden(), ["q"]);
     assert_eq!(r.shown(), ["a", "b", "p"]);
     let (ax, ay) = r.at(0);
     r.h.pointer_to(ax + 6.0, ay);

@@ -1332,7 +1332,7 @@ mod tests {
                     edit: None,
                 };
                 crate::notifyview::key(s, &enter);
-                assert!(s.notify.log.get(1).is_some_and(|e| e.replied), "reply 1 sent");
+                assert!(s.notify.log.get(1).is_some_and(|e| e.replied));
                 crate::notifyview::invoke(s, 2, INLINE_REPLY);
             },
         );
@@ -1417,7 +1417,7 @@ mod tests {
         h.button(crate::input::BTN_LEFT, false);
         assert_eq!(h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]), None);
         let run = &mut h.state.dialogs.views[0].dialog;
-        assert_eq!(run.settle_pick(), None, "the pick was dropped");
+        assert_eq!(run.settle_pick(), None);
     }
 
     #[test]
@@ -1578,11 +1578,7 @@ mod tests {
         h.pointer_to(tx, ty);
         h.roundtrip(&mut b);
         let heard = b.last_offer_mimes();
-        assert_eq!(
-            heard.len(),
-            smithay::wayland::selection::MAX_MIME_TYPES,
-            "the drag offers 64 types"
-        );
+        assert_eq!(heard.len(), smithay::wayland::selection::MAX_MIME_TYPES);
         assert_eq!(heard.first().map(String::as_str), Some("text/plain"));
         assert!(!heard.iter().any(|m| m == "application/x-later"));
     }

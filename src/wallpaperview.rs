@@ -1951,7 +1951,7 @@ mod tests {
             });
             begun.recv().unwrap();
             let second = jobs.next();
-            assert_eq!(jobs.run(first, || 1), None, "the first wallpaper was replaced");
+            assert_eq!(jobs.run(first, || 1), None);
             assert_eq!(jobs.run(second, || 2), Some(2));
             drop(hangs);
         });
@@ -1973,7 +1973,7 @@ mod tests {
         h.state.set_wallpaper(Some(&b));
         h.state.set_wallpaper(Some(&a));
         h.state.wallpaper_loaded(first, &a, at, cut, None);
-        assert_eq!(shown(&h), Some(a.as_path()), "the first A's decode was stopped");
+        assert_eq!(shown(&h), Some(a.as_path()));
         h.until("A's own decode lands", |s| {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.image.landed()))
         });
@@ -2136,10 +2136,7 @@ mod tests {
         h.state.refit_wallpaper();
         let w = h.state.wallpaper.as_ref().expect("a wallpaper");
         let node = &w.nodes[0].1;
-        assert!(
-            node.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)),
-            "the refit shows the new background's fit"
-        );
+        assert!(node.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)));
         assert_eq!(staged(&h).0, vec![(320, 200)], "the staged picture is kept for the next refit");
     }
 
@@ -2281,7 +2278,7 @@ mod tests {
         )];
         let held = |w: &Wallpaper| w.pictures[0].image.held().is_some();
         w.release();
-        assert!(held(&w), "the stills are not warm yet");
+        assert!(held(&w));
         w.warmed = true;
         w.warming = 1;
         w.nodes[0].1.shown(fit, None);
@@ -2290,7 +2287,7 @@ mod tests {
         w.warming = 0;
         w.nodes[0].1.composing = Some(fit);
         w.release();
-        assert!(held(&w), "the output is still composing");
+        assert!(held(&w));
         w.nodes[0].1.shown(fit, None);
         w.fading.push((output("A-1"), scene.buffer_create(root)));
         w.release();
@@ -2421,7 +2418,7 @@ mod tests {
         let w = h.state.wallpaper.as_ref().expect("the wallpaper stays");
         let p = &w.pictures[0];
         assert!(!p.failed && p.missing.is_some());
-        assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
+        assert_eq!(node_of(&h, "A-1"), buffer);
         assert!(
             matches!(h.state.lock_wallpaper(&a), LockWall::Shared(_) | LockWall::Shown(_)),
             "the lock screen shows it too"
@@ -2550,7 +2547,7 @@ mod tests {
         h.until("B-1's file fails", |s| {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.failed))
         });
-        assert!(matches!(first_picture(&h).image, Decode::Released(_)), "A-1's decode goes");
+        assert!(matches!(first_picture(&h).image, Decode::Released(_)));
     }
 
     #[test]
@@ -2598,7 +2595,7 @@ mod tests {
         assert!(!drawn_at(&h, 0, (320, 200)) && !drawn_at(&h, 0, (640, 400)));
         h.add_output("C-1", 320, 200, None);
         let a = node_of(&h, "A-1");
-        assert!(node_of(&h, "C-1").is_some_and(|c| Some(c) != a), "C-1 shows at once");
+        assert!(node_of(&h, "C-1").is_some_and(|c| Some(c) != a));
         assert!(!drawing(&h, 0), "from A-1's pixels, not drawn again");
         let b = out(&h, "B-1");
         h.state.wallpaper_thumbnail(&b, 32, 20);
@@ -2609,7 +2606,7 @@ mod tests {
                 (w.pictures[0].builtin.as_ref()).is_some_and(|(_, d)| d.get((640, 400)).is_some())
             })
         });
-        assert!(!drawn_at(&h, 0, (320, 200)), "the other size stays let go");
+        assert!(!drawn_at(&h, 0, (320, 200)));
     }
 
     /// Set `o`'s scale and mode, as output management does, and fit the wallpaper to them.
@@ -2675,7 +2672,7 @@ mod tests {
         scaled(&mut h, &a, 1.25, (400, 250));
         assert_eq!(h.state.copy_source(&b), Some(&a));
         until_shown_at(&mut h, (640, 400));
-        assert!(h.state.wallpaper_ready(&b), "the copy shows it too");
+        assert!(h.state.wallpaper_ready(&b));
     }
 
     #[test]
@@ -2794,7 +2791,7 @@ mod tests {
         w.nodes[0].1.shown(fit, None);
         assert!(!w.fade_due(), "the second output still composing");
         w.nodes[1].1.shown(fit, None);
-        assert!(w.fade_due(), "every output shows its picture");
+        assert!(w.fade_due());
     }
 
     #[test]
@@ -2877,10 +2874,7 @@ mod tests {
                 fades: false,
             },
         )];
-        assert!(
-            matches!(w.lock_source(&out, fit(1920)), LockSource::Here),
-            "the desktop shows another fit"
-        );
+        assert!(matches!(w.lock_source(&out, fit(1920)), LockSource::Here));
         w.nodes[0].1.shown(fit(1920), None);
         assert!(
             matches!(w.lock_source(&out, fit(1920)), LockSource::Buffer(b) if b == desktop),
@@ -3326,7 +3320,7 @@ mod tests {
         assert_eq!(kept().as_ref(), Some(&p[1]));
         h.state.config.wallpaper.slideshow = None;
         h.state.apply_wallpaper_config();
-        assert_eq!(kept(), None, "no slideshow runs");
+        assert_eq!(kept(), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

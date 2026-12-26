@@ -165,7 +165,7 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     let g = DialogLayout::compute(&glass, &d);
     let (cancel, into) = (g.buttons[3], g.buttons[4]);
     assert_eq!(into.y, cancel.y);
-    assert_eq!(cancel.x - into.right(), reprisekit::classic::widgets::BUTTON_GAP, "left of Cancel");
+    assert_eq!(cancel.x - into.right(), reprisekit::classic::widgets::BUTTON_GAP);
     if let Style::Welcome(w) = &mut d.style {
         w.panel.focus = reprisekit::powerpanel::Part::RestartInto;
     }
@@ -232,7 +232,7 @@ fn focused(d: &Dialog) -> Option<usize> {
 #[test]
 fn keys_walk_the_focus_and_the_buttons_follow_it() {
     let mut d = log_off();
-    assert_eq!(focused(&d), Some(2), "Log Off has the focus");
+    assert_eq!(focused(&d), Some(2));
     assert_eq!(d.key(Key::Left), Outcome::Redraw);
     assert_eq!(focused(&d), Some(1), "Lock");
     assert_eq!(d.key(Key::Left), Outcome::Nothing, "Switch User is greyed");
@@ -310,8 +310,7 @@ fn a_prepared_update_turns_turn_off_and_restart_into_their_install_variants() {
     assert_eq!(t.key(Key::Access('r')), ends(Goal::Restart, Updates::Skip), "unticked by the user");
     assert_eq!(
         t.key(Key::Edit(EditKey::Insert("S".into()))),
-        Outcome::StandBy("systemctl suspend".into()),
-        "Stand By installs nothing"
+        Outcome::StandBy("systemctl suspend".into())
     );
     assert!(!log_off().offer_updates(true, false), "Log Off has no check box");
     assert!(!Dialog::greeter_turn_off().offer_updates(true, false), "nor the login screen's");

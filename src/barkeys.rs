@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(app.id), "and comes back up");
         assert!(h.state.launcher.is_none());
         chord(&mut h, KEY_1);
-        assert!(h.state.launcher.is_some(), "the pin without a window starts");
+        assert!(h.state.launcher.is_some());
     }
 
     #[test]
@@ -485,11 +485,7 @@ mod tests {
         h.roundtrip(&mut c);
         let moved = at(&h).expect("its button");
         assert_eq!(moved, i - 1, "the button moved up a slot");
-        assert_eq!(
-            h.state.bar_shared.keys.map(|k| k.at),
-            Some(TaskbarHit::Task(moved)),
-            "the ring moved with it"
-        );
+        assert_eq!(h.state.bar_shared.keys.map(|k| k.at), Some(TaskbarHit::Task(moved)));
     }
 
     /// Super+T; where the bar's keyboard is then.
@@ -873,11 +869,7 @@ mod tests {
         );
         assert!(h.state.dialog_has_keyboard());
         h.unplug(&two);
-        assert_eq!(
-            h.state.dialogs.views.last().map(|v| v.output.clone()),
-            Some(one),
-            "the Run box moves to the screen left"
-        );
+        assert_eq!(h.state.dialogs.views.last().map(|v| v.output.clone()), Some(one));
     }
 
     #[test]
@@ -898,7 +890,7 @@ mod tests {
         assert_eq!(h.state.menus.first().map(|m| m.output.clone()), Some(two.clone()));
         h.tap_key(KEY_ESC);
         h.dispatch();
-        assert!(h.state.menus.is_empty(), "the key closed the menu");
+        assert!(h.state.menus.is_empty());
         crate::spawn::record_as(PID);
         let launch = h.state.new_launch();
         assert_eq!(launch.output, Some(two.name()), "a start from the menu's key");

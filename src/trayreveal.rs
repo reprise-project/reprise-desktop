@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(drawn(&h), full, "the bar draws the whole run at its end");
         crate::backend::take_asks();
         crate::animclock::step(&mut h.state, crate::animclock::now());
-        assert_eq!(crate::backend::take_asks(), [], "a frame after its end asks none");
+        assert_eq!(crate::backend::take_asks(), []);
     }
 
     #[test]
@@ -523,7 +523,7 @@ mod tests {
         h.pointer_to(512.0, 300.0);
         h.run_for(crate::autohide::HIDE_DELAY.as_millis() as u64 + 400);
         let output = h.state.bars[0].output.clone();
-        assert!(h.state.bar_hide.drawn(&output) > 0.0, "the bar hid");
+        assert!(h.state.bar_hide.drawn(&output) > 0.0);
         h.state.focus_bar_item(tree, TaskbarHit::Chevron);
         h.tap_key(KEY_ENTER);
         assert!(open(&h, tree));

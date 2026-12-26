@@ -341,10 +341,10 @@ mod tests {
             let (x, y) = (win.x + r.x + 4, win.y + r.y + r.height / 2);
             win.hit_at(f64::from(x), f64::from(y), &h.state.config.theme.metrics)
         };
-        assert_eq!(hit(&h), FrameHit::Icon, "framed, it is the icon");
+        assert_eq!(hit(&h), FrameHit::Icon);
         m.set_caption(&c.side.shells[t.shell].toplevel, Caption::Bare);
         h.roundtrip(&mut c);
-        assert_eq!(hit(&h), FrameHit::Title, "bare, it is caption");
+        assert_eq!(hit(&h), FrameHit::Title);
     }
 
     #[test]
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(h.state.window_managers.looked_up, 0, "no tool window");
         h.state.drop_client(other.server.id());
         h.dispatch();
-        assert_eq!(h.state.window_managers.bound.len(), 1, "the client is gone");
+        assert_eq!(h.state.window_managers.bound.len(), 1);
 
         let tag = crate::window::TOOL_WINDOW_TAG;
         let tool = h.map_dialog(&mut c, "test.app", Some(owner), tag, (200, 80));

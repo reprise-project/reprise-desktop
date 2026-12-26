@@ -1378,7 +1378,7 @@ mod tests {
         let landed = image(&h).expect("the drag image");
         assert_ne!(landed, cold, "drawn again on landing");
         let icon = h.state.icons.get_unread("test-app", desktop::ICON_PX).flatten();
-        assert!(icon.is_some_and(|c| crate::icon::red(&c)), "the icon landed");
+        assert!(icon.is_some_and(|c| crate::icon::red(&c)));
         let waits = h.state.icons.waits();
         h.state.drag_icons_landed();
         assert_eq!(h.state.icons.waits(), waits, "the icon drew without waiting");
@@ -1411,7 +1411,7 @@ mod tests {
         h.state.start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
         take_asked_outputs();
         h.state.start_drag_image((300.0, 300.0).into());
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it shows on TEST-1");
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
         h.state.place_drag_image((400.0, 320.0).into());
         assert_eq!(take_asked_outputs(), ["TEST-1"], "a move on TEST-1");
         h.state.place_drag_image((1020.0, 320.0).into());
@@ -1424,7 +1424,7 @@ mod tests {
         take_asked_outputs();
         let mut d = h.state.drags.armed.take().expect("the drag");
         h.state.clear_drag_image(&mut d);
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1446,14 +1446,14 @@ mod tests {
             matches!(h.state.interaction, Interaction::Drag { started: true, .. }),
             "the drag started"
         );
-        assert_eq!(h.state.menus.len(), 3, "the menus stay up under the drag");
+        assert_eq!(h.state.menus.len(), 3);
         h.state.drag_finish();
-        assert_eq!(h.state.menus.len(), 3, "let go on a menu, they stay");
+        assert_eq!(h.state.menus.len(), 3);
 
         arm(&mut h);
         h.pointer_to(900.0, 300.0);
         h.state.drag_finish();
-        assert!(h.state.menus.is_empty(), "let go off them, they close");
+        assert!(h.state.menus.is_empty());
     }
 
     #[test]
@@ -1472,8 +1472,8 @@ mod tests {
         assert_eq!(h.state.menus.len(), 3, "Enter launches nothing");
         assert!(h.state.own_menu_drag(), "the drag runs on");
         h.tap_key(KEY_ESC);
-        assert!(h.state.drags.armed.is_none(), "Escape cancels the drag");
-        assert_eq!(h.state.menus.len(), 3, "and leaves the menus");
+        assert!(h.state.drags.armed.is_none());
+        assert_eq!(h.state.menus.len(), 3);
     }
 
     #[test]
@@ -1500,7 +1500,7 @@ mod tests {
             h.button(BTN_LEFT, true);
             h.pointer_to(x + 30.0, y);
             assert!(h.state.drag_running(), "the seat carries the drag");
-            assert_eq!(h.state.menus.len(), 3, "the menus stay up under the drag");
+            assert_eq!(h.state.menus.len(), 3);
         };
         drag(&mut h);
         h.tap_key(KEY_ESC);

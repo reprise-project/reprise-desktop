@@ -104,7 +104,7 @@ fn a_high_contrast_login_scheme_leaves_the_picture_off_the_lock() {
     let blue = format!("[login]\ninterface = \"blue\"\n{picture}{scheme}");
     let blue = scratch("login-contrast-blue", &blue);
     let (h, _daemon) = locked("classic", &blue, true);
-    assert!(h.state.lock.back.shows(), "Blue has no High Contrast scheme");
+    assert!(h.state.lock.back.shows());
 }
 
 #[test]

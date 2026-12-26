@@ -702,7 +702,7 @@ mod tests {
         v.note_press();
         assert!(v.holds_back(arrow), "the pressed target stays quiet");
         assert!(v.holds_back(arrow), "for as long as the pointer stays on it");
-        assert!(!v.holds_back(icon), "another target gets its tip");
+        assert!(!v.holds_back(icon));
         assert!(!v.holds_back(arrow), "and the pressed one again after that");
     }
 
@@ -718,7 +718,7 @@ mod tests {
         let button = Target::Taskbar { bar, hit };
         h.pointer_to(at.0, at.1);
         dropped(&mut h.state);
-        assert!(h.state.tooltip.holds_back(button), "the target dropped on");
+        assert!(h.state.tooltip.holds_back(button));
         assert!(h.state.tooltip.holds_back(button), "while the pointer stays");
         assert!(!h.state.tooltip.holds_back(Target::Desktop(0)), "not another");
         assert!(!h.state.tooltip.holds_back(button), "nor it after that");
@@ -855,7 +855,7 @@ mod tests {
         let at = place_caption(on, size, screen, max, true);
         let tip = Rect::new(at.0, at.1, size.0, size.1);
         assert_eq!(at, (1738, 0), "left of the maximize button of a maximized window");
-        assert!(!tip.intersects(max), "the button stays clear");
+        assert!(!tip.intersects(max));
         let low = Rect::new(900, 300, 21, 21);
         assert_eq!(
             place_caption((910, 310), size, screen, low, true),
@@ -1006,9 +1006,9 @@ mod tests {
         let running = |h: &crate::harness::Harness| {
             h.state.anim_clock.running(crate::animclock::Anim::TipFade)
         };
-        assert!(!running(&h), "nothing fades");
+        assert!(!running(&h));
         hide(&mut h.state);
         assert!(h.state.scene.extents(tree).is_none(), "gone at once");
-        assert!(!running(&h), "nothing fades out");
+        assert!(!running(&h));
     }
 }

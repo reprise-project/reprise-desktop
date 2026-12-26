@@ -98,10 +98,7 @@ fn a_session_answers_another_apps_permission_prompt_while_the_person_lets_it() {
     let mut portal = Portal::new(&mut h);
     let _told = portal.describe(&mut h, PromptKind::Permission, CHAT);
     let keys = portal.session(&mut h, DESK, false);
-    assert!(
-        !answers(&mut h, &mut portal, &keys, (&mut p, &prompt)),
-        "off until the portal says so"
-    );
+    assert!(!answers(&mut h, &mut portal, &keys, (&mut p, &prompt)));
     assert!(crate::promptnotice::is_up(&h.state), "and it says why");
     crate::promptnotice::hide(&mut h.state);
     keys.answer_prompts(1);

@@ -296,12 +296,8 @@ mod tests {
             [true],
             "a drop on no target lands the window: performed, not cancelled"
         );
-        assert_eq!(at(&h), (px + 70, py + 30), "it stays where it was dropped");
-        assert_eq!(
-            window_at(&h, f64::from(px + 100), f64::from(py + 40)),
-            Some(torn.id),
-            "it takes the pointer again"
-        );
+        assert_eq!(at(&h), (px + 70, py + 30));
+        assert_eq!(window_at(&h, f64::from(px + 100), f64::from(py + 40)), Some(torn.id));
     }
 
     #[test]

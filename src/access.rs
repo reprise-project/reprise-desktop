@@ -849,7 +849,7 @@ mod tests {
         let synced = h.state.access.syncs;
         h.map_flyout(&mut c);
         h.run_for(20);
-        assert!(h.state.layers_shell.focused.is_some(), "the layer has the keys");
+        assert!(h.state.layers_shell.focused.is_some());
         assert_ne!(holder(&h.state), Some(Surface::Desktop));
         assert!(h.state.access.syncs > synced, "the layer takes the focus from the desktop");
 
@@ -908,7 +908,7 @@ mod tests {
         assert!(!open_icon(&mut h.state, Act::Focus, &hit));
         assert!(open_icon(&mut h.state, Act::Click, &hit));
         assert!(h.state.desktop.as_ref().unwrap().selection.is(stuff));
-        assert!(!crate::spawn::recorded().is_empty(), "the click opens it");
+        assert!(!crate::spawn::recorded().is_empty());
     }
 
     #[test]
@@ -945,7 +945,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let blinks = |h: &mut crate::harness::Harness, focus: &dyn Fn(&mut State)| {
             h.run_for(12_000);
-            assert!(h.state.caret.on, "the caret rests");
+            assert!(h.state.caret.on);
             focus(&mut h.state);
             h.run_for(800);
             !h.state.caret.on
@@ -1070,9 +1070,9 @@ mod tests {
             "the flyout covers the bar"
         );
         let focus = uncover(&mut h.state, Surface::Taskbar(bar), Act::Focus, at).expect("a hit");
-        assert!(matches!(focus, Hit::Surface { .. }), "a focus closes nothing");
+        assert!(matches!(focus, Hit::Surface { .. }));
         let click = uncover(&mut h.state, Surface::Taskbar(bar), Act::Click, at).expect("a hit");
-        assert!(lands_on(&h.state, Surface::Taskbar(bar), &click), "the click lands on the bar");
+        assert!(lands_on(&h.state, Surface::Taskbar(bar), &click));
         h.roundtrip(&mut c);
         assert_eq!(c.side.layers_closed, [f], "the flyout's client hears closed");
     }
@@ -1114,7 +1114,7 @@ mod tests {
         let hit = uncover(&mut h.state, Surface::Taskbar(tree), Act::Click, at);
         assert_eq!(hit, None, "the click is spent closing the flyout");
         h.roundtrip(&mut own);
-        assert_eq!(own.side.layers_closed, [f], "the flyout closes");
+        assert_eq!(own.side.layers_closed, [f]);
 
         let mut other = h.connect_as(OTHER);
         h.map_flyout(&mut other);
@@ -1283,7 +1283,7 @@ mod tests {
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
         h.state.begin_key_move(t.id);
-        assert!(h.state.interaction.is_keyboard(), "the move is a keyboard move");
+        assert!(h.state.interaction.is_keyboard());
         let p = h.state.pointer_location();
         h.pointer_to(p.x + 80.0, p.y + 60.0);
         h.state.settle_moves();
@@ -1293,12 +1293,8 @@ mod tests {
         click(&mut h.state, start, BTN_LEFT);
         h.state.settle_moves();
         assert_eq!(h.state.interaction, Interaction::Idle, "the move ends");
-        assert_eq!(
-            h.state.win(t.id).expect("the window").frame_rect(),
-            moved,
-            "the window stays where it was moved"
-        );
-        assert!(start_open(&h.state), "the click opens Start");
+        assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), moved);
+        assert!(start_open(&h.state));
     }
 
     #[test]
@@ -1349,10 +1345,10 @@ mod tests {
             .position(|s| s.windows == [a.id])
             .expect("a's task button");
         h.swipe_with(3, &[(60.0, 0.0); 6], |h| {
-            assert!(h.state.pointers.swipe.is_some(), "the swipe is kept");
+            assert!(h.state.pointers.swipe.is_some());
             h.state.focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
             h.tap_key(KEY_ENTER);
-            assert!(h.state.pointers.swipe.is_none(), "Enter drops the swipe");
+            assert!(h.state.pointers.swipe.is_none());
             assert_eq!(h.state.focused, Some(a.id), "Enter brings up a");
         });
         assert_eq!(h.state.desktops.current, 0, "the lift switches nothing");
@@ -1445,7 +1441,7 @@ mod tests {
         let (pw, n) =
             (t.nodes()).find(|(_, n)| n.role() == Role::PasswordInput).expect("the password field");
         assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
-        assert_eq!(t.focus(), pw, "the password has the focus");
+        assert_eq!(t.focus(), pw);
 
         h.tap_key(28);
         h.until("the check ends", |s| !((s.lock.console.as_ref()).is_some_and(|l| l.verifying())));
@@ -1484,7 +1480,7 @@ mod tests {
         };
         check(&h, "the remote side unlocked");
         crate::lockview::lock_remote(&mut h.state);
-        assert!(h.state.desktop_locked(), "the remote side is locked");
+        assert!(h.state.desktop_locked());
         check(&h, "the remote side locked");
         let r = focus_rect(&h.state).expect("the remote lock's field");
         assert!(
@@ -1522,7 +1518,7 @@ mod tests {
         let (pw, n) =
             (t.nodes()).find(|(_, n)| n.role() == Role::PasswordInput).expect("the password field");
         assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
-        assert_eq!(t.focus(), pw, "the password has the focus");
+        assert_eq!(t.focus(), pw);
         let a = crate::keyboard::key_press(vec![u32::from('a')], 0, true);
         assert!(
             key_note(&mut h.state, Keycode::new(38), &a, 0).is_none(),
@@ -1633,12 +1629,12 @@ mod tests {
         assert!(!crate::calendarview::is_open(&h.state), "the bind closed it");
         assert!(h.state.panels.clipview.is_some(), "and opened the history");
         assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
-        assert!(!window_hears_keys(&h), "the history takes the keys");
+        assert!(!window_hears_keys(&h));
         tap(&mut h, KEY_DOWN);
         h.roundtrip(&mut c);
         assert!(!crate::calendarview::is_open(&h.state));
         assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
-        assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN), "Down went to the history");
+        assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN));
     }
 
     #[test]
@@ -1680,7 +1676,7 @@ mod tests {
             crate::harness::Harness::new().screen_and_window("notepad", 300, 200);
         h.state.open_window_menu_below(t.id);
         h.run_for(20);
-        assert!(!window_hears_keys(&h), "the menu takes the keys");
+        assert!(!window_hears_keys(&h));
         h.key(KEY_LEFTMETA, true);
         tap(&mut h, KEY_DOT);
         h.key(KEY_LEFTMETA, false);
@@ -1699,7 +1695,7 @@ mod tests {
             crate::harness::KeyHeard::Mods(m) => Some(m),
             crate::harness::KeyHeard::Key(..) => None,
         });
-        assert_eq!(mods, Some(0), "Super is up");
+        assert_eq!(mods, Some(0));
     }
 
     #[test]

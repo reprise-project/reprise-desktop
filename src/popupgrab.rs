@@ -528,11 +528,7 @@ mod tests {
         h.roundtrip(&mut c);
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keyboard_focus.as_ref(),
-            Some(&window),
-            "the keyboard is back on the window before the Escape comes up"
-        );
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
         h.key(KEY_ESC, false);
         h.tap_key(KEY_A);
         h.roundtrip(&mut c);
@@ -559,7 +555,7 @@ mod tests {
             std::slice::from_ref(&menu.popup),
             "the menu is dismissed"
         );
-        assert!(!open(&h.state), "no popup grab is open");
+        assert!(!open(&h.state));
         h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
@@ -608,7 +604,7 @@ mod tests {
         h.state.win_mut(t.id).unwrap().shaded = false;
         let mut launcher = h.connect();
         let _flyout = h.map_flyout(&mut launcher);
-        assert_eq!(home(&h.state, &root), root, "nor does one under a launcher");
+        assert_eq!(home(&h.state, &root), root);
     }
 
     #[test]

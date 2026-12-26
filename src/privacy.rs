@@ -1226,7 +1226,7 @@ mod tests {
         let waits: Vec<Duration> = (0..4).map(|_| b.after(quick)).collect();
         assert_eq!(waits, [RETRY, RETRY * 2, RETRY * 4, RETRY * 8]);
         while b.after(quick) < RETRY_MAX {}
-        assert_eq!(b.after(quick), RETRY_MAX, "the wait stays at its cap");
+        assert_eq!(b.after(quick), RETRY_MAX);
         assert_eq!(b.after(RETRY_MAX), RETRY, "a lasting run starts over");
     }
 
@@ -1527,7 +1527,7 @@ mod tests {
         assert!(h.state.privacy.dot_shown(), "each one shows the dot for a moment");
         assert!(crate::captureborder::ongoing(&h.state).is_empty());
         crate::notifyview::show(&mut h.state, note(1));
-        assert!(crate::notifyview::balloon_up(&h.state), "the balloon shows");
+        assert!(crate::notifyview::balloon_up(&h.state));
     }
 
     #[test]
@@ -1546,10 +1546,7 @@ mod tests {
         c.ext_end(&mut h, s);
         let after = std::time::Instant::now();
         dot_goes_hold_after(&mut h, (before, after));
-        assert!(
-            crate::notifyview::balloon_up(&h.state),
-            "the held balloon shows once sharing ends"
-        );
+        assert!(crate::notifyview::balloon_up(&h.state));
     }
 
     #[test]
@@ -1849,6 +1846,6 @@ mod tests {
             screenshot(&mut h);
         }
         assert!(!h.state.privacy.sharing_shown(), "no sharing");
-        assert!(crate::notifyview::balloon_up(&h.state), "the balloon shows");
+        assert!(crate::notifyview::balloon_up(&h.state));
     }
 }

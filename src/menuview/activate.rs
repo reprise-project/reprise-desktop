@@ -699,7 +699,7 @@ mod tests {
         assert_eq!(at(&h, a), Some((40, 50)));
         assert_eq!(asked(&h, a), Some((300, 200)), "a is asked for its old size");
         let bw = h.state.win(b.id).expect("b");
-        assert!(bw.maximized, "b is maximized again");
+        assert!(bw.maximized);
         assert_eq!(bw.saved, saved, "with its old restore frame");
         assert!(bw.own_size, "and still picks its own size");
         assert_eq!(row(&mut h), None, "the undo is spent");

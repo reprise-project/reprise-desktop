@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(h.state.scene.parent(m.tree), Some(h.state.layers.minis));
         assert!(m.thumb.is_some(), "a live picture");
         super::toggle(&mut h.state, t.id);
-        assert_eq!(h.state.mini_views.of(t.id), None, "Mini View again closes it");
+        assert_eq!(h.state.mini_views.of(t.id), None);
     }
 
     #[test]
@@ -484,7 +484,7 @@ mod tests {
 
         let prompt = h.map_modal(&mut c, "foot", t, (300, 100));
         h.run_for(20);
-        assert!(h.state.has_picture(prompt.id), "it has a picture to show");
+        assert!(h.state.has_picture(prompt.id));
         super::toggle(&mut h.state, prompt.id);
         h.dispatch();
         assert_eq!(h.state.mini_views.of(prompt.id), None);
@@ -534,12 +534,12 @@ mod tests {
         let (mut h, mut c, t) = desk();
         let id = open(&mut h, t);
         h.state.set_minimized(t.id, true);
-        assert_eq!(h.state.mini_views.of(t.id), Some(id), "minimizing keeps it");
+        assert_eq!(h.state.mini_views.of(t.id), Some(id));
         let thumb = h.state.mini_views.thumb(id).unwrap();
         assert!(!h.state.thumb_marked(thumb), "drawn as it opened");
         // Headless nothing draws, so the mark stays: it shows the commit reached the picture.
         h.draw_self(&mut c, t, 0xFF00_FF00);
-        assert!(h.state.thumb_marked(thumb), "a minimized window's commit draws it again");
+        assert!(h.state.thumb_marked(thumb));
     }
 
     fn suspended(h: &Harness, t: Toplevel) -> bool {
@@ -589,7 +589,7 @@ mod tests {
         for d in [(-40.0, -40.0), (-80.0, -60.0), (-20.0, -20.0)] {
             super::size_to(&mut h.state, id, start, d);
         }
-        assert_ne!(h.state.mini_views.rect(id), Some(start), "it was sized");
+        assert_ne!(h.state.mini_views.rect(id), Some(start));
         h.roundtrip(&mut c);
         assert_eq!(c.side.shells[t.shell].configures, before);
         assert!(!suspended(&h, t));
@@ -614,9 +614,9 @@ mod tests {
         h.state.focus_window(other.id);
         let (x, y) = centre(h.state.mini_views.rect(id).unwrap());
         h.click(x, y);
-        assert_eq!(h.state.focused, Some(t.id), "the window comes up");
+        assert_eq!(h.state.focused, Some(t.id));
         assert!(!h.state.win(t.id).unwrap().minimized);
-        assert_eq!(h.state.mini_views.of(t.id), Some(id), "a click keeps it");
+        assert_eq!(h.state.mini_views.of(t.id), Some(id));
         h.state.focus_window(other.id);
         h.click(x + 1.0, y);
         assert_eq!(h.state.mini_views.of(t.id), None, "the second click closes it");

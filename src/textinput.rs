@@ -1403,7 +1403,7 @@ mod tests {
             !popup_grab_returns(true, &InputMethod),
             "the input method serves a field inside the popups"
         );
-        assert!(!popup_grab_returns(true, &Other), "the popups' own grab stays");
+        assert!(!popup_grab_returns(true, &Other));
         assert!(!popup_grab_returns(false, &Nothing), "closed popups take nothing");
         assert!(!popup_grab_returns(false, &InputMethod));
     }
@@ -1494,7 +1494,7 @@ mod tests {
         let [_, Argument::Fd(copy), Argument::Uint(size)] = &msg.args[..] else {
             panic!("the keymap's arguments");
         };
-        assert_eq!(*size as usize, text.len(), "the size is the file's");
+        assert_eq!(*size as usize, text.len());
         let mut back = vec![0; text.len()];
         std::fs::File::from(copy.try_clone().unwrap()).read_exact_at(&mut back, 0).unwrap();
         assert_eq!(back, text);
@@ -1585,7 +1585,7 @@ mod harness_tests {
         let (mut h, mut c, t) = focused_client();
         let mut m = input_method(&mut h, true);
         let p = open_menu(&mut h, &mut c, t);
-        assert!(popup_holds_keyboard(&h), "the menu takes the keyboard");
+        assert!(popup_holds_keyboard(&h));
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&p.surface));
         m.release_grab(0);
         h.roundtrip(&mut m);
@@ -1700,7 +1700,7 @@ mod harness_tests {
             .expect("the window is placed");
         let popup = h.state.ime.popup.as_ref().expect("the candidate popup");
         let (at, shown) = scene.coords(popup.node).expect("the popup is placed");
-        assert!(shown, "the popup is shown");
+        assert!(shown);
         assert_eq!(
             (at.x, at.y),
             (origin.x + 40, origin.y + 48),
@@ -1729,7 +1729,7 @@ mod harness_tests {
         let popup = m.input_popup(0, 120, 60);
         h.roundtrip(&mut m);
         let node = h.state.ime.popup.as_ref().expect("the candidate popup").node;
-        assert!(h.state.scene.enabled(node), "the popup shows");
+        assert!(h.state.scene.enabled(node));
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it opens on TEST-1");
         let w = h.state.win(t.id).unwrap();
         let (x, y) = (w.x, w.y);
@@ -1737,8 +1737,8 @@ mod harness_tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it follows the window on TEST-1");
         popup.destroy();
         h.roundtrip(&mut m);
-        assert!(h.state.ime.popup.is_none(), "the popup is gone");
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+        assert!(h.state.ime.popup.is_none());
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
     }
 
     #[test]
@@ -1885,7 +1885,7 @@ mod harness_tests {
         h.roundtrip(&mut m);
         h.tap_key(KEY_B);
         h.roundtrip(&mut c);
-        assert_eq!(last_mods(&c), Some(0), "no Shift after the input method goes");
+        assert_eq!(last_mods(&c), Some(0));
     }
 
     #[test]
@@ -1909,7 +1909,7 @@ mod harness_tests {
         m.destroy_input_method(0);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
-        assert_eq!(last_mods(&c), Some(0), "Shift up once the input method is gone");
+        assert_eq!(last_mods(&c), Some(0));
     }
 
     #[test]
@@ -1919,7 +1919,7 @@ mod harness_tests {
         let (ctrl, num) = (1 << index[2], 1 << index[4]);
         h.tap_key(KEY_NUMLOCK);
         let locked = |h: &mut Harness| h.state.xkb_mask().0.locked;
-        assert_eq!(locked(&mut h), num, "Num Lock is on");
+        assert_eq!(locked(&mut h), num);
         let mut v = h.connect();
         let vk = v.virtual_keyboard();
         v.vk_modifiers(vk, ctrl, ctrl, num | ctrl);
@@ -1928,7 +1928,7 @@ mod harness_tests {
         v.side.vks[vk].destroy();
         h.roundtrip(&mut v);
         let (mask, _) = h.state.xkb_mask();
-        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, num), "only Num Lock stays");
+        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, num));
         let mods = h.state.keyboard().modifier_state();
         assert!(!mods.ctrl && mods.num_lock);
     }
@@ -2066,11 +2066,11 @@ mod harness_tests {
         h.roundtrip(&mut v);
         let kb = h.state.keyboard();
         assert!(kb.modifier_state().logo, "Super is down");
-        assert_eq!(h.state.xkb_mask().0.latched, shift, "Shift is latched");
+        assert_eq!(h.state.xkb_mask().0.latched, shift);
         crate::lockview::lock(&mut h.state);
         assert!(kb.pressed_keys().is_empty(), "no key is held");
         let (mask, _) = h.state.xkb_mask();
-        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0), "no modifier is set");
+        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0));
         v.vk_key(keys, KEY_A, true);
         v.vk_modifiers(mods, logo, 0, 0);
         h.roundtrip(&mut v);
@@ -2177,11 +2177,7 @@ mod compose_tests {
         c.side.keys.clear();
         tap(&mut h, &mut c, &[KEY_A, KEY_LEFTSHIFT, KEY_B]);
         assert_eq!(c.side.text_commits, ["é"]);
-        assert_eq!(
-            c.side.keys,
-            [(KEY_LEFTSHIFT, true), (KEY_LEFTSHIFT, false)],
-            "the sequence's own keys stay out of the client, down and up"
-        );
+        assert_eq!(c.side.keys, [(KEY_LEFTSHIFT, true), (KEY_LEFTSHIFT, false)]);
         c.side.keys.clear();
         tap(&mut h, &mut c, &[KEY_B]);
         assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
@@ -2423,7 +2419,7 @@ mod compose_tests {
         h.roundtrip(&mut m);
         tap(&mut h, &mut c, &[KEY_A, KEY_B]);
         h.roundtrip(&mut m);
-        assert_eq!(c.side.text_commits, ["é"], "the grab has the keys");
+        assert_eq!(c.side.text_commits, ["é"]);
     }
 
     #[test]

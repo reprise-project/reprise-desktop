@@ -1838,7 +1838,7 @@ mod tests {
         h.key(KEY_LEFTMETA, true);
         tap(&mut h, KEY_X);
         h.key(KEY_LEFTMETA, false);
-        assert!(h.state.notify.log.dnd, "Reprise took the shortcut");
+        assert!(h.state.notify.log.dnd);
         tap(&mut h, KEY_E);
         assert_eq!(run_box_text(&h.state), "e");
     }
@@ -1922,7 +1922,7 @@ mod tests {
         assert_eq!(run_box_text(&h.state), "aaaaaa");
         hold(&mut h, KEY_BACKSPACE, |s| run_box_text(s).len() <= 2);
         assert_eq!(run_box_text(&h.state), "aa", "the press and three repeats take four");
-        assert!(h.state.key_input.field_repeat.is_none(), "the release ends it");
+        assert!(h.state.key_input.field_repeat.is_none());
         h.run_for(200);
         assert_eq!(run_box_text(&h.state), "aa");
     }
@@ -1944,7 +1944,7 @@ mod tests {
         hold(&mut h, KEY_DOWN, |s| s.menus[0].hovered == Some(3));
         assert!(h.state.key_input.field_repeat.is_none());
         h.run_for(200);
-        assert_eq!(h.state.menus[0].hovered, Some(3), "the release ends it");
+        assert_eq!(h.state.menus[0].hovered, Some(3));
         h.key(KEY_Z, true);
         assert!(h.state.key_input.field_repeat.is_none(), "a letter");
         h.key(KEY_Z, false);
@@ -2023,7 +2023,7 @@ mod tests {
             h.state.field_repeat_tick();
         }
         assert_eq!(h.state.dialogs.views.len(), 2, "the prompt is still open");
-        assert!(h.state.key_input.field_repeat.is_none(), "the repeat ended");
+        assert!(h.state.key_input.field_repeat.is_none());
         h.key(KEY_SPACE, false);
     }
 

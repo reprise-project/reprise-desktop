@@ -1242,7 +1242,7 @@ mod tests {
         h.state.handle_commit(w);
         assert!(marked(&h, w), "a frame drawn by another thread is no answer");
         h.roundtrip(&mut c);
-        assert!(!marked(&h, w), "the answer clears it");
+        assert!(!marked(&h, w));
     }
 
     #[test]
@@ -1373,7 +1373,7 @@ mod tests {
         h.roundtrip(&mut first);
         h.roundtrip(&mut twin);
         assert_eq!(twin.side.closes, [0], "the window named is asked to close");
-        assert!(first.side.closes.is_empty(), "its twin keeps its window");
+        assert!(first.side.closes.is_empty());
         assert!(!h.state.task_window(u64::MAX, WindowAct::Close, None), "no such window");
     }
 
@@ -1459,11 +1459,11 @@ mod tests {
             (x.minimized, x.maximized)
         };
         assert!(h.state.task_window(idb, WindowAct::Minimize, None));
-        assert_eq!(state(&h, b.id), (true, false), "b is minimized");
+        assert_eq!(state(&h, b.id), (true, false));
         assert_eq!(state(&h, a.id), (false, false), "a stays");
         assert!(h.state.task_window(ida, WindowAct::Maximize, None));
         assert_eq!(state(&h, a.id), (false, true), "a is maximized");
-        assert_eq!(state(&h, b.id), (true, false), "b stays minimized");
+        assert_eq!(state(&h, b.id), (true, false));
         assert!(h.state.task_window(idb, WindowAct::Activate, None));
         assert_eq!(state(&h, b.id), (false, false), "b is restored");
         assert_eq!(h.state.focused, Some(b.id), "b has the focus");
@@ -1552,9 +1552,9 @@ mod tests {
         assert!(up(&h), "End Program for the hung window");
         let power = h.state.config.power.clone();
         h.state.open_dialog(Dialog::turn_off(&power, false));
-        assert!(!up(&h), "the panel cleared it");
+        assert!(!up(&h));
         h.state.close_dialog_at(0);
-        assert!(up(&h), "back once the panel closes");
+        assert!(up(&h));
     }
 
     #[test]
@@ -1620,7 +1620,7 @@ mod tests {
         let pid = child.id() as i32;
         let fd = process_pidfd(pid).unwrap();
         assert!(matches!(end_now(pid, &fd, vec![Some(pid)]), Ended::Killed));
-        assert!(child.wait().is_ok(), "it ends");
+        assert!(child.wait().is_ok());
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let pid = child.id() as i32;
         let fd = process_pidfd(pid).unwrap();
@@ -1728,7 +1728,7 @@ mod tests {
         let _ = r.sleep.wait();
         h.until("its window goes", |s| s.win(r.own).is_none());
         h.wait_out(200);
-        assert!(h.state.win(r.left).is_some(), "the exited program's window stays");
+        assert!(h.state.win(r.left).is_some());
     }
 
     #[test]
@@ -1768,7 +1768,7 @@ mod tests {
         assert!(!up(&h, BY_ID) && !up(&h, BY_PID), "Task Manager offers End Now itself");
         assert!(h.state.windows_by_app().iter().all(|w| w.hung), "both are listed as hung");
         assert!(h.state.task_window(ta.id.raw(), WindowAct::Close, None));
-        assert!(up(&h, BY_ID), "a plain close of a hung window opens End Program");
+        assert!(up(&h, BY_ID));
     }
 
     #[test]

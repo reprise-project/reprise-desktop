@@ -157,7 +157,7 @@ fn an_icon_whose_output_is_unplugged_stands_on_the_primary_and_returns_with_it()
     h.state.place_icon("b.txt", at.clone());
     assert_eq!(cell_on(&h, &two, "b.txt"), Some((3, 2)));
     unplug(&mut h, &two);
-    assert_eq!(cell_on(&h, &one, "a.txt"), Some((0, 0)), "the primary's icon stays");
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((0, 0)));
     assert_eq!(cell_on(&h, &one, "b.txt"), Some((3, 2)), "its saved cell, free on the primary");
     assert_eq!(
         saved(&h, "b.txt"),
@@ -223,7 +223,7 @@ fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_bac
     std::fs::write(desk.join(last), "").unwrap();
     read(&mut h, fits + 1);
     assert_eq!(cell_on(&h, &two, last), Some((0, 0)), "carried onto TEST-2");
-    assert_eq!(saved(&h, last), (None, None), "and left unpinned there");
+    assert_eq!(saved(&h, last), (None, None));
     std::fs::remove_file(desk.join(files[0])).unwrap();
     read(&mut h, fits);
     assert_eq!(cell_on(&h, &one, last), Some((0, 0)), "back in TEST-1's freed cell");
@@ -562,7 +562,7 @@ fn cells_saved_before_the_desktop_spanned_outputs_stand_on_the_primary() {
     let cells = BTreeMap::from([("b.txt".to_string(), (2, 1))]);
     let (h, _, one, _) = two_screens("desks-old", &["a.txt", "b.txt"], cells, BTreeMap::new());
     assert_eq!(cell_on(&h, &one, "b.txt"), Some((2, 1)));
-    assert_eq!(saved(&h, "b.txt"), (Some((2, 1)), None), "left as it was saved");
+    assert_eq!(saved(&h, "b.txt"), (Some((2, 1)), None));
 }
 
 #[test]

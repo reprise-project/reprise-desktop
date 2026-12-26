@@ -340,8 +340,7 @@ mod tests {
         assert_eq!(Peer::of(&client(None, Process::Flatpak, None)), Peer::Pid(Some(7)));
         assert_eq!(
             Peer::of(&client(None, Process::Host, Some("org.example.App"))),
-            Peer::Pid(Some(7)),
-            "a host process is its own peer"
+            Peer::Pid(Some(7))
         );
     }
 
@@ -425,7 +424,7 @@ mod tests {
         assert!(left_waiting(), "the socket stays while its sandbox runs");
         drop(open);
         turn_for(PAUSE * 3);
-        assert!(!left_waiting(), "the socket closes with its sandbox");
+        assert!(!left_waiting());
     }
 
     #[test]

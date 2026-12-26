@@ -210,7 +210,7 @@ mod tests {
         h.state.flash_bell(Some(a), t0);
         let first = h.state.bell_flash.rects.clone();
         h.state.flash_bell(Some(a), t0 + MIN_GAP / 2);
-        assert_eq!(h.state.bell_flash.rects, first, "the same flash goes on");
+        assert_eq!(h.state.bell_flash.rects, first);
         h.state.flash_bell(Some(a), t0 + MIN_GAP);
         assert_ne!(h.state.bell_flash.rects, first, "a new flash");
         assert_eq!(h.state.bell_flash.rects.len(), 1, "the old one is gone");

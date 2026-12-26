@@ -291,7 +291,7 @@ fn a_remote_screen_going_away_keeps_its_maximized_window_on_the_remote_side_and_
     h.roundtrip(&mut c);
     assert_eq!(frame(&h, max.id), area(&h, &r[0]), "maximized on the remote primary");
     let win = h.state.win(max.id).expect("the window");
-    assert!(win.maximized && win.home.is_some(), "still maximized, its home kept");
+    assert!(win.maximized && win.home.is_some());
     let first = area(&h, &r[0]);
     near(rel(frame(&h, normal.id), first), on_second, first);
     end(&mut h, s, &mut c);
@@ -335,7 +335,7 @@ fn a_window_on_a_remote_screen_moves_below_a_taskbar_moved_to_the_top() {
     h.roundtrip(&mut c);
     let a = area(&h, &r[0]);
     assert!(a.y > b.y, "the remote screen's bar went to the top: {a:?}");
-    assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
+    assert_eq!(frame(&h, t.id).y, a.y);
 }
 
 #[test]
@@ -353,7 +353,7 @@ fn a_window_on_a_remote_screen_moves_below_a_panel_that_reserves_its_top() {
     h.roundtrip(&mut c);
     let a = area(&h, &r[0]);
     assert_eq!(a.y, b.y + 40, "the panel reserves the remote screen's top 40 px");
-    assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
+    assert_eq!(frame(&h, t.id).y, a.y);
 }
 
 fn resize_remote(h: &mut Harness, s: &mut Session, c: &mut TestClient, (w, ht): (i32, i32)) {
@@ -504,7 +504,7 @@ fn a_tab_shown_after_its_group_moved_stays_with_the_group_through_a_resize() {
     h.state.select_tab(t.id);
     h.roundtrip(&mut c);
     let g = frame(&h, t.id);
-    assert_eq!((g.x, g.y), (a.x, a.y), "the shown tab is where the group went");
+    assert_eq!((g.x, g.y), (a.x, a.y));
     resize_remote(&mut h, &mut s, &mut c, (1024, 768));
     let a = area(&h, &r);
     let g = frame(&h, t.id);
@@ -715,7 +715,7 @@ fn a_tab_shown_for_a_fullscreen_one_after_a_shrink_has_the_groups_place_on_a_gro
     assert!(full(&h, t.id), "a is full screen again");
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), put, "and leaves to the same place");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -803,7 +803,7 @@ fn a_maximized_group_whose_remote_screens_swapped_keeps_its_hidden_tab_on_its_fr
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
     assert_eq!(frame(&h, t.id), area(&h, &r[1]), "maximized on REMOTE-2 at its new place");
-    assert_eq!(frame(&h, u.id), frame(&h, t.id), "the hidden tab went with it");
+    assert_eq!(frame(&h, u.id), frame(&h, t.id));
 }
 
 #[test]
@@ -936,7 +936,7 @@ fn a_window_a_remote_panel_pushed_down_goes_back_up_when_the_panel_goes_after_a_
     drop(bar);
     h.dispatch();
     h.roundtrip(&mut c);
-    assert_eq!(area(&h, &r).y, b.y, "the panel went");
+    assert_eq!(area(&h, &r).y, b.y);
     let f = frame(&h, t.id);
     assert_eq!(
         (f.x, f.y),
@@ -1025,7 +1025,7 @@ fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_wh
     assert_eq!(a.width, 1280, "the remote screen took the new size");
     h.state.set_shaded(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id).bottom(), a.bottom(), "rolled down, it rests on the taskbar");
+    assert_eq!(frame(&h, t.id).bottom(), a.bottom());
 }
 
 #[test]
@@ -1083,7 +1083,7 @@ fn desktop_icons_and_notifications_follow_the_remote_primary_in_lock_mode() {
     crate::notifyview::show(&mut h.state, n);
     let rbox = h.state.layout_box(Some(&r[0]));
     let balloons = crate::notifyview::balloon_origins(&h.state);
-    assert!(!balloons.is_empty(), "a balloon shows");
+    assert!(!balloons.is_empty());
     for (x, y) in balloons {
         assert!(rbox.contains(x, y), "the balloon at {x},{y} is on {rbox:?}");
     }
@@ -1154,7 +1154,7 @@ fn a_window_back_from_lock_mode_stays_put_when_another_monitor_comes() {
 
     h.output("DP-1", 1280, 1024);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), back, "the window stays");
+    assert_eq!(frame(&h, t.id), back);
 }
 
 #[test]
@@ -1251,7 +1251,7 @@ fn a_window_back_from_lock_mode_lands_on_the_standby_and_a_monitor_takes_it_in_p
 
     h.output("HDMI-A-1", 1920, 1080);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), f, "the window stays where it is");
+    assert_eq!(frame(&h, t.id), f);
 }
 
 #[test]

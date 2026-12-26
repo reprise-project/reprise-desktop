@@ -302,7 +302,7 @@ mod tests {
         guard.begin();
         guard.end();
         std::thread::sleep(SHORT + MS * 200);
-        assert!(child.try_wait().expect("wait").is_none(), "no wait goes on");
+        assert!(child.try_wait().expect("wait").is_none());
 
         guard.begin();
         until_ended(&mut child);

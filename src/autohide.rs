@@ -252,7 +252,7 @@ mod tests {
         let mut a = hidden_bar(r);
         a.update(line, r, at(1000));
         assert_eq!(a.phase(), Phase::Hidden);
-        assert_eq!(a.wake(r, at(1000)), Some(at(1300)), "it wakes when the rest is up");
+        assert_eq!(a.wake(r, at(1000)), Some(at(1300)));
         a.update(line, r, at(1299));
         assert_eq!(a.phase(), Phase::Hidden, "not before 300 ms");
         a.update(line, r, at(1300));
@@ -340,7 +340,7 @@ mod tests {
         b.update(Signals::default(), r, at(500));
         assert_eq!(b.phase(), Phase::Hiding);
         b.land(at(550));
-        assert_eq!(b.phase(), Phase::Hiding, "a hiding bar keeps sliding out");
+        assert_eq!(b.phase(), Phase::Hiding);
     }
 
     #[test]
@@ -416,7 +416,7 @@ mod tests {
         a.update(Signals::default(), r, at(500));
         a.update(Signals { over_bar: true, ..Signals::default() }, r, at(600));
         assert_eq!(a.phase(), Phase::Revealing);
-        assert!(near(a.hidden(at(600)), 0.5), "it turns where it is");
+        assert!(near(a.hidden(at(600)), 0.5));
         assert!(near(a.hidden(at(650)), 0.25));
         assert_eq!(a.wake(r, at(600)), Some(at(700)), "half a slide back");
         a.update(Signals { over_bar: true, ..Signals::default() }, r, at(700));
@@ -441,6 +441,6 @@ mod tests {
         assert_eq!(a.phase(), Phase::Hidden, "the line, attention, Alt+Tab and a press do nothing");
         assert_eq!(a.wake(r, at(1400)), None, "and nothing is due");
         a.keyed(r, true, true, at(1500));
-        assert_eq!(a.phase(), Phase::Revealing, "the Start key does");
+        assert_eq!(a.phase(), Phase::Revealing);
     }
 }

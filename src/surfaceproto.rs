@@ -619,7 +619,7 @@ mod tests {
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert_eq!(buffer_scale(&server), 1, "the commit waits on the barrier");
         assert!(!tick(&mut h.state), "nothing is left to wait on");
-        assert_eq!(buffer_scale(&server), 2, "the tick passes the barrier");
+        assert_eq!(buffer_scale(&server), 2);
     }
 
     #[test]
@@ -655,7 +655,7 @@ mod tests {
         let ams = am.get_surface(&fs, &c.qh(), ());
         h.roundtrip(&mut c);
         commit_behind_barrier(&mut h, &mut c, &surface);
-        assert_eq!(buffer_scale(&server), 1, "waits on the barrier");
+        assert_eq!(buffer_scale(&server), 1);
         crate::backend::take_asks();
         ams.set_multiplier(u32::MAX / 2);
         fs.commit();
@@ -667,7 +667,7 @@ mod tests {
         );
         tick(&mut h.state);
         let asked = crate::backend::take_asks();
-        assert_eq!(buffer_scale(&server), 1, "the tick leaves it to its output");
+        assert_eq!(buffer_scale(&server), 1);
         assert!(
             !asked.is_empty(),
             "the output is asked for the frame that passes the barrier: {asked:?}"
@@ -692,7 +692,7 @@ mod tests {
         surface.set_buffer_scale(3);
         surface.commit();
         h.roundtrip(&mut c);
-        assert_eq!(buffer_scale(&server), 1, "both commits wait");
+        assert_eq!(buffer_scale(&server), 1);
         frame_done(&mut h.state, &output);
         assert_eq!(buffer_scale(&server), 2, "the first frame passes one");
         frame_done(&mut h.state, &output);
@@ -724,9 +724,9 @@ mod tests {
         let at = h.state.now() + Duration::from_secs(60);
         commit_timed(&mut h, &mut c, &surface, at);
         before_frame(&mut h.state, &output, at - HZ60);
-        assert_eq!(buffer_scale(&server), 1, "the frame shows before its time");
+        assert_eq!(buffer_scale(&server), 1);
         before_frame(&mut h.state, &output, at);
-        assert_eq!(buffer_scale(&server), 2, "the frame shows at its time");
+        assert_eq!(buffer_scale(&server), 2);
     }
 
     /// The standby, an uncaptured virtual screen ticking once a second, with a drawn window on it
@@ -1007,7 +1007,7 @@ mod tests {
         frame_done(&mut h.state, &output);
         let now = h.state.now();
         before_frame(&mut h.state, &output, now);
-        assert_eq!(buffer_scale(&server), 2, "the output's frame passes it");
+        assert_eq!(buffer_scale(&server), 2);
 
         h.draw_opaque(&mut c, cover, 0xff00_0000);
         assert_eq!(h.state.scene.surface_primary_output(&server), None);
@@ -1016,13 +1016,13 @@ mod tests {
         present(&mut h, &mut c, &surface, (&fifo, &timer), now, 3);
         assert_eq!(buffer_scale(&server), 2, "the covered commit waits");
         tick(&mut h.state);
-        assert_eq!(buffer_scale(&server), 3, "the tick passes barrier and timer");
+        assert_eq!(buffer_scale(&server), 3);
         assert_eq!(take_asks(), vec![], "neither commit nor apply asks a frame");
     }
 
     #[test]
     fn the_tick_runs_at_the_refresh_rate_or_the_hidden_frame_rate_when_that_is_slower() {
-        assert_eq!(capped(HZ60, 0), HZ60, "0 keeps the refresh rate");
+        assert_eq!(capped(HZ60, 0), HZ60);
         assert_eq!(capped(HZ60, 30), Duration::from_nanos(33_333_333));
         assert_eq!(capped(HZ60, 120), HZ60, "a cap above the refresh rate");
     }
@@ -1337,7 +1337,7 @@ mod tests {
         hold_commits(&server, &live, &pings);
         let count = applied(&server);
         commit_n(&mut h, &mut c, &last, 1);
-        assert_eq!(count.load(Ordering::Relaxed), 0, "the commit past the cap is discarded");
+        assert_eq!(count.load(Ordering::Relaxed), 0);
         h.dispatch();
         assert!(!connected(&h, &c), "disconnected past the cap");
         assert_eq!(sources(&live), 0, "the gone client's sources are removed");
@@ -1349,8 +1349,7 @@ mod tests {
         let error = wayland_client::Connection::from_backend(backend).protocol_error();
         assert_eq!(
             error.map(|e| (e.object_interface, e.object_id, e.code)),
-            Some(("wl_surface".to_string(), last.id().protocol_id(), OVER_SYNC_CAP)),
-            "the client gets the error on the surface past the cap"
+            Some(("wl_surface".to_string(), last.id().protocol_id(), OVER_SYNC_CAP))
         );
     }
 }

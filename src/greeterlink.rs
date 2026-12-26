@@ -204,7 +204,7 @@ mod tests {
         daemon.set_nonblocking(true).unwrap();
         while daemon.read(&mut [0; 65536]).is_ok_and(|n| n > 0) {}
         send(&mut h.state, &GreeterRequest::CancelSession);
-        assert!(!daemon.read(&mut [0; 16]).is_ok_and(|n| n > 0), "the lost link sends nothing");
+        assert!(!daemon.read(&mut [0; 16]).is_ok_and(|n| n > 0));
     }
 
     #[test]

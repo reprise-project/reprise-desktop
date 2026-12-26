@@ -693,7 +693,7 @@ pub(crate) mod tests {
         h.settle_animations();
         h.dispatch();
         let lock = h.lock_pointer(&mut c, app, false, hint);
-        assert!(h.state.pointers.constrained.is_some(), "the lock is on");
+        assert!(h.state.pointers.constrained.is_some());
         assert!(!h.state.pointers.unheard, "nothing else makes it look again");
         let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
             c.bind("wl_compositor", 1);
@@ -877,7 +877,7 @@ pub(crate) mod tests {
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
-        assert_eq!(p.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
+        assert_eq!(p.side.popups_done, std::slice::from_ref(&menu.popup));
         let window = p.side.shells[prompt.shell].surface.clone();
         assert!(
             entered_afresh(&p.side.focus_log, &window, &[menu.popup]),
@@ -886,8 +886,8 @@ pub(crate) mod tests {
         );
         h.button(LEFT, false);
         h.roundtrip(&mut p);
-        assert!(!h.state.dnd.running(), "the drag ends");
-        assert_eq!(p.side.keyboard_focus, Some(window), "the window keeps it");
+        assert!(!h.state.dnd.running());
+        assert_eq!(p.side.keyboard_focus, Some(window));
     }
 
     #[test]
@@ -901,7 +901,7 @@ pub(crate) mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         let window = p.side.shells[prompt.shell].surface.clone();
-        assert_eq!(p.side.keyboard_focus, Some(window.clone()), "the prompt has it");
+        assert_eq!(p.side.keyboard_focus, Some(window.clone()));
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
@@ -913,10 +913,10 @@ pub(crate) mod tests {
         h.button(LEFT, false);
         h.roundtrip(&mut c);
         h.roundtrip(&mut p);
-        assert!(!h.state.dnd.running(), "the drag ends");
-        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+        assert!(!h.state.dnd.running());
+        assert_eq!(p.side.keyboard_focus, Some(window));
         assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
-        assert_eq!(c.side.popups_done, std::slice::from_ref(&menu.popup), "the other menu closes");
+        assert_eq!(c.side.popups_done, std::slice::from_ref(&menu.popup));
     }
 
     type Surface = wayland_client::protocol::wl_surface::WlSurface;
@@ -951,8 +951,8 @@ pub(crate) mod tests {
         h.button(LEFT, false);
         h.roundtrip(&mut c);
         h.roundtrip(&mut p);
-        assert!(!h.state.dnd.running(), "the drag ends");
-        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+        assert!(!h.state.dnd.running());
+        assert_eq!(p.side.keyboard_focus, Some(window));
         assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
         assert_eq!(c.side.popups_done, std::slice::from_ref(&menu.popup), "the other menu closes");
     }
@@ -1001,7 +1001,7 @@ pub(crate) mod tests {
         let menu = h.map_popup(&mut b, target, 100, 80);
         h.roundtrip(&mut p);
         assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
-        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+        assert_eq!(p.side.keyboard_focus, Some(window));
     }
 
     #[test]
@@ -1037,12 +1037,12 @@ pub(crate) mod tests {
         open_location_prompt(&mut h);
         arm(&mut h);
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
-        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
+        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup));
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes the prompt");
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut bar);
-        assert_eq!(bar.side.keys, [], "the menu hears no key");
+        assert_eq!(bar.side.keys, []);
     }
 
     #[test]
@@ -1055,13 +1055,13 @@ pub(crate) mod tests {
         assert_eq!(bar.side.keyboard_focus, Some(menu.surface.clone()));
         open_location_prompt(&mut h);
         h.roundtrip(&mut bar);
-        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
+        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup));
         arm(&mut h);
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes the prompt");
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut bar);
-        assert_eq!(bar.side.keys, [], "the menu hears no key");
+        assert_eq!(bar.side.keys, []);
     }
 
     #[test]
@@ -1371,8 +1371,8 @@ pub(crate) mod tests {
         h.state.focus_window(editor.id);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);
-        assert_eq!(h.state.focused, Some(prompt.id), "the click gives it the keyboard");
-        assert_eq!(gcr.side.buttons, [], "and presses nothing");
+        assert_eq!(h.state.focused, Some(prompt.id));
+        assert_eq!(gcr.side.buttons, []);
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);

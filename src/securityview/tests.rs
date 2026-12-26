@@ -48,7 +48,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     assert!(c.side.keys.is_empty(), "the page took the press and its release");
     h.tap_key(KEY_ESC);
     h.dispatch();
-    assert!(!h.state.security.is_open(), "Escape closes it");
+    assert!(!h.state.security.is_open());
     c.side.keys.clear();
     h.tap_key(KEY_A);
     h.roundtrip(&mut c);
@@ -65,7 +65,7 @@ fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
     ctrl_alt_end(&mut h, InputSource::App);
     assert!(!h.state.security.is_open(), "a program's Ctrl+Alt+End");
     ctrl_alt_end(&mut h, InputSource::Remote);
-    assert!(h.state.security.is_open(), "a remote client's Ctrl+Alt+End");
+    assert!(h.state.security.is_open());
 }
 
 fn ctrl_alt_end(h: &mut Harness, source: InputSource) {

@@ -274,10 +274,7 @@ mod tests {
         assert_eq!(at(Kind::File), Some(Item(Verb::OpenWith)));
         assert_eq!(at(Kind::Folder), Some(Item(Verb::DiskUsage)));
         let (_, desktop) = split(icon_menu(&Facts::new(Kind::File)));
-        assert!(
-            !desktop.contains(&Some(DesktopCommand::OpenFileLocation)),
-            "a desktop icon's menu has no Open file location"
-        );
+        assert!(!desktop.contains(&Some(DesktopCommand::OpenFileLocation)));
     }
 
     #[test]

@@ -1225,7 +1225,7 @@ mod tests {
         let whole = Target { output: output.clone(), area: None };
         h.state.recording = Some(Recording::running(whole.clone()));
         h.rescale(&output, 2.0);
-        assert!(h.state.recording.as_ref().unwrap().runs(), "a whole screen goes on");
+        assert!(h.state.recording.as_ref().unwrap().runs());
         h.state.recording =
             Some(Recording::running(Target { area: Some(Rect::new(10, 10, 200, 100)), ..whole }));
         h.rescale(&output, 1.5);
@@ -1349,7 +1349,7 @@ mod tests {
         std::fs::remove_file(&name).unwrap();
         let (file, made) = reprisefs::ops::create_new_numbered(&dir, "a.mp4").unwrap();
         Made::of(&file, made).unwrap().remove();
-        assert!(!name.exists(), "its own file goes");
+        assert!(!name.exists());
     }
 
     #[test]

@@ -264,7 +264,7 @@ fn changes_count_edits_and_not_reads() {
     assert!(s.changes() > before, "a move counts");
     let moved = s.changes();
     s.destroy(r);
-    assert!(s.changes() > moved, "a destroy counts");
+    assert!(s.changes() > moved);
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn a_watch_sees_a_move_where_it_was_and_where_it_went() {
     s.set_position(r, 1010, 0);
     s.rect_set_color(r, [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(watched_names(&mut s), ["L", "R"]);
-    assert!(watched_names(&mut s).is_empty(), "the watch ended");
+    assert!(watched_names(&mut s).is_empty());
 }
 
 #[test]
@@ -405,7 +405,7 @@ fn a_watch_skips_an_output_where_an_opaque_cover_hides_the_edit_before_and_after
     assert!(s.watch());
     s.set_enabled(cover, false);
     s.rect_set_color(bar, RED);
-    assert_eq!(watched_names(&mut s), ["L", "R"], "the cover goes");
+    assert_eq!(watched_names(&mut s), ["L", "R"]);
 }
 
 #[test]
@@ -437,11 +437,11 @@ fn a_watch_judges_later_edits_by_an_output_it_found_covered() {
     s.rect_set_color(a, HALF);
     s.rect_set_color(c, HALF);
     s.set_position(b, 1010, 0);
-    assert_eq!(watched_names(&mut s), ["R"], "a and b were under the cover");
+    assert_eq!(watched_names(&mut s), ["R"]);
     assert!(s.watch());
     s.rect_set_color(a, RED);
     s.lower_to_bottom(cover);
-    assert_eq!(watched_names(&mut s), ["L"], "the cover went under a");
+    assert_eq!(watched_names(&mut s), ["L"]);
     assert!(s.watch());
     s.rect_set_color(a, HALF);
     assert_eq!(watched_names(&mut s), ["L"], "a shows");
@@ -488,7 +488,7 @@ fn a_second_watch_leaves_the_running_one_on() {
     let r = s.rect_create(root, (4, 4), RED);
     assert_eq!(watched_names(&mut s), ["L"]);
     s.set_position(r, 9, 9);
-    assert!(watched_names(&mut s).is_empty(), "no watch, nothing kept");
+    assert!(watched_names(&mut s).is_empty());
 }
 
 #[test]
@@ -679,7 +679,7 @@ fn extents_cover_the_visible_leaves() {
     assert_eq!(s.extents(t), Some(rect(100, 100, 40, 50)));
     assert_eq!(s.extents(a), Some(rect(100, 100, 10, 10)));
     let empty = s.tree_create(root);
-    assert_eq!(s.extents(empty), None, "an empty tree shows nothing");
+    assert_eq!(s.extents(empty), None);
 }
 
 #[test]
@@ -785,7 +785,7 @@ fn a_buffer_hits_at_its_dest_size() {
     let mut s = TestScene::new();
     let root = s.root();
     let b = s.buffer_create(root);
-    assert_eq!(s.node_at(root, pt(1.0, 1.0)), None, "an empty buffer has no size");
+    assert_eq!(s.node_at(root, pt(1.0, 1.0)), None);
     s.buffer_set_canvas(b, &[0; 40 * 20], 40, 20);
     assert_eq!(s.buffer_size(b), Some((40, 20).into()));
     s.buffer_set_dest_size(b, Some((20, 10).into()));
@@ -805,7 +805,7 @@ fn outputs_of_lists_the_outputs_a_node_overlaps() {
     s.add_output(&left);
     s.add_output(&right);
     s.add_output(&left);
-    assert_eq!(s.outputs(), &[left.clone(), right.clone()], "an output is added once");
+    assert_eq!(s.outputs(), &[left.clone(), right.clone()]);
     let r = s.rect_create(root, (100, 100), RED);
     s.set_position(r, 950, 10);
     assert_eq!(s.outputs_of(r), vec![left.clone(), right.clone()]);
@@ -869,11 +869,7 @@ fn a_move_changes_the_outputs_a_node_left_and_those_it_reached() {
         "the right output shows nothing of it"
     );
     assert_eq!(s.move_on_outputs(t, 950, 10), vec![left.clone(), right.clone()]);
-    assert_eq!(
-        s.move_on_outputs(t, 1200, 10),
-        vec![left.clone(), right.clone()],
-        "it left the left output"
-    );
+    assert_eq!(s.move_on_outputs(t, 1200, 10), vec![left.clone(), right.clone()]);
     assert_eq!(s.move_on_outputs(t, 1300, 10), vec![right.clone()]);
     assert_eq!(s.position(t), Some((1300, 10).into()));
     s.set_enabled(t, false);
@@ -894,7 +890,7 @@ fn primary_output_is_the_largest_overlap_ties_to_the_first_added() {
     s.set_position(r, 960, 0);
     assert_eq!(s.primary_output(r), Some(right.clone()), "60 of 100 on the right");
     s.set_position(r, 950, 0);
-    assert_eq!(s.primary_output(r), Some(left.clone()), "a tie goes to the output added first");
+    assert_eq!(s.primary_output(r), Some(left.clone()));
     let mut s2 = TestScene::new();
     let r2 = s2.rect_create(s2.root(), (100, 100), RED);
     s2.set_position(r2, 950, 0);
@@ -950,7 +946,7 @@ fn a_hoisted_node_draws_above_its_tree_and_nowhere_else() {
     assert!(s.changes() > changes, "a new hoist counts as a change");
     let changes = s.changes();
     s.set_hoist(on_top, vec![low.into()]);
-    assert_eq!(s.changes(), changes, "the same hoist again changes nothing");
+    assert_eq!(s.changes(), changes);
     assert_eq!(
         ids(&s, &v),
         vec![b.clone(), l.clone(), p.clone(), h.clone()],
@@ -1870,7 +1866,7 @@ fn a_shared_buffer_draws_the_same_canvas_under_its_own_id_and_a_set_replaces_the
     s.buffer_set_canvas(b, &[0xff00_ff00; 4 * 2], 4, 2);
     let after = commits(&s);
     assert_eq!(after[1], changed[1], "the source keeps its pixels");
-    assert_ne!(after[0].0, changed[0].0, "the replaced share has the canvas's own Id");
+    assert_ne!(after[0].0, changed[0].0);
 }
 
 #[test]
@@ -1916,7 +1912,7 @@ fn an_opaque_region_covers_a_surface_only_whole() {
         "two rects tiling the surface cover it"
     );
     assert!(!covers(Some(&[r(0, 0, 100, 49)]), size), "a row left out is not covered");
-    assert!(!covers(None, size), "no opaque region covers nothing");
+    assert!(!covers(None, size));
 }
 
 #[test]

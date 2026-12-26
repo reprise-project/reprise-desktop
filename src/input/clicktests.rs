@@ -225,7 +225,7 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
     let (x, y) = h.centre(a);
     h.click(x, y);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.focused, Some(a), "the click lands on the window");
+    assert_eq!(h.state.focused, Some(a));
     crate::spawn::record_as(PID);
     click(&mut h, &mut c, "Start's menu", BTN_RIGHT, true, bar(|t| *t == TaskbarHit::Start));
     click(&mut h, &mut c, "Properties", LEFT, true, row(|l, _| l == "Properties"));
@@ -389,7 +389,7 @@ fn a_program_gets_no_window_menu_on_an_old_press_or_under_a_prompt() {
 
     let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
-    assert_eq!(h.state.focused, Some(prompt.id), "the prompt has it");
+    assert_eq!(h.state.focused, Some(prompt.id));
     let serial = other.side.button_serial;
     ask_window_menu(&mut h, &mut other, front.shell, serial, (10, 10));
     assert_eq!(window_menu(&h), None, "a prompt keeps the keyboard");
@@ -411,7 +411,7 @@ fn a_program_that_answers_a_right_click_late_gets_no_window_menu_it_cannot_show(
 
     h.state.set_minimized(t.id, true);
     ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
-    assert_eq!(window_menu(&h), None, "the window is minimized");
+    assert_eq!(window_menu(&h), None);
     assert!(h.state.win(t.id).expect("the window").minimized);
 
     h.state.set_minimized(t.id, false);
@@ -444,7 +444,7 @@ fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
     c.take_no_input(&tooltip);
     let list = h.map_popup_ungrabbed(&mut c, t, (100, 80));
     h.click_into(&mut c, t);
-    assert!(c.side.popups_done.is_empty(), "the program hears a press on itself");
+    assert!(c.side.popups_done.is_empty());
     c.hide_popup(&list);
 
     let frame = |want: fn(&FrameHit) -> bool| {

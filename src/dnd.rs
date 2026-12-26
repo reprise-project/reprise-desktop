@@ -1553,13 +1553,13 @@ mod tests {
         h.state.start_drag(source, None, start, SERIAL_COUNTER.next_serial());
         assert!(h.state.dnd.running());
         let _menu = h.map_popup(&mut c, t, 100, 80);
-        assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
+        assert!(h.state.dnd.holds_popup());
 
         crate::lockview::lock(&mut h.state);
         h.dispatch();
         h.roundtrip(&mut c);
         let kb = h.state.keyboard();
-        assert_eq!(kb.current_focus(), None, "the lock holds the keyboard");
+        assert_eq!(kb.current_focus(), None);
         assert!(!kb.is_grabbed(), "no popup grab came back");
         assert_eq!(c.side.keyboard_focus, None);
         assert!(!h.state.dnd.holds_popup());
@@ -1598,7 +1598,7 @@ mod tests {
         take_asked_outputs();
         h.button(crate::input::BTN_LEFT, false);
         h.roundtrip(&mut c);
-        assert!(!h.state.dnd.running(), "the drag ended");
+        assert!(!h.state.dnd.running());
         assert_eq!(take_asked_outputs(), ["TEST-1"], "the drop on TEST-1");
     }
 
@@ -1865,7 +1865,7 @@ mod tests {
         assert!(!source.sandboxed() && !marked());
         source.x11_refuse();
         source.x11_clear();
-        assert!(source.sandboxed() && marked(), "a refused read keeps it marked");
+        assert!(source.sandboxed() && marked());
         let (_read, write) = std::io::pipe().unwrap();
         source.send(dropdata::URI_LIST, write.into());
         assert!(
@@ -1967,11 +1967,11 @@ mod spring_tests {
         let (x, y) = button_centre(&h, under.id);
         h.finger_to(0, x, y);
         let hot = h.state.bars[0].task_hot;
-        assert_eq!(hot, Some(TaskKey::Window(under.id)), "the button shows hot");
+        assert_eq!(hot, Some(TaskKey::Window(under.id)));
         rest(&mut h);
         assert_eq!(h.state.focused, Some(under.id));
         assert_eq!(h.state.focus_order.last(), Some(&under.id));
-        assert!(h.state.drag_running(), "the drag goes on");
+        assert!(h.state.drag_running());
         h.finger_up(0);
         h.roundtrip(&mut c);
         h.dispatch();
@@ -2037,7 +2037,7 @@ mod spring_tests {
         touch_drag_from(&mut h, &mut c, &over);
         h.finger_cancel(0);
         h.roundtrip(&mut c);
-        assert!(!h.state.drag_running(), "the drag ended");
+        assert!(!h.state.drag_running());
         let heard = &c.side.touch_heard;
         assert_eq!(
             heard.last(),
@@ -2073,7 +2073,7 @@ mod spring_tests {
         h.finger_to(1, x + 40.0, y);
         h.finger_up(1);
         h.roundtrip(&mut c);
-        assert!(h.state.drag_running(), "the drag goes on");
+        assert!(h.state.drag_running());
         let heard = &c.side.touch_heard;
         assert!(
             heard.iter().any(|e| matches!(e, TouchHeard::Motion(id, _) if *id == second)),
@@ -2085,7 +2085,7 @@ mod spring_tests {
         );
         h.finger_up(0);
         h.roundtrip(&mut c);
-        assert!(!h.state.drag_running(), "the drag ended");
+        assert!(!h.state.drag_running());
     }
 
     /// The messages of the `tracing` warnings raised on this thread while `f` runs.
@@ -2153,10 +2153,10 @@ mod spring_tests {
             "no client hears the second finger: {:?}",
             c.side.touch_heard
         );
-        assert!(h.state.drag_running(), "the drag goes on");
+        assert!(h.state.drag_running());
         h.finger_up(0);
         h.roundtrip(&mut c);
-        assert!(!h.state.drag_running(), "the drag ended");
+        assert!(!h.state.drag_running());
     }
 
     #[test]
@@ -2223,7 +2223,7 @@ mod spring_tests {
             Some((bar.tree, i.expect("its button"))),
             "the panel moved to the one-window button"
         );
-        assert!(h.state.task_preview.is_shown(), "a panel stays up");
+        assert!(h.state.task_preview.is_shown());
         rest(&mut h);
         assert_eq!(h.state.focused, Some(solo.id), "its window came forward");
         assert!(h.state.drag_running());
@@ -2278,13 +2278,9 @@ mod spring_tests {
         );
         h.pointer_to(x, y);
         h.settle_animations();
-        assert_eq!(
-            crate::taskpreview::armed_for(&h.state),
-            Some((tree, gi)),
-            "the group's panel stays"
-        );
+        assert_eq!(crate::taskpreview::armed_for(&h.state), Some((tree, gi)));
         assert_eq!(h.state.bars[0].task_hot, None, "the crossed button stays plain");
-        assert_eq!(h.state.dnd.drag.as_ref().unwrap().focus, None, "nor does it take the drop");
+        assert_eq!(h.state.dnd.drag.as_ref().unwrap().focus, None);
         rest(&mut h);
         assert_eq!(h.state.focused, Some(group[1].id), "nothing came forward");
         let (cx, cy) =
@@ -2293,7 +2289,7 @@ mod spring_tests {
         rest(&mut h);
         h.settle_animations();
         assert_eq!(h.state.focused, Some(group[0].id), "the thumbnail's window came forward");
-        assert!(h.state.drag_running(), "the drag goes on");
+        assert!(h.state.drag_running());
     }
 
     #[test]
@@ -2319,13 +2315,13 @@ mod spring_tests {
         let (x, y) = button_centre(&h, under.id);
         h.pointer_to(x, y);
         let hot = h.state.bars[0].task_hot;
-        assert_eq!(hot, Some(TaskKey::Window(under.id)), "the button shows hot");
+        assert_eq!(hot, Some(TaskKey::Window(under.id)));
         h.run_for(u64::from(SPRING_MS) - 200);
         h.pointer_to(x + 3.0, y + 1.0);
         h.run_for(250);
         assert_eq!(h.state.focused, Some(under.id), "a nudge keeps the rest");
-        assert_eq!(h.state.focus_order.last(), Some(&under.id), "it came forward");
-        assert!(h.state.drag_running(), "the drag goes on");
+        assert_eq!(h.state.focus_order.last(), Some(&under.id));
+        assert!(h.state.drag_running());
         assert_ne!(h.state.focused, Some(over.id));
     }
 

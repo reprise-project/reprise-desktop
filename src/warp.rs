@@ -134,7 +134,7 @@ mod tests {
         let at = c.side.pointer_at;
         c.warp_pointer(app, (at.0 + 170.0, at.1));
         h.roundtrip(&mut c);
-        assert_eq!(h.state.pointer_location(), from, "the prompt covers it");
+        assert_eq!(h.state.pointer_location(), from);
         c.warp_pointer(app, (at.0 + 110.0, at.1));
         h.roundtrip(&mut c);
         assert_eq!(h.state.pointer_location(), (240.0, 200.0).into());

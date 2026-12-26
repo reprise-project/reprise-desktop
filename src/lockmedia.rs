@@ -189,7 +189,7 @@ mod tests {
             [(bus.clone(), "Previous"), (bus.clone(), "PlayPause"), (bus, "Next")]
         );
         untouched(&mut h, &mut c);
-        assert_eq!(lock(&h).view.model.focus, Part::Password, "the password keeps the focus");
+        assert_eq!(lock(&h).view.model.focus, Part::Password);
     }
 
     #[test]
@@ -367,8 +367,8 @@ mod tests {
         agree(&h, "B", ":1.11");
         set(&mut h, "org.mpris.MediaPlayer2.b", "Stopped");
         set(&mut h, "org.mpris.MediaPlayer2.a", "Stopped");
-        assert_eq!(strip_title(&h), None, "a stopped player shows no strip");
-        assert!(key_target(&h).is_some(), "but takes the keys");
+        assert_eq!(strip_title(&h), None);
+        assert!(key_target(&h).is_some());
     }
 
     #[test]
@@ -406,7 +406,7 @@ mod tests {
         drop(remote);
         portal.hang_up();
         h.run_for(50);
-        assert!(!crate::console::remote_side(&h.state), "lock mode ends");
+        assert!(!crate::console::remote_side(&h.state));
         assert!(h.state.console_locked());
         assert_eq!(strip_title(&h).as_deref(), Some("Song"));
         assert!(lock(&h).view.layout.as_ref().unwrap().media.is_some());
@@ -424,12 +424,9 @@ mod tests {
         }
         assert_eq!(jobs.try_iter().count(), 0, "no player call");
         tap(&mut h, KEY_VOLUMEUP);
-        assert!(
-            matches!(
-                jobs.try_iter().collect::<Vec<_>>()[..],
-                [crate::media::Job::VolumeStep(1, _)]
-            ),
-            "Volume Up steps the volume"
-        );
+        assert!(matches!(
+            jobs.try_iter().collect::<Vec<_>>()[..],
+            [crate::media::Job::VolumeStep(1, _)]
+        ));
     }
 }

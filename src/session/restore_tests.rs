@@ -117,7 +117,7 @@ fn a_two_tab_group_comes_back_in_its_order_with_its_tab_shown() {
     h.state.join_tabs(b, a, usize::MAX, false);
     h.state.select_tab(a);
     let s = saved(&mut h);
-    assert_eq!(s.0.tabs.len(), 1, "one tab group saved");
+    assert_eq!(s.0.tabs.len(), 1);
     drop(h);
 
     let (mut h, mut c) = restoring(s);
@@ -174,7 +174,7 @@ fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
     h.roundtrip(&mut c);
     assert_eq!(h.state.tabs.groups.members_of(own), [own, d.id]);
     assert_eq!(h.state.focused, Some(d.id));
-    assert!(depth(&h, d.id) > depth(&h, guessed), "over the tab it left");
+    assert!(depth(&h, d.id) > depth(&h, guessed));
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn untitled_windows_fill_the_tab_group_first_and_then_the_snap_zones() {
     h.roundtrip(&mut c);
     let snap = &h.state.wm.snap;
     let tabs = &h.state.tabs.groups;
-    assert_eq!(tabs.members_of(w[0]), [w[0], w[1]], "the first two are the tabs");
+    assert_eq!(tabs.members_of(w[0]), [w[0], w[1]]);
     assert!(snap.group_of(w[0]).is_none() && snap.group_of(w[1]).is_none());
     assert!(snap.shares_group(w[2], w[3]), "the next two the snap pair");
     assert!(tabs.group_of(w[2]).is_none() && tabs.group_of(w[3]).is_none());

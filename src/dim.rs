@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(out[0], 0.0, "still black");
         assert!(!s.aim(white, 0.5, t1 + FADE / 2, FADE), "and goes on");
         let t2 = t1 + FADE;
-        assert!(s.aim(white, 0.5, t2, FADE), "then white fades in");
+        assert!(s.aim(white, 0.5, t2, FADE));
         assert_eq!(s.color(t2 + FADE), [0.5; 4]);
         let t2 = t2 + FADE;
         assert!(s.aim(BLACK, 0.0, t2, FADE));
