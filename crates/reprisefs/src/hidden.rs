@@ -33,6 +33,11 @@ impl Listed {
         }
     }
 
+    /// [`Listed::read`] of an open folder; an error where [`edit_at`] would fail to read it.
+    pub(crate) fn of(dir: &std::fs::File) -> std::io::Result<Listed> {
+        Ok(read_at(dir)?.map_or_else(Listed::default, |old| Listed::parse(&old.text)))
+    }
+
     fn parse(text: &[u8]) -> Listed {
         Listed(lines(text).into_iter().filter(|l| !l.is_empty()).map(<[u8]>::to_vec).collect())
     }
@@ -209,7 +214,6 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
     let _old = keep_open(&list);
     let written = (|| {
         file.write_all(text)?;
-        crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
         if created {
             // A file system without `user.` xattrs keeps the list once emptied: nothing marks it as Reprise's.
             // SAFETY: the fd is open, the name NUL-terminated and the
@@ -224,6 +228,8 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
                 );
             }
         }
+        // Last: a read-only file takes no `user.` attribute.
+        crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
         file.sync_all()?;
         // SAFETY: `dfd` is open and both names are NUL-terminated.
         if unsafe { libc::renameat(dfd, tmp.as_ptr(), dfd, FILE_C.as_ptr()) } != 0 {
@@ -297,6 +303,7 @@ mod tests {
         assert!(!file.exists(), "nothing to add makes no list");
         edit(t.path(), &[os("a"), os("b")], &[]).unwrap();
         assert_eq!(read(t.path()), "a\nb\n");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
         edit(t.path(), &[], &[os("a")]).unwrap();
         assert_eq!(read(t.path()), "b\n", "a list with a name left stays");
         edit(t.path(), &[], &[os("b")]).unwrap();
