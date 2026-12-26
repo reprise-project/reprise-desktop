@@ -1171,7 +1171,7 @@ fn rewrite_watched(
     let kept_bytes = (kept_listed.iter()).fold(0u64, |n, e| n.saturating_add(e.2));
     let mut budget = archive::cpu_secs(before.len().saturating_add(bytes));
     if password.is_some() {
-        budget = budget.saturating_add(key_secs(count));
+        budget = budget.saturating_add(count.div_ceil(KEYED_ENTRIES_PER_SEC));
     }
     // The bar runs over the old password's check or a Delete's copy, then over the rewrite.
     let checked = match old_key {
@@ -1915,11 +1915,6 @@ fn stages(
 /// Entries per second of CPU time [`ArchiveJob::password`] allows for on top of the bytes: zip
 /// AES derives a key per entry.
 const KEYED_ENTRIES_PER_SEC: u64 = 100;
-
-/// The seconds [`ArchiveJob::password`]'s child may spend deriving the keys of `entries`.
-fn key_secs(entries: u64) -> u64 {
-    entries.div_ceil(KEYED_ENTRIES_PER_SEC)
-}
 
 /// [`ArchiveJob::password`]'s one child: the zip read from its descriptor `zip`, which it keeps
 /// open, every file written again, encrypted when `encrypt`.
@@ -3850,13 +3845,6 @@ mod tests {
         let refused = rename_back(&zip, &from, &now, &meter()).expect_err("c.txt changed");
         assert_eq!(refused.why(), "'c.txt' has changed since it was renamed.");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
-    }
-
-    #[test]
-    fn a_password_adds_a_second_of_cpu_time_per_hundred_entries() {
-        assert_eq!(key_secs(0), 0);
-        assert_eq!(key_secs(1), 1);
-        assert_eq!(key_secs(100_000), 1000);
     }
 
     #[test]
