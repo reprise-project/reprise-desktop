@@ -406,6 +406,7 @@ mod tests {
     }
 
     use crate::harness::{ForeignHandle, Harness, ImportGone, TestClient, Toplevel};
+    use crate::window::WindowId;
     use wayland_protocols::xdg::foreign::{
         zv1::client::{zxdg_exporter_v1::ZxdgExporterV1, zxdg_importer_v1::ZxdgImporterV1},
         zv2::client::{zxdg_exporter_v2::ZxdgExporterV2, zxdg_importer_v2::ZxdgImporterV2},
@@ -431,6 +432,16 @@ mod tests {
         let mut portal = h.connect();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         (h, app, main, portal, dialog)
+    }
+
+    /// An X11 program with one window, its X window, and the portal's connection.
+    fn x11_app() -> (Harness, crate::harness::x11::X11Client, WindowId, u32, TestClient) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let (xid, portal) = (h.x11_id(main), h.connect_portal());
+        (h, x, main, xid, portal)
     }
 
     #[test]
@@ -537,12 +548,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_exported_for_its_own_process_owns_the_import_until_the_export_goes() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, _x, main, xid, mut portal) = x11_app();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
 
         let (handle, export) = export_x11(&mut h, &mut portal, xid, std::process::id());
@@ -559,12 +565,7 @@ mod tests {
     fn no_x11_window_covers_the_permission_window_of_its_program() {
         use x11rb::protocol::xproto::{AtomEnum, PropMode};
         use x11rb::wrapper::ConnectionExt as _;
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, x, main, xid, mut portal) = x11_app();
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 200, 150);
@@ -584,12 +585,7 @@ mod tests {
 
     #[test]
     fn an_x11_window_is_not_exported_for_another_process() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, _x, _main, xid, mut portal) = x11_app();
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id() + 1);
         assert_eq!(handle, "");
         let (handle, _export) = export_x11(&mut h, &mut portal, xid + 1, std::process::id());
@@ -598,12 +594,7 @@ mod tests {
 
     #[test]
     fn destroying_the_x11_window_unparents_its_import() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, x, _main, xid, mut portal) = x11_app();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
         import(&mut h, &mut portal, handle, dialog);
@@ -619,12 +610,7 @@ mod tests {
 
     #[test]
     fn an_xdg_parent_set_since_does_not_bring_back_a_revoked_x11_parent() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, _x, main, xid, mut portal) = x11_app();
         let other = h.map_toplevel(&mut portal, "test.portal", 300, 200);
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         let (handle, export) = export_x11(&mut h, &mut portal, xid, std::process::id());
@@ -647,12 +633,7 @@ mod tests {
 
     #[test]
     fn xwayland_going_away_revokes_its_exports() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
-        let mut portal = h.connect_portal();
+        let (mut h, x, main, xid, mut portal) = x11_app();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
         import(&mut h, &mut portal, handle, dialog);

@@ -1212,7 +1212,7 @@ mod tests {
     #[test]
     fn a_drop_on_a_reprise_target_is_input_to_reprise() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::Proxy;
+
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -1220,9 +1220,7 @@ mod tests {
         h.click_into(&mut c, files);
         let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
         h.roundtrip(&mut c);
-        let ours: WlDataSource = (c.server)
-            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-            .expect("the server's source");
+        let ours: WlDataSource = h.server_object(&c, &theirs);
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let before = h.state.turns.count();
         h.state.drop_drag_ended(&source, false);
@@ -1234,7 +1232,7 @@ mod tests {
     #[test]
     fn a_sandboxed_programs_uri_list_drops_only_documents_lent_to_it_and_its_portal_key_wins() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1247,9 +1245,7 @@ mod tests {
             let theirs = c.data_source(mimes, format!("{uris}\r\n").as_bytes());
             theirs.set_actions(WcAction::Copy | WcAction::Move);
             h.roundtrip(&mut c);
-            let ours: WlDataSource = (c.server)
-                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-                .expect("the server's source");
+            let ours: WlDataSource = h.server_object(&c, &theirs);
             let source = SeatSource::new(crate::dnd::Origin::Client(ours));
             let offered = source.metadata().unwrap().mime_types;
             assert!(dropdata::sandboxed(&offered), "targets see {offered:?}");
@@ -1310,20 +1306,15 @@ mod tests {
             vec![Some(dropdata::MOZ_URL.to_string())],
             "a link"
         );
-        let [job] = &h.state.filejobs.jobs[..] else {
-            panic!("one put: {:?}", h.state.filejobs.jobs.len());
-        };
-        let args: Vec<String> =
-            (job.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect();
         let (desk, file) = (dir.display().to_string(), &exported["file://".len()..]);
-        assert_eq!(args, ["--put", "copy", &desk, "--", file]);
+        assert_eq!(h.job_args(), [["--put", "copy", &desk, "--", file]]);
     }
 
     #[test]
     fn a_sandboxed_programs_link_and_picture_are_taken_on_the_desktop_and_its_link_to_a_file_refused()
      {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1336,9 +1327,7 @@ mod tests {
             let theirs = c.data_source(mimes, data);
             theirs.set_actions(WcAction::Copy);
             h.roundtrip(&mut c);
-            let ours: WlDataSource = (c.server)
-                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-                .expect("the server's source");
+            let ours: WlDataSource = h.server_object(&c, &theirs);
             let source = SeatSource::new(crate::dnd::Origin::Client(ours));
             c.side.source_ends.clear();
             over(&mut h.state, &source, (600.0, 400.0).into());
@@ -1515,11 +1504,8 @@ mod tests {
                 h.until("a host X11 program's file is put on the desktop", |s| {
                     !s.filejobs.jobs.is_empty()
                 });
-                let args: Vec<String> = (h.state.filejobs.jobs[0].args.iter())
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect();
                 let (desk, key) = (desk.display().to_string(), key.display().to_string());
-                assert_eq!(args, ["--put", "move", &desk, "--", &key]);
+                assert_eq!(h.job_args(), [["--put", "move", &desk, "--", &key]]);
             }
         }
     }
@@ -1665,7 +1651,7 @@ mod tests {
     #[test]
     fn a_sandboxed_programs_list_drops_its_text_in_a_dialog_field() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         for list in ["https://a.test/", "file:///home/u/notes.txt"] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
@@ -1678,9 +1664,7 @@ mod tests {
             let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], list.as_bytes());
             theirs.set_actions(WcAction::Copy);
             h.roundtrip(&mut c);
-            let ours: WlDataSource = (c.server)
-                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-                .expect("the server's source");
+            let ours: WlDataSource = h.server_object(&c, &theirs);
             let source = SeatSource::new(crate::dnd::Origin::Client(ours));
             let v = &h.state.dialogs.views[0];
             let r = v.dialog.field_rect().expect("the Run field");
@@ -1783,16 +1767,14 @@ mod tests {
         text: &[u8],
     ) -> crate::harness::TestClient {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         h.pointer_to(500.0, 400.0);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
         let mut c = h.connect();
         let theirs = c.data_source(&["text/plain"], text);
         theirs.set_actions(WcAction::Copy);
         h.roundtrip(&mut c);
-        let ours: WlDataSource = (c.server)
-            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-            .expect("the server's source");
+        let ours: WlDataSource = h.server_object(&c, &theirs);
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
         let r = v.dialog.field_rect().expect("the Run field");

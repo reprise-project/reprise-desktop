@@ -272,10 +272,7 @@ fn widgets_stand_on_the_remote_screen_in_a_remote_session_and_go_back_after_it()
     h.state.widgets.store.of_mut(Kind::Clock).monitor = id;
     h.state.relayout_desktop();
     let cells = h.state.widgets.store.of(Kind::Clock).cells.clone();
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
-    h.roundtrip(&mut portal);
+    let (portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
     assert_eq!(h.state.widgets.shown[0].output, remote);
     assert_eq!(h.state.widgets.store.of(Kind::Clock).cells, cells, "no cell of its grid is kept");

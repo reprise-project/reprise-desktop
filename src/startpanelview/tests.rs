@@ -867,19 +867,9 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
                 "{interface} open {open}: Start's part, not {part:?}"
             );
             assert_eq!(d.state.start_pressed, open);
-            let theme = h.state.config.theme.scaled(d.target.scale());
-            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-            let s = &h.state;
-            reprisekit::look::draw_taskbar(
-                &mut want,
-                &theme,
-                s.text.for_output(theme.scale),
-                s.start_text.as_ref().unwrap_or(&s.text).for_output(theme.scale),
-                &d.layout,
-                &d.state,
-            );
             assert!(
-                b.picture(&h.state.scene).expect("its picture").pixels == want.pixels,
+                b.picture(&h.state.scene).expect("its picture").pixels
+                    == h.bar_whole(d.target).pixels,
                 "{interface} open {open}: the bar as a full draw gives it"
             );
         }

@@ -322,11 +322,8 @@ mod tests {
         let reported = held(&h);
 
         let popup = h.map_popup(&mut c, t, 120, 90);
-        use wayland_client::Proxy;
-        let server: WlSurface = c
-            .server
-            .object_from_protocol_id(&h.state.dh, popup.surface.id().protocol_id())
-            .expect("the popup's surface on the compositor's side");
+
+        let server: WlSurface = h.server_object(&c, &popup.surface);
         assert_eq!(h.state.client_hearing_keys(), Some(server), "the menu takes the keys");
         assert_eq!(held(&h), reported, "the toplevel's reported control");
     }

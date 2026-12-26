@@ -93,28 +93,13 @@ impl State {
 mod tests {
     use super::*;
     use smithay::output::Scale;
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+
     use x11rb::rust_connection::RustConnection;
 
     use crate::harness::{
         Harness,
-        x11::{x_answer, x_once},
+        x11::{x_answer, x_atom, x_once, x_prop32},
     };
-
-    fn atom(conn: &RustConnection, name: &str) -> u32 {
-        (conn.intern_atom(false, name.as_bytes()).unwrap()).reply().unwrap().atom
-    }
-
-    /// Window `window`'s property `name` as 32-bit values, empty when unset.
-    fn prop32(conn: &RustConnection, window: u32, name: &str) -> Vec<u32> {
-        (conn.get_property(false, window, atom(conn, name), AtomEnum::ANY, 0, 1024))
-            .unwrap()
-            .reply()
-            .unwrap()
-            .value32()
-            .map(Iterator::collect)
-            .unwrap_or_default()
-    }
 
     #[test]
     fn an_x11_window_reads_its_frame_extents_and_the_root_the_work_area() {
@@ -126,16 +111,16 @@ mod tests {
         let id = win.x11().expect("an X11 window").window_id();
         let want = extents(win.geom.client, win.geom.total, 1.0).to_vec();
         assert!(want[2] > want[0], "a title bar above the client: {want:?}");
-        let read = x_answer(&mut h, &x, &want, |c| prop32(c, id, "_NET_FRAME_EXTENTS"));
+        let read = x_answer(&mut h, &x, &want, |c| x_prop32(c, id, "_NET_FRAME_EXTENTS"));
         assert_eq!(read, want);
         let area = h.state.usable_area(Some(&out));
         let want = work_area(area, 1.0).repeat(h.state.desktops.count);
         let root = x.root();
-        let read = x_answer(&mut h, &x, &want, |c| prop32(c, root, "_NET_WORKAREA"));
+        let read = x_answer(&mut h, &x, &want, |c| x_prop32(c, root, "_NET_WORKAREA"));
         assert_eq!(read, want);
         let (supported, wanted) = x_once(&mut h, &x, |c| {
-            let wanted = ["_NET_FRAME_EXTENTS", "_NET_WORKAREA"].map(|n| atom(c, n));
-            (prop32(c, root, "_NET_SUPPORTED"), wanted)
+            let wanted = ["_NET_FRAME_EXTENTS", "_NET_WORKAREA"].map(|n| x_atom(c, n));
+            (x_prop32(c, root, "_NET_SUPPORTED"), wanted)
         });
         for a in wanted {
             assert!(supported.contains(&a), "_NET_SUPPORTED lists atom {a}");
@@ -174,7 +159,7 @@ mod tests {
         let first = h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
         let w = h.map_x11(&x, "test.frame", 200, 150);
-        let id = h.state.win(w).and_then(|w| w.x11()).unwrap().window_id();
+        let id = h.x11_id(w);
         let told = |h: &mut Harness| {
             h.dispatch();
             let t = &h.state.xwayland.told_frames;

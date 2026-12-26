@@ -2,7 +2,6 @@ use reis::event::EiEvent;
 use smithay::backend::input::{ButtonState, InputTime};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
-use super::inputtests::keys_heard;
 use super::locktests::{ENTER, HUNTER2, hunter2, settle, sh, tap};
 use super::remote_side;
 use super::tests::lock_input;
@@ -27,15 +26,6 @@ fn computer() -> Harness {
     h.output("eDP-1", 1920, 1080);
     hunter2(&mut h);
     h
-}
-
-fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(remote_side(&h.state));
-    (portal, lock)
 }
 
 fn unlock_at_the_computer(h: &mut Harness) {
@@ -89,7 +79,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     let mut h = computer();
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert!(!on_edp(&h, t.id), "the window is on REMOTE-1");
     let (x, y) = centre(&h, t.id);
     h.remote_click(x, y);
@@ -113,7 +103,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert_eq!(ended(&lock), [Reason::ConsoleUnlocked as u32]);
     assert!(matches!(h.state.interaction, Interaction::Idle), "the move is cancelled");
     assert!(on_edp(&h, t.id), "the window is back on eDP-1");
-    assert_eq!(keys_heard(&c), [(A, false)], "the remote's key is released");
+    assert_eq!(c.keys_heard(), [(A, false)], "the remote's key is released");
     let keyboard = h.state.keyboard();
     assert!(keyboard.pressed_keys().is_empty(), "the seat holds no key");
     assert!(h.state.key_input.held.is_empty(), "no key is held back");
@@ -130,7 +120,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
 #[test]
 fn a_console_unlock_sends_ended_to_every_lock_screen_object() {
     let mut h = computer();
-    let (mut portal, first) = begin(&mut h);
+    let (mut portal, first) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let second = portal.lock_screen();
     second.set_layout(&[(0, 0, 1280, 720, 100)]);
     h.roundtrip(&mut portal);
@@ -152,14 +142,14 @@ fn after_a_console_unlock_the_console_keyboard_reaches_windows_again() {
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(t.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     unlock_at_the_computer(&mut h);
     assert_eq!(keyboard_window(&h), Some(t.id));
     h.roundtrip(&mut c);
     c.side.key_log.clear();
     tap(&mut h, &[A]);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
 }
 
 fn finger_at_the_computer(h: &mut Harness) {
@@ -183,7 +173,7 @@ fn every_console_unlock_in_lock_mode_ends_lock_mode() {
     ];
     for (path, unlock) in paths {
         let mut h = computer();
-        let (mut portal, lock) = begin(&mut h);
+        let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         unlock(&mut h);
         h.roundtrip(&mut portal);
         assert!(!h.state.console_locked(), "{path} unlocks the console");
@@ -195,7 +185,7 @@ fn every_console_unlock_in_lock_mode_ends_lock_mode() {
 #[test]
 fn the_computers_input_stays_off_clients_in_lock_mode_even_with_the_console_unlocked() {
     let mut h = computer();
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     // Breaks "lock mode means the console is locked" on purpose: each gate checks the source.
     h.state.lock.console = None;
     h.from(InputSource::Physical, |s| {
@@ -217,7 +207,7 @@ fn keys_held_at_the_computer_across_a_console_unlock_reach_no_client() {
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(t.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.key(SHIFT, true);
     crate::lockview::unlock(&mut h.state);
     assert_eq!(keyboard_window(&h), Some(t.id));
@@ -226,7 +216,7 @@ fn keys_held_at_the_computer_across_a_console_unlock_reach_no_client() {
     h.key(SHIFT, false);
     tap(&mut h, &[A]);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)], "no stray Shift release");
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)], "no stray Shift release");
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift is stuck: {:?}",
@@ -243,7 +233,7 @@ fn a_key_held_through_a_console_unlock_is_not_reported_at_its_release() {
     let (monitor, grabs, reports) = reprisebus::keymonitor::KeyMonitor::detached();
     reprisebus::mutex::lock(&grabs).watch(":1.7", true);
     h.state.access.monitor = Some(monitor);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let (&last, typed) = HUNTER2.split_last().expect("a password");
     tap(&mut h, typed);
     h.key(last, true);
@@ -263,7 +253,7 @@ fn a_console_unlock_focuses_the_window_the_remote_side_was_using() {
     let a = mapped(&mut h, &mut c, 100, 100);
     let b = mapped(&mut h, &mut c, 900, 500);
     h.state.focus_window(a.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let (x, y) = centre(&h, b.id);
     h.remote_click(x, y);
     assert_eq!(keyboard_window(&h), Some(b.id));
@@ -279,7 +269,7 @@ fn a_console_unlock_under_the_remote_lock_focuses_what_the_remote_side_had() {
     let a = mapped(&mut h, &mut c, 100, 100);
     let b = mapped(&mut h, &mut c, 900, 500);
     h.state.focus_window(a.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let (x, y) = centre(&h, b.id);
     h.remote_click(x, y);
     crate::lockview::lock_remote(&mut h.state);
@@ -302,7 +292,7 @@ fn a_remote_client_types_into_the_window_that_was_active_until_the_console_unloc
         h.key(SHIFT, true);
         h.roundtrip(&mut c);
         c.side.key_log.clear();
-        let (_portal, _lock) = begin(&mut h);
+        let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         assert_eq!(keyboard_window(&h), Some(a.id), "locked before {locked_before}");
         h.remote_key(A, true);
         h.remote_key(A, false);
@@ -310,7 +300,7 @@ fn a_remote_client_types_into_the_window_that_was_active_until_the_console_unloc
         tap(&mut h, &[B]);
         h.roundtrip(&mut c);
         assert!(c.side.enter_keys.is_empty(), "a key held at the computer reaches no window");
-        assert_eq!(keys_heard(&c), [(A, true), (A, false)], "nor does one pressed there");
+        assert_eq!(c.keys_heard(), [(A, true), (A, false)], "nor does one pressed there");
         assert_eq!(lock_input(&h), "b", "the remote side's key reaches no console screen");
         tap(&mut h, &[BACKSPACE]);
         unlock_at_the_computer(&mut h);
@@ -323,7 +313,7 @@ fn a_dialog_left_open_goes_where_the_remote_client_sees_it_and_comes_back() {
     let mut h = computer();
     h.state.open_dialog(crate::dialog::Dialog::error("Files", "It is full.".into()));
     let on_desk = |h: &Harness| crate::console::on_desk(&h.state, &h.state.dialogs.views[0].output);
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert!(on_desk(&h), "its keys come from the client");
     client_leaves(&mut h, &mut portal, lock);
     assert_eq!(h.state.dialogs.views[0].output.name(), "eDP-1");
@@ -349,7 +339,7 @@ fn a_log_off_or_turn_off_box_left_open_goes_to_the_remote_client_and_comes_back(
         };
         let at = place(&h);
         assert_eq!(first(&h), at_home);
-        let (mut portal, lock) = begin(&mut h);
+        let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         for size in [(1280, 720), (800, 600)] {
             lock.set_layout(&[(0, 0, size.0, size.1, 100)]);
             h.roundtrip(&mut portal);
@@ -384,7 +374,7 @@ fn an_unlock_after_the_client_left_focuses_the_window_it_used_last() {
         let a = mapped(&mut h, &mut c, 100, 100);
         let b = mapped(&mut h, &mut c, 900, 500);
         h.state.focus_window(a.id);
-        let (mut portal, lock) = begin(&mut h);
+        let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         let (x, y) = centre(&h, b.id);
         h.remote_click(x, y);
         if remote_locks {
@@ -396,7 +386,7 @@ fn an_unlock_after_the_client_left_focuses_the_window_it_used_last() {
         assert_eq!(keyboard_window(&h), None, "nothing has the keyboard yet");
         tap(&mut h, &[A]);
         h.roundtrip(&mut c);
-        assert!(keys_heard(&c).is_empty(), "a key goes to the lock alone");
+        assert!(c.keys_heard().is_empty(), "a key goes to the lock alone");
         tap(&mut h, &[BACKSPACE]);
         unlock_at_the_computer(&mut h);
         assert!(!h.state.console_locked());
@@ -413,7 +403,7 @@ fn an_unlock_after_the_client_left_a_menu_or_a_launcher_open_focuses_the_window_
         let a = mapped(&mut h, &mut c, 100, 100);
         let b = mapped(&mut h, &mut c, 900, 500);
         h.state.focus_window(a.id);
-        let (mut portal, lock) = begin(&mut h);
+        let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         let (x, y) = centre(&h, b.id);
         h.remote_click(x, y);
         h.roundtrip(&mut c);
@@ -440,11 +430,11 @@ fn a_client_that_used_nothing_leaves_the_focus_of_the_one_before_it() {
     let a = mapped(&mut h, &mut c, 100, 100);
     let b = mapped(&mut h, &mut c, 900, 500);
     h.state.focus_window(a.id);
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let (x, y) = centre(&h, b.id);
     h.remote_click(x, y);
     client_leaves(&mut h, &mut portal, lock);
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert_eq!(keyboard_window(&h), Some(b.id), "a client that comes back types on in it");
     client_leaves(&mut h, &mut portal, lock);
     unlock_at_the_computer(&mut h);
@@ -482,7 +472,7 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(t.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let mut peer = h.ei_remote_session();
     h.ei_hear(&mut peer);
     let keys = h.state.keys_create(None);
@@ -508,7 +498,7 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     h.state.keys_key(keys, A, true);
     h.state.keys_key(keys, A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [], "no remote key reaches the window");
+    assert_eq!(c.keys_heard(), [], "no remote key reaches the window");
     assert_eq!(c.side.buttons, [], "no remote click reaches the window");
     assert_eq!(h.state.pointer_location(), pointer, "the pointer stays put");
 }
@@ -519,7 +509,7 @@ fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
     use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER};
     use std::io::Read;
     let mut h = computer();
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     unlock_at_the_computer(&mut h);
     assert_lock_mode_over(&h);
     let mut theirs = portal.connect_eis(Kind::RemoteSession, DEVICE_KEYBOARD | DEVICE_POINTER);
@@ -540,7 +530,7 @@ fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
 #[test]
 fn a_locker_taking_the_lock_mid_run_cuts_every_sender_off() {
     let mut h = computer();
-    let (mut portal, lock) = begin(&mut h);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let mut peer = h.ei_remote_session();
     h.ei_hear(&mut peer);
     let keys = h.state.keys_create(None);
@@ -566,7 +556,7 @@ fn a_console_unlock_cuts_a_permitted_remote_desktop_session_off() {
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(t.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let mut peer = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD | DEVICE_POINTER, "");
     h.ei_hear(&mut peer);
     let capture = h.ei_keyboard(Kind::Receiver);
@@ -586,7 +576,7 @@ fn a_console_unlock_cuts_a_permitted_remote_desktop_session_off() {
     let (x, y) = centre(&h, t.id);
     ei_type_and_click(&mut h, &peer, x as f32, y as f32);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [], "no key from the sender reaches the window");
+    assert_eq!(c.keys_heard(), [], "no key from the sender reaches the window");
     assert_eq!(c.side.buttons, [], "no click from the sender reaches the window");
     assert_eq!(h.state.pointer_location(), pointer, "the pointer stays put");
 }
@@ -601,7 +591,7 @@ fn a_finished_lockers_unlock_leaves_the_console_lock_and_lock_mode_up() {
     crate::lockview::unlock(&mut h.state);
     h.roundtrip(&mut locker);
     assert!(!h.state.console_locked());
-    let (mut portal, screen) = begin(&mut h);
+    let (mut portal, screen) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert!(h.state.console_locked());
     lock.unlock_and_destroy();
     h.roundtrip(&mut locker);
@@ -614,7 +604,7 @@ fn a_finished_lockers_unlock_leaves_the_console_lock_and_lock_mode_up() {
 #[test]
 fn a_console_unlock_ends_lock_mode_with_no_lock_screen_object_left() {
     let mut h = computer();
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.state.console.objects.clear();
     unlock_at_the_computer(&mut h);
     assert!(!h.state.console_locked());
@@ -627,7 +617,7 @@ fn a_console_unlock_after_the_remote_side_clicked_the_desktop_focuses_the_deskto
     let mut c = h.connect();
     let a = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(a.id);
-    let (_portal, _lock) = begin(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
     let r = h.state.layout_box(Some(&remote));
     h.remote_click(f64::from(r.x + r.width - 20), f64::from(r.y + 20));
@@ -655,10 +645,7 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
 
     crate::backend::pause_session(&mut h.state);
     assert!(h.state.console_locked(), "a session off the seat locks");
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     h.roundtrip(&mut c);
     assert!(remote_side(&h.state), "the client takes the session in lock mode");
     assert!(h.state.console_locked(), "the console stays locked");

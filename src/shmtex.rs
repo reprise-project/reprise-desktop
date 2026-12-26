@@ -644,14 +644,10 @@ mod tests {
 
     #[test]
     fn a_destroyed_surface_leaves_no_entry() {
-        use wayland_client::Proxy;
         let mut h = crate::harness::Harness::new();
         let mut c = h.connect();
         let client_side = h.bare_client_surface(&mut c);
-        let surface: WlSurface = c
-            .server
-            .object_from_protocol_id(&h.state.dh, client_side.id().protocol_id())
-            .expect("the surface on the compositor's side");
+        let surface: WlSurface = h.server_object(&c, &client_side);
         let mut seen = HashMap::new();
         seen.insert(
             surface.id(),

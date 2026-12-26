@@ -142,13 +142,12 @@ mod tests {
     use x11rb::{
         connection::Connection as _,
         protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, PropMode},
-        rust_connection::RustConnection,
         wrapper::ConnectionExt as _,
     };
 
     use crate::harness::{
         Harness,
-        x11::{X11Client, x_answer, x_once},
+        x11::{X11Client, x_answer, x_atom, x_once, x_prop32},
     };
 
     const ALL: u32 = 0xFFFF_FFFF;
@@ -163,29 +162,10 @@ mod tests {
         (h, x)
     }
 
-    fn atom(conn: &RustConnection, name: &str) -> u32 {
-        (conn.intern_atom(false, name.as_bytes()).unwrap()).reply().unwrap().atom
-    }
-
-    /// Window `window`'s property `name` as 32-bit values, empty when unset.
-    fn prop32(conn: &RustConnection, window: u32, name: &str) -> Vec<u32> {
-        (conn.get_property(false, window, atom(conn, name), AtomEnum::ANY, 0, 1024))
-            .unwrap()
-            .reply()
-            .unwrap()
-            .value32()
-            .map(Iterator::collect)
-            .unwrap_or_default()
-    }
-
-    fn xid(h: &Harness, w: WindowId) -> u32 {
-        (h.state.win(w)).and_then(|w| w.x11()).map(|x| x.window_id()).expect("an X11 window")
-    }
-
     /// The X client sends the root window an EWMH message `name` about `window`.
     fn ask(x: &X11Client, window: u32, name: &str, data: [u32; 5]) {
         let conn = x.conn();
-        let event = ClientMessageEvent::new(32, window, atom(conn, name), data);
+        let event = ClientMessageEvent::new(32, window, x_atom(conn, name), data);
         let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
         conn.send_event(false, x.root(), mask, event).unwrap();
         conn.flush().unwrap();
@@ -195,9 +175,9 @@ mod tests {
     fn an_x11_window_reads_its_desktop_as_it_moves_and_the_all_value_on_every_desktop() {
         let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let read = |want: u32, h: &mut Harness| {
-            x_answer(h, &x, &vec![want], |c| prop32(c, id, "_NET_WM_DESKTOP"))
+            x_answer(h, &x, &vec![want], |c| x_prop32(c, id, "_NET_WM_DESKTOP"))
         };
         assert_eq!(read(0, &mut h), [0], "a window mapped on desktop 1 reads 0");
         h.state.move_to_desktop(&[w], 2);
@@ -214,12 +194,12 @@ mod tests {
         h.map_x11(&x, "test.desk", 200, 150);
         let root = x.root();
         h.state.switch_desktop(1);
-        let current = x_answer(&mut h, &x, &vec![1], |c| prop32(c, root, "_NET_CURRENT_DESKTOP"));
+        let current = x_answer(&mut h, &x, &vec![1], |c| x_prop32(c, root, "_NET_CURRENT_DESKTOP"));
         assert_eq!(current, [1], "desktop 2 shows");
-        let count = x_once(&mut h, &x, |c| prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
+        let count = x_once(&mut h, &x, |c| x_prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
         assert_eq!(count, [3]);
         let names = x_once(&mut h, &x, |c| {
-            let names = atom(c, "_NET_DESKTOP_NAMES");
+            let names = x_atom(c, "_NET_DESKTOP_NAMES");
             (c.get_property(false, root, names, AtomEnum::ANY, 0, 1024))
                 .unwrap()
                 .reply()
@@ -231,15 +211,16 @@ mod tests {
             let wanted: Vec<u32> = ["_NET_NUMBER_OF_DESKTOPS", "_NET_CURRENT_DESKTOP"]
                 .iter()
                 .chain(&["_NET_DESKTOP_NAMES", "_NET_WM_DESKTOP"])
-                .map(|n| atom(c, n))
+                .map(|n| x_atom(c, n))
                 .collect();
-            (prop32(c, root, "_NET_SUPPORTED"), wanted)
+            (x_prop32(c, root, "_NET_SUPPORTED"), wanted)
         });
         for a in wanted {
             assert!(supported.contains(&a), "_NET_SUPPORTED lists atom {a}");
         }
         h.state.set_desktop_count(2);
-        let count = x_answer(&mut h, &x, &vec![2], |c| prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
+        let count =
+            x_answer(&mut h, &x, &vec![2], |c| x_prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
         assert_eq!(count, [2], "a reload to two desktops reads 2");
     }
 
@@ -261,11 +242,11 @@ mod tests {
         let told = |h: &Harness| h.state.win(w).unwrap().x11().unwrap().space_assignment();
         h.dispatch();
         assert_eq!(told(&h), Some(SpaceAssignment::Single(0)));
-        let parent = xid(&h, owner);
+        let parent = h.x11_id(owner);
         (x.conn())
             .change_property32(
                 PropMode::REPLACE,
-                xid(&h, w),
+                h.x11_id(w),
                 AtomEnum::WM_TRANSIENT_FOR,
                 AtomEnum::WINDOW,
                 &[parent],
@@ -280,7 +261,7 @@ mod tests {
     fn an_x11_program_moves_its_window_and_shows_a_desktop_as_the_pager_does() {
         let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         ask(&x, id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
         h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
@@ -305,7 +286,7 @@ mod tests {
         let w = h.map_x11(&x, "test.desk", 200, 150);
         h.map_x11(&x, "test.other", 200, 150);
         h.state.ask_attention(w);
-        ask(&x, xid(&h, w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
+        ask(&x, h.x11_id(w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
         h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert!(h.state.pager_buttons()[2].attention, "desktop 3 is marked");
     }
@@ -316,14 +297,14 @@ mod tests {
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[2]));
         assert_eq!(h.state.desktop_of(w), Some(2), "it opens on desktop 3");
         assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
-        let id = xid(&h, w);
-        let read = x_answer(&mut h, &x, &vec![2], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        let id = h.x11_id(w);
+        let read = x_answer(&mut h, &x, &vec![2], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(read, [2], "its property keeps 2");
 
         let all = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[ALL]));
         assert_eq!(h.state.desktop_of(all), None, "ALL opens on every desktop");
-        let id = xid(&h, all);
-        let read = x_answer(&mut h, &x, &vec![ALL], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        let id = h.x11_id(all);
+        let read = x_answer(&mut h, &x, &vec![ALL], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(read, [ALL]);
 
         h.state.switch_desktop(1);
@@ -341,8 +322,8 @@ mod tests {
         for asked in [3, 0xFFFF_FFFE] {
             let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[asked]));
             assert_eq!(h.state.desktop_of(w), Some(1), "{asked} opens on desktop 2");
-            let id = xid(&h, w);
-            let read = x_answer(&mut h, &x, &vec![1], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+            let id = h.x11_id(w);
+            let read = x_answer(&mut h, &x, &vec![1], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
             assert_eq!(read, [1], "{asked} is written over with 1");
         }
     }
@@ -352,10 +333,10 @@ mod tests {
         let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         h.state.move_to_desktop(&[w], 2);
-        let id = xid(&h, w);
-        x_answer(&mut h, &x, &vec![2], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        let id = h.x11_id(w);
+        x_answer(&mut h, &x, &vec![2], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         h.hide_x11(&x, w);
-        let unset = x_answer(&mut h, &x, &vec![], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        let unset = x_answer(&mut h, &x, &vec![], |c| x_prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(unset, Vec::<u32>::new(), "withdrawn, it has no desktop");
         h.state.switch_desktop(1);
         let again = h.show_x11(&x, id);
@@ -407,7 +388,7 @@ mod tests {
                 Some(n) => h.state.move_to_desktop(&[owner], n),
                 None => h.state.set_all_desktops(owner, true),
             }
-            let owner_xid = xid(&h, owner);
+            let owner_xid = h.x11_id(owner);
             let prop = ("_NET_WM_DESKTOP", &[asked][..]);
             let d = h.map_x11_owned_set(&x, "test.desk", (200, 150), owner_xid, prop);
             assert_eq!(h.state.owner(d), Some(owner));
@@ -427,7 +408,7 @@ mod tests {
     fn an_x11_dialog_whose_owner_moved_after_it_opened_stays_on_the_owner_s_last_desktop() {
         let (mut h, x) = three_desktops();
         let owner = h.map_x11(&x, "test.desk", 300, 200);
-        let owner_xid = xid(&h, owner);
+        let owner_xid = h.x11_id(owner);
         let prop = ("_NET_WM_DESKTOP", &[0][..]);
         let d = h.map_x11_owned_set(&x, "test.desk", (200, 150), owner_xid, prop);
         h.state.move_to_desktop(&[owner], 2);

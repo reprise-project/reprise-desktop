@@ -3,7 +3,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity,
 };
 
-use super::inputtests::keys_heard;
 use super::locktests::{ENTER, HUNTER2, hunter2, settle, tap};
 use super::remote_side;
 use super::tests::under_lock_layer;
@@ -21,12 +20,7 @@ fn computer() -> Harness {
 
 /// REMOTE-1 at 1920,0 and REMOTE-2 at 3200,0, 1280x720 each.
 fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(remote_side(&h.state));
-    (portal, lock)
+    h.begin_lock_mode(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)])
 }
 
 fn last_layer(h: &Harness) -> (String, (i32, i32)) {
@@ -134,7 +128,7 @@ fn a_console_layer_surface_from_before_lock_mode_never_takes_the_remote_keyboard
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
     assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
 }
 
 #[test]
@@ -156,7 +150,7 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
     assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
 
     console.hide_popup(&menu);
     h.roundtrip(&mut console);

@@ -623,12 +623,7 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
         .map(|i| {
             let file = format!("q{i}.desktop");
             let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n");
-            let id = file.parse().unwrap();
-            crate::quicklaunch::QuickItem {
-                entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
-                app: reprisefs::apps::parse_desktop(&text, &id),
-                file,
-            }
+            crate::harness::pinned(&file, &text)
         })
         .collect();
     r.h.state.bar_shared.bands =

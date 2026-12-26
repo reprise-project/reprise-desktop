@@ -28,10 +28,7 @@ fn size_and_scale(o: &Output) -> ((i32, i32), f64) {
 fn the_first_lock_screen_object_creates_its_screens_and_locks_the_console() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 2560, 1440, 100), (2560, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (_portal, lock) = h.begin_lock_mode(&[(0, 0, 2560, 1440, 100), (2560, 0, 1920, 1080, 100)]);
     assert_eq!(lock.take_screens(), ["REMOTE-1", "REMOTE-2"]);
     assert_eq!(remote_names(&h), ["REMOTE-1", "REMOTE-2"]);
     assert!(h.state.console_locked(), "the console is locked");
@@ -70,10 +67,7 @@ fn lock_mode_lasts_until_the_last_object_goes() {
 fn a_later_objects_first_layout_applies_when_it_differs() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let first = portal.lock_screen();
-    first.set_layout(&[(0, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, first) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     first.take_screens();
     let second = portal.lock_screen();
     second.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
@@ -99,10 +93,7 @@ fn a_later_objects_first_layout_applies_when_it_differs() {
 fn a_later_objects_layout_applies_after_the_first_object_goes() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let first = portal.lock_screen();
-    first.set_layout(&[(0, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, first) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     let second = portal.lock_screen();
     second.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
@@ -148,10 +139,7 @@ fn the_first_objects_new_layout_resizes_adds_and_removes_screens() {
 fn a_toplevel_asking_to_open_maximized_in_lock_mode_fills_the_remote_screens_work_area() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
-    h.roundtrip(&mut portal);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     let mut c = h.connect();
     let t = h.open_toplevel(&mut c, "asker", |t| t.set_maximized());
     let asked = c.side.shells[t.shell].asked();
@@ -170,10 +158,7 @@ fn fullscreen_on_a_console_output_in_lock_mode_fills_the_remote_screen() {
     h.output("eDP-1", 1920, 1080);
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "asker", 300, 200);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
-    h.roundtrip(&mut portal);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     let edp = c.outputs()[0].clone();
     c.side.shells[t.shell].toplevel.set_fullscreen(Some(&edp));
     h.roundtrip(&mut c);
@@ -191,10 +176,7 @@ fn a_monitor_hotplug_during_lock_mode_keeps_the_remote_screens_and_adds_no_stand
     crate::standby::rdp_changed(&mut h.state, true);
     let mut app = h.connect();
     let t = h.map_toplevel(&mut app, "test.app", 400, 300);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
     let at = |h: &Harness| {
         let f = h.state.win(t.id).expect("the window").frame_rect();
@@ -246,10 +228,7 @@ fn the_standby_goes_when_lock_mode_begins() {
     crate::standby::rdp_changed(&mut h.state, true);
     h.dispatch();
     assert_eq!(output_names(&h), ["HEADLESS-1"]);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     assert_eq!(output_names(&h), ["REMOTE-1"]);
     let remote = &h.state.scene.outputs()[0];
     assert_eq!(remote.current_location(), (0, 0).into());
@@ -260,10 +239,7 @@ fn the_standby_comes_back_when_lock_mode_ends_with_no_monitor() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     crate::standby::rdp_changed(&mut h.state, true);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     unplug(&mut h, &edp);
     assert_eq!(output_names(&h), ["REMOTE-1"]);
     lock.object.destroy();
@@ -311,10 +287,8 @@ fn a_layout_of_no_whole_entry_or_no_area_is_ignored() {
 fn screens_are_followed_by_done_and_a_smaller_layout_replaces_the_list() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let first = portal.lock_screen();
-    first.set_layout(&[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, first) =
+        h.begin_lock_mode(&[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
     let screen = |n: &str| Heard::Screen(n.into());
     assert_eq!(first.heard(), [screen("REMOTE-1"), screen("REMOTE-2"), Heard::Done]);
     first.take_screens();
@@ -441,11 +415,7 @@ pub(crate) fn in_lock_mode_with(
 ) -> (Harness, TestClient, crate::harness::LockScreen) {
     let mut h = Harness::with_config(config);
     h.output("eDP-1", 1920, 1080);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(remote_side(&h.state));
+    let (portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     (h, portal, lock)
 }
 
@@ -485,11 +455,7 @@ fn a_lock_from_before_lock_mode_covers_no_remote_output() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     crate::lockview::lock(&mut h.state);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(remote_side(&h.state));
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert_eq!(covered(&h), ["eDP-1"]);
 }
 
@@ -758,10 +724,7 @@ fn lock_mode_wakes_the_windows_the_console_lock_suspended_until_it_ends() {
     crate::lockview::lock(&mut h.state);
     h.roundtrip(&mut c);
     assert!(c.heard_suspended(t), "the console's lock covers it");
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.roundtrip(&mut c);
     assert!(!c.heard_suspended(t), "the remote side sees it");
     lock.object.destroy();

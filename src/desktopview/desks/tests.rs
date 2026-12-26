@@ -270,11 +270,7 @@ fn a_remote_session_keeps_the_console_primarys_cells_and_records_its_id() {
     let screens =
         BTreeMap::from([("a.txt".to_string(), ONE.into()), ("c.txt".to_string(), TWO.into())]);
     let (mut h, ..) = two_screens("desks-remote", &["a.txt", "b.txt", "c.txt"], cells, screens);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1024, 768, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(crate::console::remote_side(&h.state));
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1024, 768, 100)]);
     settle(&mut h);
     let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
     assert_eq!(cell_on(&h, &remote, "a.txt"), Some((3, 2)));

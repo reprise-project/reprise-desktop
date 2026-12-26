@@ -2976,7 +2976,7 @@ fn a_paste_on_the_desktop_takes_a_link_whose_target_is_gone_and_skips_a_file_tha
     h.state.clip_offer_each(offers, Mark::Host);
     h.state.paste_on_desktop();
     h.until("the job", |s| !s.filejobs.jobs.is_empty());
-    let args = job_args(&h).concat();
+    let args = h.job_args().concat();
     let named: Vec<&Path> = args.iter().map(Path::new).filter(|p| p.starts_with(&from)).collect();
     assert_eq!(named, [&text, &link]);
 }
@@ -3185,7 +3185,7 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     h.state.commit_rename();
     crate::spawn::record();
     ctrl_z(&mut h);
-    assert!(job_args(&h).is_empty(), "nor past a launcher's rename");
+    assert!(h.job_args().is_empty(), "nor past a launcher's rename");
 }
 
 #[test]
@@ -3217,7 +3217,7 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
         make_inert(&mut h.state);
         crate::spawn::record();
         h.state.undo_icons_head();
-        assert!(job_args(&h).is_empty(), "row {i}");
+        assert!(h.job_args().is_empty(), "row {i}");
     }
 }
 
@@ -3248,10 +3248,10 @@ fn undo_hands_the_top_entry_to_explorer_and_no_other() {
         h.state.filejobs.jobs.clear();
         if let Some((below, _)) = below {
             h.state.desktop_command(DesktopCommand::Undo(below), None);
-            assert!(job_args(&h).is_empty(), "no longer on top");
+            assert!(h.job_args().is_empty(), "no longer on top");
         }
         ctrl_z(&mut h);
-        assert_eq!(job_args(&h), [["--undo", &top.to_string()]]);
+        assert_eq!(h.job_args(), [["--undo", &top.to_string()]]);
         assert!(x.exists(), "the desktop changed nothing");
         assert_eq!(undos.label(), Some(label), "Explorer takes the entry");
     }
@@ -3273,7 +3273,7 @@ fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_n
         h.state.filejobs.jobs[0].pid = sleeper.id();
         ctrl_z(&mut h);
         h.state.children_ended();
-        assert_eq!(job_args(&h).len(), 1, "one undo at a time");
+        assert_eq!(h.job_args().len(), 1, "one undo at a time");
         if end != "answered no" {
             take_off(&undos, ids[1]);
         }
@@ -3286,8 +3286,8 @@ fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_n
         let first = ["--undo".to_string(), ids[1].to_string()];
         let next = ["--undo".to_string(), ids[0].to_string()];
         match end {
-            "done" => assert_eq!(job_args(&h), [first, next]),
-            _ => assert_eq!(job_args(&h), [first], "{end}"),
+            "done" => assert_eq!(h.job_args(), [first, next]),
+            _ => assert_eq!(h.job_args(), [first], "{end}"),
         }
     }
 }
@@ -3407,13 +3407,6 @@ fn recycle_bin_properties_start_explorer_and_open_no_dialog() {
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
 }
 
-/// The command line after the program's name of each file job started.
-fn job_args(h: &crate::harness::Harness) -> Vec<Vec<String>> {
-    (h.state.filejobs.jobs.iter())
-        .map(|j| (j.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect())
-        .collect()
-}
-
 #[test]
 fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
@@ -3436,7 +3429,7 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     }
     let d = desk.display().to_string();
     assert_eq!(
-        job_args(&h),
+        h.job_args(),
         [
             vec!["--put", "move", "/srv/Reports", "--", "/srv/report.txt"],
             vec!["--put", "copy", &d, "--", "/srv/report.txt"],
@@ -3498,7 +3491,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     h.state.perform_all(&with_zip, &boxed, DropOp::Move);
     h.state.perform_all(&[dragged("box.zip")], &boxed, DropOp::Copy);
     assert_eq!(
-        job_args(&h),
+        h.job_args(),
         [vec!["--add-to-zip", "/d/box.zip", "--", "/d/a.txt"]],
         "copies of the files but the zip, and no job for the zip alone"
     );
@@ -3643,7 +3636,7 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     let started = crate::spawn::recorded();
     assert_eq!(started.len(), 1, "{started:?}");
     assert!(started[0].contains("editor"), "{started:?}");
-    assert!(job_args(&h).is_empty(), "no file job");
+    assert!(h.job_args().is_empty(), "no file job");
 }
 
 #[test]
@@ -3672,7 +3665,7 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     h.state.desktop_command(Item(Verb::Paste), Some(desktop::IconId::File(zip.clone())));
     let a = desk.join("a.txt");
     assert_eq!(
-        job_args(&h),
+        h.job_args(),
         [vec![
             "--add-to-zip".to_string(),
             zip.display().to_string(),
@@ -3720,7 +3713,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
         Some(desktop::IconId::File(zip.clone())),
     );
     assert_eq!(
-        job_args(&h),
+        h.job_args(),
         [vec!["--zip-password".to_string(), "add".into(), zip.display().to_string(),]]
     );
 }
@@ -3933,7 +3926,7 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     let files = [DragSource::file(moved.clone()), DragSource::file(kept.clone())];
     let folder = DropTarget::Folder(root.join("dest"));
     h.state.put_all(&files, &folder, DropOp::Move, &Default::default());
-    assert_eq!(job_args(&h).len(), 1, "one move in Explorer");
+    assert_eq!(h.job_args().len(), 1, "one move in Explorer");
     assert_eq!(
         h.state.own_file_clip(),
         Some(cut),
@@ -4200,7 +4193,7 @@ fn an_undone_move_delete_or_rename_selects_the_icon_explorer_puts_back_and_f2_re
         h.state.desktop.as_ref().unwrap().undos.push(undo(back.clone(), away.clone()));
         crate::spawn::record();
         ctrl_z(&mut h);
-        assert_eq!(job_args(&h)[0][0], "--undo", "{name}: Explorer undoes it");
+        assert_eq!(h.job_args()[0][0], "--undo", "{name}: Explorer undoes it");
         std::fs::rename(&away, &back).unwrap();
         h.state.rescan_desktop();
         let i = icon(&h, "x.txt");
@@ -4238,7 +4231,7 @@ fn an_undone_rename_gives_the_icon_its_cell_back() {
             let undos = &h.state.desktop.as_ref().unwrap().undos;
             take_off(undos, undos.head().unwrap().0);
         }
-        assert_eq!(job_args(&h).len(), names.len() - 1, "{names:?}");
+        assert_eq!(h.job_args().len(), names.len() - 1, "{names:?}");
         std::fs::rename(desk.join(names[names.len() - 1]), desk.join(names[0])).unwrap();
         h.state.rescan_desktop();
         let view = h.state.desktop.as_ref().unwrap();
@@ -4303,7 +4296,7 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_
 
     h.state.desktop_command(DesktopCommand::NewShortcut, None);
     let d = desk.display().to_string();
-    assert_eq!(job_args(&h), [vec!["--new-shortcut", &d]]);
+    assert_eq!(h.job_args(), [vec!["--new-shortcut", &d]]);
 
     std::fs::write(desk.join("notes.txt"), "").unwrap();
     std::fs::write(

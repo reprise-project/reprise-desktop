@@ -340,11 +340,7 @@ mod tests {
     fn in_lock_mode_the_consoles_lock_shows_no_player_and_presses_nothing() {
         let (mut h, _c) = locked(Some(players("Playing", true)));
         assert!(strip_title(&h).is_some());
-        let mut portal = h.connect_portal();
-        let remote = portal.lock_screen();
-        remote.set_layout(&[(0, 0, 1280, 720, 100)]);
-        h.roundtrip(&mut portal);
-        assert!(crate::console::remote_side(&h.state));
+        let (_portal, _remote) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         let l = lock(&h);
         assert_eq!((&l.media, &l.view.model.media), (&None, &None));
         assert_eq!(l.view.layout.as_ref().and_then(|l| l.media), None);
@@ -428,10 +424,7 @@ mod tests {
         const KEY_VOLUMEUP: u32 = 115;
         const PLAYER_KEYS: [u32; 4] = [163, 164, 165, 166];
         let (mut h, _c) = locked(Some(players("Playing", true)));
-        let mut portal = h.connect_portal();
-        let remote = portal.lock_screen();
-        remote.set_layout(&[(0, 0, 1280, 720, 100)]);
-        h.roundtrip(&mut portal);
+        let (_portal, _remote) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         let jobs = h.state.key_input.media.capture();
         for code in PLAYER_KEYS {
             tap(&mut h, code);

@@ -221,10 +221,7 @@ fn a_session_off_the_seat_is_seen_while_a_lock_mode_client_is_joined() {
     let unseen = View { viewed: false, locked: true };
     assert_eq!(views_sent(&mut h, &heard), [unseen], "nobody sees it");
 
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
+    let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "a client joined");
     lock.object.destroy();
     h.roundtrip(&mut portal);
@@ -631,15 +628,6 @@ fn lock_mode_with(a: impl FnOnce(&mut crate::config::AccessibilityConfig)) -> Ha
     h
 }
 
-fn begin_lock_mode(h: &mut Harness) -> crate::harness::TestClient {
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(super::remote_side(&h.state));
-    portal
-}
-
 #[test]
 fn a_key_slow_keys_holds_back_when_lock_mode_begins_never_reaches_the_console() {
     let mut h = lock_mode_with(|a| {
@@ -647,7 +635,7 @@ fn a_key_slow_keys_holds_back_when_lock_mode_begins_never_reaches_the_console() 
         a.slow_keys_delay = 100;
     });
     h.key(X, true);
-    let _portal = begin_lock_mode(&mut h);
+    let (_portal, _) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.key(X, false);
     h.run_for(200);
     assert_eq!(field(&h, Side::Console), "", "no x typed");
@@ -661,7 +649,7 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
     });
     tap(&mut h, &[X]);
     h.key(X, true);
-    let _portal = begin_lock_mode(&mut h);
+    let (_portal, _) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.key(X, false);
     hunter2(&mut h);
     tap(&mut h, &HUNTER2);

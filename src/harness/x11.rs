@@ -60,11 +60,7 @@ impl X11Client {
     }
 
     pub fn atom(&self, name: &str) -> u32 {
-        (self.conn.intern_atom(false, name.as_bytes()))
-            .expect("intern_atom")
-            .reply()
-            .expect("the atom")
-            .atom
+        x_atom(&self.conn, name)
     }
 
     fn set_property(&self, xid: u32, name: &str, value: &[u32]) {
@@ -397,7 +393,7 @@ impl Harness {
         h: u16,
         kind: Option<&str>,
     ) -> WindowId {
-        let id = Self::create_x11_override(x, w, h, kind);
+        let id = Self::create_x11_override(x, (10, 10), (w, h), kind);
         self.show_x11(x, id)
     }
 
@@ -419,13 +415,19 @@ impl Harness {
 
     /// [`Harness::map_x11_override`] for an untyped window whose WM_HINTS refuse input.
     pub fn map_x11_override_deaf(&mut self, x: &X11Client, w: u16, h: u16) -> WindowId {
-        let id = Self::create_x11_override(x, w, h, None);
+        let id = Self::create_x11_override(x, (10, 10), (w, h), None);
         x.refuse_input(id);
         self.show_x11(x, id)
     }
 
-    fn create_x11_override(x: &X11Client, w: u16, h: u16, kind: Option<&str>) -> u32 {
-        let id = x.create_window((w, h), (10, 10), false);
+    /// The X window [`Harness::map_x11_override`] maps, at `at` and still unmapped.
+    pub fn create_x11_override(
+        x: &X11Client,
+        at: (i16, i16),
+        size: (u16, u16),
+        kind: Option<&str>,
+    ) -> u32 {
+        let id = x.create_window(size, at, false);
         if let Some(kind) = kind {
             let (name, kind) = (x.atom("_NET_WM_WINDOW_TYPE"), x.atom(kind));
             x.conn
@@ -529,6 +531,20 @@ pub fn x_answer<T: PartialEq + Send>(
         }
         h.run_for(20);
     }
+}
+
+/// The X server's atom `name`; for an `ask` of [`x_once`] too.
+pub fn x_atom(conn: &RustConnection, name: &str) -> u32 {
+    let asked = conn.intern_atom(false, name.as_bytes()).expect("intern_atom");
+    asked.reply().expect("the atom").atom
+}
+
+/// X window `window`'s property `name` as 32-bit values, empty when unset.
+pub fn x_prop32(conn: &RustConnection, window: u32, name: &str) -> Vec<u32> {
+    let atom = x_atom(conn, name);
+    let asked = conn.get_property(false, window, atom, AtomEnum::ANY, 0, 1024);
+    let reply = asked.expect("get_property").reply().expect("the property");
+    reply.value32().map(Iterator::collect).unwrap_or_default()
 }
 
 /// `ask`'s answer from the X server, turning the loop while it waits.

@@ -195,7 +195,22 @@ fn an_untitled_windows_button_reads_its_apps_name() {
     assert_eq!(named, drawn, "the buttons' accessible names read the same");
 }
 
+fn retitle(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    t: crate::harness::Toplevel,
+    title: &str,
+) {
+    h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
+    crate::backend::take_asks();
+    c.side.shells[t.shell].toplevel.set_title(title.into());
+    c.side.shells[t.shell].surface.commit();
+    h.roundtrip(c);
+    h.dispatch();
+}
+
 mod under_a_lock {
+    use super::retitle;
     use crate::backend::{take_asks, take_scene_outputs};
     use crate::harness::{Harness, TestClient, Toplevel};
 
@@ -215,15 +230,6 @@ mod under_a_lock {
     }
 
     /// Waits first until a held-back title redraw has drawn and the wait after it is over.
-    fn retitle(h: &mut Harness, c: &mut TestClient, t: Toplevel, title: &str) {
-        h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
-        take_asks();
-        c.side.shells[t.shell].toplevel.set_title(title.into());
-        c.side.shells[t.shell].surface.commit();
-        h.roundtrip(c);
-        h.dispatch();
-    }
-
     fn drawn(h: &Harness) -> &crate::taskbarview::DrawnBar {
         h.state.bars[0].drawn.as_ref().expect("the bar is drawn")
     }
@@ -292,6 +298,7 @@ mod under_a_lock {
 }
 
 mod per_bar {
+    use super::retitle;
     use crate::backend::{take_asks, take_scene_outputs};
     use crate::harness::{Harness, TestClient, Toplevel};
 
@@ -305,15 +312,6 @@ mod per_bar {
         let t = h.map_titled(&mut c, "editor", "one", (300, 200));
         h.dispatch();
         (h, c, t)
-    }
-
-    fn retitle(h: &mut Harness, c: &mut TestClient, t: Toplevel, title: &str) {
-        h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
-        take_asks();
-        c.side.shells[t.shell].toplevel.set_title(title.into());
-        c.side.shells[t.shell].surface.commit();
-        h.roundtrip(c);
-        h.dispatch();
     }
 
     fn titles(h: &Harness, output: &str) -> Vec<String> {
@@ -519,10 +517,8 @@ mod per_bar {
         let one = output(&h, "TEST-1");
         let area = h.state.usable_area(Some(&one));
         assert!(area.height < 768, "TEST-1 keeps its bar");
-        let mut portal = h.connect_portal();
-        let lock = portal.lock_screen();
-        lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
-        h.roundtrip(&mut portal);
+        let (_portal, _lock) =
+            h.begin_lock_mode(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
         h.dispatch();
         assert!(crate::console::remote_side(&h.state));
         let remotes = crate::virtualout::remote_outputs(&h.state);
@@ -563,18 +559,8 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
             h.state.redraw_taskbars();
             let b = &h.state.bars[0];
             let d = b.drawn.as_ref().expect("drawn");
-            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-            let theme = h.state.config.theme.scaled(d.target.scale());
-            reprisekit::look::draw_taskbar(
-                &mut want,
-                &theme,
-                h.state.text.for_target(d.target),
-                h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
-                &d.layout,
-                &d.state,
-            );
             assert!(
-                picture(h).pixels == want.pixels,
+                picture(h).pixels == h.bar_whole(d.target).pixels,
                 "{interface}: the bar as a full draw gives it"
             );
             (b.drawn_parts.clone(), d.layout.clone())
@@ -639,18 +625,8 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
             assert_eq!(h.state.focused, focused, "{interface}: the focus stays");
             let b = &h.state.bars[0];
             let d = b.drawn.as_ref().expect("drawn");
-            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-            let theme = h.state.config.theme.scaled(d.target.scale());
-            reprisekit::look::draw_taskbar(
-                &mut want,
-                &theme,
-                h.state.text.for_target(d.target),
-                h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
-                &d.layout,
-                &d.state,
-            );
             assert!(
-                picture(h).pixels == want.pixels,
+                picture(h).pixels == h.bar_whole(d.target).pixels,
                 "{interface}: the bar as a full draw gives it"
             );
             let parts: Vec<Rect> = b.drawn_parts.iter().flatten().copied().collect();
@@ -905,16 +881,7 @@ fn a_font_landing_draws_the_whole_bar_again() {
     h.state.fonts_landed = h.state.fonts_landed.wrapping_add(1);
     crate::configwatch::fonts_landed(&mut h.state);
     let d = h.state.bars[0].drawn.as_ref().expect("drawn");
-    let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-    reprisekit::look::draw_taskbar(
-        &mut want,
-        &h.state.config.theme.scaled(d.target.scale()),
-        h.state.text.for_target(d.target),
-        h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
-        &d.layout,
-        &d.state,
-    );
-    assert!(picture(&h).pixels == want.pixels, "the bar as a full draw gives it");
+    assert!(picture(&h).pixels == h.bar_whole(d.target).pixels, "the bar as a full draw gives it");
 }
 
 #[test]
@@ -1204,12 +1171,7 @@ fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
     let (mut h, mut c, _one, _two) = pager_desk("glass", true);
     let pin = |name: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
-        let id = format!("{name}.desktop").parse().unwrap();
-        crate::quicklaunch::QuickItem {
-            file: format!("{name}.desktop"),
-            entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
-            app: reprisefs::apps::parse_desktop(&text, &id),
-        }
+        crate::harness::pinned(&format!("{name}.desktop"), &text)
     };
     let pad = h.map_toplevel(&mut c, "pad", 300, 200);
     h.state.finish_window_anims();
@@ -1236,12 +1198,7 @@ fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
     let (mut h, mut c, _one, _two) = pager_desk("glass", true);
     h.state.config.terminal = "foot".into();
     let text = "[Desktop Entry]\nType=Application\nName=Terminal\nX-Reprise-Action=terminal\n";
-    let id = "terminal.desktop".parse().unwrap();
-    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
-        file: "terminal.desktop".into(),
-        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
-        app: None,
-    }];
+    h.state.quicklaunch = vec![crate::harness::pinned("terminal.desktop", text)];
     let term = h.map_toplevel(&mut c, "foot", 300, 200);
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
@@ -1259,12 +1216,9 @@ fn a_program_started_from_its_pin_glows_though_the_pin_at_rest_has_no_glow() {
     let root = crate::icon::svg_theme(&["reprise-probe"], &[]);
     h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let text = "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad\nIcon=reprise-probe\n";
-    let id = "pad.desktop".parse().unwrap();
-    let app = reprisefs::apps::parse_desktop(text, &id);
-    h.state.app_index = app.iter().cloned().collect();
-    let entry = crate::quicklaunch::parse(text, &id, "foot", false).unwrap();
-    h.state.quicklaunch =
-        vec![crate::quicklaunch::QuickItem { file: "pad.desktop".into(), entry, app }];
+    let pad = crate::harness::pinned("pad.desktop", text);
+    h.state.app_index = pad.app.iter().cloned().collect();
+    h.state.quicklaunch = vec![pad];
     h.state.redraw_taskbars();
     let pinned = |s: &State| {
         let bar = &s.bars[0];
@@ -1307,12 +1261,7 @@ fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
 fn a_pinned_launcher_without_windows_lights_no_pager_number() {
     let (mut h, _c, _one, _two) = pager_desk("glass", true);
     let text = "[Desktop Entry]\nType=Application\nName=Pad\nExec=run\n";
-    let id = "pad.desktop".parse().unwrap();
-    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
-        file: "pad.desktop".into(),
-        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
-        app: reprisefs::apps::parse_desktop(text, &id),
-    }];
+    h.state.quicklaunch = vec![crate::harness::pinned("pad.desktop", text)];
     h.state.redraw_taskbars();
     let bar = &h.state.bars[0];
     let i = (bar.slots.iter())
@@ -1418,12 +1367,8 @@ fn a_sandboxed_x11_program_runs_on_its_pins_button() {
     let id: reprisefs::apps::DesktopId = "giraffe_giraffe.desktop".parse().unwrap();
     let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
     let app = reprisefs::apps::parse_desktop(text, &id).unwrap();
-    h.state.app_index = vec![app.clone()];
-    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
-        file: "giraffe_giraffe.desktop".into(),
-        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
-        app: Some(app),
-    }];
+    h.state.app_index = vec![app];
+    h.state.quicklaunch = vec![crate::harness::pinned("giraffe_giraffe.desktop", text)];
     // One class, so they share a button; only the second is Giraffe's.
     let other = h.map_toplevel(&mut c, "love", 300, 200).id;
     let game = h.map_toplevel(&mut c, "love", 300, 200).id;
@@ -1646,15 +1591,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
         let d = h.state.bars[0].drawn.as_mut().expect("drawn");
         let was = std::mem::replace(&mut d.state.start_hot, hot);
         let d = h.state.bars[0].drawn.as_ref().expect("drawn");
-        let mut c = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-        reprisekit::look::draw_taskbar(
-            &mut c,
-            &h.state.config.theme.scaled(d.target.scale()),
-            h.state.text.for_target(d.target),
-            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
-            &d.layout,
-            &d.state,
-        );
+        let c = h.bar_whole(d.target);
         h.state.bars[0].drawn.as_mut().expect("drawn").state.start_hot = was;
         c
     };

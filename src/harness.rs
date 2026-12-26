@@ -180,6 +180,16 @@ pub fn trust_launcher(path: &std::path::Path) {
     reprisefs::apps::write_launcher(path, &text).unwrap();
 }
 
+/// The Quick Launch item of the `.desktop` file `file` that holds `text`.
+pub fn pinned(file: &str, text: &str) -> crate::quicklaunch::QuickItem {
+    let id = file.parse().expect("a desktop file's name");
+    crate::quicklaunch::QuickItem {
+        file: file.into(),
+        entry: crate::quicklaunch::parse(text, &id, "foot", false).expect("an entry"),
+        app: reprisefs::apps::parse_desktop(text, &id),
+    }
+}
+
 /// Drags text from a window of `a`, which keeps the keyboard, and drops it on one of `b`, a
 /// sandboxed program of another process.
 pub fn drop_from_a_onto_b() -> (Harness, TestClient, TestClient, Toplevel) {
@@ -748,6 +758,43 @@ impl Harness {
         self.click(f64::from(x), f64::from(y));
         self.roundtrip(c);
         assert_eq!(self.state.focused, Some(t.id), "the click lands on {t:?}");
+    }
+
+    /// The first taskbar's drawn layout and state as a full draw gives them for `target`.
+    pub fn bar_whole(&self, target: reprisekit::raster::Target) -> crate::raster::Canvas {
+        let s = &self.state;
+        let d = s.bars[0].drawn.as_ref().expect("the bar is drawn");
+        let mut whole = crate::raster::Canvas::new(d.layout.width as u32, d.layout.height as u32);
+        reprisekit::look::draw_taskbar(
+            &mut whole,
+            &s.config.theme.scaled(target.scale()),
+            s.text.for_target(target),
+            s.start_text.as_ref().unwrap_or(&s.text).for_target(target),
+            &d.layout,
+            &d.state,
+        );
+        whole
+    }
+
+    /// The command line after the program's name of each file job started.
+    pub fn job_args(&self) -> Vec<Vec<String>> {
+        (self.state.filejobs.jobs.iter())
+            .map(|j| (j.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect())
+            .collect()
+    }
+
+    /// Lock mode as the portal starts it with remote `monitors`, each (x, y, width, height, scale
+    /// percent). It lasts while the client and the object live.
+    pub fn begin_lock_mode(
+        &mut self,
+        monitors: &[(i32, i32, i32, i32, u32)],
+    ) -> (TestClient, LockScreen) {
+        let mut portal = self.connect_portal();
+        let lock = portal.lock_screen();
+        lock.set_layout(monitors);
+        self.roundtrip(&mut portal);
+        assert!(crate::console::remote_side(&self.state), "lock mode starts");
+        (portal, lock)
     }
 
     /// A click on dialog `i`'s close box.
@@ -1569,6 +1616,16 @@ impl TestClient {
     /// Whether `t`'s last toplevel configure carried the suspended state.
     pub fn heard_suspended(&self, t: Toplevel) -> bool {
         self.side.shells[t.shell].suspended.last() == Some(&true)
+    }
+
+    /// The keys its `wl_keyboard`s heard, without the modifiers.
+    pub fn keys_heard(&self) -> Vec<(u32, bool)> {
+        (self.side.key_log.iter())
+            .filter_map(|k| match *k {
+                KeyHeard::Key(code, down) => Some((code, down)),
+                KeyHeard::Mods(_) => None,
+            })
+            .collect()
     }
 
     pub fn qh(&self) -> QueueHandle<ClientSide> {

@@ -51,10 +51,7 @@ struct Session {
 }
 
 fn begin(h: &mut Harness, layout: &[(i32, i32, i32, i32, u32)]) -> Session {
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(layout);
-    h.roundtrip(&mut portal);
+    let (portal, lock) = h.begin_lock_mode(layout);
     Session { portal, lock }
 }
 

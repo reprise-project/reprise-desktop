@@ -251,7 +251,7 @@ mod tests {
             Event,
             xproto::{
                 AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _,
-                CreateWindowAux, EventMask, PropMode, WindowClass,
+                EventMask, PropMode,
             },
         },
         rust_connection::RustConnection,
@@ -260,7 +260,7 @@ mod tests {
 
     use crate::harness::{
         Harness,
-        x11::{X11Client, x_answer, x_once},
+        x11::{X11Client, x_answer, x_atom, x_once},
     };
 
     /// A harness with one 2048x1536 output at scale 2 (1024x768 in the layout) and
@@ -274,15 +274,16 @@ mod tests {
         h
     }
 
-    fn xid(h: &Harness, w: WindowId) -> u32 {
-        (h.state.win(w)).and_then(|w| w.x11()).map(|x| x.window_id()).expect("an X11 window")
-    }
-
     /// Where X puts window `xid` on its root, and its size, in X pixels.
     fn x_rect(conn: &RustConnection, root: u32, xid: u32) -> (i32, i32, i32, i32) {
         let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap()).reply().unwrap();
         let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
         (at.dst_x.into(), at.dst_y.into(), geo.width.into(), geo.height.into())
+    }
+
+    fn x_size(conn: &RustConnection, xid: u32) -> (i32, i32) {
+        let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
+        (geo.width.into(), geo.height.into())
     }
 
     fn x_pointer(conn: &RustConnection, root: u32) -> (i32, i32) {
@@ -317,11 +318,12 @@ mod tests {
     /// publishes. Panics on a byte order other than this machine's, non-zero padding or trailing
     /// bytes.
     fn xsettings_all(conn: &RustConnection) -> (u32, Vec<(String, u32, XValue)>) {
-        let atom = |name: &[u8]| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
-        let owner =
-            (conn.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap()).reply().unwrap().owner;
+        let owner = (conn.get_selection_owner(x_atom(conn, "_XSETTINGS_S0")).unwrap())
+            .reply()
+            .unwrap()
+            .owner;
         assert_ne!(owner, x11rb::NONE, "a window owns _XSETTINGS_S0");
-        let settings = atom(b"_XSETTINGS_SETTINGS");
+        let settings = x_atom(conn, "_XSETTINGS_SETTINGS");
         let b = (conn.get_property(false, owner, settings, settings, 0, 1 << 12))
             .unwrap()
             .reply()
@@ -393,35 +395,8 @@ mod tests {
     /// An override-redirect window of `x` at (`at`) sized `size` in X pixels, as a menu opens,
     /// and the Reprise window that shows for it.
     fn x_menu(h: &mut Harness, x: &X11Client, at: (i16, i16), size: (u16, u16)) -> WindowId {
-        let conn = x.conn();
-        let id = conn.generate_id().unwrap();
-        let aux = CreateWindowAux::new()
-            .override_redirect(1)
-            .background_pixel(conn.setup().roots[0].white_pixel);
-        conn.create_window(
-            x11rb::COPY_DEPTH_FROM_PARENT,
-            id,
-            x.root(),
-            at.0,
-            at.1,
-            size.0,
-            size.1,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            x11rb::COPY_FROM_PARENT,
-            &aux,
-        )
-        .unwrap();
-        conn.map_window(id).unwrap();
-        conn.flush().unwrap();
-        let shown = |s: &State| {
-            s.windows
-                .iter()
-                .find(|w| w.mapped && w.x11().is_some_and(|x| x.window_id() == id))
-                .map(|w| w.id)
-        };
-        h.until("the X11 menu shows", |s| shown(s).is_some());
-        shown(&h.state).unwrap()
+        let id = Harness::create_x11_override(x, at, size, None);
+        h.show_x11(x, id)
     }
 
     #[test]
@@ -438,7 +413,7 @@ mod tests {
             frame.x <= cx && frame.y <= cy && frame.width > 200 && frame.height > 150,
             "the frame {frame:?} is drawn around the client at ({cx}, {cy}) in layout units"
         );
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let want = (2 * cx, 2 * cy, 400, 300);
         let got = x_answer(&mut h, &x, &want, |c| x_rect(c, x.root(), id));
         assert_eq!(got, want, "X places the window at twice its layout origin");
@@ -470,7 +445,7 @@ mod tests {
         let x = h.connect_x11();
         let w = h.map_x11(&x, "test.confined", 400, 300);
         h.x11_settle(w);
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         // A grab under a hidden cursor locks the pointer instead.
         define_cursor(&mut h, &x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
@@ -501,7 +476,7 @@ mod tests {
         use x11rb::protocol::xfixes::ConnectionExt as _;
         let w = h.map_x11(x, "test.locked", 400, 300);
         h.x11_settle(w);
-        let id = xid(h, w);
+        let id = h.x11_id(w);
         define_cursor(h, x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
@@ -581,7 +556,7 @@ mod tests {
         h.state.move_to(w, 20_000, 100);
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         assert!(cx > 16_384, "the window's layout origin {cx}");
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let want = (i32::from(i16::MAX), 2 * cy);
         let got = x_answer(&mut h, &x, &want, |c| {
             let (x, y, _, _) = x_rect(c, x.root(), id);
@@ -595,10 +570,7 @@ mod tests {
     fn x_size_at_serial(h: &mut Harness, x: &X11Client, xid: u32, serial: u32) -> (i32, i32) {
         let got = x_answer(h, x, &serial, |c| xsettings(c).0);
         assert_eq!(got, serial, "XSETTINGS serial");
-        x_once(h, x, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), xid);
-            (w, h)
-        })
+        x_once(h, x, |c| x_size(c, xid))
     }
 
     /// Program `x` resizes its X window `xid` to `size` X pixels itself, as a toolkit does when
@@ -620,10 +592,7 @@ mod tests {
         }
         x.conn().configure_window(xid, &aux).unwrap();
         x.conn().flush().unwrap();
-        let got = x_answer(h, x, &size, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), xid);
-            (w, h)
-        });
+        let got = x_answer(h, x, &size, |c| x_size(c, xid));
         assert_eq!(got, size, "the X size the program asked for");
         drawn(h, w);
     }
@@ -650,7 +619,7 @@ mod tests {
         let out = h.state.scene.outputs()[0].clone();
         out.change_current_state(None, None, Some(Scale::Integer(1)), None);
         h.state.update_layout();
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         assert_eq!(
             x_size_at_serial(&mut h, &x, id, 3),
             (400, 300),
@@ -678,7 +647,7 @@ mod tests {
             crate::configwatch::reload(&mut h.state, off);
             let got = x_answer(&mut h, &x, &published(3, 1), xsettings);
             assert_eq!(got, published(3, 1), "XSETTINGS tell the program scale 1");
-            let id = xid(&h, w);
+            let id = h.x11_id(w);
             let (xw, xh) = x_size_at_serial(&mut h, &x, id, 3);
             x_resize_self(&mut h, &x, w, id, (xw / 2, xh / 2), sends_origin);
             let win = h.state.win(w).unwrap();
@@ -719,17 +688,14 @@ mod tests {
         };
         h.state.config.xwayland_native_scale = false;
         h.state.sync_x11_scale();
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         assert_eq!(
             x_size_at_serial(&mut h, &x, id, 3),
             (2 * cw, 2 * ch),
             "the window keeps its X size until it draws it"
         );
-        let snapped_id = xid(&h, snapped);
-        let got = x_answer(&mut h, &x, &snapped_size, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), snapped_id);
-            (w, h)
-        });
+        let snapped_id = h.x11_id(snapped);
+        let got = x_answer(&mut h, &x, &snapped_size, |c| x_size(c, snapped_id));
         assert_eq!(
             got, snapped_size,
             "the snapped window takes its {snapped_size:?} layout size in X pixels"
@@ -748,10 +714,7 @@ mod tests {
             f.x >= 0 && f.y >= 0 && f.x + f.width <= 1024 && f.y + f.height <= 768,
             "the frame {f:?} lies inside the 1024x768 output"
         );
-        let got = x_answer(&mut h, &x, &size, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), id);
-            (w, h)
-        });
+        let got = x_answer(&mut h, &x, &size, |c| x_size(c, id));
         assert_eq!(got, size, "X has the cut size {size:?} at scale 1");
         drawn(&mut h, snapped);
         assert_eq!(
@@ -765,9 +728,8 @@ mod tests {
     /// events it has had so far. Returns the window's X size.
     fn x_watch(h: &mut Harness, x: &X11Client, xid: u32) -> (i32, i32) {
         x_once(h, x, |c| {
-            let atom = |name: &[u8]| c.intern_atom(false, name).unwrap().reply().unwrap().atom;
             let owner =
-                (c.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap()).reply().unwrap().owner;
+                (c.get_selection_owner(x_atom(c, "_XSETTINGS_S0")).unwrap()).reply().unwrap().owner;
             let watch = |w, mask| {
                 let aux = ChangeWindowAttributesAux::new().event_mask(mask);
                 c.change_window_attributes(w, &aux).unwrap();
@@ -824,9 +786,7 @@ mod tests {
     /// callers check the sizes that result, not that Reprise answered.
     fn follow_xsettings(h: &mut Harness, x: &X11Client, windows: &mut [&mut Toolkit], to: i32) {
         let end = std::time::Instant::now() + crate::harness::CEILING;
-        let settings = x_once(h, x, |c| {
-            (c.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap()).reply().unwrap().atom
-        });
+        let settings = x_once(h, x, |c| x_atom(c, "_XSETTINGS_SETTINGS"));
         let px = |v: i32| u32::try_from(v).unwrap();
         let mut asked: Vec<Option<u16>> = vec![None; windows.len()];
         let mut answered = vec![false; windows.len()];
@@ -840,10 +800,7 @@ mod tests {
             // Events the server sent before a reply arrive before it, so the drain after these
             // replies brings the model up to the sizes they report.
             let (sizes, events) = x_once(h, x, |c| {
-                let size = |&xid: &u32| {
-                    let (_, _, w, h) = x_rect(c, x.root(), xid);
-                    (w, h)
-                };
+                let size = |&xid: &u32| x_size(c, xid);
                 let sizes: Vec<(i32, i32)> = ids.iter().map(size).collect();
                 let events = std::iter::from_fn(|| c.poll_for_event().unwrap());
                 (sizes, events.collect::<Vec<_>>())
@@ -915,7 +872,7 @@ mod tests {
             let win = h.state.win(snapped).unwrap();
             (win.unshaded_frame(), win.client_size())
         };
-        let (id, snapped_id) = (xid(&h, w), xid(&h, snapped));
+        let (id, snapped_id) = (h.x11_id(w), h.x11_id(snapped));
         let mut wide = Toolkit::new(id, 1, x_watch(&mut h, &x, id), None);
         let mut held = Toolkit::new(snapped_id, 1, x_watch(&mut h, &x, snapped_id), None);
         for on in [true, false] {
@@ -941,10 +898,7 @@ mod tests {
             );
             for (xid, layout) in [(id, size), (snapped_id, snapped_size)] {
                 let want = (layout.0 * to, layout.1 * to);
-                let got = x_answer(&mut h, &x, &want, |c| {
-                    let (_, _, w, h) = x_rect(c, x.root(), xid);
-                    (w, h)
-                });
+                let got = x_answer(&mut h, &x, &want, |c| x_size(c, xid));
                 assert_eq!(got, want, "X has the {layout:?} layout size at scale {to}");
             }
         }
@@ -957,7 +911,7 @@ mod tests {
         let x = h.connect_x11();
         let min = (1300, 600);
         let w = h.map_x11(&x, "test.wide", min.0, min.1);
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         x_min_size(&x, id, min);
         h.until("the window takes its minimum size", |s| {
             s.win(w).unwrap().size_limits().min == min
@@ -983,10 +937,7 @@ mod tests {
                 "the program lays out its {size:?} layout size (native scale {on})"
             );
             let want = (size.0 * to, size.1 * to);
-            let got = x_answer(&mut h, &x, &want, |c| {
-                let (_, _, w, h) = x_rect(c, x.root(), id);
-                (w, h)
-            });
+            let got = x_answer(&mut h, &x, &want, |c| x_size(c, id));
             assert_eq!(got, want, "X has the layout size at scale {to}");
             let win = h.state.win(w).unwrap();
             assert_eq!(
@@ -1054,7 +1005,7 @@ mod tests {
         h.state.move_to(w, 32, 40);
         h.x11_settle(w);
         let frame = h.state.win(w).unwrap().unshaded_frame();
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         native_scale(&mut h, false);
         h.run_for(200);
         // The ask reaches Reprise in the turn that sends the frame callback Xwayland commits the
@@ -1112,7 +1063,7 @@ mod tests {
             let win = h.state.win(w).unwrap();
             (win.unshaded_frame(), win.client_size())
         };
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let mut t = Toolkit::new(id, 2, x_watch(&mut h, &x, id), None);
         for on in [false, true, false, true] {
             native_scale(&mut h, on);
@@ -1134,7 +1085,7 @@ mod tests {
         let x = h.connect_x11();
         let min = (1300, 600);
         let w = h.map_x11(&x, "test.wide", min.0, min.1);
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         x_min_size(&x, id, min);
         h.until("the window takes its minimum size", |s| {
             s.win(w).unwrap().size_limits().min == min
@@ -1176,12 +1127,9 @@ mod tests {
         let filled = h.state.win(w).unwrap().client_size();
         h.state.config.xwayland_native_scale = true;
         h.state.sync_x11_scale();
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let fills = (2 * filled.0, 2 * filled.1);
-        let got = x_answer(&mut h, &x, &fills, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), id);
-            (w, h)
-        });
+        let got = x_answer(&mut h, &x, &fills, |c| x_size(c, id));
         assert_eq!(
             got, fills,
             "the maximized window takes twice its {filled:?} layout size in X pixels"
@@ -1209,10 +1157,7 @@ mod tests {
             Some(fills),
             "a program doubling the maximized window's X size is told it stays {fills:?}"
         );
-        let got = x_once(&mut h, &x, |c| {
-            let (_, _, w, h) = x_rect(c, x.root(), id);
-            (w, h)
-        });
+        let got = x_once(&mut h, &x, |c| x_size(c, id));
         assert_eq!(got, fills, "the maximized window stays {fills:?} X pixels");
     }
 
@@ -1301,7 +1246,7 @@ mod tests {
         let win = h.state.win(w).unwrap();
         assert_eq!(win.client_size(), (400, 300));
         let (cx, cy) = win.client_origin();
-        let id = xid(&h, w);
+        let id = h.x11_id(w);
         let want = (cx, cy, 400, 300);
         let got = x_answer(&mut h, &x, &want, |c| x_rect(c, x.root(), id));
         assert_eq!(got, want);
@@ -1406,7 +1351,7 @@ mod tests {
             let x = h.connect_x11();
             let w = h.map_x11(&x, "test.pointer", 400, 300);
             h.x11_settle(w);
-            let id = xid(&h, w);
+            let id = h.x11_id(w);
             define_cursor(&mut h, &x, id, (11, 11));
             let (cx, cy) = h.state.win(w).unwrap().client_origin();
             h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));

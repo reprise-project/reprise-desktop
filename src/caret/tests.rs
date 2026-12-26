@@ -28,15 +28,6 @@ fn last_mods(c: &TestClient) -> Option<u32> {
     })
 }
 
-fn keys_heard(c: &TestClient) -> Vec<(u32, bool)> {
-    (c.side.key_log.iter())
-        .filter_map(|k| match *k {
-            KeyHeard::Key(code, down) => Some((code, down)),
-            KeyHeard::Mods(_) => None,
-        })
-        .collect()
-}
-
 fn seat_focus(
     h: &Harness,
 ) -> Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
@@ -77,7 +68,7 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)], "typing reaches it again");
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)], "typing reaches it again");
 }
 
 #[test]
@@ -146,7 +137,7 @@ fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
     keys(&mut h, &[(ENTER, true), (ENTER, false)]);
     settle(&mut h, &mut c);
     assert!(c.side.keyboard_focus.is_some(), "the window has the keyboard back");
-    assert_eq!(keys_heard(&c), want);
+    assert_eq!(c.keys_heard(), want);
 }
 
 #[test]
@@ -192,7 +183,7 @@ fn remote_keys_under_a_local_capture_reach_the_window_without_a_leave() {
         h.remote_key(A, false);
     }
     settle(&mut h, &mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false), (A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false), (A, true), (A, false)]);
     assert_eq!((c.side.enters, c.side.leaves), heard, "the window keeps the keyboard");
 }
 
@@ -217,7 +208,7 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
 }
 
 #[test]
@@ -260,7 +251,7 @@ fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter(
         c.side.key_log.clear();
         keys(&mut h, &[(A, true), (A, false)]);
         settle(&mut h, &mut c);
-        assert_eq!(keys_heard(&c), [], "{name}: the window hears no key");
+        assert_eq!(c.keys_heard(), [], "{name}: the window hears no key");
 
         // A search field takes the first Escape to clear what was typed.
         for _ in 0..2 {
@@ -273,7 +264,7 @@ fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter(
         c.side.key_log.clear();
         keys(&mut h, &[(A, true), (A, false)]);
         settle(&mut h, &mut c);
-        assert_eq!(keys_heard(&c), [(A, true), (A, false)], "{name}: typing reaches it");
+        assert_eq!(c.keys_heard(), [(A, true), (A, false)], "{name}: typing reaches it");
     }
 }
 
@@ -319,7 +310,7 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
 }
 
 fn caption(h: &Harness, w: crate::window::WindowId) -> Vec<u32> {

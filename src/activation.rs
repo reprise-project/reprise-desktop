@@ -4496,11 +4496,7 @@ pub(crate) mod tests {
         use smithay::backend::input::{ButtonState, InputTime};
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
-        let mut portal = h.connect_portal();
-        let lock = portal.lock_screen();
-        lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-        h.roundtrip(&mut portal);
-        assert!(crate::console::remote_side(&h.state));
+        let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         h.remote_pointer_to(2400.0, 400.0);
         let mut app = h.connect();
         let target = h.map_toplevel(&mut app, "test.app", 300, 200);

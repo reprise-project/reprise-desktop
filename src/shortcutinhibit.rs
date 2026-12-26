@@ -620,8 +620,7 @@ mod tests {
         h.until("the keyboard on the X11 window", |s| {
             s.key_input.inhibit.focus().as_ref() == Some(&held)
         });
-        let xid = (h.state.win(w)).and_then(|w| w.x11()).map(|s| s.window_id());
-        (x, xid.expect("an X window"))
+        (x, h.x11_id(w))
     }
 
     fn grab_x11_keyboard(h: &mut Harness, x: &crate::harness::x11::X11Client, xid: u32) {
@@ -656,8 +655,7 @@ mod tests {
         let mut h = Harness::new();
         let (x, xid) = x11_window_with_keyboard(&mut h);
         let or = h.map_x11_override(&x, 1, 1, kind);
-        let or_xid = (h.state.win(or)).and_then(|w| w.x11()).map(|s| s.window_id());
-        let grabbed = if grab_on_it { or_xid.expect("an X window") } else { xid };
+        let grabbed = if grab_on_it { h.x11_id(or) } else { xid };
         grab_x11_keyboard(&mut h, &x, grabbed);
         h.run_for(WAIT_MS / 2);
         assert!(!balloon_up(&h), "no balloon within the wait");
