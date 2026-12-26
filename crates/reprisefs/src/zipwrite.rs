@@ -970,14 +970,14 @@ fn held_kinds<'a>(old: &'a [Entry], left_out: &'a HashSet<PathBuf>) -> HashMap<&
     held
 }
 
-/// How each of `paths` is spelled, by its name in the new zip. Refused when two would come out as
+/// How each of `paths` is spelled, by its name in the new zip. Err names two that would come out as
 /// one.
 fn spelled<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<HashMap<PathBuf, PathBuf>, String> {
     let mut spelled: HashMap<PathBuf, PathBuf> = HashMap::new();
     for p in paths {
         let new = archive::joined(p);
         if spelled.get(&new).is_some_and(|other| other != p) {
-            return Err(tr!("archive-names-join", name = new.display().to_string()));
+            return Err(new.display().to_string());
         }
         spelled.insert(new, p.to_path_buf());
     }
@@ -1040,11 +1040,13 @@ fn rewrite_watched(
         Some(_) => {}
         None => outside = true,
     })?;
-    // The listing gives two entries flagged as UTF-8 one spelling.
-    spelled(archive::zip_spellings(zip).iter().map(PathBuf::as_path))?;
     let listed_as = held_kinds(&old, &left_out).into_keys();
-    let spelled = spelled(listed_as.chain(left_out.iter().map(PathBuf::as_path)))?;
-    let in_zip = |p: &Path| spelled.get(p).map_or(p, PathBuf::as_path).to_path_buf();
+    let by_name = spelled(listed_as.chain(left_out.iter().map(PathBuf::as_path)))
+        .map_err(|name| tr!("archive-names-join", name = name))?;
+    // The listing gives two entries flagged as UTF-8 one spelling, and so does Extract All.
+    spelled(archive::zip_spellings(zip).iter().map(PathBuf::as_path))
+        .map_err(|name| tr!("archive-names-twice", name = name))?;
+    let in_zip = |p: &Path| by_name.get(p).map_or(p, PathBuf::as_path).to_path_buf();
     for e in &mut old {
         e.path = archive::joined(&e.path);
     }
@@ -3544,8 +3546,12 @@ mod tests {
     #[test]
     fn a_zip_two_of_whose_names_a_write_would_make_one_is_left_alone() {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[("new.txt", "new")]);
-        let rows = [("u\u{308}.txt", 0), ("u\u{308}.txt/below", 0), ("u\u{308}.txt", 0x800)];
-        for (apart, flags) in rows {
+        let rows = [
+            ("u\u{308}.txt", 0, "rename one"),
+            ("u\u{308}.txt/below", 0, "rename one"),
+            ("u\u{308}.txt", 0x800, "Extract All to get the last"),
+        ];
+        for (apart, flags, advice) in rows {
             let files: [archive::tests::Raw; 2] = [
                 (apart.as_bytes(), flags, b"", (b"a", b"a")),
                 ("\u{fc}.txt".as_bytes(), flags, b"", (b"b", b"b")),
@@ -3553,9 +3559,12 @@ mod tests {
             archive::tests::raw_zip((t.path(), "a.zip"), &files);
             let before = std::fs::read(&zip).expect("read");
             let why = paste(&zip, &["new.txt"]).expect_err(apart);
-            assert!(why.contains("both be named '\u{fc}.txt'"), "{why}");
+            assert!(why.contains("named '\u{fc}.txt'") && why.contains(advice), "{why}");
             assert_eq!(std::fs::read(&zip).expect("read"), before);
         }
+        let entries = archive::list(&zip, &meter()).expect("it lists");
+        let copy = archive::copy_out((&zip, None), &entries[0], t.path(), &meter()).expect("out");
+        assert_eq!(std::fs::read_to_string(copy).expect("read"), "a", "the first of them");
     }
 
     #[test]
