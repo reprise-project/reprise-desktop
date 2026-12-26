@@ -554,7 +554,11 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
         Some(stuck) if m.cancelled() => stuck,
         stuck => Failed { from: from.into(), error, left: stuck.map_or(Vec::new(), |f| f.left) },
     };
+    let (mut dir, mut drive) = (None, None);
     for (i, (from, to)) in steps.iter().enumerate() {
+        if dir != from.parent() {
+            (dir, drive) = (from.parent(), answering(from.parent()));
+        }
         let done = m.hold().and_then(|()| {
             m.set_current(from.file_name().unwrap_or_default());
             crate::hidden::rename(from, to)
@@ -566,7 +570,11 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
                 true => old,
                 false => at,
             });
-            if there(to) && !there(from) {
+            // A share that ended does not tell whether this one landed, and it may answer again
+            // while names go back: Undo looks. A Cancel came before this one.
+            let cancel = error.kind() == std::io::ErrorKind::Interrupted;
+            let ended = !cancel && drive.is_some() && answering(dir) != drive;
+            if ended || there(to) && !there(from) {
                 return Err(Failed { from: named.clone(), error, left: steps[..=i].to_vec() });
             }
             return Err(put_back(i, named, error));
@@ -577,6 +585,12 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
     m.hold().map_err(|error| put_back(steps.len(), Path::new(""), error))
 }
 
+/// The drive of `dir` while it answers: opened, as the kernel looks a path up in what it kept.
+fn answering(dir: Option<&Path>) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(std::fs::File::open(dir?).ok()?.metadata().ok()?.dev())
+}
+
 /// Reverses the renames `done`, last first, `renamed` as [`renamed_after`]. The first that could
 /// not be, by its new name, with all of those in their order.
 fn reversed(done: &[(PathBuf, PathBuf)], renamed: &[u64], m: &Meter) -> Option<Failed> {
@@ -585,6 +599,8 @@ fn reversed(done: &[(PathBuf, PathBuf)], renamed: &[u64], m: &Meter) -> Option<F
         m.set_current(to.file_name().unwrap_or_default());
         if let Err(error) = crate::hidden::rename(to, from) {
             log::warn!("reprisefs: could not rename {} back: {error}", to.display());
+            #[cfg(test)]
+            crate::testfs::dead::at("name back", to);
             let first = || Failed { from: to.clone(), error, left: Vec::new() };
             stuck.get_or_insert_with(first).left.push((from.clone(), to.clone()));
         }
@@ -1371,6 +1387,74 @@ mod tests {
         assert_eq!((stuck.from, &stuck.left[..]), (at("y"), &done[1..2]));
         for (n, was) in [("a", "a"), ("b", "x"), ("c", "z"), ("y", "y")] {
             assert_eq!(std::fs::read_to_string(at(n)).unwrap(), was);
+        }
+    }
+
+    #[test]
+    fn names_on_a_share_that_ended_go_back_also_when_it_answers_again_meanwhile() {
+        use crate::testfs::dead;
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let ring = [("c", "d"), ("a", "a (2)"), ("b", "a"), ("a (2)", "b")];
+        let (plain, shift) = ([("a", "x"), ("b", "y")], [("b", "x"), ("a", "b")]);
+        for (steps, (lands, cancel)) in [&ring[..2], &ring[..3], &ring, &plain, &shift]
+            .into_iter()
+            .flat_map(|s| [(false, false), (true, false), (false, true)].map(|how| (s, how)))
+        {
+            let row = format!("{steps:?}, lands {lands}, cancel {cancel}");
+            let t = tempfile::tempdir().unwrap();
+            let at = |n: &str| t.path().join(n);
+            for n in ["a", "b", "c"] {
+                std::fs::write(at(n), n).unwrap();
+            }
+            let steps: Vec<_> = steps.iter().map(|(x, y)| (at(x), at(y))).collect();
+            let [.., (_, before), (from, to)] = &steps[..] else { unreachable!() };
+            // The share answers again once this name did not go back, or none is to go back.
+            let first = if cancel { before } else { to };
+            dead::hold("rename", before);
+            dead::hold("name back", first);
+            let meter = Meter::default();
+            let done = std::thread::scope(|s| {
+                let renamed = s.spawn(|| {
+                    let done = apply(&steps, &meter);
+                    dead::at("name back", first);
+                    done
+                });
+                let reached = |step, at: &Path| {
+                    std::panic::catch_unwind(|| dead::reached_soon(step, at)).is_ok()
+                };
+                let held = reached("rename", before);
+                if lands {
+                    std::fs::rename(from, to).unwrap();
+                }
+                if cancel {
+                    meter.cancel();
+                }
+                let mut mount = crate::testfs::StoppedMount::over(t.path());
+                mount.iter_mut().for_each(|m| m.die());
+                dead::let_go("rename", before);
+                let back = reached("name back", first);
+                let mounted = mount.take().is_some();
+                dead::let_go("name back", first);
+                let done = renamed.join().unwrap();
+                assert!(held && back, "{row}");
+                mounted.then_some(done)
+            });
+            let Some(done) = done else {
+                return;
+            };
+            let left = done.expect_err(&row).left;
+            assert_eq!(left.len() == steps.len(), !cancel, "{row}: {left:?}");
+            let mut u = crate::undo::UndoStack::default();
+            let step = |(from, to)| crate::undo::Undoable::Rename { from, to, id: None };
+            u.push_all(left.into_iter().map(step).collect());
+            let (_, error, reversed) = u.take().unwrap().reverse(None, false);
+            assert!(error.is_none() && reversed.passed.is_empty(), "{row}: {error:?} {reversed:?}");
+            for n in ["a", "b", "c"] {
+                assert_eq!(std::fs::read_to_string(at(n)).unwrap(), n, "{row}");
+            }
+            assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 3, "{row}");
         }
     }
 
