@@ -1977,15 +1977,15 @@ fn another_items_sheet_asks_before_it_takes_the_place_of_one_with_changes() {
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     assert!(ex.dialog().is_some(), "the name is taken");
     let shown = |ex: &crate::Explorer| ex.props.as_ref().map(|p| p.info.path.clone());
-    for (answer, left) in [(1, &a), (0, &b)] {
+    for (answer, left, raised) in [(1, &a, None), (0, &b, Some(PROPS))] {
         ex.open_properties(&b, "b.txt", "b.txt", &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             matches!(ex.dialog(), Some(crate::dialogs::Dialog::Question { .. }))
         });
         assert_eq!(shown(&ex), Some(a.clone()), "a's sheet stays while it asks");
         assert_eq!(ex.props.as_ref().map(|p| p.name()), Some("b.txt".into()));
-        ex.question_answered(Some(answer), &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props_due.is_none());
+        let reply = ex.question_answered(Some(answer), &mut ctx);
+        assert_eq!(reply.raise, raised, "button {answer}");
         assert_eq!(shown(&ex).as_ref(), Some(left), "button {answer}");
     }
 }
