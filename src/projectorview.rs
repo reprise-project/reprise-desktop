@@ -98,6 +98,28 @@ fn open(state: &mut State, mods: u32) {
     redraw(state);
 }
 
+/// The monitors changed: offers what they can show now, centred on its output again.
+pub(crate) fn refit(state: &mut State) {
+    if !state.projector.is_open() {
+        return;
+    }
+    let (now, connected) = state.projection();
+    let fresh = Projector::new(now, connected);
+    let Some(area) = open_on(state).map(|o| state.usable_area(Some(&o))) else {
+        return;
+    };
+    let Some(s) = state.projector.shown.as_mut() else {
+        return;
+    };
+    s.model.enabled = fresh.enabled;
+    if !fresh.enabled[s.model.lit] {
+        s.model.lit = fresh.lit;
+    }
+    s.at = place(area, (s.layout.width, s.layout.height));
+    state.scene.set_position(s.tree, s.at.0, s.at.1);
+    redraw(state);
+}
+
 pub fn hide(state: &mut State) {
     let Some(s) = state.projector.shown.take() else {
         return;
@@ -247,6 +269,30 @@ mod tests {
         key(&mut h.state, keys::KEY_Escape);
         assert!(!h.state.projector.is_open(), "Escape keeps what runs");
         assert_eq!(h.state.projection().0, Projection::Extend);
+    }
+
+    #[test]
+    fn a_monitor_plugged_in_or_out_changes_what_the_open_switcher_offers() {
+        let mut h = Harness::new();
+        let one = h.head("DP-1", 1920, 1080);
+        bind(&mut h.state, keys::MOD_LOGO);
+        let offered = |h: &Harness| h.state.projector.shown.as_ref().unwrap().model.enabled;
+        assert_ne!(offered(&h), [true; 4]);
+        let was = lit(&h);
+        let two = h.head("DP-2", 1920, 1080);
+        crate::outputmgmt::publish(&mut h.state);
+        assert_eq!(offered(&h), [true; 4]);
+        assert_eq!(lit(&h), was, "the lit choice is still there");
+        hide(&mut h.state);
+        h.pointer_to(1920.0 + 960.0, 540.0);
+        bind(&mut h.state, keys::MOD_LOGO);
+        assert_eq!(open_on(&h.state), Some(two.clone()));
+        h.state.test_heads.retain(|o| *o != one);
+        h.unplug(&one);
+        let s = h.state.projector.shown.as_ref().expect("still open on DP-2");
+        assert_ne!(s.model.enabled, [true; 4]);
+        let b = h.state.layout_box(Some(&two));
+        assert!(b.contains(s.at.0, s.at.1), "{:?} lies on DP-2 at {b:?}", s.at);
     }
 
     #[test]

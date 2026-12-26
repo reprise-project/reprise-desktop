@@ -233,6 +233,7 @@ pub fn publish(state: &mut State) {
         .collect();
     state.outputs_mgmt.notify(heads);
     crate::loginlink::outputs_changed(state);
+    crate::projectorview::refit(state);
 }
 
 pub use repriseconf::config::MAX_POSITION;
