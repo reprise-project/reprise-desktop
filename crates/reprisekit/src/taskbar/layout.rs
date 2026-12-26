@@ -847,8 +847,7 @@ impl TaskbarLayout {
         let (icon_w, icon_pitch) = self.icon_step(shape);
         let limit = self.tasks_limit();
         let gap = shape.labelled.gap;
-        // A labelled button followed by a bare pinned icon is `icon_gap`
-        // from it rather than `gap`.
+        // A labelled button followed by a bare pinned icon is `icon_gap` from it rather than `gap`.
         let icon_gap = icon_pitch - icon_w;
         let rows = self.rows as usize;
         let labelled = stacks.iter().filter(|&&s| s != 0).count();

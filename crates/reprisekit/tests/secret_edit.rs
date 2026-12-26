@@ -1,6 +1,5 @@
-//! A secret `TextEdit` never hands the allocator a block that still holds
-//! the typed text. Its own binary, because the check is a global allocator
-//! that scans every block as it is freed.
+//! A secret `TextEdit` never hands the allocator a block that still holds the typed text. Its own
+//! binary, because the check is a global allocator that scans every block as it is freed.
 
 use reprisekit::controls::form::{self, Form};
 use reprisekit::raster::Rect;

@@ -47,7 +47,6 @@ mod tests {
         }
     }
 
-    /// A box two px across is all line.
     #[test]
     fn the_box_as_rects_tiles_it() {
         let r = Rect::new(20, 150, 380, 250);

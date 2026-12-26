@@ -717,9 +717,9 @@ mod tests {
         crate::pins::check("look/glass_sample_dim", &got);
     }
 
-    /// So a 1 over it does not read as "!".
     #[test]
     fn a_pager_underline_is_a_line_clear_of_its_number() {
+        // So a 1 over it does not read as "!".
         use crate::taskbar::{PAGER_BOLD, TaskbarCounts, pager_underline};
         crate::pins::fonts();
         let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };

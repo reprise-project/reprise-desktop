@@ -478,9 +478,9 @@ pub(super) mod tests {
         }
     }
 
-    /// cupsd answers a refused job operation and keeps the socket open; the reply is read by length.
     #[test]
     fn an_error_reply_on_an_open_socket_reads_at_once() {
+        // cupsd answers a refused job operation and keeps the socket open.
         let (mut ours, mut cupsd) = UnixStream::pair().unwrap();
         cupsd
             .write_all(

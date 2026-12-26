@@ -12,8 +12,7 @@ pub const HEIGHT: i32 = ROWS * ROW + 4;
 
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let cm = theme.look.controls_at_100();
-    // (sorted column and rising, the column under the pointer, the column
-    // held)
+    // (sorted column and rising, the column under the pointer, the column held)
     let rows = [
         (Some((0, true)), Some(1), None),
         (Some((0, false)), None, Some(2)),

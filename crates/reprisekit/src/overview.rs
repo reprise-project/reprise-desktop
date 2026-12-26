@@ -1,8 +1,7 @@
 //! The window overview as a model: a grid of the current desktop's windows per output ([`assign`]),
 //! numbered grid by grid, and with more than one desktop a row of them across each output's top
-//! ([`desktops_row`]).
-//! The grid is the same in every look: `interfaces::draw_overview` draws the cells and the host
-//! lays the live pictures over them. Snap assist lays its cards out with
+//! ([`desktops_row`]). The grid is the same in every look: `interfaces::draw_overview` draws the
+//! cells and the host lays the live pictures over them. Snap assist lays its cards out with
 //! [`OverviewLayout::compute_assist`] and draws them with `interfaces::draw_snap_assist`.
 
 use crate::access::{self, Tree, accesskit};

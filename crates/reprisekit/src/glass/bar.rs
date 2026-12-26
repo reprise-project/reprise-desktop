@@ -139,8 +139,7 @@ impl Bar {
     }
 }
 
-/// Share `k` of what glass of alpha `a` lets through, at most what takes
-/// it to [`DENSE_CEILING`].
+/// Share `k` of what glass of alpha `a` lets through, at most what takes it to [`DENSE_CEILING`].
 fn capped(a: f64, k: f64) -> f64 {
     let room = if a < DENSE_CEILING { (DENSE_CEILING - a) / (255.0 - a) } else { 0.0 };
     k.clamp(0.0, room)

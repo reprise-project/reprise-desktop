@@ -569,9 +569,9 @@ mod tests {
         (x0, y0, y1)
     }
 
-    /// Go's arrow is a symbolic theme icon, so it takes Go's ink.
     #[test]
     fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {
+        // Go's arrow is a symbolic theme icon, so it takes Go's ink.
         use crate::icon::testing::{dark_glyph, drawn_contrast};
         use crate::pins::fnv;
         let white = Color::rgb(255, 255, 255);

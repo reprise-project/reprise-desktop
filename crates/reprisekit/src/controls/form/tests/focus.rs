@@ -252,10 +252,9 @@ fn down_on_ok_steps_to_cancel_under_a_button_of_the_content() {
     }
 }
 
-/// Hosts send Space as a one-character insert, which `flat_key` must not degrade to a
-/// [`Key::Char`].
 #[test]
 fn space_as_an_editing_key_still_works_the_focused_control() {
+    // Hosts send Space as a one-character insert, which must not become a [`Key::Char`].
     let mut f = radio_form();
     f.focus_id("up");
     assert!(!checked(&f, "up"));

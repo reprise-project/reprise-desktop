@@ -1088,7 +1088,6 @@ fn deep(depth: usize, style: Style) -> TreeView {
     tv
 }
 
-/// A relist of the same folder keeps the sideways scroll the user put the tree at.
 #[test]
 fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
     let text = TextRenderer::load(&FontConfig::default());

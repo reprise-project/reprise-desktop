@@ -122,8 +122,7 @@ pub struct Layout {
     pub back: Rect,
     pub text_dx: i32,
     pub line_h: i32,
-    /// A link's icon edge: [`icon_px`] when a link wears an icon or a shield, else the 100%
-    /// column.
+    /// A link's icon edge: [`icon_px`] when a link wears an icon or a shield, else the 100% column.
     pub icon: i32,
     pub sections: Vec<Laid>,
     pub content_h: i32,
@@ -1424,9 +1423,9 @@ mod tests {
         }
     }
 
-    /// An accent on a capital stands above the line box ("Ő" at 125%).
     #[test]
     fn accents_over_capitals_keep_their_ink_in_lines_and_links() {
+        // An accent on a capital stands above the line box ("Ő" at 125%).
         use crate::interface::Interface;
         crate::pins::fonts();
         let tp = TaskPane {

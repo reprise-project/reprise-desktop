@@ -102,9 +102,8 @@ fn an_open_column_adds_every_hidden_cell_to_its_grid() {
     let open = classic_column(Edge::Left, 60, arrow_counts(5, 3, 1), true);
     assert_eq!((shut.tray.len(), shut.tray_hidden), (5, 0));
     assert_eq!((open.tray.len(), open.tray_hidden), (8, 3), "any open px shows the whole run");
-    // The grid grows up from the clock: its last row stays where it was.
-    // Cells are numbered from the top-left, so the shown ones may change
-    // column.
+    // The grid grows up from the clock: its last row stays where it was. Cells are numbered from
+    // the top-left, so the shown ones may change column.
     assert_eq!(open.tray.last().map(|r| r.y), shut.tray.last().map(|r| r.y));
     assert!(open.chevron.unwrap().y < shut.chevron.unwrap().y);
 }

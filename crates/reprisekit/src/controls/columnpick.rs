@@ -376,9 +376,9 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// Labels three times as long stand in for a longer translation.
     #[test]
     fn a_longer_intro_and_button_label_grow_the_dialog_in_every_interface() {
+        // Labels three times as long stand in for a longer translation.
         crate::pins::fonts();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = interfaces::theme_for(i);

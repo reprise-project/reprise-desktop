@@ -815,9 +815,9 @@ mod tests {
         }
     }
 
-    /// Brackets and `|` hang past the font's descent.
     #[test]
     fn the_labels_keep_their_ink_at_every_text_size_and_scale() {
+        // Brackets and `|` hang past the font's descent.
         use crate::paint::Paint;
         crate::pins::fonts();
         let mut cut = Vec::new();
@@ -1001,9 +1001,9 @@ mod tests {
         }
     }
 
-    /// A second line of narrow letters fills its room to within a letter.
     #[test]
     fn neighbouring_cut_icon_labels_stay_apart_at_every_text_size() {
+        // A second line of narrow letters fills its room to within a letter.
         crate::pins::fonts();
         let mut sv = iconed(3, Mode::Icons);
         for (i, e) in sv.entries.iter_mut().enumerate() {

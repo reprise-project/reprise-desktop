@@ -51,9 +51,9 @@ fn an_index_with_a_latin1_byte_still_lists_its_directories() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A file that appears after the listing is not seen until reload.
 #[test]
 fn lookups_probe_cached_listings() {
+    // A file that appears after the listing is not seen until reload.
     let root = fixture("test", INDEX, &["16x16/apps/present.png"]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     assert!(t.lookup("absent", 16, 1).is_none());
@@ -73,7 +73,6 @@ fn lookups_probe_cached_listings() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A symlink is taken by name even when its target is gone.
 #[test]
 fn listing_skips_directories_without_following_symlinks() {
     let root = fixture("test", INDEX, &["16x16/apps/plain.png"]);
@@ -597,9 +596,9 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
     fs::write(p, bytes).unwrap();
 }
 
-/// Wanted once however often it is asked. A small PNG still loads in place.
 #[test]
 fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
+    // Wanted once however often it is asked. A small PNG still loads in place.
     let root = fixture("test", INDEX, &["32x32/apps/small.png"]);
     put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
     write_png(&root.join("test/32x32/apps/small.png"), 1, 1, &[0, 0, 255, 255]);
@@ -658,9 +657,9 @@ fn get_unread_leaves_a_large_png_to_a_job_and_get_shared_still_decodes() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `has` decodes the file and finds it broken.
 #[test]
 fn has_unread_counts_an_svg_without_decoding_it() {
+    // `has` decodes the file and finds it broken.
     let root = fixture("test", INDEX, &[]);
     put(&root, "test/scalable/apps/broken.svg", b"<svg");
     let theme = || IconTheme::load("test", std::slice::from_ref(&root));
@@ -670,9 +669,9 @@ fn has_unread_counts_an_svg_without_decoding_it() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The name is decoded once the host takes the wanted names, and `take_refused` names it once.
 #[test]
 fn a_counted_name_whose_files_never_decode_stops_counting() {
+    // The name is decoded once the host takes the wanted names, and `take_refused` names it once.
     let root = fixture("test", INDEX, &[]);
     put(&root, "test/scalable/apps/broken.svg", b"<svg");
     put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
@@ -727,7 +726,6 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
     assert_eq!(cache.take_wanted(), [("/srv/icons/late.png".to_string(), 16)]);
 }
 
-/// A failed decode put in is a miss and stays.
 #[test]
 fn the_file_cap_drops_every_file_and_no_miss() {
     let root = fixture("test", INDEX, &[]);
@@ -748,7 +746,6 @@ fn the_file_cap_drops_every_file_and_no_miss() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Theme lookups past the hit cap leave the files in place too.
 #[test]
 fn a_read_past_the_file_cap_keeps_every_file() {
     let root = fixture("test", INDEX, &[]);
@@ -799,9 +796,9 @@ fn decode_picks_the_format_from_the_content() {
     fs::remove_file(&s).unwrap();
 }
 
-/// The scalable directory holds a PNG named `.svg`.
 #[test]
 fn a_size_only_the_scalable_range_covers_loads_its_file_scaled() {
+    // The scalable directory holds a PNG named `.svg`.
     let index = "[Icon Theme]\nName=T\nDirectories=24x24/mimetypes,48x48/mimetypes,128x128/mimetypes\n\n[24x24/mimetypes]\nSize=24\nType=Fixed\n\n[48x48/mimetypes]\nSize=48\nType=Fixed\n\n[128x128/mimetypes]\nSize=128\nMinSize=16\nMaxSize=512\nType=Scalable\n";
     let root = fixture("test", index, &[]);
     let dir = root.join("test");
@@ -822,7 +819,6 @@ fn a_size_only_the_scalable_range_covers_loads_its_file_scaled() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Even when `hicolor` has the exact size.
 #[test]
 fn inherited_themes_come_before_hicolor() {
     let root = scratch();
@@ -1044,7 +1040,6 @@ fn misses_are_bounded_and_never_evict_hits() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The answer stays if the root vanishes.
 #[test]
 fn has_remembers_its_answer_per_name() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
@@ -1057,7 +1052,6 @@ fn has_remembers_its_answer_per_name() {
     assert!(!cache.has("nope"));
 }
 
-/// The lookup still names the best file.
 #[test]
 fn a_broken_file_gives_way_to_the_next_candidate() {
     let root = fixture(
@@ -1084,7 +1078,6 @@ fn a_broken_file_gives_way_to_the_next_candidate() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// One broken size among good ones still counts.
 #[test]
 fn has_answers_no_for_a_name_with_only_broken_files() {
     let root = fixture(
@@ -1150,9 +1143,9 @@ fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A name whose file decodes at no size comes back for the host to pick again.
 #[test]
 fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
+    // A name whose file decodes at no size comes back for the host to pick again.
     let root = fixture("test", INDEX, &[]);
     put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
     put(&root, "test/scalable/apps/broken.svg", b"<svg");
@@ -1721,7 +1714,6 @@ fn reprises_own_icons_are_drawn_in_any_theme() {
     draws_own_sizes(MAGNIFIER_ICON, crate::art::icons::MAGNIFIER);
 }
 
-/// A theme file that is the generic document's does not count.
 #[test]
 fn a_pdf_is_the_themes_own_else_reprises_labelled_page() {
     use crate::art::icons::{PDF_16, PDF_32};
@@ -1746,8 +1738,6 @@ fn a_pdf_is_the_themes_own_else_reprises_labelled_page() {
     assert_eq!(theirs.get(0, 0), 0xFFFF_0000, "the theme's own");
 }
 
-/// One that is the generic document (through links, or a copy), or that only a fallback theme
-/// carries, does not count.
 #[test]
 fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     use crate::art::icons::{TEXT_16, TEXT_32};
@@ -1804,7 +1794,6 @@ fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A `printer-error` that is the printer's file does not count.
 #[test]
 fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer() {
     use crate::art::icons::{PRINTER_16, PRINTER_32};
@@ -1861,7 +1850,6 @@ fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer()
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The fallback themes' printer never stands in.
 #[test]
 fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
     use crate::interface::Interface;
@@ -1911,9 +1899,9 @@ fn run_is_reprises_run_picture_in_any_theme() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The tray inks a glyph, which a colour badge would stop.
 #[test]
 fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
+    // The tray inks a glyph, which a colour badge would stop.
     use crate::art::icons::PRINTER_16;
     use crate::art::printbadge::{Badge, over_ink};
     let index = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices\n\n[16x16/devices]\nSize=16\nType=Fixed\n";
@@ -1934,7 +1922,6 @@ fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Even where the printer the lookup answers is another file.
 #[test]
 fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     use crate::art::printbadge::{Badge, over_ink};
@@ -1989,7 +1976,6 @@ fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The drawing and whole multiple that fill the most of the slot, centred.
 #[test]
 fn the_lined_page_keeps_whole_pixels_at_every_size() {
     use crate::art::icons::{Icon, TEXT_16, TEXT_32, TEXT_48};
@@ -2080,9 +2066,9 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A deferring loop leaves a drawing past 64 device px to a job.
 #[test]
 fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
+    // A deferring loop leaves a drawing past 64 device px to a job.
     use crate::art::goarrow::{self, Arrow};
     let root = fixture("test", INDEX, &[]);
     let small = root.join("test/16x16/apps");
@@ -2108,9 +2094,9 @@ fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// They are never opened.
 #[test]
 fn a_go_arrow_lookup_passes_a_fifo_or_a_device() {
+    // They are never opened.
     use crate::art::goarrow::{self, Arrow};
     let root = fixture("test", INDEX, &[]);
     let (small, big) = (root.join("test/16x16/apps"), root.join("test/32x32/apps"));
@@ -2168,7 +2154,6 @@ fn a_small_glyph_gives_way_to_the_same_themes_colour_drawing_at_every_scale() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Even where a later theme in the chain has a colour drawing.
 #[test]
 fn a_glyph_stays_without_a_colour_drawing_in_its_theme_and_for_a_symbolic_name() {
     let root = fixture("test", INDEX, &[]);
@@ -2188,7 +2173,6 @@ fn a_glyph_stays_without_a_colour_drawing_in_its_theme_and_for_a_symbolic_name()
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A plain `get` on the same cache takes the colour drawing.
 #[test]
 fn a_tray_lookup_keeps_the_glyph_from_the_theme_and_an_extra_folder() {
     let root = fixture("test", INDEX, &[]);
@@ -2291,9 +2275,9 @@ fn home_read_ends(theme: &IconTheme) -> bool {
     read.found()
 }
 
-/// Later loads of the theme wait for nothing and share the read that hangs.
 #[test]
 fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
+    // Later loads of the theme wait for nothing and share the read that hangs.
     let (system, home) = system_and_home();
     let reads = Worker::new("test");
     let roots = [home.clone(), system.clone()];

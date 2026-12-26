@@ -420,10 +420,9 @@ mod tests {
         same(&hot, &want, 10, 10, "the box is at rest again");
     }
 
-    /// A radio item sits a pixel right of the check box column, which puts its circle in that
-    /// column.
     #[test]
     fn a_glass_choice_label_starts_16_px_past_its_box() {
+        // A radio item sits a pixel right of the check box column, which puts its circle in it.
         use crate::controls::form::{self, Form, Item};
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
         let theme = crate::theme::Theme { access_keys: true, ..theme_for(Interface::Glass) };

@@ -249,7 +249,6 @@ fn a_last_folder_that_does_not_answer_opens_on_home() {
     assert_eq!(last_folder(None, hung, std::time::Duration::from_millis(20)), home());
 }
 
-/// Once the file answers again a store and the next open go through it in order.
 #[test]
 fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     use std::time::Duration;
@@ -1068,9 +1067,9 @@ fn a_box_icon_lands_off_the_loop_and_a_broken_one_leaves_none() {
     }
 }
 
-/// A folder whose own icon the old theme lacked wears it now.
 #[test]
 fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
+    // A folder whose own icon the old theme lacked wears it now.
     let t = pictures_folder();
     let dir = t.path().join("list");
     std::fs::create_dir(dir.join("music")).unwrap();
@@ -1420,8 +1419,6 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     );
 }
 
-/// List and Details' column grows to 20 and 25 px, Icons' to 41 and 49. The folder is not listed
-/// again.
 #[test]
 fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     let (t, _) = own_icon_folder();
@@ -1455,9 +1452,9 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     assert_eq!(list(&dlg, "notes.txt"), Some((1, 16, TEXT)));
 }
 
-/// The folder icon and icon file are gone by the time the read lands.
 #[test]
 fn a_late_listing_lands_with_the_icons_its_thread_read() {
+    // The folder icon and icon file are gone by the time the read lands.
     let (t, own) = own_icon_folder();
     let dir = t.path().join("list");
     let mut icons = flat_icons(t.path());
@@ -2629,7 +2626,6 @@ fn a_typed_address_goes_to_its_folder_or_selects_its_file() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// A file dropped with them is not.
 #[test]
 fn folders_dropped_on_the_pane_are_pinned() {
     let t = tmp("pane-drop");
@@ -2764,9 +2760,9 @@ fn a_first_view_opens_the_dialog_until_a_view_is_kept() {
     assert_eq!(dlg.view(), Mode::List, "the kept view wins");
 }
 
-/// As the portal opens one. It takes the shell's layout too.
 #[test]
 fn a_glass_dialog_opened_before_a_look_is_published_opens_in_details() {
+    // As the portal opens one. It takes the shell's layout too.
     let t = tmp("glass-details");
     let mut h = host_in(&t);
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
@@ -3061,9 +3057,9 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     );
 }
 
-/// The list greys its selection while another window has the keyboard.
 #[test]
 fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
+    // The list greys its selection while another window has the keyboard.
     use reprisekit::controls::filedlg::{Crumb, Folder};
     let mut dlg = FileDlg::new(open_fields(), vec![]);
     dlg.set_listing(Folder {

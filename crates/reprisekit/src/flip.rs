@@ -282,11 +282,10 @@ fn place(depth: f64, n: usize) -> (f64, f32) {
     }
 }
 
-/// Where a card stands: its bottom-left corner (`x`, `y` in area
-/// coordinates, `z` toward the eye in logical pixels, 0 on the screen),
-/// the `scale` its picture is drawn at, and its turns in degrees: `tilt`
-/// in its own plane, `pitch` its top toward the eye, `yaw` about its left
-/// edge, its right edge away from the eye.
+/// Where a card stands: its bottom-left corner (`x`, `y` in area coordinates, `z` toward the eye in
+/// logical pixels, 0 on the screen), the `scale` its picture is drawn at, and its turns in degrees:
+/// `tilt` in its own plane, `pitch` its top toward the eye, `yaw` about its left edge, its right
+/// edge away from the eye.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub x: f64,
@@ -325,9 +324,8 @@ impl Pose {
         let wide = WIDE_BACK * w / aw;
         let z = -(BACK.0 + BACK.1 * p + wide) * ah;
         let front_z = -(BACK.0 + wide) * ah;
-        // Back along the eye's ray from where the corner lands on the
-        // screen to its depth; the scale is the front's, at the depth the
-        // window would stand in front.
+        // Back along the eye's ray from where the corner lands on the screen to its depth; the
+        // scale is the front's, at the depth the window would stand in front.
         let k = (eye - z) / eye;
         Pose {
             x: cx + (sx - cx) * k,

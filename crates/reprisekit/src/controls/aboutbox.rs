@@ -343,9 +343,9 @@ mod tests {
     use crate::text::TextRenderer;
     use crate::theme::{Color, FontConfig, Theme};
 
-    /// The bar is a gradient, so this looks for white ink over its rows.
     #[test]
     fn the_copyright_does_not_bleed_into_the_bottom_bar() {
+        // The bar is a gradient, so this looks for white ink over its rows.
         const BAR_TOP: i32 = 72;
         let white = Color::rgb(255, 255, 255).argb();
         let text = TextRenderer::load(&FontConfig::default());

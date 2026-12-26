@@ -849,9 +849,9 @@ mod tests {
         }
     }
 
-    /// A few dozen bytes that claim a 65535x65535 canvas (16 GiB of RGBA).
     #[test]
     fn an_animation_with_a_canvas_past_the_budget_has_no_frames() {
+        // A few dozen bytes that claim a 65535x65535 canvas (16 GiB of RGBA).
         let mut gif = gif(&[([255, 0, 0, 255], 100), ([0, 0, 255, 255], 100)]);
         assert!(frames(&gif, Budget::THUMBNAIL).is_some(), "the 2x2 screen plays");
         gif[6..10].copy_from_slice(&[0xff; 4]);
@@ -895,9 +895,9 @@ mod tests {
         assert!(animated(&webp));
     }
 
-    /// HDR, EXR and DDS are on too; `image` has no 8-bit encoder to make them here.
     #[test]
     fn the_default_set_decodes_a_png_and_the_further_formats() {
+        // HDR, EXR and DDS are on too; `image` has no 8-bit encoder to make them here.
         use image::ImageFormat as F;
         let img = image::RgbaImage::from_fn(4, 2, |x, _| match x {
             0 => image::Rgba([200, 100, 50, 128]),

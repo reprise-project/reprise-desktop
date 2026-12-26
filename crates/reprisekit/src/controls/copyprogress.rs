@@ -1424,10 +1424,10 @@ mod tests {
         crate::pins::check("controls/copy_progress", &got);
     }
 
-    /// Writes target/copyprogress-*.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_copyprogress() {
+        // Writes target/copyprogress-*.png.
         let text = TextRenderer::load(&FontConfig::default());
         for (name, theme) in [
             ("classic", Theme { access_keys: true, ..Theme::default() }),

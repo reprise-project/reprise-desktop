@@ -95,9 +95,9 @@ fn escape_closes_an_open_combo_and_then_the_dialog() {
     assert!(matches!(ev, Event::Cancel), "got {ev:?}");
 }
 
-/// `activate` would accept the File name field and end the dialog.
 #[test]
 fn enter_commits_an_open_combo_instead_of_accepting() {
+    // `activate` would accept the File name field and end the dialog.
     let mut d = sample();
     d.filename.set_selected("a.txt");
     d.lookin.open = Some(0);

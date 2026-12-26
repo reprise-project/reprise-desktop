@@ -129,9 +129,9 @@ fn only_a_kept_canvas_damages_what_it_reported() {
     assert_eq!(damage(None, true), changed);
 }
 
-/// The frame gets a letter at 8,4, a caret at 12,4 and a digit at 30,50.
 #[test]
 fn a_redrawn_frame_damages_the_bands_that_changed() {
+    // The frame gets a letter at 8,4, a caret at 12,4 and a digit at 30,50.
     let last = vec![0xffff_ffffu32; 40 * 60];
     let shown: Vec<u8> = last.iter().flat_map(|p| p.to_le_bytes()).collect();
     let mut now = last.clone();
@@ -607,7 +607,6 @@ fn a_moved_tool_window_frame_redraws_every_window() {
     assert_eq!(ctx.tool_frames.len(), 2);
 }
 
-/// Never above the text size nor below 100%.
 #[test]
 fn forms_within_take_the_largest_text_that_fits() {
     let theme = Theme::default();
@@ -1041,9 +1040,9 @@ fn a_size_the_program_asks_leaves_none_to_come_back_and_outlasts_repeated_asks()
     assert_eq!(again.size, (1088, 1056));
 }
 
-/// Settings on a 1920x1080 screen, sized by hand. At 200% the taller taskbar lowers its bounds.
 #[test]
 fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
+    // Settings on a 1920x1080 screen, sized by hand. At 200% the taller taskbar lowers its bounds.
     let (min100, min150, min200) = ((544, 528), (816, 764), (1088, 1002));
     let ask = |w, h| (Some(w), Some(h));
     let at100 = Fit {
@@ -1082,9 +1081,9 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(dragged.refitted(min100, None, None, 100).size, (1200, 990));
 }
 
-/// The compositor kept 784x458 for a program that picks 792x470.
 #[test]
 fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
+    // The compositor kept 784x458 for a program that picks 792x470.
     let opened = Fit {
         size: (792, 470),
         picked: (792, 470),
@@ -1111,9 +1110,9 @@ fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     assert_eq!(past.size, (1000, 600), "the pick, under twice the kept size");
 }
 
-/// The hand-made size is larger than the picks at 100% and at 150%.
 #[test]
 fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
+    // The hand-made size is larger than the picks at 100% and at 150%.
     let given = Fit {
         size: (953, 639),
         picked: (568, 328),
@@ -1134,9 +1133,9 @@ fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
     assert_eq!(at200.size, (1136, 656), "scaled from 100%, not from 150%");
 }
 
-/// A size made by hand scales to 834x765, which is also the pick.
 #[test]
 fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
+    // A size made by hand scales to 834x765, which is also the pick.
     let given = Fit {
         size: (559, 562),
         picked: (834, 765),
@@ -1158,9 +1157,9 @@ fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
     assert_eq!(back.size, (559, 562));
 }
 
-/// Made taller by hand, at its pick across; at 150% the taller taskbar changes the bounds.
 #[test]
 fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
+    // Made taller by hand, at its pick across; at 150% the taller taskbar changes the bounds.
     let given = Fit {
         size: (568, 639),
         picked: (568, 328),
@@ -1201,9 +1200,9 @@ fn explorer_opened() -> Fit {
     }
 }
 
-/// The remembered 944x462 is also what the bounds hold at output scale 2.
 #[test]
 fn a_size_the_bounds_only_came_to_meet_stays_when_they_grow_back() {
+    // The remembered 944x462 is also what the bounds hold at output scale 2.
     let ask = (Some(944), Some(462));
     let opened = explorer_opened().configured(ask, SCALE1, false, false);
     assert_eq!(opened.size, (944, 462));
@@ -1214,10 +1213,9 @@ fn a_size_the_bounds_only_came_to_meet_stays_when_they_grow_back() {
     assert_eq!(back.size, (944, 462));
 }
 
-/// At output scale 2 the compositor asks the 944x462 its bounds hold; back at scale 1 it asks the
-/// user's size again.
 #[test]
 fn a_size_the_bounds_cut_stays_the_users() {
+    // At scale 2 the compositor asks for what its bounds hold, back at 1 for the user's size.
     let ask = |w, h| (Some(w), Some(h));
     let sized = explorer_opened().configured(ask(1000, 600), SCALE1, false, false);
     let cut = sized.configured(ask(944, 462), SCALE2, false, false);
@@ -1255,7 +1253,6 @@ fn assert_follows_its_pick(fit: Fit) {
     assert_eq!(refit.size, (1088, 1002));
 }
 
-/// Restores to its old size, or by a 0x0 ask. A window the user sized stays theirs.
 #[test]
 fn maximize_and_restore_leave_a_window_at_its_pick() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1307,9 +1304,9 @@ fn a_snapped_window_keeps_its_zone_size_when_its_minimum_changes() {
     assert_follows_its_pick(unsnapped);
 }
 
-/// A fixed window, so larger bounds give it all of the new pick.
 #[test]
 fn a_new_pick_cut_by_the_bounds_is_held() {
+    // A fixed window, so larger bounds give it all of the new pick.
     let ask = |w, h| (Some(w), Some(h));
     let cut = (680, 465);
     let given = Fit {
@@ -1333,7 +1330,6 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
     assert_eq!(grown.size, (817, 700));
 }
 
-/// The width is the compositor's; the height is the pick, cut by the bounds.
 #[test]
 fn a_side_at_its_pick_follows_new_bounds_while_the_other_keeps_its_length() {
     let glass = settings_opened(GLASS);
@@ -1344,10 +1340,9 @@ fn a_side_at_its_pick_follows_new_bounds_while_the_other_keeps_its_length() {
     assert_eq!(back.size, (568, 462));
 }
 
-/// The compositor composes a configure from the size it last saw, so one sent before it sees the
-/// window's own resize asks for the size the window left.
 #[test]
 fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
+    // The compositor composes a configure from the size it last saw, which can be the old one.
     let grown = Fit {
         size: (1912, 1000),
         picked: (1920, 1000),
@@ -1387,9 +1382,9 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     assert_eq!(dragged.size, (1912, 1000), "so does a resize drag's");
 }
 
-/// The taller caption shrinks the bounds while the sheet grows for 150%.
 #[test]
 fn a_configure_asking_the_size_the_window_left_inside_new_bounds_keeps_its_new_size() {
+    // The taller caption shrinks the bounds while the sheet grows for 150%.
     let grown = Fit {
         size: (584, 478),
         picked: (584, 723),
@@ -1499,7 +1494,6 @@ fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
     assert_eq!(fit.configured((None, None), Some(glass), false, false).size, (552, 532));
 }
 
-/// A side the compositor asks for (maximized, fullscreen) is its own.
 #[test]
 fn a_size_the_window_picks_stays_inside_the_bounds() {
     let bounds = Some((1914, 1026));
@@ -1789,8 +1783,6 @@ fn only_a_window_without_a_caption_asks_for_no_frame() {
     assert_eq!(decoration_mode(Caption::None), DecorationMode::Client);
 }
 
-/// A larger screen's bounds give back what the sheet asks, no more; a resizable window the user
-/// sized keeps its size.
 #[test]
 fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
     let ask = |w, h| (Some(w), Some(h));

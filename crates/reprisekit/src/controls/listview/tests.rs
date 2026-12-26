@@ -78,9 +78,9 @@ fn the_track_pages_and_the_thumb_drags() {
     );
 }
 
-/// The bar counts slots, headers included.
 #[test]
 fn a_grouped_thumb_drags_to_rows_within_max_top() {
+    // The bar counts slots, headers included.
     let mut lv = view(20);
     lv.groups = vec![Group { title: "A".into(), first: 0 }, Group { title: "B".into(), first: 10 }];
     let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
@@ -1118,9 +1118,9 @@ impl Rows for Shares {
 
 use crate::pins::fnv;
 
-/// Classic fills the bar in whole blocks, so the widths have some slack.
 #[test]
 fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
+    // Classic fills the bar in whole blocks, so the widths have some slack.
     let text = TextRenderer::load(&FontConfig::default());
     let lv: ListView<Shares> = ListView {
         columns: vec![Column::new("", 40), Column::new("", 120)],
@@ -1886,7 +1886,6 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
     headers(&lv);
 }
 
-/// Size dragged over Type, and to where it would stay, which draws no mark.
 #[test]
 fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
     crate::pins::fonts();
@@ -1955,9 +1954,9 @@ fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
     crate::pins::check("controls/listview_header_move", &pins);
 }
 
-/// A window draws on a canvas that carries its scale, the paint at scale 1.
 #[test]
 fn a_title_held_for_a_move_draws_on_a_canvas_at_scale_2() {
+    // A window draws on a canvas that carries its scale, the paint at scale 1.
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();

@@ -499,9 +499,9 @@ mod tests {
         }
     }
 
-    /// 80 px apart, so the passes down skip the blank columns between them.
     #[test]
     fn the_glow_of_two_words_far_apart_keeps_its_pixels() {
+        // 80 px apart, so the passes down skip the blank columns between them.
         let (w, h) = (150, 30);
         let mut m = vec![0u8; w * h];
         for y in 10..19 {

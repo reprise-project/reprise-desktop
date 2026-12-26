@@ -115,9 +115,9 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
     }
 }
 
-/// An etched label's highlight is lighter than the face, so both lines show one or neither does.
 #[test]
 fn a_greyed_do_not_move_label_greys_both_lines_alike() {
+    // An etched label's highlight is lighter than the face, so both lines show one or neither does.
     crate::pins::fonts();
     let independent = Policy { independent: true, ..settings() };
     let page = BinSheet::new(independent, vec![drive("home", "Local Disk (/home)")]).page_global();

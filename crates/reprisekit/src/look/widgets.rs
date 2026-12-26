@@ -1541,7 +1541,6 @@ mod tests {
         }
     }
 
-    /// The check box's well turns face under its mark; the thumb speckles hilight from 2 px in.
     #[test]
     fn classic_shows_a_held_check_box_and_thumb() {
         let theme = crate::theme::Theme::default();
@@ -1664,7 +1663,6 @@ mod tests {
         assert!(a == b, "a corner beside Classic bars is Classic's size grip");
     }
 
-    /// Also a held check box and trackbar thumb; every other widget ignores the pointer.
     #[test]
     fn classic_draws_the_pointer_only_on_a_held_push_button() {
         let theme = theme_for(Interface::Classic);
@@ -1874,7 +1872,6 @@ mod tests {
         crate::pins::check("look/shield_button", &got);
     }
 
-    /// Upright too, with a volume slider's boost zone.
     #[test]
     fn a_trackbar_grown_twice_draws_as_its_100_percent_self_at_scale_2() {
         let flat = trackbar::TrackBar::new(3, 11);

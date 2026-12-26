@@ -1,8 +1,8 @@
 use super::*;
 
-/// A reader takes the combo's value from its selected row.
 #[test]
 fn a_closed_combo_lists_its_rows_with_the_pick_selected() {
+    // A reader takes the combo's value from its selected row.
     use crate::access::{ROOT, Tree};
     let item = Item::combo("renderer", 10, 10, 120, &["auto", "gles2", "vulkan"], 3).picked(1);
     let form = Form::new(vec![item]);
@@ -39,9 +39,9 @@ fn the_wheel_over_a_focused_closed_combo_steps_its_pick() {
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::None, "off the combo");
 }
 
-/// A part of a notch is the combo's until it has nowhere to go, or the page it is on would scroll.
 #[test]
 fn the_rows_of_a_notch_one_by_one_step_a_focused_combo_once() {
+    // A part of a notch is the combo's until it has nowhere to go, or the page would scroll.
     let mut f = Form::new(vec![Item::combo("c", 10, 10, 120, &["a", "b"], 2)]);
     f.focus_id("c");
     let on = at(&f, 20, 15);

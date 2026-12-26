@@ -93,7 +93,6 @@ fn a_reply_takes_the_first_pill_row_and_the_sheet_keeps_its_height() {
     }
 }
 
-/// Three long pills.
 #[test]
 fn wrapped_pill_rows_pins() {
     crate::pins::fonts();

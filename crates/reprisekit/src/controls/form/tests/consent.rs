@@ -93,9 +93,9 @@ fn space_and_arrows_change_no_check_box_or_radio_on_a_consent_form() {
     assert_eq!(f.key(Key::Access('y')), Event::Changed("yes"));
 }
 
-/// Every sequence of up to four keys typed without Alt.
 #[test]
 fn no_sequence_of_keys_without_alt_grants_on_a_consent_form() {
+    // Every sequence of up to four keys typed without Alt.
     let keys = [
         Key::Up,
         Key::Down,
@@ -326,9 +326,9 @@ fn a_plain_form_counts_every_key_and_press() {
     assert!(f.consent_press(t));
 }
 
-/// The last draw's fit still widens Allow for its label, and `hit` reads that fit too.
 #[test]
 fn a_tree_published_between_a_move_and_its_draw_routes_a_readers_click_to_the_named_button() {
+    // The last draw's fit still widens Allow for its label, and `hit` reads that fit too.
     use crate::access::{Act, Gesture, Published, ROOT, Request, Route, Tree, gesture};
     let mut f = Form::new(vec![
         Item::button(

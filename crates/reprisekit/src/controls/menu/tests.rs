@@ -1617,7 +1617,6 @@ fn a_menu_in_columns_gives_each_row_its_place_to_a_reader() {
     }
 }
 
-/// Twenty-four folders at 200% in the 720x410 room.
 #[test]
 fn a_menu_in_columns_draws_its_columns_whole() {
     crate::pins::fonts();
@@ -1902,9 +1901,9 @@ fn a_popup_scrolls_under_its_arrows_by_the_wheel_and_to_a_key_picked_row() {
     assert!(l.layout.shown(29), "End lights the last row and scrolls it into view");
 }
 
-/// DejaVu Sans' hinted glyphs at 44 px run wider than twice its 22 px ones.
 #[test]
 fn a_menu_fitted_for_scale_2_draws_every_label_whole_there() {
+    // DejaVu Sans' hinted glyphs at 44 px run wider than twice its 22 px ones.
     let items = vec![
         MenuItem::entry("Sound and Video").submenu(true),
         MenuItem::entry("Test Program Number 01 With A Long Name"),

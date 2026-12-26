@@ -371,8 +371,7 @@ fn a_thumb_moved_by_keys_goes_cold_once_it_leaves_the_pointer() {
     let (x, y) = mid(col(&l, 0).track.thumb);
     vp.motion(&l, x, y);
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot);
-    // One position is 6 or 7 px: the 15 px thumb is still under it
-    // after one.
+    // One position is 6 or 7 px: the 15 px thumb is still under it after one.
     assert_eq!(vp.key(&l, form::Key::Up), Event::Volume(Channel::Master, 11));
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot);
     assert_eq!(vp.key(&l, form::Key::Up), Event::Volume(Channel::Master, 12));
@@ -752,8 +751,7 @@ fn a_press_off_an_open_list_only_closes_it() {
 
 #[test]
 fn opening_one_list_closes_the_other() {
-    // The Input list drops clear of the Output row; the Output list
-    // would lie over the Input row.
+    // The Input list drops clear of the Output row; the Output list would lie over the Input row.
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
     let (x, y) = mid(l.input.drop);
@@ -881,9 +879,9 @@ fn drawn(theme: &Theme, vp: &VolumePopup) -> (Canvas, Layout) {
     (c, l)
 }
 
-/// At 9 px a glyph "Output:" sizes the label column at 63 px.
 #[test]
 fn the_text_is_set_in_the_second_dialog_font() {
+    // At 9 px a glyph "Output:" sizes the label column at 63 px.
     let theme = Theme::default();
     let px = theme.fonts.size_px;
     let text = TextRenderer::load(&theme.fonts).with_shell_dlg(TextRenderer::stub(px, |_| 9));
@@ -1472,9 +1470,9 @@ fn the_popup_is_pinned_in_each_look_at_scale_1_and_2() {
     crate::pins::check("controls/volume_popup", &got);
 }
 
-/// The border lets the glass through where it is opaque over no backdrop.
 #[test]
 fn the_popup_over_glass_is_pinned_light_and_dark_at_scale_1_and_2() {
+    // The border lets the glass through where it is opaque over no backdrop.
     use crate::flyout::Backdrop;
     crate::pins::fonts();
     let vp = VolumePopup::new(&mix(&[app("firefox", 16)]));
@@ -1675,9 +1673,9 @@ fn access_names_a_programs_output_combo() {
     assert_eq!(n.label(), Some("Output"));
 }
 
-/// DejaVu Sans' line at 22 px is taller than a 13 px row at scale 2.
 #[test]
 fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
+    // DejaVu Sans' line at 22 px is taller than a 13 px row at scale 2.
     let cuts = crate::pins::without_tahoma(|| {
         let ((), cuts) = crate::pins::clipped_ink(|| {
             let theme = Theme::default();

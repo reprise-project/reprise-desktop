@@ -1,19 +1,12 @@
-//! The list view in Details mode (Explorer's right pane): a header of column buttons over 17 px rows
-//! (16 px icon plus cells), scrollbars when rows or columns outgrow the box, inside a 2 px sunken edge.
-//! The host owns the rows and the icons.
+//! The list view in Details mode: a header of column buttons over rows of an icon and cells, with
+//! scrollbars when rows or columns outgrow the box. The host owns the rows and the icons.
 //!
-//! - Header strip: the look's height (17 in Classic); title ink 6 px in (`HEADER_TEXT_X`).
-//! - Sort arrow: 9 px past the title's advance. A right-aligned title moves left to make room, the
-//!   arrow stopping `ControlMetrics::header_arrow_end` short of the column's end (7 px Classic, 2 px
-//!   Blue). With `header_arrow_over` the arrow is centred over the column and the title stays put.
-//!   Classic draws a solid `button_shadow` triangle, 7x4, apex up, 6 rows under the header's top.
-//! - Horizontal scrollbar: `ControlMetrics::scroll` thick, flush under the body.
-//! - In-place rename box: 146x17 for a 126 px name, 1 px `window_frame` border on `window`; the border
-//!   sits 3 px left of the name's origin and the text 2 px right of it ([`ListView::edit_rect`]).
-//! - A look that boxes its items (`look::widgets::item`) boxes a selected, hot ([`ListView::hot`]) or
-//!   focused row from the first column to the body's right edge and one row past its foot, shared with
-//!   the next row's box; text stays black. The lead row draws darker with focus; without it
-//!   ([`ListView::inactive`]) the selection greys.
+//! - A right-aligned title moves left to make room for the sort arrow. With `header_arrow_over` the
+//!   arrow is centred over the column and the title stays put.
+//! - A look that boxes its items (`look::widgets::item`) boxes a selected, hot
+//!   ([`ListView::hot`]) or focused row from the first column to the body's right edge and one row
+//!   past its foot, shared with the next row's box. The lead row draws darker with focus; without
+//!   it ([`ListView::inactive`]) the selection greys.
 //! - Classic fills a selection with `hilight`, or with the face colour while the list lacks the
 //!   keyboard; a drop target stays lit.
 
