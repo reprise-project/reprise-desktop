@@ -1,24 +1,25 @@
 //! The Cursor page's host side: installed XCursor themes and the preview bitmap.
 
+use reprisekit::cursortheme::{self, Theme};
 use reprisekit::icontheme::IconTheme;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Color;
 
-/// Each pointer's XCursor names, the CSS one first, older X11 ones after.
-const ROLES: &[&[&str]] = &[
-    &["default", "left_ptr", "arrow"],
-    &["help", "question_arrow", "whats_this"],
-    &["progress", "left_ptr_watch", "half-busy"],
-    &["wait", "watch"],
-    &["crosshair", "cross", "tcross"],
-    &["text", "xterm", "ibeam"],
-    &["pointer", "hand2", "pointing_hand"],
-    &["not-allowed", "crossed_circle", "forbidden"],
-    &["fleur", "all-scroll", "move"],
-    &["ns-resize", "sb_v_double_arrow", "v_double_arrow"],
-    &["ew-resize", "sb_h_double_arrow", "h_double_arrow"],
-    &["nwse-resize", "bd_double_arrow", "size_fdiag"],
-    &["nesw-resize", "fd_double_arrow", "size_bdiag"],
+/// The shapes shown, by their names in a theme.
+const ROLES: [&str; 13] = [
+    "default",
+    "help",
+    "progress",
+    "wait",
+    "crosshair",
+    "text",
+    "pointer",
+    "not-allowed",
+    "all-resize",
+    "ns-resize",
+    "ew-resize",
+    "nwse-resize",
+    "nesw-resize",
 ];
 
 pub fn themes() -> Vec<String> {
@@ -42,22 +43,25 @@ pub fn themes() -> Vec<String> {
     out
 }
 
-fn load(theme: &xcursor::CursorTheme, names: &[&str], size: u32, scale: i32) -> Option<Canvas> {
-    let path = names.iter().find_map(|n| theme.load_icon(n))?;
-    let bytes = std::fs::read(path).ok()?;
-    pick(&xcursor::parser::parse_xcursor(&bytes)?, size, scale)
+fn load(theme: &Theme, shape: &str, size: u32, scale: i32) -> Option<Canvas> {
+    theme.files(shape).into_iter().find_map(|path| {
+        let file = reprisefs::ops::read_regular(path, cursortheme::MAX_FILE).ok()?;
+        shown(&file, size, scale)
+    })
 }
 
-/// The smallest image of at least `size` device px, else the largest, resampled to it.
-fn pick(images: &[xcursor::parser::Image], size: u32, scale: i32) -> Option<Canvas> {
-    let sizes = || images.iter().map(|i| i.size);
-    let best = (sizes().filter(|&s| s >= size).min()).or_else(|| sizes().max())?;
-    let img = images.iter().find(|i| i.size == best)?;
-    let pixels =
-        img.pixels_rgba.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
+/// The smallest picture in `file` of at least `size` device px, else the largest, resampled to it.
+fn shown(file: &[u8], size: u32, scale: i32) -> Option<Canvas> {
+    let sizes = |sizes: &[u32]| {
+        let sizes = sizes.iter().copied();
+        sizes.clone().filter(|&s| s >= size).min().or_else(|| sizes.max())
+    };
+    let images = cursortheme::images(file, sizes)?;
+    let img = images.first()?;
+    let pixels = img.pixels.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
     let mut c = Canvas::from_pixels(img.width, img.height, pixels);
-    if best != size && best > 0 {
-        let fit = |v: u32| ((v * size + best / 2) / best).max(1);
+    if img.size != size && img.size > 0 {
+        let fit = |v: u32| ((v * size + img.size / 2) / img.size).max(1);
         c = c.resample_box(fit(img.width), fit(img.height));
     }
     Some(c.at_scale(scale))
@@ -118,9 +122,9 @@ impl Pointers {
 
     /// One per role, None for a missing one. The theme's folders may lie under home.
     pub fn load(&self) -> Vec<Option<Canvas>> {
-        let theme = xcursor::CursorTheme::load(&self.theme);
+        let theme = Theme::read(&self.theme, &cursortheme::roots());
         let px = self.size * self.scale as u32;
-        (ROLES.iter()).map(|names| load(&theme, names, px, self.scale)).collect()
+        ROLES.iter().map(|shape| load(&theme, shape, px, self.scale)).collect()
     }
 
     /// On `window`, or `text` where they read better on it. A missing pointer leaves its cell
@@ -226,42 +230,44 @@ mod tests {
         assert_eq!(ground(&[white], dark), dark.0);
     }
 
-    fn image(size: u32) -> xcursor::parser::Image {
-        let px = |x: u32, y: u32| match x.min(y).min(size - 1 - x).min(size - 1 - y) {
-            0 => [0xFF; 4],
-            _ => [0, 0, 0, 0xFF],
+    fn file(sizes: &[u32]) -> Vec<u8> {
+        let pixels = |size: u32| -> Vec<u8> {
+            let px = |x: u32, y: u32| match x.min(y).min(size - 1 - x).min(size - 1 - y) {
+                0 => [0xFF; 4],
+                _ => [0, 0, 0, 0xFF],
+            };
+            (0..size * size).flat_map(|i| px(i % size, i / size)).collect()
         };
-        let pixels_rgba = (0..size * size).flat_map(|i| px(i % size, i / size)).collect();
-        xcursor::parser::Image {
+        let pixels: Vec<Vec<u8>> = sizes.iter().map(|&s| pixels(s)).collect();
+        let images = sizes.iter().zip(&pixels).map(|(&size, pixels)| cursortheme::Image {
             size,
             width: size,
             height: size,
-            xhot: 0,
-            yhot: 0,
+            hotspot: (0, 0),
             delay: 0,
-            pixels_rgba,
-            pixels_argb: Vec::new(),
-        }
+            pixels,
+        });
+        cursortheme::file_of(&images.collect::<Vec<_>>())
     }
 
     #[test]
     fn a_pointer_shows_at_its_size_whatever_images_the_theme_has() {
-        let only_1x = [image(24), image(32)];
-        let at = |images: &[_], size, scale| {
-            let c = pick(images, size, scale).unwrap();
+        let only_1x = [24, 32];
+        let at = |sizes: &[u32], size, scale| {
+            let c = shown(&file(sizes), size, scale).unwrap();
             (c.width, c.height, c.scale())
         };
         assert_eq!(at(&only_1x, 48, 2), (24, 24, 2), "32 grown to 48 device px");
         assert_eq!(at(&only_1x, 24, 1), (24, 24, 1));
         assert_eq!(at(&only_1x, 32, 2), (16, 16, 2), "32 as it is");
-        assert_eq!(at(&[image(32), image(64)], 48, 1), (48, 48, 1), "64 shrunk");
-        assert_eq!(at(&[image(24), image(48)], 48, 2), (24, 24, 2), "48 as it is");
+        assert_eq!(at(&[32, 64], 48, 1), (48, 48, 1), "64 shrunk");
+        assert_eq!(at(&[24, 48], 48, 2), (24, 24, 2), "48 as it is");
     }
 
     #[test]
     fn the_preview_at_scale_2_pins() {
-        let theme = [image(24), image(32)];
-        let pointers: Vec<Option<Canvas>> = (0..ROLES.len()).map(|_| pick(&theme, 48, 2)).collect();
+        let theme = file(&[24, 32]);
+        let pointers = ROLES.map(|_| shown(&theme, 48, 2));
         let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let c = cells(&pointers, 24, (240, 120), ground, 2);
         let got = [("Black on white 2".to_string(), reprisekit::pins::fnv(&c))];
@@ -299,10 +305,9 @@ mod tests {
 
     #[test]
     fn the_preview_of_large_pointers_pins() {
-        let theme = [image(24), image(96)];
+        let theme = file(&[24, 96]);
         let size = shown_size(96, BOXES[1]);
-        let pointers: Vec<Option<Canvas>> =
-            (0..ROLES.len()).map(|_| pick(&theme, size, 1)).collect();
+        let pointers = ROLES.map(|_| shown(&theme, size, 1));
         let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let c = cells(&pointers, size, BOXES[1], ground, 1);
         let got = [("Black on white 96 at 150%".to_string(), reprisekit::pins::fnv(&c))];

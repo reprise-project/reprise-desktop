@@ -5027,7 +5027,6 @@ dependencies = [
  "wayland-scanner",
  "wayland-server",
  "x11rb",
- "xcursor",
  "zbus 6.8.0",
  "zeroize",
  "zruntime",
@@ -5699,7 +5698,6 @@ dependencies = [
  "reprisexdg",
  "tempfile",
  "toml_edit",
- "xcursor",
  "zeroize",
 ]
 
