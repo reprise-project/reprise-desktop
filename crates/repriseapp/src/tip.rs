@@ -127,6 +127,11 @@ impl<K: Copy + PartialEq> Tips<K> {
         self.0.filter(|(_, tip)| *tip == Tip::Up).map(|(r, _)| (r.on, r.at))
     }
 
+    /// The thing whose tip waits or is up, and where the pointer rests on it.
+    pub fn rest(&self) -> Option<(K, (i32, i32))> {
+        self.0.filter(|(_, tip)| *tip != Tip::Over).map(|(r, _)| (r.on, r.at))
+    }
+
     /// For tests: as if `by` had gone by since.
     pub fn age(&mut self, by: Duration) {
         if let Some((rest, _)) = &mut self.0 {

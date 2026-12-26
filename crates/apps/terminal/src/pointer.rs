@@ -488,11 +488,32 @@ impl Terminal {
         self.w.full |= self.w.mouse.tips.left();
     }
 
-    /// The text of the tip while it is up, and where the pointer rested.
+    /// Output may have put another link under a pointer at rest: its tip would name the wrong one.
+    pub(crate) fn recheck_link(&mut self, ctx: &Ctx) -> Reply {
+        let Some((TipOn::Link(_), at)) = self.w.mouse.tips.rest() else {
+            return Reply::none();
+        };
+        let cell = self.cell_at(at.0, at.1, ctx).map(|h| (h.col, h.row));
+        let link = cell.and_then(|cell| self.w.tabs.current()?.link_at(cell));
+        match link == self.w.mouse.link {
+            true => Reply::none(),
+            false => self.hover(link, None, at),
+        }
+    }
+
+    /// The text of the tip while it is up, a web link's host on a line of its own, and where the
+    /// pointer rested.
     pub(crate) fn tip(&self) -> Option<(String, (i32, i32))> {
         let (on, at) = self.w.mouse.tips.shown()?;
         let text = match on {
-            TipOn::Link(_) => self.w.mouse.link.as_ref()?.uri().to_owned(),
+            TipOn::Link(_) => {
+                let uri = self.w.mouse.link.as_ref()?.uri();
+                let shown = reprisekit::text::shown_exact(uri);
+                match reprisefs::dropdata::uri_host(uri) {
+                    Some(host) => format!("{}\n{shown}", reprisekit::text::shown_exact(&host)),
+                    None => shown,
+                }
+            }
             on => self.button_tip(on)?,
         };
         Some((text, at))
