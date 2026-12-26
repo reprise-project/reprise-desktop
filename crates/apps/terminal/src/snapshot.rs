@@ -177,18 +177,30 @@ pub fn move_cursor(
     out.cursor = to;
 }
 
-/// Underlined, from the cursor; text past the row's end is cut.
+/// Underlined, from the cursor, or from as far left of it as the text needs to end in the row; of
+/// a text longer than the row the end shows.
 pub fn overlay_preedit(out: &mut Snapshot, text: &str) {
-    let (row, mut col, _) = out.cursor;
+    let (row, col, _) = out.cursor;
     if row >= out.rows {
         return;
     }
+    let cells = |ch: char| 1 + usize::from(ch.width() == Some(2));
+    let (mut width, mut rest) = (text.chars().map(cells).sum::<usize>(), text.chars());
+    while width > out.cols
+        && let Some(ch) = rest.next()
+    {
+        width -= cells(ch);
+    }
+    let mut col = col.min(out.cols - width);
+    // Half of a wide character would show beside the text.
+    if let Some(before) = col.checked_sub(1).map(|c| &mut out.cells[row * out.cols + c])
+        && before.flags.contains(Flags::WIDE)
+    {
+        *before = Cell::blank(before.fg, before.bg);
+    }
     let (fg, bg) = (out.accents.cursor, out.bg);
-    for ch in text.chars() {
-        let wide = ch.width() == Some(2);
-        if col + usize::from(wide) >= out.cols {
-            break;
-        }
+    for ch in rest {
+        let wide = cells(ch) == 2;
         let mut cell = Cell::blank(fg, bg);
         cell.ch = ch;
         cell.flags = Flags::UNDERLINE;
@@ -572,5 +584,19 @@ mod tests {
         assert!(row[2].flags.contains(Flags::WIDE));
         assert!(row[3].flags.contains(Flags::WIDE_SPACER));
         assert_eq!(snap.dirty, vec![false, true]);
+        for (col, text, shown) in [
+            (5, "a日b", "日a日b"),
+            (5, "日b", "日 日b"),
+            (4, "日", "日日日"),
+            (3, "123456789", "456789"),
+            (0, "日日日日", "日日日"),
+        ] {
+            let mut snap = Snapshot::new(6, 1, BLACK, BLACK);
+            snap.cursor = (0, 0, CursorShape::Block);
+            overlay_preedit(&mut snap, "日日日");
+            snap.cursor = (0, col, CursorShape::Block);
+            overlay_preedit(&mut snap, text);
+            assert_eq!(snap.row_text(0), shown, "{text} at {col}");
+        }
     }
 }

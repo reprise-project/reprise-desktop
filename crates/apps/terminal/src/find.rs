@@ -14,6 +14,7 @@ use reprisekit::controls::form;
 use reprisekit::textedit::keysym;
 
 use reprisekit::tr;
+use unicode_width::UnicodeWidthChar;
 
 use crate::{Asking, FIND, Terminal};
 
@@ -59,14 +60,20 @@ fn pattern(text: &str, match_case: bool) -> String {
     out
 }
 
+/// `text` without its combining marks, which the engine leaves out of what it searches.
+fn bare(text: &str) -> String {
+    text.chars().filter(|c| c.width() != Some(0)).collect()
+}
+
 impl Search {
     pub fn new(text: &str, match_case: bool) -> Option<Search> {
-        if text.is_empty() {
+        let bare = bare(text);
+        if bare.is_empty() {
             return None;
         }
         Some(Search {
             query: (text.to_owned(), match_case),
-            regex: RegexSearch::new(&pattern(text, match_case)).ok()?,
+            regex: RegexSearch::new(&pattern(&bare, match_case)).ok()?,
             current: None,
             stamp: (0, 0, 0),
         })
@@ -120,10 +127,10 @@ impl Search {
                 && p.column <= term.last_column()
         };
         let same = stamp(term) == self.stamp && in_grid(a) && in_grid(b) && {
-            let text = term.bounds_to_string(a, b);
+            let (text, query) = (bare(&term.bounds_to_string(a, b)), bare(&self.query.0));
             match self.query.1 {
-                true => text == self.query.0,
-                false => text.to_lowercase() == self.query.0.to_lowercase(),
+                true => text == query,
+                false => text.to_lowercase() == query.to_lowercase(),
             }
         };
         if !same {
@@ -279,6 +286,20 @@ mod tests {
         assert_eq!(at(exact.current.as_ref().unwrap()), (0, 4), "only the lower case one");
         assert_eq!(exact.marks(&t).all.len(), 1);
         assert!(!Search::new("FOo", true).unwrap().step(&mut t, true));
+    }
+
+    #[test]
+    fn a_word_with_combining_marks_is_found_with_and_without_them() {
+        for query in ["cafe\u{301}", "cafe"] {
+            let mut t = term(4, "cafe\u{301} cafe\u{301}");
+            let mut s = Search::new(query, true).unwrap();
+            for col in [0, 5, 0] {
+                assert!(s.step(&mut t, true), "{query}");
+                assert_eq!(s.current.as_ref().map(at), Some((0, col)), "{query}");
+                assert!(s.select_current(&mut t), "{query}");
+            }
+        }
+        assert!(Search::new("\u{301}", true).is_none(), "a mark alone");
     }
 
     #[test]
