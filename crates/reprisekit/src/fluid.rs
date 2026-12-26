@@ -424,7 +424,9 @@ impl Hands {
         let (from, from_ms) = self.last_hover.unwrap_or((to, to_ms));
         self.last_hover = Some((to, to_ms));
         let span = to_ms.saturating_sub(from_ms);
-        if span == 0 {
+        // After a while over windows, or a jump, the pointer drew nothing between the two points.
+        let jumped = f64::from(dist(from, to)) > crate::water::WAKE_JUMP;
+        if span == 0 || span > LONGEST_SPAN_MS || jumped {
             return;
         }
         let vel = velocity(from, to, span);
@@ -886,6 +888,22 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!((s[0].5, *s[0].0), ((0.0, 0.0), (100.0, 0.0)));
         assert!((s[0].1.0 - 1000.0).abs() < 1.0, "vel.x {}", s[0].1.0);
+    }
+
+    #[test]
+    fn a_pointer_that_comes_back_elsewhere_draws_on_from_there() {
+        for (to, ms) in [((90.0, 50.0), 5000), ((600.0, 0.0), 32)] {
+            let mut h = hands();
+            h.hover((0.0, 0.0), 0);
+            h.hover((5.0, 0.0), 16);
+            assert_eq!(splats(&forces(&mut h, 16)).len(), 1);
+            h.hover(to, ms);
+            assert_eq!(splats(&forces(&mut h, ms)).len(), 0, "no line to {to:?}");
+            h.hover((to.0 + 9.0, to.1), ms + 16);
+            let f = forces(&mut h, ms + 16);
+            let lines: Vec<_> = splats(&f).iter().map(|s| (s.5, *s.0)).collect();
+            assert_eq!(lines, [(to, (to.0 + 9.0, to.1))]);
+        }
     }
 
     #[test]
