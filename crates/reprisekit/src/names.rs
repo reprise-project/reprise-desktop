@@ -62,6 +62,23 @@ pub fn fold(s: &str) -> String {
     whole_letters(s).flat_map(fold_char).collect()
 }
 
+/// `s` with each mark joined to the letter right before it, where one letter stands for both. NFC
+/// would also take some letters apart, or spell them otherwise.
+pub fn composed(s: &str) -> String {
+    let table = CanonicalCompositionBorrowed::new();
+    let mut out = String::with_capacity(s.len());
+    let mut last: Option<char> = None;
+    for c in s.chars() {
+        let whole = last.and_then(|before| table.compose(before, c));
+        if whole.is_none() {
+            out.extend(last);
+        }
+        last = whole.or(Some(c));
+    }
+    out.extend(last);
+    out
+}
+
 /// `s` with each decomposed letter of its own ([`own_letter_parts`]) composed, for a walk that
 /// folds a char at a time.
 pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
