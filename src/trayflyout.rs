@@ -162,6 +162,7 @@ pub fn close(state: &mut State) {
     };
     let key = PopupKey::TrayFlyout(v.output.clone());
     crate::popupfade::leave(state, v.tree, key, Some((v.glass, v.glass_tree)));
+    crate::tooltip::flyout_changed(state);
     if let Some(bar) = bar_on(state, &v.output) {
         state.redraw_taskbar(bar);
     }
@@ -207,7 +208,9 @@ fn refresh(state: &mut State) {
     });
     v.layout = layout;
     v.at = at;
-    v.ids = ids;
+    if std::mem::replace(&mut v.ids, ids) != v.ids {
+        crate::tooltip::flyout_changed(state);
+    }
     redraw(state);
 }
 
@@ -280,8 +283,17 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> Option<usize> {
     v.layout.hit(x, y)
 }
 
+/// The item in cell `i` of the open flyout.
+pub fn item(state: &State, i: usize) -> Option<&crate::tray::TrayItem> {
+    let tray = state.tray.as_ref()?;
+    tray.item(tray.flyout.as_ref()?.ids.get(i)?)
+}
+
 /// Flyout cell `cell`, None off every one. The Customize... link lies one past the icons.
 pub fn hover(state: &mut State, cell: Option<usize>) {
+    if let Some(i) = cell {
+        crate::tooltip::hover_flyout(state, i);
+    }
     let Some(v) = view(state) else { return };
     let hot = v.layout.link.is_some() && cell == Some(v.ids.len());
     if std::mem::replace(&mut v.link_hot, hot) != hot {
@@ -449,6 +461,23 @@ mod tests {
         assert!((at - half).abs() < 0.02, "it goes on from {half}, got {at}");
         crate::animclock::step(&mut h.state, t + std::time::Duration::from_secs(1));
         assert_eq!(h.state.scene.opacity(again), Some(1.0));
+    }
+
+    #[test]
+    fn a_resting_pointer_brings_up_a_hidden_icons_tip_until_the_flyout_closes() {
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let out = h.output("TEST-1", 1024, 768);
+        let _tray = passive_items(&mut h);
+        let tray = h.state.tray.as_mut().expect("the tray");
+        tray.hidden[1].tooltip = "Battery: 80%".into();
+        open(&mut h.state, out);
+        let (x, y) = cell_middle(&h.state, 1).expect("a cell");
+        h.pointer_to(x, y);
+        h.run_for(u64::from(reprisekit::controls::tooltip::SHOW_MS) + 200);
+        assert_eq!(h.state.tooltip.text_shown(), Some("Battery: 80%"));
+        close(&mut h.state);
+        assert_eq!(h.state.tooltip.text_shown(), None);
     }
 
     #[test]

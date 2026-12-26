@@ -41,6 +41,7 @@ enum Target {
     Desktop(usize),
     StartPanel(Spot),
     Caption(WindowId, CaptionButton),
+    TrayFlyout(usize),
     /// A notification's id and its icon button.
     Notify(u32, usize),
 }
@@ -85,9 +86,9 @@ pub struct TooltipView {
 
 impl TooltipView {
     #[cfg(test)]
-    pub(crate) fn info_shown(&self) -> Option<&str> {
+    pub(crate) fn text_shown(&self) -> Option<&str> {
         match &self.shown.as_ref()?.tip {
-            Tip::Info(text) => Some(text),
+            Tip::Info(text) | Tip::Label(text) => Some(text),
             _ => None,
         }
     }
@@ -132,7 +133,15 @@ fn arm(state: &mut State, ms: u64) {
 /// The same target as before changes nothing, so the tip stays up while the pointer wanders within
 /// one button.
 pub fn hover(state: &mut State, bar: TreeId, hit: TaskbarHit) {
-    rest_on(state, Target::Taskbar { bar, hit }, |s| label_for(s, bar, hit).map(Tip::Label));
+    rest_on_cell(state, Target::Taskbar { bar, hit });
+}
+
+pub fn hover_flyout(state: &mut State, cell: usize) {
+    rest_on_cell(state, Target::TrayFlyout(cell));
+}
+
+fn rest_on_cell(state: &mut State, target: Target) {
+    rest_on(state, target, |s| cell_label(s, target).map(Tip::Label));
 }
 
 pub fn hover_dialog(state: &mut State, d: usize, i: Option<usize>) {
@@ -260,6 +269,13 @@ pub fn menus_closed(state: &mut State) {
     }
 }
 
+/// The flyout closed or its icons moved.
+pub fn flyout_changed(state: &mut State) {
+    if state.tooltip.any(|t| matches!(t, Target::TrayFlyout(_))) {
+        hide(state);
+    }
+}
+
 pub fn output_gone(state: &mut State) {
     let bars: Vec<TreeId> = state.bars.iter().map(|b| b.tree).collect();
     let outputs = state.scene.outputs().to_vec();
@@ -371,11 +387,9 @@ fn fired(state: &mut State) {
         return;
     };
     // The speed was first read when the pointer came to rest: read it again for a rate.
-    if let Target::Taskbar { bar, hit } = target
-        && speed_target(state, target)
-    {
+    if speed_target(state, target) {
         crate::netspeed::sample(state);
-        if let Some(label) = label_for(state, bar, hit) {
+        if let Some(label) = cell_label(state, target) {
             tip = Tip::Label(label);
         }
     }
@@ -389,6 +403,7 @@ fn fired(state: &mut State) {
         Target::Dialog(d, _) => state.dialogs.views.get(d).map(|v| v.output.clone()),
         Target::Menu { depth, .. } => state.menus.get(depth).map(|m| m.output.clone()),
         Target::Desktop(_) => state.output_at(cursor.x, cursor.y),
+        Target::TrayFlyout(_) => crate::trayflyout::open_on(state),
         Target::StartPanel(_) => state.start_panel_output(),
         Target::Caption(..) | Target::Notify(..) => state.output_at(cursor.x, cursor.y),
     };
@@ -406,16 +421,13 @@ fn fired(state: &mut State) {
 
 /// The meter's tip and the network icon's.
 fn speed_target(state: &State, target: Target) -> bool {
-    let Target::Taskbar { bar, hit } = target else {
-        return false;
+    let item = match target {
+        Target::Taskbar { hit: TaskbarHit::Meter, .. } => return true,
+        Target::Taskbar { bar, hit: TaskbarHit::Tray(i) } => tray_item(state, bar, i),
+        Target::TrayFlyout(i) => crate::trayflyout::item(state, i),
+        _ => None,
     };
-    match hit {
-        TaskbarHit::Meter => true,
-        TaskbarHit::Tray(i) => {
-            tray_item(state, bar, i).is_some_and(|it| it.key == crate::netspeed::NETWORK_ITEM)
-        }
-        _ => false,
-    }
+    item.is_some_and(|it| it.key == crate::netspeed::NETWORK_ITEM)
 }
 
 /// Whether a tip carrying the network speed is up or waiting to show.
@@ -428,13 +440,10 @@ pub fn speed_changed(state: &mut State) {
     let Some(target) = state.tooltip.shown.as_ref().map(|s| s.target) else {
         return;
     };
-    let Target::Taskbar { bar, hit } = target else {
-        return;
-    };
     if !speed_target(state, target) {
         return;
     }
-    let Some(label) = label_for(state, bar, hit) else {
+    let Some(label) = cell_label(state, target) else {
         return;
     };
     redraw_shown(state, Some(Tip::Label(label)));
@@ -615,6 +624,27 @@ fn chevron_tip(arrow: bool, open: bool) -> String {
     }
 }
 
+/// None for a target that is no cell.
+fn cell_label(state: &State, target: Target) -> Option<String> {
+    match target {
+        Target::Taskbar { bar, hit } => label_for(state, bar, hit),
+        Target::TrayFlyout(i) => item_label(state, crate::trayflyout::item(state, i)?),
+        _ => None,
+    }
+}
+
+fn item_label(state: &State, item: &crate::tray::TrayItem) -> Option<String> {
+    if item.tooltip.is_empty() {
+        return None;
+    }
+    let speed =
+        (item.key == crate::netspeed::NETWORK_ITEM).then(|| crate::netspeed::line(state)).flatten();
+    Some(match speed {
+        Some(line) => format!("{}\n{line}", item.tooltip),
+        None => item.tooltip.clone(),
+    })
+}
+
 pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<String> {
     match hit {
         TaskbarHit::Start => Some(tr!("bar-tip-start")),
@@ -636,16 +666,7 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
         }),
         TaskbarHit::Tray(i) => match crate::tray::cell_at(state, bar, i)? {
             crate::tray::Cell::Builtin(b) => crate::tray::builtin::label(state, b),
-            _ => {
-                let item = tray_item(state, bar, i).filter(|it| !it.tooltip.is_empty())?;
-                let speed = (item.key == crate::netspeed::NETWORK_ITEM)
-                    .then(|| crate::netspeed::line(state))
-                    .flatten();
-                Some(match speed {
-                    Some(line) => format!("{}\n{line}", item.tooltip),
-                    None => item.tooltip.clone(),
-                })
-            }
+            _ => item_label(state, tray_item(state, bar, i)?),
         },
         TaskbarHit::Task(i) => {
             let b = state.bar(bar)?;
