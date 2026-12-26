@@ -909,36 +909,37 @@ mod tests {
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            let page = |w: &AddWizard| w.page.form.clone().fits(w.page.fit.clone());
             let s = snap();
             let mut pages = Vec::new();
             let mut w = AddWizard::new(&s, None);
-            pages.push(("searching".to_string(), w.page.form.clone()));
+            pages.push(("searching".to_string(), page(&w)));
             w.devices_in(Err(cups::Error::NotRunning));
-            pages.push(("no search".into(), w.page.form.clone()));
+            pages.push(("no search".into(), page(&w)));
             w.devices_in(Ok(found()));
             w.network_in(None);
-            pages.push(("found".into(), w.page.form.clone()));
+            pages.push(("found".into(), page(&w)));
             pick_device(&mut w, 1, &s);
             w.event(form::Event::Pressed(wizard::NEXT), &s);
-            pages.push(("reading drivers".into(), w.page.form.clone()));
+            pages.push(("reading drivers".into(), page(&w)));
             w.ppds_in(Ok(ppds()), &s);
-            pages.push(("drivers".into(), w.page.form.clone()));
+            pages.push(("drivers".into(), page(&w)));
             let mut w = AddWizard::new(&s, None);
             w.devices_in(Err(cups::Error::Denied));
             w.network_in(Some(vec![network("Lab"), network("Office")]));
-            pages.push(("found on the network".into(), w.page.form.clone()));
+            pages.push(("found on the network".into(), page(&w)));
             let mut w = AddWizard::new(&s, None);
             w.shield_admin(true);
             w.devices_in(Ok(found()));
             w.network_in(None);
-            pages.push(("found, shielded".into(), w.page.form.clone()));
+            pages.push(("found, shielded".into(), page(&w)));
             w.event(form::Event::Pressed(wizard::NEXT), &s);
-            pages.push(("name".into(), w.page.form.clone()));
+            pages.push(("name".into(), page(&w)));
             w.add_failed(&cups::Error::NeedsHelper.text(), &s);
-            pages.push(("name error".into(), w.page.form.clone()));
+            pages.push(("name error".into(), page(&w)));
             let mut w = AddWizard::new(&s, None);
             w.devices_in(Err(cups::Error::NeedsHelper));
-            pages.push(("denied".into(), w.page.form.clone()));
+            pages.push(("denied".into(), page(&w)));
             pages
         });
         assert!(over.is_empty(), "{}", over.join("\n"));

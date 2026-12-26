@@ -171,14 +171,15 @@ pub fn sample_theme(
     t
 }
 
-/// A line for each item that runs over in the forms `build` makes, at every text size and in each
-/// of an interface's [`faces`], then for each control that [`Tree::unnamed`] finds.
+/// A line for each item of `build`'s forms that runs over, in each look, face and text size, each
+/// closing button that [`small_room`] cuts off with text up to 150%, and each unnamed control.
 pub fn form_overflows(
     mut build: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, controls::form::Form)>,
 ) -> Vec<String> {
     let (mut trees, mut unnamed) = (HashSet::new(), Vec::new());
     let mut found = overflows(|i, theme, text| {
         let mut over = Vec::new();
+        let largest = theme_for(i).with_form_text(150);
         for (name, form) in build(i, theme, text) {
             form.drawn_with(&theme.paint());
             if trees.insert(name.clone()) {
@@ -186,8 +187,14 @@ pub fn form_overflows(
                 form.access(&mut tree, ROOT, text, theme.fonts.size_px);
                 unnamed.extend(tree.unnamed().iter().map(|n| format!("{name}: no name, {n}")));
             }
-            for (id, by) in form.overflows(text, theme.fonts.size_px) {
+            let px = theme.fonts.size_px;
+            for (id, by) in form.overflows(text, px) {
                 over.push((name.clone(), id, by));
+            }
+            if theme.text.len(100) <= largest.text.len(100)
+                && let Some((id, by)) = below_small_room(form, i, text, px)
+            {
+                over.push((format!("{name}, below a small screen's edge"), id, by));
             }
         }
         over
@@ -274,6 +281,32 @@ pub const fn small_room(i: Interface) -> (i32, i32) {
         Interface::Blue => (952, 476),
         Interface::Glass => (944, 462),
     }
+}
+
+/// The lowest of `form`'s closing buttons that ends below [`small_room`], and by how many px. A
+/// form with a [`View`](controls::form::View) of its own was fitted by its host.
+fn below_small_room(
+    mut form: controls::form::Form,
+    i: Interface,
+    text: &TextRenderer,
+    px: u32,
+) -> Option<(&'static str, i32)> {
+    use controls::form::{CANCEL, CLOSE, Control, OK};
+    let room = small_room(i);
+    match form.fit.take() {
+        Some(mut fit) => fit.fit(&mut form, room, text, px),
+        None if form.view.is_some() => return None,
+        None => {}
+    }
+    let u = form.units();
+    (form.items.iter())
+        .filter(|it| {
+            [OK, CANCEL, CLOSE].contains(&it.id)
+                || matches!(it.control, Control::Button { default: true, .. })
+        })
+        .map(|it| (it.id, u.rect(it.rect).bottom() - room.1))
+        .filter(|&(_, by)| by > 0)
+        .max_by_key(|&(_, by)| by)
 }
 
 /// The faces the audits measure interface `i`'s text in. DejaVu Sans, Glass's last resort, cuts

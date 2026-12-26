@@ -445,12 +445,13 @@ mod tests {
     #[test]
     fn every_page_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, theme, _| {
+            let page = |w: &NewShortcut| w.wizard.form.clone().fits(w.wizard.fit.clone());
             let mut w = NewShortcut::new(programs(), theme);
-            let mut out = vec![("Target".to_string(), w.wizard.form.clone())];
+            let mut out = vec![("Target".to_string(), page(&w))];
             w.named("Notepad", theme);
-            out.push(("Name".to_string(), w.wizard.form.clone()));
+            out.push(("Name".to_string(), page(&w)));
             w.named("a/b", theme);
-            out.push(("Name refused".to_string(), w.wizard.form.clone()));
+            out.push(("Name refused".to_string(), page(&w)));
             out
         });
         assert!(over.is_empty(), "{}", over.join("\n"));

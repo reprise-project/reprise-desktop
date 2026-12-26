@@ -529,9 +529,9 @@ mod tests {
                 dialog().asked_by_agent(AgentLogin { password: false, key_password: true });
             pick(&mut asked, "method", 2);
             vec![
-                ("eap".into(), d.form.clone()),
-                ("eap-domain".into(), domain.form.clone()),
-                ("eap-asked".into(), asked.form.clone()),
+                ("eap".into(), d.form.fits(d.fit)),
+                ("eap-domain".into(), domain.form.fits(domain.fit)),
+                ("eap-asked".into(), asked.form.fits(asked.fit)),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));

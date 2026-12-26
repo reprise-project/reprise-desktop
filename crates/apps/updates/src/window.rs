@@ -633,6 +633,7 @@ mod tests {
     use reprisekit::controls::listview::Input as ListInput;
     use reprisekit::controls::listview::Rows as _;
     use reprisekit::interface::Interface;
+    use reprisekit::interfaces::small_room;
     use reprisekit::theme::FontConfig;
 
     fn update(name: &str) -> Update {
@@ -719,8 +720,14 @@ mod tests {
 
     #[test]
     fn the_window_fits_its_text() {
-        let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
+        let over = reprisekit::interfaces::form_overflows(|i, forms, text| {
             let ups = mixed();
+            let fitted = |mut w: Window| {
+                let (size, room) = (forms.text.size(CLIENT), small_room(i));
+                let client = (size.0.min(room.0), size.1.min(room.1));
+                w.fit(client, forms.text, &forms.controls());
+                w.form
+            };
             [
                 Phase::Unchecked,
                 Phase::Checking,
@@ -739,14 +746,14 @@ mod tests {
             .map(|phase| {
                 let mut w = Window::new(None, Family::Debian);
                 w.sync(&phase, &ups, false, text, forms);
-                (format!("{phase:?}"), w.form)
+                (format!("{phase:?}"), fitted(w))
             })
             .chain([{
                 let mut w = Window::new(None, Family::Debian);
                 w.rights = model::Rights { packages: false, flatpak: false, snaps: false };
                 w.skipped.packages = true;
                 w.sync(&Phase::Ready, &ups[..2], false, text, forms);
-                ("Ready to an account that does not install".into(), w.form)
+                ("Ready to an account that does not install".into(), fitted(w))
             }])
             .collect()
         });

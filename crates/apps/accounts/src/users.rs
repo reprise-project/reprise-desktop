@@ -578,6 +578,7 @@ pub fn caption(u: &User) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisekit::interfaces::small_room;
 
     pub fn faces(n: usize) -> Vec<Canvas> {
         vec![reprisekit::art::userpic::silhouette(32); n]
@@ -608,7 +609,13 @@ pub(crate) mod tests {
 
     #[test]
     fn the_window_fits_its_text() {
-        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+        let over = reprisekit::interfaces::form_overflows(|i, theme, _| {
+            let u = theme.text;
+            let fitted = |mut users: Users| {
+                let (w, h) = u.size(users.client());
+                users.fit((w, h.min(small_room(i).1)), u);
+                users.form
+            };
             let mut window = Users::new();
             window.shield_tasks(true);
             let mut page = Users::new();
@@ -620,10 +627,10 @@ pub(crate) mod tests {
             page_handing.restyle(true);
             page_handing.set_status(Some(tr!("accounts-handing")));
             vec![
-                ("users".into(), window.form),
-                ("page".into(), page.form),
-                ("handing".into(), handing.form),
-                ("page handing".into(), page_handing.form),
+                ("users".into(), fitted(window)),
+                ("page".into(), fitted(page)),
+                ("handing".into(), fitted(handing)),
+                ("page handing".into(), fitted(page_handing)),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
