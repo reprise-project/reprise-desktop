@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 const INFO_MAX: u64 = 64 * 1024;
 
 /// The most of a `directorysizes` read: a line per trashed folder.
-const SIZES_MAX: u64 = 1024 * 1024;
+const SIZES_MAX: u64 = 16 * 1024 * 1024;
 
 /// Where file managers keep what they are erasing out of a trash.
 const EXPUNGED: &CStr = c"expunged";
@@ -250,6 +250,29 @@ impl BinDir {
 
     pub(crate) fn write_sizes(&self, bytes: &[u8]) -> io::Result<()> {
         write_over(self.root.as_fd(), c"directorysizes", "directorysizes", bytes)
+    }
+
+    /// The last line of a name counts. A list that is missing or no regular file is made anew.
+    pub(crate) fn add_size(&self, line: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::FileExt;
+        let flags =
+            libc::O_RDWR | libc::O_APPEND | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
+        let list = open_at(self.root.as_fd(), c"directorysizes", flags).map(std::fs::File::from);
+        match list.and_then(|f| f.metadata().map(|m| (f, m))) {
+            Ok((mut list, meta)) if meta.is_file() => {
+                // A full drive can have cut the last line short, down to a few digits of its size.
+                let mut last = *b"\n";
+                if let Some(at) = meta.len().checked_sub(1) {
+                    list.read_exact_at(&mut last, at)?;
+                }
+                if last != *b"\n" {
+                    list.write_all(b"\n")?;
+                }
+                list.write_all(line)
+            }
+            _ => self.write_sizes(line),
+        }
     }
 
     pub(crate) fn write_info(&self, name: &OsStr, body: &str) -> io::Result<()> {

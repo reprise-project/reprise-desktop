@@ -2437,7 +2437,7 @@ mod tests {
         let dir = bins.trash_only(&p("dir"), None).unwrap();
         ONTO_A_DRIVE.set(Some(true));
         let record = || drop(bins.trash_only(&p("a"), None));
-        let sizes = || drop(crate::trash::restore(&dir));
+        let sizes = || crate::bincap::gone(&dir.files);
         let ask = || drop(progress::entry_failed(&p("a"), std::io::ErrorKind::Other.into()));
         let made = |n: &str| {
             std::fs::create_dir(p(n)).unwrap();
@@ -2454,7 +2454,7 @@ mod tests {
             let dir = std::fs::File::open(t.path()).unwrap();
             drop(ops::sync_landed(t.path(), &dir, &AtomicBool::new(false)));
         };
-        // The folder that comes back writes the sizes itself.
+        // A folder still in the bin, less a part of it, has the sizes written.
         let ways: [(&str, bool, &dyn Fn()); 6] = [
             ("a record", true, &record),
             ("the sizes", false, &sizes),

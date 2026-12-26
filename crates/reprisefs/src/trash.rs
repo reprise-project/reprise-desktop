@@ -2349,7 +2349,7 @@ fn rename_case(from: &Path, to: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     #[test]
     fn only_a_folder_inside_a_phone_or_camera_share_is_a_gadget_folder() {
@@ -3778,7 +3778,6 @@ mod tests {
 
     #[test]
     fn a_restore_merge_bins_a_replaced_file_from_its_folder_not_a_link_at_its_name() {
-        use std::os::unix::fs::MetadataExt;
         let (t, bins, _drive, _cap) = capped();
         let home = t.path().join("home");
         let dir = home.join("D");
@@ -3822,7 +3821,6 @@ mod tests {
 
     #[test]
     fn a_restore_over_a_file_bins_it_from_its_folder_not_a_link_at_its_name() {
-        use std::os::unix::fs::MetadataExt;
         let (t, bins, _drive, _cap) = capped();
         let home = t.path().join("home");
         let work = home.join("Work");
@@ -5188,7 +5186,7 @@ mod tests {
         // The lone record's item is back, which only a listing tells.
         fs::write(root.join("files/lone"), "x").unwrap();
         let counted = CountedBin { items: Vec::new(), ..counted };
-        let files = std::os::unix::fs::MetadataExt::ino(&fs::metadata(root.join("files")).unwrap());
+        let files = fs::metadata(root.join("files")).unwrap().ino();
         crate::ops::BREAKS_OFF.set(Some(files));
         let read = CountedBin::read(&root);
         empty(&counted, None);
@@ -5310,7 +5308,6 @@ mod tests {
 
     #[test]
     fn move_path_across_devices_keeps_the_mtime() {
-        use std::os::unix::fs::MetadataExt;
         let shm = tempfile::tempdir_in("/dev/shm").unwrap();
         let t = tempfile::tempdir().unwrap();
         let from = shm.path().join("photo.jpg");
@@ -5667,7 +5664,6 @@ mod tests {
     #[test]
     fn a_restore_from_another_drive_that_leaves_part_keeps_it_listed_and_names_it() {
         use crate::ops::Why;
-        use std::os::unix::fs::MetadataExt;
         let shm = tempfile::tempdir_in("/dev/shm").unwrap();
         let t = tempfile::tempdir().unwrap();
         let dev = |p: &Path| fs::metadata(p).unwrap().dev();
@@ -5923,10 +5919,28 @@ mod tests {
         let fields: Vec<&str> = sizes.trim_end().split(' ').collect();
         assert_eq!((fields[0], fields[2]), ("500", "Photos"), "{sizes}");
         assert_eq!(bincap::used(&bins.home), 500);
+
+        let list = || fs::metadata(bins.home.join("directorysizes")).unwrap().ino();
+        let one = list();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("c.jpg"), [0u8; 7]).unwrap();
+        bins.trash(&dir, None).unwrap();
+        assert_eq!(list(), one, "a long list is not written again for each folder");
+        assert_eq!(bincap::used(&bins.home), 507);
+        let cached = || bincap::cached_sizes(&bins.home).into_values().sum::<u64>();
+        assert_eq!(cached(), 507);
+
+        let mut cut = fs::read(bins.home.join("directorysizes")).unwrap();
+        cut.extend(b"73");
+        fs::write(bins.home.join("directorysizes"), cut).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("d.jpg"), [0u8; 5]).unwrap();
+        bins.trash(&dir, None).unwrap();
+        assert_eq!(cached(), 512, "a line cut short on a full drive stays apart");
     }
 
     #[test]
-    fn a_folder_restored_or_erased_drops_its_line_in_directorysizes() {
+    fn a_folder_restored_or_erased_loses_its_line_in_directorysizes_at_the_next_count() {
         let (t, bins, _drive) = drives();
         let sizes = || fs::read_to_string(bins.home.join("directorysizes")).unwrap();
         let (a, b) = (t.path().join("home/A"), t.path().join("home/B"));
@@ -5938,8 +5952,11 @@ mod tests {
         let tb = bins.trash(&b, None).unwrap();
         assert_eq!(sizes().lines().count(), 2, "{}", sizes());
         restore_free(&ta).unwrap();
-        assert!(sizes().ends_with(" B\n"), "only B's line is left: {}", sizes());
+        assert_eq!(sizes().lines().count(), 2, "a long list is not written again for each");
+        assert_eq!(bincap::used(&bins.home), 100);
+        assert!(sizes().ends_with(" B\n") && sizes().lines().count() == 1, "{}", sizes());
         erase_trashed(&tb.files, Some(&tb)).unwrap();
+        assert_eq!(bincap::used(&bins.home), 0);
         assert_eq!(sizes(), "", "no line is left");
     }
 

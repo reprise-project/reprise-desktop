@@ -278,12 +278,17 @@ fn read_dir_sizes(bin: &BinDir) -> DirSizes {
 }
 
 fn write_dir_sizes(bin: &BinDir, root: &Path, sizes: &DirSizes) {
-    let mut text = String::new();
-    for (name, (size, mtime)) in sizes {
-        let name = crate::trash::percent_encode(Path::new(OsStr::from_bytes(name)));
-        text.push_str(&format!("{size} {mtime} {name}\n"));
-    }
-    if let Err(e) = bin.write_sizes(text.as_bytes()) {
+    let lines: String = sizes.iter().map(|(name, &kept)| size_line(name, kept)).collect();
+    log_unwritten(root, bin.write_sizes(lines.as_bytes()));
+}
+
+fn size_line(name: &[u8], (size, mtime): (u64, i64)) -> String {
+    let name = crate::trash::percent_encode(Path::new(OsStr::from_bytes(name)));
+    format!("{size} {mtime} {name}\n")
+}
+
+fn log_unwritten(root: &Path, wrote: io::Result<()>) {
+    if let Err(e) = wrote {
         log::warn!("trash: could not write {}/directorysizes: {e}", root.display());
     }
 }
@@ -421,22 +426,21 @@ pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: u6
     if let (Some(name), Ok(bin)) = (t.files.file_name(), BinDir::open(root))
         && bin.stat(name).is_some_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFDIR)
     {
-        let mut sizes = read_dir_sizes(&bin);
-        sizes.insert(name.as_bytes().to_vec(), (size, info_mtime(root, name)));
-        write_dir_sizes(&bin, root, &sizes);
+        let line = size_line(name.as_bytes(), (size, info_mtime(root, name)));
+        log_unwritten(root, bin.add_size(line.as_bytes()));
     }
     remember(root, before.saturating_add(size));
 }
 
-/// Drops the `directorysizes` line of `files`, an entry of a trash's `files/` that left it or lost
-/// part of what it held, and the trash's cached total, so the next count walks it again.
+/// `files` left its trash or lost a part of what it held: the total is counted again. A line of the
+/// sizes stays for one that left, and that count drops them all at once.
 pub(crate) fn gone(files: &Path) {
     let (Some(name), Some(root)) = (files.file_name(), files.parent().and_then(Path::parent))
     else {
         return;
     };
     lock(&TOTALS).get_or_insert_default().remove(root);
-    let Ok(bin) = BinDir::open(root) else {
+    let Some(bin) = BinDir::open(root).ok().filter(|bin| bin.stat(name).is_some()) else {
         return;
     };
     let mut sizes = read_dir_sizes(&bin);

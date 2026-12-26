@@ -3,6 +3,7 @@
 //! Writes go through [`edit`]: atomic, with untouched lines left as they are, and a file Reprise
 //! created (xattr `user.reprise.created`) deleted once it lists nothing.
 
+use reprisekit::tr;
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr};
 use std::io::Write;
@@ -120,18 +121,18 @@ pub fn edit(dir: &Path, add: &[&OsStr], remove: &[&OsStr]) -> std::io::Result<()
     edit_at(&dir, &add, &remove)
 }
 
-/// Appends the names in `add` not listed yet and drops the lines in `remove`, through a temporary
-/// file renamed over the old one. A list left empty is deleted when Reprise created it. A `.hidden`
-/// that is a symlink is refused, so its target is never replaced. A name holding a newline is
-/// skipped.
+/// Refuses a `.hidden` that is a symlink, so its target is never replaced, and a list past [`MAX`],
+/// which nobody could read again. Skips a name that holds a newline.
 pub(crate) fn edit_at(dir: &std::fs::File, add: &[&[u8]], remove: &[&[u8]]) -> std::io::Result<()> {
     let old = read_at(dir)?;
     let text = old.as_ref().map(|o| o.text.as_slice()).unwrap_or_default();
+    let remove: HashSet<&[u8]> = remove.iter().copied().collect();
     let mut kept: Vec<&[u8]> = lines(text).into_iter().filter(|l| !remove.contains(l)).collect();
+    let mut listed: HashSet<&[u8]> = kept.iter().copied().collect();
     let dropped = kept.len() != lines(text).len();
     let mut added = false;
     for name in add {
-        if !name.is_empty() && !name.contains(&b'\n') && !kept.contains(name) {
+        if !name.is_empty() && !name.contains(&b'\n') && listed.insert(name) {
             kept.push(name);
             added = true;
         }
@@ -147,6 +148,9 @@ pub(crate) fn edit_at(dir: &std::fs::File, add: &[&[u8]], remove: &[&[u8]]) -> s
     for l in &kept {
         new.extend_from_slice(l);
         new.push(b'\n');
+    }
+    if new.len() as u64 > MAX {
+        return Err(crate::ops::of_entry(std::io::ErrorKind::Other, tr!("hidden-too-many")));
     }
     let mode = old.as_ref().map_or(0o644, |o| o.mode);
     replace_at(dir, &new, mode, created)
@@ -361,6 +365,18 @@ mod tests {
         }
         let edited = crate::testfs::within(move || edit(&fifo, &[os("a")], &[]).is_err());
         assert!(edited, "a FIFO list is refused");
+    }
+
+    #[test]
+    fn a_list_that_would_grow_past_what_is_read_is_refused_and_stays() {
+        let t = tempfile::tempdir().unwrap();
+        edit(t.path(), &[os("a")], &[]).unwrap();
+        let names: Vec<String> = (0..MAX / 100).map(|i| format!("{i:0100}")).collect();
+        let names: Vec<&OsStr> = names.iter().map(|n| os(n)).collect();
+        assert!(edit(t.path(), &names, &[]).is_err());
+        assert_eq!(read(t.path()), "a\n");
+        edit(t.path(), &names[..names.len() * 9 / 10], &[os("a")]).unwrap();
+        assert!(is_listed(&t.path().join(names[0])), "one just as long as is read");
     }
 
     #[test]
