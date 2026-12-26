@@ -615,7 +615,6 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
     d.form.show_edit_text(newtask::NAME, "Back up");
     d.form.show_edit_text(newtask::PROGRAM, "/bin/sh");
     w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
-    assert!(w.app.new_task.is_none(), "Enter is Create");
     assert_eq!(
         w.sent(),
         [Cmd::Create {
@@ -629,6 +628,9 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
             taken: vec!["backup.timer".into()],
         }]
     );
+    let sent = w.app.new_task.as_ref().unwrap().sent.clone().expect("the box waits");
+    w.tell(Update::Written(sent));
+    assert!(w.app.new_task.is_none());
     w.tell(Update::Created("reprise-task-back-up.timer".into()));
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
     assert_eq!(
@@ -842,7 +844,6 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     let d = w.app.new_task.as_mut().unwrap();
     d.form.show_edit_text(newtask::NAME, "Back up weekly");
     w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
-    assert!(w.app.new_task.is_none(), "Enter is OK");
     let changed = units::NewTask { name: "Back up weekly".into(), ..task.clone() };
     assert_eq!(w.sent(), [Cmd::Edit { timer, was: task, task: changed }]);
 }
@@ -895,7 +896,7 @@ fn edit_on_files_changed_by_hand_says_so() {
 }
 
 #[test]
-fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
+fn a_task_sent_keeps_its_box_with_ok_greyed_until_the_answer() {
     use repriseapp::Extended;
     let task = |name: &str| units::NewTask {
         name: name.into(),
@@ -904,38 +905,45 @@ fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
         schedule: units::Schedule::Weekly { day: 2, at: (3, 0) },
         run_missed: false,
     };
-    let (timer, was, typed) = (made().timer, task("Back up"), task("Back up 2"));
-    let edit = |task: &units::NewTask| Cmd::Edit {
-        timer: timer.clone(),
-        was: was.clone(),
-        task: task.clone(),
+    let (timer, was) = (made().timer, task("Back up"));
+    let ok = |w: &Window| {
+        let form = &w.app.new_task.as_ref().expect("the box stays").form;
+        matches!(form.item(newtask::CREATE).unwrap().control, Control::Button { enabled: true, .. })
     };
-    let create = || Cmd::Create { task: typed.clone(), taken: Vec::new() };
-    let ticked_in_properties = units::NewTask { run_missed: true, ..was.clone() };
-    let editing = Some((timer.clone(), was.clone()));
-    for (cmd, back) in [
-        (create(), Some((None, typed.clone()))),
-        (edit(&typed), Some((editing, typed.clone()))),
-        (edit(&ticked_in_properties), None),
-    ] {
+    let why = || "The disk is full.".to_string();
+    // The check box of Properties sends an Edit too.
+    let ticked = units::NewTask { run_missed: true, ..was.clone() };
+    let other = Cmd::Edit { timer: timer.clone(), was: was.clone(), task: ticked.clone() };
+    for editing in [false, true] {
         let mut w = window();
         w.tell(Update::Tasks(Ok(vec![backup(), made()])));
-        w.tell(Update::Refused(cmd.clone(), "The disk is full.".into()));
-        let open = (w.app.new_task.as_ref()).map(|b| (b.editing.clone(), b.task().unwrap()));
-        assert_eq!(open, back, "{cmd:?}");
-        let note = w.app.note.win().expect("the reason");
-        let over = open.map_or(MAIN, |_| NEW_TASK);
-        assert_eq!(w.app.parent(note), Some(over), "{cmd:?}");
-        w.app.event(NEW_TASK, Event::CloseRequest, &mut ctx());
-        assert_eq!(w.app.note.is_shown(), over == MAIN, "{cmd:?}");
+        let mut b = newtask::NewTaskBox::edit(newtask::now, false, &timer, &was);
+        if !editing {
+            b.editing = None;
+        }
+        b.form.show_edit_text(newtask::NAME, "Back up 2");
+        w.app.new_task = Some(b);
+        let enter = || key(keysym::RETURN, None);
+        w.app.event(NEW_TASK, enter(), &mut ctx());
+        let [cmd] = &w.sent()[..] else { panic!("one command") };
+        w.app.event(NEW_TASK, enter(), &mut ctx());
+        assert!(!ok(&w) && w.sent().is_empty(), "sent once");
+        w.tell(Update::Written(ticked.clone()));
+        w.tell(Update::Refused(other.clone(), why()));
+        assert!(!ok(&w), "another command's answers");
+        assert_eq!(w.app.parent(w.app.note.win().unwrap()), Some(MAIN));
+        w.app.note.close();
+
+        w.tell(Update::Refused(cmd.clone(), why()));
+        assert!(ok(&w));
+        assert_eq!(w.app.new_task.as_ref().unwrap().task(), Ok(task("Back up 2")), "as typed");
+        assert_eq!(w.app.parent(w.app.note.win().unwrap()), Some(NEW_TASK));
+
+        w.app.note.close();
+        w.app.event(NEW_TASK, enter(), &mut ctx());
+        w.tell(Update::Written(task("Back up 2")));
+        assert!(w.app.new_task.is_none());
     }
-    let mut w = window();
-    w.app.open_new();
-    let b = w.app.new_task.as_mut().unwrap();
-    b.form.show_edit_text(newtask::NAME, "Clean");
-    w.tell(Update::Refused(create(), "The disk is full.".into()));
-    let b = w.app.new_task.as_ref().unwrap();
-    assert_eq!(b.form.edit_text(newtask::NAME), "Clean", "another one open");
 }
 
 #[test]
