@@ -20,8 +20,7 @@ reprisefs = { path = "../../reprisefs" }
 repriseconf = { path = "../../repriseconf" }
 zbus.workspace = true
 futures-util.workspace = true
-# The settle pause after a burst of change signals; zbus already pulls
-# it in.
+# The settle pause after a burst of change signals.
 async-io = "2"
 inotify.workspace = true
 libc.workspace = true
