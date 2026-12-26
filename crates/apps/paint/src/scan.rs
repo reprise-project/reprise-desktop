@@ -800,21 +800,20 @@ mod tests {
     }
 
     #[test]
-    fn the_longest_scanner_error_fits_the_note_in_each_interface() {
-        reprisekit::pins::fonts();
+    fn the_scan_dialog_fits_its_text_with_the_longest_error_and_a_camera() {
         let why: String = "open of device airscan:e0:Office failed: Error during device I/O; "
             .chars()
             .cycle()
             .take(sane::MAX_ERROR_CHARS)
             .collect();
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let mut ctx = test_ctx();
-            ctx.theme = reprisekit::interfaces::theme_for(look);
+        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut f = super::form();
             f.set_lines(NOTE, &[worded(&Error::Failed(why.clone()))]);
-            let over = f.overflows(&ctx.text, ctx.theme.fonts.size_px);
-            assert!(over.iter().all(|(id, _)| *id != NOTE), "{look:?}: {over:?}");
-        }
+            let mut camera = super::form();
+            camera.set_text(SCAN, &tr!("menu-open"));
+            vec![("scan".into(), f), ("camera".into(), camera)]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     #[test]

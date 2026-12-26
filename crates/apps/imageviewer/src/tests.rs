@@ -4117,6 +4117,14 @@ mod resizing {
     }
 
     #[test]
+    fn resize_fits_its_text() {
+        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            vec![("resize".into(), crate::resize::form())]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
     fn the_resize_dialog_is_pinned_per_interface_and_scale() {
         reprisekit::pins::fonts();
         let dir = folder(&[("a.bmp", 6, 2)]);
