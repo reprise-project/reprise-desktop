@@ -11,8 +11,7 @@ fn places(cache: &Path) -> Places {
         pkexec: None,
         packages: None,
         journals: None,
-        // SAFETY: getuid cannot fail.
-        uid: unsafe { libc::getuid() },
+        uid: rustix::process::getuid().as_raw(),
         home: Some(PathBuf::from("/nonexistent/n15e-home")),
         kept: Vec::new(),
     }

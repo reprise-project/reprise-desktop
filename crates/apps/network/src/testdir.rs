@@ -40,8 +40,7 @@ impl TestDir {
 pub fn trusting(dirs: &[&Path], top: &Path) -> Plugins {
     Plugins {
         dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
-        // SAFETY: geteuid has no preconditions.
-        owner: unsafe { libc::geteuid() },
+        owner: rustix::process::geteuid().as_raw(),
         top: top.to_owned(),
     }
 }

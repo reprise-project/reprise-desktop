@@ -943,8 +943,7 @@ fn remove(path: &Path, owner: u32) -> bool {
 }
 
 fn me() -> u32 {
-    // SAFETY: geteuid has no failure mode.
-    unsafe { libc::geteuid() }
+    rustix::process::geteuid().as_raw()
 }
 
 #[cfg(test)]

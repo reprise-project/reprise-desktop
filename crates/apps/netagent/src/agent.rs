@@ -2464,8 +2464,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let owner = Owner::default();
     let (balloons, offers) = balloon::Offers::channel();
     let balloon_bus = bus.clone();
-    // SAFETY: getuid cannot fail and touches no memory of ours.
-    let user = reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login);
+    let user =
+        reprisefs::sysinfo::account(rustix::process::getuid().as_raw()).map(|(login, _)| login);
     let answered = Answered::default();
     let agent = Agent {
         poster: poster.clone(),

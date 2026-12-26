@@ -503,8 +503,7 @@ const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 /// Whether the user is an administrator to polkit, which asks them for their own password where
 /// it asks anyone else for an administrator's. Root, whom polkit never asks, is one.
 pub fn is_admin() -> bool {
-    // SAFETY: geteuid has no failure case.
-    if unsafe { libc::geteuid() } == 0 {
+    if rustix::process::geteuid().as_raw() == 0 {
         return true;
     }
     let mut gids = vec![0 as libc::gid_t; 256];

@@ -71,6 +71,7 @@ use reprise_accounts_helper::{
 
 const ETC: &str = "/etc";
 
+#[expect(clippy::disallowed_methods, reason = "a root helper links libc alone")]
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let task = match Task::parse(&args) {

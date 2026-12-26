@@ -314,8 +314,7 @@ impl SessionEnv {
                 .collect(),
             logind_session: own_session(
                 &reprisebus::logind::own_cgroup(),
-                // SAFETY: getuid has no preconditions.
-                unsafe { libc::getuid() },
+                rustix::process::getuid().as_raw(),
                 reprisebus::logind::session_record,
             ),
             reprise_login: get(repriselogin::SOCKET_ENV).is_some(),
@@ -1112,8 +1111,7 @@ impl Own {
         Own {
             pid,
             comm: std::fs::read_to_string("/proc/self/comm").unwrap_or_default(),
-            // SAFETY: getuid cannot fail and touches no memory.
-            uid: unsafe { libc::getuid() },
+            uid: rustix::process::getuid().as_raw(),
             session: reprisebus::logind::session_of_cgroup(&cgroup).map(String::from),
             launches: reprisefs::scope::launch_session(),
             locks: runtime.as_deref().map_or_else(Vec::new, display_locks),
@@ -3499,8 +3497,7 @@ mod tests {
         let own = Own {
             pid: 1,
             comm: "reprise\n".into(),
-            // SAFETY: getuid cannot fail and touches no memory.
-            uid: unsafe { libc::getuid() },
+            uid: rustix::process::getuid().as_raw(),
             session: Some("3".into()),
             launches: Some("3".into()),
             locks: display_locks(&runtime),

@@ -217,8 +217,7 @@ fn pick_user(passwd: Option<String>, user: Option<String>, logname: Option<Strin
 }
 
 fn passwd_name() -> Option<String> {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     Some(repriselogin::users::by_uid(uid).ok()??.name)
 }
 

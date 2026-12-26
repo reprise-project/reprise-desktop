@@ -82,8 +82,7 @@ pub fn own_cgroup() -> String {
 }
 
 pub fn own_user_record() -> String {
-    // SAFETY: getuid cannot fail and touches no memory.
-    user_record(unsafe { libc::getuid() })
+    user_record(rustix::process::getuid().as_raw())
 }
 
 pub fn user_record(uid: u32) -> String {

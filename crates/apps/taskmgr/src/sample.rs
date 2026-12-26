@@ -203,8 +203,7 @@ impl Sampler {
             disk: false,
             kernel_disk: false,
             programs: false,
-            // SAFETY: getuid has no failure case and touches no memory.
-            uid: unsafe { libc::getuid() },
+            uid: rustix::process::getuid().as_raw(),
             install_dirs: Vec::new(),
             io: HashMap::new(),
             elevated: elevated::Reader::new(root),
@@ -478,8 +477,7 @@ fn sandboxed(pid: u32) -> bool {
 
 /// The socket uid whose processes' `fd` folders we may read: our own, or any as root.
 fn readable_uid() -> Option<u32> {
-    // SAFETY: geteuid has no failure case and touches no memory.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     (uid != 0).then_some(uid)
 }
 

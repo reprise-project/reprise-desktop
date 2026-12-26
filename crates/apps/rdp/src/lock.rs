@@ -88,8 +88,7 @@ pub(crate) async fn served_session(
 
 /// The user's display session's object path: logind's `GetUser(uid)`, then its `Display`.
 async fn display_session(conn: &Connection) -> zbus::Result<OwnedObjectPath> {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let user: OwnedObjectPath = conn
         .call_method(
             Some(LOGIN1),

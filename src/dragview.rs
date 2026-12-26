@@ -1296,8 +1296,7 @@ mod tests {
     #[test]
     fn a_bin_item_is_found_with_the_name_its_record_restores() {
         let t = crate::harness::scratch().join("bin-found");
-        // SAFETY: getuid has no failure mode.
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         let (bin, desk) = (t.join(format!(".Trash-{uid}")), t.join("Desktop"));
         for dir in [&bin, &desk] {
             std::fs::create_dir_all(dir).unwrap();
@@ -1625,8 +1624,7 @@ mod tests {
             Some(BinDrop::Files(vec![PathBuf::from("/x/b.txt"), PathBuf::from("/x/c.txt")]))
         );
         assert_eq!(bin_drop(&[]), None);
-        // SAFETY: getuid has no failure mode.
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         let binned = PathBuf::from(format!("/m/.Trash-{uid}/files/b.txt"));
         let with_binned = [DragSource::file(binned.clone()), files[1].clone()];
         assert_eq!(

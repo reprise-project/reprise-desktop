@@ -36,6 +36,7 @@ zbus.workspace = true
 zruntime.workspace = true
 futures-util.workspace = true
 libc.workspace = true
+rustix.workspace = true
 reis = { version = "0.7", default-features = false }
 bytes = "1"
 serde = { workspace = true, features = ["derive"] }

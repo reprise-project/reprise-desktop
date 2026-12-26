@@ -37,6 +37,7 @@ fn confine(mode: Mode) -> std::io::Result<()> {
     privs::confirm(mode)
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root helper links libc alone")]
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let Some(run) = Run::from_args(&args) else {

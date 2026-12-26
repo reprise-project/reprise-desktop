@@ -540,8 +540,7 @@ fn can_set_mode(owner: u32, mount: Mount) -> bool {
 
 /// Whether `owner` (a uid) is this user, or this user is root.
 fn owns(owner: u32) -> bool {
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
+    let me = rustix::process::geteuid().as_raw();
     owner == me || me == 0
 }
 

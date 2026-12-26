@@ -151,8 +151,7 @@ pub(crate) mod testfs {
     /// no user manager runs a scope. A [`reprisebus::test_session`] hides the manager, so the
     /// child gets the user's own runtime folder.
     pub fn printed_in_scope<S: AsRef<std::ffi::OsStr>>(scope: &[S], arg: &str) -> Option<String> {
-        // SAFETY: getuid has no failure and touches no memory.
-        let runtime = format!("/run/user/{}", unsafe { libc::getuid() });
+        let runtime = format!("/run/user/{}", rustix::process::getuid().as_raw());
         let run = |c: &mut std::process::Command| {
             let out = c.env("XDG_RUNTIME_DIR", &runtime).output().ok()?;
             out.status.success().then_some(out.stdout)

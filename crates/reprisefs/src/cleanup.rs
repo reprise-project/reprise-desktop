@@ -417,8 +417,7 @@ impl Places {
             pkexec: installed(pkexec::PATH),
             packages: Packages::system(),
             journals: Journals::system(),
-            // SAFETY: getuid cannot fail.
-            uid: unsafe { libc::getuid() },
+            uid: rustix::process::getuid().as_raw(),
             home: std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()),
             kept: kept.into_iter().chain(user_dirs).flatten().collect(),
         }

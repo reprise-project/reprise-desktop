@@ -198,8 +198,7 @@ pub fn user_name(uid: u32) -> Option<String> {
 }
 
 pub(crate) fn current_user() -> Option<String> {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    user_name(unsafe { libc::getuid() })
+    user_name(rustix::process::getuid().as_raw())
 }
 
 /// The row the combo starts on: `me` when offered, else root, else the first.

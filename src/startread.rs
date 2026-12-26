@@ -136,8 +136,7 @@ fn set_aside(path: &Path) -> io::Result<Option<PathBuf>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         meta => meta?,
     };
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    let mine = meta.uid() == unsafe { libc::geteuid() };
+    let mine = meta.uid() == rustix::process::geteuid().as_raw();
     let read_bit = if mine { 0o400 } else { 0o004 };
     if meta.mode() & read_bit != 0 {
         return Ok(None);

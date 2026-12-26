@@ -145,6 +145,7 @@ mod tests {
 
     use super::*;
 
+    #[expect(clippy::disallowed_methods, reason = "a root helper links libc alone")]
     fn me() -> u32 {
         // SAFETY: geteuid cannot fail.
         unsafe { libc::geteuid() }

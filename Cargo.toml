@@ -116,6 +116,7 @@ md4 = { version = "0.11", default-features = false }
 pipewire = { version = "0.10", features = ["v0_3_34"] }
 png = "0.18"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustix = { version = "1", features = ["process"] }
 rustls = "0.23.46"
 secrecy = "0.10"
 serde = "1"
@@ -216,7 +217,7 @@ futures-util.workspace = true
 image.workspace = true
 pipewire.workspace = true
 reis = { version = "0.7", default-features = false }
-rustix = { version = "1", features = ["net"] }
+rustix = { workspace = true, features = ["net"] }
 wayland-scanner = "0.31"
 # The feature only unlocks `set_default_max_buffer_size`, which the Rust
 # backend implements; nothing links libwayland-server.

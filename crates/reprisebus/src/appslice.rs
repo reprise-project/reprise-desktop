@@ -50,8 +50,7 @@ pub fn app_slice(cgroup: &str, root: &Path) -> Option<PathBuf> {
 
 pub fn own_slice() -> PathBuf {
     let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    // SAFETY: getuid has no failure case and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     user_slice(&cgroup, uid, Path::new("/sys/fs/cgroup"))
 }
 

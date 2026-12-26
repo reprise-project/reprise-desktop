@@ -141,8 +141,7 @@ impl Homes {
 pub fn by_others(late: &Arc<Late>) -> Vec<Opened> {
     static HOMES: LazyLock<Homes> = LazyLock::new(Homes::default);
     let passwd = crate::ops::read_regular(Path::new("/etc/passwd"), 1 << 20).unwrap_or_default();
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
+    let me = rustix::process::geteuid().as_raw();
     let read = |homes: &[PathBuf]| HOMES.ask(homes, open_home, WAIT, late);
     of(&String::from_utf8_lossy(&passwd), me, read)
 }
@@ -256,8 +255,7 @@ mod tests {
 
     #[test]
     fn an_open_home_folder_is_listed_with_the_folders_in_it_that_one_can_change() {
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         if !(1000..60000).contains(&owner) {
             eprintln!("SKIPPED: not a person's account");
             return;

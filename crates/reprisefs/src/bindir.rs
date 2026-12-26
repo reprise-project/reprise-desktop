@@ -69,8 +69,7 @@ pub(crate) struct BinDir {
 impl BinDir {
     /// Fails with `NotFound` when there is no trash at `root`.
     pub(crate) fn open(root: &Path) -> io::Result<BinDir> {
-        // SAFETY: getuid has no failure mode.
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         let drive = crate::trash::topdir_of(root);
         let root_fd = match drive {
             Some(top) => open_drive_root(top, root, uid)?,

@@ -239,8 +239,7 @@ async fn find_me(conn: &zbus::Connection, me: u32) -> zbus::Result<OwnedObjectPa
 
 /// Your own account, without its sessions and password mode.
 pub fn own() -> zbus::Result<User> {
-    // SAFETY: getuid cannot fail and touches no memory.
-    let me = unsafe { libc::getuid() };
+    let me = rustix::process::getuid().as_raw();
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
         let path = find_me(&conn, me).await?;
@@ -256,8 +255,7 @@ pub fn own() -> zbus::Result<User> {
 /// AccountsService lists only the accounts it has seen: looking the rest of passwd's people up by
 /// name makes it know them too.
 pub fn read() -> zbus::Result<Vec<User>> {
-    // SAFETY: getuid cannot fail and touches no memory.
-    let me = unsafe { libc::getuid() };
+    let me = rustix::process::getuid().as_raw();
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
         let reply = conn.call_method(Some(DEST), PATH, Some(IFACE), "ListCachedUsers", &()).await?;

@@ -73,8 +73,7 @@ pub fn is_zip(path: &Path) -> bool {
 /// write bit, as the rewrite's own open checks.
 pub fn takes_writes(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: geteuid has no preconditions.
-    meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o200 != 0
+    meta.is_file() && meta.uid() == rustix::process::geteuid().as_raw() && meta.mode() & 0o200 != 0
 }
 
 fn zip_head(head: &[u8; 4]) -> bool {
@@ -1651,8 +1650,7 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
     let Ok(kids) = std::fs::read_dir(dir) else {
         return;
     };
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
+    let me = rustix::process::geteuid().as_raw();
     for kid in kids.flatten() {
         let file = kid.file_name();
         let Some(of) = file.to_str().and_then(temp_of) else {
@@ -1728,8 +1726,7 @@ fn open_zip(zip: &Path) -> Result<(std::fs::File, std::fs::Metadata), String> {
             _ => io(e),
         })?;
     let meta = file.metadata().map_err(io)?;
-    // SAFETY: geteuid has no preconditions.
-    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } {
+    if !meta.is_file() || meta.uid() != rustix::process::geteuid().as_raw() {
         return Err(tr!("archive-update-not-own"));
     }
     if meta.mode() & 0o200 == 0 {
