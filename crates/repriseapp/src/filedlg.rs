@@ -15,6 +15,7 @@ use reprisefs::netshare::{Address, Share, Snapshot};
 use reprisefs::pins::{Pin, Pins};
 use reprisefs::places::{ComputerDrives, DialogPlace, Drive, LinkKind, UserDirs};
 use reprisefs::search::Query;
+use reprisefs::search::terms::{Calendar, Terms};
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
 use reprisekit::raster::Rect;
@@ -450,6 +451,7 @@ struct Searching {
 struct Found {
     serial: u64,
     read: Read,
+    no_tool: bool,
 }
 
 /// Starts thumbnails for the file dialog in window `win` ([`crate::Extended::drop_file_dialog`]):
@@ -870,6 +872,7 @@ impl Host {
         let tiles = self.tiles();
         let mut dlg = self.icons.dialog_with(fields, &tiles);
         dlg.set_place_folders(self.place_folders(&tiles));
+        dlg.set_name_words(|text| Terms::parse(text, &Calendar::local()).name);
         self.icons_scale = 0;
         dlg.set_text(u);
         if let Some(theme) = self.forms.take().or_else(crate::look::published_theme) {
@@ -2327,27 +2330,27 @@ impl Host {
             dlg.stop_search();
             return;
         };
-        let mut query = Query::folder(text, &root);
-        query.filter.hidden = dlg.show_hidden();
+        let (text, hidden) = (text.to_string(), dlg.show_hidden());
         let folders_only = dlg.mode() == DlgMode::Folder;
         let keep = picks(folders_only, dlg.wildcard().map(str::to_string), keep);
         let sizes = shellview::listing_px(dlg.view(), dlg.text());
         let cancel = StopOnDrop::default();
         let (stop, run, shown) = (cancel.flag(), self.search_run.clone(), self.extensions);
         let job = Job::spawn(self.wake.as_ref(), move || {
+            let globs = Arc::new(reprisefs::apps::mime_globs());
+            let mut query = Query::typed(&text, &root, &globs);
+            query.filter.hidden = hidden;
             let paths = match run {
                 Some(run) => run(&query, &stop),
                 None => reprisefs::search::try_run(&query, &stop).map(|found| found.paths),
             };
-            let globs = reprisefs::apps::mime_globs();
             let live = (paths.iter().flatten())
                 .take_while(|_| !stop.load(Ordering::Relaxed))
                 .map(PathBuf::as_path);
-            let hidden = query.filter.hidden;
             let rows = reprisefs::listing::found_rows(live, &globs, shown, hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
             let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
-            Found { serial, read }
+            Found { serial, read, no_tool: paths.is_none() }
         });
         self.searching = Some(Searching { serial, _cancel: cancel, job });
     }
@@ -2374,6 +2377,9 @@ impl Host {
         );
         if !dlg.set_found(found.serial, entries) {
             return false;
+        }
+        if found.no_tool {
+            dlg.say(reprisefs::search::no_tool());
         }
         // As in `show_read`: the rows are others now.
         self.clicks.reset();

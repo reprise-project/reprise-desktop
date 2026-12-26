@@ -27,6 +27,8 @@ const UPDATEDB_CONF: &str = "/etc/updatedb.conf";
 const SLICE: Duration = Duration::from_millis(20);
 
 pub mod terms;
+use crate::apps::MimeDb;
+use terms::{Calendar, Terms};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -102,7 +104,15 @@ impl Query {
         }
     }
 
-    pub fn folder(text: &str, root: &Path) -> Query {
+    /// `text` as a person typed it, its [`Terms`] read, below `root`.
+    pub fn typed(text: &str, root: &Path, globs: &Arc<MimeDb>) -> Query {
+        let terms = Terms::parse(text, &Calendar::local());
+        let mut query = Query::folder(&terms.name, root);
+        terms.narrow(&mut query.filter, globs);
+        query
+    }
+
+    fn folder(text: &str, root: &Path) -> Query {
         Query {
             text: text.to_string(),
             root: root.to_path_buf(),

@@ -2930,6 +2930,27 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
 }
 
 #[test]
+fn the_search_reads_its_terms_and_says_when_no_tool_can_run_it() {
+    let t = tmp("term-search");
+    t.file("beach.txt", "");
+    let asked = Arc::new(std::sync::Mutex::new(None));
+    let seen = asked.clone();
+    let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
+        let kinds = q.filter.kind.as_ref().map(|kind| kind.kinds.clone());
+        *seen.lock().unwrap() = Some((q.text.clone(), kinds));
+        None
+    });
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "kind:picture beach");
+    assert!(has(&dlg, "beach.txt") && !has(&dlg, "a.txt"), "typing narrows by the name alone");
+    until(&mut h, &mut dlg, &mut icons, |d| d.said().is_some());
+    assert_eq!(dlg.said(), Some(reprisefs::search::no_tool().as_str()));
+    let kinds = vec![reprisefs::search::terms::Kind::Picture];
+    assert_eq!(*asked.lock().unwrap(), Some(("beach".to_string(), Some(kinds))));
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn a_press_before_and_one_after_search_results_are_no_double_click() {
     let t = tempfile::tempdir().unwrap();
     for name in ["m.txt", "z.txt"] {

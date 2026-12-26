@@ -31,6 +31,8 @@ A name matches when it holds each word, in any order, whatever the case and acce
 - `size:` with `>100MB` or `<1KB` (also `>=`, `<=`; `B`, `KB`, `MB`, `GB`, `TB`), or `empty`, `tiny` (up to 16 KB), `small` (1 MB), `medium` (128 MB), `large` (1 GB) or `huge`.
 - `modified:` with `today`, `yesterday`, `week`, `month`, `year`, a date as your region writes it, or two dates: `modified:12/1/2026..12/15/2026`.
 
+The search field that file dialogs have in Glass and Onyx takes the same text.
+
 ### Drives and network shares
 
 Computer shows drives, network shares, phones and cameras, and under `Shared with Me` the home folders that other people here let you open. Open a drive to mount it, press `F2` to rename it, and choose `Eject` before you unplug it. An `.iso` or `.img` file opens as a read-only drive.
