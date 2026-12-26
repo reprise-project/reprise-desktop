@@ -2855,25 +2855,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_archive_that_climbs_out_is_refused_and_extracts_nothing() {
-        let t = tempfile::tempdir().unwrap();
-        let work = t.folder("work");
-        work.file("evil", "x");
-        bsdtar(&work, &["-cf", "../evil.tar", "-s", ",^,../,", "evil"]);
-        let got = run_job(
-            vec![Archive { src: t.path().join("evil.tar"), here: false, to: None }],
-            Decision::Abort,
-        );
-        assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { index: 0, text, .. }, ArchiveEvent::Finished]
-                if text.contains("../evil")),
-            "{got:?}"
-        );
-        assert!(!t.path().join("evil").exists());
-        assert!(!t.path().join("evil (2)").exists());
-    }
-
-    #[test]
     fn a_cancelled_password_leaves_its_zip_out_and_a_self_extracting_one_is_refused() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
@@ -3207,22 +3188,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_archive_with_an_absolute_entry_is_refused_and_extracts_nothing() {
+    fn an_archive_with_an_entry_outside_its_folder_is_refused_and_extracts_nothing() {
         let t = tempfile::tempdir().unwrap();
-        let (d, src) = (t.path().join("d"), t.path().join("src"));
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::create_dir(&d).unwrap();
+        let (d, src) = (t.folder("d"), t.folder("src"));
         src.file("b", "b");
-        let tar = d.join("abs.tar");
-        bsdtar(&src, &["-cf", tar.to_str().unwrap(), "-P", "-s", ",^b,/abs/b,", "b"]);
-        for here in [false, true] {
-            let got = only(&tar, here);
-            assert!(
-                matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                    if text.contains("/abs/b")),
-                "here={here}: {got:?}"
+        let tar = d.join("bad.tar");
+        for entry in ["/abs/b", "../evil"] {
+            bsdtar(
+                &src,
+                &["-cf", tar.to_str().unwrap(), "-P", "-s", &format!(",^b,{entry},"), "b"],
             );
-            assert_eq!(names_in(&d), ["abs.tar"], "here={here}");
+            for here in [false, true] {
+                let got = only(&tar, here);
+                assert!(
+                    matches!(&got[..], [ArchiveEvent::Failed { index: 0, text, .. }, ArchiveEvent::Finished]
+                        if text.contains(entry)),
+                    "{entry}, here={here}: {got:?}"
+                );
+                assert_eq!(names_in(&d), ["bad.tar"], "{entry}, here={here}");
+                assert_eq!(names_in(t.path()), ["d", "src"], "{entry}, here={here}");
+            }
         }
     }
 
@@ -3313,11 +3298,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_link_line_counts_its_whole_name_and_only_a_hard_link_target() {
+    fn a_link_line_counts_its_whole_name_and_a_device_no_bytes() {
         assert_eq!(path_len(b'l', b"a -> b -> /far/away"), "a -> b".len());
         assert_eq!(path_len(b'h', b"k link to dir/longer"), "dir/longer".len());
         assert_eq!(path_len(b'h', b"name link to x link to y"), "name link to x".len());
         assert_eq!(path_len(b'-', br"\377\\a"), 3);
+        let line = b"crw-r--r--  0 0      0         1,3 Jan  1  2020 dev/null";
+        assert_eq!(listed_line(line), Some((b'c', 0, &b"dev/null"[..])), "a device node");
     }
 
     #[test]
@@ -3387,12 +3374,6 @@ pub(crate) mod tests {
             );
             assert_eq!(names_in(d), ["pack.tar"], "here={here}");
         }
-    }
-
-    #[test]
-    fn a_device_node_lists_with_no_bytes() {
-        let line = b"crw-r--r--  0 0      0         1,3 Jan  1  2020 dev/null";
-        assert_eq!(listed_line(line), Some((b'c', 0, &b"dev/null"[..])));
     }
 
     /// Makes `rel` under `root` writable again so the temp dir can go.

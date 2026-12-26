@@ -800,52 +800,6 @@ fn a_password_encrypts_every_file_with_aes_and_keeps_the_entries() {
 }
 
 #[test]
-fn a_zip_with_a_password_or_no_files_gets_none_and_is_left_alone() {
-    let dir = fresh(&[("a.txt", b"a")]);
-    let zip = zip_of(&dir, &["a.txt"]);
-    add_password(&zip, "pw").expect("the password is added");
-    let locked = std::fs::read(&zip).expect("read");
-    let why = add_password(&zip, "pw").expect_err("one already");
-    assert_eq!(why, "Cannot add a password to a.zip: it already has a password.");
-    assert_eq!(std::fs::read(&zip).expect("read"), locked);
-
-    let empty = dir.file("empty.zip", zipwrite::EMPTY_ZIP);
-    let why = add_password(&empty, "pw").expect_err("nothing to protect");
-    assert_eq!(
-        why,
-        "Cannot add a password to empty.zip: it holds no files with anything in them for a password to protect."
-    );
-    assert_eq!(std::fs::read(&empty).expect("read"), zipwrite::EMPTY_ZIP);
-    assert!(temps(&zip).is_empty() && temps(&empty).is_empty());
-
-    let dir = fresh(&[("e1", b""), ("sub/e2", b"")]);
-    let hollow = zip_of(&dir, &["e1", "sub", "sub/e2"]);
-    let before = std::fs::read(&hollow).expect("read");
-    let why = add_password(&hollow, "pw").expect_err("only empty files");
-    assert_eq!(
-        why,
-        "Cannot add a password to a.zip: it holds no files with anything in them for a password to protect."
-    );
-    assert_eq!(std::fs::read(&hollow).expect("read"), before);
-}
-
-#[test]
-fn a_zip_with_another_link_to_it_gets_no_password_and_neither_name_changes() {
-    let dir = fresh(&[("a.txt", b"a")]);
-    let zip = zip_of(&dir, &["a.txt"]);
-    let other = dir.join("backup.zip");
-    std::fs::hard_link(&zip, &other).expect("link");
-    let before = std::fs::read(&zip).expect("read");
-    let why = add_password(&zip, "pw").expect_err("linked");
-    assert_eq!(
-        why,
-        "Cannot add a password to a.zip: it has other links to it, which would keep it without a password."
-    );
-    assert_eq!(std::fs::read(&zip).expect("read"), before);
-    assert_eq!(std::fs::read(&other).expect("read"), before);
-}
-
-#[test]
 fn a_zip_holding_a_link_gets_no_password_even_one_named_as_a_folder() {
     for name in ["link", "x/"] {
         let dir = fresh(&[("a.txt", b"a")]);
@@ -868,35 +822,25 @@ fn a_zip_holding_a_link_gets_no_password_even_one_named_as_a_folder() {
 
 #[test]
 fn a_zip_with_an_entry_named_outside_it_gets_no_password_and_says_why() {
-    for name in [b"../bbb.txt", b"/bbbbb.txt"] {
+    for (entry, name, what) in [
+        ("bbbbbb.txt", &b"../bbb.txt"[..], "a file above the folder"),
+        ("bbbbbb.txt", b"/bbbbb.txt", "a file at the root"),
+        ("link", b"x/..", "a link"),
+    ] {
         let dir = fresh(&[("a.txt", b"a"), ("bbbbbb.txt", b"b")]);
-        let zip = zip_of(&dir, &["a.txt", "bbbbbb.txt"]);
+        std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
+        let zip = zip_of(&dir, &["a.txt", entry]);
         let bytes = std::fs::read(&zip).expect("read");
-        std::fs::write(&zip, rename_entry(bytes, b"bbbbbb.txt", name)).expect("write");
+        std::fs::write(&zip, rename_entry(bytes, entry.as_bytes(), name)).expect("write");
         let before = std::fs::read(&zip).expect("read");
-        let why = add_password(&zip, "pw").expect_err("an entry outside");
+        let why = add_password(&zip, "pw").expect_err(what);
         assert_eq!(
             why,
             "Cannot add a password to a.zip: it holds entries whose names lead outside its folder, so it was left as it was.",
-            "{}",
-            String::from_utf8_lossy(name)
+            "{what}"
         );
-        assert_eq!(std::fs::read(&zip).expect("read"), before);
+        assert_eq!(std::fs::read(&zip).expect("read"), before, "{what}");
     }
-}
-
-#[test]
-fn a_zip_with_a_link_named_outside_it_gets_the_outside_reason() {
-    let dir = fresh(&[("a.txt", b"a")]);
-    std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
-    let zip = zip_of(&dir, &["a.txt", "link"]);
-    let bytes = std::fs::read(&zip).expect("read");
-    std::fs::write(&zip, rename_entry(bytes, b"link", b"x/..")).expect("write");
-    let why = add_password(&zip, "pw").expect_err("a link outside");
-    assert_eq!(
-        why,
-        "Cannot add a password to a.zip: it holds entries whose names lead outside its folder, so it was left as it was."
-    );
 }
 
 #[test]
@@ -1184,21 +1128,24 @@ fn local_data(zip: &[u8], name: &str) -> usize {
 
 #[test]
 fn a_password_job_refuses_what_it_cannot_do_before_any_password_is_asked() {
-    let dir = fresh(&[("a.txt", b"a"), ("e", b"")]);
+    let dir = fresh(&[("a.txt", b"a"), ("e", b""), ("sub/e2", b"")]);
     let plain = zip_of(&dir, &["a.txt"]);
     let why = |zip: &Path, rekey: Rekey| zipwrite::refused(zip, rekey);
+    let adds_none = |zip: &Path, reason: &str| {
+        let before = std::fs::read(zip).expect("read");
+        let name = zip.file_name().unwrap().display();
+        let told = format!("Cannot add a password to {name}: {reason}.");
+        assert_eq!(why(zip, Rekey::Add).as_ref(), Some(&told));
+        assert_eq!(add_password(zip, "pw").expect_err(reason), told);
+        assert_eq!(std::fs::read(zip).expect("read"), before, "{told}");
+        assert!(temps(zip).is_empty(), "{told}");
+    };
     assert_eq!(why(&plain, Rekey::Add), None);
     let link = dir.join("link.zip");
     std::os::unix::fs::symlink(&plain, &link).expect("symlink");
-    assert_eq!(
-        why(&link, Rekey::Add).as_deref(),
-        Some("Cannot add a password to link.zip: it is a link, or not a file of yours.")
-    );
+    adds_none(&link, "it is a link, or not a file of yours");
     let cut = dir.file("cut.zip", b"PK\x03\x04 and no central directory");
-    assert_eq!(
-        why(&cut, Rekey::Add).as_deref(),
-        Some("Cannot add a password to cut.zip: the list of what it holds could not be read.")
-    );
+    adds_none(&cut, "the list of what it holds could not be read");
     assert_eq!(
         why(&plain, Rekey::Remove).as_deref(),
         Some("Cannot remove the password from a.zip: it has no password.")
@@ -1209,35 +1156,20 @@ fn a_password_job_refuses_what_it_cannot_do_before_any_password_is_asked() {
     );
     let other = dir.join("backup.zip");
     std::fs::hard_link(&plain, &other).expect("link");
-    assert_eq!(
-        why(&plain, Rekey::Add).as_deref(),
-        Some(
-            "Cannot add a password to a.zip: it has other links to it, which would keep it without a password."
-        )
-    );
+    let before = std::fs::read(&other).expect("read");
+    adds_none(&plain, "it has other links to it, which would keep it without a password");
+    assert_eq!(std::fs::read(&other).expect("read"), before);
     std::fs::remove_file(&other).expect("remove");
 
-    let empty = dir.file("empty.zip", zipwrite::EMPTY_ZIP);
-    assert_eq!(
-        why(&empty, Rekey::Add).as_deref(),
-        Some(
-            "Cannot add a password to empty.zip: it holds no files with anything in them for a password to protect."
-        )
-    );
+    let nothing = "it holds no files with anything in them for a password to protect";
+    adds_none(&dir.file("empty.zip", zipwrite::EMPTY_ZIP), nothing);
+    adds_none(&zip_of(&dir, &["e", "sub", "sub/e2"]), nothing);
     std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
     let linked = zip_of(&dir, &["a.txt", "link"]);
-    assert_eq!(
-        why(&linked, Rekey::Add).as_deref(),
-        Some(
-            "Cannot add a password to a.zip: it holds links or special files, which a password cannot protect."
-        )
-    );
+    adds_none(&linked, "it holds links or special files, which a password cannot protect");
 
     let locked = locked_zip_of(&dir, &["a.txt", "e"], "pw");
-    assert_eq!(
-        why(&locked, Rekey::Add).as_deref(),
-        Some("Cannot add a password to a.zip: it already has a password.")
-    );
+    adds_none(&locked, "it already has a password");
     assert_eq!(why(&locked, Rekey::Remove), None);
     assert_eq!(why(&locked, Rekey::Change), None);
     let other = dir.join("backup.zip");

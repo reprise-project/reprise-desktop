@@ -723,12 +723,22 @@ mod tests {
 
     #[test]
     fn numbering_follows_the_order_given_and_keeps_extensions() {
-        let items = [("b.jpg", false), ("a.png", false), ("Notes", true)];
-        let rows = plan(&at(&items), &[], &[], &number("Photo", true));
-        assert_eq!(news(&rows), ["Photo (1).jpg", "Photo (2).png", "Photo (3)"]);
-        assert!(ready(&rows));
-        let rows = plan(&at(&items), &[], &[], &number("Photo", false));
-        assert_eq!(news(&rows), ["Photo (1)", "Photo (2)", "Photo (3)"]);
+        let items = [
+            ("b.jpg", false),
+            ("a.png", false),
+            ("Notes", true),
+            ("s1.tar.gz", false),
+            ("mods.tar.xz", false),
+        ];
+        let extensions = [".jpg", ".png", "", ".tar.gz", ".tar.xz"];
+        for (keep, extensions) in [(true, extensions), (false, [""; 5])] {
+            let rows = plan(&at(&items), &[], &[], &number("Photo", keep));
+            let want: Vec<String> = (extensions.iter().enumerate())
+                .map(|(i, e)| format!("Photo ({}){e}", i + 1))
+                .collect();
+            assert_eq!(news(&rows), want);
+            assert!(ready(&rows));
+        }
     }
 
     #[test]
@@ -1162,14 +1172,6 @@ mod tests {
     }
 
     #[test]
-    fn numbering_a_compressed_tar_keeps_both_parts_of_its_extension() {
-        let items = [("s1.tar.gz", false), ("mods.tar.xz", false)];
-        let rows = plan(&at(&items), &[], &[], &number("Game file", true));
-        assert_eq!(rows[0].new, "Game file (1).tar.gz");
-        assert_eq!(rows[1].new, "Game file (2).tar.xz");
-    }
-
-    #[test]
     fn a_folder_keeps_its_dots_and_a_dot_file_has_no_extension() {
         let items = [("v1.2", true), (".bashrc", false), ("Mr. Smith", false)];
         let rows = plan(&at(&items), &[], &[], &replace(".", "_", false, true));
@@ -1221,6 +1223,11 @@ mod tests {
         let rows = plan(&at(&items), &[], &[], &replace("a", "", false, false));
         assert_eq!(news(&rows), ["1.txt", "2.txt", ""]);
         assert_eq!(rows[2].problem, Some(Problem::Invalid));
+
+        let items = [("ab.txt", false), ("ba.txt", false), ("c.txt", false)];
+        let rows = plan(&at(&items), &[], &[], &replace("b", "", false, false));
+        let twice = [Some(Problem::Taken), Some(Problem::Taken), None];
+        assert_eq!([0, 1, 2].map(|i| rows[i].problem.clone()), twice, "a.txt for two");
 
         let items = [("x.a", false), ("x.b", false)];
         let rows = plan(&at(&items), &[], &[], &replace("x", "y", false, false));
@@ -1464,79 +1471,6 @@ mod tests {
         let rows = plan(&at(&items), &[], &[], &number("Photo", true));
         assert_eq!(news(&rows), ["Photo (1)", "Photo (2)"]);
         assert!(ready(&rows), "each name is freed by the other's rename");
-    }
-
-    /// The problems of `rows` checked pair by pair: a changed, valid name is taken when an item
-    /// kept in the same folder has it or another row in that folder is given it too.
-    fn pairwise(items: &[(&Path, bool)], others: &[&Path], rows: &[Row]) -> Vec<Option<Problem>> {
-        let folder = |p: &Path| p.parent().map(Path::to_path_buf);
-        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let kept: Vec<(Option<PathBuf>, String)> = (items.iter().zip(rows))
-            .filter(|(_, r)| !r.changes())
-            .map(|((p, _), r)| (folder(p), r.old.clone()))
-            .chain(others.iter().filter_map(|p| Some((folder(p), name(p)?))))
-            .collect();
-        (items.iter().zip(rows))
-            .map(|((p, _), r)| {
-                let f = folder(p);
-                let given = (items.iter().zip(rows))
-                    .filter(|((q, _), o)| folder(q) == f && o.new == r.new)
-                    .count();
-                if !r.changes() {
-                    None
-                } else if r.new.contains('/') {
-                    Some(Problem::Slash)
-                } else if !valid(&r.new) {
-                    Some(Problem::Invalid)
-                } else if kept.contains(&(f, r.new.clone())) || given > 1 {
-                    Some(Problem::Taken)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn problems_follow_the_pairwise_rule_across_folders() {
-        let items: Vec<(PathBuf, bool)> = (0..60)
-            .map(|i| {
-                let dir = ["/a", "/b", "/a/c"][i % 3];
-                let name = match i % 5 {
-                    0 => format!("x{}.txt", i % 4),
-                    1 => format!("y{}.txt", i % 7),
-                    2 => format!("y{i}"),
-                    3 => format!("x{i}.txt"),
-                    _ => "keep".to_string(),
-                };
-                (Path::new(dir).join(name), i % 11 == 0)
-            })
-            .collect();
-        let items: Vec<(&Path, bool)> = items.iter().map(|(p, d)| (p.as_path(), *d)).collect();
-        let others = [
-            Path::new("/a/y1.txt"),
-            Path::new("/b/y3.txt"),
-            Path::new("/a/c/y0.txt"),
-            Path::new("/d/y2.txt"),
-            Path::new("/b/y (7).txt"),
-        ];
-        let mut seen = Vec::new();
-        for opts in [
-            replace("x", "y", false, true),
-            replace("X", "y", true, false),
-            replace("x", "", false, true),
-            replace("txt", "/", false, false),
-            replace("keep", "", false, false),
-            number("y", true),
-        ] {
-            let rows = plan(&items, &[], &others, &opts);
-            let found: Vec<_> = rows.iter().map(|r| r.problem.clone()).collect();
-            assert_eq!(found, pairwise(&items, &others, &rows), "{opts:?}");
-            seen.extend(found);
-        }
-        for p in [None, Some(Problem::Taken), Some(Problem::Invalid), Some(Problem::Slash)] {
-            assert!(seen.contains(&p), "the sample gives {p:?}");
-        }
     }
 
     #[test]

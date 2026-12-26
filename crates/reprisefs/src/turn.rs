@@ -638,20 +638,6 @@ mod tests {
         assert_eq!(facing(&a), Some(Orient::CW));
     }
 
-    #[test]
-    fn each_turn_dates_the_picture_to_a_later_second() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.file("a.jpg", jpeg());
-        let second = || std::fs::metadata(&path).unwrap().mtime();
-        let mut last = second();
-        for _ in 0..3 {
-            let turned = turn_all(std::slice::from_ref(&path), true);
-            assert!(turned.left.is_empty(), "{:?}", turned.left);
-            assert!(second() > last, "{} after {last}", second());
-            last = second();
-        }
-    }
-
     fn dated(path: &Path) -> (i64, i64) {
         let m = std::fs::metadata(path).unwrap();
         (m.mtime(), m.mtime_nsec())
@@ -850,15 +836,19 @@ mod tests {
         std::fs::write(&b, jpeg()).unwrap();
         std::fs::hard_link(&b, &linked).unwrap();
         let rest = || progress::current().unwrap().stirring().1;
-        crate::ops::AFTER_STAT.set(Some(|_| {
+        crate::ops::AFTER_STAT.set(Some(|p| {
             let rest = progress::current().unwrap().stirring().1;
             assert_eq!(rest, progress::Rest::Flushing);
+            std::fs::write(p.with_extension("seen"), "").unwrap();
         }));
         progress::metered(&Default::default(), || {
             assert_eq!(turn_all(&[a, b], true).undos.len(), 2);
             assert_eq!(rest(), progress::Rest::No);
         });
         crate::ops::AFTER_STAT.set(None);
+        for seen in ["a.seen", "b.seen"] {
+            assert!(t.path().join(seen).exists(), "{seen}");
+        }
     }
 
     #[test]

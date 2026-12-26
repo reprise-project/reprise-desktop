@@ -599,28 +599,21 @@ fn a_cache_folder_that_is_home_or_above_it_is_refused() {
 }
 
 #[test]
-fn a_cache_folder_holding_the_data_folder_is_refused() {
-    let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("c");
-    cache.file("data/app/state", b"keep");
-    let p = Places { kept: vec![cache.join("data")], ..places(&cache) };
-    assert_eq!(p.count(Part::Caches), Found::nothing(false));
-    assert!(p.empty(Part::Caches).is_err());
-    assert!(cache.join("data/app/state").exists());
-}
-
-#[test]
-fn a_cache_folder_holding_where_a_user_folder_link_leads_is_refused() {
+fn a_cache_folder_holding_a_kept_folder_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("data/stuff");
     cache.file("docs/letter.txt", b"keep");
     let home = t.folder("u");
     symlink(cache.join("docs"), home.join("Documents")).unwrap();
-    let p =
-        Places { home: Some(home.clone()), kept: vec![home.join("Documents")], ..places(&cache) };
-    assert_eq!(p.count(Part::Caches), Found::nothing(false));
-    assert!(p.empty(Part::Caches).is_err());
-    assert!(cache.join("docs/letter.txt").exists());
+    for (kept, what) in [
+        (cache.join("docs"), "the folder itself"),
+        (home.join("Documents"), "a link that leads there"),
+    ] {
+        let p = Places { home: Some(home.clone()), kept: vec![kept], ..places(&cache) };
+        assert_eq!(p.count(Part::Caches), Found::nothing(false), "{what}");
+        assert!(p.empty(Part::Caches).is_err(), "{what}");
+        assert!(cache.join("docs/letter.txt").exists(), "{what}");
+    }
 }
 
 #[test]
