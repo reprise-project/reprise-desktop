@@ -170,7 +170,7 @@ impl World {
         if kill {
             let steps = undo.run(false);
             let went = self.pick(steps.len() + 1);
-            // Killed as a file left the bin and before its record did.
+            // Killed between a file and its record, as one of them left the bin or came there.
             let half = self.pick(3) == 0;
             self.trail.push(format!("{what} killed after {went} of {}, {half}", steps.len()));
             for (i, step) in steps.iter().take(went).enumerate() {
@@ -178,6 +178,13 @@ impl World {
                 let done = step.reverse(Some(&self.bins), &mut Reversed::default());
                 assert!(done.is_ok() || self.crossed, "{done:?} {self}");
                 if half && i + 1 == went {
+                    for (record, _) in self.records().iter().filter(|r| !records.contains(r)) {
+                        let item = record.with_extension("");
+                        let item =
+                            self.dir.path().join("Trash/files").join(item.file_name().unwrap());
+                        let from = crate::trash::trashed(&item).unwrap().original;
+                        std::fs::rename(&item, from).unwrap();
+                    }
                     for (path, text) in records.into_iter().filter(|(p, _)| !p.exists()) {
                         std::fs::write(path, text).unwrap();
                     }
