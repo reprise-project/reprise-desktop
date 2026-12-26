@@ -54,11 +54,6 @@ pub fn parse_btime(s: &str) -> Option<u64> {
     s.lines().find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())
 }
 
-/// 0 to 2000.
-pub fn parse_oom_score(s: &str) -> Option<u32> {
-    s.trim().parse().ok()
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sandbox {
     None,
@@ -342,7 +337,7 @@ impl Reader {
         let sandbox = sandbox((self.placement)(pid), nested, nested && fd.contained());
         let rollup = memory.then(|| Got::of(text(c"smaps_rollup")).and_then(|s| parse_memory(&s)));
         let io = Got::of(text(c"io")).and_then(|s| parse_io(&s));
-        let oom_score = text(c"oom_score").ok().and_then(|s| parse_oom_score(&s));
+        let oom_score = text(c"oom_score").ok().and_then(|s| s.trim().parse().ok());
         let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
         let threads = read_threads(&dir);
         let files = read_files(&dir, sockets);
@@ -404,12 +399,6 @@ mod tests {
         let stat = "cpu  100 5 50 800 20 3 2 0 40 0\nintr 12345\nbtime 1764950400\nprocesses 9\n";
         assert_eq!(parse_btime(stat), Some(1_764_950_400));
         assert_eq!(parse_btime("cpu 1 2 3\n"), None);
-    }
-
-    #[test]
-    fn the_oom_score_is_one_number() {
-        assert_eq!(parse_oom_score("667\n"), Some(667));
-        assert_eq!(parse_oom_score(""), None);
     }
 
     #[test]

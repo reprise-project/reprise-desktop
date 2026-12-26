@@ -986,7 +986,7 @@ impl BtApp {
                 &summary,
                 &body,
                 tag,
-                &receive::balloon_buttons().each_ref().map(String::as_str),
+                &[&tr!("received-open"), &tr!("received-show-in-folder")],
             );
         }
     }

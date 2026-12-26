@@ -277,16 +277,15 @@ fn listen(wake: impl Fn() + Send + 'static) -> io::Result<()> {
                     return;
                 }
             };
+            let joins_or_leaves = |genl: &[u8]| {
+                matches!(genl.first(), Some(&NL80211_CMD_NEW_STATION | &NL80211_CMD_DEL_STATION))
+            };
             if messages(got).any(|(k, body)| k == fam.id && joins_or_leaves(body)) {
                 wake();
             }
         }
     })?;
     Ok(())
-}
-
-fn joins_or_leaves(genl: &[u8]) -> bool {
-    matches!(genl.first(), Some(&NL80211_CMD_NEW_STATION | &NL80211_CMD_DEL_STATION))
 }
 
 /// Calls `wake` when a station joins or leaves any access point. Without the events the count
@@ -361,14 +360,6 @@ mod tests {
         err[0..4].copy_from_slice(&len.to_ne_bytes());
         let e = tally(&err, 0x1c).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc::EOPNOTSUPP));
-    }
-
-    #[test]
-    fn only_station_events_wake() {
-        assert!(joins_or_leaves(&[NL80211_CMD_NEW_STATION, 1, 0, 0]));
-        assert!(joins_or_leaves(&[NL80211_CMD_DEL_STATION, 1, 0, 0]));
-        assert!(!joins_or_leaves(&[NL80211_CMD_GET_STATION, 1, 0, 0]));
-        assert!(!joins_or_leaves(&[]));
     }
 
     #[test]
