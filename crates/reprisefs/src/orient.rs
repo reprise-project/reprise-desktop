@@ -617,12 +617,7 @@ pub struct Taken {
 impl Taken {
     /// None for a date or time that no calendar or clock shows.
     pub fn real([year, month, day]: [i32; 3], [hour, minute, second]: [i32; 3]) -> Option<Taken> {
-        let days = match month {
-            2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
+        let days = reprisekit::controls::calendar::days_in_month(year, month as u32) as i32;
         let real = (1..=9999).contains(&year)
             && (1..=12).contains(&month)
             && (1..=days).contains(&day)

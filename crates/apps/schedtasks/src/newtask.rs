@@ -5,6 +5,7 @@ use crate::foldercopy::Job;
 use crate::model;
 use crate::units::{self, NewTask, Problem, Schedule, WEEKDAYS};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
+use reprisekit::controls::calendar::days_in_month;
 use reprisekit::controls::combo::COMBO_H;
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
 use reprisekit::controls::timefield::TimeField;
@@ -140,19 +141,10 @@ fn month_days() -> Vec<String> {
 }
 
 fn next_day((y, mo, d, ..): Local) -> (i32, u32, u32) {
-    match (d < days_in(y, mo), mo) {
+    match (d < days_in_month(y, mo), mo) {
         (true, _) => (y, mo, d + 1),
         (false, 12) => (y + 1, 1, 1),
         (false, _) => (y, mo + 1, 1),
-    }
-}
-
-fn days_in(y: i32, mo: u32) -> u32 {
-    match mo {
-        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
     }
 }
 
@@ -167,7 +159,7 @@ fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
         return None;
     }
     let (y, mo, d): (i32, u32, u32) = (y.parse().ok()?, mo.parse().ok()?, d.parse().ok()?);
-    ((1..=12).contains(&mo) && (1..=days_in(y, mo)).contains(&d)).then_some((y, mo, d))
+    ((1..=12).contains(&mo) && (1..=days_in_month(y, mo)).contains(&d)).then_some((y, mo, d))
 }
 
 impl NewTaskBox {
