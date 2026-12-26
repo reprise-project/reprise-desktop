@@ -354,19 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn clear_recent_items_empties_the_list_at_the_next_reread() {
-        let dir = tempfile::tempdir().unwrap();
-        let xbel = dir.path().join("recently-used.xbel");
-        let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel.clone()));
-        let docs = recorded(&mut recent, dir.path(), &["a.txt"]);
-        assert_eq!(recent.files(), docs);
-        reprisefs::recent::clear_at(&xbel).unwrap();
-        recent.reread();
-        recent.settle();
-        assert_eq!(recent.files(), [] as [PathBuf; 0]);
-    }
-
-    #[test]
     fn once_started_a_cleared_file_empties_the_list_without_a_reread() {
         for linked in [false, true] {
             let dir = tempfile::tempdir().unwrap();

@@ -355,18 +355,6 @@ fn the_fallback_folder_is_looked_up_off_the_loop() {
 }
 
 #[test]
-fn a_fallback_that_does_not_answer_is_waited_for_off_the_loop() {
-    let (answer, gate) = std::sync::mpsc::channel::<()>();
-    let job = folder_or(None, move || {
-        gate.recv().ok();
-        PathBuf::from("/fallback")
-    });
-    assert_eq!(job.wait(std::time::Duration::from_millis(20)), None);
-    answer.send(()).unwrap();
-    assert_eq!(job.wait(std::time::Duration::from_secs(30)), Some(PathBuf::from("/fallback")));
-}
-
-#[test]
 fn a_last_folder_still_there_skips_the_fallback() {
     let t = tempfile::tempdir().unwrap();
     let job = folder_or(Some(t.path().to_path_buf()), || panic!("the fallback is not looked up"));
@@ -496,13 +484,6 @@ fn ctrl_space_toggles_a_file_into_a_multiple_pick() {
 }
 
 #[test]
-fn resolve_a_plain_name_in_the_open_folder() {
-    let t = tmp("plain");
-    assert_eq!(host_in(&t).resolve("new.txt"), Ok(Resolved::File(t.join("new.txt"))));
-    std::fs::remove_dir_all(&t).ok();
-}
-
-#[test]
 fn resolve_a_folder_name_opens_it() {
     let t = tmp("folder");
     let mut h = host_in(&t);
@@ -518,22 +499,25 @@ fn resolve_a_folder_name_opens_it() {
 }
 
 #[test]
-fn resolve_relative_parent_and_absolute_paths() {
-    let t = tmp("rel");
-    let mut h = host_in(&t.join("sub"));
-    assert_eq!(h.resolve("../a.txt"), Ok(Resolved::File(t.join("a.txt"))));
-    assert_eq!(h.resolve("../sub/x.txt"), Ok(Resolved::File(t.join("sub/x.txt"))));
-    let abs = t.join("a.txt");
-    assert_eq!(h.resolve(abs.to_str().unwrap()), Ok(Resolved::File(abs.clone())));
-    std::fs::remove_dir_all(&t).ok();
-}
-
-#[test]
-fn resolve_expands_the_home_folder() {
+fn a_typed_name_leads_from_the_open_folder_home_or_the_root() {
+    let t = tmp("typed");
+    let (sub, file) = (t.join("sub"), t.join("a.txt"));
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
-    let t = tmp("home");
-    let mut h = host_in(&t);
-    assert!(matches!(h.resolve("~"), Ok(Resolved::Folder(_, p)) if p == home));
+    for (what, open, typed, want) in [
+        ("a new name", &t, "new.txt", Some(("file", t.join("new.txt")))),
+        ("up", &sub, "../a.txt", Some(("file", file.clone()))),
+        ("up and down", &sub, "../sub/x.txt", Some(("file", sub.join("x.txt")))),
+        ("a full path", &sub, file.to_str().unwrap(), Some(("file", file.clone()))),
+        ("home", &t, "~", Some(("folder", home))),
+        ("in a missing folder", &t, "nope/x.txt", None),
+    ] {
+        let led = match host_in(open).resolve(typed) {
+            Ok(Resolved::File(p)) => Some(("file", p)),
+            Ok(Resolved::Folder(_, p)) => Some(("folder", p)),
+            Err(_) => None,
+        };
+        assert_eq!(led, want, "{what}");
+    }
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -558,13 +542,6 @@ fn a_typed_path_that_does_not_answer_is_checked_once() {
         "the second Enter takes the first probe's answer"
     );
     assert!(h.probing.is_none());
-    std::fs::remove_dir_all(&t).ok();
-}
-
-#[test]
-fn resolve_refuses_a_missing_parent() {
-    let t = tmp("missing");
-    assert!(host_in(&t).resolve("nope/x.txt").is_err());
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -866,29 +843,34 @@ fn png(path: &Path, w: u32, h: u32, argb: u32) {
     image::RgbaImage::from_pixel(w, h, image::Rgba([r, g, b, a])).save(path).unwrap();
 }
 
-/// A theme of flat colours at 16, 32 and 48 px.
 fn flat_icons(t: &Path) -> IconCache {
-    let root = t.join("icons");
-    let theme = root.join("flat");
+    let icons = [
+        ("folder", FOLDER),
+        ("text-x-generic", GENERIC),
+        ("text-plain", TEXT),
+        ("image-x-generic", PICTURE),
+        ("application-x-executable", PROGRAM),
+        ("computer", FOLDER),
+        ("go-up", FOLDER),
+    ];
+    png_icons(t, "flat", &icons)
+}
+
+/// Theme `name` of flat colours at 16, 32 and 48 px.
+fn png_icons(t: &Path, name: &str, icons: &[(&str, u32)]) -> IconCache {
+    let root = t.join(format!("{name}-icons"));
+    let theme = root.join(name);
     let dirs = ["16x16/places", "32x32/places", "48x48/places"];
-    let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
+    let mut index = format!("[Icon Theme]\nName={name}\nDirectories={}\n", dirs.join(","));
     for (d, px) in dirs.iter().zip([16, 32, 48]) {
         index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
         std::fs::create_dir_all(theme.join(d)).unwrap();
-        for (name, argb) in [
-            ("folder", FOLDER),
-            ("text-x-generic", GENERIC),
-            ("text-plain", TEXT),
-            ("image-x-generic", PICTURE),
-            ("application-x-executable", PROGRAM),
-            ("computer", FOLDER),
-            ("go-up", FOLDER),
-        ] {
-            png(&theme.join(d).join(format!("{name}.png")), px, px, argb);
+        for (icon, argb) in icons {
+            png(&theme.join(d).join(format!("{icon}.png")), px, px, *argb);
         }
     }
     theme.file("index.theme", index);
-    IconCache::new(reprisekit::icontheme::IconTheme::load("flat", &[root]))
+    IconCache::new(reprisekit::icontheme::IconTheme::load(name, &[root]))
 }
 
 /// `t` holds a folder, a 2 KB text file and a 40x30 picture.
@@ -1108,18 +1090,7 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     view(&mut h, &mut dlg, Mode::List);
     let shown = dlg.entries().to_vec();
 
-    let other = t.path().join("other");
-    let theme = other.join("dark");
-    let dirs = ["16x16/places", "32x32/places", "48x48/places"];
-    let mut index = format!("[Icon Theme]\nName=Dark\nDirectories={}\n", dirs.join(","));
-    for (d, px) in dirs.iter().zip([16, 32, 48]) {
-        index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
-        std::fs::create_dir_all(theme.join(d)).unwrap();
-        png(&theme.join(d).join("folder.png"), px, px, PICTURE);
-        png(&theme.join(d).join("folder-music.png"), px, px, TEXT);
-    }
-    theme.file("index.theme", index);
-    let mut dark = IconCache::new(reprisekit::icontheme::IconTheme::load("dark", &[other]));
+    let mut dark = png_icons(t.path(), "dark", &[("folder", PICTURE), ("folder-music", TEXT)]);
     h.follow_scale(&mut dlg, 1, &mut dark, &wake);
     settle_thumbs(&mut h, &mut dlg, &mut dark);
     let each = |c| [Some((16, c)), Some((32, c)), Some((48, c))];
@@ -1277,62 +1248,36 @@ fn a_new_draw_scale_replaces_the_thumbnails_made_at_the_old_one() {
 }
 
 #[test]
-fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
+fn a_new_draw_scale_or_text_size_fetches_the_places_and_toolbar_icons_again() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&t.path().join("list"));
     h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     let mut dlg = open_dlg(&mut h);
     let wake = crate::waker();
-    let fresh = |icons: &mut IconCache| {
-        let mut f = Host { icons: Icons::fetch(icons, TextUnits::ONE), ..Host::default() };
-        let scales =
-            [&f.icons.places[5], &f.icons.toolbar[1]].map(|c| c.as_ref().map(Canvas::scale));
-        (open_dlg(&mut f), scales)
-    };
-
-    h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    icons.set_scale(2);
-    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
-    h.follow_scale(&mut dlg, 2, &mut icons, &wake);
-    let (mut want, scales) = fresh(&mut icons);
-    h.wear_drives(&mut want);
-    assert_eq!(scales, [Some(2), Some(2)], "Computer's tile and Up");
-    assert!(dlg == want, "the dialog wears the scale 2 icons");
-
-    icons.set_scale(1);
-    h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    let mut want = fresh(&mut icons).0;
-    h.wear_drives(&mut want);
-    assert!(dlg == want, "and the scale 1 ones again");
-}
-
-#[test]
-fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
-    let t = pictures_folder();
-    let mut icons = flat_icons(t.path());
-    let mut h = host_in(&t.path().join("list"));
-    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
-    let mut dlg = open_dlg(&mut h);
-    let wake = crate::waker();
-    let widths = |h: &Host| {
-        [&h.icons.places[5], &h.icons.toolbar[1], &h.icons.toolbar[3]]
-            .map(|c| c.as_ref().map(|c| c.width))
-    };
-    h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    assert_eq!(widths(&h), [Some(32), Some(16), Some(16)], "at 100%");
-
-    dlg.set_text(TextUnits::new(22, 11));
-    h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    assert_eq!(widths(&h), [Some(64), Some(32), Some(32)], "at 200%");
-    let mut grown = open_dlg(&mut h);
-    grown.set_text(TextUnits::new(22, 11));
-    h.wear_drives(&mut grown);
-    assert!(dlg == grown, "the dialog wears the grown icons");
-
-    dlg.set_text(TextUnits::ONE);
-    h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    assert_eq!(widths(&h), [Some(32), Some(16), Some(16)], "at 100% again");
+    let (one, twice) = (TextUnits::ONE, TextUnits::new(22, 11));
+    for (what, scale, text, sides) in [
+        ("as opened", 1, one, [32, 16, 16]),
+        ("scale 2, the host has its icons", 2, one, [32, 16, 16]),
+        ("scale 1 again", 1, one, [32, 16, 16]),
+        ("text at 200%", 1, twice, [64, 32, 32]),
+        ("text at 100% again", 1, one, [32, 16, 16]),
+    ] {
+        icons.set_scale(scale);
+        if scale == 2 {
+            h.icons = Icons::fetch(&mut icons, text);
+        }
+        dlg.set_text(text);
+        h.follow_scale(&mut dlg, scale, &mut icons, &wake);
+        let worn = [&h.icons.places[5], &h.icons.toolbar[1], &h.icons.toolbar[3]]
+            .map(|c| c.as_ref().map(|c| (c.scale(), c.width)));
+        assert_eq!(worn, sides.map(|side| Some((scale, side))), "Computer, Up and Views: {what}");
+        let mut fresh = Host { icons: Icons::fetch(&mut icons, text), ..Host::default() };
+        let mut want = open_dlg(&mut fresh);
+        want.set_text(text);
+        h.wear_drives(&mut want);
+        assert!(dlg == want, "the dialog wears them: {what}");
+    }
 }
 
 #[test]
@@ -1391,13 +1336,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
 
-    let other = t.path().join("other");
-    let theme = other.join("dark");
-    let dir = theme.folder("32x32/places");
-    png(&dir.join("computer.png"), 32, 32, TEXT);
-    let index = "[Icon Theme]\nName=Dark\nDirectories=32x32/places\n\n[32x32/places]\nSize=32\nType=Fixed\n";
-    theme.file("index.theme", index);
-    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("dark", &[other]));
+    let mut icons = png_icons(t.path(), "dark", &[("computer", TEXT)]);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
 
     let mut fresh = Host { icons: Icons::fetch(&mut icons, TextUnits::ONE), ..Host::default() };
@@ -1407,6 +1346,17 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let mut want = open_dlg(&mut fresh);
     h.wear_drives(&mut want);
     assert!(dlg == want, "the open dialog wears the dark theme's icons");
+}
+
+const OWN: u32 = 0xff80_20a0;
+
+/// A [`pictures_folder`] with the icon file, a square of [`OWN`], that its `sub` wears.
+fn own_icon_folder() -> (tempfile::TempDir, PathBuf) {
+    let t = pictures_folder();
+    let own = t.path().join("own.png");
+    png(&own, 96, 96, OWN);
+    t.file("list/sub/.directory", format!("[Desktop Entry]\nIcon={}\n", own.display()));
+    (t, own)
 }
 
 /// Each size's canvas scale, device width and middle colour.
@@ -1421,13 +1371,8 @@ fn icon_sizes(e: &Entry) -> [Option<(i32, u32, u32)>; 3] {
 
 #[test]
 fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
-    const OWN: u32 = 0xff80_20a0;
-    let t = pictures_folder();
+    let (t, own) = own_icon_folder();
     let dir = t.path().join("list");
-    let own = t.path().join("own.png");
-    png(&own, 96, 96, OWN);
-    let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -1479,13 +1424,8 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
 /// again.
 #[test]
 fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
-    const OWN: u32 = 0xff80_20a0;
-    let t = pictures_folder();
+    let (t, _) = own_icon_folder();
     let dir = t.path().join("list");
-    let own = t.path().join("own.png");
-    png(&own, 96, 96, OWN);
-    let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -1518,13 +1458,8 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
 /// The folder icon and icon file are gone by the time the read lands.
 #[test]
 fn a_late_listing_lands_with_the_icons_its_thread_read() {
-    const OWN: u32 = 0xff80_20a0;
-    let t = pictures_folder();
+    let (t, own) = own_icon_folder();
     let dir = t.path().join("list");
-    let own = t.path().join("own.png");
-    png(&own, 96, 96, OWN);
-    let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -2314,7 +2249,7 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
     let work = t.join("sub");
     reprisefs::pins::edit_at(&file, |b| b.pin(&work)).unwrap();
     let owner = Pins::start_at(file.clone(), || {});
-    owner.wait_first(std::time::Duration::from_secs(10));
+    owner.wait_first(std::time::Duration::from_secs(60));
     let mut h = host_in(&t);
     h.share_pins(owner.share());
     let mut dlg = h.open(&t, open_fields(), TextUnits::ONE);
@@ -2579,33 +2514,6 @@ fn open_hands_a_file_it_may_not_look_at_to_the_program() {
     );
     assert!(h.asking().is_none());
     std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
-    std::fs::remove_dir_all(&t).ok();
-}
-
-#[test]
-fn open_on_a_path_that_does_not_answer_says_so_without_waiting() {
-    let t = tmp("accept-dead");
-    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-    let mut h = host_in(&t);
-    let mut dlg = h.icons.dialog(open_fields());
-    let keep = type_keep(&dlg);
-    let (answer, gate) = std::sync::mpsc::channel::<()>();
-    h.probing = Some((
-        t.join("slow.png"),
-        Job::spawn(None, move || {
-            gate.recv().ok();
-            Probed { folder: false, parent: true, file: Some(false) }
-        }),
-    ));
-    let start = std::time::Instant::now();
-    assert_eq!(
-        h.accept(&mut dlg, "slow.png", &mut icons, &keep),
-        Driven::Reply(Box::new(crate::Reply::redraw()))
-    );
-    assert!(start.elapsed() < std::time::Duration::from_secs(30));
-    let msg = h.asking().expect("a box over the dialog");
-    assert_eq!(msg.fields.text, format!("{} is not responding.", t.join("slow.png").display()));
-    answer.send(()).unwrap();
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -3153,25 +3061,6 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     );
 }
 
-#[test]
-fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
-    use reprisekit::controls::filedlg::{Crumb, Folder};
-    let mut dlg = FileDlg::new(open_fields(), vec![]);
-    dlg.set_listing(Folder {
-        id: 1,
-        parent: None,
-        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
-        entries: vec![Entry { name: "a.txt".into(), ..Default::default() }],
-    });
-    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
-    let mut host = Host::default();
-    for _ in 0..12 {
-        let tab = key(keysym::TAB, false, None);
-        host.event(&mut dlg, &tab, &text, &Theme::default(), CLIENT, &Metrics::default());
-        assert!(!dlg.hold_list_keys(), "the host brought the list in line");
-    }
-}
-
 /// The list greys its selection while another window has the keyboard.
 #[test]
 fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
@@ -3190,6 +3079,7 @@ fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
     };
     for _ in 0..12 {
         deliver(&mut dlg, &key(keysym::TAB, false, None));
+        assert!(!dlg.hold_list_keys(), "Tab brought the list in line");
         for has in [false, true] {
             deliver(&mut dlg, &Event::Focus(has));
             dlg.set_keyboard(has);

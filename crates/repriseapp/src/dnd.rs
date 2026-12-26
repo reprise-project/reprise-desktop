@@ -510,9 +510,9 @@ mod tests {
         let paths = vec![
             PathBuf::from("/tmp/two\nlines"),
             PathBuf::from(OsStr::from_bytes(b"/tmp/\xff")),
-            PathBuf::from("/tmp/ok"),
+            PathBuf::from("/tmp/100% sure/#1.txt"),
         ];
-        assert_eq!(encode_files(&paths, TEXT_UTF8).unwrap(), b"/tmp/ok");
+        assert_eq!(encode_files(&paths, TEXT_UTF8).unwrap(), b"/tmp/100% sure/#1.txt");
         let uris = encode_files(&paths, URI_LIST).unwrap();
         assert_eq!(decode_drop(&uris, DropKind::Files, URI_LIST), Dropped::Files(paths));
     }
@@ -529,13 +529,6 @@ mod tests {
             decode_drop("h\u{e9}".as_bytes(), DropKind::Text, TEXT_UTF8),
             Dropped::Text("h\u{e9}".into())
         );
-    }
-
-    #[test]
-    fn what_a_drag_sends_comes_back_as_the_same_paths() {
-        let paths = vec![PathBuf::from("/tmp/100% sure/#1.txt")];
-        let bytes = encode_files(&paths, URI_LIST).unwrap();
-        assert_eq!(decode_drop(&bytes, DropKind::Files, URI_LIST), Dropped::Files(paths));
     }
 
     #[test]

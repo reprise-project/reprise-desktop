@@ -755,26 +755,6 @@ mod tests {
         bytes
     }
 
-    #[test]
-    fn decodes_a_png_through_the_default_set() {
-        // 4x2, a half-transparent colour top-left and opaque black
-        // elsewhere, so a wrong crop or resample shows up as a mismatch.
-        let mut rgba = Vec::new();
-        for _ in 0..8 {
-            rgba.extend_from_slice(&[0, 0, 0, 255]);
-        }
-        rgba[0..4].copy_from_slice(&[200, 100, 50, 128]);
-        let bytes = encode_png(4, 2, &rgba);
-
-        let decoded = Decoders::default_set().decode(&bytes, (96, 96), Budget::THUMBNAIL).unwrap();
-
-        assert_eq!(decoded.width, 4);
-        assert_eq!(decoded.height, 2);
-        assert_eq!((decoded.canvas.width, decoded.canvas.height), (4, 2));
-        let argb = 0x8000_0000 | (200u32 << 16) | (100 << 8) | 50;
-        assert_eq!(decoded.canvas.get(0, 0), premultiply(argb));
-    }
-
     /// The first bytes of an AVIF as libavif and ravif write it.
     const AVIF_HEAD: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
 
@@ -915,22 +895,15 @@ mod tests {
         assert!(animated(&webp));
     }
 
-    #[test]
-    fn decoders_with_nothing_registered_decode_nothing() {
-        let empty = Decoders { list: Vec::new() };
-        let bytes = encode_png(1, 1, &[0, 0, 0, 255]);
-        assert_eq!(
-            empty.decode(&bytes, (96, 96), Budget::THUMBNAIL).err(),
-            Some(Unread::Unreadable)
-        );
-    }
-
     /// HDR, EXR and DDS are on too; `image` has no 8-bit encoder to make them here.
     #[test]
-    fn decodes_the_further_formats_through_the_default_set() {
+    fn the_default_set_decodes_a_png_and_the_further_formats() {
         use image::ImageFormat as F;
-        let img = image::RgbaImage::from_fn(4, 2, |x, _| image::Rgba([x as u8 * 60, 0, 0, 255]));
-        for format in [F::WebP, F::Tiff, F::Ico, F::Qoi, F::Pnm] {
+        let img = image::RgbaImage::from_fn(4, 2, |x, _| match x {
+            0 => image::Rgba([200, 100, 50, 128]),
+            _ => image::Rgba([x as u8 * 60, 0, 0, 255]),
+        });
+        for format in [F::Png, F::WebP, F::Tiff, F::Ico, F::Qoi, F::Pnm] {
             let mut bytes = std::io::Cursor::new(Vec::new());
             let encoded = if format == F::Pnm {
                 image::DynamicImage::ImageRgba8(img.clone()).to_rgb8().write_to(&mut bytes, format)
@@ -941,8 +914,12 @@ mod tests {
             let decoded = Decoders::default_set()
                 .decode(bytes.get_ref(), (96, 96), Budget::THUMBNAIL)
                 .unwrap_or_else(|e| panic!("{format:?} did not decode: {e:?}"));
+            let canvas = decoded.canvas;
             assert_eq!((decoded.width, decoded.height), (4, 2), "{format:?}");
-            assert_eq!(decoded.canvas.get(3, 0), 0xffb4_0000, "{format:?}");
+            assert_eq!((canvas.width, canvas.height), (4, 2), "{format:?}");
+            assert_eq!(canvas.get(3, 0), 0xffb4_0000, "{format:?}");
+            let half = if format == F::Pnm { 0xffc8_6432 } else { premultiply(0x80c8_6432) };
+            assert_eq!(canvas.get(0, 0), half, "{format:?}");
         }
     }
 

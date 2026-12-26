@@ -914,28 +914,12 @@ mod tests {
     }
 
     #[test]
-    fn requests_are_numbered_and_taken_once() {
-        let mut r = HeadRequests::default();
-        let a = r.configure("DP-1", HeadConfig::default());
-        let b = r.configure("DP-1", HeadConfig::default());
+    fn ctx_queues_what_the_program_asks_numbered_until_taken() {
+        let mut ctx = crate::tests::test_ctx(reprisekit::theme::Theme::default());
+        let [a, b] = [(); 2].map(|()| ctx.configure_head("DP-1", HeadConfig::default()));
         assert_ne!(a, b);
-        assert_eq!(r.take().iter().map(|q| q.0).collect::<Vec<_>>(), vec![a, b]);
-        assert!(r.take().is_empty());
-    }
-
-    #[test]
-    fn ctx_queues_what_the_program_asks() {
-        let mut ctx = crate::Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((10, 10));
-        let n = ctx.configure_head("DP-1", HeadConfig::default());
-        assert_eq!(ctx.heads.take(), vec![(n, vec![("DP-1".to_string(), HeadConfig::default())])]);
+        let asked = vec![("DP-1".to_string(), HeadConfig::default())];
+        assert_eq!(ctx.heads.take(), vec![(a, asked.clone()), (b, asked)]);
+        assert!(ctx.heads.take().is_empty(), "taken once");
     }
 }

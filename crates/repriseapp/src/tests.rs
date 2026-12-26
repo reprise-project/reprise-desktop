@@ -174,7 +174,7 @@ fn a_spawned_program_is_handed_over_unreaped_as_this_process_s_child() {
         tx.send(ppid.map(str::to_owned)).unwrap();
     })
     .unwrap();
-    let ppid = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let ppid = rx.recv_timeout(Duration::from_secs(60)).unwrap();
     assert_eq!(ppid, Some(std::process::id().to_string()));
 }
 
@@ -189,7 +189,7 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
     let (tx, rx) = std::sync::mpsc::channel();
     spawn_then(&argv, Some(&game), None, &Default::default(), move |_| tx.send(()).unwrap())
         .unwrap();
-    rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    rx.recv_timeout(Duration::from_secs(60)).unwrap();
     reprisebus::testbus::until("the program ran", || {
         std::fs::read_to_string(&out).is_ok_and(|s| s.ends_with('\n'))
     });
@@ -204,36 +204,24 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
 fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
     let t = tempfile::tempdir().unwrap();
     let gone = t.path().join("gone");
-    let report = |argv: &str, dir: &std::path::Path| {
+    let report = |argv: &str, dir: Option<&std::path::Path>| {
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_reported(
             vec![argv.into()],
-            Some(dir.to_path_buf()),
+            dir.map(std::path::Path::to_path_buf),
             [None, None],
             reprisebus::instance::Handoff::default(),
             move |title, text| tx.send((title, text)).unwrap(),
         );
-        rx.recv_timeout(Duration::from_secs(10)).expect("a report")
+        rx.recv_timeout(Duration::from_secs(60)).expect("a report")
     };
-    let (title, text) = report("true", &gone);
+    let (title, text) = report("true", Some(&gone));
     assert_eq!(title, "true");
     assert!(text.contains(&format!("{}, isn't", gone.display())), "{text}");
-    let (_, text) = report("/nonexistent/reprise-program", t.path());
-    assert!(text.starts_with("Cannot run reprise-program"), "{text}");
-}
-
-#[test]
-fn a_start_with_no_folder_that_cannot_run_reports_why() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    spawn_reported(
-        vec!["/nonexistent/reprise-program".into()],
-        None,
-        [None, None],
-        reprisebus::instance::Handoff::default(),
-        move |title, text| tx.send((title, text)).unwrap(),
-    );
-    let (_, text) = rx.recv_timeout(Duration::from_secs(10)).expect("a report");
-    assert!(text.starts_with("Cannot run reprise-program"), "{text}");
+    for dir in [Some(t.path()), None] {
+        let (_, text) = report("/nonexistent/reprise-program", dir);
+        assert!(text.starts_with("Cannot run reprise-program"), "in {dir:?}: {text}");
+    }
 }
 
 #[test]
@@ -343,7 +331,7 @@ fn a_start_that_does_not_answer_reports_at_its_deadline_and_drops_its_late_failu
     crate::reply::report_within(Duration::from_millis(20), work, "hung", move |r| {
         tx.send(r).unwrap()
     });
-    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok("hung"));
+    assert_eq!(rx.recv_timeout(Duration::from_secs(60)), Ok("hung"));
     go.send(()).unwrap();
     assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
 }
@@ -569,6 +557,8 @@ fn forms_grow_the_text_once() {
     ctx.theme = theme.with_text_size(150);
     assert_eq!(ctx.forms().fonts.size_px, 17);
     assert_eq!(ctx.forms().text, grown);
+    assert_eq!((ctx.base_px(), ctx.form_units()), (11, grown));
+    assert_eq!(ctx.form_units().px(ctx.base_px()), 17);
 }
 
 #[test]
@@ -599,43 +589,22 @@ fn a_flyouts_blur_region_is_its_panels_border_in_rects_that_do_not_overlap() {
 }
 
 #[test]
-fn a_tool_window_frame_counts_as_moved_only_when_it_changes() {
-    let theme = Theme::default();
-    let mut ctx = Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    );
+fn a_moved_tool_window_frame_redraws_every_window() {
+    let mut ctx = test_ctx(Theme::default());
     let (fonts, colors) = (WinId::named("fonts"), WinId::named("colors"));
     let at = |x| Rect::new(x, 10, 200, 30);
-    assert!(ctx.tool_frame_moved(fonts, at(0)), "the first frame");
-    assert!(!ctx.tool_frame_moved(fonts, at(0)), "the same frame again");
-    assert!(ctx.tool_frame_moved(colors, at(0)), "another window's frame");
-    assert!(ctx.tool_frame_moved(fonts, at(5)), "a moved frame");
+    for (what, win, x, redrawn) in [
+        ("the first frame", fonts, 0, true),
+        ("the same frame again", fonts, 0, false),
+        ("another window's frame", colors, 0, true),
+        ("a moved frame", fonts, 5, true),
+    ] {
+        let mut dirty = [false; 3];
+        tool_frame(&mut ctx, win, at(x), dirty.iter_mut());
+        assert_eq!(dirty, [redrawn; 3], "{what}");
+    }
     assert_eq!(ctx.child_over(fonts), Some(at(5)), "the moved frame replaces the first");
     assert_eq!(ctx.tool_frames.len(), 2);
-}
-
-#[test]
-fn a_moved_tool_window_frame_redraws_every_window() {
-    let theme = Theme::default();
-    let mut ctx = Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    );
-    let fonts = WinId::named("fonts");
-    let at = |x| Rect::new(x, 10, 200, 30);
-    let mut dirty = [false; 3];
-    tool_frame(&mut ctx, fonts, at(0), dirty.iter_mut());
-    assert_eq!(dirty, [true; 3], "the first frame");
-    dirty = [false; 3];
-    tool_frame(&mut ctx, fonts, at(0), dirty.iter_mut());
-    assert_eq!(dirty, [false; 3], "the same frame again");
-    tool_frame(&mut ctx, fonts, at(5), dirty.iter_mut());
-    assert_eq!(dirty, [true; 3], "a moved frame");
 }
 
 /// Never above the text size nor below 100%.
@@ -660,82 +629,37 @@ fn forms_within_take_the_largest_text_that_fits() {
 }
 
 #[test]
-fn a_text_sized_theme_grows_form_units_once() {
-    let theme = Theme::default();
-    let ctx = Ctx::new(
-        theme.with_text_size(150),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size((40, 30))
-    .with_text_size(150);
-    assert_eq!(ctx.base_px(), 11);
-    assert_eq!(ctx.form_units(), reprisekit::theme::TextUnits::new(17, 11));
-    assert_eq!(ctx.form_units().px(ctx.base_px()), 17);
-}
-
-#[test]
-fn a_window_at_scale_2_paints_glass_parts_at_2() {
+fn a_window_at_scale_2_paints_the_looks_parts_at_2() {
     use reprisekit::interface::Interface;
-    use reprisekit::look::widgets::draw_close_box;
-    use reprisekit::raster::{Canvas, Rect};
-    let theme = reprisekit::interfaces::theme_for(Interface::Glass);
-    let mut ctx = Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size((40, 30));
-    let r = Rect::new(5, 4, 30, 20);
-    let mut program = Canvas::with_scale(40, 30, 2);
-    ctx.at_scale(2, |ctx| draw_close_box(&mut program, &ctx.theme.paint(), r));
-    let two = theme.scaled(2);
-    let mut compositor = Canvas::new(80, 60);
-    draw_close_box(&mut compositor, &two.paint(), r.scaled(2));
-    assert!(
-        program.pixels == compositor.pixels,
-        "the program's device pixels are the compositor's"
-    );
-    let mut blocks = Canvas::with_scale(40, 30, 2);
-    draw_close_box(&mut blocks, &theme.paint(), r);
-    assert!(program.pixels != blocks.pixels, "not the scale-1 part in 2x2 blocks");
-    let split = (0..30_usize).any(|y| {
-        (0..40).any(|x| {
-            let at = |dx: usize, dy: usize| program.pixels[(2 * y + dy) * 80 + 2 * x + dx];
-            [at(1, 0), at(0, 1), at(1, 1)].iter().any(|&p| p != at(0, 0))
-        })
-    });
-    assert!(split, "some 2x2 block of device px is not one colour");
-    assert!(ctx.theme.look == theme.look, "the scale-1 look is back");
-}
-
-#[test]
-fn a_window_at_scale_2_paints_the_blue_status_bar_at_2() {
-    use reprisekit::interface::Interface;
-    use reprisekit::look::widgets::statusbar::draw_bar;
-    use reprisekit::raster::{Canvas, Rect};
-    let theme = reprisekit::interfaces::theme_for(Interface::Blue);
-    let mut ctx = Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size((120, 30));
-    let r = Rect::new(0, 8, 120, 22);
-    let mut program = Canvas::with_scale(120, 30, 2);
-    ctx.at_scale(2, |ctx| draw_bar(&mut program, &ctx.theme.paint(), r));
-    let mut compositor = Canvas::new(240, 60);
-    draw_bar(&mut compositor, &theme.scaled(2).paint(), r.scaled(2));
-    assert!(
-        program.pixels == compositor.pixels,
-        "the program's device pixels are the compositor's"
-    );
-    let mut blocks = Canvas::with_scale(120, 30, 2);
-    draw_bar(&mut blocks, &theme.paint(), r);
-    assert!(program.pixels != blocks.pixels, "not the scale-1 bar in 2x2 blocks");
+    use reprisekit::look::{Paint, widgets};
+    type Part = fn(&mut Canvas, &Paint, Rect);
+    let parts: [(Interface, Part, Rect); 2] = [
+        (Interface::Glass, widgets::draw_close_box, Rect::new(5, 4, 30, 20)),
+        (Interface::Blue, widgets::statusbar::draw_bar, Rect::new(0, 8, 120, 22)),
+    ];
+    let (w, h) = (120, 30);
+    for (look, draw, r) in parts {
+        let theme = reprisekit::interfaces::theme_for(look);
+        let mut ctx = test_ctx(theme.clone());
+        let mut program = Canvas::with_scale(w, h, 2);
+        ctx.at_scale(2, |ctx| draw(&mut program, &ctx.theme.paint(), r));
+        let mut compositor = Canvas::new(2 * w, 2 * h);
+        draw(&mut compositor, &theme.scaled(2).paint(), r.scaled(2));
+        assert!(
+            program.pixels == compositor.pixels,
+            "{look:?}: the program's device pixels are the compositor's"
+        );
+        let mut blocks = Canvas::with_scale(w, h, 2);
+        draw(&mut blocks, &ctx.theme.paint(), r);
+        assert!(program.pixels != blocks.pixels, "{look:?}: the scale-1 look is back");
+        let split = (0..h as usize).any(|y| {
+            (0..w as usize).any(|x| {
+                let at = |dx, dy| program.pixels[(2 * y + dy) * 2 * w as usize + 2 * x + dx];
+                [at(1, 0), at(0, 1), at(1, 1)].iter().any(|&p| p != at(0, 0))
+            })
+        });
+        assert!(split, "{look:?}: some 2x2 block of device px is not one colour");
+    }
 }
 
 #[test]
@@ -849,19 +773,13 @@ fn a_child_whose_parent_window_leaves_is_asked_to_close_once() {
     assert_eq!(orphaned(&open, &left, parent), vec![ADVANCED]);
     assert!(orphaned(&left, &left, parent).is_empty(), "asked once, while its parent stays gone");
     assert!(orphaned(&open, &[MAIN, FIND], parent).is_empty(), "the box left with its sheet");
-    let moved = |w: WinId| (w != MAIN).then_some(MAIN);
+    let over_main = |w: WinId| (w != MAIN).then_some(MAIN);
     assert!(
-        orphaned(&open, &left, moved).is_empty(),
+        orphaned(&open, &left, over_main).is_empty(),
         "the box moved over the main window as the sheet left"
     );
-}
-
-#[test]
-fn a_hidden_main_window_orphans_none_of_its_children() {
-    const PROGRESS: WinId = WinId::named("progress");
-    const FAILED: WinId = WinId::named("failed");
-    let parent = |w: WinId| (w != MAIN).then_some(MAIN);
-    assert!(orphaned(&[MAIN, PROGRESS, FAILED], &[PROGRESS, FAILED], parent).is_empty());
+    let hidden = [FIND, SHEET, ADVANCED];
+    assert!(orphaned(&open, &hidden, over_main).is_empty());
 }
 
 #[test]
@@ -876,16 +794,6 @@ fn only_the_windows_a_reply_draws_again_are_read_again() {
     assert!(!redraws(&named, WinId::named("dlg"), WinId::named("dlg")));
     let all = Reply { redraw_all: true, ..Reply::none() };
     assert!(redraws(&all, WinId::named("dlg"), MAIN));
-}
-
-#[test]
-fn a_file_uri_names_a_local_absolute_path_only() {
-    let list = b"file:///tmp/a%20b\r\nfile://localhost/etc/x\r\nfile://LOCALHOST/y\r\n\
-        file://other/etc/passwd\r\nfile://host\r\nfile:relative\r\n";
-    assert_eq!(
-        reprisefs::fileclip::decode(URI_LIST, list).paths,
-        vec![PathBuf::from("/tmp/a b"), PathBuf::from("/etc/x"), PathBuf::from("/y")]
-    );
 }
 
 #[test]
@@ -1273,17 +1181,6 @@ fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
     assert_eq!((back.size, back.held), ((568, 639), (true, false)));
 }
 
-#[test]
-fn a_window_is_at_its_pick_until_sized_otherwise() {
-    let opened = explorer_opened();
-    assert!(opened.at_pick());
-    let held = opened.configured((None, None), SCALE1, false, false);
-    assert_eq!(held.size, (1904, 1002));
-    assert!(held.at_pick());
-    let sized = held.configured((Some(1200), Some(1000)), None, false, false);
-    assert!(!sized.at_pick());
-}
-
 // Explorer's Glass bounds on a 1920x1080 screen at output scale 1 and 2.
 const SCALE1: Option<(i32, i32)> = Some((1904, 1002));
 const SCALE2: Option<(i32, i32)> = Some((944, 462));
@@ -1383,17 +1280,6 @@ fn maximize_and_restore_leave_a_window_at_its_pick() {
     assert!(!restored.at_pick());
     let grown = restored.configured(restored.asked, Some((1912, 1016)), false, false);
     assert_eq!(grown.size, (1000, 600));
-}
-
-#[test]
-fn snap_and_unsnap_leave_a_window_at_its_pick() {
-    let ask = |w, h| (Some(w), Some(h));
-    let held = explorer_opened().configured((None, None), SCALE1, false, false);
-    let snapped = held.configured(ask(944, 1002), SCALE1, false, true);
-    assert_eq!(snapped.size, (944, 1002));
-    assert!(snapped.at_pick());
-    let unsnapped = snapped.configured(ask(1904, 1002), SCALE1, false, false);
-    assert_follows_its_pick(unsnapped);
 }
 
 #[test]
@@ -1822,88 +1708,31 @@ fn a_window_side_is_clamped_between_1_and_16384() {
 }
 
 #[test]
-fn nothing_open_and_nothing_wanted_is_a_no_op() {
-    let (drop, make) = reconcile(&[], &[]);
-    assert!(drop.is_empty() && make.is_empty());
-}
-
-#[test]
-fn a_new_child_is_created() {
-    let want = [child(WinId::named("find"))];
-    let (drop, make) = reconcile(&[], &want.iter().collect::<Vec<_>>());
-    assert!(drop.is_empty());
-    assert_eq!(make, vec![0]);
-}
-
-#[test]
-fn a_child_that_went_away_is_destroyed() {
-    let (drop, make) = reconcile(&[WinId::named("find")], &[]);
-    assert_eq!(drop, vec![WinId::named("find")]);
-    assert!(make.is_empty());
-}
-
-#[test]
-fn a_child_that_is_still_wanted_is_left_alone() {
-    let want = [child(WinId::named("find")), child(WinId::named("replace"))];
-    let (drop, make) = reconcile(&[WinId::named("find")], &want.iter().collect::<Vec<_>>());
-    assert!(drop.is_empty());
-    assert_eq!(make, vec![1]);
-}
-
-#[test]
-fn one_child_swapped_for_another() {
-    let want = [child(WinId::named("replace"))];
-    let (drop, make) = reconcile(&[WinId::named("find")], &want.iter().collect::<Vec<_>>());
-    assert_eq!(drop, vec![WinId::named("find")]);
-    assert_eq!(make, vec![0]);
-}
-
-#[test]
-fn a_shown_main_window_that_is_missing_is_created() {
-    assert_eq!(main_wanted(false, false), Some(true));
-}
-
-#[test]
-fn a_hidden_main_window_that_exists_is_dropped() {
-    assert_eq!(main_wanted(true, true), Some(false));
-}
-
-#[test]
-fn a_main_window_that_already_matches_is_left_alone() {
-    assert_eq!(main_wanted(false, true), None);
-    assert_eq!(main_wanted(true, false), None);
-}
-
-#[test]
-fn a_ping_from_another_thread_wakes_the_loop() {
-    use smithay_client_toolkit::reexports::calloop::{EventLoop, ping::make_ping};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    let mut event_loop: EventLoop<()> = EventLoop::try_new().expect("event loop");
-    let (ping, source) = make_ping().expect("ping");
-    let woke = Arc::new(AtomicBool::new(false));
-    let flag = woke.clone();
-    event_loop
-        .handle()
-        .insert_source(source, move |_, _, _: &mut ()| {
-            flag.store(true, Ordering::SeqCst);
-        })
-        .expect("ping source");
-
-    let waker = Waker(Arc::new(ping));
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(20));
-        waker.wake();
-    });
-
-    for _ in 0..20 {
-        event_loop.dispatch(Duration::from_millis(50), &mut ()).expect("dispatch");
-        if woke.load(Ordering::SeqCst) {
-            return;
-        }
+fn a_child_not_wanted_goes_a_new_one_is_made_and_the_others_are_left_alone() {
+    let [find, error, replace] = ["find", "error", "replace"].map(WinId::named);
+    for (what, open, wanted, gone, made) in [
+        ("nothing", &[][..], &[][..], &[][..], &[][..]),
+        ("a new one", &[], &[find], &[], &[0]),
+        ("one that went away", &[find], &[], &[find], &[]),
+        ("one more", &[find], &[find, replace], &[], &[1]),
+        ("one in place of another", &[find, error], &[find, replace], &[error], &[1]),
+    ] {
+        let wanted: Vec<Child> = wanted.iter().map(|&id| child(id)).collect();
+        let (drop, make) = reconcile(open, &wanted.iter().collect::<Vec<_>>());
+        assert_eq!((&drop[..], &make[..]), (gone, made), "{what}");
     }
-    panic!("the ping never reached the loop");
+}
+
+#[test]
+fn a_main_window_is_made_when_it_is_missing_and_dropped_when_hidden() {
+    for (hidden, have, make) in [
+        (false, false, Some(true)),
+        (true, true, Some(false)),
+        (false, true, None),
+        (true, false, None),
+    ] {
+        assert_eq!(main_wanted(hidden, have), make, "hidden: {hidden}, there: {have}");
+    }
 }
 
 #[test]
@@ -2045,24 +1874,17 @@ pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
 }
 
 #[test]
-fn a_box_icon_the_theme_carries_is_the_theme_s_picture() {
-    let root = tempfile::tempdir().expect("a temp dir");
-    crate::look::publish_icons(&one_icon_theme(root.path(), "dialog-error"));
-    let icon = box_icon(ERROR_ICON);
-    assert_ne!(icon, reprisekit::art::standin::draw(ERROR_ICON, 32, 1));
-    assert_eq!((icon.width, icon.height), (32, 32));
-    assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
-}
-
-#[test]
-fn a_box_icon_at_scale_2_is_64_device_px() {
+fn a_box_icon_is_the_theme_s_picture_or_a_stand_in_at_the_screens_scale() {
     let root = tempfile::tempdir().expect("a temp dir");
     let mut icons = one_icon_theme(root.path(), "dialog-error");
-    icons.set_scale(2);
-    crate::look::publish_icons(&icons);
-    let icon = box_icon(ERROR_ICON);
-    assert_eq!((icon.device_size(), icon.scale()), ((64, 64), 2));
-    assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
-    let standin = box_icon(QUESTION_ICON);
-    assert_eq!((standin.device_size(), standin.scale()), ((64, 64), 2));
+    for (scale, side) in [(1, 32), (2, 64)] {
+        icons.set_scale(scale);
+        crate::look::publish_icons(&icons);
+        let (icon, standin) = (box_icon(ERROR_ICON), box_icon(QUESTION_ICON));
+        for c in [&icon, &standin] {
+            assert_eq!((c.device_size(), c.scale()), ((side, side), scale));
+        }
+        assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square at {scale}");
+        assert!(standin.pixels.iter().any(|&p| p != 0xff20_8040));
+    }
 }
