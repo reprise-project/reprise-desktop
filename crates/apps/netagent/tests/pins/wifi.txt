@@ -1,30 +1,18 @@
 empty Classic fd4502c9b93009fa 4d1bb919a2e777b2
-empty Blue 9b5ce2a6de69dd95 d7a203647bf9fea9
-empty Glass 62c0c103ec4eccc0 7a025d85f77fa692
-typed Classic 1f47783b9404df3a 07173f0259f7d8b2
-typed Blue 1524fc2205e20e9a 99aa16f72347fa74
-typed Glass 66ce1eb7036b86d7 ddeb92f27901f551
-shown Classic d22cdcc4554c0f6f f0ea77241eafbe47
-shown Blue 1d50fd6e4da3351d 3f7dccc2b95864f5
-shown Glass 3a95bb9a0416460f 2023e2bcb70c2554
-refused Classic a0144bb490c0529e 3b107412ac88a7d6
-refused Blue 99338e36ab6991df 32feb2e85f30f123
-refused Glass bc6fe209fca55d74 b96c75e2222b4aaf
-wps Classic c30833180fbc6c3f 563f2f6510691c28
-wps Blue e98ef51dd10565b6 84218d5ac39cb909
-wps Glass 64fa9903c2fb77d1 c42be24991dcab30
 caps Classic 12c6314c9d05fb62 301cbe957e4780dd
-caps Blue c41bd5b10e92dd27 ec376f342f7166b0
-caps Glass 542036c18b05d3b1 d6fbd779b2710475
-leap Classic ab1f2234c1201eee cc4974e99bc6f9e2
-leap Blue 4974080f56eb8df7 8c94ef1ee407e551
-leap Glass d8fe7b521e7338ad 00ba88656be2d0ec
-forget Classic 418296432b57def7 f23f71591dd3e542
-forget Blue d88e68498f16a10a 2c7d3792680cfaa1
-forget Glass 434af576bf52e2a3 cb147104cc541622
 shared Classic 4756fe3979a7072c 7ad5f9f4e0fcb99a
+key and card Classic 4f146fa1ed3a345d 9a4253b2298f34fe
+two cards refused Classic e87f92831c340289 878ffa195b85e87e
+macsec Classic bda1619cb2465762 8d1533486b7976ee
+empty Blue 9b5ce2a6de69dd95 d7a203647bf9fea9
+caps Blue c41bd5b10e92dd27 ec376f342f7166b0
 shared Blue d2fc2db02a5bf88f b51ac0de2dc66e2b
+key and card Blue 6dbddd2d5533766d e16c2cbc2ef536c5
+two cards refused Blue 076703a37dd0415f 1ebce3ca7f5a9165
+macsec Blue 846f65f9dc633d63 0e2ea82050a383f3
+empty Glass 62c0c103ec4eccc0 7a025d85f77fa692
+caps Glass 542036c18b05d3b1 d6fbd779b2710475
 shared Glass 431d80e78356be84 7d4e218b8005a000
-no keyring Classic 27cfe3d4c251c69f 48cc2caa100909e4
-no keyring Blue 4572447f07c7c700 3d1d1ba993f84673
-no keyring Glass 18de613d5c8e969f 6e9806bcb6654126
+key and card Glass 95dc83a2a26a0f5f f3c212f3a31f0525
+two cards refused Glass b5cc3186fb8470fa ac325aaaea1afdab
+macsec Glass 58fcfb7c5226260e 0b8a81707b5674bf

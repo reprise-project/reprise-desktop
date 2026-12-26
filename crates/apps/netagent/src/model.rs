@@ -590,21 +590,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn nothing_boxes_before_logind_gives_the_sessions_state() {
-        let mut r = Requests::default();
-        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::NoSession))]);
-        assert_eq!(ids(&r), (None, vec![]));
-    }
-
-    #[test]
-    fn a_request_while_the_session_is_locked_is_handed_on_at_once() {
-        let mut r = requests();
-        r.session(Some(Facts::LOCKED));
-        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::Locked))]);
-        assert_eq!(ids(&r), (None, vec![]));
-    }
-
-    #[test]
     fn a_lock_cancels_the_open_box_and_hands_on_the_waiting_ones() {
         let mut r = requests();
         r.get(ask(1, "/a"));
@@ -620,9 +605,11 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(ids(&r), (None, vec![]));
+        assert_eq!(r.get(ask(4, "/d")), [(4, Answer::NoSecrets(Refusal::Locked))]);
+        assert_eq!(ids(&r), (None, vec![]));
         assert!(r.session(Some(Facts::FRONT)).is_empty());
-        assert!(r.get(ask(4, "/d")).is_empty());
-        assert_eq!(ids(&r), (Some(4), vec![]), "unlocked, a box opens again");
+        assert!(r.get(ask(5, "/d")).is_empty());
+        assert_eq!(ids(&r), (Some(5), vec![]), "unlocked, a box opens again");
     }
 
     #[test]
@@ -639,13 +626,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_failed_read_closes_the_open_box_and_hands_on_new_requests() {
-        let mut r = requests();
-        r.get(ask(1, "/a"));
-        assert_eq!(r.session(None), [(1, Answer::NoSecrets(Refusal::NoSession))]);
-        assert_eq!(r.get(ask(2, "/b")), [(2, Answer::NoSecrets(Refusal::NoSession))]);
+    fn no_box_opens_or_stays_open_while_the_sessions_state_is_unknown() {
+        let mut r = Requests::default();
+        assert_eq!(r.get(ask(1, "/a")), [(1, Answer::NoSecrets(Refusal::NoSession))]);
+        assert_eq!(ids(&r), (None, vec![]), "before logind's first answer");
         r.session(Some(Facts::FRONT));
-        assert!(r.get(ask(3, "/c")).is_empty(), "a good read boxes again");
+        r.get(ask(2, "/a"));
+        assert_eq!(r.session(None), [(2, Answer::NoSecrets(Refusal::NoSession))]);
+        assert_eq!(r.get(ask(3, "/b")), [(3, Answer::NoSecrets(Refusal::NoSession))]);
+        r.session(Some(Facts::FRONT));
+        assert!(r.get(ask(4, "/c")).is_empty(), "a good read boxes again");
     }
 
     #[test]

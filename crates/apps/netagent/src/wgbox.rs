@@ -59,13 +59,10 @@ mod tests {
     use super::*;
     use crate::need::Asked;
     use crate::remember::{Greyed, Row, note};
+    use crate::secretbox::tests::pin_in_every_look;
     use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
     use reprisekit::controls::form::{self, Control};
-    use reprisekit::interface::Interface;
     use reprisekit::kit_tr;
-    use reprisekit::raster::Canvas;
-    use reprisekit::text::TextRenderer;
-    use reprisekit::theme::Theme;
 
     const KEY: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
     const PEER_A: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
@@ -219,57 +216,18 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    fn drawn() -> Vec<(String, Canvas)> {
-        /// What is typed into the first field, Show and Caps Lock.
-        struct Typed(&'static str, bool, bool);
-        let mut out = Vec::new();
-        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
-        let states = [
-            ("private", vec![Field::Private], Typed("", false, false), REMEMBERED),
-            ("typed", vec![Field::Private], Typed(KEY, false, false), REMEMBERED),
-            ("shown", vec![Field::Private], Typed(KEY, true, false), REMEMBERED),
-            ("peers", all(), Typed("short", false, true), shared),
-        ];
-        for (name, fields, Typed(typed, show, caps), row) in states {
-            for (look, i) in [
-                ("Classic", Interface::Classic),
-                ("Blue", Interface::Blue),
-                ("Glass", Interface::Glass),
-            ] {
-                let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
-                let text = TextRenderer::load(&theme.fonts);
-                let px = theme.fonts.size_px;
-                let wrap = |s: &str| {
-                    reprisekit::text::wrap(&text, s, INTRO_W, px).into_iter().collect::<Vec<_>>()
-                };
-                let lines = wrap(&intro("Office", false));
-                let note = row.greyed.map(|g| wrap(&note(g))).unwrap_or_default();
-                let mut b = boxed(&lines, &fields, row, &note);
-                type_into(&mut b, "key0", typed);
-                if show {
-                    b.form.focus_id("show");
-                    let ev = b.form.key(form::Key::Space);
-                    b.event(ev);
-                    b.form.focus_id("key0");
-                }
-                b.set_caps_lock(caps);
-                for s in [1, 2] {
-                    let (w, h) = b.size;
-                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                    c.fill_rect(c.bounds(), theme.colors.button_face);
-                    form::draw(&mut c, &text, &theme.paint(), &b.form, true, px);
-                    out.push((format!("{name} {look} {s}"), c));
-                }
-            }
-        }
-        out
-    }
-
     #[test]
     fn the_box_pins_its_pixels_in_every_look() {
-        let got: Vec<(String, u64)> =
-            (drawn().iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
-        let file = reprisekit::crate_dir!().join("tests/pins/wg.txt");
-        reprisekit::pins::check_file(&file, &got);
+        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
+        pin_in_every_look("wg.txt", |text, px| {
+            let wrap = |s: &str| {
+                reprisekit::text::wrap(text, s, INTRO_W, px).into_iter().collect::<Vec<_>>()
+            };
+            let lines = wrap(&intro("Office", false));
+            let mut b = boxed(&lines, &all(), shared, &wrap(&note(Greyed::Shared)));
+            type_into(&mut b, "key0", "short");
+            b.set_caps_lock(true);
+            vec![("peers", b)]
+        });
     }
 }

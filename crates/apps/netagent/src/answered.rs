@@ -116,33 +116,25 @@ mod tests {
     }
 
     #[test]
-    fn the_window_outlasts_the_profiles_authentication_timeout() {
-        let with = |timeout: Option<u32>| {
+    fn the_window_outlasts_the_profiles_timeout() {
+        type Window = fn(&Settings) -> Duration;
+        let logon: (&str, &str, Window) = ("802-1x", "auth-timeout", window);
+        let vpn: (&str, &str, Window) = ("vpn", "timeout", vpn_window);
+        for ((setting, key, window), timeout, secs) in [
+            (logon, None, 30),
+            (logon, Some(0), 30),
+            (logon, Some(60), 70),
+            (vpn, None, 70),
+            (vpn, Some(0), 70),
+            (vpn, Some(120), 130),
+        ] {
             let mut s = Settings(HashMap::new());
             if let Some(t) = timeout {
-                let g = HashMap::from([("auth-timeout".to_owned(), Value::U32(t))]);
-                s.0.insert("802-1x".into(), g);
+                let g = HashMap::from([(key.to_owned(), Value::U32(t))]);
+                s.0.insert(setting.into(), g);
             }
-            window(&s)
-        };
-        assert_eq!(with(None), REPEAT_WITHIN);
-        assert_eq!(with(Some(0)), REPEAT_WITHIN, "NetworkManager's default");
-        assert_eq!(with(Some(60)), Duration::from_secs(70));
-    }
-
-    #[test]
-    fn a_vpns_window_outlasts_its_connect_timeout() {
-        let with = |timeout: Option<u32>| {
-            let mut s = Settings(HashMap::new());
-            if let Some(t) = timeout {
-                let g = HashMap::from([("timeout".to_owned(), Value::U32(t))]);
-                s.0.insert("vpn".into(), g);
-            }
-            vpn_window(&s)
-        };
-        assert_eq!(with(None), Duration::from_secs(70), "NetworkManager's 60 s");
-        assert_eq!(with(Some(0)), Duration::from_secs(70));
-        assert_eq!(with(Some(120)), Duration::from_secs(130));
+            assert_eq!(window(&s), Duration::from_secs(secs), "{setting} {timeout:?}");
+        }
     }
 
     #[test]

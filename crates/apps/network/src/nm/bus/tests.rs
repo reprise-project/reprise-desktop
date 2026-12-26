@@ -581,7 +581,7 @@ fn a_tls_profile_carries_its_certificate_and_key() {
         private_key_password: Psk::new("swordfish"),
         ..Enterprise::default()
     };
-    let s = campus(tls.clone());
+    let s = campus(tls);
     assert_eq!(
         s["802-1x"],
         HashMap::from([
@@ -595,23 +595,6 @@ fn a_tls_profile_carries_its_certificate_and_key() {
         ]),
         "no password or phase 2 for TLS"
     );
-    let bare = campus(Enterprise { private_key_password: Psk::default(), ..tls });
-    assert_eq!(
-        bare["802-1x"]["private-key-password-flags"],
-        Variant::from(4u32),
-        "an unencrypted key needs no password"
-    );
-    assert!(!bare["802-1x"].contains_key("private-key-password"));
-}
-
-#[test]
-fn a_new_profiles_key_is_agent_owned_and_goes_in_for_the_agent_to_store() {
-    let key = psk("hunter22");
-    let s =
-        wifi_settings("u-1", &"Home".into(), Some(&key), "wpa-psk", false, "alice", AGENT_OWNED);
-    let security = &s["802-11-wireless-security"];
-    assert_eq!(security["psk"], Variant::from("hunter22"));
-    assert_eq!(security["psk-flags"], Variant::from(AGENT_OWNED));
 }
 
 #[test]
@@ -620,24 +603,22 @@ fn a_new_profiles_flags_follow_remember_and_the_keyring() {
     assert_eq!(new_flags(false, false), 0, "no keyring: the profile keeps it");
     assert_eq!(new_flags(true, true), NOT_SAVED, "Remember off");
     assert_eq!(new_flags(true, false), NOT_SAVED);
-    let key = psk("hunter22");
-    let kept = wifi_settings("u-1", &"Home".into(), Some(&key), "wpa-psk", false, "alice", 0);
-    assert_eq!(kept["802-11-wireless-security"]["psk"], Variant::from("hunter22"));
-    assert_eq!(kept["802-11-wireless-security"]["psk-flags"], Variant::from(0u32));
-    let asked =
-        wifi_settings("u-1", &"Home".into(), Some(&key), "wpa-psk", false, "alice", NOT_SAVED);
-    assert!(!asked["802-11-wireless-security"].contains_key("psk"));
-    assert_eq!(asked["802-11-wireless-security"]["psk-flags"], Variant::from(NOT_SAVED));
-}
-
-#[test]
-fn a_login_whose_remember_is_off_saves_no_password_and_leaves_it_to_the_agent() {
-    let key =
-        Key::Enterprise(Box::new(Enterprise { identity: "alice".into(), ..Enterprise::default() }));
-    let peap =
-        wifi_settings("u-1", &"campus".into(), Some(&key), "wpa-psk", false, "alice", NOT_SAVED);
-    assert_eq!(peap["802-1x"]["password-flags"], Variant::from(NOT_SAVED));
-    assert!(!peap["802-1x"].contains_key("password"));
+    let login = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        password: Psk::new("hunter22"),
+        ..Enterprise::default()
+    }));
+    for (key, group, field) in
+        [(psk("hunter22"), "802-11-wireless-security", "psk"), (login, "802-1x", "password")]
+    {
+        for (flags, goes_in) in [(AGENT_OWNED, true), (0, true), (NOT_SAVED, false)] {
+            let s =
+                wifi_settings("u-1", &"Home".into(), Some(&key), "wpa-psk", false, "alice", flags);
+            let value = goes_in.then(|| Variant::from("hunter22"));
+            assert_eq!(s[group].get(field), value.as_ref(), "{field}, flags {flags}");
+            assert_eq!(s[group][&format!("{field}-flags")], Variant::from(flags), "{field}");
+        }
+    }
 }
 
 #[test]

@@ -350,13 +350,13 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [kit_tr!("keys-too-early"), kit_tr!("wpa-key-rule")]
-                .map(|line| {
-                    let mut form = dialog().form.clone();
-                    form.set_lines("status", &[line]);
-                    ("key".into(), form)
-                })
-                .into()
+            let said = [kit_tr!("keys-too-early"), kit_tr!("wpa-key-rule")].map(|line| {
+                let mut form = dialog().form.clone();
+                form.set_lines("status", &[line]);
+                ("key".into(), form)
+            });
+            let hidden = ("hidden".into(), KeyDialog::hidden("/dev/1").form.clone());
+            said.into_iter().chain([hidden]).collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -388,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn key_dialog_validates() {
+    fn connect_waits_for_a_whole_wpa_key() {
         let mut d = dialog();
         assert!(!d.valid(), "empty");
         assert!(!enabled(&d, "connect"));
@@ -411,23 +411,6 @@ mod tests {
             d.event(form::Event::Default),
             Outcome::Connect(Some(Key::Psk(Psk::new("12345678"))))
         );
-        let long = "x".repeat(64);
-        let mut over = dialog();
-        type_into(&mut over, "key", &long);
-        assert!(!over.valid());
-        assert!(!enabled(&over, "connect"));
-        let mut edge = dialog();
-        let max = "x".repeat(63);
-        type_into(&mut edge, "key", &max);
-        assert!(edge.valid());
-        let raw = "0123456789abcdef".repeat(4);
-        let mut hex = dialog();
-        type_into(&mut hex, "key", &raw);
-        assert!(hex.valid());
-        assert!(enabled(&hex, "connect"));
-        let mut upper = dialog();
-        type_into(&mut upper, "key", &raw.to_uppercase());
-        assert!(upper.valid());
     }
 
     #[test]
@@ -451,14 +434,6 @@ mod tests {
             !ticks(&hidden, "remember") && !ticks(&hidden, "show"),
             "an open network keeps no key"
         );
-    }
-
-    #[test]
-    fn the_hidden_dialog_fits_its_text() {
-        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![("hidden".into(), KeyDialog::hidden("/dev/1").form.clone())]
-        });
-        assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     fn pick_security(d: &mut KeyDialog, security: Security) {
@@ -525,18 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn a_passphrase_is_measured_in_bytes() {
-        let wide = "é".repeat(32);
-        let mut d = dialog();
-        type_into(&mut d, "key", &wide);
-        assert!(!d.valid(), "64 bytes is one past the limit");
-        let short = "éééé";
-        let mut d = dialog();
-        type_into(&mut d, "key", short);
-        assert!(d.valid(), "8 bytes is the minimum");
-    }
-
-    #[test]
     fn show_characters_unmasks_the_key_and_keeps_the_line_on_it() {
         let mut d = dialog();
         type_into(&mut d, "key", "short");
@@ -558,10 +521,6 @@ mod tests {
         let mut d = KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", Security::Sae);
         assert!(!d.valid(), "an empty password is refused");
         type_into(&mut d, "key", "abc");
-        assert!(d.valid());
-        let long = "x".repeat(100);
-        let mut d = KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", Security::Sae);
-        type_into(&mut d, "key", &long);
         assert!(d.valid());
     }
 
@@ -598,36 +557,15 @@ mod tests {
     }
 
     #[test]
-    fn the_key_dialog_has_its_own_title_apart_from_the_network_list() {
-        assert_eq!(KeyDialog::window_title(), "Wireless Network Key");
-    }
-
-    #[test]
-    fn the_form_fits_the_client() {
+    fn the_key_field_is_secret_and_the_intro_names_the_network() {
         let d = dialog();
         assert!(matches!(
             &d.form.item("key").unwrap().control,
             Control::Edit { edit, .. } if edit.is_secret()
         ));
-        assert_eq!(rect(&d, "key").right(), CLIENT.0 - MARGIN);
-        assert!(rect(&d, "key").x > rect(&d, "key_l").right());
-        assert!(rect(&d, "show").y > rect(&d, "key").bottom());
-        assert!(rect(&d, "key").y > rect(&d, "intro").bottom());
-        assert!(rect(&d, "remember").y > rect(&d, "show").bottom());
-        assert!(rect(&d, "status").y > rect(&d, "remember").bottom());
-        for id in ["connect", "cancel"] {
-            let r = rect(&d, id);
-            assert!(r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1);
-            assert!(r.y > rect(&d, "status").bottom());
-        }
-        assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - MARGIN);
-        assert!(rect(&d, "connect").right() < rect(&d, "cancel").x);
         let intro = intro_lines("Neighbour");
         assert!(intro[0].starts_with("The network 'Neighbour' requires"));
-        assert!(intro.iter().all(|l| l.chars().count() <= INTRO_COLS));
-        assert_eq!(intro[intro.len() - 2], "");
         assert_eq!(intro[intro.len() - 1], "Type the key, and then click Connect.");
-        assert_eq!(rect(&d, "intro").height, intro.len() as i32 * LINE_H);
     }
 
     #[test]

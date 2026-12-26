@@ -244,3 +244,41 @@ impl Drop for SecretBox {
         edits(&mut self.form).for_each(TextEdit::wipe);
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use reprisekit::interface::Interface;
+    use reprisekit::raster::Canvas;
+    use reprisekit::text::TextRenderer;
+    use reprisekit::theme::Theme;
+
+    /// Pins in `tests/pins/FILE` the named boxes that `boxes` lays out in the text of each look, at
+    /// its size in pixels.
+    pub(crate) fn pin_in_every_look(
+        file: &str,
+        boxes: impl Fn(&TextRenderer, u32) -> Vec<(&'static str, SecretBox)>,
+    ) {
+        let mut got = Vec::new();
+        for (look, i) in [
+            ("Classic", Interface::Classic),
+            ("Blue", Interface::Blue),
+            ("Glass", Interface::Glass),
+        ] {
+            let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
+            let text = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            for (name, b) in boxes(&text, px) {
+                for s in [1, 2] {
+                    let (w, h) = b.size;
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    c.fill_rect(c.bounds(), theme.colors.button_face);
+                    form::draw(&mut c, &text, &theme.paint(), &b.form, true, px);
+                    got.push((format!("{name} {look} {s}"), reprisekit::pins::fnv(&c)));
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins").join(file);
+        reprisekit::pins::check_file(&file, &got);
+    }
+}
