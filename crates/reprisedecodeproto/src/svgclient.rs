@@ -44,9 +44,8 @@ impl SvgClient {
         SvgClient { helper: Resident::new(start, idle, CPU), deadline }
     }
 
-    /// `file` drawn at each of `sizes`, in order. A size or file past the limits is answered without
-    /// asking reprise-decode. Err when it could not be started or did not answer; the next icon
-    /// starts another.
+    /// `file` drawn at each of `sizes`, in order. Err when no reprise-decode started or answered;
+    /// the next icon starts another.
     pub fn draw(&self, file: &[u8], sizes: &[u32]) -> Result<Vec<Drawn>, NoPicture> {
         self.drawn(file, sizes).map_err(lost)
     }
