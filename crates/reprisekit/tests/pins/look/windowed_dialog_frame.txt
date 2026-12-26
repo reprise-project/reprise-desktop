@@ -10,12 +10,8 @@ blue Blue minimize hot fe7a5fb2cd330e92 530de1eccbda49f6
 blue Blue minimize pressed 073ae01c0f70e7b5 57c855314cb8de02
 blue Blue close hot 4d4fcf2f1ed6841c 8e06f5c090c61012
 blue Blue close pressed 14f141f2f3b1c4cd 34e87d2b5371eee1
-blue Olive rest 9b9edf43f62d9ab8 af1665f939f4710a
-blue Olive inactive e08a2d9fcebd5b92 c087658839b9d487
-blue Olive minimize hot 976067f78b3c9480 39fc518ab2f7045b
-blue Olive minimize pressed b347c7082b7cd7b5 6cb1d30e68caa346
-blue Olive close hot 8174fb85e5104255 77496749ae197ccd
-blue Olive close pressed e4af9c899410c384 5a62d190d96a8aca
+blue Olive rest 1 9b9edf43f62d9ab8
+blue Olive inactive 1 e08a2d9fcebd5b92
 blue Silver rest 970b0816da1889c5 b30c6900c7ebfc37
 blue Silver inactive 78642e9c5a4d3f73 22f78e4158f21b9d
 blue Silver minimize hot f2b01b8a06a69d9f 63565d8bccc064de
@@ -34,36 +30,16 @@ blue Sapphire minimize hot 4978770880781cdb 390aef3e8a65dbf4
 blue Sapphire minimize pressed c2c1ed28a7af203b dbbdac2c6d96ba36
 blue Sapphire close hot 7f180f266cf3af82 e1c011e9c0df9575
 blue Sapphire close pressed 5b479004a6f23169 2d7d9ebdedd1ad4c
-blue Obsidian rest 5a97e67443d5a127 65ef5ce4492e7957
-blue Obsidian inactive 22794b6ac57b702a 3bdbf7584a5a6bc2
-blue Obsidian minimize hot c797404f631a41b8 a7ad37953df761af
-blue Obsidian minimize pressed 4d355910af18d289 8bc07dbef60e1a1f
-blue Obsidian close hot e3e2c5e9841bdb53 358731a5ddac6560
-blue Obsidian close pressed a31da88de8e500ed 24f098418b82edfc
-blue Ember rest 66fb825624268a52 e2020a780ca02059
-blue Ember inactive 5f9f6f2c9251aeaf 1b7dcf8d721f246a
-blue Ember minimize hot 00f7638258118e67 6858b4fa856b4474
-blue Ember minimize pressed ccffb5503d61ab0a a655ac6a504d5c71
-blue Ember close hot 86f51335c8b7f8bc d1dbcfb13821d811
-blue Ember close pressed c02c23a8e5b07d3b 2ce5528af5f5be97
-blue Cobalt rest 0e129f918091fe10 8197b873163eb791
-blue Cobalt inactive a18ae2aee043d689 d9671b3fef46cc23
-blue Cobalt minimize hot 880b475a4cc505e8 52ed921b94f9edbe
-blue Cobalt minimize pressed cdf43b8bd7c7e3db 920b666efdafaff5
-blue Cobalt close hot a1389a1ff4d52bf9 5eedc7e8cc53ecc0
-blue Cobalt close pressed aeb739d09073634a 1763fe154aa95d2a
-blue Carbon rest f6a4aba2309b43d8 a52090136185bda4
-blue Carbon inactive 7ef5c1f0a206964e 0679bb81031b2523
-blue Carbon minimize hot 6e13c9b883da32d6 5a73309a39150d9d
-blue Carbon minimize pressed cff9118867398ac6 dd1d371ab4f813f7
-blue Carbon close hot 11b0e8abf02837ee af2997c0effd7bc9
-blue Carbon close pressed e116b269e9a39526 35d5aaf3800e21b1
-blue Steel rest 02b235103bc7b976 ac2a7eefabbdf462
-blue Steel inactive 6b5f31cb876d6073 47af04bcaa1f82a3
-blue Steel minimize hot 052f80463c7ef559 585e96bf49a3e95b
-blue Steel minimize pressed a240b2a3e1147c04 a720133ca0198028
-blue Steel close hot 2ba329f0e45401fc 954b09a751b75992
-blue Steel close pressed 225bf953f4e922d9 90cccaf2586f7c6a
+blue Obsidian rest 1 5a97e67443d5a127
+blue Obsidian inactive 1 22794b6ac57b702a
+blue Ember rest 1 66fb825624268a52
+blue Ember inactive 1 5f9f6f2c9251aeaf
+blue Cobalt rest 1 0e129f918091fe10
+blue Cobalt inactive 1 a18ae2aee043d689
+blue Carbon rest 1 f6a4aba2309b43d8
+blue Carbon inactive 1 7ef5c1f0a206964e
+blue Steel rest 1 02b235103bc7b976
+blue Steel inactive 1 6b5f31cb876d6073
 glass light rest 003a50038b34a638 3d0866619e3f9323
 glass light inactive 5ab787d540437e7c a24704698f84f4fe
 glass light minimize hot b2a23af9af9b132e 3d4f8026adaa0455

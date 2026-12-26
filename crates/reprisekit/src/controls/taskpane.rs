@@ -1180,7 +1180,10 @@ mod tests {
                         }
                     }
                 }
-                got.push((format!("{name} {s}"), crate::pins::fnv(&shielded)));
+                // The one pin of each scheme's inks on a pane.
+                if s == 1 || crate::blue::Tone::pinned(&base.look) {
+                    got.push((format!("{name} {s}"), crate::pins::fnv(&shielded)));
+                }
             }
         }
         crate::pins::check("controls/taskpane_shield", &got);

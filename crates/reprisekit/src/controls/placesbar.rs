@@ -747,7 +747,9 @@ mod tests {
                     draw(&mut after, &text, &p, &pb, r, false, theme.fonts.size_px);
                     let k = drawn_contrast(&before, &after);
                     assert!(k >= 3.0, "{v:?}@{scale} {selected:?}: reads at {k:.2}:1");
-                    got.push((format!("{v:?} @{scale} {selected:?}"), fnv(&after)));
+                    if v == crate::blue::Variant::Blue {
+                        got.push((format!("{v:?} @{scale} {selected:?}"), fnv(&after)));
+                    }
                 }
             }
         }

@@ -107,21 +107,12 @@ mod tests {
 
     #[test]
     fn rings_pin_under_every_interface_at_scale_1_and_2() {
-        let mut themes = vec![
-            ("Classic".to_string(), interfaces::theme_for(Interface::Classic)),
-            ("Glass".to_string(), interfaces::theme_for(Interface::Glass)),
-        ];
-        themes.extend(
-            crate::blue::Variant::ALL
-                .into_iter()
-                .map(|v| (format!("Blue {v:?}"), interfaces::blue_theme(v))),
-        );
         let mut got = Vec::new();
-        for (name, theme) in &themes {
+        for i in Interface::ALL {
+            let accent = interfaces::theme_for(i).colors.hilight;
             for t in [0.1, 0.4, 0.8] {
                 for d in [1, 2] {
-                    let c = rings(t, theme.colors.hilight, d);
-                    got.push((format!("{name} {t} {d}"), fnv(&c)));
+                    got.push((format!("{i:?} {t} {d}"), fnv(&rings(t, accent, d))));
                 }
             }
         }

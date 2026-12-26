@@ -3,11 +3,6 @@ Blue hot 8252bfa61bf49851 d9611d8e79af5cfc
 Blue selected a3d4105f92d9c298 068572e8ebaec786
 Blue selected hot ad2b2aa8a69ce350 a85fa2e3146f1bae
 Blue held 30f6acff9b5dd9c2 5c1887fe46e30431
-Olive plain d0a72052d26c65ac 3040af8243fc1a3e
-Olive hot 8252bfa61bf49851 d9611d8e79af5cfc
-Olive selected a3d4105f92d9c298 068572e8ebaec786
-Olive selected hot ad2b2aa8a69ce350 a85fa2e3146f1bae
-Olive held 30f6acff9b5dd9c2 5c1887fe46e30431
 Silver plain d0a72052d26c65ac 3040af8243fc1a3e
 Silver hot 8252bfa61bf49851 d9611d8e79af5cfc
 Silver selected 8031bcf15d38aaa4 ff5e93f365972c0e
@@ -23,28 +18,3 @@ Sapphire hot 1285af157bd18b54 754b888136281828
 Sapphire selected 961433eb88656607 4b1609a399603c8b
 Sapphire selected hot 9213254af5022c29 b533a33b47724ada
 Sapphire held b04734ab5cda73a1 abb766810764e7c3
-Obsidian plain 586baa5d50232f50 795659b8db22250b
-Obsidian hot 1285af157bd18b54 754b888136281828
-Obsidian selected 961433eb88656607 4b1609a399603c8b
-Obsidian selected hot 9213254af5022c29 b533a33b47724ada
-Obsidian held b04734ab5cda73a1 abb766810764e7c3
-Ember plain 586baa5d50232f50 795659b8db22250b
-Ember hot e43c824dae4595c5 5eb5040db75b6b9b
-Ember selected 96e1ff3581d4b457 7958fc57d2f2bf73
-Ember selected hot 6b778576bb1513f5 63386b73647fa0df
-Ember held d042394e698d8dd1 42f8cad2dd0e85af
-Cobalt plain 586baa5d50232f50 795659b8db22250b
-Cobalt hot 1285af157bd18b54 754b888136281828
-Cobalt selected 961433eb88656607 4b1609a399603c8b
-Cobalt selected hot 9213254af5022c29 b533a33b47724ada
-Cobalt held b04734ab5cda73a1 abb766810764e7c3
-Carbon plain 586baa5d50232f50 795659b8db22250b
-Carbon hot 1285af157bd18b54 754b888136281828
-Carbon selected 961433eb88656607 4b1609a399603c8b
-Carbon selected hot 9213254af5022c29 b533a33b47724ada
-Carbon held b04734ab5cda73a1 abb766810764e7c3
-Steel plain d0a72052d26c65ac 3040af8243fc1a3e
-Steel hot 8252bfa61bf49851 d9611d8e79af5cfc
-Steel selected 7257fd37a1b2fbd8 0dcd8d26bc2b01c6
-Steel selected hot 979003ef8fc4a759 bf7ff9c7e34d4866
-Steel held 30f6acff9b5dd9c2 5c1887fe46e30431

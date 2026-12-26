@@ -90,11 +90,29 @@ impl Tone {
         Tone { variant, dark }
     }
 
+    /// Every chevron and shading that a scheme picks, and two dark twins: for pins that draw a part
+    /// again, grown, shielded or in a window, when a pin of its own holds it in [`Self::ALL`].
+    #[cfg(test)]
+    pub(crate) const PINNED: [Tone; 6] = [
+        Tone::new(Variant::Blue, false),
+        Tone::new(Variant::Silver, false),
+        Tone::new(Variant::Slate, false),
+        Tone::new(Variant::Sapphire, false),
+        Tone::new(Variant::Blue, true),
+        Tone::new(Variant::Slate, true),
+    ];
+
     /// Navy light when `look` is not Blue.
     pub fn of(look: &crate::paint::Look) -> Tone {
         look.style()
             .filter(|st| st.name == NAME)
             .map_or_else(Tone::default, |st| Tone::ALL[st.key as usize])
+    }
+
+    /// True also where `look` is not Blue.
+    #[cfg(test)]
+    pub(crate) fn pinned(look: &crate::paint::Look) -> bool {
+        Self::PINNED.contains(&Self::of(look))
     }
 
     /// Into [`Tone::ALL`], and the [`Style::key`] of its style.

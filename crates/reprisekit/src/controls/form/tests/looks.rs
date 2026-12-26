@@ -367,7 +367,11 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                     .flat_map(|x| [(x, top - 1), (x, top + h)])
                     .any(|(x, y)| shielded.get(x, y) != ground);
                 assert!(!past, "{name} {s} enabled={enabled}: it stays in the link");
-                got.push((format!("{name} {s} enabled={enabled}"), crate::pins::fnv(&shielded)));
+                // The one pin of each scheme's link colour.
+                if (s, enabled) == (1, true) || crate::blue::Tone::pinned(&base.look) {
+                    let key = format!("{name} {s} enabled={enabled}");
+                    got.push((key, crate::pins::fnv(&shielded)));
+                }
             }
         }
     }

@@ -92,20 +92,17 @@ mod tests {
     #[test]
     fn the_ladder_is_pinned_per_scheme_at_scale_1_and_2() {
         let mut got = Vec::new();
-        for variant in Variant::ALL {
-            for dark in [false, true] {
-                let v = Tone { variant, dark };
-                for d in [1, 2] {
-                    for (level, hold, on) in [
-                        (0.0, None, true),
-                        (0.45, None, true),
-                        (1.0, None, true),
-                        (0.3, Some(0.8), true),
-                        (0.45, None, false),
-                    ] {
-                        let key = format!("{variant:?} {dark} {level} {hold:?} {on} @{d}");
-                        got.push((key, fnv(&drawn(v, level, hold, on, d))));
-                    }
+        for v in Tone::PINNED {
+            for d in [1, 2] {
+                for (level, hold, on) in [
+                    (0.0, None, true),
+                    (0.45, None, true),
+                    (1.0, None, true),
+                    (0.3, Some(0.8), true),
+                    (0.45, None, false),
+                ] {
+                    let key = format!("{:?} {} {level} {hold:?} {on} @{d}", v.variant, v.dark);
+                    got.push((key, fnv(&drawn(v, level, hold, on, d))));
                 }
             }
         }

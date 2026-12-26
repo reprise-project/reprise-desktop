@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn grown_help_box_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
-        for v in Tone::ALL {
+        for v in Tone::PINNED {
             for (state, face) in frames(v) {
                 for side in [28, 34] {
                     for d in [1, 2] {

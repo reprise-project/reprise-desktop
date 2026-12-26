@@ -571,12 +571,13 @@ mod tests {
     /// Go's arrow is a symbolic theme icon, so it takes Go's ink.
     #[test]
     fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {
+        use crate::blue::Variant;
         use crate::icon::testing::{dark_glyph, drawn_contrast};
         use crate::pins::fnv;
         let white = Color::rgb(255, 255, 255);
         let smoked = Color::rgb(0x20, 0x24, 0x2c);
         let mut got = Vec::new();
-        for v in crate::blue::Variant::ALL {
+        for v in Variant::ALL {
             for d in [1, 2] {
                 let theme = crate::interfaces::blue_theme_in(v, true).scaled(d);
                 let p = theme.paint();
@@ -604,7 +605,10 @@ mod tests {
                     let (before, after) = (paint(None), paint(Some(glyph)));
                     let k = drawn_contrast(&before, &after);
                     assert!(k >= 3.0, "{v:?} @{d} {name} hot {hot}: Go reads at {k:.2}:1");
-                    got.push((format!("{v:?} @{d} {name} hot {hot}"), fnv(&after)));
+                    // The one pin of each twin's dialog colours.
+                    if v == Variant::Blue || (d, name, hot) == (1, "face", false) {
+                        got.push((format!("{v:?} @{d} {name} hot {hot}"), fnv(&after)));
+                    }
                 }
             }
         }

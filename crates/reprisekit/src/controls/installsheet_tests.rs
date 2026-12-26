@@ -457,7 +457,7 @@ fn an_open_program_and_what_a_finished_job_offers_pin_their_pixels_in_every_look
     };
     let states = [("open", &open), ("clean up", &clean_up), ("settings", &settings), ("run", &run)];
     let mut got = Vec::new();
-    for (look, base) in interfaces::every_look() {
+    for (look, base) in interfaces::pinned_looks() {
         for scale in [1, 2] {
             for (state, s) in states {
                 got.push((format!("{look} {state} {scale}"), fnv(&drawn(s, &base, scale))));

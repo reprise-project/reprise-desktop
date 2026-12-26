@@ -91,6 +91,14 @@ pub fn every_look() -> Vec<(String, Theme)> {
     out
 }
 
+/// [`every_look`] with Blue only in [`blue::Tone::PINNED`].
+#[cfg(test)]
+pub(crate) fn pinned_looks() -> Vec<(String, Theme)> {
+    let mut looks = every_look();
+    looks.retain(|(_, t)| blue::Tone::pinned(&t.look));
+    looks
+}
+
 /// [`every_look`], then three with text at 200%.
 #[cfg(test)]
 pub fn every_look_and_large() -> Vec<(String, Theme)> {

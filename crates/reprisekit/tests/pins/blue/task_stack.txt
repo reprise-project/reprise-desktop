@@ -1,20 +1,6 @@
 Blue 176c3325d203c126 06c19b6f0b2f2f11
-Olive 2216b94bc4fcc522 0af241065148eeb7
 Silver 9baf6df4d788f04e 92a0bbf88164e11b
 Slate f12651fbe5bde747 9156963fa5a80833
 Sapphire d868be30f2b66f0c 3c427e3c7634a95d
-Obsidian 069fce6dae506a60 25ff6d37f6ae17e1
-Ember d2cb93dc388b19bf edaf78befaec7066
-Cobalt b996df296ef8e6cb b53170bba9aa2b39
-Carbon c0d4ba30defc0c36 6d3b0ea10c72d519
-Steel 257522eb7d32178c 58f5f693657c287d
 Blue dark 4e2f2b8b2d3813af e02c503928d1f68e
-Olive dark d7bd8dc9ef06746d c911a1e7be5b334c
-Silver dark 115f35ca8cc4fa99 e822c0042bba6bb0
 Slate dark 180f9d8244b62523 66df7c18533d4038
-Sapphire dark 035edb475b45c548 78f942dc6725ae4e
-Obsidian dark 069fce6dae506a60 25ff6d37f6ae17e1
-Ember dark d2cb93dc388b19bf edaf78befaec7066
-Cobalt dark 2657fe77a38eede1 9e1daea178fb2fb6
-Carbon dark c0d4ba30defc0c36 6d3b0ea10c72d519
-Steel dark 29094938f383129b 572a29cf9d8c2b42

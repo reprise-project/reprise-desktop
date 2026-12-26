@@ -1869,8 +1869,13 @@ mod tests {
                     ("close hot", true, CLOSE, None),
                     ("close pressed", true, None, CLOSE),
                 ] {
-                    let (c, _) = windowed_frame(&theme, s, active, hot, pressed);
-                    got.push((format!("{name} {state} {s}"), fnv(&c)));
+                    // The one pin of the lines that each scheme's dialog frame leaves out.
+                    if (s, hot, pressed) == (1, None, None)
+                        || crate::blue::Tone::pinned(&theme.look)
+                    {
+                        let (c, _) = windowed_frame(&theme, s, active, hot, pressed);
+                        got.push((format!("{name} {state} {s}"), fnv(&c)));
+                    }
                 }
             }
         }
@@ -1881,6 +1886,9 @@ mod tests {
     fn rolled_up_window_frames_pin_in_every_look_at_scale_1_and_2() {
         let mut got = Vec::new();
         for (name, theme) in windowed_themes() {
+            if !crate::blue::Tone::pinned(&theme.look) {
+                continue;
+            }
             for s in [1, 2] {
                 let m = &theme.metrics;
                 let g = FrameGeometry::layout(m, 240, 0, false, Chrome::WINDOW).scaled(s);

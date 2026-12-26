@@ -26,9 +26,13 @@ mod tests {
 
     #[test]
     fn the_pie_pins_in_each_scheme_at_scale_1_and_2() {
-        let got: Vec<_> = (Tone::ALL.into_iter())
-            .flat_map(|v| crate::pieart::tests::pie_pins(&palette(v), &format!("{v:?}")))
-            .collect();
+        let mut got = Vec::new();
+        for v in Tone::ALL {
+            let all = crate::pieart::tests::pie_pins(&palette(v), &format!("{v:?}"));
+            // The one pin of each twin's highlight.
+            let shown = if Tone::PINNED.contains(&v) { all.len() } else { usize::from(v.dark) };
+            got.extend(all.into_iter().take(shown));
+        }
         crate::pins::check("blue/pie", &got);
     }
 }

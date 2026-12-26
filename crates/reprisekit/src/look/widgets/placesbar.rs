@@ -88,17 +88,13 @@ mod tests {
     #[test]
     fn blue_places_tiles_pin_at_scale_1_and_2() {
         const STATES: [&str; 5] = ["plain", "hot", "selected", "selected hot", "held"];
-        let got: Vec<_> = Variant::ALL
-            .into_iter()
-            .flat_map(|v| {
-                [1, 2].into_iter().flat_map(move |d| {
-                    STATES
-                        .iter()
-                        .zip(blue_tiles(v, d))
-                        .map(move |(s, c)| (format!("{v:?} {s} {d}"), crate::pins::fnv(&c)))
-                })
-            })
-            .collect();
+        let mut got = Vec::new();
+        for v in crate::blue::Tone::PINNED.iter().filter(|t| !t.dark).map(|t| t.variant) {
+            for d in [1, 2] {
+                let tiles = STATES.iter().zip(blue_tiles(v, d));
+                got.extend(tiles.map(|(s, c)| (format!("{v:?} {s} {d}"), crate::pins::fnv(&c))));
+            }
+        }
         crate::pins::check("blue/places_tiles", &got);
     }
 }
