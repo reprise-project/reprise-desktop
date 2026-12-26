@@ -265,10 +265,15 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
     let mut t = vec![
         (tr!("folder-task-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
         (tr!("folder-task-import"), on(s.nm_running, Outcome::Import)),
-        (
-            tr!("folder-task-hotspot"),
-            hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
-        ),
+        match s.devices.iter().find(|d| d.hotspot.is_some()) {
+            Some(d) => {
+                (tr!("folder-task-stop-hotspot"), Some(Outcome::StopHotspot(d.path.clone())))
+            }
+            None => (
+                tr!("folder-task-hotspot"),
+                hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
+            ),
+        },
         (tr!("folder-task-keys"), Some(Outcome::SavedKeys)),
     ];
     match row {
@@ -1404,10 +1409,11 @@ mod tests {
         on.devices[1].hotspot = Some("Desk".into());
         on.devices[1].state = nm::State::Connected;
         f.refresh(&on, None);
-        assert!(matches!(
-            &f.pane.sections[TASKS].body,
-            Body::Links(rows) if !rows[TASK_HOTSPOT].enabled
-        ));
+        let row = lay.sections[TASKS].links[TASK_HOTSPOT].row;
+        assert_eq!(
+            f.press(one(row.x + 2, row.y + 2), BTN_LEFT, &on, &ctx),
+            Outcome::StopHotspot("/dev/2".into())
+        );
         assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk", "the radio's Status cell");
         on.devices[1].hotspot_clients = Some(2);
         f.refresh(&on, None);

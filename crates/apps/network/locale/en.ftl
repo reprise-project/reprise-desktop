@@ -107,6 +107,7 @@ folder-saved-keys = Saved Network &Keys...
 folder-task-wireguard = Create a WireGuard connection
 folder-task-import = Import a VPN connection
 folder-task-hotspot = Create a hotspot
+folder-task-stop-hotspot = Stop the hotspot
 folder-task-keys = Manage saved network keys
 folder-task-disable = Disable this network device
 folder-task-enable = Enable this network device
