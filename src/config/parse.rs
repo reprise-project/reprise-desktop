@@ -5,6 +5,7 @@ use super::{
     Action, Config, Keybind, MenuEntry, MenuTarget, WORKSPACES_MAX, global_shortcuts, parse_chord,
 };
 use crate::windowrules::{WindowRule, WindowState};
+use repriseconf::config::ParseError;
 use repriseconf::config::file::{
     FileConfig, FileKeybind, FileMenuChange, FileMenuEntry, FileWindowRule,
 };
@@ -37,7 +38,7 @@ impl Config {
 
     /// Keys that fail take their default; see [`repriseconf::config::lenient`].
     #[cfg(test)]
-    pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), String> {
+    pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), ParseError> {
         repriseconf::config::lenient(text, Config::from_file)
     }
 
@@ -46,7 +47,7 @@ impl Config {
     pub fn parse_over(
         text: &str,
         base: &toml::Table,
-    ) -> Result<(Config, repriseconf::config::Dropped, toml::Table), String> {
+    ) -> Result<(Config, repriseconf::config::Dropped, toml::Table), ParseError> {
         repriseconf::config::lenient_over(text, base, Config::from_file)
     }
 
@@ -162,7 +163,6 @@ impl Config {
                 (c, notice, table)
             }
             Err(e) => {
-                let e = parse_error(&text, &e);
                 log::error!("config {}: {e}; using defaults", path.display());
                 let notice = broken_notice(&path, &e, &tr!("misc-config-started-defaults"));
                 (Config::default(), Some(notice), toml::Table::new())
@@ -347,50 +347,6 @@ pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> Str
         tr!("misc-config-dropped-mixed", kept = old.join(", "), reset = reset.join(", "))
     };
     tr!("misc-config-dropped", keys = keys.join(", "), what = what)
-}
-
-/// Where toml stopped reading a config file (1-based line, column in characters) and its message;
-/// no place for TOML that builds no config.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ParseError {
-    pub at: Option<(usize, usize)>,
-    pub message: String,
-}
-
-/// Without the line itself, which toml's own text quotes: it may hold a password.
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some((line, column)) = self.at {
-            write!(f, "line {line}, column {column}: ")?;
-        }
-        f.write_str(&self.message)
-    }
-}
-
-/// For `text` that [`Config::parse_over`] refused with `error`.
-pub(crate) fn parse_error(text: &str, error: &str) -> ParseError {
-    let Err(e) = toml::from_str::<toml::Table>(text) else {
-        return ParseError {
-            at: None,
-            message: error.lines().next().unwrap_or_default().trim().to_string(),
-        };
-    };
-    let lines: Vec<&str> = (e.message().lines().map(str::trim)).filter(|l| !l.is_empty()).collect();
-    ParseError { at: e.span().map(|s| position(text, s.start)), message: lines.join(", ") }
-}
-
-/// 1-based line and column of byte `at`, numbered as toml's own error message does.
-fn position(text: &str, at: usize) -> (usize, usize) {
-    let bytes = text.as_bytes();
-    let Some(last) = bytes.len().checked_sub(1) else {
-        return (1, at + 1);
-    };
-    let index = at.min(last);
-    let line_start = (bytes[..index].iter().rposition(|&b| b == b'\n')).map_or(0, |i| i + 1);
-    let line = bytes[..line_start].iter().filter(|&&b| b == b'\n').count();
-    let column = std::str::from_utf8(&bytes[line_start..=index])
-        .map_or(index - line_start, |s| s.chars().count() - 1);
-    (line + 1, column + at - index + 1)
 }
 
 /// `then` says what Reprise runs with.

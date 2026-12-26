@@ -5,8 +5,7 @@ pub(crate) mod keybinds;
 mod menu;
 mod parse;
 pub(crate) use parse::{
-    Notice, broken_notice, keeps_settings, parse_error, read_notice, unreadable_notice,
-    warn_stray_rows,
+    Notice, broken_notice, keeps_settings, read_notice, unreadable_notice, warn_stray_rows,
 };
 
 #[cfg(test)]

@@ -153,7 +153,9 @@ fn parsed(
     last: Option<(std::rc::Rc<config::Config>, toml::Table)>,
 ) -> (std::rc::Rc<config::Config>, toml::Table) {
     let base = last.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
-    let read = text.and_then(|text| config::lenient_over(&text, &base, config::Config::from_file));
+    let read = text.and_then(|text| {
+        config::lenient_over(&text, &base, config::Config::from_file).map_err(|e| e.to_string())
+    });
     match (read, last) {
         (Ok((cfg, _, table)), _) => (std::rc::Rc::new(cfg), table),
         (Err(e), Some(last)) => {

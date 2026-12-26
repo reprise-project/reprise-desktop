@@ -143,13 +143,62 @@ fn output_wallpaper(
     })
 }
 
+/// Where toml stopped reading a file (1-based line, column in characters) and its message;
+/// no place for TOML that builds no config.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ParseError {
+    pub at: Option<(usize, usize)>,
+    pub message: String,
+}
+
+/// Without the line itself, which toml's own text quotes: it may hold a password.
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some((line, column)) = self.at {
+            write!(f, "line {line}, column {column}: ")?;
+        }
+        f.write_str(&self.message)
+    }
+}
+
+impl ParseError {
+    /// For `text`, which toml refused with `e`.
+    pub fn of(text: &str, e: &toml::de::Error) -> ParseError {
+        let lines = e.message().lines().map(str::trim).filter(|l| !l.is_empty());
+        let message = lines.collect::<Vec<_>>().join(", ");
+        ParseError { at: e.span().map(|s| position(text, s.start)), message }
+    }
+}
+
+/// For TOML that builds no config.
+impl From<String> for ParseError {
+    fn from(error: String) -> ParseError {
+        let message = error.lines().next().unwrap_or_default().trim().to_string();
+        ParseError { at: None, message }
+    }
+}
+
+/// 1-based line and column of byte `at`, numbered as toml's own error message does.
+fn position(text: &str, at: usize) -> (usize, usize) {
+    let bytes = text.as_bytes();
+    let Some(last) = bytes.len().checked_sub(1) else {
+        return (1, at + 1);
+    };
+    let index = at.min(last);
+    let line_start = (bytes[..index].iter().rposition(|&b| b == b'\n')).map_or(0, |i| i + 1);
+    let line = bytes[..line_start].iter().filter(|&&b| b == b'\n').count();
+    let column = std::str::from_utf8(&bytes[line_start..=index])
+        .map_or(index - line_start, |s| s.chars().count() - 1);
+    (line + 1, column + at - index + 1)
+}
+
 /// What `build` makes of `text` without the keys that fail on their own, and those keys: a table's
 /// failing keys (`taskbar.position`), an array's failing entries (`tablets[2]`), any other
 /// top-level key whole. Err only when `text` is not TOML.
 pub fn lenient<T>(
     text: &str,
     build: impl Fn(FileConfig) -> Result<T, String>,
-) -> Result<(T, Vec<(String, String)>), String> {
+) -> Result<(T, Vec<(String, String)>), ParseError> {
     let (t, dropped, _) = lenient_over(text, &toml::Table::new(), build)?;
     Ok((t, dropped.into_iter().map(|d| (d.key, d.error)).collect()))
 }
@@ -174,8 +223,8 @@ pub fn lenient_over<T>(
     text: &str,
     base: &toml::Table,
     build: impl Fn(FileConfig) -> Result<T, String>,
-) -> Result<(T, Dropped, toml::Table), String> {
-    let mut table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+) -> Result<(T, Dropped, toml::Table), ParseError> {
+    let mut table: toml::Table = toml::from_str(text).map_err(|e| ParseError::of(text, &e))?;
     let read = table.clone();
     let from_table =
         |t: toml::Table| build(t.try_into().map_err(|e: toml::de::Error| e.to_string())?);
@@ -360,7 +409,7 @@ impl Config {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
     }
 
-    pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), String> {
+    pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), ParseError> {
         lenient(text, Config::from_file)
     }
 
