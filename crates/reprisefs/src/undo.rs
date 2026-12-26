@@ -863,12 +863,13 @@ impl Step {
     /// that one still can: if not, its file stays where it is and is named, for the name never to be
     /// left empty.
     pub fn reverse(&self, bins: Option<&trash::Bins>, out: &mut Reversed) -> io::Result<()> {
+        let gone = |p: &Path| {
+            std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        };
         // An earlier step was passed over and said so: the file that took its name, as this one is
         // gone, or the one to rename on.
         let given_up = match &self.step {
-            Undoable::Rename { to, .. } if self.carried => {
-                std::fs::symlink_metadata(to).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-            }
+            Undoable::Rename { to, .. } if self.carried => gone(to),
             _ => matches!(self.before.get(), Some(None)),
         };
         let from = out.inverses.len();
@@ -899,7 +900,10 @@ impl Step {
                     Err(e) => {
                         let taken = e.kind() == io::ErrorKind::AlreadyExists;
                         self.step.pass_over(e, self.several, self.since, out)?;
-                        if let Some((_, before)) = &self.next {
+                        // Killed between the two, an earlier undo has freed the name already.
+                        if let Some((_, before)) = &self.next
+                            && !gone(self.step.path())
+                        {
                             let _ = before.set(None);
                         }
                         if !taken {
@@ -2613,6 +2617,26 @@ mod tests {
         u.put_back(undo, running, done, None, reversed);
         let [said] = said.try_into().unwrap();
         said
+    }
+
+    #[test]
+    fn an_undo_killed_once_the_new_file_went_puts_the_one_it_replaced_back() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let at = t.path().join("a");
+        fs::write(&at, "old").unwrap();
+        let old = bins.trash_only(&at, None).unwrap();
+        fs::write(&at, "new").unwrap();
+        let copied = Undoable::Landed(at.clone(), landed(&at), Label::Copy);
+        let u = SharedUndo::at(t.path().join("history"));
+        u.push_all(vec![Undoable::Binned { old, at: at.clone() }, copied]);
+        let (undo, running) = u.take().unwrap();
+        undo.run(false)[0].reverse(Some(&bins), &mut Reversed::default()).unwrap();
+        // As its process ends.
+        drop((undo, running));
+        assert!(!at.exists());
+        reverse_shared(&u, false, &bins);
+        assert_eq!(fs::read_to_string(&at).unwrap(), "old");
     }
 
     /// As an I/O error does, which another try may get past.
