@@ -35,7 +35,6 @@ eject-failed = Problem Ejecting { $disk }
 busy-body = '{ $volumes }' could not be removed. It may be in use. Close any program or window using it and try again. Removing it anyway stops anything still being copied to or from it.
 remove-anyway = Remove Anyway
 # Why a phone or camera did not eject or open; $disk is its name.
-device-problem-no-gio = gio is not installed.
 device-problem-no-answer = '{ $disk }' did not answer.
 eject-problem-failed = Reprise could not eject '{ $disk }'.
 # $detail is the file system's own error text

@@ -186,7 +186,7 @@ fn problem_text(problem: &Problem, host: &str) -> String {
 /// The box text for `problem` disconnecting a share, or opening or ejecting a device, `name`.
 pub(crate) fn gio_problem_text(problem: &Problem, name: &str) -> String {
     match problem {
-        Problem::NoGio => tr!("gio-problem-no-gio"),
+        Problem::NoGio => netshare::gio_missing(),
         Problem::UnknownHost => tr!("gio-problem-unknown-host", name = name),
         Problem::Refused => tr!("gio-problem-refused", name = name),
         Problem::Denied => tr!("gio-problem-denied", name = name),
@@ -781,7 +781,7 @@ pub(crate) mod tests {
                 "Can't find the server 'nosuchhost'. Check the name and the network.",
             ),
             (problem_text(&other("Device busy"), "nas"), "Can't connect to 'nas' (Device busy)."),
-            (gio_problem_text(&Problem::NoGio, "nas"), "gio is not installed."),
+            (gio_problem_text(&Problem::NoGio, "nas"), &netshare::gio_missing()),
             (gio_problem_text(&Problem::NoAnswer, "Pixel 9"), "'Pixel 9' did not answer."),
             (
                 gio_problem_text(&other("Input/output error"), "Pixel 9"),

@@ -311,7 +311,10 @@ fn mode_name(m: Mode) -> String {
 
 fn worded(e: &Error) -> String {
     match e {
-        Error::Missing => tr!("scan-missing"),
+        Error::Missing => {
+            let package = reprisefs::sysinfo::family().pick("sane", "sane-utils");
+            tr!("scan-missing", package = package)
+        }
         Error::Failed(why) => tr!("scan-failed", error = why.as_str()),
         Error::Timeout => tr!("scan-timeout"),
         Error::Cancelled => tr!("scan-cancelled"),
@@ -322,7 +325,7 @@ fn worded(e: &Error) -> String {
 fn camera_problem(p: &Problem) -> String {
     match p {
         Problem::Other(why) => tr!("scan-camera-failed-why", error = why.as_str()),
-        Problem::NoGio => tr!("scan-camera-no-gio"),
+        Problem::NoGio => reprisefs::netshare::gio_missing(),
         Problem::NoAnswer => tr!("scan-camera-no-answer"),
         _ => tr!("scan-camera-failed"),
     }
@@ -675,7 +678,7 @@ mod tests {
         }
         let mut ctx = test_ctx();
         for (list, note) in
-            [(none as fn() -> _, tr!("scan-none-found")), (missing, tr!("scan-missing"))]
+            [(none as fn() -> _, tr!("scan-none-found")), (missing, worded(&Error::Missing))]
         {
             let p = opened(Backend { list, ..FAKE }, &mut ctx);
             let f = form(&p);
@@ -748,7 +751,7 @@ mod tests {
         let worded =
             [Problem::NoGio, Problem::NoAnswer, Problem::NoFolder, Problem::Other("busy".into())]
                 .map(|p| camera_problem(&p));
-        assert_eq!(worded[0], tr!("scan-camera-no-gio"));
+        assert_eq!(worded[0], reprisefs::netshare::gio_missing());
         assert_eq!(worded[1], tr!("scan-camera-no-answer"));
         assert_eq!(worded[2], tr!("scan-camera-failed"));
         assert_eq!(worded[3], tr!("scan-camera-failed-why", error = "busy"));

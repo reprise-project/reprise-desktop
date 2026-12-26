@@ -318,6 +318,7 @@ impl AddWizard {
         }
         let searching = match &self.local {
             None => true,
+            Some(Err(cups::Error::NotRunning)) => return tr!("folder-cups-not-running"),
             Some(Err(e)) if !network_only => return e.text(),
             Some(_) => self.network == Network::Browsing,
         };
