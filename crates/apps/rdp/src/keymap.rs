@@ -136,7 +136,7 @@ pub struct Locks {
     pub num: bool,
 }
 
-const CAPS_LOCK: u32 = 58;
+pub const CAPS_LOCK: u32 = 58;
 const NUM_LOCK: u32 = 69;
 
 /// The evdev keys to tap so that `current` becomes `wanted`.
