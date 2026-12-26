@@ -352,7 +352,6 @@ impl Expectations {
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
         typed_args(&uuid, &digests)?;
-        log::info!("{uuid}: {} values typed in Network Connections", digests.len());
         lock(&self.expected).typed(&uuid, digests, Instant::now());
         Ok(())
     }
@@ -395,7 +394,6 @@ pub fn expect(expected: &Shared, kick: &async_channel::Sender<()>, uuid: &str) -
         log::info!("not expecting {uuid}: no box can open here ({:?})", e.facts);
         return false;
     }
-    log::info!("expecting {uuid}");
     e.expect(uuid, Instant::now());
     drop(e);
     let _ = kick.try_send(());
@@ -2099,19 +2097,15 @@ impl Agent {
         let owners = (names.iter().map(|n| n.as_str()).filter(agent_name)).map(|name| async move {
             let owner = self.host_only.owner_of(bus, name);
             let owner = reprisebus::within(ASK_OTHERS, owner);
-            owner.await.ok().flatten().map(|o| (name, o))
+            owner.await.ok().flatten()
         });
         let owners = futures_util::future::join_all(owners).await;
-        let asks = owners.into_iter().flatten().map(|(name, owner)| async move {
+        let asks = owners.into_iter().flatten().map(|owner| async move {
             let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
             let body = (uuid,);
             let call = bus.call_method(Some(owner.as_str()), path, Some(iface), "Expects", &body);
             let reply = reprisebus::within(ASK_OTHERS, call).await;
-            let yes = reply.and_then(|m| m.body().deserialize::<bool>());
-            if yes.as_ref().is_ok_and(|y| *y) {
-                log::info!("{name} expects {uuid}");
-            }
-            yes.unwrap_or(false)
+            reply.and_then(|m| m.body().deserialize::<bool>()).unwrap_or(false)
         });
         futures_util::future::join_all(asks).await.into_iter().any(|y| y)
     }
@@ -2238,9 +2232,8 @@ impl Agent {
         });
         let prompt = (prompts && watch.is_some()).then_some(stop);
         let out = keyring::save(&self.session, &settings, (owned, typed.as_deref()), prompt).await;
-        match &out {
-            Ok(()) => log::info!("{uuid} save: kept"),
-            Err(e) => log::warn!("{uuid} save: {e}"),
+        if let Err(e) = &out {
+            log::warn!("{uuid} save: {e}");
         }
         out.map_err(Error::Failed)
     }
@@ -2256,9 +2249,8 @@ impl Agent {
         let mut turn = self.turns.take(&uuid);
         turn.wait().await;
         let out = keyring::forget(&self.session, &uuid).await;
-        match &out {
-            Ok(()) => log::info!("{uuid} delete: done"),
-            Err(e) => log::warn!("{uuid} delete: {e}"),
+        if let Err(e) = &out {
+            log::warn!("{uuid} delete: {e}");
         }
         out.map_err(Error::Failed)
     }

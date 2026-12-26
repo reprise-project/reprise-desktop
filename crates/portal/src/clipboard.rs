@@ -239,7 +239,6 @@ impl Clipboard {
                 if matches!(s.clipboard, Access::Off) {
                     s.clipboard = Access::Asked;
                 }
-                log::info!("Clipboard.RequestClipboard {}", session_handle.as_str());
                 Ok(())
             }
             _ => Err(zbus::fdo::Error::Failed(
