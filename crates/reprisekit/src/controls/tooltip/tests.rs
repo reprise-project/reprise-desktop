@@ -284,6 +284,21 @@ fn a_notify_balloon_grows_with_its_body_up_to_the_line_cap() {
     let past = notify_height(&t, &theme, &"x\n".repeat(100_000));
     assert_eq!(at_cap, past);
     assert!(notify_height(&t, &theme, "x") < at_cap);
+    for (lines, last) in [(NOTIFY_BODY_LINES, "x"), (NOTIFY_BODY_LINES + 2, "x...")] {
+        let body = vec!["x"; lines].join("\n");
+        let l = notify_layout(&theme, &t, "Hi", &body, &[], &[], None, false);
+        assert_eq!(l.lines.last().map(String::as_str), Some(last), "{lines} lines");
+    }
+}
+
+#[test]
+fn a_label_wider_than_its_room_wraps_and_keeps_every_word() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let label = "Quarterly report ".repeat(20);
+    let tip = fit_label(&text, &theme, &label, 600);
+    assert!(tip_size(&text, &theme, &tip).0 < 600);
+    assert!(tip.split_whitespace().eq(label.split_whitespace()));
 }
 
 #[test]

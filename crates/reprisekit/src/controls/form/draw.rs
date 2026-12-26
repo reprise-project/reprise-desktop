@@ -653,10 +653,8 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
     let crate::raster::ReportedTip { text: full, at: (x, y) } = c.take_tip()?;
     let s = theme.scale;
     let room = tooltip::shadow_room(theme, c.bounds());
-    let frame = tooltip::tip_size(text, theme, "").0;
     let text = text.lang_of(&full);
-    let lines = crate::text::wrap(text, &full, room.width - 2 - frame, theme.fonts.size_px);
-    let label = (lines.iter()).map(|l| l.as_str()).collect::<Vec<_>>().join("\n");
+    let label = tooltip::fit_label(text, theme, &full, room.width);
     let size = tooltip::tip_size(text, theme, &label);
     let at = tooltip::place((x * s, y * s), size, room, true);
     let tip = tooltip::draw_tip_at(theme, text, &label, c.scale());
