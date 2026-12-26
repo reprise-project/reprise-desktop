@@ -17,7 +17,7 @@ fn the_field_names_the_clicked_files_from_the_focused_one() {
     assert_eq!(field(true, &all[..3]), r#""b.txt" "c.txt" "a.txt""#);
     assert_eq!(field(true, &all), r#""b.txt" "c.txt""#, "a file clicked out starts the walk");
     let folder = field(true, &[(0, bare), (1, CTRL), (2, CTRL)]);
-    assert_eq!(folder, r#""b.txt" "a.txt""#, "a folder stays out");
+    assert_eq!(folder, r#""b.txt" "a.txt""#);
     assert_eq!(field(false, &[(1, bare), (3, CTRL)]), "c.txt", "one file at a time");
 }
 
@@ -227,7 +227,7 @@ fn the_file_name_field_hides_its_selection_without_the_focus() {
     }
     d.focus = Focus::FileName;
     assert!(lit(&d) > 0, "the selection comes back with the focus");
-    assert!(d.filename.all_selected(), "the selection itself is kept");
+    assert!(d.filename.all_selected());
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn open_names_the_row_a_listing_lights() {
     assert_eq!(d.file_name(), "notes.txt", "a typed name outlives the lit row");
     let mut save = multi(DlgMode::Save, false);
     save.set_listing(folder(2, None, vec![file("a.txt")]));
-    assert_eq!(save.file_name(), "", "Save keeps its own name");
+    assert_eq!(save.file_name(), "");
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn a_folder_picked_in_save_leaves_the_typed_name_and_enter_in_the_list_opens_it(
     assert_eq!(d.file_name(), "report.pdf", "kept into the folder");
     let mut open = multi(DlgMode::Open, false);
     open.click(R, entry_hit(0), Mods::default());
-    assert_eq!(open.file_name(), "sub", "Open still names the folder");
+    assert_eq!(open.file_name(), "sub");
 }
 
 #[test]

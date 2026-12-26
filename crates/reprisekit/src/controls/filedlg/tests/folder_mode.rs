@@ -20,9 +20,9 @@ fn folder_mode_has_no_files_of_type_row() {
     );
     d.focus = Focus::FileName;
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
-    assert_eq!(d.focus, Focus::Accept, "Tab goes from File name to Select");
+    assert_eq!(d.focus, Focus::Accept);
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
-    assert_eq!(d.focus, Focus::FileName, "and back");
+    assert_eq!(d.focus, Focus::FileName);
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_keyboard_pick_replaces_a_clicked_folders_name_before_enter() {
 #[test]
 fn folder_mode_accepts_the_open_folder_right_after_listing() {
     let mut d = multi(DlgMode::Folder, false);
-    assert_eq!(d.shell.selection.focus, None, "a folder listing starts with nothing selected");
+    assert_eq!(d.shell.selection.focus, None);
     match d.click(R, Some(Hit::Accept), Mods::default()) {
         Event::Accept(names) => assert_eq!(names, vec!["."]),
         e => panic!("expected Accept, got {e:?}"),

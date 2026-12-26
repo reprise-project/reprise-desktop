@@ -255,7 +255,7 @@ mod tests {
         let sizes = (0..8).map(|i| size(&ACTIVE_DESIGN, i));
         let whole: Vec<Rect> = sizes.map(|(w, h)| Rect::new(0, 0, w, h)).collect();
         let src: Vec<Rect> = p.iter().map(|p| p.src).collect();
-        assert_eq!(src, whole, "every piece shows whole");
+        assert_eq!(src, whole);
         let inactive = place(frame, false, false);
         assert_eq!(
             inactive[TOP_LEFT].dest,
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn a_maximized_window_has_no_shadow() {
         let p = place(Rect::new(0, 0, 1920, 1040), true, true);
-        assert!(p.iter().all(|p| p.dest.is_empty()), "no piece shows");
+        assert!(p.iter().all(|p| p.dest.is_empty()));
     }
 
     #[test]

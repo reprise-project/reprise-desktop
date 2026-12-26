@@ -575,9 +575,9 @@ mod tests {
         let idle = open + Duration::from_secs(60);
         frame(&mut m, idle, None);
         assert_eq!(m.due, None, "a rested pulse asks no frame");
-        assert!(m.rects.is_empty(), "nothing moves");
+        assert!(m.rects.is_empty());
         let stirred = idle + ms(300);
-        assert!(m.stir(stirred, now), "input wakes it");
+        assert!(m.stir(stirred, now));
         assert_eq!(m.due, Some(now), "with a frame at once");
         assert_eq!(m.rects, [OK], "over the button");
         let later = stirred + ms(600);
@@ -586,7 +586,7 @@ mod tests {
         let mut full = Canvas::new(200, 80);
         dialog(&mut full, later, m.pulse);
         assert!(full.take_rests().is_empty(), "no longer resting");
-        assert!(motion == full.pixels, "the motion frame equals a full redraw");
+        assert!(motion == full.pixels);
 
         assert_eq!(m.pulse(None), None, "an inactive window holds no pulse");
         assert!(!m.stir(stirred, now), "and input there asks nothing");

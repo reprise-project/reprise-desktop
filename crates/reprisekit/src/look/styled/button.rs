@@ -160,7 +160,7 @@ mod tests {
             true,
             theme.fonts.size_px,
         );
-        assert!(a == b, "a Classic push button paints the Classic painter");
+        assert!(a == b);
     }
 
     type Flags = (bool, Interaction, bool, bool);
@@ -254,7 +254,7 @@ mod tests {
         let st = theme.look.style().expect("Blue is styled");
         let ink =
             (st.text_color(Part::PushButton, State::Normal)).unwrap_or(theme.colors.button_text);
-        assert!(ink.luminance() > super::LIGHT_INK, "dark Blue's label is light");
+        assert!(ink.luminance() > super::LIGHT_INK);
         let text = TextRenderer::load(&theme.fonts);
         let draw = |focus| {
             let mut c = Canvas::new(75, 23).filled(theme.colors.button_face);
@@ -284,11 +284,7 @@ mod tests {
         let black = blue().colors.button_text;
         let at_rest = inked(&button("Cancel", NORMAL), black);
         assert!(!at_rest.is_empty(), "the label inks button_text");
-        assert_eq!(
-            inked(&button("Cancel", PRESSED), black),
-            at_rest,
-            "the held label inks the same pixels"
-        );
+        assert_eq!(inked(&button("Cancel", PRESSED), black), at_rest);
     }
 
     #[test]

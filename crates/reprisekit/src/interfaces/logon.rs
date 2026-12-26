@@ -375,7 +375,7 @@ mod tests {
         m.take_motion();
         let l = b.laid(&mut m);
         b.whole(&m, &l);
-        assert!(blue::logon::kept_art() > 0, "a drawn screen keeps its backdrop");
+        assert!(blue::logon::kept_art() > 0);
         crate::blue::logon::forget_art();
         assert_eq!(blue::logon::kept_art(), 0);
     }

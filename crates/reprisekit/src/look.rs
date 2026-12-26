@@ -447,10 +447,10 @@ mod tests {
         let (at, first) = (crate::text::fonts_landed(), loaded(font()));
         let again = loaded(font());
         if crate::text::fonts_landed() == at {
-            assert!(Rc::ptr_eq(&first, &again), "kept while nothing lands");
+            assert!(Rc::ptr_eq(&first, &again));
         }
         crate::fontcache::land();
-        assert!(!Rc::ptr_eq(&again, &loaded(font())), "loaded again after a landing");
+        assert!(!Rc::ptr_eq(&again, &loaded(font())));
     }
 
     fn fits_its_room(i: Interface) {
@@ -1108,14 +1108,14 @@ mod tests {
             base().damage(&st, &l, &l)
         };
         let cells = |a: usize, b: usize| Some(l.tasks[a].union(&l.tasks[b]));
-        assert_eq!(damage(&|_| {}), StateDamage::default(), "nothing changed");
+        assert_eq!(damage(&|_| {}), StateDamage::default());
         let lit = damage(&|st| st.task_hot = Some(2));
         assert_eq!(lit.cells, cells(1, 3), "a lit button and its neighbours");
-        assert!(!lit.start, "Start stays");
+        assert!(!lit.start);
         let first = damage(&|st| st.task_hot = Some(0));
         assert_eq!(first.cells, cells(0, 1), "the first button has no neighbour before");
         let clock = damage(&|st| st.clock = "00:01".into());
-        assert_eq!(clock.cells, Some(l.clock), "the clock");
+        assert_eq!(clock.cells, Some(l.clock));
         let start = damage(&|st| st.start_hot = true);
         assert_eq!((start.start, start.cells), (true, None), "Start alone");
         let icon = Some(Arc::new(Canvas::new(1, 1)));
@@ -1284,9 +1284,9 @@ mod tests {
         let mut theme = theme_for(Interface::Blue);
         theme.scale = 2;
         let p = theme.paint();
-        assert!(std::ptr::eq(p.cs, &theme.colors), "Paint borrows the theme's colours");
+        assert!(std::ptr::eq(p.cs, &theme.colors));
         assert!(*p.look == theme.look, "Paint carries the theme's look (Blue)");
-        assert_eq!(p.s, 2, "Paint carries the theme's scale 2");
+        assert_eq!(p.s, 2);
     }
 
     fn windowed_themes() -> Vec<(String, Theme)> {

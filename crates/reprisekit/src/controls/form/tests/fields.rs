@@ -15,7 +15,7 @@ fn moving_the_caret_in_a_field_is_no_change() {
     f.key(Key::Edit(EditKey::Insert('o'.into())));
     let left = |select| Key::Edit(EditKey::Left { select, word: false });
     assert_eq!(f.key(left(true)), Event::Redraw, "a selection");
-    assert_eq!(f.key(left(false)), Event::Redraw, "a caret move");
+    assert_eq!(f.key(left(false)), Event::Redraw);
     assert_eq!(f.key(Key::Edit(EditKey::Delete { word: false })), Event::Changed("find"));
 }
 
@@ -214,8 +214,8 @@ fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
 
     assert_eq!(f.click(Some(h)), Event::Redraw);
     let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
-    assert_eq!(edit.caret(), at, "the click put the caret under the pointer");
-    assert!(!edit.has_selection(), "and dropped the selection");
+    assert_eq!(edit.caret(), at);
+    assert!(!edit.has_selection());
     assert_eq!(f.drag, Some(Drag::Edit(1)), "the press armed a sweep");
 
     let back = 80 + crate::classic::widgets::FIELD_PAD + 10;
@@ -243,7 +243,7 @@ fn a_right_press_focuses_a_field_and_keeps_a_selection_under_it() {
 
     let inside = at(&f, 8);
     assert_eq!(f.right_press(inside), Event::Redraw);
-    assert_eq!(f.focus, Some(1), "the field takes the focus");
+    assert_eq!(f.focus, Some(1));
     assert_eq!(field(&f).0.selection(), 0..5, "a press inside the selection keeps it");
     assert_eq!(f.drag, None, "a right press starts no drag");
 
@@ -252,7 +252,7 @@ fn a_right_press_focuses_a_field_and_keeps_a_selection_under_it() {
         panic!("the press lands in the field");
     };
     f.right_press(outside);
-    assert!(!field(&f).0.has_selection(), "a press off the selection drops it");
+    assert!(!field(&f).0.has_selection());
     assert_eq!(field(&f).0.caret(), i);
 
     let ok = f.hit(20, 50, &t, PX);
@@ -315,7 +315,7 @@ fn read_only_form(text: &str) -> Form {
 fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
     let t = tr();
     let mut f = read_only_form("3F:9A");
-    assert_eq!(f.focus, Some(1), "it still takes the focus");
+    assert_eq!(f.focus, Some(1));
     assert_eq!(f.key(Key::Edit(EditKey::Insert('x'.into()))), Event::Redraw);
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste("pasted"), Event::Redraw);
@@ -484,7 +484,7 @@ fn a_masked_field_reports_a_secret_spot_and_shows_no_preedit() {
     };
     *edit = TextEdit::secret();
     edit.paste("abc", &[]);
-    assert!(f.focused_edit().is_some(), "the edit has the focus");
+    assert!(f.focused_edit().is_some());
     let shot = |preedit| {
         let mut c = Canvas::new(200, 80);
         c.set_preedit(preedit);
@@ -527,10 +527,10 @@ fn a_shown_secret_draws_its_value_and_stays_secret() {
     let end = shown.hit(field.right() - 3, field.y + 10, &t, PX);
     assert_eq!(end.map(|h| h.part), Some(Part::Edit(8)), "a click counts in the value");
     let edit = shown.focused_edit().expect("the field has the focus");
-    assert_eq!(edit.copy_text(), None, "no copy");
+    assert_eq!(edit.copy_text(), None);
     let Control::Edit { edit, .. } = &shown.items[1].control else { unreachable!() };
     assert!(edit.is_secret() && !edit.is_masked());
-    assert!(!edit.can_undo(), "no undo");
+    assert!(!edit.can_undo());
     let mut tree = crate::access::Tree::window("Key", (220, 170));
     shown.access(&mut tree, crate::access::ROOT, &t, PX);
     assert!(
@@ -603,7 +603,7 @@ fn a_disabled_edit_hits_as_body() {
         *enabled = false;
     }
     let dead = f.hit(x, y, &t, PX).expect("the rect is still under the pointer");
-    assert_eq!(dead.item, 1, "the same item is still hit");
+    assert_eq!(dead.item, 1);
     assert_eq!(dead.part, Part::Body);
 }
 

@@ -763,11 +763,7 @@ mod tests {
         assert_eq!(backed(&mut back, &blue, &search), fresh(&blue, &search));
         assert_eq!(backed(&mut back, &blue, &jump), fresh(&blue, &jump));
         assert_ne!(fresh(&red, &home), fresh(&blue, &home));
-        assert_eq!(
-            backed(&mut back, &red, &home),
-            fresh(&red, &home),
-            "another style draws its own frame"
-        );
+        assert_eq!(backed(&mut back, &red, &home), fresh(&red, &home));
     }
 
     fn plain(s: &Settings) -> u32 {
@@ -808,7 +804,7 @@ mod tests {
         let sky_smoked = Settings { material: super::super::Material::Smoked, ..sky };
         assert!(fill(&sky_smoked) >> 24 > frosted_sky >> 24, "Smoked lets less through");
         assert!(fill(&molten) >> 24 < frosted_red >> 24, "Molten lets more through");
-        assert_ne!(fill(&sky_smoked), frosted_sky, "Smoked Sky is not Frosted Sky");
+        assert_ne!(fill(&sky_smoked), frosted_sky);
     }
 
     use crate::pins::fnv;

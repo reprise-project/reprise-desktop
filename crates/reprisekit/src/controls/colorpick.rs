@@ -315,7 +315,7 @@ mod tests {
         let n = tree.get(id).unwrap();
         assert_eq!(n.role(), Role::ColorWell);
         assert_eq!(n.value(), Some("#00140a"));
-        assert_eq!(n.label(), Some("#00140a"), "a reader speaks the name");
+        assert_eq!(n.label(), Some("#00140a"));
         assert_eq!(tree.focus(), id);
     }
 }

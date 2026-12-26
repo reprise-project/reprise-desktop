@@ -308,8 +308,8 @@ fn a_running_glass_form_bar_glints() {
     };
     let mut still = bar(false);
     let mut running = bar(true);
-    assert_eq!(still.take_frame_ask(), None, "a still bar asks nothing");
-    assert!(running.take_frame_ask().is_some(), "a running bar asks");
+    assert_eq!(still.take_frame_ask(), None);
+    assert!(running.take_frame_ask().is_some());
     assert_ne!(running.pixels, still.pixels, "the glint lights the fill");
     crate::pins::check(
         "form/running_bar",

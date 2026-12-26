@@ -112,7 +112,7 @@ mod tests {
         let on: Vec<usize> =
             (0..sv.entries.len()).filter(|&i| !l.cells[i].intersect(&l.body).is_empty()).collect();
         assert!(!on.is_empty());
-        assert_eq!(near[..on.len()], on[..], "the cells on the view lead");
+        assert_eq!(near[..on.len()], on[..]);
         assert!(near.len() < 4 * on.len(), "{} near for {} on", near.len(), on.len());
         assert!(near.iter().all(|&i| {
             let c = l.cells[i];

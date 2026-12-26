@@ -106,7 +106,7 @@ fn a_failed_add_says_why_and_try_again_starts_the_same_finger() {
     assert!(matches!(d.event(form::Event::Pressed(RETRY)), Outcome::Start(Finger::LeftRing)));
     d.refused("Not allowed.".into());
     assert_eq!(lines(&d, TEXT), "Not allowed.");
-    assert_eq!(count(&d), "", "no count once it failed");
+    assert_eq!(count(&d), "");
     assert!(matches!(d.event(form::Event::Pressed(CLOSE)), Outcome::Close));
 }
 

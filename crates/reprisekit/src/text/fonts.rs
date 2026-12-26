@@ -496,7 +496,7 @@ mod tests {
     fn a_face_under_home_is_opened_from_its_bytes() {
         let path = tahoma_under_home("tahoma-bytes.ttf");
         let t = super::super::TextRenderer::from_file(&path, 0).expect("the face opens");
-        assert!(crate::fontcache::held(&path), "the face holds the file's bytes");
+        assert!(crate::fontcache::held(&path));
         assert!(t.measure("Ag", false, 11) > 0);
     }
 

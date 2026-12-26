@@ -148,7 +148,7 @@ fn a_reader_scrolls_a_row_out_of_view_in_without_picking_it() {
     assert!(lv.reveal(3, &lay));
     assert_eq!(lv.top, 3);
     assert!(!lv.reveal(5, &lay), "a row in view stays put");
-    assert_eq!(lv.selection.focus, Some(0), "the pick stays");
+    assert_eq!(lv.selection.focus, Some(0));
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     lv.access(&lay, &mut tree, ROOT, "list", "List");
     let list = tree.get(ROOT).unwrap().children()[1];
     assert_eq!(tree.get(list).unwrap().role(), Role::ListBox, "after the header");
-    assert_eq!(tree.find(Role::ListBox, "List"), Some(list), "the list's name");
+    assert_eq!(tree.find(Role::ListBox, "List"), Some(list));
     let node = tree.get(list).unwrap();
     let rows = node.children();
     assert_eq!(rows.len(), n + 2, "the rows in view, the one cut by the edge and the focused row");
@@ -643,7 +643,7 @@ fn a_blue_header_lights_the_column_the_pointer_is_on() {
     let (rest, _, _) = band(&lv);
     lv.header.motion(Some(1));
     let (left, lit, _) = band(&lv);
-    assert_eq!(left, rest, "the other column stays at rest");
+    assert_eq!(left, rest);
     assert_ne!(lit, rest, "the lit column's band");
     assert!((lit >> 16 & 0xFF) > (lit & 0xFF) + 0x40, "the lit column's band is orange");
     lv.header.press(Some(1), false);
@@ -1413,7 +1413,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     crate::pins::check("listview_note", &got);
     let mut full = view(1);
     full.note = Some(msg.into());
-    assert_eq!(render(&full, r).0.pixels, render(&view(1), r).0.pixels, "a row hides the note");
+    assert_eq!(render(&full, r).0.pixels, render(&view(1), r).0.pixels);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("Network Connections", (300, 120));
     lv.access(&lay, &mut tree, access::ROOT, "list", "List");
@@ -1671,7 +1671,7 @@ fn a_title_wiggled_less_than_the_move_distance_is_still_a_click() {
     lv.header.press(Some(1), false);
     lv.press_header(1, 80);
     assert!(!lv.drag_header(&lay, 80 + MOVE_PX - 1), "a wiggle draws nothing new");
-    assert_eq!(lv.header.release(), Some(1), "the release on it clicks");
+    assert_eq!(lv.header.release(), Some(1));
     assert_eq!(lv.drop_header(), None);
     assert_eq!(lv.moving, None);
 }
@@ -1785,7 +1785,7 @@ fn a_drop_edge_scrolled_just_out_of_the_header_marks_the_header_end() {
     let marked: Vec<i32> = (head.x..head.right())
         .filter(|&x| (head.y..head.bottom()).all(|y| c.get(x, y) == ink))
         .collect();
-    assert_eq!(marked, [head.x, head.x + 1], "the mark at the header's left end");
+    assert_eq!(marked, [head.x, head.x + 1]);
 }
 
 #[test]

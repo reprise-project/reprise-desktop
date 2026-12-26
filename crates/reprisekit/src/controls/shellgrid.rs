@@ -771,7 +771,7 @@ mod tests {
         let r = Rect::new(0, 0, 2 * EXPECTED_TILE_PITCH.0 + 2 * FIELD_PAD, 400);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         assert_eq!(lay.headers.len(), 2);
-        assert_eq!(lay.headers[0].width, lay.body.width, "full body width");
+        assert_eq!(lay.headers[0].width, lay.body.width);
         assert_eq!(lay.headers[0].height, GROUP_HEADER_H);
         assert_eq!(lay.headers[0].y, lay.body.y, "the first one opens the body");
         assert_eq!(lay.cells[0].y, lay.headers[0].bottom());
@@ -781,11 +781,7 @@ mod tests {
             "one tile row plus a header"
         );
         assert_eq!(lay.cells[1].y, lay.headers[1].bottom());
-        assert_eq!(
-            lay.cells[1].x,
-            lay.body.x + EXPECTED_GROUP_INDENT,
-            "a group starts a new row, indented"
-        );
+        assert_eq!(lay.cells[1].x, lay.body.x + EXPECTED_GROUP_INDENT);
         assert_eq!(lay.headers[1].x, lay.body.x, "the header keeps the edge");
     }
 

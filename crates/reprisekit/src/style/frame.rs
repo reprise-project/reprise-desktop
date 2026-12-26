@@ -471,11 +471,11 @@ mod tests {
             (title_span(&g, 1, 0).1, g)
         };
         let (end, g) = span(Chrome::DIALOG);
-        assert_eq!(end, g.button_rect(CaptionButton::Close).x, "a dialog's title ends at Close");
+        assert_eq!(end, g.button_rect(CaptionButton::Close).x);
         let (end, g) = span(Chrome::HELP_DIALOG);
-        assert_eq!(end, g.help_box().x, "a help dialog's title ends at its ? box");
+        assert_eq!(end, g.help_box().x);
         let (end, g) = span(Chrome::WINDOW);
-        assert_eq!(end, g.buttons[0].x, "a window's title ends at Minimize");
+        assert_eq!(end, g.buttons[0].x);
     }
 
     #[test]
@@ -528,8 +528,8 @@ mod tests {
         let ink = |px: &[u32]| -> u64 { px.iter().map(|&p| u64::from((p >> 8) & 0xFF)).sum() };
         let (off, mild, strong) =
             (draw(Contrast::Off), draw(Contrast::Mild), draw(Contrast::Strong));
-        assert!(ink(&mild) < ink(&off), "mild inks darker than off");
-        assert!(ink(&strong) < ink(&mild), "strong inks darker than mild");
+        assert!(ink(&mild) < ink(&off));
+        assert!(ink(&strong) < ink(&mild));
     }
 
     #[test]
@@ -824,10 +824,7 @@ mod tests {
         let close = glass_glow(Glow::lit(Some(CaptionButton::Close))).1;
         let mut want = rest.clone();
         want.mix_all(&[(&max, 0.25), (&close, 0.75)], g.group.unwrap());
-        assert_eq!(
-            two.pixels, want.pixels,
-            "the strip moves a quarter toward lit maximize and three quarters toward lit close"
-        );
+        assert_eq!(two.pixels, want.pixels);
         let pressed = FrameState {
             glow: Glow([0.0, 0.25, 0.75]),
             pressed: Some(CaptionButton::Close),
@@ -874,11 +871,7 @@ mod tests {
         let at = |glow: Glow| draw(&g, &FrameState { glow, ..state(true, false) });
         let mut want = at(Glow::default());
         want.mix(&at(Glow::lit(Some(CaptionButton::Minimize))), g.buttons[0], 0.5);
-        assert_eq!(
-            at(Glow([0.5, 0.0, 0.0])).pixels,
-            want.pixels,
-            "minimize is its rest and lit frames mixed half way, over the caption"
-        );
+        assert_eq!(at(Glow([0.5, 0.0, 0.0])).pixels, want.pixels);
     }
 
     fn glass_title_face() -> bool {

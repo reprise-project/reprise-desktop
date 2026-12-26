@@ -701,11 +701,7 @@ mod tests {
         let open = l.items[1];
         let open_w = text.measure("Open", false, 11);
         assert_eq!(open.main.width, PAD + open_w + SPLIT_GAP);
-        assert_eq!(
-            open.drop.map(|d| (d.x, d.width)),
-            Some((open.main.right(), SPLIT_DROP_W)),
-            "a split command's drop part follows its label"
-        );
+        assert_eq!(open.drop.map(|d| (d.x, d.width)), Some((open.main.right(), SPLIT_DROP_W)));
         assert_eq!(
             SPLIT_GAP + (SPLIT_DROP_W - ARROW_W) / 2,
             ARROW_GAP,
@@ -732,7 +728,7 @@ mod tests {
         assert_eq!(bar.folded(&l), 2..4, "the last commands fold first");
         let more = l.more.expect("»");
         assert_eq!(more.x, need(2), "» follows the last shown command");
-        assert_eq!(more.right() + CLEAR, l.views.unwrap().0.x, "» stays clear of Views");
+        assert_eq!(more.right() + CLEAR, l.views.unwrap().0.x);
         assert_eq!(laid(&bar, w - 1, &cm).items.len(), 1, "a px less folds Open too");
         assert_eq!(l.help.unwrap().right(), w - TRAIL, "the right end always shows");
         assert_eq!(hit(&bar, &l, more.x + 2, 10), Some(Hit::More));
@@ -793,7 +789,7 @@ mod tests {
         let mut t = Tree::window("Explorer", (700, 31));
         access(&bar, &l, &mut t, access::ROOT, "cmd");
         let help = t.find(Role::Button, &tr!("commandbar-help")).expect("help node");
-        assert!(t.get(help).unwrap().is_disabled(), "a reader hears it greyed");
+        assert!(t.get(help).unwrap().is_disabled());
     }
 
     #[test]
@@ -975,7 +971,7 @@ mod tests {
         let l = laid(&bar, least, &ControlMetrics::CLASSIC);
         assert_eq!(l.more.unwrap().right() + CLEAR, l.room.unwrap().x, "» meets the room");
         let l = laid(&bar, least - 1, &ControlMetrics::CLASSIC);
-        assert_eq!(l.room, None, "a pixel narrower, the room goes");
+        assert_eq!(l.room, None);
         let (more, help) = (l.more.expect("»"), l.help.unwrap());
         assert!(
             more.x >= LEAD && more.right() + CLEAR <= help.x,

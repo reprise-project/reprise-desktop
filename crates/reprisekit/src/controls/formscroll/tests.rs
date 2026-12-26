@@ -109,7 +109,7 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
     assert!(fs.wheel(&mut f, 1000));
     assert_eq!(fs.offset().1, CHECK.bottom() + HANG - 102, "the range ends under the last control");
     assert_eq!(rect(&f, "check").bottom(), 102 - HANG);
-    assert_eq!(rect(&f, "ok").y, 109, "the buttons stay");
+    assert_eq!(rect(&f, "ok").y, 109);
     assert!(!fs.wheel(&mut f, 1), "at the end");
 
     refit(&mut f, &mut fs, (200, 191));

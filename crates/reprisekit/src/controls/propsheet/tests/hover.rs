@@ -39,7 +39,7 @@ fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     let open = s.layout(&text, px).tabs[0];
     let (ox, oy) = (open.x + 5, open.y + 5);
     assert_eq!(s.motion(ox, oy, s.hit(ox, oy, &text, px)), Event::Redraw);
-    assert_eq!(s.tabs.lit_tab(), None, "the open tab does not light");
+    assert_eq!(s.tabs.lit_tab(), None);
     s.motion(x, y, s.hit(x, y, &text, px));
     assert_eq!(s.leave(), Event::Redraw);
     assert_eq!(s.tabs.lit_tab(), None);

@@ -12,7 +12,7 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
         ..crate::glass::Settings::default()
     };
     let s = crate::glass::style(&other);
-    assert!(s.taskbar.orb_rise.is_some(), "an orb at intensity 80");
+    assert!(s.taskbar.orb_rise.is_some());
     let (c, _) = glass_bar_in(&s, 40, "", None);
     let (d, _) = glass_bar("", None);
     assert_ne!(c.get(26, 25), d.get(26, 25), "the orb takes the glass colour");
@@ -42,7 +42,7 @@ fn grown_clock_rows(pct: u32, height: i32) -> (Vec<i32>, TaskbarLayout) {
 #[test]
 fn a_clock_whose_two_lines_outgrow_the_bar_keeps_to_one() {
     let g = theme_for(Interface::Glass).with_text_size(200).line_growth();
-    assert!(g > 0, "200% text grows a line");
+    assert!(g > 0);
     let short = 28 + g;
     let (rows, l) = grown_clock_rows(200, short);
     assert_eq!(l.clock_lines, None, "two 200% lines need more than {short} px");
@@ -227,11 +227,7 @@ fn every_variant_sets_the_start_label_and_the_clock_as_blue_does() {
         assert_eq!(s.start_text, want, "{v:?}: the Start label");
         assert_eq!(s.taskbar, blue.taskbar, "{v:?}: the clock box and tray");
     }
-    assert_eq!(
-        style_for(Variant::Ember).start_text.shadow,
-        Some(Color::rgb(0x00, 0x00, 0x00)),
-        "ember's label casts a black shadow"
-    );
+    assert_eq!(style_for(Variant::Ember).start_text.shadow, Some(Color::rgb(0x00, 0x00, 0x00)));
 }
 
 #[test]

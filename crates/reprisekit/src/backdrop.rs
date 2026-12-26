@@ -158,7 +158,7 @@ mod tests {
         let dim = Dim { knee: 0.4, keep: 0.25 };
         let b = [0.2, 0.3, 0.5];
         assert_eq!(dim.over(b), b, "under the knee");
-        assert_eq!(Dim::NONE.over([1.0; 3]), [1.0; 3], "no dim");
+        assert_eq!(Dim::NONE.over([1.0; 3]), [1.0; 3]);
         let white = dim.over([1.0; 3]);
         assert!(white.iter().all(|v| (v - 0.55).abs() < 1e-6), "{white:?}");
         let sky = dim.over([0.6, 0.8, 1.0]);

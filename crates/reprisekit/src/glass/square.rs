@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(c.get(1, 1), c.get(7, 1), "the light line runs into the corner");
         assert_eq!(s.glass.unwrap().corner, &[] as &[i32], "the backdrop is square");
         let rounded = style(&Settings::default());
-        assert_eq!(rounded.glass.unwrap().corner, super::super::CORNER, "Rounded keeps its own");
+        assert_eq!(rounded.glass.unwrap().corner, super::super::CORNER);
     }
 
     /// Columns `x0..x1` holding a dark title's ink: opaque, near black pixels, which the

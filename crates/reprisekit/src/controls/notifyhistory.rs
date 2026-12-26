@@ -1269,7 +1269,7 @@ mod tests {
             tip.y <= row.bottom() && tip.bottom() > row.bottom() + 2 * ll.row_h,
             "two lines and more under the row: {tip:?} under {row:?}"
         );
-        assert!(tip.right() <= ll.inner.right() && tip.x >= ll.inner.x, "inside the list");
+        assert!(tip.right() <= ll.inner.right() && tip.x >= ll.inner.x);
         let mut short = sample();
         short.hover(Some(Hit::List(grouplist::Hit::Row(1))));
         let picked = draw(&theme, &text, &short).differing_rect(&draw(&theme, &text, &sample()));
@@ -1391,7 +1391,7 @@ mod tests {
 
         h.hover(Some(Hit::Action(1, 1)));
         let tipped = draw(&theme, &text, &h);
-        assert_eq!(h.tip.get(), None, "the row shows no tip");
+        assert_eq!(h.tip.get(), None);
         let tip = tipped.differing_rect(&plain);
         assert!(
             tip.y >= later.bottom() - 1 && tip.height < 2 * cm.text.len(ROW_H),
@@ -1742,7 +1742,7 @@ mod tests {
         h.press(press);
         assert!(h.holding());
         assert!(h.drag(x + 200, sb.bottom() + 40, &cm), "off the bar it still steers");
-        assert_eq!(h.list.top, last, "the last row shows");
+        assert_eq!(h.list.top, last);
         assert_eq!(h.release(hit(&h, x, y, &cm)), Event::None);
         assert!(!h.holding());
         assert!(!h.drag(x, y, &cm), "released: the list stays");
@@ -1996,7 +1996,7 @@ mod tests {
     #[test]
     fn do_not_disturb_flips_on_the_release_over_it() {
         let mut h = History::new();
-        assert_eq!(h.press(Hit::Dnd), Event::Redraw, "the press holds it");
+        assert_eq!(h.press(Hit::Dnd), Event::Redraw);
         assert_eq!(h.pointer.of(Hit::Dnd), Interaction::Pressed);
         assert!(!h.dnd, "the press waits for the release");
         assert_eq!(h.release(Hit::Dnd), Event::Dnd);
@@ -2179,9 +2179,9 @@ mod tests {
         let row = Rect::new(10, 0, 300, 18);
         let (b, trail) = action_parts(row, 3, TextUnits::ONE);
         assert!(trail <= 300 * 3 / 5, "trail {trail}");
-        assert!(b[0].x >= row.right() - trail, "inside the trail");
+        assert!(b[0].x >= row.right() - trail);
         assert_eq!(b[1].x - b[0].right(), ROW_BUTTON_GAP);
-        assert!(b.iter().all(|r| r.width == b[0].width), "equal widths");
+        assert!(b.iter().all(|r| r.width == b[0].width));
         let (b, _) = action_parts(Rect::new(0, 0, 760, 36), 2, TextUnits::new(22, 11));
         assert_eq!(b[0].width, 2 * ROW_BUTTON_W, "a roomy row's buttons grow with the text");
 

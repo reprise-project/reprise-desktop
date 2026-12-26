@@ -486,7 +486,7 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome);
     let with_close = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
     let help = g.help_box();
-    assert_eq!(help, with_close.help_box(), "the ? box stays where it was");
+    assert_eq!(help, with_close.help_box());
     let st = FrameState::titled("Run", true);
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Hot);

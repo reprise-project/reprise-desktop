@@ -285,7 +285,7 @@ mod tests {
         let (t, focus) = build(&p);
         assert_eq!(t.get(focus).unwrap().role(), Role::Menu, "nothing lit");
         assert_eq!(t.get(focus).unwrap().label(), Some("Start Menu"));
-        assert!(!t.nodes().any(|(_, n)| n.role() == Role::SearchInput), "no search field");
+        assert!(!t.nodes().any(|(_, n)| n.role() == Role::SearchInput));
         let all = t.find(Role::Menu, &all_programs()).expect("the cascade row is a menu");
         assert_eq!(t.get(all).unwrap().has_popup(), Some(HasPopup::Menu));
         assert!(t.find(Role::Button, &log_off()).is_some());

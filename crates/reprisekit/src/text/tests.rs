@@ -403,7 +403,7 @@ fn mono_mode_yields_solid_pixels() {
     // `blit_mask` thresholds when antialias is off, so the coverage FreeType returned must
     // itself be bilevel.
     let cache = r.cache.borrow();
-    assert!(!cache.is_empty(), "expected rasterized glyphs");
+    assert!(!cache.is_empty());
     for g in cache.values() {
         assert!(g.bitmap.iter().all(|&b| b == 0 || b == 255), "mono coverage has a blended byte");
     }
@@ -1052,7 +1052,7 @@ fn families_are_sorted_each_once() {
     sorted.sort_by_cached_key(|n| crate::names::natural_key(n));
     sorted.dedup();
     assert_eq!(all, sorted);
-    assert!(all.iter().all(|n| !n.starts_with('.')), "no dot family");
+    assert!(all.iter().all(|n| !n.starts_with('.')));
 }
 
 #[test]

@@ -1031,7 +1031,7 @@ mod tests {
         }
         assert_eq!(dm.band_ink, lm.band_ink);
         assert!(l(dm.places) > l(d.system.window), "the places column stands above the programs");
-        assert!(dm.places_ink.contrast(dm.places) >= 4.5, "a place reads");
+        assert!(dm.places_ink.contrast(dm.places) >= 4.5);
         let rule = l(dm.rule);
         assert!(rule > l(d.system.window) && rule < l(d.system.gray_text), "a faint rule");
     }
@@ -1040,7 +1040,7 @@ mod tests {
     fn tips_stand_above_the_window_and_the_welcome_screen_goes_deeper() {
         let (light, d) = (&NAVY, navy());
         let s = &d.system;
-        assert!(l(s.info_bk) > l(s.window) + 0.05, "a tip stands off the window");
+        assert!(l(s.info_bk) > l(s.window) + 0.05);
         assert!(s.info_text.contrast(s.info_bk) >= 7.0);
         for (what, a, b) in [
             ("band", light.welcome_band, d.welcome_band),

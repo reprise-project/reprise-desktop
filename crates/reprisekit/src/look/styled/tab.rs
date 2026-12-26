@@ -94,7 +94,7 @@ mod tests {
         classic::widgets::draw_tab(&mut b, &text, &theme.paint(), r, "Tab", true, page, px);
         draw_page(&mut a, &theme.paint(), page);
         classic::widgets::draw_page(&mut b, &theme.paint(), page);
-        assert!(a == b, "a Classic look paints the Classic painter");
+        assert!(a == b);
     }
 
     #[test]

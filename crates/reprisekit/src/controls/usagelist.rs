@@ -172,8 +172,8 @@ mod tests {
         let narrow = layout(&rows, &text, 11, (0, 0), 60, SPACING);
         assert_eq!(wide[1].aside.y, wide[1].name.y, "the aside fits beside");
         assert_eq!(wide[1].lines.len(), 1);
-        assert!(narrow[1].aside.y > narrow[1].name.y, "the aside drops");
-        assert!(narrow[1].lines.len() > 1, "the lines wrap");
+        assert!(narrow[1].aside.y > narrow[1].name.y);
+        assert!(narrow[1].lines.len() > 1);
         for (r, _) in &narrow[1].lines {
             assert!(r.right() <= narrow[1].share.x, "a line stays clear of the share");
         }

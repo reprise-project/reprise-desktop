@@ -420,7 +420,7 @@ mod tests {
         );
         let mut t = Tree::window("Explorer", (400, 400));
         let pane = access(&bar(), &lay, &mut t, access::ROOT);
-        assert_eq!(t.get(pane).map(|n| n.children().len()), Some(0), "no close box");
+        assert_eq!(t.get(pane).map(|n| n.children().len()), Some(0));
     }
 
     #[test]

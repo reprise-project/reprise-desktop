@@ -129,7 +129,7 @@ fn a_two_line_check_box_label_is_one_control() {
     f.access(&mut tree, ROOT, &text, PX);
     assert!(tree.find(Role::CheckBox, "First line second line").is_some());
     let boxes = tree.nodes().filter(|(_, n)| n.role() == Role::CheckBox);
-    assert_eq!(boxes.count(), 1, "one check box node");
+    assert_eq!(boxes.count(), 1);
     let hit = f.hit(10 + 16 + 4, 20 + 13 + 4, &text, PX);
     assert_eq!(hit.map(|h| (h.item, h.part)), Some((0, Part::Body)));
 }
@@ -563,7 +563,7 @@ fn a_named_picture_is_an_image_node_and_an_unnamed_one_is_left_out() {
     f.access(&mut tree, ROOT, &tr(), PX);
     assert!(tree.find(Role::Image, "Test folder").is_some());
     let images = tree.nodes().filter(|(_, n)| n.role() == Role::Image);
-    assert_eq!(images.count(), 1, "one image node");
+    assert_eq!(images.count(), 1);
 }
 
 #[test]

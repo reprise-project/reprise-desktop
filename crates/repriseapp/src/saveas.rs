@@ -266,7 +266,7 @@ mod tests {
         while !woke && std::time::Instant::now() < until {
             events.dispatch(Some(std::time::Duration::from_secs(1)), &mut woke).unwrap();
         }
-        assert!(woke, "the worker's end wakes the loop");
+        assert!(woke);
         assert_eq!(w.ended(), Some(Err("The picture stopped encoding before it was done.".into())));
     }
 }

@@ -314,7 +314,7 @@ fn f4_drops_the_type_list_and_edits_the_address_elsewhere() {
     d.focus = Focus::FileType;
     assert!(d.shortcut(r, f4, false, false, false).is_none());
     key(&mut d, form::Key::Drop);
-    assert!(d.filetype.open.is_some(), "the type list drops");
+    assert!(d.filetype.open.is_some());
     assert!(!d.chrome.nav.crumbs.editing());
     key(&mut d, form::Key::Escape);
     d.focus = Focus::Shell;
@@ -432,7 +432,7 @@ fn searching_twenty_thousand_entries_copies_no_thumbnail() {
     typed(&mut d, "pg");
     let shown = names(&d);
     assert_eq!(shown.len(), 10_000);
-    assert!(shown.iter().all(|n| n.starts_with("photo")), "only the photos");
+    assert!(shown.iter().all(|n| n.starts_with("photo")));
     assert_eq!(copied(&d, late), 0, "the narrowed thumbnails are the listed ones");
     let at = |d: &FileDlg| d.entries().iter().find(|e| e.name == late).map(pixels);
     assert_eq!(at(&d), Some(arrived), "a thumbnail that came mid-search stays");
@@ -581,7 +581,7 @@ fn results_show_in_details_and_the_folder_s_view_comes_back_after() {
     let serial = search(&mut d, "plan");
     assert!(d.set_found(serial, plan_results()));
     assert_eq!(d.view(), Mode::Details);
-    assert_eq!(d.remembered().mode, Mode::Icons, "the folder's view is kept");
+    assert_eq!(d.remembered().mode, Mode::Icons);
     assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
     assert_eq!(d.view(), Mode::Icons);
     for picked in [Mode::List, Mode::Details] {
@@ -799,7 +799,7 @@ fn tab_walks_the_chrome_then_the_band() {
     );
     assert!(d.chrome.nav.crumbs.editing(), "Tab into the address edits it");
     key(&mut d, form::Key::Tab { back: false });
-    assert!(!d.chrome.nav.crumbs.editing(), "and out of it ends the edit");
+    assert!(!d.chrome.nav.crumbs.editing());
 }
 
 #[test]
@@ -879,7 +879,7 @@ fn a_live_look_switch_relayouts_and_keeps_the_dialogs_state() {
     assert!(d.context.is_some());
     let blue = crate::interfaces::theme_for(Interface::Blue);
     assert!(d.follow_look(&blue.paint()));
-    assert!(d.context.is_none(), "menus close");
+    assert!(d.context.is_none());
     assert_eq!(d.client(), CLIENT, "at its opening size it takes Classic's");
     assert_eq!((d.folder(), d.file_name(), d.view()), (Some(DOCS), "notes.txt", Mode::Tiles));
     assert_eq!(d.shell.selection.single(), Some(2));
@@ -1103,11 +1103,11 @@ fn a_file_name_pick_settles_once_and_a_middle_press_pastes_at_the_press() {
     d.filename.set_selection(6, 6);
     shift_home(&mut d);
     assert_eq!(d.settle_pick().as_deref(), Some("report"));
-    assert_eq!(d.settle_pick(), None, "a pick is offered once");
+    assert_eq!(d.settle_pick(), None);
     let inner = d.name_inner(&text, 12, client(&d));
     d.focus = Focus::Search;
     assert!(middle(&mut d, &text, (inner.x + 1, mid(inner).1)));
-    assert_eq!(d.focus, Focus::FileName, "the press takes the keyboard");
+    assert_eq!(d.focus, Focus::FileName);
     assert!(d.paste("final-"));
     assert_eq!(d.file_name(), "final-report.pdf");
 }

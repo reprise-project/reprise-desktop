@@ -2189,7 +2189,7 @@ mod tests {
         let long = "Reasdfghijklmnop";
         let edit = TextEdit::new(long, false);
         let lay = edit_layout(&theme, &t, &edit, Cell::square(CELL));
-        assert!(lay.rect.right() > CELL, "the box overflows the cell");
+        assert!(lay.rect.right() > CELL);
         let c = draw_cell(
             &theme,
             &t,
@@ -2901,6 +2901,6 @@ mod tests {
         );
         let field = tree.get(focus).expect("the rename field");
         assert_eq!(field.role(), Role::TextInput);
-        assert_eq!(field.bounds(), Some(access::bounds(r)), "the field covers the box it is given");
+        assert_eq!(field.bounds(), Some(access::bounds(r)));
     }
 }

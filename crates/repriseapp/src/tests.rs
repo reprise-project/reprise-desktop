@@ -278,8 +278,7 @@ fn a_start_reprise_takes_carries_no_token() {
     let asked = asked.expect("asked Reprise");
     assert_eq!(
         asked,
-        reprisebus::tray::Start { argv: vec!["true".into()], by_key: true, ..Default::default() },
-        "the command line and the key, no token"
+        reprisebus::tray::Start { argv: vec!["true".into()], by_key: true, ..Default::default() }
     );
 }
 
@@ -1065,7 +1064,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(at200.size, (1088, 976));
 
     let back = at200.refitted(min100, None, Some((948, 532)), 100);
-    assert_eq!(back.size, (996, 576), "100% gives back the size the user gave");
+    assert_eq!(back.size, (996, 576));
     let back = back.configured(ask(1088, 976), Some((1904, 1002)), false, false);
     assert_eq!(back.size, (996, 576));
     assert_eq!(back.given, None);
@@ -1472,7 +1471,7 @@ fn an_interface_switch_leaves_a_window_held_by_its_bounds_at_the_size_a_fresh_op
         }
     }
     let there_and_back = switched(switched(settings_opened(CLASSIC), GLASS), CLASSIC);
-    assert_eq!(there_and_back.size, (568, 486), "Glass back to Classic");
+    assert_eq!(there_and_back.size, (568, 486));
 }
 
 #[test]
@@ -1769,7 +1768,7 @@ fn a_panicking_step_rescues_its_data_before_the_panic_goes_on() {
             |s| s.push("rescued"),
         )
     }));
-    assert!(out.is_err(), "the panic carries on past the rescue");
+    assert!(out.is_err());
     assert_eq!(saved, ["typed", "rescued"]);
 }
 

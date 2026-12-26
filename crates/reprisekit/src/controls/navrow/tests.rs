@@ -103,7 +103,7 @@ fn back_is_greyed_with_no_place_behind_and_the_clear_button_empties_the_search()
     let (text, cm) = (stub(), cm());
     let back = Hit::Buttons(navbuttons::Hit::Back);
     assert_eq!(nr.press(back, Click::single(0, 0), false, &l, &text, PX, &cm), Event::Redraw);
-    assert_eq!(nr.held(), None, "a greyed Back holds nothing");
+    assert_eq!(nr.held(), None);
     let recent = Hit::Buttons(navbuttons::Hit::Recent);
     assert_eq!(
         nr.press(recent, Click::single(0, 0), false, &l, &text, PX, &cm),

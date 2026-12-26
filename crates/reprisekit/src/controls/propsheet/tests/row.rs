@@ -217,7 +217,7 @@ fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_
 
     let lay = row(&s, &text);
     let (x, y) = (lay.search.x + 1, lay.search.y + lay.search.height / 2);
-    assert_eq!(s.hit(x, y, &text, 11), Some(Hit::Row), "the search is the row's");
+    assert_eq!(s.hit(x, y, &text, 11), Some(Hit::Row));
     assert!(s.row_middle_press(x, y, &text, 11));
     assert!(s.search_focused, "the search took the keyboard");
     assert!(!s.editing_address(), "the address left edit mode");
@@ -306,11 +306,7 @@ fn esc_in_the_address_under_a_picked_link_hands_the_keyboard_to_ok() {
     }
     assert!(s.editing_address(), "past greyed Apply into the address");
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
-    assert_eq!(
-        (focused(&s), s.resting_link()),
-        (Some(OK), Some(0)),
-        "Esc lands on OK, the link still picked"
-    );
+    assert_eq!((focused(&s), s.resting_link()), (Some(OK), Some(0)));
     s.row_key(keysym::F4, false, false, false);
     tab(&mut s, true);
     assert_eq!(
@@ -330,7 +326,7 @@ fn ctrl_e_takes_the_search_field_and_esc_leaves_it() {
     assert_eq!(s.key(form::Key::Escape, None), Event::Search, "Esc empties it");
     assert!(s.search_focused);
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
-    assert!(!s.search_focused, "Esc again leaves it");
+    assert!(!s.search_focused);
     assert_eq!(focused(&s), Some("check"));
 }
 

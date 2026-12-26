@@ -296,7 +296,7 @@ pub(crate) mod tests {
         let play = tree.find(Role::Button, "Play").expect("Play, as it is paused");
         assert_eq!(tree.focus(), play);
         let next = tree.find(Role::Button, "Next").unwrap();
-        assert!(tree.get(next).unwrap().is_disabled(), "Next greys");
+        assert!(tree.get(next).unwrap().is_disabled());
         let text = (tree.nodes()).find(|(_, n)| n.value() == Some("Night Drive, The Examples"));
         assert!(text.is_some_and(|(_, n)| n.role() == Role::Label));
         let group = tree.find(Role::Group, "Now playing").expect("the strip's group");

@@ -113,7 +113,7 @@ fn tab_walks_the_address_then_the_search_then_leaves_the_row() {
     assert_eq!(n.key(&key(keysym::TAB)), Some(Out::Redraw));
     assert_eq!(n.focus(), Some(Focus::Search));
     assert!(!n.row.crumbs.editing(), "the crumbs come back");
-    assert_eq!(n.key(&key(keysym::TAB)), None, "Tab leaves the row");
+    assert_eq!(n.key(&key(keysym::TAB)), None);
     assert_eq!(n.focus(), None);
     assert!(n.tab(true), "Shift+Tab comes in at the search");
     assert_eq!(n.focus(), Some(Focus::Search));
@@ -306,7 +306,7 @@ fn a_shift_press_and_a_drag_select_in_the_search_and_the_address() {
     let (x, y) = start;
     let up = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     n.pointer(&up, &l, &ctx);
-    assert_eq!(sweep(&mut n, start.0), None, "the button is up");
+    assert_eq!(sweep(&mut n, start.0), None);
 
     n.key(&alt('d' as u32));
     let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());

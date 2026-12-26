@@ -72,7 +72,7 @@ fn a_command_runs_on_its_release_over_it_and_not_off_it() {
     let l = laid(&b, 600);
     let (x, y) = centre(l.items[1].main);
     assert_eq!(b.pointer(&press(x, y), &l), Out::Redraw);
-    assert_eq!(b.bar.pressed, Some(Hit::Item(1)), "held");
+    assert_eq!(b.bar.pressed, Some(Hit::Item(1)));
     assert_eq!(b.pointer(&release(x, y), &l), Out::Run(11));
     assert_eq!(b.bar.pressed, None);
     b.pointer(&press(x, y), &l);
@@ -186,7 +186,7 @@ fn a_closed_menu_leaves_its_button_unlit_until_the_pointer_comes_back() {
     b.pointer(&press(x, y), &l);
     assert_eq!(b.bar.hot, Some(Hit::More));
     b.menu_closed();
-    assert_eq!(b.bar.hot, None, "» is unlit once its menu closes");
+    assert_eq!(b.bar.hot, None);
     assert_eq!(b.pointer(&PointerInput::Motion { x, y }, &l), Out::Redraw);
     assert_eq!(b.bar.hot, Some(Hit::More), "the pointer over » lights it again");
 }

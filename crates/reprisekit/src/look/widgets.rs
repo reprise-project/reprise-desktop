@@ -1686,7 +1686,7 @@ mod tests {
             (c, t)
         };
         let idle = draw(Interaction::Idle);
-        assert!(draw(Interaction::Hot) == idle, "Hot draws as Idle");
+        assert!(draw(Interaction::Hot) == idle);
         let (held, thumb) = draw(Interaction::Pressed);
         assert!(thumb != idle.1, "a held thumb speckles");
         let boxes = Rect::new(2, 2, 29, 13);
@@ -1713,7 +1713,7 @@ mod tests {
             );
             c
         };
-        assert!(button(Interaction::Hot) == button(Interaction::Idle), "a hot button is at rest");
+        assert!(button(Interaction::Hot) == button(Interaction::Idle));
         let mut pushed = Canvas::new(80, 30);
         classic::widgets::draw_button(
             &mut pushed,
@@ -1727,7 +1727,7 @@ mod tests {
             false,
             px,
         );
-        assert!(button(Interaction::Pressed) == pushed, "a held button is pushed");
+        assert!(button(Interaction::Pressed) == pushed);
     }
 
     #[test]

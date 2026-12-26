@@ -139,10 +139,10 @@ fn a_column_scrolled_out_publishes_beyond_the_view_and_a_reveal_scrolls_it_in() 
     assert_eq!(r.row, 2);
     assert_eq!(m.reveal(&l, r.row), Event::Redraw);
     assert_eq!(m.first, 1);
-    assert_eq!(m.focus, Focus::Volume(0), "the focus stays");
+    assert_eq!(m.focus, Focus::Volume(0));
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 250, 260));
     let left = &l.columns[0];
-    assert_eq!(left.rect.right(), l.view.x, "left of the view");
+    assert_eq!(left.rect.right(), l.view.x);
     assert_eq!(m.reveal(&l, 2), Event::None, "already shown");
     assert_eq!(m.reveal(&l, 0), Event::Redraw);
     assert_eq!(m.first, 0);
@@ -169,7 +169,7 @@ fn the_advanced_button_takes_no_key_once_its_column_greys() {
     let mut gone = lines();
     gone[0].live = false;
     m.sync(&l, &gone);
-    assert_ne!(m.focus, Focus::Advanced, "the focus leaves the greyed button");
+    assert_ne!(m.focus, Focus::Advanced);
     m.focus = Focus::Advanced;
     assert_ne!(m.key(&l, form::Key::Space), Event::Advanced);
     m.set_advanced(false);

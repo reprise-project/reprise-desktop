@@ -258,7 +258,7 @@ fn a_form_reports_its_label_tip_only_once_a_blink_shows_it() {
     let before = c.pixels.clone();
     let tip = c.take_tip().expect("the tip after a blink");
     assert_eq!(tip.at, (125, 35), "at the pointer");
-    assert_eq!(tip.text, LONG, "the whole text");
+    assert_eq!(tip.text, LONG);
     c.report_tip(tip);
     let r = draw_tip(&mut c, &text, &theme).expect("the host draws it");
     assert_ne!(c.pixels, before);
@@ -503,7 +503,7 @@ fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_
     assert!(form.popup_open());
     form.key(Key::Escape);
     assert!(!form.popup_open());
-    assert_eq!(tip(&form), None, "the list closed without a blink waits one again");
+    assert_eq!(tip(&form), None);
     form.tip_tick();
     assert_eq!(tip(&form).as_deref(), Some(LONG));
 }

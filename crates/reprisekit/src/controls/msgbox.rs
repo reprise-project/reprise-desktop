@@ -442,7 +442,7 @@ mod tests {
         two.text =
             "The text in the Untitled file has changed.\nDo you want to save the changes?".into();
         let (_, two_h) = client(&two, &text, px, TextUnits::ONE);
-        assert_eq!(two_h, one_h + SECOND_LINE_DELTA, "one extra line, one extra row of height");
+        assert_eq!(two_h, one_h + SECOND_LINE_DELTA);
         let f = form(&two, &text, px, TextUnits::ONE);
         let lines =
             ["The text in the Untitled file has changed.", "Do you want to save the changes?"];
@@ -470,7 +470,7 @@ mod tests {
         assert!(with.item("icon").is_some());
         assert!(without.item("icon").is_none());
         let tx = |f: &Form| f.rect("text").expect("the text row exists").x;
-        assert!(tx(&without) < tx(&with), "the text moves left without an icon");
+        assert!(tx(&without) < tx(&with));
     }
 
     #[test]

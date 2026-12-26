@@ -185,7 +185,7 @@ fn a_sheet_with_room_for_its_note_grows_and_keeps_that_size() {
     assert!(note.bottom() <= cancel.y && cancel.bottom() == grown.1 - 12);
     s.note = "Kept.".into();
     s.make_room(&text, px, TextUnits::ONE);
-    assert_eq!(client(&s), grown, "it never shrinks");
+    assert_eq!(client(&s), grown);
     s.note = "word ".repeat(2000);
     s.make_room(&text, px, TextUnits::ONE);
     assert_eq!(s.note_lines, MOST_NOTE_LINES);

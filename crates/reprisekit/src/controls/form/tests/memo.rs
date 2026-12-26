@@ -104,7 +104,7 @@ fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
     f.key(Key::Edit(EditKey::SelectAll));
     let (text, caret) = memo(&f);
     assert_eq!(text, "one\ntwo");
-    assert_eq!(caret.line, 1, "the caret still moves");
+    assert_eq!(caret.line, 1);
     assert!(f.focused_edit().is_some_and(|e| e.copy_text().as_deref() == Some("one\ntwo")));
 }
 
@@ -415,7 +415,7 @@ fn a_block_memo_reserves_no_scrollbar_and_new_text_keeps_it_read_only() {
     assert_eq!(memo.edit.text(), "three");
     assert!(!memo.edit.has_selection());
     assert!(memo.edit.is_read_only());
-    assert!(!memo.edit.paste("x"), "it takes no text");
+    assert!(!memo.edit.paste("x"));
 }
 
 #[test]

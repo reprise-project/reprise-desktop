@@ -759,7 +759,7 @@ mod bar_tests {
         assert!(!b.wheel(x, y, -3), "the first row is already at the top");
         assert!(b.wheel(x, y, 3));
         assert_eq!(first(&b), Some(3));
-        assert!(!b.wheel(r.right() + 20, y, 3), "off the menu nothing scrolls");
+        assert!(!b.wheel(r.right() + 20, y, 3));
         let mut none: Option<crate::controls::menu::PopupMenu> = None;
         assert!(!none.wheel(x, y, 3));
     }
@@ -1113,8 +1113,7 @@ mod bar_tests {
         let menu = tree.get(file).unwrap().children()[0];
         assert_eq!(
             (tree.get(menu).unwrap().role(), tree.get(menu).unwrap().label()),
-            (Role::Menu, Some("File")),
-            "the drop-down is named by its title"
+            (Role::Menu, Some("File"))
         );
     }
 
@@ -1139,8 +1138,8 @@ mod bar_tests {
         assert!(!b.leave());
         b.hover(f.x + 2, f.y + 2, &lay);
         b.open_title(0, &lay, &text, &theme, false);
-        assert_eq!(b.hot, None, "an open menu leaves no title hot");
-        assert!(!b.hover(e.x + 2, e.y + 2, &lay), "nor does hovering while it is down");
+        assert_eq!(b.hot, None);
+        assert!(!b.hover(e.x + 2, e.y + 2, &lay));
     }
 
     #[test]

@@ -320,7 +320,7 @@ fn a_typed_extension_in_save_picks_its_type() {
     let mut d = pictures_save();
     assert_eq!(d.filter(), 0);
     d.set_file_name("x-test.jpeg");
-    assert_eq!(d.filter(), 1, "set_file_name picks the type its extension names");
+    assert_eq!(d.filter(), 1);
     d.set_file_name("x-test");
     d.focus = Focus::FileName;
     let edit = |k| form::Key::Edit(k);
@@ -426,7 +426,7 @@ fn a_relist_for_a_type_the_name_moved_to_keeps_the_name_being_typed() {
     assert!(matches!(last, Event::FilterChanged(1)), "{last:?}");
     d.set_listing(folder(1, None, vec![]));
     key(&mut d, EditKey::Insert("g".into()));
-    assert_eq!(d.file_name(), "bc.jpeg", "the relist leaves the typed name");
+    assert_eq!(d.file_name(), "bc.jpeg");
 }
 
 #[test]

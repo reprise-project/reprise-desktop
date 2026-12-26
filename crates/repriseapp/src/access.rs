@@ -392,7 +392,7 @@ mod tests {
         assert!(!a.dirty, "a mapped window's draw leaves a clean tree clean");
         a.dirty = true;
         a.after_draw(true);
-        assert!(a.dirty, "and a dirty one dirty");
+        assert!(a.dirty);
     }
 
     #[test]
@@ -400,8 +400,8 @@ mod tests {
         let mut a = AccessState::new();
         assert!(a.take_rebuild(true), "a dirty tree is rebuilt before the draw");
         a.after_draw(true);
-        assert!(a.take_rebuild(false), "and again after it");
-        assert!(!a.take_rebuild(false), "then it is clean");
+        assert!(a.take_rebuild(false));
+        assert!(!a.take_rebuild(false));
     }
 
     /// Controls sit at `model`, the published tree still says `tree`; a reveal scrolls the model by
@@ -449,6 +449,6 @@ mod tests {
     fn a_readers_click_after_a_reveal_routes_on_the_scrolled_model() {
         let mut w = Moved { model: 1.0, tree: 1.0, hidden: true };
         let at = reader_target(&mut w, click()).map(|t| t.at);
-        assert_eq!(at, Some((11.0, 0.0)), "the click lands where the reveal scrolled it");
+        assert_eq!(at, Some((11.0, 0.0)));
     }
 }

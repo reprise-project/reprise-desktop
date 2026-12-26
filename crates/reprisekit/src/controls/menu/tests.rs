@@ -105,7 +105,7 @@ fn a_row_that_opens_a_submenu_is_a_menu_holding_the_submenus_rows() {
         access_menu(&mut t, rows[0], 1, &sub, &sub_lay, rect, Some(0), None);
     let programs = t.get(rows[0]).unwrap();
     assert_eq!(programs.role(), Role::Menu);
-    assert_eq!(menu, rows[0], "the row stands for its submenu");
+    assert_eq!(menu, rows[0]);
     assert_eq!(programs.children(), [sub_rows[0]]);
     assert_eq!(hot, Some(sub_rows[0]));
     assert_eq!(t.get(sub_rows[0]).unwrap().role(), Role::MenuItem);
@@ -981,7 +981,7 @@ fn a_level_shadow_reaches_as_far_as_the_look_casts_it() {
     assert_eq!(level_shadow(&glass), crate::style::DropShadow::N as i32);
     let mut none = Theme::default();
     none.metrics.menu_shadow = 0;
-    assert_eq!(level_shadow(&none), 0, "menu_shadow = 0 casts none");
+    assert_eq!(level_shadow(&none), 0);
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let base = crate::interfaces::theme_for(interface);
         assert_eq!(
@@ -1059,8 +1059,8 @@ fn a_placed_level_is_hit_where_it_was_put() {
     assert_eq!(p.levels()[1].origin, (-300, 900));
     assert_ne!(p.hit(before.0, before.1), Some((1, Some(0))));
     let (x, y) = row_point(&p, 1, 0);
-    assert_eq!(p.hit(x, y), Some((1, Some(0))), "the moved row takes the point");
-    assert_eq!(p.click(&t, x, y, &cx), MenuAction::Chosen(vec![1, 0]), "a press on it picks it");
+    assert_eq!(p.hit(x, y), Some((1, Some(0))));
+    assert_eq!(p.click(&t, x, y, &cx), MenuAction::Chosen(vec![1, 0]));
 }
 
 #[test]
@@ -1378,7 +1378,7 @@ fn a_level_taller_than_the_screen_wraps_into_columns_inside_it() {
     let p = PopupMenu::open(&t, (10, 200), &cx, true);
     let level = &p.levels()[0];
     let rect = level.rect();
-    assert!(rect.y >= 0 && rect.bottom() <= 300, "the level lies inside within");
+    assert!(rect.y >= 0 && rect.bottom() <= 300);
     assert!(level.layout.columns >= 2, "40 rows take more than one column");
 }
 
@@ -1456,7 +1456,7 @@ fn menu_icons_grow_with_the_text_and_labels_clear_them() {
             .collect::<Vec<_>>()
     };
     assert_eq!(at(100), vec![16; 6], "16 px at 100% in every look");
-    assert_eq!(at(200), vec![32; 6], "32 px at 200%");
+    assert_eq!(at(200), vec![32; 6]);
     crate::pins::check("controls/menu_icons_200", &hashes);
 }
 
@@ -1586,7 +1586,7 @@ fn a_submenu_in_columns_keeps_left_for_its_columns_and_closes_from_the_first() {
     assert_eq!(p.key(&t, MenuKey::Left, &cx), MenuAction::Redraw);
     assert_eq!((p.depth(), p.hovered()), (2, Some(4)), "Left crosses back");
     p.key(&t, MenuKey::Left, &cx);
-    assert_eq!(p.depth(), 1, "Left in the first column closes the submenu");
+    assert_eq!(p.depth(), 1);
 }
 
 #[test]
@@ -1813,7 +1813,7 @@ fn a_scrolling_menu_moves_a_row_at_a_time_and_brings_a_row_into_view() {
     assert_eq!(l.arrow_at(10, l.height - 1), Some(ScrollArrow::Down));
     assert_eq!(l.arrow_at(10, l.height / 2), None);
     let doubled = l.scaled(2);
-    assert!((0..30).all(|i| doubled.shown(i) == l.shown(i)), "scale 2 shows the same rows");
+    assert!((0..30).all(|i| doubled.shown(i) == l.shown(i)));
 }
 
 #[test]

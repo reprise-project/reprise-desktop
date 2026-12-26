@@ -369,7 +369,7 @@ fn the_kept_rows_are_the_breaks_of_each_line_and_a_second_read_wraps_nothing() {
         let at = Pos { line: r.line, col: r.start };
         assert_eq!(t.row_of(&text, &m, Some(w), at), i, "row {i} starts at {at:?}");
     }
-    assert_eq!(take_wrapped(), 0, "the rows are kept");
+    assert_eq!(take_wrapped(), 0);
     let other = font();
     t.row(&other, &m, Some(w), 0);
     assert!(take_wrapped() > 0, "another face wraps the lines again");

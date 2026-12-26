@@ -661,8 +661,8 @@ mod tests {
         let (first, shown) = draw(2);
         assert_eq!(first, 3, "the first draw scans each icon");
         let (second, again) = draw(2);
-        assert_eq!(second, 0, "the second draw scans no icon");
-        assert!(again == shown, "the second draw shows what the first did");
+        assert_eq!(second, 0);
+        assert!(again == shown);
         assert_eq!(draw(1).0, 3, "another scale scans each icon again");
     }
 

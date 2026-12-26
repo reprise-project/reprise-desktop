@@ -235,15 +235,15 @@ mod tests {
             let id = tree.find(Role::Button, label).expect(label);
             tree.get(id).unwrap().bounds().unwrap()
         };
-        assert_eq!(bounds("Notes"), access::bounds(l.cells[0]), "cell 0 is a button");
-        assert_eq!(bounds("Mail"), access::bounds(l.cells[1]), "cell 1 is a button");
+        assert_eq!(bounds("Notes"), access::bounds(l.cells[0]));
+        assert_eq!(bounds("Mail"), access::bounds(l.cells[1]));
         assert_eq!(
             bounds("Close"),
             access::bounds(l.close(1).unwrap()),
             "the hot cell's close button"
         );
         let closes = tree.nodes().filter(|(_, n)| n.label() == Some("Close")).count();
-        assert_eq!(closes, 1, "only the hot cell has a close button");
+        assert_eq!(closes, 1);
     }
 
     #[test]
@@ -334,7 +334,7 @@ mod tests {
         let play = tree.find(Role::Button, "Play").expect("Play, as it is paused");
         assert_eq!(tree.focus(), play, "the keyboard's button has the focus");
         let next = tree.find(Role::Button, "Next").unwrap();
-        assert!(tree.get(next).unwrap().is_disabled(), "Next greys");
+        assert!(tree.get(next).unwrap().is_disabled());
         assert_eq!(
             tree.nodes().filter(|(_, n)| n.label() == Some("Previous")).count(),
             1,
@@ -452,8 +452,7 @@ mod tests {
         let glass = theme_for(Interface::Glass).with_text_size(200);
         assert_eq!(
             task_preview_grid(&glass, &Default::default(), None),
-            crate::glass::preview::GRID,
-            "Glass keeps its own grid"
+            crate::glass::preview::GRID
         );
     }
 

@@ -38,8 +38,8 @@ fn a_consent_forms_reader_tree_keeps_the_refusing_default_with_the_focus_on_allo
     assert_eq!(f.focus().map(|i| f.items[i].id), Some("allow"));
     let mut t = Tree::window("", (800, 100));
     f.access(&mut t, ROOT, &tr(), PX);
-    assert!(t.find(Role::DefaultButton, "Deny").is_some(), "Deny is the default button");
-    assert!(t.find(Role::Button, "Allow").is_some(), "Allow is a plain button");
+    assert!(t.find(Role::DefaultButton, "Deny").is_some());
+    assert!(t.find(Role::Button, "Allow").is_some());
     assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));
 }
 
@@ -85,10 +85,10 @@ fn space_and_arrows_change_no_check_box_or_radio_on_a_consent_form() {
     for k in [Key::Up, Key::Left, Key::Down, Key::Right, Key::Space] {
         assert_eq!(f.key(k.clone()), Event::None, "{k:?}");
     }
-    assert_eq!(f.checked("no"), Some(true), "No stays picked");
+    assert_eq!(f.checked("no"), Some(true));
     f.focus_id("trust");
     assert_eq!(f.key(Key::Space), Event::None);
-    assert_eq!(f.checked("trust"), Some(false), "the box stays clear");
+    assert_eq!(f.checked("trust"), Some(false));
     assert_eq!(f.key(Key::Access('t')), Event::Changed("trust"));
     assert_eq!(f.key(Key::Access('y')), Event::Changed("yes"));
 }
@@ -305,7 +305,7 @@ fn an_armed_form_draws_its_wait_until_a_settle_finds_it_passed() {
     f.consent_focused(t + CONSENT_ARM);
     assert!(f.arm_waits(), "getting the keyboard again starts it over");
     assert!(!prompt().arm_waits(), "a plain form never waits");
-    assert!(!consent().arm_waits(), "nor does a consent form");
+    assert!(!consent().arm_waits());
 }
 
 #[test]

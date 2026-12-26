@@ -71,7 +71,7 @@ mod tests {
             true,
             px,
         );
-        assert!(a == b, "a Classic look paints the Classic painter");
+        assert!(a == b);
     }
 
     fn line(v: Variant) -> u32 {

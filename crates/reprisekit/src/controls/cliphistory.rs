@@ -440,10 +440,7 @@ mod tests {
             "with no rows the field has the focus"
         );
         assert_eq!(t.get(focus).unwrap().label(), Some(filter().as_str()));
-        assert!(
-            t.nodes().any(|(_, n)| n.value() == Some(super::empty().as_str())),
-            "the empty history's label is there"
-        );
+        assert!(t.nodes().any(|(_, n)| n.value() == Some(super::empty().as_str())));
     }
 
     #[test]
@@ -460,7 +457,7 @@ mod tests {
         assert!(!m.wheel(WHEEL_ROWS), "at the bottom");
         assert!(m.wheel(-3 * WHEEL_ROWS));
         assert_eq!(m.list.top, 0);
-        assert_eq!(m.selected(), Some(100), "the highlight stays");
+        assert_eq!(m.selected(), Some(100));
         let mut short = ClipHistory::new(rows(&["a", "b"]));
         assert!(!short.wheel(WHEEL_ROWS), "nothing to scroll");
     }
@@ -598,7 +595,7 @@ mod tests {
         assert_eq!(m.click(press), Event::None);
         assert!(m.holding());
         assert!(m.drag(x - 300, sb.bottom() + 40, &cm), "off the bar it still steers");
-        assert_eq!(m.list.top, 25 - VISIBLE, "the last row shows");
+        assert_eq!(m.list.top, 25 - VISIBLE);
         assert!(m.release());
         assert!(!m.drag(x, y, &cm), "released: the list stays");
         assert_eq!(m.list.top, 25 - VISIBLE);

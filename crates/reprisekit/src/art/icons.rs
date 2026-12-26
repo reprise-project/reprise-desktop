@@ -385,7 +385,7 @@ mod tests {
         let inked = |x: i32| (0..h).any(|y| c.get(x, y) >> 24 != 0);
         let left = (0..w).find(|&x| inked(x)).expect("the page draws");
         let right = w - 1 - (0..w).rev().find(|&x| inked(x)).unwrap();
-        assert_eq!(left, right, "as clear on the left as on the right");
+        assert_eq!(left, right);
     }
 
     #[test]

@@ -39,7 +39,7 @@ mod tests {
         let (mut a, mut c) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_radio(&mut a, &theme.paint(), b, true, Interaction::Idle);
         classic::widgets::draw_radio(&mut c, &theme.paint(), b, true);
-        assert!(a == c, "a Classic checked radio button is the Classic painter's");
+        assert!(a == c);
     }
 
     #[test]

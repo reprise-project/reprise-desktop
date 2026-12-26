@@ -167,7 +167,7 @@ mod tests {
         let (ours, peer) = UnixStream::pair().unwrap();
         let held = ours.try_clone().unwrap();
         hang_up(ours.as_fd());
-        assert!(ends(peer), "the peer reads the end of the connection");
+        assert!(ends(peer));
         drop(held);
     }
 
@@ -176,7 +176,7 @@ mod tests {
         let (ours, peer) = UnixStream::pair().unwrap();
         // SAFETY: the child calls only sigaction, raise and _exit before it ends.
         let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork");
+        assert!(pid >= 0);
         if pid == 0 {
             on_signals(ours.as_fd());
             // SAFETY: raise and _exit in the forked child.
@@ -457,7 +457,7 @@ mod tests {
         let (ours, peer) = UnixStream::pair().unwrap();
         // SAFETY: the child calls only signal, sigaction, raise and _exit before it ends.
         let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork");
+        assert!(pid >= 0);
         if pid == 0 {
             // SAFETY: signal, raise and _exit in the forked child.
             unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };

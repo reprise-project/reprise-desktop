@@ -2022,9 +2022,6 @@ mod tests {
             (bounds[1].x0, bounds[1].y0, bounds[1].x1, bounds[1].y1),
             (5.0, 530.0, 17.0, 620.0)
         );
-        assert!(
-            (column.iter()).all(|n| n.text_direction() == Some(TextDirection::TopToBottom)),
-            "a column reads top to bottom"
-        );
+        assert!((column.iter()).all(|n| n.text_direction() == Some(TextDirection::TopToBottom)));
     }
 }

@@ -260,7 +260,7 @@ fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts(
     assert_eq!(s.resting_link(), Some(0));
     let offset = s.page_offset();
     assert_eq!(s.wheel(None, 1), Event::None, "the wheel over the cleared page");
-    assert_eq!(s.page_offset(), offset, "the page stays put");
+    assert_eq!(s.page_offset(), offset);
     let text = TextRenderer::load(&FontConfig::default());
     let top = |s: &PropSheet| {
         let mut tree = Tree::window("T", s.size);
@@ -291,7 +291,7 @@ fn a_reader_scrolls_a_page_list_row_in_without_turning_to_it() {
     let (x, y) = (r.at.0 as i32, r.at.1 as i32);
     assert_eq!(s.reveal(x, y, r.row, &text, px), Event::Redraw);
     assert_eq!(list_top(&s), 175, "the last row's bottom at the inside's");
-    assert_eq!(s.tabs.open, 0, "the open page stays");
+    assert_eq!(s.tabs.open, 0);
     assert_eq!(s.reveal(x, y, r.row, &text, px), Event::None);
 }
 
@@ -506,7 +506,7 @@ fn a_press_on_a_row_opens_its_page_and_focuses_the_list() {
     let (x, y) = at(rows[3]);
     let heading = s.hit(x, y, &text, px);
     assert_eq!(heading, Some(Hit::List), "the Input heading");
-    assert_eq!(s.click(heading), Event::None, "opens nothing");
+    assert_eq!(s.click(heading), Event::None);
     assert_eq!((s.tabs.open, s.tabs.focused), (1, true));
     let check = s.hit(170, 55, &text, px);
     s.click(check);
@@ -625,8 +625,8 @@ fn a_press_on_the_page_list_only_closes_an_open_combo_list() {
         c.open = Some(0);
     }
     assert_eq!(s.click(Some(Hit::Tab(2))), Event::Redraw);
-    assert!(!s.open().popup_open(), "the press closes the list");
-    assert_eq!(s.tabs.open, 0, "and opens no page");
+    assert!(!s.open().popup_open());
+    assert_eq!(s.tabs.open, 0);
     s.click(Some(Hit::Tab(2)));
     assert_eq!(s.tabs.open, 2, "with the list closed it opens the page");
 }

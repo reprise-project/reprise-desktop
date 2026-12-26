@@ -529,7 +529,7 @@ mod tests {
         l.drop_names(&gone, &lay);
         assert_eq!(l.columns(), 13);
         assert_eq!(l.left, 6, "the last 7 columns fill the view");
-        assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some(), "the pick is in view");
+        assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some());
     }
 
     #[test]

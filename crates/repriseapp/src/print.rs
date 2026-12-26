@@ -1438,7 +1438,7 @@ mod tests {
         });
         p.sending.push(Job { handle, unheld });
         drop(p);
-        assert!(sent.load(Ordering::Relaxed), "the job was sent before the quit");
+        assert!(sent.load(Ordering::Relaxed));
     }
 
     /// One page that takes a while to draw, and what tells when its drawing starts.
@@ -1537,7 +1537,7 @@ mod tests {
         p.write_pdf(poster, pdf, ask, |_| {});
         let quit = Instant::now();
         drop(p);
-        assert!(quit.elapsed() < Duration::from_secs(10), "it did not wait");
+        assert!(quit.elapsed() < Duration::from_secs(10));
         drop(answer);
         assert!(started.recv().is_err(), "no page was drawn");
     }
@@ -1636,7 +1636,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         click(&mut p, printpreview::ZOOM_IN, &mut ctx);
-        assert_eq!(preview(&p).zoom, Zoom::Actual, "Zoom In zooms in");
+        assert_eq!(preview(&p).zoom, Zoom::Actual);
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         reprisebus::testbus::until("the page at its size is drawn", || {
             p.wake();

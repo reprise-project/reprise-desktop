@@ -175,7 +175,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     d.click(r, drop, Mods::default());
     let whole = shot(&d);
     let spot = popped(&mut d)[0];
-    assert_eq!(spot.anchor, Anchor::Below(field), "under the drawn field");
+    assert_eq!(spot.anchor, Anchor::Below(field));
     let a = spot.rect;
     assert_eq!((a.x, a.y), (field.x, field.bottom()));
     let mut p = Popped { dlg: &mut d };
@@ -188,7 +188,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     }
     p.host();
     p.place(0, (600, 700));
-    assert_eq!(p.spots()[0].rect.y, 700, "the list's spot is where it was put");
+    assert_eq!(p.spots()[0].rect.y, 700);
     let bare = shot(&d);
     assert!(
         (0..a.height).any(|y| bare.get(a.x + 4, a.y + y) != whole.get(a.x + 4, a.y + y)),
@@ -244,7 +244,7 @@ fn views_pick_resets_the_scroll() {
     assert_eq!(row, Some("Large Thumbnails"), "a reader follows the menu's rows");
     d.click(R, menu_hit(5), Mods::default());
     assert_eq!(d.shell.mode, Mode::Details);
-    assert_eq!((d.shell.top, d.shell.left), (0, 0), "top and left are 0");
+    assert_eq!((d.shell.top, d.shell.left), (0, 0));
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_reader_scrolls_a_file_in_and_focuses_the_buttons_without_pressing_them() {
     let cells = d.shell_layout(R, &cm);
     assert!(cells.cells[199].right() <= cells.body.right(), "the last file shows");
     assert!(matches!(d.reveal(&t, px, R, shell, 199), Event::None));
-    assert_eq!(d.shell.selection.focus, picked, "the pick stays");
+    assert_eq!(d.shell.selection.focus, picked);
     assert!(matches!(d.focus_at(&t, px, R, mid(lay.cancel)), Event::Redraw));
     assert_eq!(d.focus, Focus::Cancel, "Cancel takes the keyboard and cancels nothing");
     d.filename.set_text("a.txt");
@@ -483,7 +483,7 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     let view = Some(Hit::Shell(shellview::Hit::Background));
     d.shell.hot = Some(3);
     assert!(matches!(d.wheel(&text(), 11, R, view, WHEEL_ROWS), Event::Redraw));
-    assert!(d.shell.top > 0, "the view scrolled down");
+    assert!(d.shell.top > 0);
     assert_eq!(d.shell.hot, None, "the file under the pointer moved away");
     assert!(matches!(d.wheel(&text(), 11, R, view, -WHEEL_ROWS), Event::Redraw));
     assert_eq!(d.shell.top, 0, "and back up");
@@ -500,7 +500,7 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
     assert!(matches!(d.wheel(&text(), 11, R, view, WHEEL_ROWS), Event::Redraw));
-    assert_eq!(d.filetype.top, WHEEL_ROWS as usize, "the open list scrolled");
+    assert_eq!(d.filetype.top, WHEEL_ROWS as usize);
     assert_eq!(d.shell.top, 0, "the view under the pointer stayed");
     assert_eq!(d.filetype.selected, 0, "scrolling picks nothing");
 
@@ -535,10 +535,10 @@ fn hits_on_an_unchanged_dialog_lay_the_shell_view_out_once() {
     for i in 0..100 {
         d.hit(&t, px, R, body.x + i % body.width, body.y + body.height / 2);
     }
-    assert_eq!(shellview::LAYOUTS.get() - before, 1, "100 hits lay the view out once");
+    assert_eq!(shellview::LAYOUTS.get() - before, 1);
     d.shell.top = 1;
     d.hit(&t, px, R, body.x, body.y);
-    assert_eq!(shellview::LAYOUTS.get() - before, 2, "a scroll lays it out again");
+    assert_eq!(shellview::LAYOUTS.get() - before, 2);
 }
 
 #[test]

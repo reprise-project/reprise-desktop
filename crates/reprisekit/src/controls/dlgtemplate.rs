@@ -411,7 +411,7 @@ mod tests {
         let w = lay.buttons[1].width;
         assert!(w > 80, "the button is wider than the template's 80 px, at {w}");
         assert!(ink + 2 * BUTTON_LABEL_PAD <= w, "{ink} px of label fits {w} px");
-        assert!(lay.buttons.iter().all(|r| r.width == w), "one width for the row");
+        assert!(lay.buttons.iter().all(|r| r.width == w));
         assert!(lay.buttons[0].x >= 0, "the row stays inside the dialog");
     }
 

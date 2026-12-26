@@ -335,7 +335,7 @@ fn escape_on_a_page_control_keeps_the_query_and_cancels_only_with_nothing_unappl
     s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("check");
     assert_eq!(s.key(form::Key::Escape, None), Event::None);
-    assert_eq!(s.row.search.text(), "mo", "the query stays");
+    assert_eq!(s.row.search.text(), "mo");
     assert_eq!(focused(&s), Some("check"), "the control keeps the keyboard");
 
     s.focus_control("combo");

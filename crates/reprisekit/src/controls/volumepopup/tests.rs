@@ -76,7 +76,7 @@ fn a_readers_focus_moves_to_a_slider_or_mute_without_acting() {
     let (x, y) = mid(col(&l, 0).mute);
     assert_eq!(vp.focus_at(&l, x, y), Event::Redraw);
     assert_eq!(vp.focus, Focus::Mute(0));
-    assert!(!vp.columns[0].mute, "nothing is muted");
+    assert!(!vp.columns[0].mute);
     assert_eq!(vp.focus_at(&l, x, y), Event::None);
 }
 
@@ -358,7 +358,7 @@ fn a_thumb_released_after_a_drag_is_hot_under_the_pointer() {
     assert_eq!(vp.motion(&l, x, to), Event::Volume(Channel::Master, 14));
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Pressed);
     vp.release();
-    assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot, "the thumb under the pointer is hot");
+    assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot);
     // Moved off the thumb where it is now: it goes cold.
     vp.motion(&l, x, y);
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Idle);
@@ -520,7 +520,7 @@ fn the_wheel_over_a_column_steps_that_column() {
     );
     assert_eq!(vp.scroll(&l, x, y, -2 * WHEEL_ROWS), Event::Volume(Channel::App("mpv".into()), 11));
     assert_eq!(vp.columns[0].volume.pos, 10, "master unchanged");
-    assert_eq!(vp.focus, Focus::Thumb(0), "the focus stays");
+    assert_eq!(vp.focus, Focus::Thumb(0));
 }
 
 #[test]
@@ -607,7 +607,7 @@ fn tab_walks_the_combos_then_each_column() {
         ]
     );
     vp.key(&l, form::Key::Tab { back: true });
-    assert_eq!(vp.focus, Focus::Combo(Pick::App(1)), "Shift+Tab walks back");
+    assert_eq!(vp.focus, Focus::Combo(Pick::App(1)));
 }
 
 #[test]
@@ -796,7 +796,7 @@ fn the_list_arrows_and_track_scroll_it_and_its_thumb_stays() {
     assert_eq!(vp.motion(&l, x, y - 40), Event::None, "no drag");
     vp.release();
     assert_eq!(vp.output.top, 4);
-    assert!(vp.output.open.is_some(), "the list stays open");
+    assert!(vp.output.open.is_some());
 }
 
 #[test]
@@ -1045,7 +1045,7 @@ fn an_open_device_list_has_its_rows_and_the_focus_on_the_highlighted_one() {
     let (tree, focus) = accessed(&vp, &l);
     let row = tree.get(focus).expect("the focused node");
     assert_eq!(row.role(), Role::ListBoxOption);
-    assert_eq!(row.label(), Some("Headphones"), "the highlighted row has the focus");
+    assert_eq!(row.label(), Some("Headphones"));
     let output = tree.find(Role::ComboBox, "Output").expect("the Output combo");
     assert_eq!(tree.get(output).and_then(|n| n.is_expanded()), Some(true));
 }
@@ -1236,7 +1236,7 @@ fn a_click_on_a_transport_button_acts_on_the_release() {
     let mut vp = VolumePopup::new(&with_track(&[], track(true)));
     let l = lay(&vp);
     let (x, y) = mid(l.strip.as_ref().unwrap().button(Transport::Next));
-    assert_eq!(vp.press(&l, x, y), Event::Redraw, "shows pressed");
+    assert_eq!(vp.press(&l, x, y), Event::Redraw);
     assert_eq!(vp.focus, Focus::Media(Transport::Next));
     assert_eq!(vp.release(), Event::Media(Transport::Next));
     // Let go off the button: nothing happens, the button lets go.
@@ -1254,7 +1254,7 @@ fn a_greyed_transport_button_takes_nothing() {
     let (x, y) = mid(l.strip.as_ref().unwrap().button(Transport::Previous));
     assert_eq!(hit(&vp, &l, x, y), Hit::Media(Transport::Previous));
     vp.press(&l, x, y);
-    assert_eq!(vp.focus, Focus::Thumb(0), "the focus stays");
+    assert_eq!(vp.focus, Focus::Thumb(0));
     assert_eq!(vp.release(), Event::None);
 }
 
@@ -1408,7 +1408,7 @@ fn at_200_percent_on_a_720_line_screen_the_trackbars_give_up_height_and_the_pane
     let (screen, taskbar_top) = (Rect::new(0, 0, 1280, 720), 676);
     let tall = layout(&vp, &theme, &text, (1100, 1036), Edge::Bottom, Rect::new(0, 0, 1280, 1080));
     let l = layout(&vp, &theme, &text, (1100, taskbar_top), Edge::Bottom, screen);
-    assert_eq!(l.panel.bottom(), taskbar_top, "the panel ends on the taskbar");
+    assert_eq!(l.panel.bottom(), taskbar_top);
     assert!(l.panel.y >= 0, "and starts on the screen: {:?}", l.panel);
     let (short, whole) = (col(&l, 0).track.bounds, col(&tall, 0).track.bounds);
     assert_eq!(short.height, whole.height - (tall.panel.height - l.panel.height));
@@ -1547,7 +1547,7 @@ fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     let cl = col(&l, 1);
     let field = cl.output.as_ref().expect("laid out").field;
     assert_eq!(field, Rect::new(cl.rect.x + 4, cl.mute.bottom() + 8, COL_W - 8, COMBO_H));
-    assert_eq!(cl.rect.bottom(), field.bottom(), "the column ends with it");
+    assert_eq!(cl.rect.bottom(), field.bottom());
 
     let single = VolumePopup::new(&one_output(&[app("firefox", 16)]));
     assert!(single.columns[1].output.is_none(), "one output, no combo");
@@ -1573,7 +1573,7 @@ fn a_device_list_runs_past_its_combo_as_wide_as_its_longest_name() {
     let need = 1 + 2 + dialog.measure(long, false, theme.fonts.size_px) + 3;
     assert!(l.output.field.width < need, "the field ends the name in an ellipsis");
     assert_eq!(l.output.list.width, need, "the list shows it whole");
-    assert!(l.output.list.x >= 0 && l.output.list.right() <= 1920, "inside the screen");
+    assert!(l.output.list.x >= 0 && l.output.list.right() <= 1920);
     let row = l.output.list.y + 1 + l.output.row_h + 2;
     assert_eq!(
         vp.press(&l, l.output.list.right() - 4, row),
@@ -1871,7 +1871,7 @@ fn a_meters_only_redraw_refuses_while_a_list_lies_over_the_columns() {
     let before = c.pixels.clone();
     vp.feed(t + Duration::from_millis(300), |_| Some(0.2));
     assert!(!draw_meters(&mut c, &theme, &vp, &l), "refused");
-    assert!(c.take_damage().is_none() && c.pixels == before, "nothing drawn");
+    assert!(c.take_damage().is_none() && c.pixels == before);
 }
 
 #[test]

@@ -425,7 +425,7 @@ fn at_200_percent_the_files_icon_and_its_programs_icon_grow_with_the_text() {
     assert_eq!(size("icon"), (u.icon(ICON_PX), u.icon(ICON_PX)));
     assert_eq!(size("opens_icon"), (u.icon(APP_ICON_PX), u.icon(APP_ICON_PX)));
     let (icon, name) = (rect("opens_icon"), rect("v_opens"));
-    assert_eq!(icon.y, name.y, "the program's icon stands level with its name");
+    assert_eq!(icon.y, name.y);
 }
 
 fn set_facts(has_dir: bool) -> SetFacts {
@@ -1013,7 +1013,7 @@ fn the_checksums_values_fit_the_page() {
     show_sums(&mut page, &sums_done());
     show_verdict(&mut page, "Not a SHA-256 or MD5 hash");
     page.lay_out_notes(&t, 1, px());
-    assert_eq!(page.overflows(&t, px()), [], "nothing runs past its rect");
+    assert_eq!(page.overflows(&t, px()), []);
 }
 
 /// `pages` gives each page's name and size for a look and a scale.

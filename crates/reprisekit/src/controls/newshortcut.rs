@@ -386,9 +386,9 @@ mod tests {
         w.refuse("Cannot find 'htpo'.", &theme);
         let lines = |w: &NewShortcut| w.wizard.form.lines(PROBLEM).unwrap().join(" ");
         assert_eq!(lines(&w), "Cannot find 'htpo'.");
-        assert_eq!(w.wizard.form.edit_text(LOCATION), "htpo", "the field keeps the text");
+        assert_eq!(w.wizard.form.edit_text(LOCATION), "htpo");
         type_in(&mut w, LOCATION, "htop", &theme);
-        assert_eq!(lines(&w), "", "an edit clears it");
+        assert_eq!(lines(&w), "");
     }
 
     #[test]
@@ -432,13 +432,13 @@ mod tests {
         }
         w.named("https:--example.com/a", &theme);
         assert!(!next_live(&w), "an offered name with a slash greys Finish");
-        assert_eq!(problem(&w), "A name cannot contain a slash (/).", "and says why");
+        assert_eq!(problem(&w), "A name cannot contain a slash (/).");
         type_in(&mut w, NAME, "Task Viewer", &theme);
         assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &theme), Outcome::Finish);
         assert_eq!(w.name(), "Task Viewer");
         w.event(form::Event::Pressed(wizard::BACK), &theme);
         assert_eq!(w.page, Page::Target);
-        assert_eq!(w.wizard.form.edit_text(LOCATION), "htop", "Back keeps the field");
+        assert_eq!(w.wizard.form.edit_text(LOCATION), "htop");
         assert_eq!(w.event(form::Event::Cancel, &theme), Outcome::Cancel, "Escape cancels");
     }
 
