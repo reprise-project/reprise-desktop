@@ -496,6 +496,8 @@ fn news_queued_in_a_compressed_folder_each_put_a_new_name_into_the_zip() {
             ("docs/old.txt".into(), Kind::File),
         ]
     );
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.renaming());
+    assert_eq!(ex.selection_paths(), [zip.join("docs/New Folder")], "its name is typed over");
 }
 
 #[test]

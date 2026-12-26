@@ -5,9 +5,9 @@
 //! A copy comes out into a private scratch folder, then goes onto the clipboard or through the
 //! put a paste makes, so it lands as any copied file does.
 
-use crate::Explorer;
 use crate::copydlg::Progress;
 use crate::place::Place;
+use crate::{AfterRead, Explorer};
 use repriseapp::{Ctx, Reply};
 use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
@@ -57,6 +57,8 @@ pub(crate) struct Extracting {
     /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
     /// once the job lands and that folder is listed again.
     select: Option<(Place, PathBuf)>,
+    /// The folder of the zip that New makes an item in, which is named there.
+    making: Option<Place>,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -430,6 +432,10 @@ impl Explorer {
             }
             _ => None,
         };
+        let making = match &batch {
+            Batch::MakeInZip { zip, under, .. } => Some(Place::Archive(zip.clone(), under.clone())),
+            _ => None,
+        };
         let taken = match &mut batch {
             Batch::AddToZip { taken, .. } => std::mem::take(taken),
             _ => LeftOut::default(),
@@ -508,6 +514,7 @@ impl Explorer {
             skipped: Default::default(),
             taken,
             select,
+            making,
         });
     }
 
@@ -656,6 +663,7 @@ impl Explorer {
         let mut ex = self.extracting.take()?;
         let first = ex.first_out();
         self.job_ended(ex.job.meter(), ctx);
+        let made = (ex.undos.iter().flatten().flat_map(|u| u.vacates())).next();
         if let Some(undos) = ex.undos.take() {
             self.record_undos(ctx, move |u| u.push_all(undos));
         }
@@ -721,6 +729,9 @@ impl Explorer {
         }
         if let Some((place, to)) = ex.select.filter(|_| failed.is_none()) {
             self.select_once_listed(place, vec![to], ctx);
+        }
+        if let Some((place, made)) = ex.making.zip(made) {
+            let _ = self.once_listed(place, AfterRead::Made(made), ctx);
         }
         if let Some(next) = self.extract_queue.pop_front() {
             self.start_archive_job(next, ctx);

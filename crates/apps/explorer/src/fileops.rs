@@ -2699,9 +2699,8 @@ impl Explorer {
         )
     }
 
-    /// A New's item landed at the path `made` holds: unless a rename box is open by then, it is
-    /// selected and scrolled into view, with its rename begun when `rename`. A failure names `name`
-    /// in an error box.
+    /// A New's item landed at the path `made` holds ([`Explorer::pick_made`]). A failure names
+    /// `name` in an error box.
     pub(crate) fn item_made(
         &mut self,
         name: &str,
@@ -2725,6 +2724,13 @@ impl Explorer {
         };
         self.narrow.hold(path.clone());
         let reply = self.refresh(ctx);
+        self.pick_made(path, rename, ctx);
+        reply
+    }
+
+    /// Selects the new item at `path`, with its rename begun when `rename`, unless a rename box is
+    /// open by then.
+    pub(crate) fn pick_made(&mut self, path: PathBuf, rename: bool, ctx: &mut Ctx) {
         if self.index_of(&path).is_some() && !self.renaming() {
             self.select_shown(std::slice::from_ref(&path), ctx);
             self.focus = Focus::View;
@@ -2732,7 +2738,6 @@ impl Explorer {
                 self.begin_rename(ctx);
             }
         }
-        reply
     }
 
     pub fn create_shortcut(&mut self, ctx: &mut Ctx) -> Reply {
