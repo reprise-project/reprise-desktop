@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use reprisefs::dropdata::Mark;
+use reprisefs::itemmenu::Verb;
 use reprisefs::names::Ending;
 use reprisefs::undo::{EntryId, Hold, SharedUndo, Undoable, item_id};
 use reprisekit::selection::Mods;
@@ -15,7 +16,8 @@ use crate::{
     clipboard::{FileClip, file_offers},
     compositor::State,
     desktop::{self, DesktopEntry, IconMove, NotRenamed},
-    desktopview::{DesktopCommand, aimed_in},
+    desktopview::DesktopCommand::{self, Item},
+    desktopview::aimed_in,
     dialog::Dialog,
     dragview::{DragSource, DropOp, DropTarget},
     fsjobs::Action,
@@ -51,8 +53,9 @@ fn after_move(mut clip: FileClip, moved: &[PathBuf]) -> Option<FileClip> {
 }
 
 fn properties_row(menu: Rows<DesktopCommand>) -> Option<DesktopCommand> {
-    use DesktopCommand::*;
-    menu.into_iter().filter_map(|(_, c)| c).find(|c| matches!(c, IconProperties | BinProperties))
+    menu.into_iter()
+        .filter_map(|(_, c)| c)
+        .find(|c| matches!(c, Item(Verb::Properties) | DesktopCommand::BinProperties))
 }
 
 /// For `DesktopView::rename_serial`.
@@ -739,16 +742,19 @@ mod tests {
     #[test]
     fn alt_enter_takes_the_properties_row_of_each_icon_menu() {
         use DesktopCommand::*;
-        assert_eq!(properties_row(icon_menu(&Facts::new(Kind::File))), Some(IconProperties));
+        assert_eq!(
+            properties_row(icon_menu(&Facts::new(Kind::File))),
+            Some(Item(Verb::Properties))
+        );
         assert_eq!(properties_row(bin_menu(false)), Some(BinProperties));
         assert_eq!(properties_row(place_menu(desktop::Place::Computer, false, None)), None);
         assert_eq!(
             properties_row(place_menu(desktop::Place::Documents, true, None)),
-            Some(IconProperties)
+            Some(Item(Verb::Properties))
         );
         assert_eq!(
             properties_row(place_menu(desktop::Place::Home, true, None)),
-            Some(IconProperties)
+            Some(Item(Verb::Properties))
         );
     }
 

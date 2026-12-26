@@ -5,15 +5,16 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::apps;
 use reprisefs::dropdata::Mark;
-use reprisefs::itemmenu::{Facts, Kind};
-use reprisefs::program::{Confirm, Program, ScriptOpen};
+use reprisefs::itemmenu::{Facts, Kind, Verb};
+use reprisefs::program::{Confirm, ScriptOpen};
 use reprisefs::props::Opening;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
 
 use crate::compositor::State;
 use crate::desktop::{self, Target};
-use crate::desktopview::{DesktopCommand, entry, icon_menu, kind_of, pastes};
+use crate::desktopview::DesktopCommand::{self, Item};
+use crate::desktopview::{entry, icon_menu, kind_of, pastes};
 use crate::dragview::{DragSource, DropOp, DropTarget};
 use crate::menuview::{Rows, split};
 
@@ -24,7 +25,7 @@ pub fn file_menu(f: &Facts) -> Rows<DesktopCommand> {
     let location = entry(&tr!("start-open-location"));
     rows.insert(after_open, (location, Some(DesktopCommand::OpenFileLocation)));
     for (item, command) in &mut rows {
-        if *command == Some(DesktopCommand::Rename) {
+        if *command == Some(Item(Verb::Rename)) {
             *item = item.clone().enabled(false);
         }
     }
@@ -126,49 +127,51 @@ impl State {
         use DesktopCommand as Dc;
         let source = || vec![DragSource::file(path.clone())];
         match cmd {
-            Dc::Open | Dc::Explore => self.open_found(facts),
-            Dc::Run(open) => self.open_found_as(facts, open, Confirm::Skip),
-            Dc::AllowLaunching => self.ask_allow_launching(path),
+            Item(Verb::Open | Verb::Explore) => self.open_found(facts),
+            Item(Verb::Run(open)) => self.open_found_as(facts, open, Confirm::Skip),
+            Item(Verb::AllowLaunching) => self.ask_allow_launching(path),
             Dc::OpenFileLocation => self.open_file_location(&path),
-            Dc::DiskUsage => self.spawn_disk_usage(path),
-            Dc::CopyAsPath => self.copy_paths(&[path]),
-            Dc::Compress => self.zip_files(vec![path]),
-            Dc::Mount => self.mount_image(&path),
+            Item(Verb::DiskUsage) => self.spawn_disk_usage(path),
+            Item(Verb::CopyAsPath) => self.copy_paths(&[path]),
+            Item(Verb::Compress) => self.zip_files(vec![path]),
+            Item(Verb::Mount) => self.mount_image(&path),
             Dc::OpenInProgram => self.open_image_in_program(&path),
-            Dc::OpenTerminal => self.spawn_terminal_in(&path),
-            Dc::EditText => {
+            Item(Verb::OpenTerminal) => self.spawn_terminal_in(&path),
+            Item(Verb::EditText) => {
                 self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
             }
-            Dc::StartMenu(add) => self.put_in_start_menu(path, add),
-            Dc::Print | Dc::Edit => self.print_or_edit(vec![path], cmd == Dc::Print),
-            Dc::SetBackground => self.set_background(path),
+            Item(Verb::StartMenu(add)) => self.put_in_start_menu(path, add),
+            Item(verb @ (Verb::Print | Verb::Edit)) => {
+                self.print_or_edit(vec![path], verb == Verb::Print)
+            }
+            Item(Verb::Background) => self.set_background(path),
             Dc::OpenWithApp(app) => self.open_files_with(vec![path], &app),
             Dc::ChooseProgram => self.choose_program(&path),
             Dc::SendToDest(dest) => {
                 self.send_sources_to(dest, &[DragSource::file(path)], None, facts.is_dir)
             }
-            Dc::Cut | Dc::Copy => {
+            Item(verb @ (Verb::Cut | Verb::Copy)) => {
                 if self.desktop_locked() {
                     return;
                 }
-                let clip = crate::clipboard::FileClip { paths: vec![path], cut: cmd == Dc::Cut };
+                let clip = crate::clipboard::FileClip { paths: vec![path], cut: verb == Verb::Cut };
                 if let Some(offers) = crate::clipboard::file_offers(&clip) {
                     self.clip_offer_each(offers, Mark::Host);
                 }
             }
-            Dc::PasteInto => self.paste_files(DropTarget::Folder(path), false),
+            Item(Verb::Paste) => self.paste_files(DropTarget::Folder(path), false),
             Dc::PasteOpen => {
                 if let Target::Launch(app) = &facts.target {
                     self.paste_open((**app).clone());
                 }
             }
-            Dc::CreateShortcut => {
+            Item(Verb::CreateShortcut) => {
                 if let Some(dir) = path.parent().map(Path::to_path_buf) {
                     self.perform_all(&source(), &DropTarget::Folder(dir), DropOp::Shortcut);
                 }
             }
-            Dc::Trash => self.delete_files(vec![path], false),
-            Dc::IconProperties => self.show_properties(&[path]),
+            Item(Verb::Delete) => self.delete_files(vec![path], false),
+            Item(Verb::Properties) => self.show_properties(&[path]),
             _ => {}
         }
     }
@@ -190,6 +193,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisefs::program::Program;
 
     fn labels(items: &[MenuItem]) -> Vec<(String, bool)> {
         items
@@ -209,12 +213,12 @@ mod tests {
             split(file_menu(&found_menu(gone, facts, ScriptOpen::Run, None, true))).1
         };
         let folder = desktop::FileFacts { is_dir: true, ..desktop::FileFacts::plain(gone) };
-        assert!(rows(&folder).contains(&Some(DesktopCommand::Explore)));
+        assert!(rows(&folder).contains(&Some(Item(Verb::Explore))));
         let untrusted =
             desktop::FileFacts { allow_launching: true, ..desktop::FileFacts::plain(gone) };
-        assert!(rows(&untrusted).contains(&Some(DesktopCommand::AllowLaunching)));
+        assert!(rows(&untrusted).contains(&Some(Item(Verb::AllowLaunching))));
         assert!(
-            !rows(&desktop::FileFacts::plain(gone)).contains(&Some(DesktopCommand::AllowLaunching))
+            !rows(&desktop::FileFacts::plain(gone)).contains(&Some(Item(Verb::AllowLaunching)))
         );
         let script = |program| desktop::FileFacts {
             target: Target::Run(gone.to_path_buf(), program),
@@ -222,12 +226,9 @@ mod tests {
         };
         assert_eq!(
             rows(&script(Program::Script))[..2],
-            [
-                Some(DesktopCommand::Run(ScriptOpen::Run)),
-                Some(DesktopCommand::Run(ScriptOpen::Terminal))
-            ]
+            [Some(Item(Verb::Run(ScriptOpen::Run))), Some(Item(Verb::Run(ScriptOpen::Terminal)))]
         );
-        assert_eq!(rows(&script(Program::Binary))[0], Some(DesktopCommand::Open));
+        assert_eq!(rows(&script(Program::Binary))[0], Some(Item(Verb::Open)));
     }
 
     #[test]
@@ -256,7 +257,7 @@ mod tests {
             labels(&items).into_iter().filter(|(_, on)| !on).map(|(l, _)| l).collect();
         assert_eq!(greyed, ["Rename"]);
         assert_eq!(labels(&icon).len() + 1, labels(&items).len());
-        assert!(commands.contains(&Some(DesktopCommand::OpenWith)));
+        assert!(commands.contains(&Some(Item(Verb::OpenWith))));
     }
 
     #[test]
@@ -273,8 +274,8 @@ mod tests {
             assert!(matches!(items[i + 1], MenuItem::Separator));
             commands[i - 1].clone()
         };
-        assert_eq!(at(Kind::File), Some(DesktopCommand::OpenWith));
-        assert_eq!(at(Kind::Folder), Some(DesktopCommand::DiskUsage));
+        assert_eq!(at(Kind::File), Some(Item(Verb::OpenWith)));
+        assert_eq!(at(Kind::Folder), Some(Item(Verb::DiskUsage)));
         let (_, desktop) = split(icon_menu(&Facts::new(Kind::File)));
         assert!(
             !desktop.contains(&Some(DesktopCommand::OpenFileLocation)),
@@ -286,11 +287,11 @@ mod tests {
     fn a_found_folder_gets_explore_and_paste() {
         let folder = Facts { paste: Some(true), ..Facts::new(Kind::Folder) };
         let (items, commands) = split(file_menu(&folder));
-        assert!(commands.contains(&Some(DesktopCommand::Explore)));
-        assert!(commands.contains(&Some(DesktopCommand::OpenTerminal)));
-        assert!(commands.contains(&Some(DesktopCommand::PasteInto)));
-        assert!(!commands.contains(&Some(DesktopCommand::OpenWith)));
-        let rename = commands.iter().position(|c| *c == Some(DesktopCommand::Rename)).unwrap();
+        assert!(commands.contains(&Some(Item(Verb::Explore))));
+        assert!(commands.contains(&Some(Item(Verb::OpenTerminal))));
+        assert!(commands.contains(&Some(Item(Verb::Paste))));
+        assert!(!commands.contains(&Some(Item(Verb::OpenWith))));
+        let rename = commands.iter().position(|c| *c == Some(Item(Verb::Rename))).unwrap();
         assert!(matches!(items[rename], MenuItem::Entry { enabled: false, .. }));
     }
 
@@ -308,17 +309,17 @@ mod tests {
         let menu = |mime| file_menu(&found_menu(&iso, &facts, ScriptOpen::Run, mime, true));
         let (items, commands) = split(menu(Some("application/x-cd-image")));
         let compress = (commands.iter())
-            .position(|c| *c == Some(DesktopCommand::Compress))
+            .position(|c| *c == Some(Item(Verb::Compress)))
             .expect("a Compress to row");
         assert!(
             matches!(&items[compress], MenuItem::Entry { label, .. } if label.contains(&zip)),
             "the row names {zip}"
         );
-        assert!(commands.contains(&Some(DesktopCommand::Mount)));
+        assert!(commands.contains(&Some(Item(Verb::Mount))));
         assert!(commands.contains(&Some(DesktopCommand::OpenInProgram)));
         let (_, commands) = split(menu(Some("application/zip")));
-        assert!(!commands.contains(&Some(DesktopCommand::Compress)), "a zip already");
-        assert!(!commands.contains(&Some(DesktopCommand::Mount)));
+        assert!(!commands.contains(&Some(Item(Verb::Compress))), "a zip already");
+        assert!(!commands.contains(&Some(Item(Verb::Mount))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -342,23 +343,23 @@ mod tests {
         let (items, commands) = rows(&path);
         let allow = commands
             .iter()
-            .position(|c| *c == Some(DesktopCommand::AllowLaunching))
+            .position(|c| *c == Some(Item(Verb::AllowLaunching)))
             .expect("an Allow Launching row");
-        assert_eq!(commands[allow - 1], Some(DesktopCommand::OpenWith));
+        assert_eq!(commands[allow - 1], Some(Item(Verb::OpenWith)));
         assert!(!items.iter().any(|(l, _)| l == "Run as..."));
 
         crate::harness::trust_launcher(&path);
         let (items, commands) = rows(&path);
-        assert!(!commands.contains(&Some(DesktopCommand::AllowLaunching)));
+        assert!(!commands.contains(&Some(Item(Verb::AllowLaunching))));
         assert!(items.contains(&("Run as...".to_string(), false)), "a greyed Run as...");
 
         let text = dir.join("notes.txt");
         std::fs::write(&text, "x").unwrap();
-        assert!(!rows(&text).1.contains(&Some(DesktopCommand::AllowLaunching)));
+        assert!(!rows(&text).1.contains(&Some(Item(Verb::AllowLaunching))));
         let link = dir.join("link.desktop");
         std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n")
             .unwrap();
-        assert!(!rows(&link).1.contains(&Some(DesktopCommand::AllowLaunching)));
+        assert!(!rows(&link).1.contains(&Some(Item(Verb::AllowLaunching))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

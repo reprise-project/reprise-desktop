@@ -238,6 +238,8 @@ pub enum Press {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopCommand {
+    /// On an icon, but for Open in Terminal, which the desktop has too.
+    Item(reprisefs::itemmenu::Verb),
     Refresh,
     NextBackground,
     NewFolder,
@@ -248,53 +250,19 @@ pub enum DesktopCommand {
     NewFrom(PathBuf),
     /// The desktop menu's Properties: Settings at its Background page.
     DesktopProperties,
-    Open,
     /// Open on a lone disk image: its program, past the Mount default.
     OpenInProgram,
-    Mount,
-    DiskUsage,
-    Compress,
-    /// Rotate Clockwise (true) or Counterclockwise on the pictures aimed at.
-    Rotate(bool),
-    Play,
-    /// Add to Playlist on the songs or videos aimed at.
-    Enqueue,
-    CopyAsPath,
-    /// Run or Run in terminal on a script, standing in for Open.
-    Run(reprisefs::program::ScriptOpen),
-    Trash,
-    Rename,
-    AllowLaunching,
-    CreateShortcut,
-    Explore,
-    OpenTerminal,
-    /// Pin to Places (true) or Unpin from Places on the folder under the menu.
-    Pin(bool),
     OpenFileLocation,
-    OpenWith,
-    Extract(reprisefs::extract::ExtractAt),
-    ZipPassword(reprisekit::controls::copyprogress::Rekey),
-    SendTo,
     SendToDest(sendto::SendTo),
-    IconProperties,
     RepriseSettings,
     AboutReprise,
-    Print,
     EmptyBin,
     BinProperties,
-    Edit,
-    EditText,
-    /// Add to Start Menu (true) or Remove from Start Menu.
-    StartMenu(bool),
-    SetBackground,
     OpenWithApp(reprisefs::apps::DesktopId),
     ChooseProgram,
-    Cut,
-    Copy,
     Paste,
     PasteShortcut,
     Undo(reprisefs::undo::EntryId),
-    PasteInto,
     /// Paste on a launcher: the clipboard's files open in its program.
     PasteOpen,
     ArrangeIcons,
@@ -315,13 +283,13 @@ pub enum DesktopCommand {
 
 impl DesktopCommand {
     pub fn opens_submenu(&self) -> bool {
+        use reprisefs::itemmenu::Verb;
         matches!(
             self,
             DesktopCommand::ArrangeIcons
                 | DesktopCommand::Widgets
                 | DesktopCommand::New
-                | DesktopCommand::OpenWith
-                | DesktopCommand::SendTo
+                | DesktopCommand::Item(Verb::OpenWith | Verb::SendTo)
         )
     }
 }

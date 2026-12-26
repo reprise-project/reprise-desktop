@@ -13,7 +13,7 @@ use crate::{
     text::escape_mnemonic,
 };
 
-use super::DesktopCommand;
+use super::DesktopCommand::{self, Item};
 
 pub(crate) fn entry(label: &str) -> MenuItem {
     MenuItem::item(label)
@@ -30,7 +30,7 @@ const SEP: (MenuItem, Option<DesktopCommand>) = (MenuItem::Separator, None);
 fn pin_row(pinned: Option<bool>) -> Option<(MenuItem, Option<DesktopCommand>)> {
     pinned.map(|p| {
         let label = reprisefs::itemmenu::pin_label(!p);
-        (entry(&label), Some(DesktopCommand::Pin(!p)))
+        (entry(&label), Some(Item(Verb::Pin(!p))))
     })
 }
 
@@ -69,7 +69,7 @@ pub fn desktop_menu(
         (entry(&tr!("desk-menu-arrange-icons-by")).submenu(true), Some(ArrangeIcons)),
         (entry(&tr!("desk-menu-widgets")).submenu(true), Some(Widgets)),
         (entry(&tr!("desk-menu-refresh")), Some(Refresh)),
-        (entry(&reprisefs::itemmenu::open_in_terminal()), Some(OpenTerminal)),
+        (entry(&reprisefs::itemmenu::open_in_terminal()), Some(Item(Verb::OpenTerminal))),
         SEP,
         paste(&tr!("desk-menu-paste"), Paste),
         paste(&tr!("desk-menu-paste-shortcut"), PasteShortcut),
@@ -215,58 +215,15 @@ pub(crate) fn is_background(target: &Target) -> bool {
     matches!(target, Target::Open(p) if reprisefs::pictures::is_picture(p))
 }
 
-/// The rows of Explorer's items ([`itemmenu`]) as [`DesktopCommand`]s. On an icon `in_set` they act
-/// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
-/// Allow Launching greys.
+/// The rows of Explorer's items ([`itemmenu`]). On an icon in a set they act on the whole set but
+/// for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties; Allow Launching greys.
 pub fn icon_menu(f: &Facts) -> Rows<DesktopCommand> {
-    use DesktopCommand::*;
-    itemmenu::rows(f)
-        .into_iter()
-        .map(|(item, verb)| {
-            let command = verb.and_then(|verb| {
-                Some(match verb {
-                    Verb::Open if f.disk_image => OpenInProgram,
-                    Verb::Open => Open,
-                    Verb::Run(open) => Run(open),
-                    Verb::Mount => Mount,
-                    Verb::Explore => Explore,
-                    Verb::OpenTerminal => OpenTerminal,
-                    Verb::Pin(pin) => Pin(pin),
-                    Verb::DiskUsage => DiskUsage,
-                    Verb::Print => Print,
-                    Verb::Edit => Edit,
-                    Verb::EditText => EditText,
-                    Verb::StartMenu(add) => StartMenu(add),
-                    Verb::Rotate(cw) => Rotate(cw),
-                    Verb::Play => Play,
-                    Verb::Enqueue => Enqueue,
-                    Verb::Background => SetBackground,
-                    Verb::OpenWith => OpenWith,
-                    Verb::Extract(at) => Extract(at),
-                    Verb::ZipPassword(rekey) => ZipPassword(rekey),
-                    Verb::AllowLaunching => AllowLaunching,
-                    Verb::Compress => Compress,
-                    Verb::SendTo => SendTo,
-                    Verb::Cut => Cut,
-                    Verb::Copy => Copy,
-                    Verb::Paste if f.kind == Kind::Launcher => PasteOpen,
-                    Verb::Paste => PasteInto,
-                    Verb::CopyAsPath => CopyAsPath,
-                    Verb::CreateShortcut => CreateShortcut,
-                    Verb::Delete => Trash,
-                    Verb::Rename => Rename,
-                    Verb::Properties => IconProperties,
-                    Verb::OpenInNewTab
-                    | Verb::OpenInNewWindow
-                    | Verb::Sharing
-                    | Verb::SortPhotos
-                    | Verb::RunAs
-                    | Verb::Eject => return None,
-                })
-            });
-            (item, command)
-        })
-        .collect()
+    let command = |verb| match verb {
+        Verb::Open if f.disk_image => DesktopCommand::OpenInProgram,
+        Verb::Paste if f.kind == Kind::Launcher => DesktopCommand::PasteOpen,
+        verb => Item(verb),
+    };
+    itemmenu::rows(f).into_iter().map(|(item, verb)| (item, verb.map(command))).collect()
 }
 
 pub fn send_to_menu(rows: &[reprisefs::sendto::SendToRow]) -> Rows<DesktopCommand> {
@@ -307,20 +264,20 @@ pub fn place_menu(
 ) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     let computer = place == desktop::Place::Computer;
-    let mut rows = vec![(entry(&tr!("desk-menu-open")).bold(true), Some(Open))];
+    let mut rows = vec![(entry(&tr!("desk-menu-open")).bold(true), Some(Item(Verb::Open)))];
     if !computer {
         rows.extend([
-            (entry(&tr!("desk-menu-explore")), Some(Explore)),
-            (entry(&reprisefs::itemmenu::open_in_terminal()), Some(OpenTerminal)),
+            (entry(&tr!("desk-menu-explore")), Some(Item(Verb::Explore))),
+            (entry(&reprisefs::itemmenu::open_in_terminal()), Some(Item(Verb::OpenTerminal))),
         ]);
         rows.extend(pin_row(pinned));
-        rows.extend([SEP, (entry(&tr!("desk-menu-copy")), Some(Copy))]);
+        rows.extend([SEP, (entry(&tr!("desk-menu-copy")), Some(Item(Verb::Copy)))]);
     }
     rows.extend([
         SEP,
-        (entry(&tr!("desk-menu-create-shortcut")), Some(CreateShortcut)),
-        (entry(&tr!("desk-menu-delete")), Some(Trash)),
-        (entry(&tr!("desk-menu-rename")), Some(Rename)),
+        (entry(&tr!("desk-menu-create-shortcut")), Some(Item(Verb::CreateShortcut))),
+        (entry(&tr!("desk-menu-delete")), Some(Item(Verb::Delete))),
+        (entry(&tr!("desk-menu-rename")), Some(Item(Verb::Rename))),
     ]);
     if computer {
         rows.extend([
@@ -330,7 +287,7 @@ pub fn place_menu(
         ]);
     }
     if sheet {
-        rows.extend([SEP, (entry(&tr!("desk-menu-properties")), Some(IconProperties))]);
+        rows.extend([SEP, (entry(&tr!("desk-menu-properties")), Some(Item(Verb::Properties)))]);
     }
     rows
 }
@@ -343,11 +300,11 @@ pub fn bin_menu(empty: bool) -> Rows<DesktopCommand> {
         (entry(&tr!("desk-menu-empty-recycle-bin")), Some(EmptyBin))
     };
     vec![
-        (entry(&tr!("desk-menu-open")).bold(true), Some(Open)),
-        (entry(&tr!("desk-menu-explore")), Some(Explore)),
+        (entry(&tr!("desk-menu-open")).bold(true), Some(Item(Verb::Open))),
+        (entry(&tr!("desk-menu-explore")), Some(Item(Verb::Explore))),
         empty_bin,
         SEP,
-        (entry(&tr!("desk-menu-create-shortcut")), Some(CreateShortcut)),
+        (entry(&tr!("desk-menu-create-shortcut")), Some(Item(Verb::CreateShortcut))),
         SEP,
         (entry(&tr!("desk-menu-properties")), Some(BinProperties)),
     ]

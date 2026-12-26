@@ -2,6 +2,7 @@ use reprisekit::tr;
 use std::{path::PathBuf, rc::Rc};
 
 use reprisefs::apps::AppEntry;
+use reprisefs::itemmenu::Verb;
 use smithay::output::Output;
 
 use crate::{
@@ -365,7 +366,7 @@ impl State {
                 }
                 rows
             }
-            DesktopCommand::OpenWith => {
+            DesktopCommand::Item(Verb::OpenWith) => {
                 let apps = open_with(self);
                 let mut rows = crate::desktopview::open_with_menu(&apps);
                 for (row, ((item, _), (id, _))) in rows.iter_mut().zip(&apps).enumerate() {
@@ -380,7 +381,7 @@ impl State {
                 }
                 rows
             }
-            DesktopCommand::SendTo => {
+            DesktopCommand::Item(Verb::SendTo) => {
                 let bsdtar = self.apps_watch.tools.bsdtar;
                 let view = self.desktop.as_mut()?;
                 let mut dests = view.drives.send_to_rows(&view.send_dirs, folder, bsdtar);

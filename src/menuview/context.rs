@@ -1,3 +1,4 @@
+use reprisefs::itemmenu::Verb;
 use smithay::output::Output;
 
 use crate::{
@@ -41,7 +42,7 @@ impl State {
         place: impl FnOnce((i32, i32), (i32, i32), Rect) -> (i32, i32),
         skin: Skin,
     ) {
-        let send_to = Some(DesktopCommand::SendTo);
+        let send_to = Some(DesktopCommand::Item(Verb::SendTo));
         if let MenuKind::Desktop { commands, .. } | MenuKind::File { commands, .. } = &kind
             && commands.contains(&send_to)
         {
