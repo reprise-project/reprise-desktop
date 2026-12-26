@@ -151,6 +151,7 @@ fn a_menu_opened_from_the_keyboard_lights_its_first_row_and_takes_the_buttons_na
     h.key(KEY_ENTER, false);
     menu_rows(&mut h);
     assert_eq!(h.state.menus[0].hovered, Some(0), "the first row is lit");
+    assert!(crate::access::focus_rect(&h.state).is_some(), "a reader hears the row");
     let tree = h.state.menus_access().expect("the menu's tree");
     let menu = (tree.nodes())
         .find(|(_, n)| n.role() == reprisekit::access::accesskit::Role::Menu)

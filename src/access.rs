@@ -6,7 +6,7 @@
 //! [`touch`] queues, only for adapters a reader holds.
 //!
 //! Bounds are layout coordinates. A tree claims the focus only while its surface has the keyboard
-//! ([`focus_of`]). Under the console's lock, lock mode included, only that lock's screen and its
+//! ([`holder`]). Under the console's lock, lock mode included, only that lock's screen and its
 //! power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
@@ -23,7 +23,7 @@ use crate::compositor::State;
 use crate::console::Side;
 use crate::fsjobs::on_loop;
 use crate::input::{Hit, Interaction};
-use crate::keyroute::KeyPress;
+use crate::keyroute::{KeyPress, KeyRoute, Modes, letter_route};
 use crate::popups::Popup;
 use crate::raster::Rect;
 use crate::window::WindowId;
@@ -186,186 +186,76 @@ impl BusWait {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Keyboard {
-    /// The lock screen shows and takes every key, its power menu's too.
-    pub lock: bool,
-    /// The colour picker takes every key while open.
-    pub color_pick: bool,
-    /// So does the region overlay.
-    pub region: bool,
-    /// The lock or an input capture holds it: none of the trees.
-    pub elsewhere: bool,
-    /// The window a keyboard move or size acts on, which takes every key.
-    pub sized: Option<WindowId>,
-    pub switcher: bool,
-    pub overview: bool,
-    pub snap_picker: bool,
-    /// Opened by the bind, so it takes the keys (`SnapPickerView::has_keys`).
-    pub snap_picker_keys: bool,
-    pub tray_flyout: bool,
-    /// Opened by the bar's keys, so it takes the keys (`trayflyout::has_keys`).
-    pub tray_flyout_keys: bool,
-    pub projector: bool,
-    pub security: bool,
-    pub menus: bool,
-    pub launcher: bool,
-    pub start_panel: bool,
-    pub clipview: bool,
-    pub emojiview: bool,
-    pub notify_reply: bool,
-    pub notify_center: bool,
-    pub displays: bool,
-    /// The task preview panel has the taskbar's arrows (`taskpreview::open_keys`).
-    pub task_preview: bool,
-    pub taskbar: Option<TreeId>,
-    pub dialog: Option<u64>,
-    pub calendar: bool,
-    /// The login screen takes the keys no dialog or menu takes.
-    pub greeter: bool,
-    /// No window or layer surface has the keyboard, so the desktop's icons take the keys.
-    pub desktop: bool,
-}
-
-impl Keyboard {
-    /// Sets the flag `focus_of` reads for `p`.
-    pub fn popup_up(&mut self, p: Popup) {
-        let flag = match p {
-            Popup::TrayFlyout => &mut self.tray_flyout,
-            // It takes no keys but Escape and never holds the focus; the preview panel with the
-            // taskbar's arrows has its own flag (`task_preview`).
-            Popup::TaskPreview => return,
-            Popup::SnapPicker => &mut self.snap_picker,
-            Popup::Projector => &mut self.projector,
-            Popup::NotifyCenter => &mut self.notify_center,
-            Popup::Calendar => &mut self.calendar,
-            Popup::Displays => &mut self.displays,
-            Popup::Menu => &mut self.menus,
-            Popup::Launcher => &mut self.launcher,
-            Popup::StartPanel => &mut self.start_panel,
-            Popup::ClipView => &mut self.clipview,
-            Popup::EmojiView => &mut self.emojiview,
-            Popup::Switcher => &mut self.switcher,
-            Popup::Overview => &mut self.overview,
-            Popup::Security => &mut self.security,
-        };
-        *flag = true;
-    }
-}
-
-/// The surface whose tree has the focus, in `keyroute::route`'s order.
-pub fn focus_of(k: &Keyboard) -> Option<Surface> {
-    if k.lock {
-        Some(match k.menus {
-            true => Surface::Menus,
-            false => Surface::Lock,
-        })
-    } else if k.color_pick {
-        Some(Surface::ColorPick)
-    } else if k.region {
-        Some(Surface::Region)
-    } else if k.elsewhere {
-        None
-    } else if let Some(w) = k.sized {
-        Some(Surface::Frame(w))
-    } else if k.security {
-        Some(match k.menus {
-            true => Surface::Menus,
-            false => Surface::Security,
-        })
-    } else if k.switcher {
-        Some(Surface::Switcher)
-    } else if k.overview {
-        Some(Surface::Overview)
-    } else if k.snap_picker && k.snap_picker_keys {
-        Some(Surface::SnapPicker)
-    } else if k.projector {
-        Some(Surface::Projector)
-    } else if k.menus {
-        Some(Surface::Menus)
-    } else if k.start_panel {
-        Some(Surface::StartPanel)
-    } else if k.calendar {
-        Some(Surface::Calendar)
-    } else if k.tray_flyout && k.tray_flyout_keys {
-        Some(Surface::TrayFlyout)
-    } else if k.displays {
-        Some(Surface::Displays)
-    } else if k.launcher {
-        Some(Surface::Launcher)
-    } else if k.clipview {
-        Some(Surface::ClipView)
-    } else if k.emojiview {
-        Some(Surface::EmojiView)
-    } else if k.notify_reply {
-        Some(Surface::Balloons)
-    } else if k.notify_center {
-        Some(Surface::NotifyCenter)
-    } else if k.task_preview {
-        Some(Surface::TaskPreview)
-    } else if let Some(t) = k.taskbar {
-        Some(Surface::Taskbar(t))
-    } else if let Some(id) = k.dialog {
-        Some(Surface::Dialog(id))
-    } else if k.greeter {
-        Some(Surface::Greeter)
-    } else if k.desktop {
-        Some(Surface::Desktop)
-    } else {
-        None
-    }
-}
-
 /// While it is locked, and in lock mode, where the computer's own keys go to the lock
 /// (`console::keys`) and the desktop is the remote client's.
 fn console_lock_only(state: &State) -> bool {
     state.console_locked() || crate::console::remote_side(state)
 }
 
-/// The keyboard as the bus tells it: in lock mode the console's lock's, else the seat's.
-fn bus_keyboard(state: &State) -> Keyboard {
+/// The surface whose tree has the focus on the bus: in lock mode the console's lock's, else the
+/// seat's.
+fn bus_focus(state: &State) -> Option<Surface> {
     if !crate::console::remote_side(state) {
-        return keyboard(state);
+        return holder(state);
     }
-    Keyboard {
-        lock: crate::lockview::screen_shows(state, Side::Console),
-        menus: crate::lockpower::menu_open(state),
-        elsewhere: true,
-        ..Keyboard::default()
+    crate::lockview::screen_shows(state, Side::Console).then(|| {
+        match crate::lockpower::menu_open(state) {
+            true => Surface::Menus,
+            false => Surface::Lock,
+        }
+    })
+}
+
+/// The surface the seat's keys go to, in lock mode the remote side's; None for a program's or a
+/// locker's.
+fn holder(state: &State) -> Option<Surface> {
+    let modes = Modes { dragging: false, ..state.key_modes() };
+    match letter_route(&modes) {
+        KeyRoute::Lock => crate::lockview::desk_screen_shows(state).then_some(Surface::Lock),
+        KeyRoute::Region(_) => Some(match state.panels.colorpick {
+            Some(_) => Surface::ColorPick,
+            None => Surface::Region,
+        }),
+        KeyRoute::Interaction(_) => state.interaction.keyboard_window().map(Surface::Frame),
+        // The lock's power menu takes no letter.
+        KeyRoute::Swallow if modes.locked => Some(Surface::Menus),
+        KeyRoute::Swallow => state.switcher.is_open().then_some(Surface::Switcher),
+        KeyRoute::Taskbar(_) if crate::taskpreview::has_keys(state) => Some(Surface::TaskPreview),
+        KeyRoute::Taskbar(_) => state.bar_shared.keys.map(|k| Surface::Taskbar(k.bar)),
+        KeyRoute::Dialog => state.active_dialog_id().map(Surface::Dialog),
+        KeyRoute::Rename | KeyRoute::IconType(_) | KeyRoute::Client => {
+            (state.desktop.is_some() && state.desktop_has_keyboard()).then_some(Surface::Desktop)
+        }
+        route => popup_at(&route),
     }
 }
 
-/// The seat's keyboard: in lock mode the remote side's.
-fn keyboard(state: &State) -> Keyboard {
-    let mut k = Keyboard {
-        lock: state.desktop_locked() && crate::lockview::desk_screen_shows(state),
-        color_pick: state.panels.colorpick.is_some(),
-        region: state.panels.region.is_some(),
-        elsewhere: state.desktop_locked()
-            || state.inputproto.gated()
-            || state.panels.takes_pointer(),
-        sized: state.interaction.keyboard_window(),
-        snap_picker_keys: state.snap_picker.has_keys(),
-        tray_flyout_keys: crate::trayflyout::has_keys(state),
-        notify_reply: crate::notifyview::reply_focused(state),
-        task_preview: crate::taskpreview::has_keys(state),
-        taskbar: state.bar_shared.keys.map(|k| k.bar),
-        dialog: state.active_dialog_id(),
-        greeter: state.greeter.login.is_some(),
-        desktop: state.desktop.is_some() && state.desktop_has_keyboard(),
-        ..Keyboard::default()
-    };
-    for p in Popup::open(state) {
-        k.popup_up(p);
-    }
-    k
+fn popup_at(route: &KeyRoute) -> Option<Surface> {
+    Some(match route {
+        KeyRoute::Greeter => Surface::Greeter,
+        KeyRoute::Menu(_) | KeyRoute::StartRename => Surface::Menus,
+        KeyRoute::Security(_) => Surface::Security,
+        KeyRoute::Overview => Surface::Overview,
+        KeyRoute::SnapPicker(_) => Surface::SnapPicker,
+        KeyRoute::Projector(_) => Surface::Projector,
+        KeyRoute::StartPanel => Surface::StartPanel,
+        KeyRoute::Calendar(_) => Surface::Calendar,
+        KeyRoute::TrayFlyout(_) => Surface::TrayFlyout,
+        KeyRoute::Displays => Surface::Displays,
+        KeyRoute::Launcher => Surface::Launcher,
+        KeyRoute::ClipView => Surface::ClipView,
+        KeyRoute::EmojiView => Surface::EmojiView,
+        KeyRoute::NotifyReply => Surface::Balloons,
+        KeyRoute::NotifyCenter(_) => Surface::NotifyCenter,
+        _ => return None,
+    })
 }
 
 /// The focused control of the compositor's surface that has the
 /// keyboard, in layout coordinates: what a zoomed view holds
 /// (`magnifier`). Builds that one tree, reader or not.
 pub fn focus_rect(state: &State) -> Option<Rect> {
-    let surface = focus_of(&keyboard(state))?;
+    let surface = holder(state)?;
     // A moved or sized window's pointer leads the view.
     if matches!(surface, Surface::Frame(_)) {
         return None;
@@ -547,7 +437,7 @@ pub(crate) fn sync(state: &mut State) {
     {
         state.access.syncs += 1;
     }
-    let focus = focus_of(&bus_keyboard(state));
+    let focus = bus_focus(state);
     let away = state.withholds_client();
     if away {
         state.follow_client_keyboard();
@@ -944,16 +834,12 @@ pub fn keys_private(state: &State) -> bool {
 
 /// `None` while the keys are private ([`keys_private`]).
 fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option<KeyNote> {
-    if keys_private(state) || focus_of(&keyboard(state)).is_none() {
+    if keys_private(state) || holder(state).is_none() {
         return None;
     }
     let kb = state.keyboard();
     let keysym = k.syms.first().copied().unwrap_or(0);
-    let typed = kb.with_xkb_state(state, |ctx| {
-        let x = ctx.xkb().lock().unwrap();
-        // SAFETY: the state is only read; no reference outlives the lock.
-        crate::editkeys::KeyText::of_key(unsafe { x.state() }, code)
-    });
+    let typed = state.with_xkb(|xkb, _| crate::editkeys::KeyText::of_key(xkb, code));
     let typed = typed.filter(|t| t.as_str().chars().all(|c| !c.is_control()));
     let text = match &typed {
         Some(t) => t.as_str().to_string(),
@@ -1004,14 +890,14 @@ mod tests {
         c.destroy(t);
         h.roundtrip(&mut c);
         h.run_for(20);
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        assert_eq!(holder(&h.state), Some(Surface::Desktop));
         assert!(h.state.access.syncs > synced, "the close moves the focus to the desktop");
 
         let synced = h.state.access.syncs;
         h.map_flyout(&mut c);
         h.run_for(20);
         assert!(h.state.layers_shell.focused.is_some(), "the layer has the keys");
-        assert_ne!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        assert_ne!(holder(&h.state), Some(Surface::Desktop));
         assert!(h.state.access.syncs > synced, "the layer takes the focus from the desktop");
 
         h.state.access.queued = false;
@@ -1037,7 +923,7 @@ mod tests {
         let diary = at(&h.state, "diary.txt");
         h.state.select_icon(Some(diary));
 
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        assert_eq!(holder(&h.state), Some(Surface::Desktop));
         let tree = tree(&h.state, Surface::Desktop).expect("the desktop's tree");
         let pane = tree.get(reprisekit::access::ROOT).unwrap();
         assert_eq!((pane.role(), pane.label()), (Role::Pane, Some("Desktop")));
@@ -1064,7 +950,7 @@ mod tests {
 
         let mut c = h.connect();
         h.map_toplevel(&mut c, "one", 300, 200);
-        assert_ne!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop), "a window has the keys");
+        assert_ne!(holder(&h.state), Some(Surface::Desktop), "a window has the keys");
 
         let stuff = at(&h.state, "Stuff");
         let hit = Hit::Desktop { index: Some(stuff) };
@@ -1439,7 +1325,7 @@ mod tests {
                 begin(&mut h.state, t.id);
                 h.state.follow_client_keyboard();
                 assert!(!window_hears_keys(&h));
-                assert_eq!(focus_of(&keyboard(&h.state)), Some(frame));
+                assert_eq!(holder(&h.state), Some(frame));
                 assert!(surfaces(&h.state).contains(&frame));
                 let bars = tree(&h.state, frame).expect("its tree");
                 let bars = bars.get(ROOT).unwrap().children().len();
@@ -1447,7 +1333,7 @@ mod tests {
                 assert_eq!(focus_rect(&h.state), None);
                 let synced = h.state.access.syncs;
                 h.state.cancel_interaction();
-                assert_eq!(focus_of(&keyboard(&h.state)), None, "the program has it");
+                assert_eq!(holder(&h.state), None, "the program has it");
                 assert_eq!(
                     h.state.access.syncs,
                     synced + 1,
@@ -1620,7 +1506,7 @@ mod tests {
         };
         crate::lockview::lock(&mut h.state);
         assert_eq!(surfaces(&h.state), [Surface::Lock], "nothing behind the lock");
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Lock));
+        assert_eq!(holder(&h.state), Some(Surface::Lock));
 
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("pw");
@@ -1661,7 +1547,7 @@ mod tests {
         let check = |h: &crate::harness::Harness, when: &str| {
             assert_eq!(surfaces(&h.state), [Surface::Lock], "{when}: the console's lock alone");
             assert_eq!(
-                focus_of(&bus_keyboard(&h.state)),
+                bus_focus(&h.state),
                 Some(Surface::Lock),
                 "{when}: the console's lock has the focus"
             );
@@ -1709,7 +1595,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::greeterview::setup(&mut h.state, g);
         assert!(surfaces(&h.state).contains(&Surface::Greeter));
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Greeter));
+        assert_eq!(holder(&h.state), Some(Surface::Greeter));
         for code in [25, 17] {
             h.key(code, true);
             h.key(code, false);
@@ -1727,72 +1613,18 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboards_holder_has_the_focus_in_route_order() {
-        let mut scene = crate::compositor::DeskScene::new();
-        let t = scene.tree_create(scene.root());
-        let none = Keyboard::default;
-        let dialog = || Keyboard { dialog: Some(3), ..none() };
-        let bar = || Keyboard { taskbar: Some(t), ..dialog() };
-        let calendar = || Keyboard { calendar: true, ..dialog() };
-        let reply = || Keyboard { notify_reply: true, notify_center: true, ..none() };
-        let lock = || Keyboard { lock: true, elsewhere: true, ..dialog() };
-        let rows = [
-            ("nothing of ours is open", none(), None),
-            ("a dialog", dialog(), Some(Surface::Dialog(3))),
-            ("a menu over a dialog", Keyboard { menus: true, ..dialog() }, Some(Surface::Menus)),
-            ("the taskbar over a dialog", bar(), Some(Surface::Taskbar(t))),
-            ("a menu the bar opened", Keyboard { menus: true, ..bar() }, Some(Surface::Menus)),
-            ("the calendar over a dialog", calendar(), Some(Surface::Calendar)),
-            (
-                "Start over the calendar",
-                Keyboard { start_panel: true, ..calendar() },
-                Some(Surface::StartPanel),
-            ),
-            (
-                "the history",
-                Keyboard { notify_center: true, ..none() },
-                Some(Surface::NotifyCenter),
-            ),
-            ("a reply over the history", reply(), Some(Surface::Balloons)),
-            (
-                "the emoji panel over a reply",
-                Keyboard { emojiview: true, ..reply() },
-                Some(Surface::EmojiView),
-            ),
-            (
-                "a locker client or a capture has the keys",
-                Keyboard { elsewhere: true, menus: true, ..none() },
-                None,
-            ),
-            ("the lock screen", lock(), Some(Surface::Lock)),
-            ("its power menu", Keyboard { menus: true, ..lock() }, Some(Surface::Menus)),
-            (
-                "the loupe takes every key",
-                Keyboard { color_pick: true, elsewhere: true, ..dialog() },
-                Some(Surface::ColorPick),
-            ),
-        ];
-        for (up, keyboard, focus) in rows {
-            assert_eq!(focus_of(&keyboard), focus, "{up}");
-        }
-    }
-
-    #[test]
-    fn each_popup_that_takes_keys_has_the_focus_alone() {
-        let none =
-            Keyboard { snap_picker_keys: true, tray_flyout_keys: true, ..Keyboard::default() };
+    fn each_popup_that_takes_keys_has_the_focus() {
         for p in Popup::ALL {
-            let mut k = none.clone();
-            k.popup_up(p);
-            if p == Popup::TaskPreview {
-                assert_eq!(k, none, "{p:?} takes no focus");
-                continue;
+            let mut m = Modes { snap_picker_keys: p == Popup::SnapPicker, ..Modes::default() };
+            m.tray_flyout_keys = p == Popup::TrayFlyout;
+            m.popup_up(p);
+            let route = letter_route(&m);
+            match p {
+                Popup::TaskPreview => assert_eq!(route, KeyRoute::Client, "{p:?} takes no focus"),
+                Popup::Switcher => assert_eq!(route, KeyRoute::Swallow),
+                p => assert_eq!(popup_at(&route), Some(surface_of(p)), "{p:?} has the focus"),
             }
-            assert_eq!(focus_of(&k), Some(surface_of(p)), "{p:?} has the focus");
         }
-        let mut pointer = Keyboard::default();
-        pointer.popup_up(Popup::TrayFlyout);
-        assert_eq!(focus_of(&pointer), None, "the flyout the pointer opened takes no focus");
     }
 
     const KEY_ESC: u32 = 1;
@@ -1832,7 +1664,7 @@ mod tests {
     #[test]
     fn the_open_calendar_takes_the_keyboard_and_the_focus_from_a_focused_window() {
         let (mut h, mut c, t) = calendar_over_notepad();
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Calendar));
+        assert_eq!(holder(&h.state), Some(Surface::Calendar));
         assert!(!window_hears_keys(&h), "the window's keyboard is withheld");
         let held = h.state.keyboard().current_focus();
         assert_eq!(
@@ -1866,7 +1698,7 @@ mod tests {
             assert!(!crate::calendarview::is_open(&h.state), "click {click}");
             assert_eq!(h.state.focused, Some(t.id));
             assert_eq!(
-                focus_of(&keyboard(&h.state)),
+                holder(&h.state),
                 None,
                 "the window's own tree has the focus (click {click})"
             );
@@ -1889,12 +1721,12 @@ mod tests {
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state), "the bind closed it");
         assert!(h.state.panels.clipview.is_some(), "and opened the history");
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
+        assert_eq!(holder(&h.state), Some(Surface::ClipView));
         assert!(!window_hears_keys(&h), "the history takes the keys");
         tap(&mut h, KEY_DOWN);
         h.roundtrip(&mut c);
         assert!(!crate::calendarview::is_open(&h.state));
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
+        assert_eq!(holder(&h.state), Some(Surface::ClipView));
         assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN), "Down went to the history");
     }
 
@@ -1905,7 +1737,7 @@ mod tests {
         h.key(KEY_LEFTMETA, false);
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state));
-        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Menus));
+        assert_eq!(holder(&h.state), Some(Surface::Menus));
     }
 
     #[test]
