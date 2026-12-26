@@ -126,14 +126,14 @@ pub fn config_changed(state: &mut State) {
     }
 }
 
+/// The name in its desktop entry, else the id, which a program outside a sandbox states itself.
+fn program(state: &State, desktop_id: &str) -> String {
+    reprisefs::names::said_name(&crate::privacy::app_name(&state.app_index, desktop_id))
+}
+
 /// The pin's tooltip: who reads the location, by the name in their desktop entries.
 pub fn tip(state: &State) -> String {
-    let mut names: Vec<String> = state
-        .location
-        .apps
-        .iter()
-        .map(|id| reprisefs::names::said_name(&reprisefs::apps::app_name(&state.app_index, id)))
-        .collect();
+    let mut names: Vec<String> = state.location.apps.iter().map(|id| program(state, id)).collect();
     names.sort();
     names.dedup();
     let who = crate::privacy::Who::of(&names);
@@ -204,7 +204,7 @@ fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
         None => {}
     }
     log::info!("location: asking about {desktop_id:?}");
-    let program = reprisefs::apps::app_name(&state.app_index, &desktop_id);
+    let program = program(state, &desktop_id);
     let waits = state.icons.waits();
     let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
     let icon = prompt_icon(state, &desktop_id, scale);
@@ -226,8 +226,9 @@ pub(crate) fn prompt_icon(
     desktop_id: &str,
     scale: i32,
 ) -> Option<crate::raster::Canvas> {
-    let own =
-        reprisefs::apps::entry_named(&state.app_index, desktop_id).and_then(|e| e.icon.clone());
+    let own = reprisefs::apps::AppId::new(desktop_id)
+        .and_then(|id| reprisefs::apps::entry_of_app_id(&state.app_index, &id, |_| true))
+        .and_then(|e| e.icon.clone());
     let names = own.iter().map(String::as_str).chain(["dialog-question"]);
     let px = crate::dialog::ICON_PX * scale.max(1);
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
@@ -713,6 +714,21 @@ mod tests {
         assert!(tip(&h.state).contains("FakeMaps"), "{}", tip(&h.state));
         h.state.location.apps = vec!["x".repeat(300)];
         assert!(!tip(&h.state).contains(&"x".repeat(61)));
+    }
+
+    #[test]
+    fn a_prompt_names_a_program_that_is_only_like_a_known_one_by_its_own_id() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.app_index = vec![crate::harness::app("org.example.Maps.desktop", "Maps", "maps")];
+        for (id, name) in [(MAPS, "Maps"), ("org.example.maps", "org.example.maps")] {
+            let _rx = ask(&mut h, id);
+            h.until("the prompt", |s| waiting(s, id));
+            let page = h.state.dialogs.views[0].dialog.form().expect("its form").open_page();
+            let question = page.lines("question").expect("the question").join(" ");
+            assert_eq!(question, format!("Allow {name} to use your location?"));
+            answer(&mut h.state, id, Answer { allow: false, remember: false });
+        }
     }
 
     #[test]

@@ -828,6 +828,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 - **Shared Xwayland.** All X11 programs, and Flatpaks with X11 access, share one server ([X11 programs](#x11-programs)).
 - **X11 clipboard.** X11 programs can read X11 copies, read Wayland copies while any X11 window has the focus, and replace the clipboard ([flatpak-clipboard.md](flatpak-clipboard.md#copy-buttons)).
 - **Microphone indicator.** A level meter lights it, because its stream looks like a recorder's.
+- **Names in the tray.** The tips of the microphone, camera and sharing icons name a program outside a sandbox as it names itself, so it can go by another program's name.
 - **Camera indicator.** The tray shows no camera for a program that opens `/dev/video*` itself and whose open files Reprise cannot read: another user's program, or one that made itself non-dumpable.
 - **Fonts.** The Fonts viewer reads a font file with FreeType and your full rights when you open or install it.
 - **Idle lock.** Any app, sandboxed too, can hold off `[idle] lock_after` while the session is unlocked. Through `org.freedesktop.ScreenSaver` a program holds at most 8 inhibitors and all programs together 64. All connections of a sandboxed app share its 8, and so do all connections whose program Reprise cannot identify. A screen recording holds the lock off for at most two hours after the last input.

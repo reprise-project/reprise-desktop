@@ -161,7 +161,7 @@ fn put(state: &mut State, at: At, app: String) {
     let Some(spot) = spot(state, at) else {
         return hide(state);
     };
-    let name = crate::privacy::app_name(state, &app);
+    let name = crate::privacy::app_name(&state.app_index, &app);
     log::info!("{name:?} may not answer the prompt it was refused at");
     let scale = spot.target.scale();
     let theme = state.config.theme.scaled(scale);
@@ -250,7 +250,7 @@ pub fn access(state: &State) -> Option<Tree> {
     let r = up.panel.map_or(up.spot.prompt, |(_, r)| r);
     let mut tree = crate::access::root(Role::Window, &tr!("osd-access-name"), r);
     let theme = state.config.theme.scaled(up.spot.target.scale());
-    let name = crate::privacy::app_name(state, &up.app);
+    let name = crate::privacy::app_name(&state.app_index, &up.app);
     let (title, body) = says(&name, &theme, state.text.for_target(up.spot.target));
     let inner = Rect::new(0, 0, r.width, r.height);
     reprisekit::controls::osd::access(&format!("{title} {body}"), inner, &mut tree, ROOT);

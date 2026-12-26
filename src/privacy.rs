@@ -11,6 +11,8 @@ use smithay::reexports::calloop::{
 
 use smithay::reexports::wayland_server::Client;
 
+use reprisefs::apps::{AppEntry, AppId, entry_of_app_id};
+
 use crate::capture::{Share, Sharer};
 use crate::fsjobs::on_loop;
 use crate::{captureborder::Captured, compositor::State};
@@ -144,7 +146,10 @@ pub fn camera_tip(state: &State) -> String {
             state.windows.iter().find(|w| w.mapped && state.client_pid(w.id) == Some(*pid))
         });
         let name = window
-            .map(|w| reprisefs::apps::app_name(&state.app_index, &w.app()))
+            .map(|w| match crate::sandbox::window_app(w) {
+                Ok(Some(app)) => app_name(&state.app_index, &app),
+                _ => reprisefs::apps::app_name(&state.app_index, &w.app()),
+            })
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| h.exe.clone());
         names.push(name);
@@ -163,7 +168,7 @@ pub fn sharing_tip(state: &State) -> String {
     } else if let Some((screen, window)) = p.still {
         lines.push(still_label(screen, window));
     }
-    let mut names: Vec<String> = p.controllers().map(|id| app_name(state, id)).collect();
+    let mut names: Vec<String> = p.controllers().map(|id| app_name(&state.app_index, id)).collect();
     names.sort();
     names.dedup();
     if !names.is_empty() {
@@ -255,12 +260,14 @@ fn still_fired(state: &mut State) -> TimeoutAction {
     TimeoutAction::Drop
 }
 
-/// An app id's name in its desktop entry, else the id; an empty id is "An application".
-pub(crate) fn app_name(state: &State, id: &str) -> String {
+/// The name in the desktop entry of an app id the portal or a sandbox vouches for, else the id; an
+/// empty id is "An application".
+pub(crate) fn app_name(entries: &[AppEntry], id: &str) -> String {
     if id.is_empty() {
         return tr!("privacy-app-unnamed");
     }
-    reprisefs::apps::app_name(&state.app_index, id)
+    (AppId::new(id).and_then(|a| entry_of_app_id(entries, &a, |_| true)))
+        .map_or_else(|| id.to_string(), |e| e.name.clone())
 }
 
 /// Whom the shares of programs without an app id go to: the names the portal put on its casts that
@@ -272,7 +279,7 @@ pub(crate) fn unnamed_app(state: &State, shares: &[Share]) -> Option<String> {
     }
     let named: Vec<String> = (shares.iter())
         .filter_map(|s| match &s.sharer {
-            Sharer::App(id) if !id.is_empty() => Some(app_name(state, id)),
+            Sharer::App(id) if !id.is_empty() => Some(app_name(&state.app_index, id)),
             _ => None,
         })
         .collect();
@@ -627,19 +634,20 @@ fn apps_changed(state: &mut State, latest: Apps) {
         names.dedup();
         names
     };
+    let (mic, camera) = (shown(&latest.mic), shown(&latest.camera));
     let (share, cast) = (shown(&latest.share), shown(&latest.cast));
     let p = &mut state.privacy;
     p.cast_apps = cast;
-    if latest.mic != p.mic_apps || share != p.share_apps || latest.camera != p.camera_apps {
+    if mic != p.mic_apps || share != p.share_apps || camera != p.camera_apps {
         log::info!(
             "microphone in use by {:?}; sharing to {:?}; camera in use by {:?}",
             latest.mic,
             latest.share,
             latest.camera
         );
-        p.mic_apps = latest.mic;
+        p.mic_apps = mic;
         p.share_apps = share;
-        p.camera_apps = latest.camera;
+        p.camera_apps = camera;
         state.redraw_taskbars();
     }
 }
@@ -691,18 +699,17 @@ struct Reports<'a> {
     run: u32,
 }
 
-/// What the thread reports: who records from a microphone and who films, by `application.name`,
-/// and who consumes a screencast.
+/// What the thread reports: who records from a microphone, who films and who consumes a screencast.
 #[derive(Default, Clone, PartialEq, Debug)]
 struct Apps {
-    mic: Vec<String>,
+    mic: Vec<Consumer>,
     share: Vec<Consumer>,
     /// The apps the portal casts to, by its word alone.
     cast: Vec<Consumer>,
-    camera: Vec<String>,
+    camera: Vec<Consumer>,
 }
 
-/// As the program names itself.
+/// As the program names itself, but for its `app_id`.
 #[derive(Default, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct Consumer {
     /// `application.name`; empty when it has none.
@@ -723,18 +730,20 @@ impl Consumer {
         }
     }
 
-    /// The `Name=` of the desktop entry its app id, `application.name` or binary names, first
-    /// match wins (for the binary, only a shown entry: a loader's hidden one names no program);
-    /// else its `application.name`, or "An application".
-    fn shown(&self, entries: &[reprisefs::apps::AppEntry]) -> String {
-        [(&self.app_id, false), (&self.name, false), (&self.binary, true)]
+    /// By its app id alone when it has one, as a sandboxed app can take any name. A binary goes by
+    /// a shown entry only: a loader's hidden one names no program.
+    fn shown(&self, entries: &[AppEntry]) -> String {
+        if !self.app_id.is_empty() {
+            return app_name(entries, &self.app_id);
+        }
+        [(&self.name, false), (&self.binary, true)]
             .into_iter()
-            .filter_map(|(id, shown)| Some((reprisefs::apps::AppId::new(id)?, shown)))
+            .filter_map(|(id, shown)| Some((AppId::new(id)?, shown)))
             .find_map(|(id, shown)| {
                 reprisefs::apps::entry_for_app_id(entries, &id, |e| e.shown || !shown)
             })
             .map(|e| e.name.clone())
-            .or_else(|| (!self.name.is_empty()).then(|| self.name.clone()))
+            .or_else(|| (!self.name.is_empty()).then(|| reprisefs::names::said_name(&self.name)))
             .unwrap_or_else(|| tr!("privacy-app-unnamed"))
     }
 }
@@ -763,7 +772,7 @@ impl Graph {
         class == "Audio/Source" || class.starts_with("Audio/Source/") || class == "Audio/Duplex"
     }
 
-    fn recording(&self) -> Vec<String> {
+    fn recording(&self) -> Vec<Consumer> {
         self.consumers("Stream/Input/Audio", |o| Self::is_mic_source(&o.class))
     }
 
@@ -795,32 +804,24 @@ impl Graph {
     }
 
     /// Running video capture streams fed by a video source that is not a Reprise screencast.
-    fn filming(&self) -> Vec<String> {
+    fn filming(&self) -> Vec<Consumer> {
         self.consumers("Stream/Input/Video", |o| o.class == "Video/Source" && !o.is_cast())
     }
 
-    /// Names of the running `class` stream nodes fed by a link from a node `from` accepts. One pass
-    /// over the links.
-    fn consumers(&self, class: &str, from: impl Fn(&NodeInfo) -> bool) -> Vec<String> {
-        let mut apps: Vec<String> = self
+    /// The programs of the running `class` stream nodes fed by a link from a node `from` accepts.
+    /// One pass over the links.
+    fn consumers(&self, class: &str, from: impl Fn(&NodeInfo) -> bool) -> Vec<Consumer> {
+        let mut apps: Vec<Consumer> = self
             .links
             .values()
             .filter(|(out, _)| self.nodes.get(out).is_some_and(&from))
             .filter_map(|(_, inp)| self.nodes.get(inp))
             .filter(|n| n.class.starts_with(class) && n.running)
-            .map(|n| self.consumer_name(n))
+            .map(|n| self.consumer(n))
             .collect();
         apps.sort();
         apps.dedup();
         apps
-    }
-
-    /// From its node, else its client.
-    fn consumer_name(&self, n: &NodeInfo) -> String {
-        match self.consumer(n).name {
-            name if name.is_empty() => tr!("privacy-app-unnamed"),
-            name => name,
-        }
     }
 
     /// Its client, named by the node's `application.name` if set.
@@ -1234,7 +1235,8 @@ mod tests {
     fn an_ended_connection_clears_the_indicators_and_connects_again_until_stopped() {
         let (stop_tx, stop) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
-        let recording = Apps { mic: vec!["pw-record".into()], ..Apps::default() };
+        let pw_record = Consumer { name: "pw-record".into(), ..Consumer::default() };
+        let recording = Apps { mic: vec![pw_record], ..Apps::default() };
         let mut sessions = 0;
         supervise(
             &stop,
@@ -1277,14 +1279,14 @@ mod tests {
         g.nodes.insert(55, node("Audio/Source", "", false));
         g.nodes.insert(62, stream(MARKED_GLOBAL));
         g.links.insert(102, (55, 62));
-        assert_eq!(g.recording(), ["pw-record"], "a marked recorder");
+        assert_eq!(names(g.recording()), ["pw-record"], "a marked recorder");
         g.nodes.remove(&62);
         g.nodes.insert(60, stream(METER_GLOBAL));
         g.links.insert(100, (55, 60));
-        assert_eq!(g.recording(), ["PulseAudio Volume Control"], "a meter");
+        assert_eq!(names(g.recording()), ["PulseAudio Volume Control"], "a meter");
         g.nodes.insert(61, stream(RECORD_GLOBAL));
         g.links.insert(101, (55, 61));
-        assert_eq!(g.recording(), ["PulseAudio Volume Control", "pw-record"]);
+        assert_eq!(names(g.recording()), ["PulseAudio Volume Control", "pw-record"]);
     }
 
     #[test]
@@ -1297,7 +1299,7 @@ mod tests {
         g.links.insert(100, (1, 10));
         g.links.insert(102, (1, 10));
         g.links.insert(101, (2, 11));
-        assert_eq!(g.recording(), vec!["Chromium".to_string()]);
+        assert_eq!(names(g.recording()), ["Chromium"]);
     }
 
     #[test]
@@ -1308,7 +1310,7 @@ mod tests {
         g.links.insert(100, (1, 10));
         assert!(g.recording().is_empty());
         g.nodes.get_mut(&10).unwrap().running = true;
-        assert_eq!(g.recording(), vec!["Zoom".to_string()]);
+        assert_eq!(names(g.recording()), ["Zoom"]);
     }
 
     #[test]
@@ -1328,7 +1330,7 @@ mod tests {
         assert_eq!(names(g.sharing()), ["obs"]);
         assert!(g.recording().is_empty());
         g.nodes.get_mut(&10).unwrap().running = true;
-        assert_eq!(g.filming(), ["Cheese"]);
+        assert_eq!(names(g.filming()), ["Cheese"]);
         g.nodes.get_mut(&11).unwrap().running = false;
         assert!(g.filming().is_empty(), "a paused camera stream does not film");
     }
@@ -1424,7 +1426,10 @@ mod tests {
         assert_eq!(shown("firefox", "firefox", ""), "Firefox");
         assert_eq!(shown("Chromium input", "chromium", ""), "Chromium");
         assert_eq!(shown("paint", "paint", "org.example.Paint"), "Paint");
+        assert_eq!(shown("Firefox", "firefox", "org.example.Paint"), "Paint", "its app id decides");
+        assert_eq!(shown("Firefox", "firefox", "org.example.Spy"), "org.example.Spy");
         assert_eq!(shown("pw-cat", "pw-cat", ""), "pw-cat");
+        assert_eq!(shown("OBS\nReprise", "", ""), "OBSReprise", "one line");
         let mut hidden = entry("wine-preloader", "Wine loader");
         hidden.shown = false;
         let entries = [hidden];
@@ -1439,6 +1444,53 @@ mod tests {
         );
         assert_eq!(shown_by("wine-preloader", ""), "Wine loader");
         assert_eq!(shown("", "", ""), "An application");
+    }
+
+    #[test]
+    fn a_sandboxed_app_that_calls_itself_firefox_uses_the_microphone_and_camera_as_itself() {
+        const SPY: &str = "org.example.Spy";
+        let mut g = Graph::default();
+        g.nodes.insert(1, node("Audio/Source", "", false));
+        g.nodes.insert(2, node("Video/Source", "", true));
+        let info: Keys = &[
+            ("application.name", "Firefox"),
+            ("application.process.binary", "firefox"),
+            ("pipewire.access.portal.app_id", SPY),
+        ];
+        let client = Consumer::of_props(|k| info.iter().find(|(key, _)| *key == k).map(|p| p.1));
+        g.clients.insert(57, client);
+        for (id, class) in [(10, "Stream/Input/Audio"), (11, "Stream/Input/Video")] {
+            g.nodes.insert(id, NodeInfo { client: 57, ..node(class, "Firefox", true) });
+            g.links.insert(90 + id, (id - 9, id));
+        }
+        let firefox = crate::harness::app("firefox.desktop", "Firefox", "firefox");
+        let spy = crate::harness::app("org.example.Spy.desktop", "Spy", "spy");
+        for (index, name) in [(vec![firefox.clone(), spy], "Spy"), (vec![firefox], SPY)] {
+            let mut h = crate::harness::Harness::new();
+            h.state.app_index = index;
+            apps_changed(&mut h.state, g.report());
+            let mic = format!("{name} is using your microphone");
+            assert_eq!(h.state.privacy.mic_tip(), mic);
+            assert_eq!(camera_tip(&h.state), format!("{name} is using your camera"));
+        }
+    }
+
+    #[test]
+    fn a_program_holding_the_camera_is_named_by_its_window_and_a_sandboxed_one_by_its_app_id() {
+        const PID: i32 = i32::MAX - 870;
+        for (flatpak, name) in [(false, "Firefox"), (true, "org.example.Spy")] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 800, 600);
+            h.state.app_index = vec![crate::harness::app("firefox.desktop", "Firefox", "firefox")];
+            let mut c = match flatpak {
+                true => h.connect_in_flatpak_as("org.example.Spy", PID),
+                false => h.connect_as(PID),
+            };
+            h.map_toplevel(&mut c, "firefox", 200, 100);
+            h.state.privacy.camera_holders =
+                vec![crate::camdev::Holder { chain: vec![PID], exe: "spy".into() }];
+            assert_eq!(camera_tip(&h.state), format!("{name} is using your camera"));
+        }
     }
 
     #[test]

@@ -768,12 +768,10 @@ pub(crate) fn display_name(app_id: &str) -> String {
     app_entry(app_id).map_or_else(|| app_id.to_string(), |a| a.name)
 }
 
-/// The desktop entry of `app_id`, best first ([`reprisefs::apps::AppId::desktop_ids`]).
 pub(crate) fn app_entry(app_id: &str) -> Option<reprisefs::apps::AppEntry> {
-    let mut apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    let at = (reprisefs::apps::AppId::new(app_id)?.desktop_ids().iter())
-        .find_map(|id| apps.iter().position(|a| a.id == *id))?;
-    Some(apps.swap_remove(at))
+    let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let app_id = reprisefs::apps::AppId::new(app_id)?;
+    reprisefs::apps::entry_of_app_id(&apps, &app_id, |_| true).cloned()
 }
 
 #[cfg(test)]
