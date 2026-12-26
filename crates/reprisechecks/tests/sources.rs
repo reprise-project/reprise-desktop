@@ -300,7 +300,15 @@ const RULES: &[Rule] = &[
         instead: "tr! or kit_tr!, as this is the title of a box",
     },
     Rule {
-        banned: &["{argv:?}", "{argv:#?}", "{:?}*argv)", "{:?}*argv,", "argv.join(", "{cmd:?}"],
+        banned: &[
+            "{argv:?}",
+            "{argv:#?}",
+            "{:?}*argv)",
+            "{:?}*argv,",
+            "argv.join(",
+            "{cmd:?}",
+            "{terminal:?}",
+        ],
         part: Part::Product,
         under: "",
         home: "",

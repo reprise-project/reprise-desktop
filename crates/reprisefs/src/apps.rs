@@ -2106,7 +2106,8 @@ fn wrap_as(
         _ => Ok(argv),
     });
     argv.map_err(|why| {
-        log::warn!("{}: {why:?} (terminal {terminal:?}); not run", entry.id);
+        let terminal = terminal_argv(terminal);
+        log::warn!("{}: {why:?} (terminal {:?}); not run", entry.id, terminal.first());
         ExecRefused { name: entry.name.clone(), why: Box::new(why) }
     })
 }
