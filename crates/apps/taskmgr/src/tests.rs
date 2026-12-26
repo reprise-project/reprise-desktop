@@ -1914,7 +1914,7 @@ fn sizes_are_grouped_by_thousands() {
 }
 
 #[test]
-fn a_process_list_that_scrolls_has_no_horizontal_bar() {
+fn a_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar() {
     let mut ctx = ctx();
     let mut t = mgr();
     let mut snap = snapshot();
@@ -1922,32 +1922,19 @@ fn a_process_list_that_scrolls_has_no_horizontal_bar() {
     t.event(MAIN, Event::Resized, &mut ctx);
     t.take(snap, &mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
-    let r = pages::layout(&t, &ctx).list_area;
-    let lay = t.procs.layout(r, &ctx);
-    assert!(lay.scrollbar.is_some(), "sixty rows that came after the window sized scroll");
-    assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
-}
+    let processes = t.procs.layout(pages::layout(&t, &ctx).list_area, &ctx);
 
-#[test]
-fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar() {
-    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Services);
     t.event(MAIN, Event::Resized, &mut ctx);
-    let rows = (0..60)
-        .map(|i| {
-            service(
-                &format!("unit-{i}.service"),
-                Manager::User,
-                services::Status::Running,
-                services::Startup::Manual,
-            )
-        })
-        .collect();
-    list_services(&mut t, &mut ctx, rows, true);
-    let r = pages::layout(&t, &ctx).svc().list;
-    let lay = t.svc.list.layout(r, &ctx);
-    assert!(lay.scrollbar.is_some(), "sixty services scroll");
-    assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
+    let unit =
+        |i| service(&format!("unit-{i}.service"), Manager::User, Status::Running, Startup::Manual);
+    list_services(&mut t, &mut ctx, (0..60).map(unit).collect(), true);
+    let services = t.svc.list.layout(pages::layout(&t, &ctx).svc().list, &ctx);
+
+    for (list, lay) in [("processes", processes), ("services", services)] {
+        assert!(lay.scrollbar.is_some(), "sixty {list} scroll");
+        assert!(lay.hscroll.is_none(), "the columns of the {list} fit beside the bar");
+    }
 }
 
 /// One unit's name runs past Name's own width; also the width that shows it whole.

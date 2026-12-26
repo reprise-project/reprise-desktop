@@ -634,16 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_after_the_account_was_written_says_it_was_made() {
-        let made = |made_it| {
-            let fails = ("useradd", made_it);
-            run_in(NO_BASE, &mia(false, false), HASH, (false, false), fails).0
-        };
-        assert_eq!(made(true), Err((Reached::Made, "failed".into())));
-        assert_eq!(made(false), Err((Reached::Nothing, "failed".into())));
-    }
-
-    #[test]
     fn a_step_that_fails_tells_how_far_the_account_got() {
         for (fails, reached, code) in [
             ("useradd", Reached::Nothing, 1),

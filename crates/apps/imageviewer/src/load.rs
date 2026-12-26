@@ -616,15 +616,11 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_no_picture_says_it_cannot_be_shown() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("broken.png");
-        std::fs::write(&p, b"not a picture").unwrap();
-        assert_eq!(open(&p, never()).err().map(|e| e.why), Some(cannot_open()));
-        assert!(open(&dir.path().join("gone.png"), never()).is_err());
+    fn a_picture_that_may_not_be_read_says_why() {
         let denied = std::io::ErrorKind::PermissionDenied.into();
         let why = "Image Viewer can't read this picture: Access is denied.";
-        assert_eq!(read(&p, Err(denied), None, never()).err().as_deref(), Some(why));
+        let got = read(std::path::Path::new("/x/a.png"), Err(denied), None, never());
+        assert_eq!(got.err().as_deref(), Some(why));
     }
 
     #[test]

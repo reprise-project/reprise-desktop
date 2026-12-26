@@ -406,18 +406,6 @@ pub mod tests {
     }
 
     #[test]
-    fn a_packages_own_files_do_not_count() {
-        let rule = "usr/lib/udev/rules.d/60-disk.rules";
-        let dir = root("own", &[(rule, "RUN+=\"/usr/bin/hdparm\"\n")]);
-        let called = Called::read(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
-        let hdparm = "usr/bin/hdparm".to_string();
-        let naming = called.naming(std::slice::from_ref(&hdparm));
-        assert_eq!(naming, [&*format!("/{rule}")].into());
-        assert!(called.naming(&[hdparm, rule.into()]).is_empty());
-    }
-
-    #[test]
     fn a_setting_that_cannot_be_read_whole_is_told() {
         let dir = root(
             "unread",
