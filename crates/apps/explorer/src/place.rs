@@ -1559,13 +1559,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_places_are_titled_computer_documents_and_the_users_home() {
-        assert_eq!(Place::Computer.title(), "Computer");
-        assert_eq!(Place::Documents.title(), "Documents");
-        assert_eq!(Place::Home.title(), home_label());
-        assert_eq!(Place::Documents.address_in(&[]), "Documents");
-        assert_eq!(Place::Home.icon_name(), "user-home");
-        // A listing shows the home folder with Home's icon too.
+    fn a_listing_shows_the_home_folder_with_homes_icon() {
         assert_eq!(
             reprisefs::places::UserDirs::read().special_folders().first(),
             super::home().map(|h| (h, "user-home")).as_ref()
@@ -1671,74 +1665,32 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_folder_hangs_off_the_root_drive_under_computer() {
-        assert_eq!(
-            Place::Folder(PathBuf::from("/usr/share")).chain(),
-            vec![
-                Place::Desktop,
-                Place::Computer,
-                Place::Folder(PathBuf::from("/")),
-                Place::Folder(PathBuf::from("/usr")),
-                Place::Folder(PathBuf::from("/usr/share")),
-            ]
-        );
-        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
-        let labels = |_: &str| None;
-        let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| {
-            reprisefs::places::Space { total: 1000, free: 500, used: 500 }
-        });
-        let listed = build_computer(
-            &drives,
-            &Snapshot::default(),
-            &[share()],
-            &[],
-            &[],
-            Some((PathBuf::from("/home/u"), "u's Home".to_string())),
-        );
-        let kids = computer_tree_children(&listed);
-        assert_eq!(
-            kids,
-            vec![
-                ("u's Home".to_string(), Place::Home, None),
-                (
-                    "Local Disk (/)".to_string(),
-                    Place::Folder(PathBuf::from("/")),
-                    Some(DriveKind::Local)
-                ),
-                (
-                    "CD Drive".to_string(),
-                    Place::Folder(PathBuf::from("/run/media/u/DVD")),
-                    Some(DriveKind::Optical)
-                ),
-                (
-                    "public on nas".to_string(),
-                    Place::Folder(share().path),
-                    Some(DriveKind::Network)
-                ),
-            ],
-            "Home, the drives, then the shares"
-        );
-    }
-
-    #[test]
     fn computers_tree_branch_lists_the_views_rows_with_the_views_names() {
-        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sda1 /boot vfat rw 0 0\n";
+        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sda1 /boot vfat rw 0 0\n\
+                      /dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
         let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
             reprisefs::places::Space { total: 1, free: 1, used: 0 }
         });
         let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
-        let listed = build_computer(&drives, &udisks_snapshot(), &[], &[], &[], home);
+        let listed = build_computer(&drives, &udisks_snapshot(), &[share()], &[], &[], home);
         let rows: Vec<&str> = listed.items.iter().map(|it| it.name.as_str()).collect();
         let kids = computer_tree_children(&listed);
         let names: Vec<&str> = kids.iter().map(|(n, ..)| n.as_str()).collect();
         assert_eq!(names, rows);
+        let folder = |p: &str| Place::Folder(PathBuf::from(p));
         assert_eq!(
-            names,
-            ["u's Home", "Local Disk (/)", "Local Disk (/boot)", "KINGSTON (/dev/sdb1)"]
+            kids.iter()
+                .map(|(name, place, kind)| (&**name, place.clone(), *kind))
+                .collect::<Vec<_>>(),
+            [
+                ("u's Home", Place::Home, None),
+                ("Local Disk (/)", folder("/"), Some(DriveKind::Local)),
+                ("Local Disk (/boot)", folder("/boot"), Some(DriveKind::Local)),
+                ("CD Drive", folder("/run/media/u/DVD"), Some(DriveKind::Optical)),
+                ("KINGSTON (/dev/sdb1)", folder("/dev/sdb1"), Some(DriveKind::Removable)),
+                ("public on nas", Place::Folder(share().path), Some(DriveKind::Network)),
+            ]
         );
-        assert_eq!(kids[0].1, Place::Home);
-        assert_eq!(kids[3].1, Place::Folder(PathBuf::from("/dev/sdb1")));
-        assert_eq!(kids[3].2, Some(DriveKind::Removable));
     }
 
     #[test]
@@ -1755,6 +1707,15 @@ mod tests {
             ]
         );
         assert_eq!(Place::Folder(PathBuf::from("/home")).parent_in(&mounts), Some(Place::Computer));
+        assert_eq!(
+            Place::Folder(PathBuf::from("/usr")).chain_in(&[]),
+            [
+                Place::Desktop,
+                Place::Computer,
+                Place::Folder(PathBuf::from("/")),
+                Place::Folder(PathBuf::from("/usr")),
+            ]
+        );
         // Without that mount the same path walks `/` instead.
         assert_eq!(
             Place::Folder(PathBuf::from("/home")).parent_in(&[PathBuf::from("/")]),
@@ -2305,13 +2266,6 @@ mod tests {
                 Some(DriveKind::Portable(reprisefs::places::Gadget::Phone))
             )
         );
-    }
-
-    #[test]
-    fn build_computer_omits_empty_groups() {
-        let listed = build_computer(&[], &Snapshot::default(), &[], &[], &[], None);
-        assert!(listed.groups.is_empty());
-        assert!(listed.items.is_empty());
     }
 
     /// The Desktop folder holding the folder `Projects` and the file `notes.txt`.

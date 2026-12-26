@@ -453,7 +453,7 @@ mod tests {
         match ex.dialog() {
             Some(Dialog::Message { title, text, .. }) => {
                 assert_eq!(title, "Favorites");
-                assert!(text.starts_with("Explorer cannot save your Favorites."), "{text}");
+                assert!(text.starts_with("Explorer cannot save your Favorites.\n\n"), "{text}");
             }
             _ => panic!("a message box is up"),
         }

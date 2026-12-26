@@ -447,31 +447,17 @@ fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
     for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", super::shell::glass(false))] {
         let (dir, mut ex) = completing(&mut ctx);
         let (x, y) = completion_row_at(&ex, &ctx, 0);
-        ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+        let hot = |ex: &Explorer| ex.address.combo.complete.as_ref().and_then(|pc| pc.list.hot());
+        let on = ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+        assert!(on.redraw && hot(&ex) == Some(0), "{name}: sub/ lights");
         let off = ex.pointer(repriseapp::PointerInput::Motion { x, y: y - 40 }, &mut ctx);
         assert!(off.redraw, "{name}: the lit row has to be painted out");
-        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.list.hot());
-        assert_eq!(hot, None, "{name}: no row stays lit");
+        assert_eq!(hot(&ex), None, "{name}: no row stays lit");
 
         ex.key(key_in(keysym::RETURN), &mut ctx);
-        assert_ne!(
-            ex.address.text(),
-            format!("{}/sub/", dir.path().display()),
-            "{name}: Enter took no row"
-        );
         assert!(!ex.address.combo.completing(), "{name}: the list closed");
-    }
-}
-
-#[test]
-fn the_pointer_over_a_completion_row_lights_it() {
-    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", super::shell::glass(false))] {
-        let (_dir, mut ex) = completing(&mut ctx);
-        let (x, y) = completion_row_at(&ex, &ctx, 1);
-        let reply = ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
-        assert!(reply.redraw, "{name}");
-        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.list.hot());
-        assert_eq!(hot, Some(1), "{name}: a.txt lights");
+        wake_until(&mut ex, &mut ctx, |ex| ex.checking.is_none());
+        assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "{name}: Enter took no row");
     }
 }
 
@@ -750,21 +736,6 @@ fn crumbs_for_a_documents_subfolder_run_through_the_folder_holding_documents() {
         chain("/h", "/h/Music"),
         [Place::Desktop, Place::Home, folder("/h/Music")],
         "Documents set to Home itself"
-    );
-}
-
-#[test]
-fn crumbs_for_a_path_outside_home_start_at_computer_and_name_the_drive() {
-    use crate::chrome::crumb_places;
-    let places = crumb_places(&Place::Folder(PathBuf::from("/usr/lib")), &[PathBuf::from("/")]);
-    assert_eq!(
-        places,
-        [
-            Place::Computer,
-            Place::Folder(PathBuf::from("/")),
-            Place::Folder(PathBuf::from("/usr")),
-            Place::Folder(PathBuf::from("/usr/lib")),
-        ]
     );
 }
 

@@ -499,46 +499,29 @@ mod tests {
     }
 
     #[test]
-    fn a_date_sort_heads_newest_first_when_descending() {
+    fn a_date_sort_heads_days_and_years_in_its_direction_with_the_folders_among_them() {
         let ages = Ages::at(thursday(), 1);
-        let at = |mo, d| Some(locale::mktime(2026, mo, d, 9, 0, 0));
+        let at = |y, mo, d| Some(locale::mktime(y, mo, d, 9, 0, 0));
         let items = [
-            item("old", false, 1, at(3, 1), "File"),
-            item("today", false, 1, at(12, 17), "File"),
-            item("dir", true, 0, at(12, 16), "File Folder"),
-        ];
-        let (order, groups) = grouped(
-            &items,
-            Field::Modified,
-            false,
-            &Spaces::default(),
-            &MediaProbes::default(),
-            &ages,
-        )
-        .unwrap();
-        assert_eq!(order, [1, 2, 0]);
-        assert_eq!(titles(&groups), ["Today", "Yesterday", "Earlier this year"]);
-    }
-
-    #[test]
-    fn years_before_this_one_head_a_group_each_in_the_sorts_direction() {
-        let ages = Ages::at(thursday(), 1);
-        let at = |y, mo| Some(locale::mktime(y, mo, 1, 9, 0, 0));
-        let items = [
-            item("a", false, 1, at(1965, 5), "File"),
-            item("b", false, 1, at(2024, 2), "File"),
-            item("c", false, 1, at(1965, 9), "File"),
-            item("d", false, 1, at(2026, 3), "File"),
+            item("a", false, 1, at(1965, 5, 1), "File"),
+            item("b", false, 1, at(2024, 2, 1), "File"),
+            item("c", false, 1, at(1965, 9, 1), "File"),
+            item("d", false, 1, at(2026, 3, 1), "File"),
             item("e", false, 1, None, "File"),
+            item("today", false, 1, at(2026, 12, 17), "File"),
+            item("dir", true, 0, at(2026, 12, 16), "File Folder"),
         ];
         let by = |asc| {
             let (spaces, media) = (Spaces::default(), MediaProbes::default());
             grouped(&items, Field::Modified, asc, &spaces, &media, &ages).unwrap()
         };
         let (order, groups) = by(false);
-        assert_eq!(order, [3, 1, 2, 0, 4]);
-        assert_eq!(titles(&groups), ["Earlier this year", "2024", "1965", "A long time ago"]);
-        assert_eq!(titles(&by(true).1), ["A long time ago", "1965", "2024", "Earlier this year"]);
+        assert_eq!(order, [5, 6, 3, 1, 2, 0, 4]);
+        let mut heads =
+            ["Today", "Yesterday", "Earlier this year", "2024", "1965", "A long time ago"];
+        assert_eq!(titles(&groups), heads);
+        heads.reverse();
+        assert_eq!(titles(&by(true).1), heads);
     }
 
     /// `names` as sound files, with `tags` read for those it names.

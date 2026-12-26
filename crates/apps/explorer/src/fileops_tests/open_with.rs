@@ -293,16 +293,6 @@ fn browse_opens_the_program_picker_over_the_chooser() {
         "the picker is a modal child"
     );
     assert!(kids.iter().any(|k| k.id == crate::dialogs::DIALOG), "the chooser stays up under it");
-}
-
-#[test]
-fn the_program_picker_has_the_plain_caption_of_a_file_dialog() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("b.txt"), "").unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
-    ex.chooser_event(key_event_alt('b'), &mut ctx);
     assert_eq!(ex.caption(crate::dialogs::DIALOG), repriseapp::Caption::Help);
     assert_eq!(ex.caption(crate::dialogs::PROGRAM_BROWSE), repriseapp::Caption::Window);
 }
@@ -841,7 +831,7 @@ fn music_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
 }
 
 #[test]
-fn play_all_starts_the_player_once_on_the_folders_songs_in_the_shown_order() {
+fn the_player_starts_once_on_the_folders_or_the_picked_songs_in_the_shown_order() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);
     ex.sv.sort = Some((0, false));
@@ -855,18 +845,20 @@ fn play_all_starts_the_player_once_on_the_folders_songs_in_the_shown_order() {
     let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
     player.exec_line = "/bin/sh --enqueue %U".into();
     ex.app_index = vec![player].into();
-    let reply = ex.run(Command::PlayAll, &mut ctx);
-    assert_eq!(reply.spawn.len(), 1, "one start");
-    let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
-    let argv: Vec<String> =
-        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
-    assert_eq!(
-        argv[1..],
-        std::iter::once("--enqueue".to_string())
-            .chain(["b.ogg", "a10.mp3", "a9.mp3"].map(uri))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
+    for (play, songs) in [
+        (Command::PlayAll, &["b.ogg", "a10.mp3", "a9.mp3"][..]),
+        (Command::PlaySelection, &["b.ogg", "a10.mp3"]),
+    ] {
+        if play == Command::PlaySelection {
+            pick_names(&mut ex, &["notes.txt", "b.ogg", "list.m3u", "a10.mp3"], &mut ctx);
+        }
+        let reply = ex.run(play.clone(), &mut ctx);
+        assert_eq!(reply.spawn.len(), 1, "{play:?}");
+        let mut want = vec![OsString::from("--enqueue")];
+        want.extend(songs.iter().map(|n| format!("file://{}/{n}", dir.path().display()).into()));
+        assert_eq!(reply.spawn[0][1..], want, "{play:?}");
+        assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"), "{play:?}");
+    }
 }
 
 #[test]
@@ -915,29 +907,20 @@ fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar
 }
 
 #[test]
-fn a_player_that_takes_no_playlist_plays_only_the_first_song() {
+fn a_player_that_takes_no_playlist_starts_once() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);
-    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
-    player.exec_line = "/bin/sh %f".into();
-    ex.app_index = vec![player].into();
-    let reply = ex.run(Command::PlayAll, &mut ctx);
-    assert_eq!(reply.spawn.len(), 1, "one start");
-    assert_eq!(reply.spawn[0].last().map(PathBuf::from), Some(dir.path().join("a9.mp3")));
-}
-
-#[test]
-fn a_player_whose_command_takes_no_file_starts_bare() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = music_folder(&mut ctx);
-    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
-    player.exec_line = "/bin/sh --library".into();
-    ex.app_index = vec![player].into();
-    let reply = ex.run(Command::PlayAll, &mut ctx);
-    assert_eq!(reply.spawn.len(), 1, "one start");
-    let argv: Vec<String> =
-        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
-    assert_eq!(argv[1..], ["--library"]);
+    for (tail, want) in [
+        ("%f", dir.path().join("a9.mp3").into_os_string()),
+        ("--library", OsString::from("--library")),
+    ] {
+        let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+        player.exec_line = format!("/bin/sh {tail}");
+        ex.app_index = vec![player].into();
+        let reply = ex.run(Command::PlayAll, &mut ctx);
+        assert_eq!(reply.spawn.len(), 1, "{tail}");
+        assert_eq!(reply.spawn[0][1..], [want], "{tail}");
+    }
 }
 
 fn args(argv: &[std::ffi::OsString]) -> Vec<String> {
@@ -1518,30 +1501,6 @@ fn a_videos_folder_plays_its_videos_and_leaves_its_songs() {
         let reply = ex.run(run, &mut ctx);
         assert_eq!(args(&reply.spawn[0]), videos);
     }
-}
-
-#[test]
-fn play_selection_plays_only_the_picked_songs_in_the_shown_order() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = music_folder(&mut ctx);
-    ex.sv.sort = Some((0, false));
-    ex.resort();
-    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
-    player.exec_line = "/bin/sh --enqueue %U".into();
-    ex.app_index = vec![player].into();
-    pick_names(&mut ex, &["notes.txt", "b.ogg", "list.m3u", "a10.mp3"], &mut ctx);
-    let reply = ex.run(Command::PlaySelection, &mut ctx);
-    assert_eq!(reply.spawn.len(), 1, "one start");
-    let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
-    let argv: Vec<String> =
-        (reply.spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect();
-    assert_eq!(
-        argv[1..],
-        std::iter::once("--enqueue".to_string())
-            .chain(["b.ogg", "a10.mp3"].map(uri))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
 }
 
 fn menu_rows(ex: &mut Explorer, picked: &[&str], ctx: &mut Ctx) -> Vec<Command> {

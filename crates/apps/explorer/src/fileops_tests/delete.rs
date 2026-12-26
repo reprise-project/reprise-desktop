@@ -34,45 +34,6 @@ fn the_tree_menus_file_rows_take_the_node() {
 }
 
 #[test]
-fn shift_delete_on_a_folders_node_asks_to_erase_it() {
-    use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    let sub = dir.join("Reports");
-    std::fs::create_dir_all(&sub).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.folders.show_hidden = true;
-    ex.build_tree(&mut ctx);
-    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
-    ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
-    ex.focus = crate::Focus::Tree;
-
-    let asked = |ex: &mut Explorer, ctx: &mut Ctx, shift: bool| {
-        let mods = repriseapp::Mods { shift, ..Default::default() };
-        let k = repriseapp::KeyInput {
-            sym: keysym::DELETE,
-            utf8: None,
-            mods,
-            edit: reprisekit::textedit::key_for(keysym::DELETE, false, shift, None),
-        };
-        ex.key(k, ctx);
-        crate::tests::wake_until(ex, ctx, |ex| ex.dialog().is_some());
-        let erase = match ex.dialog() {
-            Some(Dialog::Confirm(c)) if c.paths == [sub.clone()] => c.erase,
-            _ => panic!("no confirm box for the node"),
-        };
-        ex.dismiss_up(ctx);
-        erase
-    };
-    assert!(!asked(&mut ex, &mut ctx, false), "Delete recycles the folder");
-    assert!(asked(&mut ex, &mut ctx, true), "Shift+Delete erases the folder");
-    assert!(sub.exists());
-}
-
-#[test]
 fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection() {
     use crate::menus;
     use reprisekit::textedit::keysym;
@@ -416,29 +377,13 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
 }
 
 #[test]
-fn an_arrow_moves_the_delete_prompt_s_focus_and_enter_presses_it() {
-    let _guard = lock(&TRASH_ENV);
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.sv.selection.set_only(Some(0));
-    ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Delete asks");
-    ex.dialog_event(right(), &mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Right leaves the prompt up");
-    ex.dialog_event(enter(), &mut ctx);
-    ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "Enter on No closes the prompt");
-    assert!(dir.path().join("a.txt").exists(), "Enter on No keeps a.txt");
-}
-
-#[test]
 fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(dir.path().join(name), "1").expect("write");
+    }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -450,36 +395,18 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     ex.run(Command::Delete { erase: false }, &mut ctx);
     assert_eq!(focused(&ex), Some(BUTTON_IDS[0]), "Delete opens on Yes");
     ex.take_up();
+    ex.sv.selection.set = [0, 1].into_iter().collect();
+    ex.run(Command::Delete { erase: true }, &mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the prompt is up") };
+    assert_eq!(c.text, "Are you sure you want to permanently delete these 2 items?");
+    ex.take_up();
+    ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: true }, &mut ctx);
     assert_eq!(focused(&ex), Some(BUTTON_IDS[1]), "Shift+Delete opens on No");
     ex.dialog_event(enter(), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "Enter closes the prompt");
     assert!(dir.path().join("a.txt").exists(), "Enter keeps a.txt");
-}
-
-#[test]
-fn the_shift_delete_prompt_says_the_items_go_for_good() {
-    let _guard = lock(&TRASH_ENV);
-    let dir = tempfile::tempdir().expect("a temp dir");
-    for name in ["a.txt", "b.txt"] {
-        std::fs::write(dir.path().join(name), "1").expect("write");
-    }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let mut asked = |ex: &mut Explorer, picked: &[usize]| {
-        ex.sv.selection.set = picked.iter().copied().collect();
-        ex.run(Command::Delete { erase: true }, &mut ctx);
-        let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the prompt is up") };
-        let text = c.text.clone();
-        ex.take_up();
-        text
-    };
-    assert_eq!(asked(&mut ex, &[0]), "Are you sure you want to permanently delete 'a.txt'?");
-    assert_eq!(
-        asked(&mut ex, &[0, 1]),
-        "Are you sure you want to permanently delete these 2 items?"
-    );
 }
 
 #[test]

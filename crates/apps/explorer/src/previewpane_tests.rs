@@ -111,19 +111,9 @@ fn a_drag_over_the_panes_text_offers_it_as_the_primary_selection() {
 fn a_selection_change_while_a_read_is_out_waits_for_it_and_reads_only_the_latest() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = shown(&mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
+    let (pane, gate) = gated(&ctx);
     let closed = gate.write().expect("lock");
-    let base = crate::panereader::Parts::unhurried();
-    let real = base.fetch.clone();
-    let held = gate.clone();
-    let parts = crate::panereader::Parts {
-        fetch: Arc::new(move |p, cap| {
-            drop(held.read());
-            real(p, cap)
-        }),
-        ..base
-    };
-    ex.pane = Some(Pane::with_parts(&ctx, parts));
+    ex.pane = Some(pane);
     pick(&mut ex, &["notes.txt"], &mut ctx);
     for name in ["blob.bin", "notes.txt", "blob.bin", "other.txt"] {
         pick(&mut ex, &[name], &mut ctx);

@@ -226,6 +226,7 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
 
     let reply = ex.run(Command::Paste, &mut ctx);
     assert!(reply.paste_files, "the clipboard was asked for");
@@ -234,7 +235,7 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
     ex.finish_puts(&mut ctx);
 
     assert!(dir.path().join("Copy of a.txt").exists());
-    assert!(ex.items.iter().any(|it| it.name == "Copy of a.txt"));
+    assert_eq!(ex.selected_paths(), [dir.path().join("Copy of a.txt")], "not the source");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
@@ -250,26 +251,6 @@ fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
     ex.finish_puts(&mut ctx);
     assert!(file.exists());
     assert_eq!(std::fs::read_dir(to.path()).expect("list").count(), 1, "one shortcut");
-}
-
-#[test]
-fn a_paste_selects_what_it_landed_in_place_of_the_source() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.sv.selection.set_only(Some(0));
-
-    ex.run(Command::Paste, &mut ctx);
-    let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
-    ex.pasted(clip, &mut ctx);
-    ex.finish_puts(&mut ctx);
-
-    assert_eq!(
-        ex.selected_paths(),
-        [dir.path().join("Copy of a.txt")],
-        "the copy is selected, the source is not"
-    );
 }
 
 #[test]
@@ -1086,8 +1067,9 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
     let editor = crate::tests::program_in(bin.path(), "editor");
+    let own = dir.path().join("editor.desktop");
     reprisefs::apps::write_launcher(
-        &dir.path().join("editor.desktop"),
+        &own,
         &format!("[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n", editor.display()),
     )
     .expect("write");
@@ -1100,7 +1082,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
     let reply = ex.run(Command::PasteOnItem, &mut ctx);
     assert!(reply.paste_files, "the clipboard was asked for");
-    let paths = vec![dir.path().join("a.txt"), PathBuf::from("/srv/b.txt")];
+    let paths = vec![own, dir.path().join("a.txt"), PathBuf::from("/srv/b.txt")];
     let reply = ex.pasted(FileClip { cut: true, paths }, &mut ctx);
     let reply = reply.and(ex.finish_puts(&mut ctx));
     assert_eq!(
@@ -1118,28 +1100,6 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     assert!(reply.paste_files);
     ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     assert!(ex.put.is_some(), "a later Paste copies into the folder again");
-}
-
-#[test]
-fn paste_on_a_launcher_leaves_the_launcher_itself_out() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let bin = tempfile::tempdir().expect("a temp dir");
-    let editor = crate::tests::program_in(bin.path(), "editor");
-    let own = dir.path().join("editor.desktop");
-    let text =
-        format!("[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n", editor.display());
-    reprisefs::apps::write_launcher(&own, &text).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let launcher =
-        (ex.items.iter()).position(|it| it.shortcut.is_some()).expect("the launcher is listed");
-
-    ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
-    ex.run(Command::PasteOnItem, &mut ctx);
-    let paths = vec![own, PathBuf::from("/srv/b.txt")];
-    let reply = ex.pasted(FileClip { cut: false, paths }, &mut ctx);
-    let reply = reply.and(ex.finish_puts(&mut ctx));
-    assert_eq!(reply.spawn, [vec![editor.into(), OsString::from("/srv/b.txt")]]);
 }
 
 /// The `Exec=` line `exec` (with `{prog}` for a test program) pasted on with `a.txt` and `b.txt`:

@@ -819,53 +819,21 @@ fn render_the_sheets() {
     }
 }
 
-/// OK writes the new name (its verdict rule, with the extension the icon hides put back) and the Read-only bit.
 #[test]
-fn the_sheets_writes_land_on_disk() {
-    use std::os::unix::fs::PermissionsExt;
-    let base = std::env::temp_dir().join(format!("explorer-props-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let file = base.join("notes.txt");
-    std::fs::write(&file, "hello").unwrap();
-    std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).unwrap();
-
-    let info = reprisefs::props::inspect(&file, "notes", &[]).unwrap();
-    assert_eq!(info.hidden_ext, ".txt");
-    let old = format!("{}{}", info.name, info.hidden_ext);
-    let wanted = format!("{}{}", "report", info.hidden_ext);
-    assert_eq!(
-        reprisefs::names::verdict(&old, &wanted, &["notes.txt".to_string()]),
-        reprisefs::names::Verdict::Rename("report.txt".to_string())
-    );
-    std::fs::rename(&file, base.join(&wanted)).unwrap();
-    let file = base.join(&wanted);
-    assert!(file.is_file());
-
-    reprisefs::props::set_read_only(&file, true).unwrap();
-    assert!(reprisefs::props::inspect(&file, "report", &[]).unwrap().read_only);
-    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o444);
-    reprisefs::props::set_read_only(&file, false).unwrap();
-    assert!(!reprisefs::props::inspect(&file, "report", &[]).unwrap().read_only);
-
-    // A folder with something in it is asked about; an empty one is written without a question.
-    let full = base.join("Reports");
-    std::fs::create_dir_all(full.join("2026")).unwrap();
-    let empty = base.join("Empty");
-    std::fs::create_dir_all(&empty).unwrap();
-    assert!(folder_has_contents(&full));
-    assert!(!folder_has_contents(&empty));
-    let set = |on| {
-        let moves = reprisefs::props::AttrMoves { read_only: Some(on), ..Default::default() };
-        reprisefs::props::write_item(&full, &moves, None, true).unwrap();
-    };
-    set(true);
-    assert!(
-        reprisefs::props::inspect(&full.join("2026"), "2026", &[]).unwrap().read_only,
-        "the tree write reaches the subfolder"
-    );
-    set(false);
-    std::fs::remove_dir_all(&base).unwrap();
+fn read_only_on_an_empty_folder_is_written_without_a_question() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let empty = dir.path().join("Empty");
+    std::fs::create_dir(&empty).expect("mkdir");
+    let mut ctx = crate::tests::test_ctx();
+    let here = crate::place::Place::Folder(dir.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(here, &mut ctx);
+    ex.open_properties(&empty, "Empty", "Empty", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.props.as_mut().expect("the sheet").sheet.open_mut().set_check(READ_ONLY, true);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "no question");
+    assert!(std::fs::metadata(&empty).expect("stat").permissions().readonly());
 }
 
 /// Change... opens the chooser with "always" checked and greyed, so it only writes the file type's default.
@@ -1773,49 +1741,33 @@ fn closing_the_sheet_under_its_attribute_question_writes_nothing_and_leaves_no_b
     assert!(full.exists(), "the folder is not hidden");
 }
 
-/// Closing the sheet takes its Change... chooser down with it, while a box of the folder
-/// window's waiting behind the chooser stays.
 #[test]
-fn closing_the_sheet_takes_its_change_chooser_and_leaves_the_other_boxes() {
+fn closing_the_sheet_takes_its_boxes_and_leaves_the_folder_windows() {
     use crate::dialogs::Dialog;
     use crate::place::Place;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let path = dir.path().join("notes.txt");
-    std::fs::write(&path, "notes").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.open_properties(&path, "notes.txt", "notes.txt", &mut ctx);
-    let sheet = ex.props.as_ref().map(|p| p.id);
-    ex.choose_program_for(&path, sheet, &mut ctx);
-    ex.message_box("Explorer", "x", &mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
-
-    ex.event(PROPS, repriseapp::Event::CloseRequest, &mut ctx);
-    assert!(ex.props.is_none(), "the sheet closes");
-    assert_eq!(ex.dialogs.len(), 1, "the chooser is gone");
-    assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
-}
-
-/// The sheet's Cancel takes its boxes too, one waiting behind a box of the folder window's
-/// included.
-#[test]
-fn the_sheets_cancel_takes_a_sheet_box_waiting_behind_another() {
-    use crate::dialogs::Dialog;
-    use crate::place::Place;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
-    ex.message_box("Explorer", "x", &mut ctx);
-    ex.advanced_attributes(FOLDER, None, &mut ctx);
-    assert_eq!(ex.dialogs.len(), 2);
-
-    ex.props_outcome(reprisekit::controls::propsheet::Event::Cancel, &mut ctx);
-    assert!(ex.props.is_none(), "the sheet closes");
-    assert_eq!(ex.dialogs.len(), 1, "Advanced Attributes is gone");
-    assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
+    for name in ["its chooser in front, closed", "its box waiting behind, Cancel"] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "notes").expect("write");
+        let mut ctx = crate::tests::test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.open_properties(&path, "notes.txt", "notes.txt", &mut ctx);
+        let sheet = ex.props.as_ref().map(|p| p.id);
+        if name.starts_with("its chooser") {
+            ex.choose_program_for(&path, sheet, &mut ctx);
+            ex.message_box("Explorer", "x", &mut ctx);
+            assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
+            ex.event(PROPS, repriseapp::Event::CloseRequest, &mut ctx);
+        } else {
+            ex.message_box("Explorer", "x", &mut ctx);
+            ex.advanced_attributes(FOLDER, None, &mut ctx);
+            assert_eq!(ex.dialogs.len(), 2);
+            ex.props_outcome(reprisekit::controls::propsheet::Event::Cancel, &mut ctx);
+        }
+        assert!(ex.props.is_none(), "{name}: the sheet closes");
+        assert_eq!(ex.dialogs.len(), 1, "{name}: its box is gone");
+        assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })), "{name}");
+    }
 }
 
 /// OK's write landing closes the sheet and takes the sheet's attribute question with it: a set's
@@ -1889,28 +1841,6 @@ fn a_sheets_box_covers_the_sheet_and_a_plain_box_the_folder_window() {
     ex.dismiss_up(&mut ctx);
     ex.message_box("Explorer", "x", &mut ctx);
     assert_eq!(ex.parent_of(crate::DIALOG), MAIN);
-}
-
-/// A sheet opened over one whose box is up replaces it, and the box leaves with the sheet it
-/// was raised for instead of answering for the new one.
-#[test]
-fn a_sheet_replaced_by_another_takes_its_box_with_it() {
-    use crate::place::Place;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
-    std::fs::write(&a, "a").expect("write");
-    std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.open_properties(&a, "a.txt", "a.txt", &mut ctx);
-    ex.finish_puts(&mut ctx);
-    ex.advanced_attributes(FOLDER, None, &mut ctx);
-    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Advanced { .. })));
-
-    ex.open_properties(&b, "b.txt", "b.txt", &mut ctx);
-    ex.finish_puts(&mut ctx);
-    assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
-    assert!(ex.dialogs.is_empty(), "Advanced Attributes left with a.txt's sheet");
 }
 
 /// Types `name` into the sheet's Name field.

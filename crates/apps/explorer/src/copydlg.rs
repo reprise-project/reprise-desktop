@@ -489,29 +489,17 @@ mod tests {
     }
 
     #[test]
-    fn two_running_jobs_average_their_fractions() {
-        assert_eq!(combined(&[(0.2, false), (0.8, false)]), Some((0.5, false)));
-    }
-
-    #[test]
-    fn one_paused_job_leaves_the_bar_running() {
-        assert_eq!(combined(&[(0.2, true), (0.8, false)]), Some((0.5, false)));
-    }
-
-    #[test]
-    fn the_bar_is_paused_only_when_every_job_is() {
-        assert_eq!(combined(&[(0.2, true), (0.8, true)]), Some((0.5, true)));
-    }
-
-    #[test]
-    fn a_preparing_job_counts_as_zero_and_keeps_the_bar() {
-        assert_eq!(combined(&[(0.0, false)]), Some((0.0, false)));
-        assert_eq!(combined(&[(0.0, false), (0.6, false)]), Some((0.3, false)));
-    }
-
-    #[test]
-    fn one_job_finishing_leaves_the_other_alone_on_the_bar() {
-        assert_eq!(combined(&[(0.4, true)]), Some((0.4, true)));
-        assert_eq!(combined(&[]), None);
+    fn the_bar_is_the_jobs_average_and_paused_only_when_every_job_is() {
+        let rows: [(&str, &[(f64, bool)], _); 6] = [
+            ("two running jobs", &[(0.2, false), (0.8, false)], Some((0.5, false))),
+            ("one of two paused", &[(0.2, true), (0.8, false)], Some((0.5, false))),
+            ("every job paused", &[(0.2, true), (0.8, true)], Some((0.5, true))),
+            ("one still preparing", &[(0.0, false), (0.6, false)], Some((0.3, false))),
+            ("one job left", &[(0.4, true)], Some((0.4, true))),
+            ("no job", &[], None),
+        ];
+        for (name, jobs, want) in rows {
+            assert_eq!(combined(jobs), want, "{name}");
+        }
     }
 }

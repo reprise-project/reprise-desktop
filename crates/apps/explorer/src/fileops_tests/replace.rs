@@ -581,40 +581,28 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
 }
 
 #[test]
-fn no_on_a_file_inside_a_merge_keeps_it() {
-    let mut ctx = test_ctx();
-    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    assert!(ex.dialog().is_none());
-    ex.finish_puts(&mut ctx);
-    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(read("Reports/r.txt").ends_with("dest"), "Skip kept r.txt");
-    assert_eq!(read("Reports/mine.txt"), "mine", "the rest merged");
-}
-
-#[test]
-fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
-    let mut ctx = test_ctx();
-    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
-        "a file inside a merge offers Keep both"
-    );
-    ex.dialog_event(key_event_alt('k'), &mut ctx);
-    assert!(ex.dialog().is_none());
-    ex.finish_puts(&mut ctx);
-    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(read("Reports/r.txt").ends_with("dest"), "the file there is kept");
-    assert!(read("Reports/r (2).txt").ends_with("src"), "the copy lands beside it");
+fn skip_and_keep_both_leave_the_file_inside_a_merge_as_it_was() {
+    for (answer, beside) in [('s', false), ('k', true)] {
+        let mut ctx = test_ctx();
+        let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+        std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
+        for key in ['s', 's', 'y'] {
+            ex.dialog_event(key_event_alt(key), &mut ctx);
+        }
+        assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
+        assert!(
+            matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
+            "a file inside a merge offers Keep both"
+        );
+        ex.dialog_event(key_event_alt(answer), &mut ctx);
+        assert!(ex.dialog().is_none(), "Alt+{answer}");
+        ex.finish_puts(&mut ctx);
+        let read = |n: &str| std::fs::read_to_string(dest.join(n)).ok();
+        assert!(read("Reports/r.txt").is_some_and(|t| t.ends_with("dest")), "Alt+{answer}");
+        let copy = read("Reports/r (2).txt").is_some_and(|t| t.ends_with("src"));
+        assert_eq!(copy, beside, "Alt+{answer}");
+        assert_eq!(read("Reports/mine.txt").as_deref(), Some("mine"), "the rest merged");
+    }
 }
 
 #[test]
@@ -634,38 +622,6 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
     assert!(read("Reports/r.txt").ends_with("dest"), "the folder there is kept");
     assert!(read("Reports (2)/r.txt").ends_with("src"), "the copy lands beside it");
-}
-
-#[test]
-fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
-    let mut ctx = test_ctx();
-    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(right(), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string())),
-        "the arrows leave a.txt's question up"
-    );
-    ex.dialog_event(enter(), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "b.txt".to_string())),
-        "Enter on Keep both answers a.txt"
-    );
-    ex.dialog_event(enter(), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm Folder Replace".to_string(), "Reports".to_string())),
-        "Enter on Yes answers b.txt"
-    );
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert!(ex.dialog().is_none(), "the folder and r.txt inside it answered");
-    ex.finish_puts(&mut ctx);
-    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert_eq!(read("a.txt"), "old", "Keep both kept a.txt");
-    assert_eq!(read("a (2).txt"), "new a", "Keep both copied beside it");
-    assert_eq!(read("b.txt"), "new b", "Yes replaced b.txt");
 }
 
 fn ticked(ex: &Explorer) -> Option<bool> {

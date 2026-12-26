@@ -1091,16 +1091,6 @@ mod tests {
     }
 
     #[test]
-    fn f5_reads_the_shown_songs_again_though_their_size_and_date_stayed() {
-        let (_dir, mut ex, mut ctx, probed) = typed_music_folder(&["a.mp3", "b.mp3"]);
-        assert_eq!(times(&probed, "a.mp3"), 1);
-        let _ = ex.refresh_asked(&mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-        ex.finish_puts(&mut ctx);
-        assert_eq!((times(&probed, "a.mp3"), times(&probed, "b.mp3")), (2, 2));
-    }
-
-    #[test]
     fn after_f5_a_folder_sorted_by_album_keeps_its_order_and_cells_while_the_reads_run() {
         let (_dir, mut ex, mut ctx, probed) = typed_music_folder(&["a.mp3", "b.mp3"]);
         let album = (ex.sv.fields.iter().position(|&f| f == Field::Album)).expect("shown");

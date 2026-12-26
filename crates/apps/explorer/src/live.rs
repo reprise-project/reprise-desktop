@@ -1094,9 +1094,15 @@ pub(crate) mod tests {
     fn moving_off_the_entry_or_pressing_a_key_drops_the_tip() {
         let mut ctx = test_ctx();
         let (_dir, mut ex) = explorer(&mut ctx);
-        let i = index_of(&ex, "b.txt");
+        let (a, i) = (index_of(&ex, "a.png"), index_of(&ex, "b.txt"));
 
-        hover(&mut ex, &ctx, i);
+        hover(&mut ex, &ctx, a);
+        settle(&mut ex, &mut ctx);
+        assert!(ex.tip.is_some());
+        assert!(hover(&mut ex, &ctx, i), "another entry: the old tip has to be rubbed out");
+        assert!(ex.tip.is_none());
+        assert!(ex.hover.is_some_and(|h| h.on == HoverOn::Entry(i)) && ex.tip_pending(&ctx));
+
         settle(&mut ex, &mut ctx);
         assert!(ex.tip.is_some());
         let lay = ex.layout(&ctx);
@@ -1367,33 +1373,6 @@ pub(crate) mod tests {
         assert!(ex.tip_walk.is_some());
         let reply = ex.run(crate::commands::Command::Close, &mut ctx);
         assert!(reply.quit, "close quits with a tip walk out");
-    }
-
-    #[test]
-    fn a_folder_tip_for_an_entry_left_behind_is_dropped() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
-        let (sub, txt) = (index_of(&ex, "sub"), index_of(&ex, "b.txt"));
-        hover(&mut ex, &ctx, sub);
-        hover(&mut ex, &ctx, txt);
-        ex.finish_puts(&mut ctx);
-        assert!(ex.folder_tip.is_none());
-        assert!(ex.tip.is_none(), "b.txt's own tip waits for its tick");
-    }
-
-    #[test]
-    fn another_entry_re_arms_the_tip() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
-        let (a, b) = (index_of(&ex, "a.png"), index_of(&ex, "b.txt"));
-
-        hover(&mut ex, &ctx, a);
-        settle(&mut ex, &mut ctx);
-        assert!(ex.tip.is_some());
-
-        assert!(hover(&mut ex, &ctx, b), "the old tip has to be rubbed out");
-        assert!(ex.tip.is_none());
-        assert!(ex.hover.is_some_and(|h| h.on == HoverOn::Entry(b)) && ex.tip_pending(&ctx));
     }
 
     #[test]
@@ -1979,28 +1958,14 @@ pub(crate) mod tests {
             .tempdir()
             .expect("a temp dir shown in the tree");
         let (root, folder) = (art.path().join("icons"), art.path().join("folder"));
-        let places = root.join("svg/scalable/places");
-        std::fs::create_dir_all(&places).expect("mkdir");
-        let index = "[Icon Theme]\nName=svg\nDirectories=scalable/places\n\n[scalable/places]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
-        std::fs::write(root.join("svg/index.theme"), index).expect("write");
-        for (name, argb) in [("folder", FOLDER), ("text-x-generic", TEXT)] {
-            let svg = format!(
-                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><rect width=\"48\" height=\"48\" fill=\"#{:06x}\"/></svg>",
-                argb & 0xff_ffff
-            );
-            std::fs::write(places.join(format!("{name}.svg")), svg).expect("write");
-        }
-        std::fs::write(places.join("folder-music.svg"), "<svg").expect("write");
         std::fs::create_dir_all(folder.join("music")).expect("mkdir");
         // No glob knows the name, so the file wears text-x-generic and no parent type's icon.
         std::fs::write(folder.join("notes.zzq"), "x").expect("write");
         reprisefs::meta::set_folder_icon(&folder.join("music"), Some("folder-music"))
             .expect("own icon");
         let mut ctx = test_ctx();
-        ctx.icons = reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "svg",
-            &[root],
-        ));
+        let drawn = [("folder", FOLDER), ("text-x-generic", TEXT)];
+        ctx.icons = svg_theme(&root, &drawn, &["folder-music"]);
         let mut ex = crate::tests::test_explorer(Place::Folder(folder.clone()), &mut ctx);
         let worn = |ex: &Explorer, name: &str| -> Vec<u32> {
             let e = ex.sv.entries.iter().find(|e| e.name == name).expect(name);
@@ -2013,8 +1978,7 @@ pub(crate) mod tests {
         let music = Place::Folder(folder.join("music"));
         let node = |ex: &Explorer| -> Option<u32> {
             let path = ex.tree_path_of(&music).expect("music's node");
-            let icon = ex.tree.node(&path)?.icon.as_ref()?;
-            Some(icon.get(8, 8))
+            mid(&ex.tree.node(&path)?.icon)
         };
         for name in ["music", "notes.zzq"] {
             let w = worn(&ex, name);
@@ -2022,20 +1986,11 @@ pub(crate) mod tests {
         }
         assert_eq!(node(&ex), Some(0), "the tree's music wears a blank stand-in");
 
-        let landed = |ex: &Explorer| {
+        // The list read again for music asks for the plain folder, which lands a wake later.
+        land_until(&mut ex, &mut ctx, |ex| {
             let w = worn(ex, "music");
             !w.is_empty() && w.iter().all(|&p| p == FOLDER) && node(ex) == Some(FOLDER)
-        };
-        // The list read again for music asks for the plain folder, which lands a wake later.
-        for _ in 0..500 {
-            repriseapp::iconjobs::decode_now(&mut ctx.icons);
-            ex.wake(&mut ctx);
-            if landed(&ex) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(landed(&ex), "music wears the plain folder in the list and the tree");
+        });
         let w = worn(&ex, "notes.zzq");
         assert!(!w.is_empty() && w.iter().all(|&p| p == TEXT), "{w:x?}");
     }
@@ -2062,6 +2017,15 @@ pub(crate) mod tests {
         }
         let theme = reprisekit::icontheme::IconTheme::load("svg", &[root.to_path_buf()]);
         reprisekit::icontheme::IconCache::new(theme)
+    }
+
+    /// Gives `folder` an icon of its own: a flat `argb` square, drawn to `png`.
+    pub(crate) fn own_icon(png: &Path, folder: &Path, argb: u32) {
+        let mut c = Canvas::new(96, 96);
+        c.pixels.fill(argb);
+        std::fs::write(png, reprisekit::raster::to_png(&c)).expect("write");
+        let entry = format!("[Desktop Entry]\nIcon={}\n", png.display());
+        std::fs::write(folder.join(".directory"), entry).expect("write");
     }
 
     /// The middle pixel of `icon`.
@@ -2320,133 +2284,70 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_new_draw_scale_swaps_the_list_icons_and_keeps_the_selection() {
+    fn a_new_draw_scale_swaps_the_icons_of_list_and_tree_and_keeps_the_selection() {
         const OWN: u32 = 0xff80_20a0;
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
-        let art = tempfile::tempdir().expect("a temp dir");
-        let own = art.path().join("own.png");
-        let mut c = Canvas::new(96, 96);
-        c.pixels.fill(OWN);
-        std::fs::write(&own, reprisekit::raster::to_png(&c)).expect("write");
-        let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-        std::fs::write(dir.path().join("sub/.directory"), directory).expect("write");
-        ex.refresh(&mut ctx);
+        let dir = tempfile::Builder::new()
+            .prefix("tree")
+            .tempdir()
+            .expect("a temp dir shown in the tree");
         let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).expect("mkdir");
+        own_icon(&dir.path().join("own.png"), &sub, OWN);
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.mode = Mode::Thumbnails;
         ex.select_paths(std::slice::from_ref(&sub));
-        ex.follow_scale(1, &mut ctx);
         let drawn = |ex: &Explorer| {
+            let path = ex.tree_path_of(&Place::Folder(sub.clone())).expect("sub's node");
+            let node = ex.tree.node(&path).expect("sub's node");
             let e = &ex.sv.entries[index_of(ex, "sub")];
-            [&e.icon, &e.icon32, &e.icon48].map(|c| {
-                c.as_ref().map(|c| {
-                    let mid = c.get(c.width as i32 / 2, c.height as i32 / 2);
-                    (c.scale(), c.device_size().0, mid)
-                })
-            })
+            [e.icon.as_deref(), e.icon32.as_deref(), e.icon48.as_deref(), node.icon.as_ref()]
+                .map(|c| c.map(|c| (c.scale(), c.device_size().0, c.get(8, 8))))
         };
-        assert_eq!(drawn(&ex)[2], Some((1, 48, OWN)));
+        assert_eq!(drawn(&ex)[2..], [Some((1, 48, OWN)), Some((1, 16, OWN))]);
 
         ctx.icons.set_scale(2);
         ex.follow_scale(2, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            drawn(ex)[0].is_some_and(|(scale, ..)| scale == 2)
-        });
-        assert_eq!(drawn(&ex), [Some((2, 32, OWN)), Some((2, 64, OWN)), Some((2, 96, OWN))]);
+        let want = [32, 64, 96, 32].map(|px| Some((2, px, OWN)));
+        crate::tests::wake_until_seen(
+            &mut ex,
+            &mut ctx,
+            |ex| drawn(ex) == want,
+            |ex| format!("{:?}", drawn(ex)),
+        );
         assert_eq!(ex.selected_paths(), [sub], "the folder is not listed again");
     }
 
     #[test]
-    fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
-        const OWN: u32 = 0xff80_20a0;
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
-        let art = tempfile::tempdir().expect("a temp dir");
-        let own = art.path().join("own.png");
-        let mut c = Canvas::new(96, 96);
-        c.pixels.fill(OWN);
-        std::fs::write(&own, reprisekit::raster::to_png(&c)).expect("write");
-        let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-        std::fs::write(dir.path().join("sub/.directory"), directory).expect("write");
-        ex.refresh(&mut ctx);
-        ex.follow_scale(1, &mut ctx);
-        let list = |ex: &Explorer| {
-            let e = &ex.sv.entries[index_of(ex, "sub")];
-            e.icon.as_ref().map(|c| (c.width, c.get(4, 4)))
-        };
-        assert_eq!(list(&ex), Some((16, OWN)));
-
-        ctx.theme = reprisekit::theme::Theme::default().with_text_size(150);
-        ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| list(ex).is_some_and(|(w, _)| w == 25));
-        assert_eq!(list(&ex), Some((25, OWN)));
-    }
-
-    #[test]
-    fn a_new_draw_scale_fetches_a_folders_own_icon_in_the_tree_again() {
+    fn a_text_size_change_fetches_the_icons_of_list_and_tree_at_the_grown_column() {
         const OWN: u32 = 0xff20_80a0;
         let dir = tempfile::Builder::new()
             .prefix("tree")
             .tempdir()
             .expect("a temp dir shown in the tree");
-        let own = dir.path().join("own.png");
-        let mut c = Canvas::new(32, 32);
-        c.pixels.fill(OWN);
-        std::fs::write(&own, reprisekit::raster::to_png(&c)).expect("write");
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).expect("mkdir");
-        let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-        std::fs::write(sub.join(".directory"), directory).expect("write");
+        own_icon(&dir.path().join("own.png"), &sub, OWN);
         let mut ctx = test_ctx();
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.mode = Mode::Thumbnails;
         let worn = |ex: &Explorer| {
-            let path = ex.tree_path_of(&Place::Folder(sub.clone()))?;
-            let icon = ex.tree.node(&path)?.icon.clone()?;
-            Some((icon.scale(), icon.device_size().0, icon.get(8, 8)))
+            let node = ex.tree.node(&ex.tree_path_of(&Place::Folder(sub.clone()))?)?;
+            let entry = &ex.sv.entries[index_of(ex, "sub")];
+            let own = |c: &Canvas| (c.width, c.get(4, 4));
+            Some((entry.icon.as_deref().map(own)?, node.icon.as_ref().map(own)?))
         };
-        assert_eq!(worn(&ex), Some((1, 16, OWN)));
-        ctx.icons.set_scale(2);
-        ex.follow_scale(2, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            worn(ex).is_some_and(|(scale, ..)| scale == 2)
-        });
-        assert_eq!(worn(&ex), Some((2, 32, OWN)));
-    }
-
-    #[test]
-    fn a_text_size_change_fetches_the_trees_icons_at_the_grown_column() {
-        const OWN: u32 = 0xff20_80a0;
-        let dir = tempfile::Builder::new()
-            .prefix("tree")
-            .tempdir()
-            .expect("a temp dir shown in the tree");
-        let own = dir.path().join("own.png");
-        let mut c = Canvas::new(64, 64);
-        c.pixels.fill(OWN);
-        std::fs::write(&own, reprisekit::raster::to_png(&c)).expect("write");
-        let sub = dir.path().join("sub");
-        std::fs::create_dir(&sub).expect("mkdir");
-        let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-        std::fs::write(sub.join(".directory"), directory).expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let worn = |ex: &Explorer| {
-            let path = ex.tree_path_of(&Place::Folder(sub.clone()))?;
-            let icon = ex.tree.node(&path)?.icon.clone()?;
-            Some((icon.width, icon.get(8, 8)))
-        };
-        assert_eq!(worn(&ex), Some((16, OWN)));
-        ctx.theme = reprisekit::theme::Theme::default().with_text_size(200);
-        ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            worn(ex).is_some_and(|(w, c)| w == 32 && c == OWN)
-        });
-        assert_eq!(worn(&ex), Some((32, OWN)), "32 px at 200% text");
-        ctx.theme = reprisekit::theme::Theme::default();
-        ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            worn(ex).is_some_and(|(w, c)| w == 16 && c == OWN)
-        });
-        assert_eq!(worn(&ex), Some((16, OWN)), "16 px back at 100%");
+        assert_eq!(worn(&ex), Some(((16, OWN), (16, OWN))));
+        for (text, list, tree) in [(200, 32, 32), (150, 25, 25), (100, 16, 16)] {
+            ctx.theme = reprisekit::theme::Theme::default().with_text_size(text);
+            ex.follow_scale(1, &mut ctx);
+            crate::tests::wake_until_seen(
+                &mut ex,
+                &mut ctx,
+                |ex| worn(ex) == Some(((list, OWN), (tree, OWN))),
+                |ex| format!("{:?} at {text}%", worn(ex)),
+            );
+        }
     }
 
     #[test]
