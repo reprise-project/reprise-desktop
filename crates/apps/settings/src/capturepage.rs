@@ -11,7 +11,8 @@ use reprisekit::trackbar::{self, TrackBar};
 
 use crate::model::{
     AUDIO_CODECS, Choices, ENCODERS, PNG_COMPRESSIONS, RATE_MODES, RECORD_FRAME_RATES,
-    SHOT_FORMATS, Settings, Shortcut, VIDEO_CODECS, and_list, chord_text, software_row,
+    SHOT_FORMATS, Settings, Shortcut, VIDEO_CODECS, and_list, chord_text, encoder_text,
+    software_row,
 };
 use crate::pages::{Area, GX, X, choice, grey_choices, group, spin, updown_w};
 use crate::registry::Page;
@@ -469,7 +470,7 @@ fn status(s: &Settings, probe: &ProbeState) -> String {
             tr!("capturepage-cant-be-recorded", audio = audio.label())
         }
         Some(&using) if chosen != EncoderChoice::Auto && !working.contains(&chosen) => {
-            chosen.status(using, codec)
+            encoder_text(using, chosen, codec)
         }
         Some(_) => String::new(),
     }

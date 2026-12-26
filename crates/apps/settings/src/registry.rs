@@ -331,7 +331,7 @@ mod tests {
         });
         let managed = pages::Prints { fingerprint: String::new(), thumbprint: String::new() };
         let running =
-            reprisebus::remote::Status { encoder: "Software H.264".into(), ..Default::default() };
+            reprisebus::remote::Status { encoder: "software".into(), ..Default::default() };
         let mut side_bar = pages::taskbar(a);
         let right = Settings { taskbar_position: "right".into(), ..Settings::default() };
         pages::follow_bar_size(&mut side_bar, &right);

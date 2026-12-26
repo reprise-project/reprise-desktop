@@ -37,6 +37,7 @@ pub struct Status {
     pub listening: String,
     pub port_error: Option<PortError>,
     pub clients: Vec<Client>,
+    /// The value of its `Encoder` (`reprisevideo::encode::choice::label`).
     pub encoder: String,
     /// The `[remote_desktop] encoder` values that work there besides `auto`.
     pub encoders: Vec<String>,
@@ -466,7 +467,7 @@ mod tests {
         let props = HashMap::from([
             ("Listening".to_string(), owned(Variant::from("0.0.0.0:3389"))),
             ("Clients".to_string(), clients),
-            ("Encoder".to_string(), owned(Variant::from("VA-API H.264"))),
+            ("Encoder".to_string(), owned(Variant::from("vaapi"))),
             ("Encoders".to_string(), owned(Variant::from(vec!["vaapi", "software"]))),
             ("Fingerprint".to_string(), owned(Variant::from("AB:CD"))),
             ("Thumbprint".to_string(), owned(Variant::from("abcd"))),
@@ -482,7 +483,7 @@ mod tests {
                     user: "user".into(),
                     since: 1_762_000_000,
                 }],
-                encoder: "VA-API H.264".into(),
+                encoder: "vaapi".into(),
                 encoders: vec!["vaapi".into(), "software".into()],
                 fingerprint: "AB:CD".into(),
                 thumbprint: "abcd".into(),

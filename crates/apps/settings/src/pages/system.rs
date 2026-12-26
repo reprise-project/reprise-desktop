@@ -10,12 +10,14 @@ use super::{
 use crate::model::Label;
 use crate::model::{
     FRAME_RATES, GLASS_NOTIFY_STYLES, LOCK_GRACES, REMOTE_ENCODERS, REMOTE_QUALITIES, Shortcut,
-    keys_for,
+    encoder_text, keys_for,
 };
 use crate::{clipaccess, notifypage};
 use repriseaudio::sounds::{Event, EventSounds};
 use reprisebus::remote::{Client, Refused, Status, Stopped};
 use repriseconf::ThumbnailCache;
+use repriseconf::recording::Codec;
+use repriseconf::remote::EncoderChoice;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item, Memo};
 use reprisekit::controls::listbox::{self, ListBox};
@@ -830,6 +832,15 @@ pub fn managed(page: &Form) -> bool {
     page.item(MANAGED_NOTE).is_some()
 }
 
+/// `encoder` is the server's value: a state, or an encoder and the chosen one it stands in for.
+fn video_line(encoder: &str) -> String {
+    let (state, chosen) = encoder.split_once(' ').unwrap_or((encoder, "auto"));
+    let [using, chosen] =
+        [state, chosen].map(|e| EncoderChoice::named(e).unwrap_or(EncoderChoice::Auto));
+    let encoder = encoder_text(using, chosen, Codec::H264);
+    tr!("pages-system-video", state = state, encoder = encoder)
+}
+
 /// In place, so an open drop-down survives an unchanged poll. `machine` (on a [`managed`] page)
 /// lights it whatever the unit says. Clients keep `keep` picked.
 pub fn show_remote(
@@ -854,9 +865,7 @@ pub fn show_remote(
     };
     page.set_text(REMOTE_STATUS, &line);
     let shown = status.filter(|_| on);
-    let encoder =
-        shown.map_or(String::new(), |s| tr!("pages-system-video", encoder = s.encoder.to_string()));
-    page.set_text(ENCODER, &encoder);
+    page.set_text(ENCODER, &shown.map_or(String::new(), |s| video_line(&s.encoder)));
     let refused = shown.and_then(|s| s.last_refused.as_ref());
     let sign_in =
         refused.map_or_else(|| tr!("pages-system-clients-sign-in-with-tls"), refused_text);
