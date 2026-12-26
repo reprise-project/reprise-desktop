@@ -2,6 +2,7 @@
 //! they add up until the window's next frame, which draws them alone over the last frame's
 //! pixels ([`motion::paint`](crate::motion::paint)).
 
+use crate::motion::Only;
 use reprisekit::raster::{Rect, Scrolled};
 
 /// What one more pass of a program's draw costs, in logical px of a list it could paint meanwhile:
@@ -21,6 +22,17 @@ pub(crate) enum Due {
     Rects(Vec<Rect>),
     /// These draw anew once the last frame's px moved.
     Scrolled(Scrolled, Vec<Rect>),
+}
+
+impl Due {
+    /// None for the whole window.
+    pub(crate) fn only(&self) -> Option<Only<'_>> {
+        match self {
+            Due::Whole => None,
+            Due::Rects(rects) => Some(Only::Rects(rects)),
+            Due::Scrolled(by, rects) => Some(Only::Scrolled(*by, rects)),
+        }
+    }
 }
 
 /// What changed in a window since its last frame, when no plain redraw asks for all of it.

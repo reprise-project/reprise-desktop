@@ -254,40 +254,30 @@ impl Host {
     }
 
     fn settle_menu(&mut self) {
-        let ids = self.shown_ids();
-        let Some((owner, mut h)) =
-            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)
-        else {
-            return;
-        };
-        let changed = h.settle(Instant::now());
-        drop(h);
-        if changed {
-            if let Some(s) = self.slot_mut(owner) {
-                s.dirty = true;
-            }
-            self.menu_changed(owner);
-        }
+        self.on_menu(|h| h.settle(Instant::now()));
     }
 
-    /// The wheel turned `rows` rows over a menu popup at (x, y), owner's coordinates: the level
-    /// under it scrolls ([`Hosted::wheel`]). `false` when nothing scrolled, so the owner hears it.
-    pub(crate) fn menu_wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
+    /// Has the open menu's windows draw again when `act` changed it, which it returns.
+    fn on_menu(&mut self, act: impl FnOnce(&mut dyn Hosted) -> bool) -> bool {
         let ids = self.shown_ids();
         let Some((owner, mut h)) =
             hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)
         else {
             return false;
         };
-        let scrolled = h.wheel(x, y, rows);
+        let changed = act(&mut *h);
         drop(h);
-        if scrolled {
-            if let Some(s) = self.slot_mut(owner) {
-                s.dirty = true;
-            }
+        if changed {
+            self.mark_dirty(owner);
             self.menu_changed(owner);
         }
-        scrolled
+        changed
+    }
+
+    /// The wheel turned `rows` rows over a menu popup at (x, y), owner's coordinates: the level
+    /// under it scrolls ([`Hosted::wheel`]). `false` when nothing scrolled, so the owner hears it.
+    pub(crate) fn menu_wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
+        self.on_menu(|h| h.wheel(x, y, rows))
     }
 
     /// Brings the popups in line with the open menu: a popup per level, each placed and drawn.
@@ -340,7 +330,7 @@ impl Host {
         positioner.set_constraint_adjustment(p.adjust);
         let surface = self.compositor.create_surface(&self.qh);
         let parent = match i {
-            0 => self.slots.iter().find(|s| s.id == owner).and_then(|s| match &s.window {
+            0 => self.slot(owner).and_then(|s| match &s.window {
                 Shell::Toplevel(w) => Some(w.xdg_surface().clone()),
                 Shell::Layer(_) => None,
             }),
@@ -360,8 +350,7 @@ impl Host {
             }
         };
         if parent.is_none()
-            && let Some(Shell::Layer(l)) =
-                self.slots.iter().find(|s| s.id == owner).map(|s| &s.window)
+            && let Some(Shell::Layer(l)) = self.slot(owner).map(|s| &s.window)
         {
             l.get_popup(popup.xdg_popup());
         }
@@ -394,7 +383,7 @@ impl Host {
         let Some(owner) = self.menu_popups.as_ref().map(|m| m.owner) else {
             return;
         };
-        let Some(slot) = self.slots.iter().find(|s| s.id == owner) else {
+        let Some(slot) = self.slot(owner) else {
             return;
         };
         let scale = slot.scaling.drawn.max(1);
@@ -507,9 +496,7 @@ impl PopupHandler for Host {
         {
             h.dismiss();
         }
-        if let Some(s) = self.slot_mut(owner) {
-            s.dirty = true;
-        }
+        self.mark_dirty(owner);
     }
 }
 

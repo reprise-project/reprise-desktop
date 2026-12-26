@@ -102,10 +102,7 @@ impl Host {
         let typed =
             event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
         // What goes into a password field stays in the program.
-        let secret = self
-            .focus
-            .and_then(|f| self.slots.iter().find(|s| s.id == f))
-            .is_some_and(|s| s.access.state.secret);
+        let secret = self.focus.and_then(|f| self.slot(f)).is_some_and(|s| s.access.state.secret);
         let made = typed.is_some() || reprisekit::compose::makes_text(event.keysym.raw());
         if (self.withheld).key(event.raw_code, pressed, secret && made) {
             return;

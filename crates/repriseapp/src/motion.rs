@@ -12,7 +12,7 @@ use reprisekit::textedit::{Preedit, TextSpot};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use wayland_client::QueueHandle;
 
-use crate::changed::areas;
+use crate::changed::{Due, areas};
 use crate::{Host, WinId};
 
 pub(crate) struct HostMotion {
@@ -415,10 +415,10 @@ impl Host {
             return;
         }
         match s.take_due() {
-            Some(due) => self.draw_due(id, qh, due),
+            Some(due) => self.draw_frame(id, qh, due),
             None => {
                 s.motion.only = true;
-                self.draw(id, qh);
+                self.draw_frame(id, qh, Due::Whole);
             }
         }
     }

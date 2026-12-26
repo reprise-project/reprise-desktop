@@ -114,7 +114,7 @@ impl Host {
 
     /// The main window's first output.
     fn follow_screen(&mut self) {
-        let on = (self.slots.iter().find(|s| s.id == MAIN)).and_then(|s| s.outputs.first());
+        let on = self.slot(MAIN).and_then(|s| s.outputs.first());
         let name = on.and_then(|o| self.output_state.info(o)?.name);
         self.ctx.screen = name;
     }
@@ -172,32 +172,19 @@ impl Host {
         }
     }
 
-    pub(crate) fn draw(&mut self, id: WinId, qh: &QueueHandle<Host>) {
-        self.draw_frame(id, qh, None);
-    }
-
-    pub(crate) fn draw_due(&mut self, id: WinId, qh: &QueueHandle<Host>, due: Due) {
-        match due {
-            Due::Whole => self.draw_frame(id, qh, None),
-            Due::Rects(rects) => self.draw_frame(id, qh, Some(Only::Rects(&rects))),
-            Due::Scrolled(by, rects) => self.draw_frame(id, qh, Some(Only::Scrolled(by, &rects))),
-        }
-    }
-
-    /// Draws window `id`; with `only` nothing else of it differs from the last frame.
-    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, only: Option<Only>) {
+    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, due: Due) {
         let Some(i) = self.slots.iter().position(|s| s.id == id) else {
             return;
         };
         if self.slots[i].frame_pending {
             let s = &mut self.slots[i];
-            match only {
-                Some(Only::Rects(rects)) => s.changed.add(rects.iter().copied()),
-                Some(Only::Scrolled(by, rects)) => {
+            match due {
+                Due::Whole => s.dirty = true,
+                Due::Rects(rects) => s.changed.add(rects),
+                Due::Scrolled(by, rects) => {
                     s.changed.scroll(by);
-                    s.changed.add(rects.iter().copied());
+                    s.changed.add(rects);
                 }
-                Some(Only::Motion) | None => s.dirty = true,
             }
             return;
         }
@@ -234,7 +221,7 @@ impl Host {
         let last = self.slots[i].last_drawn();
         let only = match motion_only {
             true => Some(Only::Motion),
-            false => only,
+            false => due.only(),
         };
         let start = (self.slots[i].motion).start(fresh, keeps, only, &last, (w, h));
         match start {
@@ -242,11 +229,7 @@ impl Host {
             FrameStart::Clear => canvas.pixels.fill(0),
             FrameStart::Keep | FrameStart::Redraw(_) | FrameStart::Scroll(..) => {}
         }
-        self.ctx.size = (w, h);
-        self.ctx.maximized = self.slots[i].maximized;
-        self.ctx.at_pick = self.slots[i].fit.at_pick();
-        self.ctx.flyout = self.slots[i].flyout;
-        self.ctx.reader = self.slots[i].access.state.active;
+        self.ctx.aim(&self.slots[i]);
         let preedit = self
             .text_input
             .as_ref()
@@ -413,7 +396,7 @@ impl Host {
         self.app.follow_fraction(id, fraction);
         self.app.follow_scale(id, scale, &mut self.ctx);
         let paste = self.edit_menu.is_pending(id) && self.clipboard_text();
-        let within = self.menu_within(self.slots[i].fit.size);
+        let within = self.ctx.menu_within();
         let box_owner = crate::filebox::owner(&self.file_box, id);
         let app = &mut self.app;
         let menu = &mut self.edit_menu;
@@ -875,7 +858,7 @@ impl CompositorHandler for Host {
         };
         s.frame_pending = false;
         if let Some(due) = s.take_due() {
-            self.draw_due(id, qh, due);
+            self.draw_frame(id, qh, due);
         } else if s.motion.waiting() {
             self.draw_motion(id, qh);
         }

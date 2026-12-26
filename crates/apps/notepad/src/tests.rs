@@ -1538,7 +1538,7 @@ impl Notepad {
         let Some(dlg) = self.open.as_mut() else {
             return Reply::none();
         };
-        let driven = self.host.handle(dlg, out, icons);
+        let driven = self.host.handle(dlg, out, icons, repriseapp::filedlg::type_keep);
         self.open_driven(driven)
     }
 
@@ -1546,7 +1546,7 @@ impl Notepad {
         let Some(dlg) = self.saveas.as_mut() else {
             return Reply::none();
         };
-        let driven = self.host.handle(dlg, out, icons);
+        let driven = self.host.handle(dlg, out, icons, repriseapp::filedlg::type_keep);
         self.saveas_driven(driven)
     }
 
