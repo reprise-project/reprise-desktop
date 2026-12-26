@@ -74,15 +74,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_clean_document_runs_the_action_at_once() {
+    fn a_clean_document_runs_the_action_at_once_and_a_dirty_one_holds_it() {
         let mut p = Pending::default();
         assert_eq!(p.ask(PendingAction::Quit, false), Some(PendingAction::Quit));
         assert!(!p.is_waiting());
-    }
-
-    #[test]
-    fn a_dirty_document_holds_the_action_for_the_prompt() {
-        let mut p = Pending::default();
         assert_eq!(p.ask(PendingAction::New, true), None);
         assert!(p.is_waiting());
     }

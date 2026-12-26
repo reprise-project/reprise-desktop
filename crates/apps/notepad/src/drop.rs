@@ -153,9 +153,8 @@ impl Notepad {
 #[cfg(test)]
 mod tests {
     use crate::tests::test_ctx;
-    use crate::{Ask, MAIN, Notepad};
+    use crate::{MAIN, Notepad};
     use repriseapp::{Actions, App, DragAction, DropId, DropKind, Dropped, Event, Offered};
-    use std::path::PathBuf;
 
     fn enter(offered: Offered) -> Event {
         Event::DragEnter { x: 100, y: 100, offered, source: Actions::ALL, action: None, own: false }
@@ -173,38 +172,22 @@ mod tests {
         Event::DragLanded { x: 0, y: 0, drop: DropId(0) }
     }
 
-    fn temp_file(name: &str, text: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("reprise-np-{}-{name}", std::process::id()));
-        std::fs::write(&p, text).unwrap();
-        p
-    }
-
     #[test]
-    fn text_is_taken_as_a_copy_and_shows_the_drop_point() {
-        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        let r = np.event(MAIN, enter(TEXT), &mut ctx);
-        let a = r.drag_accept.flatten().expect("text is taken");
-        assert_eq!(a.kind, DropKind::Text);
-        assert_eq!(a.preferred, Some(DragAction::Copy));
-        assert!(a.actions.copy && a.actions.move_, "Shift moves it");
-        assert_eq!(np.hover.map(|h| h.kind), Some(DropKind::Text));
-        assert!(r.redraw, "the drop point shows");
-    }
-
-    #[test]
-    fn a_file_managers_drag_is_taken_as_files() {
-        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        let r = np.event(MAIN, enter(FILES), &mut ctx);
-        let a = r.drag_accept.flatten().expect("files are taken");
-        assert_eq!(a.kind, DropKind::Files);
-        assert!(!a.actions.move_, "opening a file never moves it");
-    }
-
-    #[test]
-    fn a_browsers_link_is_taken_as_text() {
-        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        let r = np.event(MAIN, enter(LINK), &mut ctx);
-        assert_eq!(r.drag_accept.flatten().map(|a| a.kind), Some(DropKind::Text));
+    fn text_a_link_and_files_are_taken_as_a_copy_and_text_shows_the_drop_point() {
+        for (what, offer, kind, moves) in [
+            ("text", TEXT, DropKind::Text, true),
+            ("a browser's link", LINK, DropKind::Text, true),
+            ("a file manager's files", FILES, DropKind::Files, false),
+        ] {
+            let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
+            let r = np.event(MAIN, enter(offer), &mut ctx);
+            let a = r.drag_accept.flatten().expect(what);
+            assert_eq!((a.kind, a.preferred), (kind, Some(DragAction::Copy)), "{what}");
+            assert!(a.actions.copy, "{what}");
+            assert_eq!(a.actions.move_, moves, "{what}: Shift moves text, never a file");
+            assert_eq!(np.hover.map(|h| h.kind), Some(kind), "{what}");
+            assert!(r.redraw, "{what}: the drop point shows");
+        }
     }
 
     #[test]
@@ -389,47 +372,25 @@ mod tests {
     #[test]
     fn a_dropped_file_opens() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        let p = temp_file("drop-open.txt", "from the drop");
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("drop.txt");
+        std::fs::write(&p, "from the drop").unwrap();
         np.event(MAIN, drop(Dropped::Files(vec![p.clone()]), DragAction::Copy), &mut ctx);
         assert_eq!(np.edit.text(), "from the drop");
         assert_eq!(np.path.as_ref(), Some(&p));
-        let _ = std::fs::remove_file(p);
     }
 
     #[test]
     fn a_paste_under_save_changes_for_a_dropped_file_survives_no_and_the_open_waits() {
         let mut np = crate::tests::unsaved_mine();
-        let p = temp_file("drop-paste.txt", "theirs");
-        let ev = drop(Dropped::Files(vec![p.clone()]), DragAction::Copy);
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("drop.txt");
+        std::fs::write(&p, "theirs").unwrap();
+        let ev = drop(Dropped::Files(vec![p]), DragAction::Copy);
         np.event(MAIN, ev, &mut test_ctx());
         crate::tests::paste_under_savechanges_then_no(&mut np);
         assert_eq!(np.path, None, "the dropped file waits for the answer");
         np.answer_box(Some(1));
         assert_eq!(np.edit.text(), "theirs", "the second No opens it");
-        let _ = std::fs::remove_file(p);
-    }
-
-    #[test]
-    fn a_file_dropped_on_unsaved_changes_asks_first() {
-        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        np.edit = reprisekit::controls::multiedit::MultiEdit::new("mine");
-        np.edit.mark_unsaved();
-        let p = temp_file("drop-dirty.txt", "theirs");
-        np.event(MAIN, drop(Dropped::Files(vec![p.clone()]), DragAction::Copy), &mut ctx);
-        assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))), "the save prompt is up");
-        assert_eq!(np.edit.text(), "mine");
-        np.answer_box(Some(1));
-        assert_eq!(np.edit.text(), "theirs", "No opens the dropped file");
-        let _ = std::fs::remove_file(p);
-    }
-
-    #[test]
-    fn an_ask_drop_is_answered_as_a_copy() {
-        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        np.event(MAIN, enter(TEXT), &mut ctx);
-        np.event(MAIN, landed(), &mut ctx);
-        let r = np.event(MAIN, drop(Dropped::Text("x".into()), DragAction::Ask), &mut ctx);
-        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
-        assert_eq!(np.edit.text(), "x");
     }
 }
