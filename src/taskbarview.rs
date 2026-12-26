@@ -464,8 +464,7 @@ impl State {
             true => bar.layout.tasks[i],
             false => bar.layout.more?,
         };
-        let at = self.bar_drawn(&bar.output).shown;
-        Some(Rect::new(at.x + r.x, at.y + r.y, r.width, r.height))
+        Some(self.bar_drawn(&bar.output).cell(r))
     }
 
     fn task_screens(&self) -> Option<Screens> {

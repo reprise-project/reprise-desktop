@@ -194,7 +194,7 @@ fn refresh(state: &mut State) {
     };
     let layout = FlyoutLayout::compute(&state.config.theme, ids.len());
     let p = state.bar_placement(&output);
-    let cell = crate::tray::bar_cell(p.shown, cell);
+    let cell = p.cell(cell);
     let usable = state.usable_area(Some(&output));
     let at = place(cell, (layout.width, layout.height), &p, usable);
     let Some(v) = view(state) else { return };

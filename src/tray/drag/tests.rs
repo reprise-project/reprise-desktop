@@ -1,4 +1,4 @@
-use super::super::{ClickKind, TrayCommand, TrayEvent, TrayItem, bar_cell, headless};
+use super::super::{ClickKind, TrayCommand, TrayEvent, TrayItem, headless};
 use super::item_cells;
 use crate::harness::Harness;
 use crate::input::BTN_LEFT;
@@ -77,7 +77,7 @@ impl Row {
         let s = &self.h.state;
         let bar = &s.bars[0];
         let cell = item_cells(s, bar).start + n;
-        let r = bar_cell(s.bar_drawn(&bar.output).shown, bar.layout.tray[cell]);
+        let r = s.bar_drawn(&bar.output).cell(bar.layout.tray[cell]);
         (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
@@ -96,7 +96,7 @@ impl Row {
         let s = &self.h.state;
         let bar = &s.bars[0];
         let r = bar.layout.chevron.expect("the ^ cell");
-        let r = bar_cell(s.bar_drawn(&bar.output).shown, r);
+        let r = s.bar_drawn(&bar.output).cell(r);
         (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
@@ -116,7 +116,7 @@ impl Row {
     fn cell(&self, cell: usize) -> (f64, f64) {
         let s = &self.h.state;
         let bar = &s.bars[0];
-        let r = bar_cell(s.bar_drawn(&bar.output).shown, bar.layout.tray[cell]);
+        let r = s.bar_drawn(&bar.output).cell(bar.layout.tray[cell]);
         (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
@@ -124,7 +124,7 @@ impl Row {
     fn well(&self) -> (f64, f64) {
         let s = &self.h.state;
         let bar = &s.bars[0];
-        let r = bar_cell(s.bar_drawn(&bar.output).shown, bar.layout.notification);
+        let r = s.bar_drawn(&bar.output).cell(bar.layout.notification);
         (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
@@ -644,7 +644,7 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
     let band = l.quick_more.or(l.quick.last().copied()).expect("Quick Launch");
     let (x, y) = (cell.x, cell.y + cell.height / 2);
     assert!(band.contains(x, y), "the band's end lies under the arrow");
-    let under = bar_cell(s.bar_drawn(&s.bars[0].output).shown, Rect::new(x, y, 1, 1));
+    let under = s.bar_drawn(&s.bars[0].output).cell(Rect::new(x, y, 1, 1));
     r.h.pointer_to(f64::from(under.x), f64::from(under.y));
     assert!(r.h.state.bars[0].tray_drop_hides, "drawn held");
     r.h.button(BTN_LEFT, false);

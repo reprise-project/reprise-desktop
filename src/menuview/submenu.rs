@@ -559,8 +559,7 @@ pub(super) fn place_beside(
     usable: Rect,
     skin: Skin,
 ) -> Option<(i32, i32)> {
-    let r = parent.layout.rows.get(row)?;
-    let row_rect = Rect::new(parent.x + r.x, parent.y + r.y, r.width, r.height);
+    let row_rect = parent.row_rect(row)?;
     let size = (layout.width, layout.height);
     let parent_rect = parent.rect();
     Some(match skin {

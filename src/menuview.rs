@@ -440,6 +440,12 @@ impl Menu {
         Rect::new(self.x, self.y, self.layout.width, self.layout.height)
     }
 
+    /// Without the `shift` of a menu that still opens.
+    pub(crate) fn row_rect(&self, row: usize) -> Option<Rect> {
+        let r = self.layout.rows.get(row)?;
+        Some(Rect::new(self.x + r.x, self.y + r.y, r.width, r.height))
+    }
+
     /// Relists a Documents menu or a jump list in place. Returns whether a row changed. `fit` gives
     /// the column width the new rows need (`MenuLayout::fit_column`).
     pub(crate) fn relist_to(

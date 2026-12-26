@@ -152,8 +152,7 @@ impl State {
             usable,
         );
         let p = self.bar_placement(&output);
-        let cell = Rect::new(p.shown.x + cell.x, p.shown.y + cell.y, cell.width, cell.height);
-        let pos = place_popup(p.anchor_point(cell), (layout.width, layout.height), usable);
+        let pos = place_popup(p.anchor_point(p.cell(cell)), (layout.width, layout.height), usable);
         self.push_menu(0, pos, layout, items, output, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
         self.redraw_menu(0);

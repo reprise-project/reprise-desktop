@@ -27,7 +27,6 @@ pub use menu::{
     menus_closed_above,
 };
 pub use place::{Order, behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
-pub(crate) use pointer::bar_cell;
 #[cfg(test)]
 pub use pointer::recording_cell;
 pub use pointer::{Clicked, bell_cell, click_item, is_displays_cell, press, scroll_item};

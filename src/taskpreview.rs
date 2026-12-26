@@ -1129,7 +1129,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
         return;
     }
     let p = state.bar_placement(&output);
-    let button = Rect::new(p.shown.x + btn.x, p.shown.y + btn.y, btn.width, btn.height);
+    let button = p.cell(btn);
     let bounds = preview_bounds(state.layout_box(Some(&output)), &p);
     let players = crate::previewmedia::players_of(state, &windows);
     let picture = match windows[..] {
@@ -2710,8 +2710,7 @@ mod tests {
         let buttons = ws.map(|w| {
             let (i, _, _) = centre(&h, w);
             let bar = &h.state.bars[0];
-            let (o, r) = (h.state.bar_drawn(&bar.output).shown, bar.layout.tasks[i]);
-            Rect::new(o.x + r.x, o.y + r.y, r.width, r.height)
+            h.state.bar_drawn(&bar.output).cell(bar.layout.tasks[i])
         });
         let (i, x, y) = centre(&h, ws[0]);
         assert_eq!(i, 0, "the first window's button comes first");
