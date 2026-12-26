@@ -6,7 +6,7 @@ pub(crate) const TEXT_MAX: usize = 1024;
 
 /// `s` cut at its first NUL, which a Wayland string cannot hold, and to [`TEXT_MAX`] bytes on a
 /// char boundary.
-pub(crate) fn text(s: &str) -> &str {
+pub fn text(s: &str) -> &str {
     let s = &s[..s.find('\0').unwrap_or(s.len())];
     &s[..s.floor_char_boundary(TEXT_MAX)]
 }

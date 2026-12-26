@@ -8,10 +8,6 @@ use crate::config::GlobalShortcut;
 use crate::inputproto::proto::reprise_shortcuts_v1::RepriseShortcutsV1;
 use crate::keyroute::{GlobalBind, GlobalHit};
 
-/// One more is a protocol error that ends the client's whole `reprise_input_v1`, so
-/// reprise-portal's `inputlink::MAX_SHORTCUTS` must not be higher.
-pub const MAX_PER_CLIENT: usize = 16;
-
 struct Shortcuts {
     resource: RepriseShortcutsV1,
     app: String,

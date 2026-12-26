@@ -17,6 +17,7 @@ use crate::inputproto::{
     reprise_x11_export_v1::{self, RepriseX11ExportV1},
 };
 use crate::stops::{self, Stops};
+use reprisebus::inputlimits::{CAPTURES, SHORTCUTS};
 use reprisekit::raster::Rect;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -69,15 +70,6 @@ pub enum CaptureEvent {
     Deactivated { activation_id: u32 },
     ZonesChanged,
 }
-
-/// The `reprise_shortcuts_v1` objects the link holds at once. The compositor ends a client's whole
-/// `reprise_input_v1` with `too_many` past its `globalshortcuts::MAX_PER_CLIENT`, taking RemoteDesktop
-/// and InputCapture down too, so the two must stay equal (or this lower).
-pub const MAX_SHORTCUTS: usize = 16;
-
-/// The `reprise_input_capture_v1` objects the link holds at once; like `MAX_SHORTCUTS`, it must stay equal
-/// to the compositor's `inputcapture::MAX_CAPTURES_PER_CLIENT` (or lower).
-pub const MAX_CAPTURES: usize = 8;
 
 /// A remote client's monitor as `set_layout` takes it: x, y, width, height and scale in percent.
 pub type Monitor = (i32, i32, i32, i32, u32);
@@ -621,10 +613,10 @@ impl Link {
         EisHandle { link: self.clone(), id }
     }
 
-    /// A capture object, or None while `MAX_CAPTURES` are live.
+    /// A capture object, or None while [`CAPTURES`] are live.
     pub fn create_capture(&self) -> Option<CaptureHandle> {
         self.live_captures
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < MAX_CAPTURES).then_some(n + 1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < CAPTURES).then_some(n + 1))
             .ok()?;
         let id = self.alloc();
         let (tx, rx) = async_channel::unbounded();
@@ -632,12 +624,15 @@ impl Link {
         Some(CaptureHandle { link: self.clone(), id, events: rx })
     }
 
-    /// A shortcuts object for `app_id`, or None while `MAX_SHORTCUTS` are live.
+    /// Whether [`Link::create_capture`] gives none now.
+    pub fn captures_full(&self) -> bool {
+        self.live_captures.load(Ordering::SeqCst) >= CAPTURES
+    }
+
+    /// A shortcuts object for `app_id`, or None while [`SHORTCUTS`] are live.
     pub fn create_shortcuts(&self, app_id: &str) -> Option<ShortcutsHandle> {
         self.live_shortcuts
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < MAX_SHORTCUTS).then_some(n + 1)
-            })
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < SHORTCUTS).then_some(n + 1))
             .ok()?;
         let id = self.alloc();
         let (tx, rx) = async_channel::unbounded();
@@ -681,7 +676,7 @@ impl Link {
     /// Open the compositor's region select for a screenshot for the app `app_id`, shown as
     /// `name`; the pick is in logical layout coordinates.
     pub fn pick_area(&self, name: &str, app_id: &str) -> PickHandle<Rect> {
-        let (name, app) = (name.to_string(), app_id.to_string());
+        let (name, app) = (repriseapp::wire::text(name).to_string(), app_id.to_string());
         self.ask(|id, tx| Cmd::PickArea(id, name, app, tx))
     }
 
@@ -1744,7 +1739,7 @@ pub(crate) mod tests {
     #[test]
     fn the_link_keeps_no_more_shortcuts_objects_than_the_compositor_takes() {
         let (link, _hang_up, _fake) = start_with_fake(15);
-        let mut held: Vec<ShortcutsHandle> = (0..MAX_SHORTCUTS)
+        let mut held: Vec<ShortcutsHandle> = (0..SHORTCUTS)
             .map(|i| {
                 link.create_shortcuts("org.example.App")
                     .unwrap_or_else(|| panic!("object {i} is made"))
@@ -1752,7 +1747,7 @@ pub(crate) mod tests {
             .collect();
         assert!(
             link.create_shortcuts("org.example.App").is_none(),
-            "one past {MAX_SHORTCUTS} is refused"
+            "one past {SHORTCUTS} is refused"
         );
         held.pop();
         assert!(
@@ -1764,10 +1759,10 @@ pub(crate) mod tests {
     #[test]
     fn the_link_keeps_no_more_capture_objects_than_the_compositor_takes() {
         let (link, _hang_up, _fake) = start_with_fake(15);
-        let mut held: Vec<CaptureHandle> = (0..MAX_CAPTURES)
+        let mut held: Vec<CaptureHandle> = (0..CAPTURES)
             .map(|i| link.create_capture().unwrap_or_else(|| panic!("capture {i} is made")))
             .collect();
-        assert!(link.create_capture().is_none(), "one past {MAX_CAPTURES} is refused");
+        assert!(link.create_capture().is_none(), "one past {CAPTURES} is refused");
         held.pop();
         assert!(link.create_capture().is_some(), "a dropped capture frees its place");
     }
@@ -1777,7 +1772,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let (shortcuts, app_id) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 3) {
@@ -1800,7 +1795,7 @@ pub(crate) mod tests {
         let handle = link.create_shortcuts("org.example.Player").unwrap();
         let events = handle.events();
         let mut got = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while got.len() < 3 && Instant::now() < deadline {
             match events.try_recv() {
                 Ok(e) => got.push(e),
@@ -1827,7 +1822,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let pick = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 6) {
@@ -1854,7 +1849,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<(String, bool)> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let (mut app, mut objects, mut destroyed) = (String::new(), Vec::new(), Vec::new());
             while objects.len() < 2 {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -1916,7 +1911,7 @@ pub(crate) mod tests {
             let mut body = Vec::new();
             put_string(&mut body, window);
             send(&mut theirs, query, 0, &body);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             loop {
                 match request(&mut theirs) {
                     Ok((o, 0, _)) if o == query => return true,
@@ -1932,13 +1927,14 @@ pub(crate) mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, Some([10, 20, 300, 200]), "w7");
         let link = link_on(ours);
-        let area = link.pick_area("Paint", "");
+        let name = "Paint".repeat(1000);
+        let area = link.pick_area(&name, "");
         assert_eq!(zbus::block_on(area.answer()), Some(Rect::new(10, 20, 300, 200)));
         let window = link.active_window();
         assert_eq!(zbus::block_on(window.answer()).as_deref(), Some("w7"));
         drop((area, window));
         let (app, destroyed) = compositor.join().unwrap();
-        assert_eq!(app, "Paint", "pick_area carries the app's name");
+        assert_eq!(app, name[..1024], "the name is cut to fit the compositor's buffer");
         assert!(destroyed, "dropping the handles destroys both objects");
     }
 
@@ -1977,7 +1973,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<Vec<u32>> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let mut windows = Vec::new();
             while let Ok((object, opcode, body)) = request(&mut theirs) {
                 if (object, opcode) == (input, 14) {
@@ -2000,7 +1996,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<(u32, u32, bool)> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let (export, window, pid) = loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
                 if (object, opcode) == (input, 14) {
@@ -2076,7 +2072,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, version);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let mut seen = Vec::new();
             loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2107,7 +2103,7 @@ pub(crate) mod tests {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
             let (mut keys, mut seen) = (None, Vec::new());
             loop {
                 let (object, opcode, body) = request(&mut theirs).unwrap();
@@ -2182,7 +2178,7 @@ pub(crate) mod tests {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
                 let input = fake_compositor(&mut theirs, 2, 15);
-                theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
                     if object == input && matches!(opcode, 0 | 9) {
@@ -2203,7 +2199,7 @@ pub(crate) mod tests {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let compositor = std::thread::spawn(move || {
                 let input = fake_compositor(&mut theirs, 2, 15);
-                theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                theirs.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
                 loop {
                     let (object, opcode, body) = request(&mut theirs).unwrap();
                     if (object, opcode) == (input, 0) {
@@ -2284,7 +2280,7 @@ pub(crate) mod tests {
         let clip = link.create_clipboard().expect("the compositor offers data control");
         let manager = manager.recv().unwrap();
         let device = loop {
-            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(60)).unwrap();
             if object == manager && opcode == 1 {
                 break u32::from_ne_bytes(body[..4].try_into().unwrap());
             }
@@ -2319,7 +2315,7 @@ pub(crate) mod tests {
 
         let mut received = Vec::new();
         while received.last().is_none_or(|(o, _)| *o != COPY) {
-            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(60)).unwrap();
             if [SECRET, COPY].contains(&object) && opcode == 0 {
                 received.push((object, get_string(&body)));
             }

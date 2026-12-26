@@ -28,6 +28,7 @@ pub mod filetransfer;
 pub mod follow;
 pub mod fprint;
 pub mod inhibit;
+pub mod inputlimits;
 pub mod instance;
 pub mod journal;
 pub mod kdeconnect;

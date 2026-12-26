@@ -81,7 +81,7 @@ pub mod tip;
 pub mod unlock;
 mod windowproto;
 mod windows;
-mod wire;
+pub mod wire;
 
 use drag::{Asked, Incoming, Outgoing};
 use look::Look;

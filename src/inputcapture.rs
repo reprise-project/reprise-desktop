@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use reprisebus::inputlimits::BARRIERS;
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState},
     input::pointer::{AxisFrame, CursorImageStatus},
@@ -130,10 +131,6 @@ impl CaptureState {
     }
 }
 
-/// Captures one client may hold and barriers one capture may carry; `capture_motion` walks all barriers on every pointer motion.
-pub const MAX_CAPTURES_PER_CLIENT: usize = 8;
-pub const MAX_BARRIERS: usize = 64;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Added {
     Ok,
@@ -145,7 +142,7 @@ pub fn add_barrier(barriers: &mut Vec<Barrier>, b: Barrier) -> Added {
     if !b.is_valid() {
         return Added::Invalid;
     }
-    if barriers.len() >= MAX_BARRIERS {
+    if barriers.len() >= BARRIERS {
         return Added::TooMany;
     }
     barriers.push(b);
@@ -554,16 +551,16 @@ mod tests {
     #[test]
     fn a_capture_carries_at_most_max_barriers() {
         let mut barriers = Vec::new();
-        for i in 0..MAX_BARRIERS as u32 {
+        for i in 0..BARRIERS as u32 {
             let b = vertical(i as i32 * 10, 0, 100);
             assert_eq!(add_barrier(&mut barriers, Barrier { id: i, ..b }), Added::Ok);
         }
-        assert_eq!(barriers.len(), MAX_BARRIERS);
+        assert_eq!(barriers.len(), BARRIERS);
         let more = vertical(5000, 0, 100);
         assert_eq!(add_barrier(&mut barriers, more), Added::TooMany);
         let bad = Barrier { id: 1, x1: 0, y1: 0, x2: 10, y2: 10 };
         assert_eq!(add_barrier(&mut barriers, bad), Added::Invalid);
-        assert_eq!(barriers.len(), MAX_BARRIERS, "neither was kept");
+        assert_eq!(barriers.len(), BARRIERS, "neither was kept");
     }
 
     #[test]

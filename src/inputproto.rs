@@ -266,7 +266,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
             }
             Request::CreateCapture { id } => {
                 let held = state.inputproto.capture.count_for_client(resource);
-                if held >= crate::inputcapture::MAX_CAPTURES_PER_CLIENT {
+                if held >= reprisebus::inputlimits::CAPTURES {
                     resource.post_error(Error::TooMany, "too many captures");
                     return;
                 }
@@ -276,7 +276,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
             }
             Request::CreateShortcuts { id, app_id } => {
                 let held = state.inputproto.shortcuts.count_for_client(resource);
-                if held >= crate::globalshortcuts::MAX_PER_CLIENT {
+                if held >= reprisebus::inputlimits::SHORTCUTS {
                     resource.post_error(Error::TooMany, "too many shortcut objects");
                     return;
                 }
