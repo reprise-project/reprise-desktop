@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
 
@@ -198,6 +198,58 @@ pub(crate) fn flush_at_end(
     m.flush_error().map(ops::PutError::Io)
 }
 
+/// How long the flush of a rename may wait for more of them.
+const RENAMES_WAIT: Duration = Duration::from_secs(1);
+
+/// The renames of a run on FAT drives, which [`ops::sync_renamed`] would take long to flush one by
+/// one: a write of any other file there puts their names on the disk without what they lead to.
+#[derive(Default)]
+pub(crate) struct Renames {
+    /// The drives met by number, open where a rename has to be flushed.
+    drives: Vec<(u64, Option<std::fs::File>)>,
+    /// When the first rename since the last flush was made.
+    since: Option<Instant>,
+    failed: Option<std::io::Error>,
+}
+
+impl Renames {
+    /// Something was renamed in, into or out of each of `dirs` by `now`.
+    pub(crate) fn note<'a>(&mut self, dirs: impl IntoIterator<Item = &'a Path>, now: Instant) {
+        for dir in dirs {
+            let Some(number) = drive_of(dir) else { continue };
+            let known = self.drives.iter().position(|(n, _)| *n == number);
+            let at = known.unwrap_or_else(|| {
+                let open = ops::on_fat(dir).then(|| open_for_flush(dir).ok()).flatten();
+                self.drives.push((number, open.filter(flushes_at_end)));
+                self.drives.len() - 1
+            });
+            if self.drives[at].1.is_some() {
+                self.since.get_or_insert(now);
+            }
+        }
+        if self.since.is_some_and(|since| now.duration_since(since) >= RENAMES_WAIT) {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        self.since = None;
+        for drive in self.drives.iter().filter_map(|(_, open)| open.as_ref()) {
+            if let Err(e) = progress::flushing(|| progress::sync_fs(drive)) {
+                self.failed.get_or_insert(e);
+            }
+        }
+    }
+
+    /// Flushes what is left. The first failure of any flush.
+    pub(crate) fn end(mut self) -> std::io::Result<()> {
+        if self.since.is_some() {
+            self.flush();
+        }
+        self.failed.map_or(Ok(()), Err)
+    }
+}
+
 /// Marks the put's thread returned and wakes the host, on every way out of the thread.
 struct Settle<W: Fn()> {
     settled: Arc<AtomicBool>,
@@ -291,7 +343,7 @@ impl PutJob {
         #[cfg(test)]
         let cross_mounts = crate::trash::CROSS_MOUNTS.get();
         #[cfg(test)]
-        let onto_a_drive = ONTO_A_DRIVE.get();
+        let (onto_a_drive, fs_type) = (ONTO_A_DRIVE.get(), ops::FS_TYPE.get());
         #[cfg(test)]
         let (lost, times_fail) = (ops::LOST.get(), ops::TIMES_FAIL.get());
         #[cfg(test)]
@@ -303,6 +355,8 @@ impl PutJob {
             crate::trash::CROSS_MOUNTS.set(cross_mounts);
             #[cfg(test)]
             ONTO_A_DRIVE.set(onto_a_drive);
+            #[cfg(test)]
+            ops::FS_TYPE.set(fs_type);
             #[cfg(test)]
             ops::LOST.set(lost);
             #[cfg(test)]
@@ -349,6 +403,7 @@ impl PutJob {
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
+            let mut renames = Renames::default();
             let turns = ops::links::turns(&items);
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
@@ -371,7 +426,8 @@ impl PutJob {
                 m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                 let into = it.folder(&dir);
                 let made = progress::metered(&m, || make_folder(it, &into));
-                wrote |= writes(it, &into);
+                let writing = writes(it, &into);
+                wrote |= writing;
                 let folder = folders.entry(it.sub.as_deref()).or_default();
                 if it.op == DropOp::Shortcut && folder.existing.is_none() {
                     let names = progress::metered(&m, || existing_names(&into));
@@ -402,6 +458,9 @@ impl PutJob {
                         )
                     })
                 });
+                if it.op == DropOp::Move && !writing {
+                    progress::metered(&m, || renames.note([&*into], Instant::now()));
+                }
                 let did = match &r {
                     Ok(landing) => &landing.over,
                     Err(unlanded) => &unlanded.over,
@@ -532,7 +591,8 @@ impl PutJob {
             }
             let unflushed = (wrote && !m.cancelled())
                 .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
-                .flatten();
+                .flatten()
+                .or(progress::metered(&m, || renames.end()).err().map(ops::PutError::Io));
             if let Some(error) = unflushed
                 && !ended.load(Ordering::Acquire)
             {
@@ -2287,24 +2347,47 @@ mod tests {
     }
 
     #[test]
-    fn a_move_within_a_drive_is_one_item_of_no_bytes_and_no_flush() {
-        let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("big"), vec![0; 100_000]).unwrap();
-        let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(t.path().join("big"), DropOp::Move)],
-            dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
-        );
-        let meter = job.meter.clone();
-        run(job, woke);
-        let got = meter.snapshot();
-        assert_eq!((got.total_bytes, got.total_items, got.items), (0, 1, 1));
-        assert_eq!(got.phase, Phase::Copying);
+    fn a_move_within_a_drive_is_one_item_of_no_bytes_and_ends_with_a_flush_on_fat_alone() {
+        ONTO_A_DRIVE.set(Some(true));
+        for (fs, flushes) in [(0x4d44, true), (0xef53, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let dest = t.path().join("dest");
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(t.path().join("big"), vec![0; 100_000]).unwrap();
+            let (wtx, woke) = channel();
+            let items = vec![item(t.path().join("big"), DropOp::Move)];
+            let job = crate::testfs::unflushable(fs, || {
+                PutJob::start(items, dest, move || {
+                    let _ = wtx.send(());
+                })
+            });
+            let meter = job.meter.clone();
+            let got = run(job, woke);
+            let unflushed = got.iter().any(|ev| matches!(ev, PutEvent::Unflushed { .. }));
+            assert_eq!(unflushed, flushes, "{fs:x}: {got:?}");
+            let got = meter.snapshot();
+            assert_eq!((got.total_bytes, got.total_items, got.items), (0, 1, 1));
+            assert_eq!(got.phase, Phase::Copying);
+        }
+    }
+
+    #[test]
+    fn a_run_of_renames_on_a_fat_drive_is_flushed_after_a_second_and_at_its_end() {
+        let (t, start) = (tempfile::tempdir().unwrap(), Instant::now());
+        for (fs, drive, flushes) in
+            [(0x4d44, true, true), (0x4d44, false, false), (0xef53, true, false)]
+        {
+            ONTO_A_DRIVE.set(Some(drive));
+            crate::testfs::unflushable(fs, || {
+                let mut renames = Renames::default();
+                let flushed = [0, 900, 1000, 1500].map(|ms| {
+                    renames.note([t.path()], start + Duration::from_millis(ms));
+                    renames.failed.take().is_some()
+                });
+                assert_eq!(flushed, [false, false, flushes, false], "{fs:x} {drive}");
+                assert_eq!(renames.end().is_err(), flushes, "{fs:x} {drive}");
+            });
+        }
     }
 
     #[test]

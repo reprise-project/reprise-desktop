@@ -4,11 +4,13 @@
 //! [`plan`] gives them its new name.
 
 use crate::bydate::{self, Beside, Date, Part};
+use crate::jobs::Renames;
 use crate::ops::unfit::{Picky, Unfit, unfit};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scheme {
@@ -523,26 +525,39 @@ pub struct Failed {
     pub left: Vec<(PathBuf, PathBuf)>,
 }
 
-/// None of them replaces a file. On a failure the renames already done are reversed.
+/// None of them replaces a file. On a failure the renames already done are reversed; when only the
+/// drive's flush at the end fails, they stay.
 pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
+    let mut renames = Renames::default();
     for (i, (from, to)) in steps.iter().enumerate() {
-        if let Err(error) = crate::hidden::rename(from, to) {
+        let renamed = crate::hidden::rename_unflushed(from, to)
+            .map_err(|error| (error, reversed(&steps[..i])));
+        renames.note(from.parent(), Instant::now());
+        if let Err((error, left)) = renamed {
             let (name, dir) = (to.file_name(), to.parent());
             let error = match name.zip(dir) {
                 Some((name, dir)) => crate::ops::unfit::met(error, name, dir),
                 None => error,
             };
-            return Err(Failed { from: from.clone(), error, left: reversed(&steps[..i]) });
+            if let Err(e) = renames.end() {
+                log::warn!("reprisefs: flushing the renames taken back: {e}");
+            }
+            return Err(Failed { from: from.clone(), error, left });
         }
     }
-    Ok(())
+    match (renames.end(), steps.last()) {
+        (Err(error), Some((from, _))) => {
+            Err(Failed { from: from.clone(), error, left: steps.to_vec() })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Reverses the renames `done`, last first, and gives those that could not be, in their order.
 fn reversed(done: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
     let mut left = Vec::new();
     for (from, to) in done.iter().rev() {
-        if let Err(e) = crate::hidden::rename(to, from) {
+        if let Err(e) = crate::hidden::rename_unflushed(to, from) {
             log::warn!("reprisefs: could not rename {} back: {e}", to.display());
             left.push((from.clone(), to.clone()));
         }
@@ -1306,6 +1321,11 @@ mod tests {
         assert!(failed.left.is_empty(), "the first rename was reversed");
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert!(!d.join("x").exists());
+
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        let s = vec![(d.join("a"), d.join("x")), (d.join("b"), d.join("y"))];
+        let failed = crate::testfs::unflushable(0x4d44, || apply(&s)).expect_err("no flush");
+        assert_eq!(failed.left, s, "Undo can take them back");
     }
 
     #[test]
