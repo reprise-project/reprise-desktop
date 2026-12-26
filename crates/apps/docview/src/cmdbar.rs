@@ -6,6 +6,7 @@ use menu::{row, title};
 use repriseapp::cmdbar::{self, Fold, MenuRow, Out};
 use repriseapp::{KeyInput, PointerInput};
 use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
+use reprisekit::controls::editmenu;
 use reprisekit::textedit::keysym;
 
 /// A command: its label, the row its press runs (none for a menu) and the rows of its menu.
@@ -20,6 +21,8 @@ const COMMANDS: [Command; 6] = [
         None,
         &[
             Some((title::FILE, row::OPEN)),
+            Some((title::FILE, row::SAVE_COPY)),
+            Some((title::FILE, row::SHOW_IN_FOLDER)),
             None,
             Some((title::EDIT, row::COPY)),
             Some((title::EDIT, row::SELECT_ALL)),
@@ -70,6 +73,18 @@ const COMMANDS: [Command; 6] = [
             Some((title::VIEW, row::STATUS_BAR)),
         ],
     ),
+];
+
+/// The context menu's rows. Full screen shows no picked text and no match, and takes the middle
+/// ones alone.
+const CONTEXT: [&[(usize, usize)]; 3] = [
+    &[(title::EDIT, row::COPY), (title::EDIT, row::SELECT_ALL), (title::EDIT, row::FIND)],
+    &[
+        (title::VIEW, row::ROTATE_LEFT),
+        (title::VIEW, row::ROTATE_RIGHT),
+        (title::VIEW, row::FULL_SCREEN),
+    ],
+    &[(title::FILE, row::PRINT)],
 ];
 
 impl Viewer {
@@ -199,6 +214,25 @@ impl Viewer {
         }
         let out = self.commands.key(k, &l)?;
         Some(self.command_out(out, true, ctx))
+    }
+
+    pub(crate) fn open_context(&mut self, x: i32, y: i32, by_keyboard: bool, ctx: &Ctx) -> Reply {
+        let groups = if self.full { &CONTEXT[1..2] } else { &CONTEXT[..] };
+        let groups: Vec<Vec<_>> = (groups.iter())
+            .map(|rows| rows.iter().map(|&(t, r)| self.bar.row(t, r)).collect())
+            .collect();
+        self.bar.close();
+        self.pages.release();
+        let picked = self.drag_ended();
+        let rows = groups.join(&(MenuItem::Separator, None));
+        self.command_menu = Popup::open(rows, x, y, ctx, by_keyboard);
+        Reply::redraw().and(picked)
+    }
+
+    /// The Menu key and Shift+F10, in the middle of the view.
+    pub(crate) fn context_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
+        let v = self.frame(ctx).filter(|_| editmenu::opens(k.sym, k.mods.shift))?.lay.view;
+        Some(self.open_context(v.x + v.width / 2, v.y + v.height / 2, true, ctx))
     }
 
     pub(crate) fn command_menu_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {

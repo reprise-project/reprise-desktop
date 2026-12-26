@@ -5,7 +5,7 @@ use super::*;
 use crate::menu::{row, title};
 use crate::pages::{Frame, Laid};
 use crate::view::{POINT, max_ratio};
-use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, PointerInput};
 use reprisekit::controls::imageview;
 use reprisekit::controls::pagecolumn::{self, Spread};
 use reprisekit::pointer::{Nav, RowCarry, nav_button};
@@ -116,6 +116,9 @@ impl Viewer {
     }
 
     pub(crate) fn full_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
+        if let Some(r) = self.context_key(k, ctx) {
+            return r;
+        }
         let by = match k.sym {
             keysym::ESCAPE | keysym::F5 | keysym::F11 => return self.full_screen(false),
             keysym::SPACE if k.mods.shift => -1,
@@ -139,6 +142,9 @@ impl Viewer {
 
     pub(crate) fn full_pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
         match p {
+            PointerInput::Press { x, y, button: BTN_RIGHT, .. } => {
+                self.open_context(x, y, false, ctx)
+            }
             PointerInput::Press { button, .. } => match nav_button(button) {
                 Some(Nav::Back) => self.turn_page(-1, ctx),
                 Some(Nav::Forward) => self.turn_page(1, ctx),
