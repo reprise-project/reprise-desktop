@@ -410,10 +410,6 @@ pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Option<bool> {
     }
 }
 
-pub(super) fn uuid_of(settings: &HashMap<String, Props>) -> String {
-    settings.get("connection").map(|c| text(c, "uuid")).unwrap_or_default()
-}
-
 /// A fresh random (version 4) uuid for a new profile, so the agent can be told of it before
 /// NetworkManager has it.
 pub(super) fn new_uuid() -> Result<String, Failure> {

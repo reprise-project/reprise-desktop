@@ -122,7 +122,7 @@ pub(super) fn listed(
     }
     let mut out: Vec<KeptKey> = Vec::new();
     for (uuid, of) in slots {
-        let profile = (saved.iter().map(|(_, s)| s)).find(|s| wifi::uuid_of(s) == uuid);
+        let profile = (saved.iter().map(|(_, s)| s)).find(|s| uuid_of(s) == uuid);
         let (name, kind, shared) = match profile {
             Some(s) => {
                 let c = s.get("connection");
@@ -168,7 +168,7 @@ async fn remove_with(conn: &Connection, s: &Secrets, uuid: &str) -> Result<(), F
     let (items, _) = search(s, &query).await.map_err(failed)?;
     let slots: Vec<Slot> =
         (items.iter()).filter_map(|i| slot(&i.attributes).map(|(_, slot)| slot)).collect();
-    let path = (saved(conn).await.into_iter()).find(|(_, s)| wifi::uuid_of(s) == uuid);
+    let path = (saved(conn).await.into_iter()).find(|(_, s)| uuid_of(s) == uuid);
     if let Some((path, _)) = path {
         let me = wifi::login_name(conn).await;
         unflag(conn, &path, &slots, me.as_deref()).await?;

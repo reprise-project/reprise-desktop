@@ -127,10 +127,10 @@ pub enum Outcome {
     Refresh,
     /// The folder opens the name's edit itself and never hands this to the host.
     Rename(String),
-    /// Set the `connection.id` of the profile `conn_path` that names `device`'s row.
+    /// Set the `connection.id` of the profile `uuid` that names `device`'s row.
     RenameProfile {
         device: String,
-        conn_path: String,
+        uuid: String,
         name: String,
     },
 }
@@ -810,7 +810,7 @@ impl Folder {
         if name.is_empty() || name == shown {
             return Outcome::Redraw;
         }
-        Outcome::RenameProfile { device, conn_path: profile.path, name: name.to_string() }
+        Outcome::RenameProfile { device, uuid: profile.uuid, name: name.to_string() }
     }
 
     pub fn editing(&self) -> bool {
@@ -917,6 +917,7 @@ mod tests {
     fn vpn() -> nm::Vpn {
         nm::Vpn {
             conn_path: "/settings/7".into(),
+            uuid: "uuid-7".into(),
             name: "Work VPN".into(),
             kind: "openvpn".into(),
             iface: String::new(),
@@ -1669,7 +1670,7 @@ mod tests {
 
     fn named(mut d: nm::Device, id: &str) -> nm::Device {
         d.profile = Some(nm::Profile {
-            path: "/settings/3".into(),
+            uuid: "uuid-3".into(),
             id: id.into(),
             transient: false,
             ..Default::default()
@@ -1722,7 +1723,7 @@ mod tests {
             key_in(&mut f, &s, &ctx, keysym::RETURN, None),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
-                conn_path: "/settings/3".into(),
+                uuid: "uuid-3".into(),
                 name: "Office".into(),
             }
         );
@@ -1792,7 +1793,7 @@ mod tests {
         key_in(&mut f, &s, &ctx, keysym::F2, None);
         let mut other = s.clone();
         other.devices[0].profile = Some(nm::Profile {
-            path: "/settings/9".into(),
+            uuid: "uuid-9".into(),
             id: "Office".into(),
             transient: false,
             ..Default::default()
@@ -1804,7 +1805,7 @@ mod tests {
             key_in(&mut f, &other, &ctx, keysym::RETURN, None),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
-                conn_path: "/settings/3".into(),
+                uuid: "uuid-3".into(),
                 name: "Office".into(),
             }
         );
@@ -1832,7 +1833,7 @@ mod tests {
             key_in(&mut f, &s, &ctx, keysym::RETURN, None),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
-                conn_path: "/settings/3".into(),
+                uuid: "uuid-3".into(),
                 name: "Office".into(),
             }
         );

@@ -151,7 +151,10 @@ pub(super) async fn build(
         let (mut profile, mut active_wifi) =
             device_profiles(wifi, running.as_deref(), &available, saved);
         for p in profile.iter_mut().chain(active_wifi.iter_mut()) {
-            let own = get_all(conn, &p.path, CONNECTION_IFACE).await.unwrap_or_default();
+            let Some((at, _)) = saved.iter().find(|(_, s)| uuid_of(s) == p.uuid) else {
+                continue;
+            };
+            let own = get_all(conn, at, CONNECTION_IFACE).await.unwrap_or_default();
             p.transient = transient(uint(&own, "Flags"));
             p.generated = generated(&p.id, &text(&own, "Filename"));
         }

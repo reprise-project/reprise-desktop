@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn properties_is_live_for_a_wired_profile_kept_on_disk() {
         let profile = |transient, ip4| nm::Profile {
-            path: "/settings/1".into(),
+            uuid: "uuid-1".into(),
             id: "Wired connection 1".into(),
             transient,
             ip4,

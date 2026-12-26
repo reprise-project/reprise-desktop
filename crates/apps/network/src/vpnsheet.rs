@@ -237,14 +237,14 @@ const PEER_FIELDS: [&str; 5] = ["pk", "psk", "endpoint", "allowed", "keepalive"]
 /// The fields write through to `cfg.peers` on every change.
 pub struct WgSheet {
     pub sheet: PropSheet,
-    pub conn_path: Option<String>,
+    pub uuid: Option<String>,
     /// As opened, but for the peers. `private_key` is empty: the page's field holds the key.
     cfg: wg::Config,
     shown: Option<usize>,
 }
 
 impl WgSheet {
-    pub fn new(cfg: &wg::Config, conn_path: Option<String>) -> WgSheet {
+    pub fn new(cfg: &wg::Config, uuid: Option<String>) -> WgSheet {
         let pages = vec![iface_page(cfg), peers_page(&cfg.peers)];
         let mut s = WgSheet {
             sheet: PropSheet::with_buttons(
@@ -253,7 +253,7 @@ impl WgSheet {
                 CLIENT,
                 Buttons::OkCancel,
             ),
-            conn_path,
+            uuid,
             cfg: wg::Config { private_key: Psk::default(), ..cfg.clone() },
             shown: None,
         };
@@ -280,7 +280,7 @@ impl WgSheet {
     }
 
     pub fn window_title(&self) -> String {
-        if self.conn_path.is_none() {
+        if self.uuid.is_none() {
             tr!("vpn-wg-title-new")
         } else {
             tr!("wifiprops-title", name = self.sheet.pages[TAB_IFACE].edit_text("name"))
@@ -510,11 +510,11 @@ pub fn parse_data(text: &str) -> Vec<(String, String)> {
 
 pub struct PluginSheet {
     pub sheet: PropSheet,
-    pub conn_path: String,
+    pub uuid: String,
 }
 
 impl PluginSheet {
-    pub fn new(conn_path: &str, name: &str, kind: &str, data: &[(String, String)]) -> PluginSheet {
+    pub fn new(uuid: &str, name: &str, kind: &str, data: &[(String, String)]) -> PluginSheet {
         let w = PLUGIN_CLIENT.0 - 18 - FIELD_X;
         let page = Form::new(vec![
             label("name_l", 0, &tr!("vpn-connection-name")),
@@ -544,7 +544,7 @@ impl PluginSheet {
             Buttons::OkCancel,
         );
         sheet.pages[0].focus_id("name");
-        PluginSheet { sheet, conn_path: conn_path.to_string() }
+        PluginSheet { sheet, uuid: uuid.to_string() }
     }
 
     pub fn window_title(&self) -> String {
@@ -711,7 +711,7 @@ const FILE_FIELDS: [(&str, &str); 4] = [
 /// The type greys the fields it does not use; their values stay and are saved as they are.
 pub struct OvpnSheet {
     pub sheet: PropSheet,
-    pub conn_path: String,
+    pub uuid: String,
     rest: Vec<(String, String)>,
     /// The password and the key's password: a secret agent asks for them at each connect.
     greyed: (bool, bool),
@@ -721,7 +721,7 @@ pub struct OvpnSheet {
 }
 
 impl OvpnSheet {
-    pub fn new(conn_path: &str, cfg: &ovpn::Config) -> OvpnSheet {
+    pub fn new(uuid: &str, cfg: &ovpn::Config) -> OvpnSheet {
         let pages = vec![general_page(cfg), auth_page(cfg)];
         let mut s = OvpnSheet {
             sheet: PropSheet::with_buttons(
@@ -730,7 +730,7 @@ impl OvpnSheet {
                 CLIENT,
                 Buttons::OkCancel,
             ),
-            conn_path: conn_path.to_string(),
+            uuid: uuid.to_string(),
             rest: cfg.rest.clone(),
             greyed: (cfg.greyed("password-flags"), cfg.greyed("cert-pass-flags")),
             saved: (cfg.saved("password-flags"), cfg.saved("cert-pass-flags")),

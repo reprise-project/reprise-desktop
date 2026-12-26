@@ -272,10 +272,8 @@ fn save_answer(cmd: &Cmd, why: Option<String>, note: Option<String>) -> Option<N
         note,
     };
     Some(match cmd {
-        Cmd::SaveIp4 { conn_path, .. } => NmMsg::Ip4Saved { conn_path: conn_path.clone(), why },
-        Cmd::SaveWifi { conn_path, .. } => {
-            NmMsg::WifiSaved { conn_path: conn_path.clone(), why, note }
-        }
+        Cmd::SaveIp4 { uuid, .. } => NmMsg::Ip4Saved { uuid: uuid.clone(), why },
+        Cmd::SaveWifi { uuid, .. } => NmMsg::WifiSaved { uuid: uuid.clone(), why, note },
         Cmd::SaveWireGuard { sheet, cfg, .. } => vpn(*sheet, &cfg.name, why, note),
         Cmd::SavePluginVpn { sheet, name, .. } => vpn(*sheet, name, why, note),
         _ => return None,

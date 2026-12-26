@@ -73,13 +73,20 @@ impl std::fmt::Display for Failure {
 /// A sentence for a common NetworkManager error, logged raw, else the text without its bus name.
 pub(super) fn clean(e: impl std::fmt::Display) -> Failure {
     let raw = e.to_string();
-    match plain(&raw) {
-        Some(said) => {
-            log::warn!("{raw}");
-            Failure::Text(said)
-        }
-        None => Failure::Text(raw.replace("org.freedesktop.NetworkManager.", "")),
+    if let Some(said) = plain(&raw) {
+        log::warn!("{raw}");
+        return Failure::Text(said);
     }
+    let said = match raw.split_once(": ") {
+        Some((name, said)) if name.starts_with("org.freedesktop.") => said,
+        _ => &raw,
+    };
+    // Its keyfile could not be written.
+    let unwritten = ["failed to update connection: ", "failure adding connection: "];
+    Failure::Text(match unwritten.iter().find_map(|p| said.strip_prefix(p)) {
+        Some(why) => tr!("nm-not-written", why = why),
+        None => said.to_string(),
+    })
 }
 
 /// `raw` is a zbus error's `name: message`.

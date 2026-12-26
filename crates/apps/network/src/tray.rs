@@ -802,6 +802,7 @@ mod tests {
         let mut vpn_only = snap(vec![]);
         vpn_only.vpns = vec![nm::Vpn {
             conn_path: "/Settings/3".into(),
+            uuid: "uuid-3".into(),
             name: "Work".into(),
             kind: "wireguard".into(),
             iface: String::new(),
@@ -815,6 +816,7 @@ mod tests {
         let mut vpn = snap(vec![wired(nm::State::Connected, true, 1000)]);
         vpn.vpns = vec![nm::Vpn {
             conn_path: "/Settings/3".into(),
+            uuid: "uuid-3".into(),
             name: "Work".into(),
             kind: "openvpn".into(),
             iface: String::new(),
@@ -827,6 +829,7 @@ mod tests {
     fn a_vpn_row_clicked_after_the_list_moved_toggles_the_vpn_it_showed() {
         let vpn = |path: &str, name: &str| nm::Vpn {
             conn_path: path.into(),
+            uuid: path.into(),
             name: name.into(),
             kind: "wireguard".into(),
             iface: String::new(),
@@ -887,7 +890,7 @@ mod tests {
     fn a_renamed_wired_profile_names_the_tooltip_the_balloons_and_the_status_title() {
         let named = |state, carrier, speed| nm::Device {
             profile: Some(nm::Profile {
-                path: "/Settings/1".into(),
+                uuid: "uuid-1".into(),
                 id: "Office".into(),
                 transient: false,
                 ..Default::default()
@@ -909,7 +912,7 @@ mod tests {
     fn a_profile_netplan_generated_leaves_the_tooltip_and_the_status_title_to_the_shell_name() {
         let up = snap(vec![nm::Device {
             profile: Some(nm::Profile {
-                path: "/Settings/1".into(),
+                uuid: "uuid-1".into(),
                 id: "netplan-ens18".into(),
                 generated: true,
                 ..Default::default()

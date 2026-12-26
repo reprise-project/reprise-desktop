@@ -62,7 +62,7 @@ pub enum Outcome {
 /// `device` is the radio the chooser listed the network on.
 pub struct WifiProps {
     pub device: String,
-    pub conn_path: String,
+    pub uuid: String,
     /// The profile as the chooser names it ([`rules::network_name`]).
     pub name: String,
     key_mgmt: String,
@@ -132,7 +132,7 @@ impl WifiProps {
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
         let mut p = WifiProps {
             device: device.to_string(),
-            conn_path: profile.path.clone(),
+            uuid: profile.uuid.clone(),
             name,
             key_mgmt: profile.key_mgmt.clone(),
             autoconnect: profile.autoconnect,
@@ -266,7 +266,7 @@ mod tests {
 
     fn profile(id: &str, key_mgmt: &str, autoconnect: bool) -> SavedProfile {
         SavedProfile {
-            path: format!("/settings/{id}"),
+            uuid: format!("uuid-{id}"),
             id: id.into(),
             shared: false,
             autoconnect,
@@ -324,7 +324,7 @@ mod tests {
         let mut p =
             WifiProps::new("/dev/2", &row(vec![profile("Home 1", "wpa-psk", true)])).unwrap();
         assert_eq!(p.title(), "Home (Home 1) Properties");
-        assert_eq!(p.conn_path, "/settings/Home 1");
+        assert_eq!(p.uuid, "uuid-Home 1");
         assert_eq!(p.form.checked("auto"), Some(true), "a profile that joins on its own");
         assert_eq!(
             p.event(form::Event::Default),
@@ -462,7 +462,7 @@ mod tests {
         ]);
         let mut p = WifiProps::new("/dev/2", &two).unwrap();
         assert_eq!(p.title(), "Home (Home manual) Properties");
-        assert_eq!(p.conn_path, "/settings/Home manual");
+        assert_eq!(p.uuid, "uuid-Home manual");
         assert_eq!(p.form.checked("auto"), Some(false), "the first profile's own state");
         toggle(&mut p, "auto");
         assert_eq!(
