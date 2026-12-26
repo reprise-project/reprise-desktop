@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::apps;
 use reprisefs::dropdata::Mark;
+use reprisefs::itemmenu::{Facts, Kind};
 use reprisefs::program::{Confirm, Program, ScriptOpen};
 use reprisefs::props::Opening;
 use reprisekit::controls::menu::MenuItem;
@@ -12,12 +13,12 @@ use reprisekit::tr;
 
 use crate::compositor::State;
 use crate::desktop::{self, Target};
-use crate::desktopview::{DesktopCommand, IconMenu, entry, icon_menu};
+use crate::desktopview::{DesktopCommand, entry, icon_menu, kind_of, pastes};
 use crate::dragview::{DragSource, DropOp, DropTarget};
 use crate::menuview::{Rows, split};
 
-pub fn file_menu(m: IconMenu) -> Rows<DesktopCommand> {
-    let mut rows = icon_menu(m);
+pub fn file_menu(f: &Facts) -> Rows<DesktopCommand> {
+    let mut rows = icon_menu(f);
     let after_open =
         rows.iter().position(|(i, _)| matches!(i, MenuItem::Separator)).unwrap_or(rows.len());
     let location = entry(&tr!("start-open-location"));
@@ -36,23 +37,20 @@ fn found_menu(
     script_open: ScriptOpen,
     mime: Option<&str>,
     has_lp: bool,
-) -> IconMenu {
+) -> Facts {
     let compress = (facts.compress.clone()).filter(|_| mime != Some("application/zip"));
     if facts.is_dir {
-        return IconMenu { is_dir: true, compress, ..IconMenu::default() };
+        return Facts { compress, ..Facts::new(Kind::Folder) };
     }
-    IconMenu {
+    Facts {
         print: reprisefs::props::prints(mime, has_lp),
         edit: reprisefs::props::editor(path, mime).is_some(),
         background: crate::desktopview::is_background(&facts.target),
         allow_launching: facts.allow_launching,
-        launcher: matches!(facts.target, Target::Launch(_)),
-        takes_files: matches!(&facts.target, Target::Launch(app) if app.opens_files()),
-        script: matches!(facts.target, Target::Run(_, Program::Script)).then_some(script_open),
         compress,
         disk_image: matches!(facts.target, Target::Open(_))
             && mime.is_some_and(reprisefs::udisks::is_disk_image),
-        ..IconMenu::default()
+        ..Facts::new(kind_of(false, &facts.target, script_open))
     }
 }
 
@@ -68,12 +66,11 @@ impl State {
             .flatten()
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
         let tools = self.apps_watch.tools;
-        let m = IconMenu {
-            paste: self.clip_pastable(),
+        file_menu(&Facts {
+            paste: pastes(facts.is_dir, &facts.target, None, self.clip_pastable()),
             no_bsdtar: !tools.bsdtar,
             ..found_menu(path, facts, self.config.script_open, mime.as_deref(), tools.lp)
-        };
-        file_menu(m)
+        })
     }
 
     pub(crate) fn found_file_menu(
@@ -209,7 +206,7 @@ mod tests {
     fn a_found_paths_menu_comes_from_its_facts() {
         let gone = Path::new("/nonexistent/reprise-found/tool.desktop");
         let rows = |facts: &desktop::FileFacts| {
-            split(file_menu(found_menu(gone, facts, ScriptOpen::Run, None, true))).1
+            split(file_menu(&found_menu(gone, facts, ScriptOpen::Run, None, true))).1
         };
         let folder = desktop::FileFacts { is_dir: true, ..desktop::FileFacts::plain(gone) };
         assert!(rows(&folder).contains(&Some(DesktopCommand::Explore)));
@@ -243,11 +240,11 @@ mod tests {
             Some("text/plain"),
             true,
         );
-        let (items, commands) = split(file_menu(found));
-        let (icon, icon_commands) = split(icon_menu(IconMenu {
+        let (items, commands) = split(file_menu(&found));
+        let (icon, icon_commands) = split(icon_menu(&Facts {
             print: reprisefs::props::prints(Some("text/plain"), true),
             edit: true,
-            ..IconMenu::default()
+            ..Facts::new(Kind::File)
         }));
         let without_location: Vec<_> = commands
             .iter()
@@ -264,8 +261,8 @@ mod tests {
 
     #[test]
     fn open_file_location_follows_the_open_group_of_a_found_file_or_folder() {
-        let at = |is_dir| {
-            let (items, commands) = split(file_menu(IconMenu { is_dir, ..IconMenu::default() }));
+        let at = |kind| {
+            let (items, commands) = split(file_menu(&Facts::new(kind)));
             let i = commands
                 .iter()
                 .position(|c| *c == Some(DesktopCommand::OpenFileLocation))
@@ -276,9 +273,9 @@ mod tests {
             assert!(matches!(items[i + 1], MenuItem::Separator));
             commands[i - 1].clone()
         };
-        assert_eq!(at(false), Some(DesktopCommand::OpenWith));
-        assert_eq!(at(true), Some(DesktopCommand::DiskUsage));
-        let (_, desktop) = split(icon_menu(IconMenu::default()));
+        assert_eq!(at(Kind::File), Some(DesktopCommand::OpenWith));
+        assert_eq!(at(Kind::Folder), Some(DesktopCommand::DiskUsage));
+        let (_, desktop) = split(icon_menu(&Facts::new(Kind::File)));
         assert!(
             !desktop.contains(&Some(DesktopCommand::OpenFileLocation)),
             "a desktop icon's menu has no Open file location"
@@ -287,7 +284,8 @@ mod tests {
 
     #[test]
     fn a_found_folder_gets_explore_and_paste() {
-        let (items, commands) = split(file_menu(IconMenu { is_dir: true, ..IconMenu::default() }));
+        let folder = Facts { paste: Some(true), ..Facts::new(Kind::Folder) };
+        let (items, commands) = split(file_menu(&folder));
         assert!(commands.contains(&Some(DesktopCommand::Explore)));
         assert!(commands.contains(&Some(DesktopCommand::OpenTerminal)));
         assert!(commands.contains(&Some(DesktopCommand::PasteInto)));
@@ -307,7 +305,7 @@ mod tests {
         let facts = desktop::file_facts(&iso);
         let zip = facts.compress.clone().expect("a zip to make");
         assert_ne!(zip, "disk.zip", "named past the zip already there");
-        let menu = |mime| file_menu(found_menu(&iso, &facts, ScriptOpen::Run, mime, true));
+        let menu = |mime| file_menu(&found_menu(&iso, &facts, ScriptOpen::Run, mime, true));
         let (items, commands) = split(menu(Some("application/x-cd-image")));
         let compress = (commands.iter())
             .position(|c| *c == Some(DesktopCommand::Compress))
@@ -332,7 +330,7 @@ mod tests {
         let path = dir.join("tool.desktop");
         std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n").unwrap();
         let rows = |path: &Path| {
-            let (items, commands) = split(file_menu(found_menu(
+            let (items, commands) = split(file_menu(&found_menu(
                 path,
                 &desktop::file_facts(path),
                 ScriptOpen::Run,

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps;
+use reprisefs::itemmenu::{self, Facts, Kind, Verb};
 use reprisefs::program::{Program, ScriptOpen};
 use reprisekit::tr;
 
@@ -181,49 +182,31 @@ pub fn drop_menu(
     rows
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IconMenu {
-    pub is_dir: bool,
-    pub print: bool,
-    pub edit: bool,
-    /// Pictures with one among them that turns in its file: the menu has the Rotate rows.
-    pub rotate: bool,
-    /// Songs alone or videos alone: the menu has Play.
-    pub play: bool,
-    /// Their player adds files to its playlist: Add to Playlist.
-    pub enqueue: bool,
-    pub allow_launching: bool,
-    pub launcher: bool,
-    /// For a launcher, whether its command takes files: Paste greys on one that takes none.
-    pub takes_files: bool,
-    pub in_set: bool,
-    /// An executable script, which runs as this default when opened.
-    pub script: Option<ScriptOpen>,
-    /// For a lone folder, whether it is pinned to the places bar: Pin to Places or Unpin.
-    pub pinned: Option<bool>,
-    /// For a zip that opens as a compressed folder, whether it takes files ([`crate::desktop::DesktopEntry::zip`]).
-    pub zip: Option<bool>,
-    /// When every icon aimed at is an archive, the folder its Extract to row names: `name/` for
-    /// one, else Folders.
-    pub extract: Option<String>,
-    /// A lone zip that takes files, and whether it has a password: Add a Password..., or Remove
-    /// Password... and Change Password..., under the Extract rows.
-    pub zip_password: Option<bool>,
-    /// What the clipboard holds: a folder's Paste takes files or a picture, a zip's and a
-    /// launcher's only files.
-    pub paste: Pastable,
-    /// The zip Compress to makes of the icons aimed at; `None` leaves the row out.
-    pub compress: Option<String>,
-    /// `bsdtar` is not installed: Compress to greys.
-    pub no_bsdtar: bool,
-    /// A program that extracts the icons aimed at is not installed: the Extract rows grey.
-    pub cannot_extract: bool,
-    /// A lone disk image: Mount is its default row and Open opens it in its program.
-    pub disk_image: bool,
-    /// A lone picture the desktop shows: Set as Desktop Background.
-    pub background: bool,
-    /// A lone file that starts something, and whether it is in the Start menu.
-    pub start_menu: Option<bool>,
+/// What opening `target` does, for its menu; a script runs as `open`.
+pub(crate) fn kind_of(is_dir: bool, target: &Target, open: ScriptOpen) -> Kind {
+    match target {
+        _ if is_dir => Kind::Folder,
+        Target::Run(_, Program::Script) => Kind::Script(open),
+        Target::Launch(_) => Kind::Launcher,
+        _ => Kind::File,
+    }
+}
+
+/// [`Facts::paste`] with `held` on the clipboard: a folder takes files or a picture, a launcher and
+/// a zip only files. `zip` is as in [`crate::desktop::Zip::writes`].
+pub(crate) fn pastes(
+    is_dir: bool,
+    target: &Target,
+    zip: Option<bool>,
+    held: Pastable,
+) -> Option<bool> {
+    let files = held == Pastable::Files;
+    match (target, zip) {
+        _ if is_dir => Some(held != Pastable::Nothing),
+        (_, Some(writes)) => Some(writes && files),
+        (Target::Launch(app), None) => Some(files && app.opens_files()),
+        _ => None,
+    }
 }
 
 /// Whether an icon opening `target` gets Set as Desktop Background: a file the desktop shows as
@@ -235,48 +218,14 @@ pub(crate) fn is_background(target: &Target) -> bool {
 /// The rows of Explorer's items ([`itemmenu`]) as [`DesktopCommand`]s. On an icon `in_set` they act
 /// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
 /// Allow Launching greys.
-pub fn icon_menu(m: IconMenu) -> Rows<DesktopCommand> {
+pub fn icon_menu(f: &Facts) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
-    use reprisefs::itemmenu::{self, Kind, Verb};
-    let kind = match m.script {
-        _ if m.is_dir => Kind::Folder,
-        Some(open) => Kind::Script(open),
-        None if m.launcher => Kind::Launcher,
-        None => Kind::File,
-    };
-    let files = m.paste == Pastable::Files;
-    let paste = match m.zip {
-        _ if m.is_dir => Some(m.paste != Pastable::Nothing),
-        Some(writes) => Some(writes && files),
-        None if m.launcher => Some(files && m.takes_files),
-        None => None,
-    };
-    let facts = itemmenu::Facts {
-        in_set: m.in_set,
-        pinned: m.pinned,
-        disk_image: m.disk_image,
-        print: m.print,
-        edit: m.edit,
-        rotate: m.rotate,
-        play: m.play,
-        enqueue: m.enqueue,
-        background: m.background,
-        start_menu: m.start_menu,
-        extract: m.extract,
-        zip_password: m.zip_password,
-        allow_launching: m.allow_launching,
-        compress: m.compress,
-        no_bsdtar: m.no_bsdtar,
-        cannot_extract: m.cannot_extract,
-        paste,
-        ..itemmenu::Facts::new(kind)
-    };
-    itemmenu::rows(&facts)
+    itemmenu::rows(f)
         .into_iter()
         .map(|(item, verb)| {
             let command = verb.and_then(|verb| {
                 Some(match verb {
-                    Verb::Open if m.disk_image => OpenInProgram,
+                    Verb::Open if f.disk_image => OpenInProgram,
                     Verb::Open => Open,
                     Verb::Run(open) => Run(open),
                     Verb::Mount => Mount,
@@ -300,7 +249,7 @@ pub fn icon_menu(m: IconMenu) -> Rows<DesktopCommand> {
                     Verb::SendTo => SendTo,
                     Verb::Cut => Cut,
                     Verb::Copy => Copy,
-                    Verb::Paste if m.launcher => PasteOpen,
+                    Verb::Paste if f.kind == Kind::Launcher => PasteOpen,
                     Verb::Paste => PasteInto,
                     Verb::CopyAsPath => CopyAsPath,
                     Verb::CreateShortcut => CreateShortcut,
@@ -406,7 +355,6 @@ pub fn bin_menu(empty: bool) -> Rows<DesktopCommand> {
 
 impl State {
     pub(crate) fn icon_menu_rows(&mut self, index: usize) -> Option<Rows<DesktopCommand>> {
-        use desktop::Kind;
         let playable = self.playable(index);
         let play = playable.is_some();
         let enqueue = playable.is_some_and(|(songs, mime)| {
@@ -422,11 +370,11 @@ impl State {
             .map(|p| reprisefs::pins::is_pinned(&p.current(), &entry.path));
         Some(match entry.kind {
             // The scan's fullness, which its icon shows.
-            Kind::RecycleBin => bin_menu(entry.icon == "user-trash"),
-            Kind::Place(place) => {
+            desktop::Kind::RecycleBin => bin_menu(entry.icon == "user-trash"),
+            desktop::Kind::Place(place) => {
                 place_menu(place, matches!(entry.target, Target::Open(_)), pinned)
             }
-            Kind::File => {
+            desktop::Kind::File => {
                 let is_dir = entry.is_dir;
                 let mime = (!is_dir).then(|| view.mime.mime_of_name(&entry.name)).flatten();
                 let lone = self.selection_around(index).len() <= 1;
@@ -435,8 +383,8 @@ impl State {
                     matches!(entry.target, Target::Launch(_) | Target::Uri(_) | Target::Run(..));
                 let start_menu = (starts && lone)
                     .then(|| reprisefs::startentry::listed(&self.app_index, &entry.path));
-                icon_menu(IconMenu {
-                    is_dir,
+                let zip = entry.zip.map(|z| z.writes);
+                icon_menu(&Facts {
                     print: reprisefs::props::prints(mime.as_deref(), self.apps_watch.tools.lp),
                     edit: !is_dir
                         && reprisefs::props::editor(&entry.path, mime.as_deref()).is_some(),
@@ -445,20 +393,15 @@ impl State {
                     enqueue,
                     background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
-                    launcher: matches!(entry.target, Target::Launch(_)),
                     start_menu,
-                    takes_files: matches!(&entry.target, Target::Launch(app) if app.opens_files()),
                     in_set: self.selection_around(index).len() > 1,
-                    script: matches!(entry.target, Target::Run(_, Program::Script))
-                        .then_some(self.config.script_open),
                     pinned,
-                    zip: entry.zip.map(|z| z.writes),
                     zip_password: (entry.zip)
                         .filter(|z| z.writes && self.selection_around(index).len() <= 1)
                         .map(|z| z.locked),
                     cannot_extract: extract.as_ref().is_some_and(|(_, can)| !can),
                     extract: extract.map(|(label, _)| label),
-                    paste: self.clip_pastable(),
+                    paste: pastes(is_dir, &entry.target, zip, self.clip_pastable()),
                     compress: self.compress_label(index),
                     no_bsdtar: !self.apps_watch.tools.bsdtar,
                     disk_image: !is_dir
@@ -466,6 +409,7 @@ impl State {
                         && self.selection_around(index).len() <= 1
                         && (view.mime.mime_of_name(&entry.name))
                             .is_some_and(|m| reprisefs::udisks::is_disk_image(&m)),
+                    ..Facts::new(kind_of(is_dir, &entry.target, self.config.script_open))
                 })
             }
         })
