@@ -361,6 +361,7 @@ fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn the_preview_reads_the_bytes_it_was_given_and_cannot_be_rewritten() {
@@ -425,15 +426,12 @@ mod tests {
         let seals = unsafe { libc::fcntl(copy.as_raw_fd(), libc::F_GET_SEALS) };
         let all = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
         assert_eq!(seals & all, all, "sealed before it is handed on");
-        let text = dir.path().join("note.png");
-        std::fs::write(&text, "not a picture").unwrap();
+        let text = dir.file("note.png", "not a picture");
         assert!(read_picture(&text).is_none());
         assert!(read_picture(dir.path()).is_none());
-        let jxl = dir.path().join("red.jxl");
-        std::fs::write(&jxl, crate::access::RED_2X2_JXL).unwrap();
+        let jxl = dir.file("red.jxl", crate::access::RED_2X2_JXL);
         assert!(read_picture(&jxl).is_some(), "a JPEG XL by its size header");
-        let cut = dir.path().join("cut.jxl");
-        std::fs::write(&cut, [0xff, 0x0a]).unwrap();
+        let cut = dir.file("cut.jxl", [0xff, 0x0a]);
         assert!(read_picture(&cut).is_none(), "a JPEG XL stating no size");
         for format in [image::ImageFormat::Gif, image::ImageFormat::WebP, image::ImageFormat::Tiff]
         {
@@ -441,14 +439,13 @@ mod tests {
             image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]))
                 .write_to(&mut std::io::Cursor::new(&mut other), format)
                 .unwrap();
-            let path = dir.path().join("other");
-            std::fs::write(&path, &other).unwrap();
+            let path = dir.file("other", &other);
             assert!(read_picture(&path).is_none(), "the desktop shows no {format:?}");
         }
         let to = dir.path().join("wallpapers");
         assert_eq!(file_name(&png), "dot.png");
-        let config = dir.path().join("config.toml");
-        std::fs::write(&config, "[wallpaper]\ndesktops = [\"/own.png\", \"/kept.png\"]\n").unwrap();
+        let config =
+            dir.file("config.toml", "[wallpaper]\ndesktops = [\"/own.png\", \"/kept.png\"]\n");
         let seen = Seen { screens: vec![], desktop: Some(0) };
         let copied = install(&to, "dot.png", &copy, &config, &seen).unwrap();
         assert_eq!(copied, to.join("dot.png"));
@@ -479,11 +476,9 @@ mod tests {
     fn a_picture_wider_than_the_desktop_shows_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let max = reprisekit::wallpaper::MAX_SIDE;
-        let wide = dir.path().join("wide.png");
-        std::fs::write(&wide, png(max + 1, 1)).unwrap();
+        let wide = dir.file("wide.png", png(max + 1, 1));
         assert!(read_picture(&wide).is_none());
-        let widest = dir.path().join("widest.png");
-        std::fs::write(&widest, png(max, 1)).unwrap();
+        let widest = dir.file("widest.png", png(max, 1));
         assert!(read_picture(&widest).is_some());
     }
 
@@ -492,9 +487,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let to = dir.path().join("wallpapers");
         let config = dir.path().join("config.toml");
-        std::fs::create_dir_all(&to).unwrap();
-        let own = to.join("my-own-photo.jpg");
-        std::fs::write(&own, b"photo").unwrap();
+        let own = to.file("my-own-photo.jpg", b"photo");
         let picture = memfd(&png(1, 1));
         let first = install(&to, "a.png", &picture, &config, &Seen::default()).unwrap();
         let again = install(&to, "a.png", &picture, &config, &Seen::default()).unwrap();
@@ -690,8 +683,7 @@ mod tests {
     #[test]
     fn a_file_past_the_desktops_budget_is_refused_unread() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("huge.png");
-        std::fs::write(&path, png(1, 1)).unwrap();
+        let path = dir.file("huge.png", png(1, 1));
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_len(reprisekit::wallpaper::MAX_BYTES + 1).unwrap();
         assert!(read_picture(&path).is_none());
