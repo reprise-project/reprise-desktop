@@ -275,8 +275,7 @@ impl Host {
             Msg::Activate(win) => {
                 if let Some(s) = self.slot_mut(win) {
                     s.access.held(true);
-                    s.access.state.dirty = true;
-                    s.dirty = true;
+                    s.mark_dirty();
                 }
                 self.key_echo.get_or_insert_with(reprisebus::a11y::KeyEcho::spawn);
                 self.publish(win);
@@ -344,11 +343,8 @@ impl Host {
             return;
         };
         self.ctx.aim(s);
-        if self.app.reader(win, act, &self.ctx)
-            && let Some(s) = self.slot_mut(win)
-        {
-            s.dirty = true;
-            s.access.state.dirty = true;
+        if self.app.reader(win, act, &self.ctx) {
+            self.mark_dirty(win);
         }
     }
 }

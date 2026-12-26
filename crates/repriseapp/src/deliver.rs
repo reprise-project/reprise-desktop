@@ -57,10 +57,7 @@ impl Host {
         };
         self.ctx.aim(s);
         crate::cover(&mut *self.app, win, &self.ctx);
-        if let Some(s) = self.slot_mut(win) {
-            s.access.state.dirty = true;
-            s.dirty = true;
-        }
+        self.mark_dirty(win);
     }
 
     pub(crate) fn gated(&self, win: WinId, ev: &Event) -> bool {
