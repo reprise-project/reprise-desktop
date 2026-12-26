@@ -269,7 +269,7 @@ mod tests {
             },
             |h| {
                 let w = h.state.windows[0].id;
-                h.state.open_window_menu_below(w, false);
+                h.state.open_window_menu_below(w);
             },
         ];
         for (open, (picker, key)) in

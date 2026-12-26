@@ -585,12 +585,9 @@ impl Style {
         self
     }
 
-    pub fn with_task_spot(mut self, t: Option<TaskSpot>) -> Style {
+    pub fn without_task_spot(mut self) -> Style {
         self.task_spot = None;
-        match t {
-            Some(t) => self.with_painted_task_spot(move || t),
-            None => self,
-        }
+        self
     }
 
     /// `paint` runs the first time the lit task buttons are asked for.

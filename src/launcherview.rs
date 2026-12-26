@@ -442,14 +442,7 @@ impl State {
         let Some(v) = launcher.as_mut() else {
             return false;
         };
-        let empty;
-        let mime = match desktop.as_ref() {
-            Some(d) => &d.mime,
-            None => {
-                empty = reprisefs::apps::MimeDb::empty();
-                &empty
-            }
-        };
+        let mime = crate::desktopview::mime_db(desktop.as_ref());
         v.model.refill_icons(|p| match p {
             Pick::Calc => calc_icon(icons, px),
             Pick::Window(i) => (windows.iter().find(|w| Some(&w.id) == v.windows.get(i)))
@@ -520,14 +513,7 @@ impl State {
             Input::Rect(Rectangle::new((m.left, m.top).into(), (lay.width, lay.height).into())),
         );
         v.backdrop.set(scene, glass, v.glass_tree, pane);
-        let empty;
-        let mime = match desktop.as_ref() {
-            Some(d) => &d.mime,
-            None => {
-                empty = reprisefs::apps::MimeDb::empty();
-                &empty
-            }
-        };
+        let mime = crate::desktopview::mime_db(desktop.as_ref());
         let px = launcher::ICON * scale;
         let waits = icons.waits();
         let icon = picked_icon(v, icons, app_index, mime, windows, px)

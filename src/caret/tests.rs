@@ -191,7 +191,7 @@ fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter(
     let openers: [(&str, &str, Open); 6] = [
         ("Classic Start", "classic", |h, _| h.state.toggle_start_from_keys()),
         ("Glass Start", "glass", |h, _| h.state.toggle_start_from_keys()),
-        ("a window menu", "classic", |h, w| h.state.open_window_menu_below(w, false)),
+        ("a window menu", "classic", |h, w| h.state.open_window_menu_below(w)),
         ("the launcher", "classic", |h, _| h.state.toggle_launcher()),
         ("the overview", "classic", |h, _| h.state.open_overview()),
         ("the calendar", "classic", |h, _| {
@@ -318,7 +318,7 @@ fn a_windows_own_window_menu_leaves_its_caption_active() {
             settle(&mut h, &mut c);
             let active = caption(&h, t.id);
 
-            h.state.open_window_menu_below(t.id, from_taskbar);
+            h.state.open_window_menu(t.id, (100, 100), from_taskbar);
             settle(&mut h, &mut c);
             let at = format!("{look}, from the taskbar {from_taskbar}");
             assert!(h.state.key_modes().up(Popup::Menu), "{at}: the window menu is open");
@@ -344,7 +344,7 @@ fn a_keyboard_move_or_size_leaves_its_windows_caption_active() {
             settle(&mut h, &mut c);
             let active = caption(&h, t.id);
 
-            h.state.open_window_menu_below(t.id, false);
+            h.state.open_window_menu_below(t.id);
             settle(&mut h, &mut c);
             // The menu's M or S: the key that picks the row leaves the keys withheld.
             let pick = if size { 31 } else { 50 };
@@ -390,7 +390,7 @@ fn a_keyboard_move_or_size_ending_over_a_caption_button_draws_the_caption_active
             let active = caption(&h, t.id);
             h.pointer_to(1000.0, 600.0);
 
-            h.state.open_window_menu_below(t.id, false);
+            h.state.open_window_menu_below(t.id);
             settle(&mut h, &mut c);
             let pick = if size { 31 } else { 50 };
             keys(&mut h, &[(pick, true), (pick, false)]);
@@ -429,7 +429,7 @@ fn a_window_closing_in_its_keyboard_move_or_size_leaves_the_next_caption_active(
             settle(&mut h, &mut c);
             assert!(caption(&h, next.id) != active, "{look}: inactive under it");
 
-            h.state.open_window_menu_below(moved.id, false);
+            h.state.open_window_menu_below(moved.id);
             settle(&mut h, &mut c);
             let pick = if size { 31 } else { 50 };
             keys(&mut h, &[(pick, true), (pick, false)]);
@@ -454,7 +454,7 @@ fn another_windows_window_menu_leaves_the_focused_caption_inactive() {
     assert_eq!(h.state.focused, Some(t.id));
     let active = caption(&h, t.id);
 
-    h.state.open_window_menu_below(back.id, true);
+    h.state.open_window_menu(back.id, (100, 100), true);
     settle(&mut h, &mut c);
     assert!(!h.state.draws_active(t.id), "inactive under another window's menu");
     assert_ne!(caption(&h, t.id), active, "redrawn inactive");
@@ -509,7 +509,7 @@ fn a_window_focused_under_a_menu_draws_active_once_the_menu_gives_the_keys_back(
     let b = h.map_toplevel(&mut c, "test.b", 300, 200);
     settle(&mut h, &mut c);
 
-    h.state.open_window_menu_below(b.id, false);
+    h.state.open_window_menu_below(b.id);
     settle(&mut h, &mut c);
     h.state.focus_window(a.id);
     settle(&mut h, &mut c);

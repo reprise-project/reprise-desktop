@@ -94,7 +94,7 @@ impl KeyDialog {
             show(KEY_Y),
             remember(KEY_Y),
             status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
-            connect_button(false),
+            greyed_connect_button(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         KeyDialog {
@@ -127,7 +127,7 @@ impl KeyDialog {
         let key_y = HIDDEN_ROW_Y[2];
         let kinds = HIDDEN_KINDS.map(|(_, label)| label());
         let btn_y = HIDDEN_CLIENT.1 - MARGIN - BUTTON_H;
-        let mut connect = connect_button(false);
+        let mut connect = greyed_connect_button();
         connect.rect.y = btn_y;
         let intro = tr!("key-hidden-intro");
         let items = vec![
@@ -334,10 +334,8 @@ fn remember(key_y: i32) -> Item {
     Item::check("remember", FIELD_X, key_y + REMEMBER_DY, &tr!("key-remember")).checked(true)
 }
 
-fn connect_button(enabled: bool) -> Item {
-    Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
-        .enabled(enabled)
-        .default()
+fn greyed_connect_button() -> Item {
+    Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect")).enabled(false).default()
 }
 
 #[cfg(test)]

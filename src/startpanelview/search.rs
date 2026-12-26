@@ -31,16 +31,6 @@ pub(super) fn panel_matches(
     with_terms(by_names, std::iter::empty(), query, apps, files, max)
 }
 
-fn with_mime<R>(
-    desktop: Option<&crate::desktopview::DesktopView>,
-    f: impl FnOnce(&reprisefs::apps::MimeDb) -> R,
-) -> R {
-    match desktop {
-        Some(d) => f(&d.mime),
-        None => f(&reprisefs::apps::MimeDb::empty()),
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ResultKind {
     Calc,
@@ -198,12 +188,11 @@ impl State {
             false => (app_icons, setting_icons),
         };
         icon_rows.extend(first.into_iter().chain(second));
-        with_mime(desktop.as_ref(), |mime| {
-            for (source, rows) in v.search.sections() {
-                let rows = &rows[..rows.len().min(SEARCH_ROWS)];
-                icon_rows.extend(rows.iter().map(|f| v.search.icon(source, f, mime, icons, px)));
-            }
-        });
+        let mime = crate::desktopview::mime_db(desktop.as_ref());
+        for (source, rows) in v.search.sections() {
+            let rows = &rows[..rows.len().min(SEARCH_ROWS)];
+            icon_rows.extend(rows.iter().map(|f| v.search.icon(source, f, mime, icons, px)));
+        }
         let rows = groups.iter_mut().flat_map(|g| g.rows.iter_mut());
         for (row, icon) in rows.zip(icon_rows) {
             row.icon = icon;

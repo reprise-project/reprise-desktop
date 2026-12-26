@@ -4161,7 +4161,7 @@ pub(crate) mod tests {
         let chat = h.map_toplevel(&mut app, "test.chat", 300, 200);
         user_click(&mut h, &mut app, chat, Corner::BottomRight);
         tray_item(&mut h, PID);
-        h.state.open_window_menu_below(chat.id, false);
+        h.state.open_window_menu_below(chat.id);
         h.dispatch();
         h.roundtrip(&mut app);
         let keyboard = h.state.keyboard();

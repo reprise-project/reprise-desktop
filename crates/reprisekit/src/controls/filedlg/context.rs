@@ -227,11 +227,10 @@ impl FileDlg {
     }
 
     /// Opens pinned tile `i`'s menu with its corner at `at`.
-    pub(super) fn open_place_context(&mut self, i: usize, at: (i32, i32), keys: bool) {
-        self.open_context(false, at, keys);
+    pub(super) fn open_place_context(&mut self, i: usize, at: (i32, i32)) {
+        self.open_context(false, at, false);
         if let Some(c) = &mut self.context {
             c.place = Some(i);
-            c.hot[0] = if keys { Some(0) } else { None };
         }
     }
 

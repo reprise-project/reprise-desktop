@@ -81,16 +81,16 @@ fn at_finds_a_page_by_its_rect_and_slop_and_the_upper_one_where_slop_overlaps() 
 }
 
 #[test]
-fn fit_width_and_fit_page_take_the_widest_and_tallest_page_with_margins() {
+fn fit_width_and_fit_page_take_the_widest_and_tallest_page() {
     let sizes = [(100.0, 200.0), (50.0, 250.0)];
-    assert_eq!(fit_width(&sizes, Spread::One, 220, 0.0, 5.0), 2.0);
-    let col = pages(&sizes, Spread::One, fit_width(&sizes, Spread::One, 220, 0.0, 5.0), 10.0, 5.0);
-    assert_eq!(col.size.0, 220);
-    assert_eq!(fit_page(&sizes, Spread::One, (440, 260), 0.0, 5.0), 1.0, "260 over 250 + 10");
-    assert_eq!(fit_page(&sizes, Spread::One, (110, 1000), 0.0, 5.0), 1.0, "110 over 100 + 10");
-    assert_eq!(fit_page(&sizes, Spread::One, (55, 1000), 0.0, 5.0), 0.5);
-    assert_eq!(fit_width(&[], Spread::One, 220, 0.0, 5.0), 1.0);
-    assert_eq!(fit_page(&sizes, Spread::One, (0, 100), 0.0, 5.0), 1.0);
+    assert_eq!(fit_width(&sizes, Spread::One, 200), 2.0);
+    let col = pages(&sizes, Spread::One, fit_width(&sizes, Spread::One, 200), 0.0, 0.0);
+    assert_eq!(col.size.0, 200);
+    assert_eq!(fit_page(&sizes, Spread::One, (400, 250)), 1.0, "250 over 250");
+    assert_eq!(fit_page(&sizes, Spread::One, (100, 1000)), 1.0, "100 over 100");
+    assert_eq!(fit_page(&sizes, Spread::One, (50, 1000)), 0.5);
+    assert_eq!(fit_width(&[], Spread::One, 200), 1.0);
+    assert_eq!(fit_page(&sizes, Spread::One, (0, 100)), 1.0);
 }
 
 #[test]
@@ -101,8 +101,8 @@ fn two_pages_meet_at_the_spine_a_row_as_tall_as_its_taller_page() {
     assert_eq!(col.rects[0], Rect::new(5, 5, 100, 200), "against the spine at 105");
     assert_eq!(col.rects[1], Rect::new(115, 5, 50, 100), "the gap past the spine, at the top");
     assert_eq!(col.rects[2], Rect::new(25, 215, 80, 150), "the odd last page on the left");
-    assert_eq!(fit_width(&sizes, Spread::Two, 440, 10.0, 5.0), 2.0, "440 over 220");
-    assert_eq!(fit_page(&sizes, Spread::Two, (440, 210), 10.0, 5.0), 1.0, "210 over 200 + 10");
+    assert_eq!(fit_width(&sizes, Spread::Two, 400), 2.0, "400 over 200");
+    assert_eq!(fit_page(&sizes, Spread::Two, (440, 200)), 1.0, "200 over 200");
 }
 
 #[test]

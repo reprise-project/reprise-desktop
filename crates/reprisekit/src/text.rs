@@ -1881,17 +1881,10 @@ impl TextRenderer {
 
     /// Device rows [`TALL_CAPITALS`] and `text` ink above `rect`'s top: what a field for names
     /// holds above its line.
-    pub fn tall_ink_above(
-        &self,
-        rect: Rect,
-        text: &str,
-        bold: bool,
-        size_px: u32,
-        scale: i32,
-    ) -> i32 {
-        let font = self.ink_past(rect, TALL_CAPITALS, bold, size_px, scale).0;
+    pub fn tall_ink_above(&self, rect: Rect, text: &str, size_px: u32, scale: i32) -> i32 {
+        let font = self.ink_past(rect, TALL_CAPITALS, false, size_px, scale).0;
         let own = self.lang_of(text);
-        font.max(own.ink_past(rect, text, bold, size_px, scale).0)
+        font.max(own.ink_past(rect, text, false, size_px, scale).0)
     }
 
     /// Device rows `text` in `rect` inks above its top and below its bottom at `scale`, each 0 when

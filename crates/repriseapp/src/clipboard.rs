@@ -91,7 +91,7 @@ impl Host {
         if let Some(pipe) = self.primary.receive() {
             let id = self.await_paste(win);
             let buf = PasteBuf::capped(MAX_TEXT_BYTES);
-            self.read_paste(id, pipe, PASTE_TIMEOUT, buf, |buf| {
+            self.read_paste(id, pipe, buf, |buf| {
                 buf.map(|b| Event::PastedPrimary(b.into_text().into()))
             });
         }
@@ -153,7 +153,7 @@ impl Host {
         };
         let id = self.await_paste(win);
         let buf = PasteBuf::capped(MAX_TEXT_BYTES);
-        self.read_paste(id, read_pipe, PASTE_TIMEOUT, buf, move |buf| {
+        self.read_paste(id, read_pipe, buf, move |buf| {
             buf.map(|b| Event::Pasted(pasted_text(mime, b).into()))
         });
     }
@@ -371,7 +371,7 @@ impl Host {
         };
         let id = self.await_paste(win);
         let buf = PasteBuf::capped(MAX_IMAGE_BYTES);
-        self.read_paste(id, pipe, PASTE_TIMEOUT, buf, |buf| {
+        self.read_paste(id, pipe, buf, |buf| {
             Some(Event::PastedImage(buf.map(PasteBuf::into_bytes).unwrap_or_default()))
         });
     }
@@ -398,14 +398,16 @@ impl Host {
         &mut self,
         id: PasteId,
         pipe: ReadPipe,
-        timeout: Duration,
         buf: PasteBuf,
         make_event: impl FnOnce(Option<PasteBuf>) -> Option<Event> + 'static,
     ) {
-        let reading =
-            read_capped_in(&self.loop_handle, pipe, timeout, buf, move |host: &mut Host, buf| {
-                host.paste_landed(id, make_event(buf))
-            });
+        let reading = read_capped_in(
+            &self.loop_handle,
+            pipe,
+            PASTE_TIMEOUT,
+            buf,
+            move |host: &mut Host, buf| host.paste_landed(id, make_event(buf)),
+        );
         if !reading {
             self.paste_wait.land(id, None);
         }

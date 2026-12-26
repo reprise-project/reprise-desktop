@@ -211,7 +211,7 @@ pub(super) fn restyle(
         .without_part(Part::TaskLabel)
         .without_part(Part::TaskLabelEdge)
         .with_task_glow(None)
-        .with_task_spot(None);
+        .without_task_spot();
     st.taskbar.labelled = LABELLED;
     st.metrics.task_button_max_width = LABELLED_WIDTH;
     super::onyxparts::restyle(super::onyxshell::restyle(st, &s, d), &s, d)

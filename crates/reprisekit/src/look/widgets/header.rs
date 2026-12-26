@@ -65,9 +65,9 @@ fn classic_title_rect(p: &Paint, r: Rect, ptr: Interaction) -> Rect {
 
 /// A column's button in a dialog's list (the tray's Customize list), flatter than [`draw_item`]'s
 /// in Classic. Returns the rect its title goes in.
-pub fn draw_thin_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction) -> Rect {
+pub fn draw_thin_item(c: &mut Canvas, p: &Paint, r: Rect) -> Rect {
     if let Some(st) = p.look.style()
-        && let Some(t) = styled::header::draw_item(st, c, p, r, ptr, false)
+        && let Some(t) = styled::header::draw_item(st, c, p, r, Interaction::Idle, false)
     {
         return t;
     }

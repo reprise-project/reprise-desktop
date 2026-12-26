@@ -195,39 +195,30 @@ pub fn near(col: &Column, x: i32, y: i32) -> Option<usize> {
     Some(r * col.across + k)
 }
 
-/// Fits the widest row with its margins, and in [`Spread::Two`] the spine's `gap`; 1 for no room or
-/// no pages.
-pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32, gap: f32, margin: f32) -> f64 {
+/// Fits the widest row, without margins or a gap at the spine; 1 for no room or no pages.
+pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32) -> f64 {
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     if widest <= 0.0 {
         return 1.0;
     }
-    ratio(width, row_width(widest, spread, gap) + 2.0 * f64::from(margin)).unwrap_or(1.0)
+    ratio(width, row_width(widest, spread)).unwrap_or(1.0)
 }
 
 /// The scale at which any row fits whole into `room`, as in [`fit_width`].
-pub fn fit_page(
-    sizes: &[(f32, f32)],
-    spread: Spread,
-    room: (i32, i32),
-    gap: f32,
-    margin: f32,
-) -> f64 {
-    let m = 2.0 * f64::from(margin);
+pub fn fit_page(sizes: &[(f32, f32)], spread: Spread, room: (i32, i32)) -> f64 {
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     let tallest = sizes.iter().map(|s| f64::from(s.1)).fold(0.0, f64::max);
-    let wide = row_width(widest, spread, gap);
-    match (ratio(room.0, wide + m), ratio(room.1, tallest + m)) {
+    match (ratio(room.0, row_width(widest, spread)), ratio(room.1, tallest)) {
         (Some(a), Some(b)) if widest > 0.0 && tallest > 0.0 => a.min(b),
         _ => 1.0,
     }
 }
 
 /// Points across a row of pages no wider than `widest`.
-fn row_width(widest: f64, spread: Spread, gap: f32) -> f64 {
+fn row_width(widest: f64, spread: Spread) -> f64 {
     match spread {
         Spread::One => widest,
-        Spread::Two => widest * 2.0 + f64::from(gap),
+        Spread::Two => widest * 2.0,
     }
 }
 

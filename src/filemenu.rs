@@ -181,12 +181,8 @@ impl State {
         self.spawn_argv_activated(&apps::open_location_argv(path));
     }
 
-    /// An empty database without a desktop.
     pub(crate) fn with_mime<R>(&self, f: impl FnOnce(&apps::MimeDb) -> R) -> R {
-        match self.desktop.as_ref() {
-            Some(v) => f(&v.mime),
-            None => f(&apps::MimeDb::empty()),
-        }
+        f(crate::desktopview::mime_db(self.desktop.as_ref()))
     }
 }
 

@@ -950,9 +950,9 @@ impl State {
         self.clamp_to_outputs(pos, |o| crate::console::on_desk(self, o))
     }
 
-    /// [`State::clamp_to_layout`] on `side`'s outputs.
-    pub fn clamp_to_side(&self, pos: Point<f64, Logical>, side: Side) -> Point<f64, Logical> {
-        self.clamp_to_outputs(pos, |o| crate::console::side_of(o) == side)
+    /// [`State::clamp_to_layout`] on the console's outputs.
+    pub fn clamp_to_console(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        self.clamp_to_outputs(pos, |o| crate::console::side_of(o) == Side::Console)
     }
 
     fn clamp_to_outputs(

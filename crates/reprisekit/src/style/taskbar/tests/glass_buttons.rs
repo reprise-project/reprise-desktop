@@ -121,7 +121,7 @@ fn glass_unlit_spot_at(sc: i32) -> Style {
     let mut spot = s.task_spot().expect("Glass buttons light a spot").clone();
     spot.fit.halo.peak = 0.0;
     spot.fit.core.peak = 0.0;
-    s.with_task_spot(Some(spot))
+    s.with_painted_task_spot(move || spot)
 }
 
 fn brightest(lit: &Canvas, bare: &Canvas, x0: i32, cols: std::ops::Range<i32>, y: i32) -> i32 {
@@ -404,7 +404,7 @@ fn an_idle_pin_draws_no_spot_where_its_slot_lights() {
     assert!(!task_draws_spot(&glass(), true), "an idle pin draws its slot light");
     let unlit = glass().without_part(Part::SlotLight);
     assert!(task_draws_spot(&unlit, true), "no slot light: the idle pin's button lights");
-    let plain = glass().with_task_spot(None);
+    let plain = glass().without_task_spot();
     assert!(!task_draws_spot(&plain, false), "a style without the spot");
 }
 
@@ -548,7 +548,7 @@ fn a_half_faded_spot_lights_less_than_a_whole_one() {
         let mut spot = s.task_spot().unwrap().clone();
         spot.fit.halo.peak = 0.0;
         spot.fit.core.peak = 0.0;
-        let unlit = s.clone().with_task_spot(Some(spot));
+        let unlit = s.clone().with_painted_task_spot(move || spot);
         let (unlit, _) = glass_row_in(&unlit, &[1, 1, 1], [false; 3], lit, Some(yellow), sc);
         assert!(dark.pixels == unlit.pixels, "scale {sc}: a spot faded to 0 draws no light");
         assert!(whole.pixels == row(Some(1.0)).0.pixels, "scale {sc}: a spot faded to 1 is whole");

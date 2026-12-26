@@ -655,7 +655,7 @@ fn clear(mut img: PartImage) -> PartImage {
 pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Style {
     use crate::style::{MenuLook, PageInks};
     let cs = c.colors();
-    let mut st = st.with_parts_mapped(recolorer(c)).with_task_spot(None);
+    let mut st = st.with_parts_mapped(recolorer(c)).without_task_spot();
     (st.task_progress, st.task_badge, st.tray_arrow) = (None, None, None);
     for (part, state) in st.text_color_keys() {
         st = st.with_text_color(part, state, inks(&cs, part, state).ink);

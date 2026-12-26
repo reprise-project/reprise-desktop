@@ -1922,7 +1922,7 @@ pub fn rename_box(
         b.height - 2 * EDIT_INSET * s,
     );
     let dev = dev.max(1);
-    let above = text.tall_ink_above(inner, name, false, px, dev);
+    let above = text.tall_ink_above(inner, name, px, dev);
     let inset = (EDIT_INSET - 1) * s * dev;
     let grow = |r: Rect, rows: i32| {
         let g = (rows.max(0) + dev - 1) / dev;

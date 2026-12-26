@@ -617,7 +617,7 @@ pub fn edit_layout_at(
     // inside the border.
     let pen = Rect::new(0, 0, 0, line_h(font, s, u));
     let dev = dev.max(1);
-    let above = text.tall_ink_above(pen, edit.text(), false, font, dev);
+    let above = text.tall_ink_above(pen, edit.text(), font, dev);
     let rise = ((above + dev - 1) / dev - s).max(0);
     let rect = Rect::new(
         rect_x - 3 * s,

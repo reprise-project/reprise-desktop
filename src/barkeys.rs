@@ -309,7 +309,7 @@ impl State {
         if menus_were == 0 && !self.menus.is_empty() && !start_panel {
             self.enter_menu_keys();
             if button == BTN_RIGHT {
-                self.light_default_row(0);
+                self.light_default_row();
             }
         }
     }

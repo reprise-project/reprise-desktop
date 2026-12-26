@@ -48,7 +48,7 @@ pub fn draw_combo_frame(
     let part = if editable && st.combo_edit_border { Part::EditBorder } else { list_part(st) };
     if enabled {
         draw_well(c, p, drop);
-        draw_frame(st, c, p, r, fill, part, super::field_state(true, focused, ptr));
+        draw_frame(st, c, p, r, fill, part, super::field_state(focused, ptr));
         return true;
     }
     draw_frame(st, c, p, r, fill, part, State::Disabled);
@@ -119,7 +119,7 @@ pub fn draw_sunken_field(
 ) -> Option<Rect> {
     st.part(Part::EditBorder)?;
     c.fill_rect(r, fill);
-    st.draw(c, r, Part::EditBorder, super::field_state(true, focused, ptr), p.s);
+    st.draw(c, r, Part::EditBorder, super::field_state(focused, ptr), p.s);
     Some(r.inset(FIELD_PAD * p.s))
 }
 
