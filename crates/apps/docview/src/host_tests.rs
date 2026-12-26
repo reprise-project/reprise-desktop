@@ -578,6 +578,9 @@ fn a_right_press_opens_a_menu_over_the_picked_text_and_full_screen_has_its_own()
     settle(&mut v, &mut ctx, 1);
     pointer(&mut v, press(x1 + 40, repriseapp::BTN_RIGHT), &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_some());
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    assert_eq!(tree.get(tree.focus()).map(|n| n.role()), Some(Role::Menu));
     pointer(&mut v, PointerInput::Motion { x: x1 + 40, y }, &mut ctx);
     let letter =
         |c: char| Event::Key(KeyInput { sym: c.into(), utf8: Some(c.into()), mods, edit: None });

@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::mutex::lock;
+use reprisekit::access::accesskit::Role;
 use reprisekit::controls::form;
 use reprisekit::pointer::Interaction;
 use std::fs;
@@ -694,7 +695,6 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
 
 #[test]
 fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
-    use reprisekit::access::accesskit::Role;
     let t = tempfile::tempdir().unwrap();
     let data = t.path().join("data");
     fs::create_dir(&data).unwrap();
@@ -1351,6 +1351,11 @@ fn the_menu_key_and_shift_f10_open_the_picked_rows_menu() {
         let Event::Key(mut k) = key(sym) else { unreachable!() };
         k.mods.shift = shift;
         d.event(MAIN, Event::Key(k), &mut ctx);
+        let mut tree = Tree::window("T", ctx.size);
+        repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
+        let read =
+            tree.get(tree.focus()).is_some_and(|n| matches!(n.role(), Role::Menu | Role::MenuItem));
+        assert_eq!(read, d.popup.is_some());
         d.popup.take().is_some()
     };
     assert!(opens(keysym::MENU, false));
@@ -1419,7 +1424,6 @@ fn tab_rings_from_the_list_through_the_live_buttons_and_back() {
 
 #[test]
 fn the_path_and_status_lines_end_inside_the_window_at_every_text_size() {
-    use reprisekit::access::accesskit::Role;
     let t = tempfile::tempdir().unwrap();
     files(t.path());
     for size in [100, 150] {

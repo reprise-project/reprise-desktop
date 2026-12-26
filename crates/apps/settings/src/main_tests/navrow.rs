@@ -79,6 +79,11 @@ fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() 
     assert_eq!(registry::open(&a.sheet), Page::Sound);
     let recent = labels(a.nav_rows(RowMenu::Recent, &ctx));
     assert_eq!(recent, ["Night Light", "Sound", "Mouse", "Appearance"]);
+    a.open_nav_menu(RowMenu::Recent, reprisekit::raster::Rect::new(10, 10, 20, 20), &ctx);
+    let mut tree = Tree::window("T", ctx.size);
+    a.access(MAIN, &mut tree, &ctx);
+    let focus = tree.get(tree.focus()).map(|n| n.role());
+    assert_eq!(focus, Some(reprisekit::access::accesskit::Role::Menu));
 }
 
 #[test]

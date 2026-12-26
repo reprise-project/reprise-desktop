@@ -179,6 +179,9 @@ impl SettingsApp {
                         focus = Some(row);
                     }
                 }
+                if let Some(menu) = &self.nav.menu {
+                    focus = Some(menu.access(tree, ROOT));
+                }
                 if let Some(f) = focus {
                     tree.set_focus(f);
                 }

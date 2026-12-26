@@ -148,12 +148,13 @@ impl Viewer {
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }
+        let popup = self.command_menu.as_ref().map(|p| p.access(tree, ROOT));
         let focus = match self.focus {
             Focus::Commands => command.unwrap_or(pages),
             Focus::Field => field.unwrap_or(pages),
             Focus::Side => side.unwrap_or(pages),
             Focus::Pages => pages,
         };
-        tree.set_focus(menus.unwrap_or(focus));
+        tree.set_focus(popup.or(menus).unwrap_or(focus));
     }
 }
