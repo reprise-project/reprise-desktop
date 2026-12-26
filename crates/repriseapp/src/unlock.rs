@@ -394,6 +394,7 @@ impl Unlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::interfaces::theme_for;
     use std::path::Path;
 
     fn typed(d: &mut Unlock, s: &str) {
@@ -606,7 +607,6 @@ mod tests {
     fn under_glass_the_buttons_sit_on_a_band() {
         use reprisekit::glass::Mode;
         use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_for;
         let dark = reprisekit::pins::glass(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
@@ -650,7 +650,6 @@ mod tests {
     #[test]
     fn an_armed_box_greys_its_field_and_ok_until_its_wait_passes() {
         use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_for;
         let nowhere = Path::new("/nonexistent");
         let mut got = Vec::new();
         for (name, theme) in [

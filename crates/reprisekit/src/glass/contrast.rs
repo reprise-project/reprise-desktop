@@ -785,6 +785,7 @@ pub(super) fn base(s: &super::Settings) -> super::Settings {
 mod tests {
     use super::*;
     use crate::glass::{Settings, Style};
+    use crate::look::{Look, Paint};
     use crate::theme::packed;
 
     fn style(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
@@ -1222,7 +1223,6 @@ mod tests {
 
     #[test]
     fn a_focused_button_shows_its_dots_in_the_label_ink_inside_each_frame() {
-        use crate::look::{Look, Paint};
         use crate::pointer::Interaction;
         use crate::raster::Rect;
         crate::pins::fonts();
@@ -1610,7 +1610,6 @@ mod tests {
 
     #[test]
     fn a_focused_tab_shows_its_dots_in_the_text_colour() {
-        use crate::look::{Look, Paint};
         use crate::raster::Rect;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
@@ -1700,7 +1699,6 @@ mod tests {
             CalcKey, draw_button, draw_calc_key, draw_glyph_button, draw_media_button, header,
             toolbar,
         };
-        use crate::look::{Look, Paint};
         use crate::pointer::Interaction;
         use crate::raster::Rect;
         use crate::textedit::Caret;
