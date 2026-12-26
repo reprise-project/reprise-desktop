@@ -415,9 +415,9 @@ fn the_program_results_list_ticks_and_orders_the_providers() {
     );
 }
 
-/// The provider starts the file indexer.
 #[test]
 fn the_files_provider_greys_until_content_search_is_on() {
+    // The provider starts the file indexer.
     use crate::providerpage::{Installed, LIST, held_note};
     let mut a = app("providers-held");
     a.open_page(Page::Search, None);
@@ -487,9 +487,9 @@ fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<S
     a.reader_done()
 }
 
-/// The boxes are built enabled, and the read is the same as the state before any read.
 #[test]
 fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
+    // The boxes are built enabled, and the read is the same as the state before any read.
     let mut a = app("reader-first");
     let none = readerhost::Reader::default();
     assert_eq!(a.reader, none);
@@ -1724,7 +1724,6 @@ fn play_lit(a: &SettingsApp) -> bool {
     }
 }
 
-/// Also while desktop event sounds are off.
 #[test]
 fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
     use repriseaudio::sounds::{Event, Sound};

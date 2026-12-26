@@ -86,9 +86,9 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
     assert!(a.defaults.as_ref().is_some_and(|d| !d.dirty()));
 }
 
-/// The third Apply queues behind B, though it equals the first, so A stays.
 #[test]
 fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
+    // The third Apply queues behind B, though it equals the first, so A stays.
     let Some(list) = dead_home() else {
         return;
     };
@@ -132,9 +132,9 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     assert!(!a.defaults_writes.is_empty());
 }
 
-/// Home's Pictures until the start scan's read of `user-dirs.dirs` lands.
 #[test]
 fn the_pictures_folder_is_never_read_on_the_loop() {
+    // Home's Pictures until the start scan's read of `user-dirs.dirs` lands.
     if !alone(|_| ()) {
         return;
     }
@@ -273,9 +273,9 @@ fn start_the_reader_at_logon_writes_its_entry_on_home_and_lists_it_once_home_ans
     assert!(!a.error.is_shown());
 }
 
-/// The tick's write has landed on home but not on the sheet, which still lists no entry.
 #[test]
 fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unticked() {
+    // The tick's write has landed on home but not on the sheet, which still lists no entry.
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     go.send(()).expect("release");

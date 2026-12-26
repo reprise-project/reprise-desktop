@@ -71,8 +71,7 @@ const PENDING_CHARGE: u32 = 5;
 fn fold(on_battery: bool, props: &Props, limit: Option<&ChargeLimit>) -> Power {
     let present = prop(props, "IsPresent").unwrap_or(false);
     let kind = prop::<u32>(props, "Type").unwrap_or(0);
-    // 2 is UPower's battery type; the display device reports 2 when it
-    // stands for one.
+    // 2 is UPower's battery type; the display device reports 2 when it stands for one.
     if !present || kind != 2 {
         return Power { on_battery, ..Power::default() };
     }

@@ -213,8 +213,7 @@ pub struct Device {
     /// "Local Area Connection", "Wireless Network Connection 2", ...: shown when the device has no
     /// profile name.
     pub shell_name: String,
-    /// NM publishes no vendor string, so this is the driver and the
-    /// interface: "e1000e (enp3s0)".
+    /// NM publishes no vendor string, so this is the driver and the interface: "e1000e (enp3s0)".
     pub product: String,
     pub state: State,
     pub managed: bool,
@@ -836,11 +835,10 @@ pub enum Key {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
-    /// Join `ssid` on `device` through access point `ap` ("/" for one in
-    /// no scan: `hidden`, or dropped since); `key` is what the user
-    /// typed, None for an open or already saved network. `unsaved`: the
-    /// prompt's Remember was off, so the key's secret is never saved and
-    /// the secret agent asks for it at each connect, the first included.
+    /// Join `ssid` on `device` through access point `ap` ("/" for one in no scan: `hidden`, or
+    /// dropped since); `key` is what the user typed, None for an open or already saved network.
+    /// `unsaved`: the prompt's Remember was off, so the key's secret is never saved and the secret
+    /// agent asks for it at each connect, the first included.
     Connect {
         device: String,
         ap: String,

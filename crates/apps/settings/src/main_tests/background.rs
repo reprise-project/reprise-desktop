@@ -28,9 +28,9 @@ fn opened(path: PathBuf) -> SettingsApp {
     a
 }
 
-/// Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
+    // Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
     let dir = tmp("builtin");
     let path = dir.file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -172,9 +172,9 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     });
 }
 
-/// A folder picked shows its first picture until the compositor picks from it.
 #[test]
 fn the_monitor_follows_the_running_slideshows_picture() {
+    // A folder picked shows its first picture until the compositor picks from it.
     let dir = tmp("slide-live");
     let (trips, walks) = (dir.join("Trips"), dir.join("Walks"));
     for (folder, files) in [(&trips, ["coast.jpg", "lake.jpg"]), (&walks, ["fell.jpg", "moor.jpg"])]
@@ -381,7 +381,6 @@ fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
     assert_eq!(kept, ["DP-9"]);
 }
 
-/// An entry left with its name alone goes; a monitor not connected keeps its own.
 #[test]
 fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     let dir = tmp("restore-monitors");
@@ -448,9 +447,9 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     assert!(!lit(&a), "greyed once the file sets none of the page's keys");
 }
 
-/// A key at its default reads the same as one left out, but Restore Defaults follows it.
 #[test]
 fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
+    // A key at its default reads the same as one left out, but Restore Defaults follows it.
     let dir = tmp("restore-external");
     let path = dir.join("config.toml");
     let glass = "[appearance]\ninterface = \"glass\"\n";
@@ -484,9 +483,9 @@ fn the_extensions_combo_follows_folder_options() {
     assert_eq!(shown(&a), Some(1), "Hide");
 }
 
-/// Set as Desktop Background names a picture without a position, which shows as Fill.
 #[test]
 fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
+    // Set as Desktop Background names a picture without a position, which shows as Fill.
     use reprisekit::wallpaper::Position;
     let dir = tmp("file-position");
     let path = dir.join("config.toml");
@@ -595,9 +594,9 @@ fn another_glass_colour_draws_the_monitor_and_the_row_icons_again() {
     assert!(then.1 != first.1, "the row's icon");
 }
 
-/// Nothing is asked while another page is open or the row is scrolled away.
 #[test]
 fn a_users_picture_in_view_shows_its_thumbnail() {
+    // Nothing is asked while another page is open or the row is scrolled away.
     let dir = tmp("picture-thumbs");
     let green = dir.join("green.png");
     let rgba: Vec<u8> = [0u8, 200, 0, 255].repeat(40 * 20);
@@ -649,9 +648,9 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     assert!(a.picture_icons.is_empty(), "a picture gone from the list");
 }
 
-/// Classic has no picture of its own.
 #[test]
 fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
+    // Classic has no picture of its own.
     let path = tmp("look-external").join("config.toml");
     let look = |i: &str| std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n"));
     look("glass").unwrap();

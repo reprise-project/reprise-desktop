@@ -124,10 +124,9 @@ impl Kind {
         })
     }
 
-    /// The class of device: major class in bits 8..=12, minor in 2..=7.
-    /// Audio minors 1 and 2 are headsets and 6 headphones; a peripheral's
-    /// low minor bits 1 and 2 are a joystick and a gamepad, and its top
-    /// two a keyboard (1), a pointer (2) or both (3).
+    /// The class of device: major class in bits 8..=12, minor in 2..=7. Audio minors 1 and 2 are
+    /// headsets and 6 headphones; a peripheral's low minor bits 1 and 2 are a joystick and a
+    /// gamepad, and its top two a keyboard (1), a pointer (2) or both (3).
     pub fn from_class(class: u32) -> Option<Kind> {
         let major = (class >> 8) & 0x1f;
         let minor = (class >> 2) & 0x3f;

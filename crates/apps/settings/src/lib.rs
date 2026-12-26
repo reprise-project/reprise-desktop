@@ -1364,7 +1364,6 @@ impl App for SettingsApp {
 }
 
 impl repriseapp::Extended for SettingsApp {
-    /// The page the sheet shows.
     fn reopen(&self, win: WinId) -> Option<String> {
         let page = Page::all().nth(self.sheet.tabs.open).filter(|_| win == repriseapp::MAIN)?;
         Some(format!("--page={}", page.name()))

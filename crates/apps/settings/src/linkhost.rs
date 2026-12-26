@@ -161,9 +161,9 @@ mod tests {
         assert_eq!(find("reprise-updates.desktop", &[d]), None);
     }
 
-    /// It hands a file to `xdg-open`, which would run it unasked.
     #[test]
     fn an_entry_that_opens_a_file_starts_nothing_from_a_link() {
+        // It hands a file to `xdg-open`, which would run it unasked.
         let text = format!("{SHOWN}xdg-open /home/u/a.exe\n");
         let d = dir("document", &[("reprise-sound.desktop", text)]);
         let entry = find("reprise-sound.desktop", &[d]).unwrap();

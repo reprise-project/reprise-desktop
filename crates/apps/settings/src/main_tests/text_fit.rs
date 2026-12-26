@@ -1,9 +1,8 @@
 use super::*;
 
-/// A line DejaVu Sans cuts more often than Tahoma goes into
-/// `tests/pins/text_fit_without_tahoma.txt`, by sheet: the page list draws on every page.
 #[test]
 fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
+    // A line DejaVu Sans cuts more often is listed by sheet: each page draws the page list.
     let found = reprisekit::pins::unfit_without_tahoma(|| {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for size in [None, Some((1600, 1000))] {

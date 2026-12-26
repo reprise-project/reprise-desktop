@@ -208,7 +208,6 @@ fn tab_from_a_link_the_list_rests_on_reaches_the_startup_list() {
     assert_eq!(a.sheet.resting_link(), None, "the page shows again");
 }
 
-/// Back from there returns to the page before it, however many pages the typing went through.
 #[test]
 fn a_query_opens_the_best_page_it_finds() {
     let mut a = app("nav-found");
@@ -316,7 +315,6 @@ fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
     assert_eq!(registry::open(&a.sheet), Page::Sound);
 }
 
-/// At the smallest window.
 #[test]
 fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
     use reprisekit::glass::{Mode, Settings};

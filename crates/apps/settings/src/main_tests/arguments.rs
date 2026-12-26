@@ -15,9 +15,9 @@ fn shows_at_200(a: &mut SettingsApp, ctx: &Ctx, id: &str) -> bool {
     l.bar.is_some() && r.y >= l.page.y && r.bottom() <= l.page.bottom()
 }
 
-/// The read may land before or after the window has its size.
 #[test]
 fn a_named_control_greyed_until_its_page_is_read_takes_the_keyboard_once_lit() {
+    // The read may land before or after the window has its size.
     let border = "remote_border";
     let mut ctx = test_ctx();
     ctx.text_size = 200;

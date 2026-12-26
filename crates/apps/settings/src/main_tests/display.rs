@@ -363,7 +363,6 @@ fn saved_layout(
     layouts.render()
 }
 
-/// As after Only 2 on the display switcher; Extend then puts HDMI-A-1 on the left.
 #[test]
 fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     let mut app = app("primary-from-layout");
@@ -440,9 +439,9 @@ fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again(
     );
 }
 
-/// The saved layouts are from before config.toml's last edit.
 #[test]
 fn the_page_opens_with_config_primary_while_the_layout_is_behind() {
+    // The saved layouts are from before config.toml's last edit.
     let mut app = app("behind-on-open");
     let mut ctx = test_ctx();
     let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];

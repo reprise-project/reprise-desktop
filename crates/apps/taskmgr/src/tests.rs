@@ -1419,9 +1419,9 @@ fn end_now_goes_once_the_program_answers_and_is_looked_at_each_second_until_then
     }
 }
 
-/// Offering End Now keeps the compositor from opening End Program for the same window.
 #[test]
 fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_outside_services() {
+    // Offering End Now keeps the compositor from opening End Program for the same window.
     let ask = |pid: u32, uid: u32, service: bool| {
         let mut ctx = ctx();
         let mut t = mgr();
@@ -2045,9 +2045,9 @@ fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interf
     }
 }
 
-/// A label twice as long stands in for a longer translation.
 #[test]
 fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_interface() {
+    // A label twice as long stands in for a longer translation.
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
@@ -2144,9 +2144,9 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
     }
 }
 
-/// A label twice as long stands in for a longer translation.
 #[test]
 fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_cut_it() {
+    // A label twice as long stands in for a longer translation.
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let (mut ctx, mut t) =
@@ -2266,9 +2266,9 @@ fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_
     }
 }
 
-/// Labels twice as long stand in for a longer translation.
 #[test]
 fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_every_interface() {
+    // Labels twice as long stand in for a longer translation.
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
@@ -2341,9 +2341,9 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
     }
 }
 
-/// Labels twice as long stand in for a longer translation.
 #[test]
 fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_not_fit() {
+    // Labels twice as long stand in for a longer translation.
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
@@ -3386,9 +3386,9 @@ fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_accou
     }
 }
 
-/// The least width is where a shield's room is tightest.
 #[test]
 fn shielded_buttons_fit_and_stay_in_place_as_the_selection_moves_in_every_interface() {
+    // The least width is where a shield's room is tightest.
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for size in [pages::CLIENT, pages::MIN] {

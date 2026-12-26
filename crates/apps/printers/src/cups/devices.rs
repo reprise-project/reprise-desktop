@@ -60,8 +60,7 @@ impl Device {
 
     fn name(&self) -> &str {
         let name = if self.info.is_empty() { &self.make_model } else { &self.info };
-        // The driverless backend names its finds "... (driverless)"
-        // already.
+        // The driverless backend names its finds "... (driverless)" already.
         name.trim_end_matches(" (driverless)")
     }
 

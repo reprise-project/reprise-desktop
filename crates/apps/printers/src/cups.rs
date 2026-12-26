@@ -246,8 +246,7 @@ pub fn without_userinfo(s: &str) -> String {
     out
 }
 
-/// cupsd's messages come lowercase and unpunctuated at times; a box
-/// shows a sentence.
+/// cupsd's messages come lowercase and unpunctuated at times; a box shows a sentence.
 pub fn sentence(s: &str) -> String {
     let s = without_userinfo(s.trim());
     let mut out: String =

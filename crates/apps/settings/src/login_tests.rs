@@ -397,9 +397,9 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     }
 }
 
-/// On the face colour while the box is clear, on the window colour once it is ticked.
 #[test]
 fn the_print_block_draws_greyed_while_remote_logins_are_off() {
+    // On the face colour while the box is clear, on the window colour once it is ticked.
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::FontConfig;
     reprisekit::pins::fonts();

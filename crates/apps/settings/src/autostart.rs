@@ -416,9 +416,9 @@ mod tests {
         assert!(rows().iter().all(|e| e.runs_on(&here)), "after a rescan");
     }
 
-    /// A line break would write a second key into the launcher.
     #[test]
     fn add_refuses_a_name_with_a_line_break() {
+        // A line break would write a second key into the launcher.
         let root = tmp("add-newline");
         let dir = root.join("autostart");
         let bin = root.file("my\napp", "#!/bin/sh\n");

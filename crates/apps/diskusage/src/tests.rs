@@ -93,7 +93,6 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     assert_eq!(d.root, d.at);
 }
 
-/// The path line's text.
 fn shown_path(d: &DiskUsage) -> PathBuf {
     match d.form.item("path").map(|i| &i.control) {
         Some(form::Control::Label { text, .. }) => text.into(),
@@ -938,9 +937,9 @@ fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::check_file(&dir.join("cleanup.txt"), &boxes);
 }
 
-/// Files only: a folder counts its own blocks, which differ from one file system to another.
 #[test]
 fn the_list_icons_grow_with_the_text() {
+    // Files only: a folder counts its own blocks, which differ from one file system to another.
     use reprisekit::art::icons::{TEXT_16, TEXT_32};
     const MARK: Color = Color::rgb(1, 2, 3);
     reprisekit::pins::fonts();
@@ -1141,10 +1140,10 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
     assert_eq!(d.cmdbar.bar.pressed, None);
 }
 
-/// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_diskusage_preview() {
+    // Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
     for (i, c, b) in drawn() {
         let name = format!("{i:?}").to_lowercase();
         reprisekit::raster::write_preview(&c, &format!("diskusage-{name}.png"));

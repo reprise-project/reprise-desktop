@@ -132,7 +132,6 @@ pub enum Msg {
     /// The network printers avahi-daemon sees; `None` without avahi-daemon.
     Network(Option<Vec<Device>>),
     Ppds(cups::Result<Vec<Ppd>>),
-    /// Adding queue `name` ended.
     Added {
         wizard: u64,
         name: String,

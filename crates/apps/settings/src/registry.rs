@@ -185,9 +185,9 @@ mod tests {
         assert_eq!(Page::opened_by("Night Light"), None);
     }
 
-    /// The list shows 456 px of its 874 px of rows at the smallest sheet.
     #[test]
     fn the_list_scrolls_to_the_open_page() {
+        // The list shows 456 px of its 874 px of rows at the smallest sheet.
         use reprisekit::controls::form::Key;
         use reprisekit::controls::propsheet::Hit;
         let text = TextRenderer::load(&FontConfig::default());
@@ -344,11 +344,9 @@ mod tests {
         appearance.into_iter().chain(others).chain(capture_variants(a))
     }
 
-    /// Alt plus a letter reaches the first control holding it. A control whose label has no letter
-    /// but those of the sheet's button row ("Add...") keeps D, and Restore Defaults goes without a
-    /// key there.
     #[test]
     fn no_page_gives_an_access_key_twice() {
+        // "Add..." has only letters of the button row: it keeps D, and Restore Defaults has none.
         use reprisekit::controls::form::{CANCEL, OK};
         use reprisekit::controls::propsheet::{APPLY, RESTORE};
         use reprisekit::text::{access_key, split_mnemonic};
@@ -464,9 +462,9 @@ mod tests {
         Rect::new(g.x, g.y, g.width, g.height - FOOT)
     }
 
-    /// The Display page's well alone takes the room past the column.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
+        // The Display page's well alone takes the room past the column.
         let sizes = [Area::MIN.sheet_size(pages::LIST_ADVANCE), crate::winstate::DEFAULT, LARGE];
         let mut clashes = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -559,10 +557,9 @@ mod tests {
         assert!(hangs.is_empty(), "{}", hangs.join("\n"));
     }
 
-    /// The pages are laid out at the smallest and the default size and, from 125%, where a 720-line
-    /// screen cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
     #[test]
     fn no_control_covers_another_at_any_text_size() {
+        // From 125% a 720-line screen cuts the window short: the page narrows for its scrollbar.
         use reprisekit::text::{Align, split_mnemonic};
         let clashes = reprisekit::interfaces::overflows(|_, theme, text| {
             let px = theme.fonts.size_px;
@@ -668,8 +665,6 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
-    /// Content holders take the extra width, combos and trackbars up to their most, the rest keep
-    /// their size. Each listed page's list or preview takes the extra height.
     #[test]
     fn content_grows_with_the_window_and_fixed_controls_keep_their_size() {
         let (small, large) = (Area::MIN, Area::of_size(LARGE, pages::LIST_ADVANCE));

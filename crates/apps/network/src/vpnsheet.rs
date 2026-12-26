@@ -1182,9 +1182,9 @@ mod tests {
         );
     }
 
-    /// Clear of the button row, too.
     #[test]
     fn the_pages_fit_the_sheet() {
+        // Clear of the button row, too.
         let s = WgSheet::new(&cfg(), None);
         let o = OvpnSheet::new("/Settings/5", &ovpn_cfg());
         let page_bottom = CLIENT.1 - 36;
@@ -1520,10 +1520,10 @@ mod tests {
         );
     }
 
-    /// Writes target/vpn-sheet-*.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_vpn_sheets() {
+        // Writes target/vpn-sheet-*.png.
         let theme =
             reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());

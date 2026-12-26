@@ -298,9 +298,9 @@ fn a_side_list_never_fires_the_pages_access_keys() {
     }
 }
 
-/// The list sits mid-form, so opening the page never gives it the keyboard.
 #[test]
 fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
+    // The list sits mid-form, so opening the page never gives it the keyboard.
     let mut a = app("search-location-list");
     let mut ctx = test_ctx();
     a.open_page(Page::Privacy, None);

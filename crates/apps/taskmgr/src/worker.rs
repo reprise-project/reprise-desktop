@@ -203,8 +203,7 @@ pub fn open_process(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     }
 }
 
-/// Whether process `pid` runs in a service unit ([`scopes::is_service`]); false once it
-/// has ended.
+/// Whether process `pid` runs in a service unit ([`scopes::is_service`]); false once it has ended.
 pub fn in_service(pid: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|cg| scopes::is_service(&cg))
 }
