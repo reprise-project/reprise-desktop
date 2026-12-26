@@ -1,5 +1,5 @@
 //! The Backup page's Export... and Import..., and the question box that confirms a step (these,
-//! Restore Defaults, turning off Password Prompt and Remove on the Startup page) before it writes.
+//! Restore Defaults, turning off Password Prompt and what a page removes at once) before it writes.
 
 use crate::backup::{self, Bundle, Roots};
 use crate::filepick::Pick;
@@ -48,6 +48,9 @@ pub(crate) enum Then {
     StopAutostart(String),
     /// Delete the file of the Startup entry with this id.
     RemoveStartup(String),
+    /// Delete the Quick Launch button with this file name.
+    RemoveQuick(String),
+    ForgetLayouts,
 }
 
 pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Message {
@@ -82,8 +85,13 @@ impl SettingsApp {
     /// the default.
     pub(crate) fn ask_remove_startup(&mut self, id: String, name: &str) {
         let said = tr!("backuphost-remove-startup-question", name = name);
-        let yes = tr!("backuphost-remove");
-        self.question(said.into(), yes, 1, Then::RemoveStartup(id));
+        self.ask_cancel(said, tr!("backuphost-remove"), Then::RemoveStartup(id));
+    }
+
+    /// [`SettingsApp::ask`] for what Cancel on the sheet does not bring back: `yes` and Cancel,
+    /// which is the default.
+    pub(crate) fn ask_cancel(&mut self, said: String, yes: String, then: Then) {
+        self.question(said.into(), yes, 1, then);
     }
 
     /// `yes` and Cancel under `said`, with the button at `default` as the default.
@@ -123,6 +131,8 @@ impl SettingsApp {
                 self.sync_apply();
             }
             Then::RemoveStartup(id) => self.remove_startup(&id),
+            Then::RemoveQuick(file) => self.remove_quick(&file),
+            Then::ForgetLayouts => self.forget_layouts(),
         }
     }
 

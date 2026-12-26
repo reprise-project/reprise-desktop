@@ -1,5 +1,5 @@
-//! The Start Menu page's Quick Launch group. Each button acts on the folder at once, as the Startup
-//! page does; the compositor watches the folder.
+//! The Start Menu page's Quick Launch group. Each button acts on the folder without Apply, as the
+//! Startup page's do, and Remove asks first; the compositor watches the folder.
 
 use std::path::Path;
 use std::rc::Rc;
