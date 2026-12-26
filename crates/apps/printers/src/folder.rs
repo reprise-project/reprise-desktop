@@ -196,14 +196,15 @@ fn down(s: &Snapshot) -> Vec<(String, bool)> {
     if s.running {
         return Vec::new();
     }
-    if s.encrypted {
-        return vec![(cups::Error::Encrypted.text(), true)];
+    match &s.unread {
+        None => vec![(tr!("folder-reading"), true)],
+        Some(cups::Error::NotRunning) => vec![
+            (tr!("folder-cups-not-running"), true),
+            (String::new(), false),
+            (tr!("folder-cups-install"), false),
+        ],
+        Some(why) => vec![(why.text(), true)],
     }
-    vec![
-        (tr!("folder-cups-not-running"), true),
-        (String::new(), false),
-        (tr!("folder-cups-install"), false),
-    ]
 }
 
 fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
@@ -1432,12 +1433,18 @@ mod tests {
 
     #[test]
     fn details_say_why_no_printing_service_answers() {
-        for (encrypted, why) in [
-            (false, "The printing service (CUPS) is not running"),
-            (true, "This print server wants an encrypted connection, which Reprise does not have."),
+        let late = cups::Error::NoAnswer("The printing service did not answer in time.".into());
+        for (unread, why) in [
+            (None, "Reading the list of printers..."),
+            (Some(cups::Error::NotRunning), "The printing service (CUPS) is not running"),
+            (Some(late), "The printing service did not answer in time."),
+            (
+                Some(cups::Error::Encrypted),
+                "This print server wants an encrypted connection, which Reprise does not have.",
+            ),
         ] {
             let mut f = Folder::new();
-            f.refresh(&Snapshot { encrypted, ..Snapshot::default() }, None);
+            f.refresh(&Snapshot { unread, ..Snapshot::default() }, None);
             assert_eq!(task_texts(&f), [("Add a printer".to_string(), false)]);
             match &f.pane.sections[DETAILS].body {
                 Body::Lines(l) => assert_eq!(l[0].0, why),

@@ -417,10 +417,14 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     assert_eq!(f.list.selected(), Some(0));
 }
 
+fn cups_down() -> Snapshot {
+    Snapshot { unread: Some(cups::Error::NotRunning), ..Snapshot::default() }
+}
+
 #[test]
 fn with_cups_down_the_list_says_why_and_only_add_a_printer_shows_greyed() {
     let ctx = glass(Mode::Light);
-    let s = Snapshot::default();
+    let s = cups_down();
     let f = folder_for(&s, &ctx);
     assert_eq!(labels(&f), [("Add a printer".to_string(), false)]);
     let title = "The printing service (CUPS) is not running";
@@ -530,7 +534,7 @@ fn states() -> Vec<(String, Canvas)> {
             f.shell.nav.row.search.edit = TextEdit::new("las", false);
             f.filter(s);
         }),
-        ("cups down", false, |f, _| f.refresh(&Snapshot::default(), None)),
+        ("cups down", false, |f, _| f.refresh(&cups_down(), None)),
     ];
     let s = snapshot();
     let mut out = Vec::new();

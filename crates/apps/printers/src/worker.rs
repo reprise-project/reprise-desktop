@@ -534,6 +534,7 @@ impl State {
     /// seconds.
     fn refresh(&mut self) {
         let client = &self.client;
+        let unread = |e| Snapshot { unread: Some(e), ..Snapshot::default() };
         let read = cups::snapshot(client).and_then(|s| {
             let finished = cups::finished_after(client, self.jobs.newest.unwrap_or(0))?;
             Ok((s, finished))
@@ -541,13 +542,13 @@ impl State {
         self.unreachable = matches!(read, Err(cups::Error::NotRunning));
         let (snap, finished) = match read {
             Ok(r) => r,
-            Err(cups::Error::NotRunning) => Default::default(),
-            Err(cups::Error::Encrypted) => {
-                (Snapshot { encrypted: true, ..Snapshot::default() }, Vec::new())
-            }
+            Err(e @ (cups::Error::NotRunning | cups::Error::Encrypted)) => (unread(e), Vec::new()),
             Err(e) => {
                 log::info!("reading printers: {e:?}");
                 self.missed = true;
+                if !self.last.as_ref().is_some_and(|s| s.running) {
+                    self.post_read(unread(e));
+                }
                 self.post_prompts();
                 return;
             }
@@ -558,10 +559,7 @@ impl State {
             self.poster.post(Msg::JobEnded(j));
         }
         let running = snap.running;
-        if self.last.as_ref() != Some(&snap) {
-            self.last = Some(snap.clone());
-            self.poster.post(Msg::Snapshot(snap));
-        }
+        self.post_read(snap);
         let now = Instant::now();
         if !running {
             self.ask = Some(now);
@@ -572,6 +570,13 @@ impl State {
             }
         }
         self.post_prompts();
+    }
+
+    fn post_read(&mut self, snap: Snapshot) {
+        if self.last.as_ref() != Some(&snap) {
+            self.last = Some(snap.clone());
+            self.poster.post(Msg::Snapshot(snap));
+        }
     }
 
     fn server_moved(&mut self, came: Option<Cmd>) {
@@ -1130,14 +1135,19 @@ mod tests {
             st.refresh();
             (rx.try_iter())
                 .filter_map(|m| match m {
-                    Msg::Snapshot(s) => {
-                        Some(format!("{} printers, {} jobs", s.printers.len(), s.jobs.len()))
-                    }
+                    Msg::Snapshot(s) => Some(match s.unread {
+                        Some(e) => e.text(),
+                        None => format!("{} printers, {} jobs", s.printers.len(), s.jobs.len()),
+                    }),
                     Msg::JobEnded(j) => Some(format!("{} {:?}", j.id, j.state)),
                     _ => None,
                 })
                 .collect()
         };
+        DROPPED.store(GET_PRINTERS, Ordering::SeqCst);
+        let broken = crate::http::Error::Io(String::new());
+        assert_eq!(told(&mut st), [cups::Error::from(broken).text()], "none read yet");
+        DROPPED.store(0, Ordering::SeqCst);
         assert_eq!(told(&mut st), ["1 printers, 1 jobs"]);
 
         STATE.store(9, Ordering::SeqCst);
@@ -1360,8 +1370,9 @@ mod tests {
         client.server = http::Server::of(Some(&host), Some("Required"));
         let (mut st, rx) = state(client);
         st.refresh();
-        let encrypted = Snapshot { encrypted: true, ..Snapshot::default() };
-        assert!(rx.try_iter().any(|m| matches!(m, Msg::Snapshot(s) if s == encrypted)));
+        assert!(rx.try_iter().any(|m| {
+            matches!(m, Msg::Snapshot(s) if s.unread == Some(cups::Error::Encrypted))
+        }));
     }
 
     #[test]
