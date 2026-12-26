@@ -619,25 +619,35 @@ impl FileDlg {
             .collect()
     }
 
+    /// The deepest crumb of the folder shown, else the last.
+    fn crumb_shown(&self) -> usize {
+        (self.crumbs.iter().rposition(|c| Some(c.id) == self.folder))
+            .unwrap_or(self.crumbs.len().saturating_sub(1))
+    }
+
+    /// The address bar's crumbs for the folder shown, and the folder of each.
+    fn trail(&self) -> (Vec<breadcrumb::Crumb>, Vec<FolderId>) {
+        let crumb = |i: usize| {
+            let c = &self.crumbs[i];
+            (breadcrumb::Crumb { label: c.label.clone(), inert: false }, c.id)
+        };
+        chain(&self.crumbs, self.crumb_shown()).into_iter().map(crumb).unzip()
+    }
+
     /// `same` is a relist of the folder shown.
     pub(super) fn chrome_listed(&mut self, same: bool) {
         let Some(folder) = self.folder else {
             return;
         };
-        let at = (self.crumbs.iter().rposition(|c| c.id == folder))
-            .unwrap_or(self.crumbs.len().saturating_sub(1));
-        let (label, icon) = match self.crumbs.get(at) {
+        let (label, icon) = match self.crumbs.get(self.crumb_shown()) {
             Some(c) => (c.label.clone(), c.icon.clone()),
             None => (String::new(), None),
         };
         let icon = icon.or_else(|| self.folder_icon.clone());
         self.chrome.seen.insert(folder, (label.clone(), icon.clone()));
         if !same {
-            let rows = chain(&self.crumbs, at);
-            self.chrome.trail = rows.iter().map(|&i| self.crumbs[i].id).collect();
-            let crumbs = (rows.iter())
-                .map(|&i| breadcrumb::Crumb { label: self.crumbs[i].label.clone(), inert: false })
-                .collect();
+            let (crumbs, trail) = self.trail();
+            self.chrome.trail = trail;
             if self.chrome.place_text.is_empty() {
                 self.chrome.place_text = label.clone();
             }
@@ -865,39 +875,22 @@ impl FileDlg {
     }
 
     fn search_crumbs(&mut self, searching: bool) {
-        let crumbs = &mut self.chrome.nav.crumbs;
-        if crumbs.searching == searching {
+        if self.chrome.nav.crumbs.searching == searching {
             return;
         }
-        let place = (self.folder)
-            .and_then(|f| self.chrome.seen.get(&f))
-            .map_or_else(String::new, |(n, _)| n.clone());
-        crumbs.crumbs = match searching {
-            true => vec![breadcrumb::Crumb {
-                label: tr!("filedlg-search-results", place = place),
-                inert: false,
-            }],
-            false => {
-                let at = self.folder.and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
-                let rows = at.map_or_else(Vec::new, |at| chain(&self.crumbs, at));
-                (rows.iter())
-                    .map(|&i| breadcrumb::Crumb {
-                        label: self.crumbs[i].label.clone(),
-                        inert: false,
-                    })
-                    .collect()
+        let (shown, trail) = match searching {
+            true => {
+                let seen = self.folder.and_then(|f| self.chrome.seen.get(&f));
+                let place = seen.map_or_else(String::new, |(n, _)| n.clone());
+                let label = tr!("filedlg-search-results", place = place);
+                (vec![breadcrumb::Crumb { label, inert: false }], self.folder.into_iter().collect())
             }
+            false => self.trail(),
         };
-        crumbs.searching = searching;
+        self.chrome.trail = trail;
+        let crumbs = &mut self.chrome.nav.crumbs;
+        (crumbs.crumbs, crumbs.searching) = (shown, searching);
         (crumbs.hot, crumbs.pressed, crumbs.open_menu) = (None, None, None);
-        if searching {
-            self.chrome.trail.clear();
-            self.chrome.trail.extend(self.folder);
-        } else {
-            let at = self.folder.and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
-            let rows = at.map_or_else(Vec::new, |at| chain(&self.crumbs, at));
-            self.chrome.trail = rows.iter().map(|&i| self.crumbs[i].id).collect();
-        }
     }
 
     /// The subfolders of `id`, taken only while the chevron that asked for them is still open. True
