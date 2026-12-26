@@ -367,14 +367,14 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
         notice("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n").as_deref(),
         Some(
             "config.toml picks the color scheme Brick, which Reprise Blue does not have. \
-             Reprise uses Blue instead."
+             Reprise uses Blue instead.\nClick here to open the file."
         )
     );
     assert_eq!(
         notice("[appearance]\ncolor_scheme = \"Olive Green\"\n").as_deref(),
         Some(
             "config.toml picks the color scheme Olive Green, which Reprise Classic does not \
-             have. Reprise uses Reprise Standard instead."
+             have. Reprise uses Reprise Standard instead.\nClick here to open the file."
         )
     );
     let both =
@@ -388,7 +388,7 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
         notice("[appearance]\nmode = \"dark\"\ncolor_scheme = \"Olive Green\"\n").as_deref(),
         Some(
             "config.toml picks the color scheme Olive Green, which Reprise Classic does not \
-             have. Reprise uses One Dark instead."
+             have. Reprise uses One Dark instead.\nClick here to open the file."
         ),
         "dark Classic names the dark scheme it wears"
     );
@@ -400,7 +400,7 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
         shown,
         format!(
             "config.toml picks the color scheme {name}, which Reprise Blue does not have. \
-             Reprise uses Blue instead."
+             Reprise uses Blue instead.\nClick here to open the file."
         ),
         "the name loses its controls and is cut to 64 characters"
     );
@@ -445,8 +445,14 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
     assert_eq!(c.outputs.len(), 1);
     assert_eq!(c.outputs[0].scale, Some(2.0));
     assert_eq!(c.terminal, "foot", "the other keys in the file apply");
-    let notice = notice.expect("the dropped key gets a notice").body;
-    assert!(notice.contains("outputs") && notice.contains("previous"), "{notice}");
+    let notice = notice.expect("the dropped key gets a notice");
+    assert!(notice.edit);
+    let lines: Vec<&str> = notice.body.lines().collect();
+    let [what, why, "Click here to open the file."] = lines[..] else {
+        panic!("{lines:?}");
+    };
+    assert!(what.contains("outputs") && what.contains("previous"), "{what}");
+    assert_eq!(why, "The mistake: invalid type: string \"1,5\", expected f64 in `outputs.scale`");
 }
 
 #[test]
@@ -515,28 +521,28 @@ fn window_rules_parse_in_file_order_with_desktops_counted_from_one() {
 }
 
 #[test]
-fn a_bad_window_rule_names_its_number_app_and_key() {
+fn a_bad_window_rule_names_its_app_and_key() {
     let err = |text: &str| Config::parse(text).unwrap_err();
     let one = |body: &str| format!("[[window_rules]]\napp_id = \"x\"\n\n[[window_rules]]\n{body}");
     assert_eq!(
         err(&one("app_id = \"foot\"\nstate = \"big\"\n")),
-        "window_rules #2 (\"foot\"): state \"big\" is not one of \
+        "window_rules (\"foot\"): state \"big\" is not one of \
          normal, maximized, minimized, fullscreen"
     );
     assert_eq!(
         err(&one("app_id = \"foot\"\nsize = [0, 600]\n")),
-        "window_rules #2 (\"foot\"): size must be two numbers from 1 to 32767, got [0, 600]"
+        "window_rules (\"foot\"): size must be two numbers from 1 to 32767, got [0, 600]"
     );
     assert_eq!(
         err(&one("app_id = \"foot\"\nposition = [0, 40000]\n")),
-        "window_rules #2 (\"foot\"): position must be two numbers from -32768 to 32767, \
+        "window_rules (\"foot\"): position must be two numbers from -32768 to 32767, \
          got [0, 40000]"
     );
     assert_eq!(
         err(&one("app_id = \"foot\"\ndesktop = 0\n")),
-        "window_rules #2 (\"foot\"): desktop must be between 1 and 16, got 0"
+        "window_rules (\"foot\"): desktop must be between 1 and 16, got 0"
     );
-    assert_eq!(err(&one("app_id = \"\"\n")), "window_rules #2 (\"\"): app_id is empty");
+    assert_eq!(err(&one("app_id = \"\"\n")), "window_rules (\"\"): app_id is empty");
     assert!(Config::parse("[[window_rules]]\ntitle = \"x\"\n").is_err());
     assert!(Config::parse("[[window_rules]]\napp_id = \"x\"\nsize = [1]\n").is_err());
     assert!(Config::parse("[[window_rules]]\napp_id = \"x\"\nwidth = 3\n").is_err());

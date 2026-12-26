@@ -804,7 +804,6 @@ misc-debug-memory = Memory
 misc-config-notice-title = Configuration
 misc-config-keeps-settings = Reprise keeps the settings from before.
 misc-config-started-defaults = Reprise started with the defaults.
-misc-config-unreadable-at-start = Reprise could not read config.toml and started with the defaults. `journalctl --user -t reprise` names the error.
 misc-config-error-at = { " " }line { $line }, column { $column }
 # $at is misc-config-error-at or empty, $then says what Reprise runs with
 misc-config-broken =
@@ -822,7 +821,10 @@ misc-config-scheme-missing = config.toml picks the color scheme { $scheme }, whi
         [blue] Blue
        *[classic] Classic
     } does not have. Reprise uses { $used } instead.
-misc-config-dropped = Reprise ignored { $keys } in config.toml and { $what }. `journalctl --user -t reprise` names the errors.
+misc-config-dropped = Reprise ignored { $keys } in config.toml and { $what }.
+# The line under misc-config-dropped when it names one key; $why is the config reader's own text
+misc-config-mistake = The mistake: { $why }
+misc-config-open = Click here to open the file.
 misc-quicklaunch-browser = Launch Web Browser
 misc-quicklaunch-show-desktop = Show Desktop
 misc-quicklaunch-terminal = Terminal
