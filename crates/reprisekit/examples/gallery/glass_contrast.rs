@@ -1,4 +1,3 @@
-use super::cued;
 use super::glass_controls::{
     render_glass_choices, render_glass_fields, render_glass_menus, render_glass_scrollbars,
 };
@@ -131,7 +130,7 @@ fn lit_parts(theme: &Theme, n: i32) -> Canvas {
 
 fn theme(style: Style, c: Contrast) -> Theme {
     let g = Settings { style, contrast: Some(c), ..Settings::default() };
-    cued(interfaces::glass(&g))
+    interfaces::glass(&g)
 }
 
 fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {

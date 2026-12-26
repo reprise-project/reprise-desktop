@@ -1,4 +1,4 @@
-use super::{blurred_stripes, cued};
+use super::blurred_stripes;
 use crate::interfaces;
 use crate::taskbar::paint_bar;
 use reprisekit::controls::form::{self, Control, Item};
@@ -15,7 +15,7 @@ use reprisekit::wallpaper::{self, Position};
 /// per interface.
 pub fn render_backgrounds() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = cued(interfaces::classic());
+    let theme = interfaces::classic();
     let px = theme.fonts.size_px;
     let mut c = Canvas::new(1487, 396).filled(theme.colors.button_face);
     // Red left half, white right half, a black band along the top.
@@ -57,18 +57,18 @@ pub fn render_backgrounds() -> Canvas {
     let samples = [
         (
             "classic",
-            cued(interfaces::sample_theme(Interface::Classic, "Brick", false, &ruby, None)),
+            interfaces::sample_theme(Interface::Classic, "Brick", false, &ruby, None),
             None,
         ),
         (
             "blue",
-            cued(interfaces::sample_theme(Interface::Blue, "Olive Green", false, &ruby, None)),
+            interfaces::sample_theme(Interface::Blue, "Olive Green", false, &ruby, None),
             interfaces::default_wallpaper(Interface::Blue)
                 .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
         (
             "glass",
-            cued(interfaces::sample_theme(Interface::Glass, "", false, &ruby, Some(teal))),
+            interfaces::sample_theme(Interface::Glass, "", false, &ruby, Some(teal)),
             interfaces::default_wallpaper(Interface::Glass)
                 .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
@@ -88,7 +88,7 @@ pub fn render_backgrounds() -> Canvas {
 pub fn render_savers() -> Canvas {
     use reprisekit::saver::{Kind, Options, Saver};
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = cued(interfaces::classic());
+    let theme = interfaces::classic();
     let (_, _, sw, sh) = reprisekit::classic::assets::MONITOR_SCREEN;
     let mut c = Canvas::new(10 + 211 * 4, 188).filled(theme.colors.button_face);
     let mut pic = Canvas::new(64, 48).filled(Color::rgb(255, 255, 255));
@@ -122,7 +122,7 @@ pub fn render_show_desktop() -> Canvas {
     let mut c = blurred_stripes(670, 140);
     let mut y = 10;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = cued(interfaces::theme_for(i));
+        let theme = interfaces::theme_for(i);
         let counts = TaskbarCounts { tray: 1, show_desktop: true, ..TaskbarCounts::default() };
         let shape = theme.taskbar_shape();
         let mut layout = TaskbarLayout::compute(
@@ -391,7 +391,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
 
 /// A Tiles and a Thumbnails drag of three entries, pressed near the second's left edge.
 pub fn render_grid_drag(scale: i32) -> Canvas {
-    let theme = cued(interfaces::classic()).scaled(scale);
+    let theme = interfaces::classic().scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new((600 * scale) as u32, (330 * scale) as u32).filled(theme.colors.window);
     let mut x = 10;

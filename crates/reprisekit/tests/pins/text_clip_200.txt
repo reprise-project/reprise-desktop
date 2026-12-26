@@ -9,6 +9,10 @@ blue-dark-surfaces.png "On the page" x20
 blue-dark-surfaces.png "Pressed" x20
 blue-dark-surfaces.png "Second" x20
 blue-dark-surfaces.png "Third" x20
+blue-variants-dark.png "11" x10
+blue-variants-dark.png "24" x10
+blue-variants-dark.png "41" x10
+blue-variants-dark.png ":" x20
 blue-variants-dark.png "Apply" x10
 blue-variants-dark.png "Blue dark: common controls" x1
 blue-variants-dark.png "Blue dark: explorer bar" x1
@@ -81,6 +85,7 @@ blue-variants-dark.png "Olive Green dark: status bar" x1
 blue-variants-dark.png "Olive Green dark: task pane" x1
 blue-variants-dark.png "Olive Green dark: toolbar" x1
 blue-variants-dark.png "Olive Green dark: tooltip" x1
+blue-variants-dark.png "PM" x10
 blue-variants-dark.png "S  M  T  W  T  F  S" x20
 blue-variants-dark.png "Sapphire dark: common controls" x1
 blue-variants-dark.png "Sapphire dark: explorer bar" x1
@@ -124,6 +129,10 @@ blue-variants-dark.png "Steel dark: task pane" x1
 blue-variants-dark.png "Steel dark: toolbar" x1
 blue-variants-dark.png "Steel dark: tooltip" x1
 blue-variants-dark.png "Type" x40
+blue-variants.png "11" x10
+blue-variants.png "24" x10
+blue-variants.png "41" x10
+blue-variants.png ":" x20
 blue-variants.png "Apply" x10
 blue-variants.png "Blue: common controls" x1
 blue-variants.png "Blue: explorer bar" x1
@@ -196,6 +205,7 @@ blue-variants.png "Olive Green: status bar" x1
 blue-variants.png "Olive Green: task pane" x1
 blue-variants.png "Olive Green: toolbar" x1
 blue-variants.png "Olive Green: tooltip" x1
+blue-variants.png "PM" x10
 blue-variants.png "S  M  T  W  T  F  S" x20
 blue-variants.png "Sapphire: common controls" x1
 blue-variants.png "Sapphire: explorer bar" x1
@@ -386,49 +396,35 @@ page-column.png "This page could..." x2
 reprisekit-gallery.png "#0A246A" x1
 reprisekit-gallery.png "00" x1
 reprisekit-gallery.png "1 KB" x1
-reprisekit-gallery.png "10" x3
-reprisekit-gallery.png "11" x2
+reprisekit-gallery.png "10" x1
+reprisekit-gallery.png "11" x1
 reprisekit-gallery.png "14/09/20..." x11
-reprisekit-gallery.png "2026" x3
+reprisekit-gallery.png "2026" x1
 reprisekit-gallery.png "21" x1
-reprisekit-gallery.png "24" x2
+reprisekit-gallery.png "24" x1
 reprisekit-gallery.png "28 KB" x1
 reprisekit-gallery.png "3 KB" x1
 reprisekit-gallery.png "4 KB" x1
-reprisekit-gallery.png "41" x1
 reprisekit-gallery.png "412..." x1
 reprisekit-gallery.png "5 KB" x1
 reprisekit-gallery.png "6 KB" x1
-reprisekit-gallery.png ":" x5
+reprisekit-gallery.png ":" x3
 reprisekit-gallery.png "Alt+F4" x1
 reprisekit-gallery.png "Always ask" x1
 reprisekit-gallery.png "Always use the selected program to open this kind of file" x1
 reprisekit-gallery.png "Applicati..." x1
 reprisekit-gallery.png "Application" x1
 reprisekit-gallery.png "Browse..." x3
-reprisekit-gallery.png "Button" x1
-reprisekit-gallery.png "Calendar" x1
-reprisekit-gallery.png "Caption ?" x1
-reprisekit-gallery.png "Check Box" x1
 reprisekit-gallery.png "Choose the program you want to use to open this file:" x1
-reprisekit-gallery.png "Closed" x1
 reprisekit-gallery.png "Collapsed Tasks" x1
-reprisekit-gallery.png "Combo Drop" x1
 reprisekit-gallery.png "Computer with a name long enough to overflow" x2
 reprisekit-gallery.png "Ctrl+Alt+" x1
 reprisekit-gallery.png "Date Mo..." x1
-reprisekit-gallery.png "Default" x1
 reprisekit-gallery.png "Desktop" x4
-reprisekit-gallery.png "Disabled" x1
 reprisekit-gallery.png "Documents" x3
-reprisekit-gallery.png "Field" x1
 reprisekit-gallery.png "File Folder" x4
 reprisekit-gallery.png "File and Folder Tasks" x1
-reprisekit-gallery.png "Focused" x1
-reprisekit-gallery.png "Group Box" x1
-reprisekit-gallery.png "Group" x1
 reprisekit-gallery.png "Help" x1
-reprisekit-gallery.png "Hot" x1
 reprisekit-gallery.png "Image Editor" x1
 reprisekit-gallery.png "Image Viewer" x1
 reprisekit-gallery.png "Input" x1
@@ -442,12 +438,11 @@ reprisekit-gallery.png "No devices are paired." x1
 reprisekit-gallery.png "No user accounts can be" x1
 reprisekit-gallery.png "None" x1
 reprisekit-gallery.png "Notepad" x3
-reprisekit-gallery.png "Open" x1
 reprisekit-gallery.png "Open:" x1
 reprisekit-gallery.png "OpenDo..." x1
 reprisekit-gallery.png "OpenDocu..." x1
 reprisekit-gallery.png "Other Programs:" x2
-reprisekit-gallery.png "PM" x2
+reprisekit-gallery.png "PM" x1
 reprisekit-gallery.png "Pictures" x2
 reprisekit-gallery.png "Program 1" x1
 reprisekit-gallery.png "Program 2" x1
@@ -457,24 +452,15 @@ reprisekit-gallery.png "Program 5" x1
 reprisekit-gallery.png "Program 6" x1
 reprisekit-gallery.png "Program 7" x1
 reprisekit-gallery.png "Programs" x1
-reprisekit-gallery.png "Progress" x1
-reprisekit-gallery.png "Pushed" x1
-reprisekit-gallery.png "Radio" x1
 reprisekit-gallery.png "Read-only" x1
 reprisekit-gallery.png "Recommended Programs:" x2
 reprisekit-gallery.png "Reprise Settings" x1
-reprisekit-gallery.png "Reprise..." x3
-reprisekit-gallery.png "Scroll Bar" x1
-reprisekit-gallery.png "Scroll Lit" x1
 reprisekit-gallery.png "Search" x1
 reprisekit-gallery.png "Size" x2
-reprisekit-gallery.png "Spin" x1
 reprisekit-gallery.png "Stuff" x1
 reprisekit-gallery.png "Super+Shift+B" x1
-reprisekit-gallery.png "Tab" x1
 reprisekit-gallery.png "Text Do..." x1
 reprisekit-gallery.png "Text Docu..." x1
-reprisekit-gallery.png "Trackbar" x1
 reprisekit-gallery.png "Type" x2
 reprisekit-gallery.png "accounts from the system..." x1
 reprisekit-gallery.png "hills.jpg" x2

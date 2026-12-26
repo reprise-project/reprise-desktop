@@ -1,5 +1,5 @@
+use super::blurred_stripes;
 use super::glass::stretched;
-use super::{blurred_stripes, cued};
 use crate::interfaces;
 use crate::taskbar::{paint_bar, put_bar, task};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
@@ -14,7 +14,7 @@ use reprisekit::trayart::TrayArt;
 
 pub fn render_glass_frames() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let glass_theme = cued(interfaces::theme_for(Interface::Glass));
+    let glass_theme = interfaces::theme_for(Interface::Glass);
     let style = glass_theme.look.style().unwrap();
     let caption_text = TextRenderer::load(&style.caption_text.font());
     let mut c = blurred_stripes(950, 1120);
@@ -147,7 +147,7 @@ pub fn render_glass_frames() -> Canvas {
             890 - fl.height - m.top,
             &trayflyout::draw(&glass_theme, &text, &fl, &icons, false, None),
         );
-        let classic = cued(interfaces::classic());
+        let classic = interfaces::classic();
         let fl = FlyoutLayout::compute(&classic, icons.len());
         c.blit_canvas(
             15,
@@ -165,7 +165,7 @@ pub fn render_glass_task_rows() -> Canvas {
         PagerButton, PagerMark, TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState,
     };
     let text = TextRenderer::load(&FontConfig::default());
-    let full = cued(interfaces::theme_for(Interface::Glass));
+    let full = interfaces::theme_for(Interface::Glass);
     let small = reprisekit::glass::small_bar_style(&Default::default());
     type Row<'a> = (
         &'a [u8],
@@ -402,7 +402,7 @@ pub fn render_glass_task_rows() -> Canvas {
 pub fn render_glass_spots() -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
-    let full = cued(interfaces::theme_for(Interface::Glass));
+    let full = interfaces::theme_for(Interface::Glass);
     let small = reprisekit::glass::small_bar_style(&Default::default());
     let colours = [
         Color::rgb(0xF0, 0xC8, 0x40),
@@ -490,7 +490,7 @@ pub fn render_glass_spots() -> Canvas {
 /// White boxes stand in for the live pictures.
 pub fn render_glass_preview() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = cued(interfaces::theme_for(Interface::Glass));
+    let theme = interfaces::theme_for(Interface::Glass);
     let mut c = blurred_stripes(1000, 440);
     let mut icon = Canvas::new(16, 16);
     icon.fill_rect(Rect::new(2, 1, 12, 14), Color::rgb(80, 193, 255));
@@ -537,7 +537,7 @@ pub fn render_glass_preview() -> Canvas {
 /// White boxes stand in for the pictures; an entry with no picture shows its icon.
 pub fn render_glass_switcher() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = cued(interfaces::theme_for(Interface::Glass));
+    let theme = interfaces::theme_for(Interface::Glass);
     let grid = interfaces::switcher_grid(&theme);
     let mut c = blurred_stripes(1100, 1340);
     let mut panel =
@@ -625,7 +625,7 @@ pub fn render_onyx_preview(n: i32) -> Canvas {
     let n = n.max(1);
     let onyx = Settings { style: Style::Onyx, ..Settings::default() };
     let theme =
-        cued(interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx)).scaled(n);
+        interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx).scaled(n);
     let text = TextRenderer::load(&theme.fonts);
     let (w, h) = (760, 280);
     let mut c = blurred_stripes(w * n, h * n);

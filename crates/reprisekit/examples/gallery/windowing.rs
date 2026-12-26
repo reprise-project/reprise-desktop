@@ -1,4 +1,4 @@
-use super::{blurred_stripes, cued};
+use super::blurred_stripes;
 use crate::interfaces;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::taskpreview;
@@ -51,7 +51,7 @@ pub fn render_snap_layouts() -> Canvas {
     let bar_cells: Vec<CellSpec> = [vec![suggestion], bar_order.to_vec()].concat();
     let app = Canvas::new(16, 16).filled(Color::rgb(0x31, 0x6A, 0xC5));
     for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate() {
-        let theme = cued(interfaces::theme_for(i));
+        let theme = interfaces::theme_for(i);
         let x0 = k as i32 * w;
         c.fill_rect(Rect::new(x0, 0, w, h), theme.colors.background);
         let grid = PickerLayout::compute(Shape::Grid, (1920, 1050), &cells);
@@ -118,7 +118,7 @@ pub fn render_overview() -> Canvas {
     let mut c = Canvas::new(3 * w as u32, h as u32);
     let text = TextRenderer::load(&FontConfig::default());
     for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate() {
-        let theme = cued(interfaces::theme_for(i));
+        let theme = interfaces::theme_for(i);
         let x0 = k as i32 * w;
         c.fill_rect(Rect::new(x0, 0, w, h), theme.colors.background);
         let dim = Canvas::new(w as u32, h as u32).filled(Color::rgb(0, 0, 0));
@@ -207,12 +207,12 @@ pub fn render_caption_tabs(pct: u32) -> Canvas {
     let dark =
         reprisekit::glass::Settings { mode: reprisekit::glass::Mode::Dark, ..Default::default() };
     let themes = [
-        (cued(interfaces::classic()), 1),
-        (cued(interfaces::theme_for(Interface::Blue)), 1),
-        (cued(interfaces::blue_theme(reprisekit::blue::Variant::Silver)), 1),
-        (cued(interfaces::theme_for(Interface::Glass)), 1),
-        (cued(interfaces::glass(&dark)), 1),
-        (cued(interfaces::classic()), 2),
+        (interfaces::classic(), 1),
+        (interfaces::theme_for(Interface::Blue), 1),
+        (interfaces::blue_theme(reprisekit::blue::Variant::Silver), 1),
+        (interfaces::theme_for(Interface::Glass), 1),
+        (interfaces::glass(&dark), 1),
+        (interfaces::classic(), 2),
     ];
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(950, 72 * themes.len() as i32 + 40);

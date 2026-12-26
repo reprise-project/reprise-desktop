@@ -1,4 +1,3 @@
-use super::cued;
 use super::layout::{desktop, dialog, form_box};
 use crate::interfaces;
 use crate::taskbar::{paint_bar, task};
@@ -21,7 +20,7 @@ use reprisekit::theme::{Color, Theme};
 pub fn render_text_size(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let themes: Vec<Theme> =
-        looks.iter().map(|&i| cued(interfaces::theme_for(i)).with_text_size(pct)).collect();
+        looks.iter().map(|&i| interfaces::theme_for(i).with_text_size(pct)).collect();
     let u = themes[0].text;
     let notice = msgbox::Fields {
         text: "Reprise cannot find 'zzzzq'.\nCheck the spelling and try again.".into(),
@@ -716,7 +715,7 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
     let mut c = Canvas::new((3 * pane_w + 30) as u32, (looks.len() as i32 * cell_h * 2) as u32)
         .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
-        let base = cued(interfaces::theme_for(look)).with_text_size(pct);
+        let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
         let (px, u) = (base.fonts.size_px, base.text);
         let cm = base.controls();

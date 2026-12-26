@@ -1,4 +1,3 @@
-use super::cued;
 use super::layout::{dialog, property_sheet};
 use super::popups::monitor_icon;
 // Classic helpers with no look::widgets twin.
@@ -222,7 +221,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
         .filled(Theme::default().colors.background);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings { mode, style, ..Settings::default() };
-        let theme = cued(interfaces::glass(&g)).scaled(scale);
+        let theme = interfaces::glass(&g).scaled(scale);
         let mut sheet = PropSheet::with_list(groups, vec![page(), page()], (398, 424));
         let unscaled = interfaces::glass(&g);
         sheet.set_row(true, &unscaled.controls());
@@ -284,7 +283,7 @@ fn render_list_sheets_at(
         .filled(Theme::default().colors.background);
     let mut y = 10;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = cued(interfaces::theme_for(i)).scaled(scale);
+        let theme = interfaces::theme_for(i).scaled(scale);
         let pages = (0..count).map(|_| page()).collect();
         let mut sheet = PropSheet::with_list(groups, pages, (398, 424));
         sheet.tabs.open = open;
@@ -371,7 +370,7 @@ fn tray_dialogs(
     let text = TextRenderer::load(&FontConfig::default());
     let mut pages = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = cued(interfaces::theme_for(i));
+        let theme = interfaces::theme_for(i);
         let mut t = make(i, &theme);
         let px = theme.fonts.size_px;
         t.fit(&text, px);
@@ -406,7 +405,7 @@ pub fn render_customize_page(scale: i32) -> Canvas {
     let (cw, ch) = ((SHEET_W + 10) * scale, (FOLDER_SHEET_H + 10) * scale);
     let mut c = Canvas::new((2 * cw + 10 * scale) as u32, (looks.len() as i32 * ch) as u32);
     for (row, &look) in looks.iter().enumerate() {
-        let theme = cued(interfaces::theme_for(look)).scaled(scale);
+        let theme = interfaces::theme_for(look).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
         c.fill_rect(Rect::new(0, row as i32 * ch, c.width as i32, ch), theme.colors.background);
         for (col, picture) in [false, true].into_iter().enumerate() {

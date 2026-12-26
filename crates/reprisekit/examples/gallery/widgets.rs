@@ -42,7 +42,7 @@ pub fn render(scale: i32) -> Canvas {
     let rows: Vec<Vec<(Canvas, i32, i32)>> = LOOKS
         .iter()
         .map(|&i| {
-            let theme = super::cued(theme_for(i)).scaled(scale);
+            let theme = theme_for(i).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);
             samples()

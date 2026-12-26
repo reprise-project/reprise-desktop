@@ -1,4 +1,4 @@
-use super::{blurred_stripes, cued};
+use super::blurred_stripes;
 use crate::interfaces;
 use reprisekit::blue::Variant;
 use reprisekit::glass::{Mode, Settings};
@@ -60,7 +60,7 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
     let mut c = blurred_stripes((w + flyout_w + 3 * gap) * n, height * n);
     let mut y = gap;
     for t in themes {
-        let one = cued(t.clone());
+        let one = t.clone();
         let theme = one.scaled(n);
         let shape = theme.taskbar_shape();
         let flyout: Vec<_> = (rows.iter().map(|r| r[r.len() / 2]))

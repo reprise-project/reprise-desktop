@@ -39,7 +39,7 @@ fn side_by_side(scale: i32, draw: impl Fn(&Theme, &TextRenderer) -> Canvas) -> C
     let panels: Vec<(Canvas, i32, i32)> = LOOKS
         .iter()
         .map(|&i| {
-            let theme = super::cued(theme_for(i)).scaled(scale);
+            let theme = theme_for(i).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);
             (draw(&theme, &text), m.left * scale, m.top * scale)
