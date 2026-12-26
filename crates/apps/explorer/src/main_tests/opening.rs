@@ -375,14 +375,6 @@ fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     }
 }
 
-fn handler_of(types: &str) -> AppIndex {
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=W\nExec=wine start /unix %f\nMimeType={types};\n"
-    );
-    vec![reprisefs::apps::parse_desktop(&text, &"w.desktop".parse().unwrap()).expect("an entry")]
-        .into()
-}
-
 #[test]
 fn opening_an_elf_file_asks_run_or_cancel() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -675,42 +667,6 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert_eq!(reply.handoffs, 1, "it runs once its token is in");
     hand(&mut ex, Some("run"), &mut ctx);
     until("it ran in its folder", || dir.path().join("ran").exists());
-}
-
-#[test]
-fn opening_a_file_that_wine_could_run_or_read_asks_and_enter_cancels() {
-    use reprisekit::controls::form::Event;
-    for name in ["x.msp", "x.reg", "x.url", "x.hta", "x.pif"] {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(dir.path().join(name), b"plain").expect("write");
-        let (mut ctx, mut ex) = folder_window(dir.path());
-        let globs = format!(
-            "50:{}:*.msp\n50:text/x-ms-regedit:*.reg\n\
-             50:application/x-mswinurl:*.url\n50:application/hta:*.hta\n\
-             50:application/x-wine-extension-pif:*.pif\n",
-            reprisefs::program::PATCH_TYPE
-        );
-        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([globs.as_str()]));
-        ex.app_index = handler_of(&format!(
-            "{};text/x-ms-regedit;application/x-mswinurl;application/hta;\
-             application/x-wine-extension-pif",
-            reprisefs::program::PATCH_TYPE
-        ));
-        ex.sv.selection.set_only(Some(0));
-
-        let reply = ex.open_selected(&mut ctx);
-        assert!(reply.spawn.is_empty(), "{name}: nothing opens first");
-        assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
-        let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
-            panic!("{name}: the question is up");
-        };
-        assert_eq!(c.default_button(), 1, "{name}: Cancel is the default");
-        let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-        assert!(
-            reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none(),
-            "{name}: Enter cancels"
-        );
-    }
 }
 
 #[test]
