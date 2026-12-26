@@ -2,7 +2,6 @@
 //! leaves it out; OK greys while the app id is empty.
 
 use repriseapp::heads::Head;
-use repriseconf::displays::{Monitor, monitor_ids};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::updown::{self, UpDown};
@@ -78,10 +77,7 @@ pub struct RuleDialog {
 /// compositor lays out the enabled heads alone, so ids are told apart among those.
 pub fn screens(heads: &[Head]) -> Vec<String> {
     let enabled: Vec<&Head> = heads.iter().filter(|h| h.enabled).collect();
-    let monitors: Vec<Monitor> = (enabled.iter())
-        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
-        .collect();
-    let ids = monitor_ids(&monitors);
+    let ids = crate::outputwrite::ids(enabled.iter().copied());
     let mut out = Vec::new();
     for h in heads {
         out.push(h.name.clone());

@@ -82,6 +82,23 @@ fn a_save_that_fails_shows_why_and_does_not_quit() {
 }
 
 #[test]
+fn the_outputs_of_one_apply_are_written_together_or_not_at_all() {
+    let mut app = app("save-together");
+    let mut saved = |second: &str| {
+        let save = |name: &str, icc: &str| {
+            let icc_profile = Some(Some(icc.into()));
+            let keys = outputwrite::OutputKeys { icc_profile, ..Default::default() };
+            displayflow::Effect::Save(name.into(), keys)
+        };
+        app.display_effects(vec![save("DP-1", "/p/a.icc"), save("DP-2", second)]);
+        let text = std::fs::read_to_string(&app.path).unwrap_or_default();
+        outputwrite::read_profiles(&text, None).len()
+    };
+    assert_eq!(saved("relative.icc"), 0, "the refused one stops the other");
+    assert_eq!(saved("/p/b.icc"), 2);
+}
+
+#[test]
 fn a_missing_config_opens_on_the_defaults_without_an_error() {
     let dir = tmp("missing");
     assert_eq!(
