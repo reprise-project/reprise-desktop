@@ -248,8 +248,6 @@ const RULES: &[Rule] = &[
             // The joiners stay in a page's text and a web page's title.
             ("crates/apps/docview/src/proto.rs", "'\\u{20"),
             ("crates/reprisefs/src/newshortcut.rs", "matches!(c,"),
-            // A name on its own may not hold what draws blank either.
-            ("crates/reprisekit/src/person.rs", "'\\u{20"),
             // A confined process links no toolkit.
             ("crates/repriseconfine/src/helper.rs", "'\\u{20"),
         ],

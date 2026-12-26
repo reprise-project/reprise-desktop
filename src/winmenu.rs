@@ -268,10 +268,7 @@ pub fn move_to_screen_menu(
 }
 
 pub fn short_title(title: String) -> String {
-    match title.char_indices().nth(48) {
-        Some((i, _)) => format!("{}...", &title[..i]),
-        None => title,
-    }
+    reprisekit::elide::cut_to(&title, 51).into()
 }
 
 /// A row per window in `targets`, titled ([`short_title`]) with its icon, each joining that window's group.

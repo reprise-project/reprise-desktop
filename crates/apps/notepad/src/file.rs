@@ -808,17 +808,14 @@ fn recovered_name(file: &Path) -> String {
     }
 }
 
-/// The first line that is not blank, cut to `max` characters.
+/// The first line that is not blank, cut to `max` characters and "...".
 pub(crate) fn first_words(
     lines: impl IntoIterator<Item = impl AsRef<str>>,
     max: usize,
 ) -> Option<String> {
     lines.into_iter().find_map(|line| {
         let line = line.as_ref().trim();
-        match line.char_indices().nth(max) {
-            Some((cut, _)) => Some(format!("{}...", line[..cut].trim_end())),
-            None => (!line.is_empty()).then(|| line.to_string()),
-        }
+        (!line.is_empty()).then(|| reprisekit::elide::cut_to(line, max + 3).into())
     })
 }
 

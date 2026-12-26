@@ -230,7 +230,7 @@ fn device((id, info, access): (String, Info, Access)) -> Device {
     let model = named("ID_MODEL_FROM_DATABASE", "ID_MODEL_ENC");
     let name = match [vendor, model].into_iter().flatten().collect::<Vec<_>>() {
         parts if parts.is_empty() => tr!("permit-usb-unnamed"),
-        parts => cut(&parts.join(" "), NAME_CHARS),
+        parts => reprisekit::elide::cut_to(&parts.join(" "), NAME_CHARS).into(),
     };
     let ids = hex4("ID_VENDOR_ID").zip(hex4("ID_MODEL_ID"));
     let line = match &ids {
@@ -247,15 +247,6 @@ fn device((id, info, access): (String, Info, Access)) -> Device {
         .filter(|_| serial.chars().count() <= SERIAL_CHARS)
         .map(|(v, p)| format!("usb:{v}/{p}/{serial}"));
     Device { id, line, key, writable }
-}
-
-/// `s` cut to `chars` characters, ending in "..." when cut.
-fn cut(s: &str, chars: usize) -> String {
-    use reprisekit::text::first_graphemes;
-    match first_graphemes(s, chars).len() < s.len() {
-        true => format!("{}...", first_graphemes(s, chars - 3).trim_end()),
-        false => s.to_string(),
-    }
 }
 
 /// A udev `_ENC` value with its `\xHH` escapes decoded; control characters become spaces.

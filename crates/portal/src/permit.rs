@@ -452,13 +452,9 @@ pub fn run_dialog() {
 /// How a prompt names the asking app: its display name cut to `WHO_CHARS`, or "A program"
 /// for an unsandboxed client, which sends none.
 pub fn who(app: &str) -> String {
-    use reprisekit::text::first_graphemes;
-    if app.is_empty() {
-        tr!("permit-unknown-app")
-    } else if first_graphemes(app, WHO_CHARS).len() < app.len() {
-        format!("{}...", first_graphemes(app, WHO_CHARS - 3).trim_end())
-    } else {
-        app.to_string()
+    match app.is_empty() {
+        true => tr!("permit-unknown-app"),
+        false => reprisekit::elide::cut_to(app, WHO_CHARS).into(),
     }
 }
 
