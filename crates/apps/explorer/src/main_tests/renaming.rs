@@ -1,7 +1,7 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
-use reprisekit::textedit::{TextEdit, keysym};
+use reprisekit::textedit::TextEdit;
 
 #[test]
 fn a_rename_writes_the_file_and_keeps_it_selected() {

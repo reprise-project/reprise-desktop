@@ -4,7 +4,6 @@
 
 use super::*;
 use reprisebus::testbus::CEILING;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Its home, holding a Desktop folder that `user-dirs.dirs` names, for the test that runs alone;

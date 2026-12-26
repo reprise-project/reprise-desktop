@@ -199,7 +199,6 @@ fn the_divider_drags_clamps_and_keeps_its_width() {
 
 #[test]
 fn the_pane_pins_light_and_dark_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for dark in [false, true] {
         let mut ctx = glass(dark);

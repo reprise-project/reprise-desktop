@@ -2,6 +2,7 @@ use super::*;
 use crate::{Lazy, MAIN, parse_args};
 use repriseapp::App;
 use reprisebus::testsession::TestDir as _;
+use std::os::unix::fs::PermissionsExt;
 
 fn started(args: &[&std::ffi::OsStr]) -> Lazy {
     let app = Lazy {
@@ -295,7 +296,6 @@ fn zip_of_items_of_two_folders_makes_no_zip() {
 
 #[test]
 fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
-    use std::os::unix::fs::PermissionsExt;
     let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
@@ -316,7 +316,6 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
 
 #[test]
 fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
-    use std::os::unix::fs::PermissionsExt;
     let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
@@ -351,7 +350,7 @@ fn undo_with_nothing_to_undo_ends_at_once() {
 
 #[test]
 fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
-    use reprisefs::undo::{Undoable, item_id};
+    use reprisefs::undo::item_id;
     let bare = parse_args(std::iter::once(std::ffi::OsString::from("--undo")));
     assert!(bare.alone.is_none(), "--undo names its entry");
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -376,7 +375,7 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
 
 #[test]
 fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
-    use reprisefs::undo::{SharedUndo, Undoable, landed};
+    use reprisefs::undo::{SharedUndo, landed};
     let home = OwnBin::new();
     let copy = home.file("a.txt", "1");
     let undos = SharedUndo::at(home.path().join("reprise-undo"));

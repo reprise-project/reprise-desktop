@@ -1,5 +1,8 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
+use reprisefs::ops::Stayed;
+use reprisefs::undo::SharedUndo;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn a_paste_leaves_out_only_a_file_cut_in_the_folder_it_goes_to() {
@@ -384,7 +387,6 @@ fn skipping_a_failed_file_pastes_the_rest() {
 /// and one box at the end names them; the next paste asks again.
 #[test]
 fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
-    use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().expect("a temp dir");
     let (from, dir) = (home.path().join("from"), home.path().join("to"));
     std::fs::create_dir_all(from.join("Docs")).expect("mkdir");
@@ -430,7 +432,6 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
 
 #[test]
 fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
-    use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().expect("a temp dir");
     let (from, dir) = (home.path().join("from"), home.path().join("to"));
     let _writable = super::Mode0700(dir.clone());
@@ -467,7 +468,6 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
 /// plain Skip before it says so.
 #[test]
 fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
-    use std::os::unix::fs::PermissionsExt;
     let (_home, from, dir) = two_folders(&[], &[]);
     std::fs::create_dir_all(from.join("Turn/sub")).expect("mkdir");
     for name in ["a", "b", "ok", "sub/c"] {
@@ -642,7 +642,7 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
 /// An open menu's Undo row takes the entry it named, not one another window pushed since.
 #[test]
 fn the_undo_row_takes_only_the_entry_it_named() {
-    use reprisefs::undo::{Undoable, item_id};
+    use reprisefs::undo::item_id;
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = crate::tests::folder_window(home.path());
     let [named, later] = ["named", "later"].map(|n| home.path().join(n));
@@ -671,7 +671,6 @@ fn the_undo_row_takes_only_the_entry_it_named() {
 /// While another window's undo runs, the Undo rows grey and Ctrl+Z says why it does nothing.
 #[test]
 fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
-    use reprisefs::undo::{SharedUndo, Undoable};
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(home.path());
     let history = home.path().join("reprise-undo");
@@ -749,7 +748,6 @@ fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
 /// close go on, and the edits queued behind it run.
 #[test]
 fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() {
-    use reprisefs::undo::Undoable;
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(home.path());
     let (go, wait) = std::sync::mpsc::channel::<()>();
@@ -859,7 +857,6 @@ fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
 
 #[test]
 fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
-    use reprisefs::undo::{SharedUndo, Undoable};
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = crate::tests::folder_window(home.path());
     ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
@@ -1118,7 +1115,6 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
 /// asks Skip, Retry or Cancel of a job that is over.
 #[test]
 fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().expect("a temp dir");
     let dest = t.folder("dest");
     t.file("a.txt", "a");
@@ -1202,7 +1198,6 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
 
 #[test]
 fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let menu = home.path().folder("applications");
     let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
@@ -1242,7 +1237,6 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
 
 #[test]
 fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
-    use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
     let undo = Undoable::landed((&src, true), dest.clone(), false, None, None, Stayed::Whole, None);
     assert!(
@@ -1257,7 +1251,7 @@ fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
 
 #[test]
 fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
-    use reprisefs::ops::{Left, LeftOut, Stayed, Why};
+    use reprisefs::ops::{Left, LeftOut, Why};
     let gone = LeftOut::default();
     assert!(moved_whole(DropOp::Move, &gone));
     assert!(!moved_whole(DropOp::Copy, &gone), "a copy");

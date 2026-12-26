@@ -1,5 +1,7 @@
 use super::*;
+use repriseapp::Extended;
 use reprisebus::testsession::TestDir as _;
+use shellview::Mode;
 
 #[test]
 fn the_command_line_takes_a_place() {
@@ -462,7 +464,6 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
 
 #[test]
 fn a_folder_window_reopens_at_its_place() {
-    use repriseapp::Extended;
     let dir = tempfile::tempdir().expect("a temp dir");
     let server = Place::Network("smb://nas".into());
     for (place, back) in [
@@ -491,8 +492,6 @@ fn a_folder_window_reopens_at_its_place() {
 
 #[test]
 fn a_window_of_tabs_reopens_each_tab_in_its_view_on_the_one_it_showed() {
-    use repriseapp::Extended;
-    use shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
     let [one, two, three] = ["one", "two", "three"].map(|n| dir.path().join(n));
     for d in [&one, &two, &three] {
@@ -537,7 +536,6 @@ fn a_window_of_tabs_reopens_each_tab_in_its_view_on_the_one_it_showed() {
 
 #[test]
 fn tab_places_with_semicolons_and_percents_round_trip() {
-    use shellview::Mode;
     let tabs = tabs::Restored {
         list: vec![
             (Place::Folder("/a;b%3B;".into()), Mode::Tiles),
@@ -556,7 +554,6 @@ fn tab_places_with_semicolons_and_percents_round_trip() {
 
 #[test]
 fn tabs_past_1024_bytes_drop_from_the_end_and_the_shown_one_stays() {
-    use shellview::Mode;
     let long = |c: &str| Place::Folder(format!("/{}", c.repeat(400)).into());
     let tabs = |open| tabs::Restored {
         list: vec![(long("a"), Mode::List), (long("b"), Mode::List), (long("c"), Mode::List)],

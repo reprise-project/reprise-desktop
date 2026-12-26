@@ -795,7 +795,6 @@ mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::place::Place;
-    use reprisekit::controls::shellview;
     use std::sync::Mutex;
 
     fn song() -> Media {
@@ -1496,7 +1495,6 @@ mod tests {
 
     #[test]
     fn a_music_folders_details_view_and_a_songs_task_pane_details_pin_at_scale_1_and_2() {
-        reprisekit::pins::fonts();
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "notes.txt"]);
         // A sound type no MIME database describes, so the Type text is Reprise's own on any host.
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:audio/x-reprise-song:*.mp3\n"]));

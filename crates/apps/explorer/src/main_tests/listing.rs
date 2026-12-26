@@ -1,7 +1,6 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
-use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::sync::RwLock;
 
 #[test]
 fn a_refresh_keeps_the_selection_when_its_index_moves() {

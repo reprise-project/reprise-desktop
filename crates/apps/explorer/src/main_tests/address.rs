@@ -1,4 +1,5 @@
 use super::*;
+use crate::chrome::crumbs_for;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::addressbar;
 
@@ -206,7 +207,6 @@ fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
 
 #[test]
 fn the_wheel_under_the_open_address_list_leaves_the_view() {
-    use repriseapp::PointerInput;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..200 {
         dir.file(format!("f{i:03}.txt"), "1");
@@ -255,7 +255,6 @@ fn address_spots(ex: &Explorer, ctx: &Ctx) -> ((i32, i32), Vec<(i32, i32)>, Rect
 
 #[test]
 fn the_open_address_list_closes_on_escape_and_on_a_press_elsewhere() {
-    use repriseapp::PointerInput;
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     let press = |x, y, button| PointerInput::Press {
         x,
@@ -291,7 +290,6 @@ fn the_open_address_list_closes_on_escape_and_on_a_press_elsewhere() {
 
 #[test]
 fn the_open_address_list_lights_the_row_under_the_pointer_and_enter_takes_it() {
-    use repriseapp::PointerInput;
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     assert!(ex.address.combo.toggle(), "the list opens");
     let (_, rows, _) = address_spots(&ex, &ctx);
@@ -320,7 +318,6 @@ fn completion_rows(ex: &Explorer) -> &[String] {
 /// browse_fixture's window with nothing selected and the Address field holding the folder's path
 /// and a `/`, typed, its completion list showing sub/ and a.txt.
 fn completing(ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
-    use reprisekit::textedit::keysym;
     let (mut ctx, dir, mut ex) = browse_fixture(ctx);
     ex.sv.selection.set_only(None);
     ex.focus = Focus::Address;
@@ -378,7 +375,6 @@ fn pointer_at(
     button: u32,
     press: bool,
 ) -> repriseapp::Reply {
-    use repriseapp::PointerInput;
     let mods = repriseapp::Mods::default();
     let p = match press {
         true => PointerInput::Press { x, y, button, time: 0, mods },
@@ -422,7 +418,6 @@ fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_lis
 
 #[test]
 fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
-    use reprisekit::textedit::keysym;
     for (name, ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
         let (mut ctx, dir, mut ex) = completing(ctx);
         let (x, y) = completion_row_at(&ex, &ctx, 0);
@@ -452,7 +447,6 @@ fn the_window_losing_the_keyboard_closes_the_address_completion() {
 
 #[test]
 fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
-    use reprisekit::textedit::keysym;
     for (sym, shift) in [(keysym::TAB, false), (keysym::ISO_LEFT_TAB, true), (keysym::F3, false)] {
         let (mut ctx, _dir, mut ex) = completing(test_ctx());
         let mut k = key_in(sym);
@@ -518,7 +512,6 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
 
 #[test]
 fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
-    use repriseapp::PointerInput;
     let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let here = ex.address.text().to_string();
     let r = ex.layout(&ctx).address.expect("the address bar");
@@ -626,7 +619,6 @@ fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
 
 #[test]
 fn crumbs_for_a_place_without_a_path_show_one_root_crumb() {
-    use crate::chrome::crumbs_for;
     for place in [Place::Computer, Place::RecycleBin, Place::network(), Place::Desktop] {
         let (crumbs, places) = crumbs_for(&place, &[], &[]);
         assert_eq!((crumbs.len(), &places[..]), (1, &[place.clone()][..]));
@@ -640,7 +632,6 @@ fn crumbs_for_a_place_without_a_path_show_one_root_crumb() {
 
 #[test]
 fn crumbs_for_a_home_subfolder_start_at_home() {
-    use crate::chrome::crumbs_for;
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let music = home.join("Music").join("Albums");
     let (crumbs, places) = crumbs_for(&Place::Folder(music.clone()), &[], &[]);

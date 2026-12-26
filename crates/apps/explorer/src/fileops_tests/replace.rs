@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::replacebox::Inside;
 
 pub(super) fn paste_onto_taken_names(
     ctx: &mut repriseapp::Ctx,
@@ -271,7 +272,7 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
 /// Writes `earlier.txt` in `dest` and puts an Undo Copy of it on the Undo list, as a copy made
 /// before the paste would.
 fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathBuf {
-    use reprisefs::undo::{Undoable, landed};
+    use reprisefs::undo::landed;
     let earlier = dest.join("earlier.txt");
     std::fs::write(&earlier, "earlier").expect("write");
     ex.undos.push(Undoable::Landed(
@@ -485,7 +486,7 @@ fn ticked(ex: &Explorer) -> Option<bool> {
 
 /// Whether the replace prompt says that an answer for all stands for the files in its folder.
 fn files_answered(ex: &Explorer) -> bool {
-    use reprisekit::controls::replacebox::{Inside, Subject};
+    use reprisekit::controls::replacebox::Subject;
     matches!(ex.dialog(), Some(Dialog::Replace(r))
         if r.fields.subject == Subject::Folder(Inside::Answered))
 }
@@ -496,7 +497,6 @@ fn files_answered(ex: &Explorer) -> bool {
 fn a_folders_box_says_which_of_its_files_are_asked_about() {
     use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Step};
     use reprisekit::controls::replacebox::Answer;
-    use reprisekit::controls::replacebox::Inside;
     let found = |clash, inside: &[&str]| {
         let inside = inside.iter().map(|n| (PathBuf::from(n), Default::default()));
         Some(Found { clash, seen: Default::default(), inside: inside.collect(), folder: None })
@@ -586,7 +586,6 @@ fn click_box(ex: &mut Explorer, id: &str, ctx: &mut repriseapp::Ctx) {
 
 #[test]
 fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
-    use reprisekit::controls::replacebox;
     let mut ctx = test_ctx();
     for (key, id, [a, a2, r, r2]) in [
         ('y', replacebox::YES, [Some("new a"), None, Some("src"), None]),
@@ -850,7 +849,6 @@ fn there(dir: &std::path::Path) -> Vec<String> {
 
 #[test]
 fn keep_both_for_all_makes_no_double_of_the_same_files() {
-    use reprisekit::controls::replacebox;
     let mut ctx = test_ctx();
     for pointer in [false, true] {
         let names = ["a.txt", "b.txt", "c.txt"];

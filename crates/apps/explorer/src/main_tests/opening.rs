@@ -1,9 +1,10 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
+use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let put = |name: &str, bytes: &[u8], mode: u32| {
         let p = dir.path().join(name);
@@ -76,7 +77,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
 
 #[test]
 fn the_script_question_fits_its_button_labels() {
-    use reprisekit::controls::dlgtemplate::{self, BUTTON_IDS};
+    use reprisekit::controls::dlgtemplate;
     const FOCUS_INSET: i32 = 4;
     let (mut ctx, mut ex) = folder_window(std::env::temp_dir());
     let path = std::path::Path::new("/tmp/a.sh");
@@ -105,7 +106,6 @@ fn the_script_question_fits_its_button_labels() {
 
 #[test]
 fn mount_wears_the_shield_for_a_standard_account() {
-    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     let mounts = |admin: bool| {
         let (mut ctx, mut ex) = folder_window(std::env::temp_dir());
         ex.admin = admin.into();
@@ -136,7 +136,7 @@ fn opening_a_script_that_may_not_run_opens_notepad() {
 
 #[test]
 fn opening_an_executable_script_asks_before_it_runs() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let script = reprisebus::testbus::script(dir.path(), "a.sh", "touch ran");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -216,9 +216,8 @@ fn counts_the_click_that_raises_it(ex: &Explorer) -> bool {
 
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::controls::form::Event;
     use reprisekit::textedit::keysym;
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("i22calc.desktop");
     let entry =
@@ -291,7 +290,8 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
 
 #[test]
 fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event, menu::MenuItem};
+    use reprisekit::controls::form::Event;
+    use reprisekit::controls::menu::MenuItem;
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("i22calc.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=I22 Calc\nExec=true\n";
@@ -337,7 +337,7 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
 
 #[test]
 fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("long.desktop");
     let exec = format!("true{}", " --flag".repeat(100));
@@ -375,8 +375,7 @@ fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
 
 #[test]
 fn opening_an_elf_file_asks_run_or_cancel() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    use std::os::unix::fs::PermissionsExt;
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let elf = dir.file("invoice.pdf", b"\x7fELF\x02\x01\x01\0");
     std::fs::set_permissions(&elf, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -476,7 +475,7 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
 
 #[test]
 fn opening_a_runnable_type_asks_before_its_program_opens_it() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let exe = dir.file("setup.exe", b"MZ\x90\0");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -546,8 +545,7 @@ fn opening_a_runnable_type_no_program_takes_asks_open_with() {
 
 #[test]
 fn an_answer_starts_only_the_file_the_box_showed() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    use std::os::unix::fs::PermissionsExt;
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let tool = dir.path().join("tool");
     let put = |bytes: &[u8], mode| {
@@ -630,8 +628,7 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
 
 #[test]
 fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    use std::os::unix::fs::PermissionsExt;
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     let runs = "touch part && mv part ran";
     let tool = reprisebus::testbus::script(dir.path(), "tool.AppImage", runs);
@@ -747,7 +744,6 @@ fn always_use_goes_by_the_name_and_is_greyed_for_one_that_tells_nothing() {
 
 /// An AppImage in the folder, and what opens plain text and `.scad` files in it.
 fn appimage_in(dir: &std::path::Path) -> (PathBuf, reprisefs::apps::AppEntry) {
-    use std::os::unix::fs::PermissionsExt;
     let image = dir.file("cad.AppImage", b"\x7fELF");
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
@@ -816,7 +812,6 @@ fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
 
 #[test]
 fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let p = dir.file(
         "b.sh",
@@ -939,7 +934,7 @@ fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
 
 #[test]
 fn opening_a_disk_image_asks_before_mounting_it() {
-    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("stick.img", b"image");
     let (mut ctx, mut ex) = folder_window(dir.path());

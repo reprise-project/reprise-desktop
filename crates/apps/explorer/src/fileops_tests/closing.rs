@@ -1,5 +1,9 @@
 use super::*;
+use repriseapp::{App, Extended};
 use reprisebus::testsession::TestDir as _;
+use reprisekit::controls::filesheet::READ_ONLY;
+use reprisekit::controls::propsheet;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn close_waits_for_a_copy_in_flight() {
@@ -112,7 +116,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
 
 #[test]
 fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_it() {
-    use repriseapp::{App, Caption, Extended};
+    use repriseapp::Caption;
     let dir = tempfile::tempdir().expect("a temp dir");
     let one = dir.file("one.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -144,7 +148,6 @@ fn closed_with_sheet(
     path: &std::path::Path,
     ctx: &mut repriseapp::Ctx,
 ) -> crate::Lazy {
-    use repriseapp::App;
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
     let name = path.file_name().expect("a name").to_string_lossy();
     ex.open_properties(path, &name, &name, ctx);
@@ -159,9 +162,6 @@ fn closed_with_sheet(
 #[test]
 fn a_properties_sheet_outlives_its_folder_window() {
     use crate::props_dialog::PROPS;
-    use repriseapp::{App, Extended};
-    use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let file = dir.file("n1.txt", "1");
     std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).expect("chmod");
@@ -188,9 +188,6 @@ fn a_properties_sheet_outlives_its_folder_window() {
 
 #[test]
 fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
-    use repriseapp::App;
-    use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let folder = dir.folder("T5");
     folder.file("a.txt", "a");

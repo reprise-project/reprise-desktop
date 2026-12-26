@@ -642,8 +642,10 @@ impl Explorer {
 pub(crate) mod tests {
     use super::*;
     use crate::Focus;
+    use crate::commands::Command;
     use crate::tests::{test_ctx, test_explorer, window_at};
     use reprisebus::testsession::TestDir as _;
+    use reprisekit::textedit::keysym;
     use std::sync::mpsc::Sender;
 
     /// An Explorer with a connection to `uri` under way whose steps the test sends.
@@ -973,7 +975,6 @@ pub(crate) mod tests {
     /// after a failed try too; on a connected one it opens at once.
     #[test]
     fn disk_usage_on_a_share_connects_and_counts_the_share() {
-        use crate::commands::Command;
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
         let at = dir.folder("gvfs/smb-share:server=nas,share=public");
@@ -1024,7 +1025,6 @@ pub(crate) mod tests {
     /// a server no files to count.
     #[test]
     fn a_share_not_connected_offers_what_its_address_can_do() {
-        use crate::commands::Command;
         use reprisekit::controls::menu::MenuItem;
         let mut ctx = test_ctx();
         let mut ex = listing_a_share(&mut ctx);
@@ -1122,7 +1122,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_key_before_a_typed_share_is_listed_keeps_the_keyboard_in_the_address() {
-        use reprisekit::textedit::keysym;
         for typed in [false, true] {
             let mut ctx = test_ctx();
             let dir = tempfile::tempdir().expect("tempdir");
@@ -1201,7 +1200,6 @@ pub(crate) mod tests {
 
     /// Types `text` into the Address field and presses Enter, which opens Connect to Server.
     fn enter_address(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
-        use reprisekit::textedit::keysym;
         let key = |sym: u32, utf8: Option<String>| {
             repriseapp::KeyInput::pressed(sym, utf8.as_deref(), repriseapp::Mods::default())
         };

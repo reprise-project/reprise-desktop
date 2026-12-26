@@ -1,5 +1,4 @@
 use super::*;
-use crate::place::Place;
 use crate::tests::{png, test_ctx};
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::shellview::Mode;

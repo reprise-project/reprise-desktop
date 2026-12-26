@@ -718,6 +718,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     fn dir(tag: &str) -> PathBuf {
         let t = std::env::temp_dir().join(format!("reprise-browse-{tag}-{}", std::process::id()));
@@ -781,7 +782,6 @@ mod tests {
 
     #[test]
     fn folders_the_process_cannot_write_grey_both_buttons() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let shut = t.path().join("shut");
         std::fs::create_dir(&shut).unwrap();
@@ -804,7 +804,6 @@ mod tests {
     #[test]
     fn the_buttons_are_judged_once_per_pick() {
         use reprisekit::controls::treeview::Node;
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (one, two) = (t.path().join("one"), t.path().join("two"));
         for d in [&one, &two] {

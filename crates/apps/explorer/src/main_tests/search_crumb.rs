@@ -1,5 +1,4 @@
 use super::*;
-use reprisekit::controls::breadcrumb;
 
 /// A left click at `(x, y)` through [`Explorer::event`], which keeps the crumbs in step with the
 /// search after it.
@@ -147,7 +146,6 @@ fn enter_on_the_unchanged_address_leaves_the_search() {
 
 #[test]
 fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for dark in [false, true] {
         let mut ctx = glass(dark);

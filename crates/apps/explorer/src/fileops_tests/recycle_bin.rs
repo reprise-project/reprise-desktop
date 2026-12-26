@@ -1,5 +1,8 @@
 use super::*;
+use repriseapp::App;
 use reprisebus::testsession::TestDir as _;
+use reprisekit::controls::{form, propsheet};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 #[test]
 fn a_test_without_a_data_home_gets_the_scratch_bin() {
@@ -212,7 +215,6 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
 /// the clipboard, and a later paste into a writable folder restores it.
 #[test]
 fn a_failed_restore_keeps_the_bin_item_cut() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let (dir, shut, letters) =
         (home.path().join("folder"), home.path().join("shut"), home.path().join("Letters"));
@@ -252,7 +254,6 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
 /// and takes its record; one into the bin is refused and the item stays.
 #[test]
 fn a_put_move_of_a_bin_item_restores_it() {
-    use reprisefs::ops::DropOp;
     let home = OwnBin::new();
     let desk = home.path().folder("Desktop");
     let mut ctx = test_ctx();
@@ -284,7 +285,6 @@ fn a_put_move_of_a_bin_item_restores_it() {
 /// under its own name, taking its record; a copy drop leaves it in the bin.
 #[test]
 fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
-    use reprisefs::ops::DropOp;
     let home = OwnBin::new();
     let desk = home.path().folder("Desktop");
     let mut ctx = test_ctx();
@@ -313,7 +313,6 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
 /// with a box naming it as the bin shows it, and stays in the bin.
 #[test]
 fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
-    use std::os::unix::fs::MetadataExt;
     let home = OwnBin::new();
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let bin = home.path().join(format!("drive/.Trash-{uid}"));
@@ -361,7 +360,6 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
 /// trash's items, Restore puts it back, Empty clears both.
 #[test]
 fn the_recycle_bin_holds_every_drives_trash() {
-    use std::os::unix::fs::MetadataExt;
     let home = OwnBin::new();
     let (dir, drive) = (home.path().join("folder"), home.path().join("drive"));
     std::fs::create_dir(&dir).expect("mkdir");
@@ -408,7 +406,6 @@ fn the_recycle_bin_holds_every_drives_trash() {
 #[test]
 fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
     use reprisefs::udisks::{Snapshot, Volume};
-    use std::os::unix::fs::MetadataExt;
     let home = OwnBin::new();
     let drive = home.path().join("stick");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
@@ -527,7 +524,7 @@ fn a_recycled_folder_shows_and_counts_its_size() {
 /// good, and Undo no longer offers it, only the Restore; Copy copies nothing.
 #[test]
 fn the_bin_shows_origins_and_deletes_for_good() {
-    use reprisekit::controls::{form, propsheet, shellview};
+    use reprisekit::controls::shellview;
     let home = OwnBin::new();
     let dir = home.folder();
     for n in ["a.txt", "b.txt"] {
@@ -664,7 +661,6 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
 /// other one; a failed empty leaves the stack alone.
 #[test]
 fn emptying_the_bin_drops_only_the_trash_undos() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let dir = home.folder();
     dir.file("a.txt", "1");
@@ -719,7 +715,6 @@ fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     ex.finish_puts(&mut ctx);
     let sub = home.path().join("Trash/files/src/sub");
     let _writable_again = Mode0700(sub.clone());
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).expect("chmod");
 
     empty_now(&mut ex, &mut ctx);
@@ -881,7 +876,6 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
 
 #[test]
 fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_stayed() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
     let (stuck, a) = (home.path().join("stuck"), home.path().join("a.txt"));
@@ -936,7 +930,6 @@ fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
 /// STICK's bin holds an item and cannot be opened.
 #[test]
 fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_items() {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let home = OwnBin::new();
     let drive = home.path().join("STICK");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
@@ -999,7 +992,6 @@ fn the_empty_question_counts_hidden_items_too() {
 #[test]
 fn a_numbered_duplicate_is_shown_under_its_original_name() {
     use reprisefs::progress::Decision;
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     for d in [&one, &two] {
@@ -1079,7 +1071,6 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
 /// Details pane and its sheet read the type of `notes`, a plain "File".
 #[test]
 fn a_numbered_duplicate_is_typed_by_its_original_name() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     let (mut ctx, mut ex) = folder_window(home.path());
@@ -1203,8 +1194,6 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
 /// The process left by closing `ex`'s window with its first bin item's sheet up, Restore pressed
 /// on that sheet and woken till a box comes up.
 fn restored_from_kept_sheet(mut ex: Explorer, ctx: &mut repriseapp::Ctx) -> crate::Lazy {
-    use repriseapp::App;
-    use reprisekit::controls::{form, propsheet};
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Properties, ctx);
     ex.finish_puts(ctx);
@@ -1230,7 +1219,6 @@ fn quit_after(
     ev: repriseapp::Event,
     ctx: &mut repriseapp::Ctx,
 ) {
-    use repriseapp::App;
     let mut quit = app.event(win, ev, ctx).quit;
     until("the process quits", || {
         quit = quit || app.event(crate::MAIN, repriseapp::Event::Wake, ctx).quit;
@@ -1259,7 +1247,6 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
 /// The folder the item goes back to is read-only, so its move fails.
 #[test]
 fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
@@ -1531,8 +1518,6 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
 
 #[test]
 fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
-    use reprisekit::controls::propsheet;
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let dir = home.path().join("folder");
     let live = home.path().join("live");

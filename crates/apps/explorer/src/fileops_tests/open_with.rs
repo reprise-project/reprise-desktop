@@ -1,6 +1,7 @@
 use super::*;
-use crate::pane::Plays;
 use reprisebus::testsession::TestDir as _;
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
 
 #[test]
 fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for() {
@@ -42,7 +43,6 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
 #[test]
 fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -76,7 +76,6 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
 
 #[test]
 fn open_with_builds_while_the_programs_scan_has_not_landed() {
-    use std::time::{Duration, Instant};
     const HANG: Duration = Duration::from_secs(30);
     let dir = tempfile::tempdir().expect("a temp dir");
     let file = dir.file("a.txt", "1");
@@ -281,7 +280,6 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
 #[test]
 fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     use reprisefs::program::Asked;
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     real.file("setup.exe", "MZ");
@@ -1066,7 +1064,6 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
 
 #[test]
 fn a_folder_that_does_not_play_whole_says_why() {
-    use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let files = ["Shut/a.mp3", "Holds/Shut/a.mp3", "Notes/a.txt", "Deep/z.mp3"];
     let (dir, mut ex) = albums(&mut ctx, &files);
