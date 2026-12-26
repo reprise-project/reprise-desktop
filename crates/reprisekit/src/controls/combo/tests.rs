@@ -1,4 +1,6 @@
 use super::*;
+use crate::controls::droplist;
+use crate::controls::form::Key;
 use crate::interface::Interface;
 use crate::look::classic_paint;
 use crate::theme::{Color, FontConfig, Theme};
@@ -580,8 +582,34 @@ fn a_value_or_row_wider_than_its_room_ends_in_an_ellipsis() {
 }
 
 #[test]
+fn the_page_keys_take_the_highlight_of_an_open_list_along() {
+    let items: Vec<String> = (0..30).map(|i| format!("row {i}")).collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let mut c = Combo::new(&items, 0, 8);
+    c.items[21].greyed = true;
+    c.toggle();
+    let mut page = |key, row| {
+        assert_eq!(c.key(key), Act::Redraw);
+        assert_eq!(c.open, Some(row));
+        assert!((c.top..c.top + 8).contains(&row), "row {row} shows from {}", c.top);
+    };
+    for row in [7, 14, 20, 27, 29, 29] {
+        page(Key::PageDown, row);
+    }
+    for row in [22, 15, 8, 1, 0] {
+        page(Key::PageUp, row);
+    }
+    page(Key::PageDown, 7);
+    assert_eq!(c.key(Key::Enter), Act::Picked(7));
+
+    let mut c = Combo { edit: Some(TextEdit::new("row 3", false)), ..Combo::new(&items, 0, 8) };
+    c.toggle();
+    c.key(Key::PageDown);
+    assert_eq!((c.open, c.text()), (Some(10), "row 10"), "the field takes the row's text");
+}
+
+#[test]
 fn a_key_picks_on_a_closed_combo_and_moves_the_highlight_on_an_open_one() {
-    use crate::controls::form::Key;
     let mut c = combo();
     assert_eq!(c.key(Key::Down), Act::Picked(1));
     assert_eq!(c.key(Key::Right), Act::Picked(2));
@@ -608,7 +636,6 @@ fn a_key_picks_on_a_closed_combo_and_moves_the_highlight_on_an_open_one() {
 
 #[test]
 fn a_letter_finds_the_next_row_it_starts_skipping_greyed_rows() {
-    use crate::controls::form::Key;
     let mut c = Combo::new(&["Slate", "Harbor", "Sand", "Spruce"], 0, 8);
     c.items[2].greyed = true;
     assert_eq!(c.key(Key::Char('s')), Act::Picked(3), "Sand is greyed");
@@ -630,7 +657,6 @@ fn a_letter_finds_the_next_row_it_starts_skipping_greyed_rows() {
 
 #[test]
 fn a_sign_in_a_name_typed_on_a_combo_tells_its_rows_apart() {
-    use crate::controls::form::Key;
     let layouts = ["English (Australia)", "English (US)"];
     let schemes = ["High Contrast #1", "High Contrast #2"];
     for (rows, text) in [(layouts, "english(us"), (schemes, "highcontrast#2")] {
@@ -651,7 +677,6 @@ fn a_sign_in_a_name_typed_on_a_combo_tells_its_rows_apart() {
 
 #[test]
 fn an_editable_combo_leaves_its_editing_keys_to_the_field() {
-    use crate::controls::form::Key;
     let mut c = combo();
     c.edit = Some(TextEdit::new("typed", false));
     for k in [Key::Char('s'), Key::Home, Key::End, Key::Left, Key::Right] {
@@ -888,7 +913,6 @@ fn completing() -> Combo {
 
 #[test]
 fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses() {
-    use crate::controls::form::Key;
     let cm = ControlMetrics::CLASSIC;
     let field = Rect::new(10, 10, 120, COMBO_H);
     let mut c = completing();
@@ -896,7 +920,7 @@ fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses
     let lay = completion_layout(&c, field, None, &cm).expect("the list shows");
     assert_eq!(lay.list.y, field.bottom());
     let (x, y) = (field.x + 10, field.bottom() + 1 + cm.combo_row / 2);
-    assert_eq!(completion_hit(&c, &lay, x, y), Some(Some(0)));
+    assert_eq!(completion_hit(&c, &lay, x, y), Some(droplist::Hit::Row(0)));
     assert_eq!(completion_hit(&c, &lay, x, field.y + 2), None, "the field");
     assert!(c.completion_key(&Key::Down), "Down lights the first row");
     assert!(c.completion_key(&Key::Enter));

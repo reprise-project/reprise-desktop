@@ -447,6 +447,22 @@ impl Combo {
         }
     }
 
+    /// Moves the open list's highlight by a page, or to the last row before that which is not greyed.
+    fn page(&mut self, down: bool) -> bool {
+        let Some(from) = self.open else {
+            return false;
+        };
+        let by = (self.visible() - 1).max(1);
+        let live = |&i: &usize| !self.items[i].greyed;
+        let to = match down {
+            true => (from..(from + by + 1).min(self.items.len())).rev().find(live),
+            false => (from.saturating_sub(by)..=from).find(live),
+        };
+        let to = to.unwrap_or(from);
+        self.fill(to);
+        self.move_to(to)
+    }
+
     pub fn jump(&mut self, end: bool) -> bool {
         let n = self.items.len();
         if !self.enabled || n == 0 {

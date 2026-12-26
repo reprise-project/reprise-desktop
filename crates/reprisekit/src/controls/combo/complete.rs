@@ -60,7 +60,7 @@ impl Combo {
         }
     }
 
-    /// A row replaces the name being typed; `None`, the frame or the scrollbar, closes the list.
+    /// A row replaces the name being typed; `None`, the frame, closes the list.
     pub fn take_completion(&mut self, row: Option<usize>) {
         match (self.complete.as_mut(), self.edit.as_mut()) {
             (Some(pc), Some(e)) => pc.take_or_close(e, row),
@@ -101,8 +101,8 @@ pub fn completion_layout(
     droplist::open_layout(&c.complete.as_ref()?.list, field, room, cm)
 }
 
-/// `Some` on the list: its row, or `None` on its frame or scrollbar.
-pub fn completion_hit(c: &Combo, lay: &droplist::Layout, x: i32, y: i32) -> Option<Option<usize>> {
+/// None off the list.
+pub fn completion_hit(c: &Combo, lay: &droplist::Layout, x: i32, y: i32) -> Option<droplist::Hit> {
     droplist::list_hit(&c.complete.as_ref()?.list, lay, x, y)
 }
 

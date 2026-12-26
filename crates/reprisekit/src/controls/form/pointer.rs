@@ -578,8 +578,8 @@ impl Form {
     }
 
     fn click_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
-        if let Some(Hit { part: Part::Completion(row), .. }) = hit {
-            return self.take_completion(row);
+        if let Some(Hit { part: Part::Completion(on), .. }) = hit {
+            return self.press_completion(on);
         }
         // A press anywhere else closes the completion's list, then goes on.
         let closed = self.close_completion();

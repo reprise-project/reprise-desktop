@@ -440,8 +440,8 @@ impl Explorer {
     /// the list.
     pub(crate) fn terms_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let lay = self.terms_layout(ctx)?;
-        let row = droplist::list_hit(&self.terms.list, &lay, x, y)?;
-        if let Some(i) = row {
+        let on = droplist::list_hit(&self.terms.list, &lay, x, y)?;
+        if let Some(i) = on.row() {
             self.terms.take(&mut self.navrow.search.edit, i);
         }
         Some(Reply::redraw())

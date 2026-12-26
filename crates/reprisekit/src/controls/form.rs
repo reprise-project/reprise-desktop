@@ -10,6 +10,7 @@ use crate::controls::arrange;
 use crate::controls::calendar::{self, Calendar};
 use crate::controls::colorbutton::ColorButton;
 use crate::controls::combo::{self, Combo};
+use crate::controls::droplist;
 use crate::controls::formscroll::FormScroll;
 use crate::controls::hotkey::HotKey;
 use crate::controls::iconlist;
@@ -622,8 +623,7 @@ pub enum Part {
         tile: usize,
         at: (i32, i32),
     },
-    /// A row of the path completion list, or `None` on its frame or scrollbar.
-    Completion(Option<usize>),
+    Completion(droplist::Hit),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
