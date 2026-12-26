@@ -219,7 +219,7 @@ impl State {
         // A balloon's reply field sits on the overlay layer: its edit menu goes there too.
         let layer = match kind {
             MenuKind::Edit { editor: crate::caret::Editor::NotifyReply } => self.layers.overlay,
-            MenuKind::LockPower(_) => self.layers.lock,
+            MenuKind::LockPower { .. } => self.layers.lock,
             _ => self.layers.menu,
         };
         let scene = &mut self.scene;

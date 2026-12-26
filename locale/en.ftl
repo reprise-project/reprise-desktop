@@ -17,6 +17,8 @@ pow-act-on-stand-by = put the computer on stand by
 pow-act-on-hibernate = hibernate the computer
 # $title names the action, as in Turn Off Computer; $reason is a sentence.
 pow-lock-refused = { $title }: { $reason }
+# The heading of the menu that the lock screen's Restart and Turn Off open before they lose work.
+pow-lock-unsaved = Programs with unsaved work are open
 pow-lock-failed = An error stopped it.
 pow-not-allowed = You are not allowed to { $action }.
 pow-unsupported = This computer does not support it.
