@@ -774,7 +774,7 @@ mod tests {
             default,
         };
         let items = vec![node(1, "Disable", false), node(2, "Status", true)];
-        events.emit(TrayEvent::MenuLayout { id: "net".into(), parent: 0, items });
+        events.emit(TrayEvent::MenuLayout { id: "net".into(), parent: 0, items: Some(items) });
         poke(&mut h);
         let lit = (h.state.menus.first()).and_then(|m| m.hovered.map(|i| m.items[i].clone()));
         assert!(

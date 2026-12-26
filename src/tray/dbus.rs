@@ -913,14 +913,13 @@ impl Loop {
                 }
             }
             TrayCommand::GetLayout { id, parent } => {
-                // The main loop waits on this: an unreachable item or unreadable menu answers with
-                // an empty list rather than with silence.
+                // The main loop waits on this, also when nothing was read.
                 let p = peer(&id);
                 let (conn, events) = (self.conn.clone(), self.kept.events.clone());
                 self.spawn(async move {
                     let items = match p {
-                        Some(p) => get_layout(&conn, &p, parent).await.unwrap_or_default(),
-                        None => Vec::new(),
+                        Some(p) => get_layout(&conn, &p, parent).await,
+                        None => None,
                     };
                     events.emit(TrayEvent::MenuLayout { id, parent, items });
                 });

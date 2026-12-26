@@ -136,7 +136,8 @@ pub enum TrayEvent {
     MenuLayout {
         id: String,
         parent: i32,
-        items: Vec<MenuNode>,
+        /// None when the menu could not be read.
+        items: Option<Vec<MenuNode>>,
     },
     /// This item, which has a menu, has no `Activate` method for the click it was sent.
     NoActivate(String),
