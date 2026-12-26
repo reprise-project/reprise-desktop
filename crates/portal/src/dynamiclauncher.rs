@@ -166,6 +166,7 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
             icon: ask.icon.clone(),
         }),
         opens: false,
+        tells: false,
         asked_by: None,
     }
 }

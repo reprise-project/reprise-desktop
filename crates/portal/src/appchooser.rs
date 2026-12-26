@@ -71,7 +71,7 @@ impl AppChooser {
             let Some((path, input)) = no_program(&options, reprisefs::wine::entry) else {
                 return Ok((crate::RESPONSE_OTHER, HashMap::new()));
             };
-            let (file, appimage) = (path.clone(), is_appimage(&options));
+            let appimage = path.clone().filter(|_| is_appimage(&options));
             let owner = (&self.link, parent_window.as_str());
             let (pick, token) = crate::with_owned_request(
                 server,
@@ -82,7 +82,7 @@ impl AppChooser {
                 crate::OnLeave::Stay,
                 move |parent, from, cancel| {
                     let mut input = crate::access::Input { parent, asked_by: Some(from), ..input };
-                    if appimage {
+                    if let Some(file) = appimage {
                         input = offering(&file, input);
                     }
                     let out = crate::access::ask(&input, None, cancel);
@@ -90,7 +90,7 @@ impl AppChooser {
                 },
             )
             .await?;
-            if let Some(flag) = pick.flag() {
+            if let Some((flag, path)) = pick.flag().zip(path) {
                 start_explorer(flag, &path, token.as_deref());
             }
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
@@ -170,17 +170,19 @@ impl Input {
     }
 }
 
-/// The box for a file no program opens, and the file its buttons act on; None for a link. The
-/// portal never starts the file, not for Run ([`offering`]) either: Explorer asks before it runs
-/// one ([`reprisefs::wine::entry`]).
+/// The file, None for a link, is what the buttons act on. The portal never starts it, not for Run
+/// ([`offering`]) either: Explorer asks before it runs one ([`reprisefs::wine::entry`]).
 fn no_program(
     options: &HashMap<String, Variant<'_>>,
     wine: impl FnOnce() -> Option<reprisefs::apps::AppEntry>,
-) -> Option<(PathBuf, crate::access::Input)> {
+) -> Option<(Option<PathBuf>, crate::access::Input)> {
     let input = Input::from_call(None, Vec::new(), options);
     let Some(Variant::Str(uri)) = options.get("uri") else {
         return None;
     };
+    if input.link {
+        return Some((None, no_program_for_link(uri, &input)));
+    }
     let path = reprisefs::dropdata::file_uri_path(uri)?;
     let runs = is_appimage(options)
         || (input.content_type.as_deref())
@@ -200,7 +202,25 @@ fn no_program(
         opens: true,
         ..Default::default()
     };
-    Some((path, ask))
+    Some((Some(path), ask))
+}
+
+fn no_program_for_link(uri: &str, input: &Input) -> crate::access::Input {
+    let scheme = uri.split(':').next().unwrap_or_default().to_ascii_lowercase();
+    let link = input.file.as_str();
+    crate::access::Input {
+        modal: true,
+        title: tr!("noprogram-link-title"),
+        subtitle: tr!("noprogram-link-prompt", scheme = shown_name(&scheme)),
+        body: match input.host.as_str() {
+            "" => tr!("noprogram-link-body", link = link),
+            host => tr!("noprogram-web-link-body", link = link, host = host),
+        },
+        icon: Some("dialog-information".into()),
+        deny_label: Some(tr!("noprogram-close")),
+        tells: true,
+        ..Default::default()
+    }
 }
 
 /// The longest file name the box shows whole.
@@ -382,7 +402,7 @@ mod tests {
             reprisefs::apps::parse_desktop(text, &"reprise-wine.desktop".parse().unwrap())
         };
         let (path, ask) = no_program(&app, || None).unwrap();
-        assert_eq!(path, Path::new("/home/u/Downloads/My App.AppImage"));
+        assert_eq!(path.as_deref(), Some(Path::new("/home/u/Downloads/My App.AppImage")));
         assert!(ask.subtitle.contains("My App.AppImage"));
         assert_eq!(ask.body, tr!("noprogram-runs"));
         assert!(ask.opens, "Show in Folder opens Explorer in front");
@@ -393,8 +413,37 @@ mod tests {
         assert_eq!(ask.body, tr!("noprogram-body"), "no Wine to run it");
         let (_, ask) = no_program(&options("file:///x/a.xyz", "application/x-xyz"), wine).unwrap();
         assert_eq!(ask.body, tr!("noprogram-body"));
-        assert!(no_program(&options("xyz://a/b", "x-scheme-handler/xyz"), wine).is_none());
         assert!(no_program(&HashMap::new(), wine).is_none());
+    }
+
+    fn link_box(uri: &str) -> crate::access::Input {
+        let options = HashMap::from([("uri".to_string(), Variant::from(uri))]);
+        let (file, ask) = no_program(&options, || None).unwrap();
+        assert_eq!(file, None, "no button starts Explorer");
+        ask
+    }
+
+    #[test]
+    fn a_link_no_program_opens_gets_a_box_that_shows_it_whole_and_only_closes() {
+        let ask = link_box("Magnet:?xt=urn:btih:abc&dn=a%20b");
+        assert_eq!(ask.subtitle, "No installed program opens magnet links.");
+        assert_eq!(
+            ask.body,
+            "Magnet:?xt=urn:btih:abc&dn=a%20b\n\n\
+             Install a program for this kind of link, then click the link again."
+        );
+        let web = link_box("https://bank.example:x@evil.example/");
+        assert!(web.body.contains("\nOpens: evil.example\n"), "{}", web.body);
+        let long = link_box(&format!("{}:{}", "s".repeat(4000), "x".repeat(4000)));
+        for ask in [ask, web, long] {
+            let over = crate::dialog::overflows(|theme, text| {
+                let form = crate::access::build_form(&ask, text, theme.fonts.size_px, theme.text).0;
+                assert!(form.item("allow").is_none() && form.item("deny").is_some());
+                assert!(!form.lines("body").unwrap().last().unwrap().ends_with("..."));
+                form
+            });
+            assert!(over.is_empty(), "{}", over.join("\n"));
+        }
     }
 
     fn boxed(path: &Path, content_type: &str) -> crate::access::Input {
@@ -405,7 +454,7 @@ mod tests {
         ]);
         let (path, ask) = no_program(&options, || None).unwrap();
         match is_appimage(&options) {
-            true => offering(&path, ask),
+            true => offering(&path.unwrap(), ask),
             false => ask,
         }
     }

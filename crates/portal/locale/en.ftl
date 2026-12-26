@@ -129,7 +129,7 @@ chooser-all-files = All Files
 # A program's extra choice in the file dialog, a label before its list; $label is the program's text.
 choice-label = { $label }:
 
-## The box for a file no program opens
+## The box for a file or link no program opens
 noprogram-title = Open File
 noprogram-prompt = No installed program opens { $file }.
 # An AppImage, a program in one file, or a file Wine runs.
@@ -137,6 +137,19 @@ noprogram-runs = It is a program itself. To run it, open its folder and double-c
 # An AppImage the box can run or add to the Start menu.
 noprogram-appimage = It is a program itself. You can run it, add it to the Start menu or show it in its folder.
 noprogram-body = Its folder shows the file. To choose a program for it, right-click it there and pick Open With.
+noprogram-link-title = Open Link
+# $scheme is the link's kind, such as magnet or zoommtg.
+noprogram-link-prompt = No installed program opens { $scheme } links.
+noprogram-link-body =
+    { $link }
+
+    Install a program for this kind of link, then click the link again.
+# $host is the website a web link leads to.
+noprogram-web-link-body =
+    { $link }
+    Opens: { $host }
+
+    Install a program for this kind of link, then click the link again.
 # An underscore comes before the access key. One box can show all four buttons, so the four keys
 # must differ.
 noprogram-show = _Show in Folder
