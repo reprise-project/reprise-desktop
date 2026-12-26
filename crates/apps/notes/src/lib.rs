@@ -374,7 +374,7 @@ impl Notes {
         if !n.asks.is_empty() {
             return Reply::none();
         }
-        self.ask(win, Ask::Delete, tr!("confirm-delete"), 0);
+        self.ask(win, Ask::Delete, tr!("confirm-delete"), 1);
         Reply::redraw_all()
     }
 
