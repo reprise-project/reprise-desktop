@@ -342,7 +342,7 @@ impl TaskMgr {
 
     pub(crate) fn conn_process(&self) -> Option<&ProcRow> {
         let (pid, start) = self.selected_conn()?.conn.owner?;
-        (self.proc_rows.iter()).find(|p| p.pid == pid && p.start == start)
+        (self.snap.procs.iter()).find(|p| p.pid == pid && p.start == start)
     }
 
     pub(crate) fn sort_net(&mut self, i: usize) {

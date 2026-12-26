@@ -698,6 +698,9 @@ impl TaskMgr {
         };
         self.tabs.open = Page::ALL.iter().position(|p| *p == Page::Processes).unwrap_or(1);
         self.page_shown();
+        if !self.proc_rows.iter().any(|p| p.pid == pid) {
+            self.show_all_users(true);
+        }
         let at = self.proc_rows.iter().position(|p| p.pid == pid);
         if let Some(r) = pages::layout(self, ctx).list {
             self.procs.select(at, r, ctx);
@@ -1274,6 +1277,12 @@ impl TaskMgr {
         self.procs.view.top = self.procs.view.top.min(n.saturating_sub(1));
     }
 
+    fn show_all_users(&mut self, on: bool) {
+        self.all_users = on;
+        self.send(worker::Cmd::KernelDisk(on));
+        self.refresh_procs();
+    }
+
     fn selected_proc(&self) -> Option<&ProcRow> {
         if self.page() != Page::Applications {
             return self.procs.selected().and_then(|i| self.proc_rows.get(i));
@@ -1710,9 +1719,7 @@ impl TaskMgr {
             form::Event::Pressed(pages::NEW_TASK) => self.act(Act::NewTask, ctx),
             form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(),
             form::Event::Changed(pages::ALL_USERS) => {
-                self.all_users = self.form.checked(pages::ALL_USERS).unwrap_or(false);
-                self.send(worker::Cmd::KernelDisk(self.all_users));
-                self.refresh_procs();
+                self.show_all_users(self.form.checked(pages::ALL_USERS).unwrap_or(false));
                 Reply::redraw()
             }
             form::Event::Pressed(pages::START) => self.service_verb(Verb::Start),
