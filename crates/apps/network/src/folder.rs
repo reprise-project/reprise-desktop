@@ -116,7 +116,8 @@ pub enum Outcome {
     OpenStatus(String),
     /// The TCP/IP sheet of the device's profile.
     DeviceProperties(String),
-    Toggle(String),
+    Disable(String),
+    Enable(String),
     Repair(String),
     ViewWireless(String),
     VpnUp(String),
@@ -195,8 +196,12 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 return (Vec::new(), Vec::new());
             };
             let live = d.managed;
+            let (verb, power): (_, fn(String) -> Outcome) = match live {
+                true => (tr!("folder-disable"), Outcome::Disable),
+                false => (tr!("folder-enable"), Outcome::Enable),
+            };
             let mut items = vec![
-                item(&if live { tr!("folder-disable") } else { tr!("folder-enable") }, true),
+                item(&verb, true),
                 item(&tr!("folder-status"), live),
                 item(&tr!("folder-repair"), live),
                 MenuItem::Separator,
@@ -204,7 +209,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 item(&tr!("folder-properties"), live),
             ];
             let mut actions = vec![
-                Some(Outcome::Toggle(path.clone())),
+                Some(power(path.clone())),
                 live.then(|| Outcome::OpenStatus(path.clone())),
                 live.then(|| Outcome::Repair(path.clone())),
                 None,
@@ -282,11 +287,10 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
                 return t;
             };
             let (live, p) = (d.managed, || path.clone());
-            let toggle = match live {
-                true => tr!("folder-task-disable"),
-                false => tr!("folder-task-enable"),
-            };
-            t.push((toggle, Some(Outcome::Toggle(p()))));
+            t.push(match live {
+                true => (tr!("folder-task-disable"), Some(Outcome::Disable(p()))),
+                false => (tr!("folder-task-enable"), Some(Outcome::Enable(p()))),
+            });
             t.push((tr!("folder-task-repair"), on(live, Outcome::Repair(p()))));
             if d.kind == nm::Kind::Wifi {
                 t.push((tr!("folder-task-wireless"), on(live, Outcome::ViewWireless(p()))));
@@ -1099,7 +1103,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![
-                Some(Outcome::Toggle("/dev/1".into())),
+                Some(Outcome::Disable("/dev/1".into())),
                 Some(Outcome::OpenStatus("/dev/1".into())),
                 Some(Outcome::Repair("/dev/1".into())),
                 None,
@@ -1259,7 +1263,7 @@ mod tests {
         assert!(f.popup.is_some(), "the menu is open");
         let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
-        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Toggle("/dev/2".into()));
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Disable("/dev/2".into()));
         assert!(f.popup.is_none(), "picking a row closes the menu");
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         assert_eq!(f.key(&key(keysym::ESCAPE), &s, &ctx), Outcome::Redraw);
@@ -1291,7 +1295,7 @@ mod tests {
         assert_eq!(picked(&f), None, "F10 alone opens no menu");
         assert_eq!(f.key(&key(keysym::F10, true), &s, &ctx), Outcome::Redraw);
         assert_eq!(picked(&f), Some(Some(0)), "Shift+F10 picks the first row");
-        assert_eq!(f.key(&key(keysym::RETURN, false), &s, &ctx), Outcome::Toggle("/dev/2".into()));
+        assert_eq!(f.key(&key(keysym::RETURN, false), &s, &ctx), Outcome::Disable("/dev/2".into()));
         assert_eq!(f.key(&key(keysym::MENU, false), &s, &ctx), Outcome::Redraw);
         assert_eq!(picked(&f), Some(Some(0)), "the Menu key picks the first row");
         f.key(&key(keysym::ESCAPE, false), &s, &ctx);
@@ -1558,7 +1562,7 @@ mod tests {
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx)
         };
         let dev = || "/dev/1".to_string();
-        assert_eq!(click(&mut f, OWN), Outcome::Toggle(dev()));
+        assert_eq!(click(&mut f, OWN), Outcome::Disable(dev()));
         assert_eq!(click(&mut f, OWN + 1), Outcome::Repair(dev()));
         assert_eq!(click(&mut f, OWN + 3), Outcome::OpenStatus(dev()));
         assert_eq!(click(&mut f, OWN + 4), Outcome::DeviceProperties(dev()));

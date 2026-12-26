@@ -185,7 +185,7 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     let (x, y) = mid(cl.items[1].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
     let (out, _) = f.shell_pointer(&release(x, y), &s, &ctx);
-    assert_eq!(out, Some(Outcome::Toggle("/dev/1".into())));
+    assert_eq!(out, Some(Outcome::Disable("/dev/1".into())));
     select(&mut f, Some(2));
     let cl = f.cmdbar_layout(sl.command, &ctx);
     let (x, y) = mid(cl.items[0].main);
@@ -452,7 +452,7 @@ fn alt_o_opens_organize_and_disable_keeps_its_own_letter() {
     f.key(&alt('o'), &s, &ctx);
     assert!(f.popup.is_some(), "Organize opens");
     f.popup_step(Step::Closed, &s);
-    assert_eq!(f.key(&alt('b'), &s, &ctx), Outcome::Toggle("/dev/1".into()));
+    assert_eq!(f.key(&alt('b'), &s, &ctx), Outcome::Disable("/dev/1".into()));
 }
 
 #[test]

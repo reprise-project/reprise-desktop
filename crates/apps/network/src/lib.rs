@@ -300,14 +300,6 @@ impl NetApp {
         }
     }
 
-    fn toggle(&mut self, path: &str) {
-        match self.snapshot.devices.iter().find(|d| d.path == path) {
-            Some(d) if d.managed => self.send(nm::Cmd::Disable(path.into())),
-            Some(_) => self.send(nm::Cmd::Enable(path.into())),
-            None => {}
-        }
-    }
-
     /// A sheet already showing `path` stays. One that was open comes back as the window to raise,
     /// since it is already mapped.
     fn open_status(&mut self, path: &str) -> Option<WinId> {
@@ -898,11 +890,8 @@ impl NetApp {
                         shown = Some(CHOOSER);
                     }
                 }
-                tray::TrayMsg::Toggle => {
-                    if let Some(p) = self.primary_path() {
-                        self.toggle(&p);
-                    }
-                }
+                tray::TrayMsg::Disable(p) => self.send(nm::Cmd::Disable(p)),
+                tray::TrayMsg::Enable(p) => self.send(nm::Cmd::Enable(p)),
                 tray::TrayMsg::Repair => {
                     if let Some(p) = self.primary_path() {
                         self.send(nm::Cmd::Repair(p));
@@ -1020,8 +1009,12 @@ impl NetApp {
             folder::Outcome::ViewWireless(p) => {
                 Reply { raise: self.open_chooser(&p), ..Reply::redraw_all() }
             }
-            folder::Outcome::Toggle(p) => {
-                self.toggle(&p);
+            folder::Outcome::Disable(p) => {
+                self.send(nm::Cmd::Disable(p));
+                Reply::redraw()
+            }
+            folder::Outcome::Enable(p) => {
+                self.send(nm::Cmd::Enable(p));
                 Reply::redraw()
             }
             folder::Outcome::Repair(p) => {
@@ -1417,9 +1410,7 @@ impl NetApp {
             c.fit(ctx);
             match ev {
                 Event::CloseRequest => chooser::Outcome::Close,
-                Event::Key(k) => {
-                    c.menu_key(&k, ctx).unwrap_or_else(|| c.key(&k, &ctx.theme.controls()))
-                }
+                Event::Key(k) => c.menu_key(&k, ctx).unwrap_or_else(|| c.key(&k, ctx)),
                 Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
                     c.press(ctx.theme.metrics.click(x, y, time), button, ctx)
                 }
@@ -1455,6 +1446,15 @@ impl NetApp {
             chooser::Outcome::Rescan => {
                 self.send(nm::Cmd::Rescan(device));
                 Reply::redraw()
+            }
+            chooser::Outcome::CreateHotspot => {
+                Reply { raise: self.open_hotspot(&device), ..Reply::redraw_all() }
+            }
+            chooser::Outcome::Connections => {
+                // The list would stand over the folder, as its child.
+                self.close_chooser();
+                let was_hidden = std::mem::replace(&mut self.hidden, false);
+                Reply { raise: (!was_hidden).then_some(repriseapp::MAIN), ..Reply::redraw_all() }
             }
             chooser::Outcome::Disconnect => {
                 self.send(nm::Cmd::Disconnect(device));
@@ -1602,7 +1602,7 @@ impl NetApp {
             status::Outcome::None => Reply::none(),
             status::Outcome::Redraw => Reply::redraw(),
             status::Outcome::Disable => {
-                self.toggle(&device);
+                self.send(nm::Cmd::Disable(device));
                 Reply::redraw()
             }
             status::Outcome::Repair => {
@@ -3915,6 +3915,21 @@ mod tests {
             .unwrap();
         assert_eq!(app.wake().activate, Some((HOTSPOT, handoff)));
         assert_eq!(dialog(&app), typed, "and so from the tray");
+    }
+
+    #[test]
+    fn the_wireless_lists_links_open_the_hotspot_dialog_and_the_folder() {
+        let snapshot = radios(&["/dev/1", "/dev/2"]);
+        let mut app = NetApp { hidden: true, snapshot, ..NetApp::default() };
+        app.open_chooser("/dev/2");
+        app.chooser_outcome(chooser::Outcome::CreateHotspot);
+        assert_eq!(app.hotspot.as_ref().map(|d| d.device.as_str()), Some("/dev/2"));
+        let reply = app.chooser_outcome(chooser::Outcome::Connections);
+        assert_eq!((app.hidden, reply.raise), (false, None), "a hidden folder shows");
+        assert!(app.chooser.is_none(), "in place of the list");
+        app.open_chooser("/dev/2");
+        let reply = app.chooser_outcome(chooser::Outcome::Connections);
+        assert_eq!(reply.raise, Some(repriseapp::MAIN), "an open one comes forward");
     }
 
     #[test]
