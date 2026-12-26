@@ -273,7 +273,6 @@ pub fn step(state: &mut State, now: Instant) -> bool {
 mod tests {
     use super::*;
     use crate::harness::keys::*;
-    use std::sync::Arc;
 
     fn shape() -> TaskbarShape {
         TaskbarShape::CLASSIC
@@ -375,10 +374,6 @@ mod tests {
             path: "/StatusNotifierItem".into(),
             title: id.into(),
             tooltip: String::new(),
-            icon_name: None,
-            icon_theme_path: None,
-            pixmaps: Arc::from([]),
-            named: Arc::from([]),
             menu_path: None,
             passive: true,
             pid: None,

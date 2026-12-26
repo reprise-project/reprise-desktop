@@ -9,7 +9,6 @@ use reprisefs::apps::AppEntry;
 use reprisefs::confined::Confined;
 use reprisefs::names::shown_line;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
-use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -53,11 +52,7 @@ pub(super) async fn decode_names(
     item: &mut TrayItem,
     sizes: &[i32],
 ) -> bool {
-    let names = [
-        named(&item.icon_name, &item.pixmaps),
-        named(&item.attention.name, &item.attention.pixmaps),
-        named(&item.overlay.name, &item.overlay.pixmaps),
-    ];
+    let names = item.icons().map(|i| i.wanted().map(String::from));
     let decoded = match names.iter().all(Option::is_none) {
         true => Default::default(),
         false => {
@@ -73,15 +68,10 @@ pub(super) async fn decode_names(
             }
         }
     };
-    let [main, attention, overlay] = decoded.map(Arc::from);
-    item.named = main;
-    item.attention.named = attention;
-    item.overlay.named = overlay;
+    for (icon, named) in item.icons_mut().into_iter().zip(decoded) {
+        icon.named = named.into();
+    }
     true
-}
-
-pub(super) fn named(name: &Option<String>, pixmaps: &[IconSource]) -> Option<String> {
-    name.clone().filter(|_| pixmaps.is_empty())
 }
 
 /// The name keys the icon cache, so the `PATH_MAX` cap bounds it.
@@ -218,41 +208,29 @@ async fn read_item(
             false => NoItem::NotServed,
         });
     }
-    let (title, icon_name, menu) = (title.ok(), icon_name.ok(), menu.ok());
-    let pixmaps = pixmaps.ok();
-    let pixmaps = pixmaps_of(&pixmaps);
+    let (title, icon_name, pixmaps, menu) = (title.ok(), icon_name.ok(), pixmaps.ok(), menu.ok());
     let tip = tip
         .as_ref()
         .and_then(|b| b.deserialize::<as_variant::Deserialize<ToolTip>>().ok())
         .map(|v| v.0);
     // After the properties, so a size change during the read counts.
     let sizes = lock(&kept.sizes).clone();
-    let pixmaps: Arc<[IconSource]> = item_pixmaps(&pixmaps.unwrap_or_default(), &sizes).into();
-    let attention = ItemIcon {
-        name: icon_ref(attention_name),
-        pixmaps: item_pixmaps(&pixmaps_of(&attention_pixmaps).unwrap_or_default(), &sizes).into(),
+    let decoded = |name, pixmaps| ItemIcon {
+        name: icon_ref(name),
+        pixmaps: item_pixmaps(&pixmaps_of(pixmaps).unwrap_or_default(), &sizes).into(),
         named: Arc::from([]),
     };
-    let overlay = ItemIcon {
-        name: icon_ref(overlay_name),
-        pixmaps: item_pixmaps(&pixmaps_of(&overlay_pixmaps).unwrap_or_default(), &sizes).into(),
-        named: Arc::from([]),
-    };
-    let icon_name = icon_ref(icon_name);
-    let has_names = [
-        named(&icon_name, &pixmaps),
-        named(&attention.name, &attention.pixmaps),
-        named(&overlay.name, &overlay.pixmaps),
-    ]
-    .iter()
-    .any(Option::is_some);
+    let icon = decoded(icon_name, &pixmaps);
+    let attention = decoded(attention_name, &attention_pixmaps);
+    let overlay = decoded(overlay_name, &overlay_pixmaps);
+    let has_names = [&icon, &attention, &overlay].iter().any(|i| i.wanted().is_some());
     // A sandboxed app's item goes under its own app, whatever `Id` and `Title` say.
     let (key, title, files, saved_icon) = match &identity {
         AppIdentity::Host { .. } => {
             let program = pid.and_then(program_name);
             let key = item_key(sni_id.as_deref(), program.as_deref(), title.as_deref(), bus);
             let title = host_title(title, sni_id.as_deref(), program.as_deref(), &apps);
-            (key, title, IconFiles::Host, icon_name.clone())
+            (key, title, IconFiles::Host, icon.name.clone())
         }
         AppIdentity::Sandboxed { app_id } => {
             let entry = super::notifications::desktop_entry(&apps, app_id);
@@ -276,11 +254,9 @@ async fn read_item(
         path: path.to_string(),
         title,
         tooltip,
-        icon_name,
+        icon,
         icon_theme_path: icon_ref(theme_path).map(PathBuf::from),
         saved_icon,
-        pixmaps,
-        named: Arc::from([]),
         menu_path: menu.map(|p| p.as_str().to_string()).filter(|p| p != "/"),
         is_menu: is_menu == Some(true),
         passive: status.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("Passive")),

@@ -11,7 +11,7 @@ use super::watcher::{
 use super::*;
 use crate::launcherentry::Msg;
 use crate::tray::{
-    DEFAULT_PROP, IconFiles, MenuNode, NOTIFY_SIZES, Notification, item_pixmaps, notify,
+    DEFAULT_PROP, IconFiles, ItemIcon, MenuNode, NOTIFY_SIZES, Notification, item_pixmaps, notify,
 };
 use repriseaudio::sounds::Sound;
 use reprisebus::launcher;
@@ -370,10 +370,8 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
         path: "/StatusNotifierItem".into(),
         title: String::new(),
         tooltip: String::new(),
-        icon_name: Some("peer".into()),
+        icon: ItemIcon { name: Some("peer".into()), ..Default::default() },
         icon_theme_path: Some(dir.clone()),
-        pixmaps: Arc::from([]),
-        named: Arc::from([]),
         menu_path: None,
         passive: false,
         pid: None,
@@ -384,9 +382,9 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
         zbus::block_on(decode_names(&icons, IconFiles::Host, item, &drawn));
     };
     decode(&mut item);
-    let sizes: Vec<(u32, u32)> = item.named.iter().map(|s| (s.width, s.height)).collect();
+    let sizes: Vec<(u32, u32)> = item.icon.named.iter().map(|s| (s.width, s.height)).collect();
     assert_eq!(sizes, [(16, 16), (24, 24), (32, 32), (48, 48)]);
-    let at24 = crate::tray::closest(&item.named, 24).unwrap();
+    let at24 = crate::tray::closest(&item.icon.named, 24).unwrap();
     assert_eq!(at24.get(12, 12), 0xFF00_00FF);
 
     item.attention.name = Some("peer".into());
@@ -395,13 +393,13 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     assert_eq!(item.attention.named.len(), drawn.len(), "the attention name decodes too");
     assert_eq!(item.overlay.named.len(), drawn.len(), "and the overlay's");
 
-    item.pixmaps = item_pixmaps(&[(1, 1, &[255u8, 255, 0, 0][..])], &drawn).into();
+    item.icon.pixmaps = item_pixmaps(&[(1, 1, &[255u8, 255, 0, 0][..])], &drawn).into();
     decode(&mut item);
-    assert!(item.named.is_empty(), "pixmaps stand in for the name");
-    item.pixmaps = Arc::from([]);
-    item.icon_name = Some("absent".into());
+    assert!(item.icon.named.is_empty(), "pixmaps stand in for the name");
+    item.icon.pixmaps = Arc::from([]);
+    item.icon.name = Some("absent".into());
     decode(&mut item);
-    assert!(item.named.is_empty());
+    assert!(item.icon.named.is_empty());
 }
 
 /// One ARGB colour, as `IconPixmap` sends it.
@@ -415,8 +413,8 @@ fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_as_its_badge
     let (red, green, blue) =
         (solid(16, 0xFFFF_0000), solid(16, 0xFF00_FF00), solid(16, 0xFF00_00FF));
     let set = |px: &[u8]| -> Arc<[IconSource]> { item_pixmaps(&[(16, 16, px)], &drawn).into() };
-    let mut item =
-        TrayItem { id: ":1.5/StatusNotifierItem".into(), pixmaps: set(&red), ..Default::default() };
+    let mut item = TrayItem { id: ":1.5/StatusNotifierItem".into(), ..Default::default() };
+    item.icon.pixmaps = set(&red);
     item.attention.pixmaps = set(&green);
     let shown = |item: &TrayItem| crate::tray::icons::item_canvas(item, 16).unwrap();
     let at = |item: &TrayItem, x, y| shown(item).icon.get(x, y);
@@ -1914,7 +1912,7 @@ fn named_colour(
 ) -> (Option<u32>, TrayItem) {
     let naming = Naming { icon: icon.into(), theme_path: theme_path.into() };
     let item = served_item(bus, identities, naming);
-    let colour = crate::tray::closest(&item.named, 16).map(|c| c.get(8, 8));
+    let colour = crate::tray::closest(&item.icon.named, 16).map(|c| c.get(8, 8));
     (colour, item)
 }
 
@@ -2229,12 +2227,16 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
         let key = ":1.1/item".to_string();
         let shown = TrayItem {
             id: key.clone(),
-            icon_name: Some("chat".into()),
-            named: picture.clone(),
+            icon: ItemIcon {
+                name: Some("chat".into()),
+                named: picture.clone(),
+                ..Default::default()
+            },
             ..TrayItem::default()
         };
         lp.items.insert(key.clone(), shown.clone());
-        let undecoded = TrayItem { named: Arc::from([]), ..shown };
+        let mut undecoded = shown;
+        undecoded.icon.named = Arc::from([]);
         lp.fetch(":1.1".into(), "/item".into(), Duration::from_secs(60), false);
         let mut reads = 0;
         while let Some(id) = lp.fetching.get(&key).map(|f| f.id)
@@ -2244,7 +2246,7 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
             let item = Some(Box::new(undecoded.clone()));
             lp.fetched(key.clone(), id, item, false).await;
         }
-        (lp.items[&key].named.clone(), reads)
+        (lp.items[&key].icon.named.clone(), reads)
     });
     assert_eq!(named, picture, "the icons shown are kept");
     assert_eq!(reads, 2, "one read, then one read again");
@@ -2265,12 +2267,16 @@ fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
         let key = ":1.1/item".to_string();
         let shown = TrayItem {
             id: key.clone(),
-            icon_name: Some("online".into()),
-            named: picture.clone(),
+            icon: ItemIcon {
+                name: Some("online".into()),
+                named: picture.clone(),
+                ..Default::default()
+            },
             ..TrayItem::default()
         };
         lp.items.insert(key.clone(), shown.clone());
-        let away = TrayItem { icon_name: Some("away".into()), named: Arc::from([]), ..shown };
+        let icon = ItemIcon { name: Some("away".into()), ..Default::default() };
+        let away = TrayItem { icon, ..shown };
         lp.fetch(":1.1".into(), "/item".into(), Duration::from_secs(60), false);
         let mut reads = 0;
         while let Some(id) = lp.fetching.get(&key).map(|f| f.id)
@@ -2279,7 +2285,7 @@ fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
             reads += 1;
             lp.fetched(key.clone(), id, Some(Box::new(away.clone())), false).await;
         }
-        (lp.items[&key].named.clone(), reads)
+        (lp.items[&key].icon.named.clone(), reads)
     });
     assert!(named.is_empty(), "the old name's icon is not shown");
     assert_eq!(reads, 2, "one read, then one read again");

@@ -1141,16 +1141,10 @@ fn keep_named(item: &mut TrayItem, old: &TrayItem) {
     if item.icon_theme_path != old.icon_theme_path {
         return;
     }
-    if item::named(&item.icon_name, &item.pixmaps).is_some() && item.icon_name == old.icon_name {
-        item.named = old.named.clone();
-    }
-    let (new, was) = (&mut item.attention, &old.attention);
-    if item::named(&new.name, &new.pixmaps).is_some() && new.name == was.name {
-        new.named = was.named.clone();
-    }
-    let (new, was) = (&mut item.overlay, &old.overlay);
-    if item::named(&new.name, &new.pixmaps).is_some() && new.name == was.name {
-        new.named = was.named.clone();
+    for (new, was) in item.icons_mut().into_iter().zip(old.icons()) {
+        if new.wanted().is_some() && new.name == was.name {
+            new.named = was.named.clone();
+        }
     }
 }
 

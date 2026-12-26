@@ -274,18 +274,10 @@ pub fn sync_icon_sizes(state: &mut State) {
 /// The attention icon while the item needs attention, with the overlay at half the size as the
 /// badge.
 pub fn item_canvas(item: &TrayItem, px: i32) -> Option<TrayIcon> {
-    let attention = &item.attention;
-    let wants =
-        item.needs_attention && !(attention.pixmaps.is_empty() && attention.named.is_empty());
-    let (pixmaps, named) =
-        if wants { (&attention.pixmaps, &attention.named) } else { (&item.pixmaps, &item.named) };
-    let icon = closest(pixmaps, px).or_else(|| closest(named, px))?;
+    let attention = (item.needs_attention).then(|| item.attention.closest(px)).flatten();
+    let icon = attention.or_else(|| item.icon.closest(px))?;
     let side = px / 2;
-    let badge = (side > 0)
-        .then(|| {
-            closest(&item.overlay.pixmaps, side).or_else(|| closest(&item.overlay.named, side))
-        })
-        .flatten();
+    let badge = (side > 0).then(|| item.overlay.closest(side)).flatten();
     Some(TrayIcon { icon, badge })
 }
 

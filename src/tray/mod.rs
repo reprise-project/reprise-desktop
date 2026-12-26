@@ -66,13 +66,11 @@ pub struct TrayItem {
     pub title: String,
     /// The `ToolTip` title, or `Title` when the item has none. Empty means no tip.
     pub tooltip: String,
-    pub icon_name: Option<String>,
+    pub icon: ItemIcon,
     pub icon_theme_path: Option<PathBuf>,
-    /// What a Customize choice keeps as the item's icon: `icon_name` outside a sandbox, else the
+    /// What a Customize choice keeps as the item's icon: the name of `icon` outside a sandbox, else the
     /// app's desktop entry icon, so no path a sandbox named is read in a later session.
     pub saved_icon: Option<String>,
-    pub pixmaps: Arc<[IconSource]>,
-    pub named: Arc<[IconSource]>,
     pub menu_path: Option<String>,
     /// `ItemIsMenu`: a click opens its menu, as it has nothing to activate.
     pub is_menu: bool,
@@ -100,7 +98,7 @@ pub struct TrayItem {
     pub ours: bool,
 }
 
-/// A second icon an item names besides its own, decoded at the drawn sizes.
+/// One of the icons an item names, decoded at the drawn sizes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemIcon {
     pub name: Option<String>,
@@ -109,7 +107,26 @@ pub struct ItemIcon {
     pub named: Arc<[IconSource]>,
 }
 
+impl ItemIcon {
+    /// The name to decode; None when pixmaps stand in for it.
+    fn wanted(&self) -> Option<&str> {
+        self.name.as_deref().filter(|_| self.pixmaps.is_empty())
+    }
+
+    fn closest(&self, px: i32) -> Option<crate::raster::Canvas> {
+        closest(&self.pixmaps, px).or_else(|| closest(&self.named, px))
+    }
+}
+
 impl TrayItem {
+    fn icons(&self) -> [&ItemIcon; 3] {
+        [&self.icon, &self.attention, &self.overlay]
+    }
+
+    fn icons_mut(&mut self) -> [&mut ItemIcon; 3] {
+        [&mut self.icon, &mut self.attention, &mut self.overlay]
+    }
+
     pub fn name(&self) -> String {
         [&self.tooltip, &self.title, &self.key]
             .into_iter()
