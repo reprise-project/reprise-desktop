@@ -163,8 +163,9 @@ mod tests {
     }
 
     #[test]
-    fn the_box_fits_its_text() {
-        let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
+    fn the_box_fits_its_text_with_the_longest_name() {
+        let device = crate::bz::label(&"W".repeat(248), "AA:BB:CC:DD:EE:01");
+        let over = reprisekit::interfaces::form_overflows(|i, forms, text| {
             [
                 Ask::PinCode,
                 Ask::Passkey,
@@ -178,8 +179,14 @@ mod tests {
                 [false, true].map(|started| {
                     let name = format!("{ask:?} started={started}");
                     let req = AgentRequest::shown("/d/1", ask.clone());
-                    let d = PairDialog::new(req, "Pad", started, text, forms);
-                    (name, d.code.unwrap_or(d.form))
+                    let d = PairDialog::new(req, &device, started, text, forms);
+                    let form = d.code.unwrap_or(d.form);
+                    let buttons = |it: &&Item| it.id == OK || it.id == CANCEL;
+                    let ends =
+                        form.items.iter().filter(|it| !buttons(it)).map(|it| it.rect.bottom());
+                    let (low, top) = (ends.max().unwrap(), form.item(OK).unwrap().rect.y);
+                    assert!(low <= top, "{i:?} {name}: ends at {low}, the buttons start at {top}");
+                    (name, form)
                 })
             })
             .collect()

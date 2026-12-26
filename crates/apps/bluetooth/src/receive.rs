@@ -9,6 +9,7 @@ use reprisefs::apps::{AppEntry, MimeDb};
 use reprisefs::names;
 use reprisefs::program::Confirm;
 use reprisefs::props::Opening;
+use reprisekit::elide::cut_middle;
 use reprisekit::tr;
 
 use crate::bz::Offer;
@@ -29,10 +30,10 @@ pub const OPEN: usize = 0;
 /// Longest saved name in bytes, under the usual 255-byte limit with room for " (99)".
 const NAME_MAX: usize = 200;
 
-/// `offered` as one file name: separators, control and format characters (bidi marks) become
-/// `_`, leading dots and spaces go, and a name over [`NAME_MAX`] bytes keeps a short extension.
+/// `offered` as one file name of at most [`NAME_MAX`] bytes: separators, control and format
+/// characters become `_`, leading dots go, a run of spaces is one, a short extension stays.
 pub fn safe_name(offered: &str) -> String {
-    let clean: String = offered
+    let mut clean: Vec<char> = offered
         .chars()
         .map(|c| match c {
             '/' | '\\' => '_',
@@ -40,6 +41,8 @@ pub fn safe_name(offered: &str) -> String {
             c => c,
         })
         .collect();
+    clean.dedup_by(|c, last| c.is_whitespace() && last.is_whitespace());
+    let clean = String::from_iter(clean);
     let clean = clean.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
     if clean.is_empty() {
         return "file".into();
@@ -117,9 +120,13 @@ fn as_new_file(path: &Path) -> io::Result<()> {
     f.set_permissions(std::fs::Permissions::from_mode(0o666 & !reprisefs::ops::umask()))
 }
 
-/// [`safe_name`], cut to fit a line.
+/// A long one loses its middle, as the end tells the type of the file.
+fn shown(name: &str) -> String {
+    cut_middle(&names::shown_line(name, usize::MAX), 60, 17).into()
+}
+
 pub fn shown_offered(name: &str) -> String {
-    names::said_name(&safe_name(name))
+    shown(&safe_name(name))
 }
 
 pub fn prompt(o: &Offer) -> String {
@@ -137,7 +144,7 @@ pub fn prompt(o: &Offer) -> String {
 }
 
 fn said(path: &Path) -> String {
-    names::said_name(&real_name(path))
+    shown(&real_name(path))
 }
 
 /// `sender` is None for a file that waited for this start.
@@ -202,6 +209,7 @@ mod tests {
         assert_eq!(safe_name(". .profile"), "profile");
         assert_eq!(safe_name("invoice\u{202e}fdp.sh"), "invoice_fdp.sh");
         assert_eq!(safe_name("a\nb\0c"), "a_b_c");
+        assert_eq!(safe_name(&format!("holiday.jpg{}.exe", " ".repeat(50))), "holiday.jpg .exe");
         for empty in ["", ".", "..", "...", "   ", " ..", ". ."] {
             assert_eq!(safe_name(empty), "file", "{empty:?}");
         }
@@ -298,8 +306,11 @@ mod tests {
             "Pixel (AA:BB:CC:DD:EE:01) wants to send you a file.\n\nFile: holiday.jpg\n\
              Size: 2.39 MB\n\nAccepted files are saved in your Downloads folder."
         );
-        let no_size = Offer { size: None, ..o };
-        assert!(!prompt(&no_size).contains("Size"));
+        let long = Offer { size: None, name: format!("{}.jpg.exe", "holiday".repeat(9)), ..o };
+        let said = prompt(&long);
+        assert!(!said.contains("Size"));
+        let name = "holidayholidayholidayholidayholidayholid...ayholiday.jpg.exe";
+        assert!(said.contains(&format!("\nFile: {name}\n")), "{said}");
     }
 
     fn entry(id: &str, exec: &str, mime: &str) -> AppEntry {
@@ -387,6 +398,7 @@ mod tests {
         let (_, body) = kept(Path::new("/c/.reprise-session0-transfer0-17-a-b.jpg"), "Full.");
         assert!(body.starts_with("a-b.jpg was received"), "{body}");
         let (_, body) = not_received(&"x".repeat(100), "Pixel");
-        assert!(body.starts_with(&format!("{}...", "x".repeat(57))), "{body}");
+        let name = format!("{}...{} from Pixel", "x".repeat(40), "x".repeat(17));
+        assert!(body.starts_with(&name), "{body}");
     }
 }

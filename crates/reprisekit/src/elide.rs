@@ -1,7 +1,7 @@
 //! Text cut to a number of chars for a title or a label.
 
 use crate::text::first_graphemes;
-use crate::textedit::words::cluster_floor;
+use crate::textedit::words::{cluster_ceil, cluster_floor};
 use std::borrow::Cow;
 
 /// `text` whole when it has at most `n` grapheme clusters, else fewer and "...", `n` in all.
@@ -25,6 +25,18 @@ pub fn shorten(mut s: String, max: usize) -> String {
         s.shrink_to_fit();
     }
     s
+}
+
+/// `s` whole when it has at most `max` chars, else without its middle, "..." in its place and at
+/// most `end` chars after that: what tells a file's type or a link's host stays.
+pub fn cut_middle(s: &str, max: usize, end: usize) -> Cow<'_, str> {
+    let n = s.chars().count();
+    if n <= max {
+        return s.into();
+    }
+    let at = |n| s.char_indices().nth(n).map_or(s.len(), |(i, _)| i);
+    let start = &s[..cluster_floor(s, at(max - end - 3))];
+    format!("{start}...{}", &s[cluster_ceil(s, at(n - end))..]).into()
 }
 
 /// The byte offset where the word `cut` would split starts, when that leaves text before it and
@@ -57,6 +69,19 @@ mod tests {
             assert_eq!(cut_to(text, n), want);
         }
         assert_eq!(shorten(three, 12), format!("{family}..."));
+    }
+
+    #[test]
+    fn a_text_cut_in_its_middle_keeps_its_end_and_whole_emoji() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        for (text, want) in [
+            ("holiday.jpg", "holiday.jpg"),
+            ("holidays.jpg", "holi....jpg"),
+            (&format!("ab{family}xyz.jpg"), "ab....jpg"),
+            (&format!("abcdefgh{family}jpg"), "abcd...jpg"),
+        ] {
+            assert_eq!(cut_middle(text, 11, 4), want);
+        }
     }
 
     #[test]
