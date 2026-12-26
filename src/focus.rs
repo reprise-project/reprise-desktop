@@ -394,17 +394,16 @@ impl State {
     }
 
     /// Put each window's tree in its layer: `layers.fullscreen` ([`State::is_lifted`]),
-    /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts` (consent prompts,
-    /// and every prompt while one waits, ordered by [`State::stack_prompts`]), `layers.popups` (X11
-    /// menus and tooltips of the focused client), `layers.on_top` (also the focused modal dialog,
-    /// close answer or prompt with what it owns) or `layers.windows`. Walks all windows: one that just
-    /// left fullscreen or on top has its flag cleared and still has to come down. Reparenting lands
-    /// a tree on top of its new parent, so this runs before the focused window is raised.
+    /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts`
+    /// ([`State::in_prompts_layer`]), `layers.popups` (X11 menus and tooltips of the focused
+    /// client), `layers.on_top` (also the focused modal dialog, close answer or prompt with what it
+    /// owns) or `layers.windows`. Walks all windows: one that just left fullscreen or on top has its
+    /// flag cleared and still has to come down. Reparenting lands a tree on top of its new parent,
+    /// so this runs before the focused window is raised.
     pub fn restack(&mut self) {
         let keepers = self.screen_keepers();
         let mut came_up = Vec::new();
         let lifts = [self.focused_modal(), self.focused_answer(), self.front_prompt()];
-        let queued = self.prompts_queue();
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
             let Some(win) = self.win(w) else {
@@ -414,7 +413,7 @@ impl State {
                 self.layers.fullscreen
             } else if win.over_dialog.is_some() {
                 self.layers.menu
-            } else if win.consent || queued && self.prompt_of(w).is_some() {
+            } else if self.in_prompts_layer(w) {
                 self.layers.prompts
             } else if win.override_redirect && self.serves_focus(w) {
                 self.layers.popups

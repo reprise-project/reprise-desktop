@@ -7,7 +7,7 @@
 //!   under a box for a key too, in spite of its grant ([`crate::mapfocus::KeyringGrant`]).
 //! - A password box is a prompt only until its password is sent, so one that needs opens over it.
 //! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
-//! - While one waits, all prompt windows share `layers.prompts` ([`State::stack_prompts`]).
+//! - The prompt with the keyboard lies over the others ([`State::in_prompts_layer`]).
 
 use smithay::reexports::wayland_server::Client;
 
@@ -195,6 +195,17 @@ impl State {
         (self.windows.iter()).any(|x| x.waits && self.shown_here(x.id))
     }
 
+    /// Whether `w` goes into `layers.prompts`: a consent prompt, every prompt while one waits
+    /// ([`State::stack_prompts`] has their order), and the one with the keyboard while a consent
+    /// prompt is in sight, which would cover it.
+    pub(crate) fn in_prompts_layer(&self, w: WindowId) -> bool {
+        let consent_shown = || self.windows.iter().any(|x| x.consent && self.shown_here(x.id));
+        self.win(w).is_some_and(|x| x.consent)
+            || self.prompt_of(w).is_some_and(|p| {
+                self.prompts_queue() || self.front_prompt() == Some(p) && consent_shown()
+            })
+    }
+
     /// Whether mapped `w` is a prompt that does not wait.
     pub(crate) fn is_front_prompt(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.mapped && !x.waits) && self.prompt_of(w) == Some(w)
@@ -367,11 +378,11 @@ impl State {
         form.is_some() && self.consent_form_has_keyboard()
     }
 
-    /// With no prompt waiting any more, takes the windows only the queue put into
-    /// `layers.prompts` back to their own layers, the focused window's family on top.
+    /// Takes the windows that `layers.prompts` holds no more back to their own layers, the focused
+    /// window's family on top.
     fn leave_prompts_layer(&mut self) {
         let up = |x: &crate::window::Window| self.scene.parent(x.tree) == Some(self.layers.prompts);
-        if !self.windows.iter().any(|x| !x.consent && up(x)) {
+        if !self.windows.iter().any(|x| up(x) && !self.in_prompts_layer(x.id)) {
             return;
         }
         self.redraw_changed(|s| {
@@ -390,9 +401,7 @@ impl State {
         if waits && !self.desktop_locked() && !self.front_prompt_shown() {
             self.next_prompt(false);
         }
-        if !self.prompts_queue() {
-            self.leave_prompts_layer();
-        }
+        self.leave_prompts_layer();
     }
 }
 
@@ -1353,6 +1362,8 @@ mod tests {
         tap(&mut h, KEY_D);
         let (_p, t) = file_box(&mut h, 1);
         let (_a, one) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(one.id));
+        assert!(above(&h, one.id, t.id), "nobody types into a box out of sight");
         let (_b, two) = prompt(&mut h, POLKIT);
         h.state.focus_window(w.id);
         h.dispatch();
