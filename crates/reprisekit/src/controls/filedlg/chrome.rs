@@ -862,19 +862,18 @@ impl FileDlg {
     }
 
     fn search_crumbs(&mut self, searching: bool) {
+        let seen = self.folder().and_then(|f| self.chrome.seen.get(&f));
+        let place = seen.map_or_else(String::new, |(n, _)| n.clone());
+        let results =
+            breadcrumb::Crumb { label: tr!("filedlg-search-results", place = place), inert: false };
         if self.chrome.nav.crumbs.searching == searching {
+            if searching {
+                self.chrome.nav.crumbs.crumbs = vec![results];
+            }
             return;
         }
         let (shown, trail) = match searching {
-            true => {
-                let seen = self.folder().and_then(|f| self.chrome.seen.get(&f));
-                let place = seen.map_or_else(String::new, |(n, _)| n.clone());
-                let label = tr!("filedlg-search-results", place = place);
-                (
-                    vec![breadcrumb::Crumb { label, inert: false }],
-                    self.folder().into_iter().collect(),
-                )
-            }
+            true => (vec![results], self.folder().into_iter().collect()),
             false => self.trail(),
         };
         self.chrome.trail = trail;

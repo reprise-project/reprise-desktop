@@ -309,6 +309,11 @@ filedlg-menu-layout = &Layout
 filedlg-menu-navigation-pane = &Navigation pane
 filedlg-favorites = Favorites
 filedlg-search-results = Search results in { $place }
+filedlg-search-cut =
+    { $objects ->
+        [one] The search stopped early: { $objects } match shown
+       *[other] The search stopped early: { $objects } matches shown
+    }
 filedlg-chevron-empty = (Empty)
 
 ## The Color dialog

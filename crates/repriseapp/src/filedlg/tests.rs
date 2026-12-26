@@ -2917,7 +2917,7 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     let found = t.join("sub/deeper/plan.txt");
     let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
         *seen.lock().unwrap() = Some((q.root.clone(), q.text.clone()));
-        Some(vec![found.clone()])
+        Some(reprisefs::search::Found { paths: vec![found.clone()], cut: true })
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
@@ -2926,6 +2926,11 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     let e = dlg.entries().iter().find(|e| e.name == "plan.txt").unwrap();
     assert_eq!(e.folder, t.join("sub/deeper").display().to_string());
     assert_eq!(dlg.entries().len(), 1, "the folder's own entries give way");
+    let mut tree = reprisekit::access::Tree::window("", CLIENT);
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    dlg.access(&mut tree, r, &text, forms.fonts.size_px);
+    let cut = "The search stopped early: 1 match shown";
+    assert!(tree.find(reprisekit::access::accesskit::Role::Button, cut).is_some());
     let _ = std::fs::remove_dir_all(&t);
 }
 
@@ -2960,7 +2965,7 @@ fn a_press_before_and_one_after_search_results_are_no_double_click() {
     let (gate, found) = (std::sync::Mutex::new(gate), t.path().join("z.txt"));
     let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| {
         gate.lock().unwrap().recv().ok();
-        Some(vec![found.clone()])
+        Some(vec![found.clone()].into())
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(t.path(), run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "m");
@@ -3029,7 +3034,7 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     let raw = t.join("sub").join(std::ffi::OsStr::from_bytes(b"pl\xffan.txt"));
     std::fs::write(&raw, "").unwrap();
     let found = raw.clone();
-    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Some(vec![found.clone()]));
+    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Some(vec![found.clone()].into()));
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "pl");
     until(&mut h, &mut dlg, &mut icons, |d| d.found_shown());
