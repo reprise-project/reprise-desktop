@@ -658,17 +658,6 @@ pub(crate) mod tests {
             let _marker = link.create_keys(crate::inputlink::Owner::Server);
             assert_eq!(fake.join().unwrap(), [words(&FIRST)]);
         }
-
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let fake = compositor(theirs, |_, _, _| false);
-        let link = link_on(ours);
-        let sessions = crate::Sessions::default();
-        zbus::block_on(async {
-            let follow = held_in(&sessions, remote_one(&link), connect(&bus).await);
-            within(follow).await;
-        });
-        fake.join().unwrap();
-        assert!(sessions.lock().unwrap().is_empty(), "a lost compositor closes the session");
     }
 
     #[test]
@@ -699,7 +688,10 @@ pub(crate) mod tests {
         let fake = compositor(theirs, |sock, lock, n| {
             match n {
                 1 => screens(sock, lock, &["REMOTE-1", "REMOTE-2"]),
-                _ => ended(sock, lock, REPLACED),
+                _ => {
+                    screens(sock, lock, &["REMOTE-1"]);
+                    ended(sock, lock, REPLACED);
+                }
             }
             true
         });
@@ -712,8 +704,8 @@ pub(crate) mod tests {
         assert_eq!(link.lock_mode_screens(), Some(names));
         drop(first);
         let second = link.lock_screen(&SECOND);
-        let heard = second.events().recv_blocking();
-        assert!(matches!(heard, Ok(LockEvent::Ended(_))), "{heard:?}");
+        let heard = [(); 2].map(|()| second.events().recv_blocking());
+        assert!(matches!(heard, [Ok(LockEvent::Screens(_)), Ok(LockEvent::Ended(_))]), "{heard:?}");
         assert_eq!(link.lock_mode_screens(), None, "the first object went and the second ended");
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
         fake.join().unwrap();

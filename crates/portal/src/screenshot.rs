@@ -876,7 +876,8 @@ mod tests {
         use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        // Names no focused window; returns the requests that came before that ask.
+        // Names no focused window; returns the requests that came before that ask, and its socket,
+        // as a link that is lost gets no answer.
         let compositor = std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, 15);
             let mut before = Vec::new();
@@ -889,7 +890,7 @@ mod tests {
                     let mut none = Vec::new();
                     put_string(&mut none, "");
                     send(&mut theirs, u32::from_ne_bytes(body[..4].try_into().unwrap()), 0, &none);
-                    return before;
+                    return (before, theirs);
                 }
                 before.push(opcode);
             }
@@ -914,7 +915,7 @@ mod tests {
             assert_eq!(code, crate::RESPONSE_OTHER, "no window has the focus");
         });
         assert_eq!(
-            compositor.join().unwrap(),
+            compositor.join().unwrap().0,
             Vec::<u32>::new(),
             "nothing is exported before the active window is asked for"
         );
