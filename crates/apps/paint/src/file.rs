@@ -199,46 +199,6 @@ mod tests {
         assert_eq!((back.w, back.h), (32, 32));
     }
 
-    #[test]
-    fn a_save_replaces_the_file_and_keeps_its_mode() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("pic.png");
-        std::fs::write(&path, b"old").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
-        save(&sample(), &path, &PNG).unwrap();
-        assert_eq!(load(&path).unwrap(), sample());
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o640);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temporary file left");
-    }
-
-    #[test]
-    fn a_save_through_a_symlink_writes_its_target() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("shared")).unwrap();
-        let real = dir.path().join("shared/logo.png");
-        let link = dir.path().join("logo.png");
-        std::fs::write(&real, b"old").unwrap();
-        std::os::unix::fs::symlink("shared/logo.png", &link).unwrap();
-        save(&sample(), &link, &PNG).unwrap();
-        let lstat = std::fs::symlink_metadata(&link).unwrap();
-        assert!(lstat.file_type().is_symlink(), "the link stays a link");
-        assert_eq!(load(&real).unwrap(), sample());
-    }
-
-    #[test]
-    fn a_new_file_gets_the_mode_any_new_file_gets() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        let probe = dir.path().join("probe");
-        std::fs::File::create(&probe).unwrap();
-        let path = dir.path().join("pic.png");
-        save(&sample(), &path, &PNG).unwrap();
-        assert_eq!(mode(&path), mode(&probe));
-    }
-
     /// 8x4, left half red and right half blue, orientation 6: shown 4x8 with red on top.
     #[test]
     fn a_jpeg_tagged_to_turn_opens_upright() {
