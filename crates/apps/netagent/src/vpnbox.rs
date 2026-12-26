@@ -65,7 +65,7 @@ mod tests {
     use crate::secretbox::tests::pin_in_every_look;
     use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
     use crate::vpn::Row;
-    use reprisekit::controls::form::{self, Control};
+    use reprisekit::controls::form;
     use reprisekit::kit_tr;
     use reprisekit::text::TextRenderer;
     use zeroize::Zeroizing;
@@ -114,21 +114,10 @@ mod tests {
         type_into(&mut b, "row1", "hunter22");
         b.retyped();
         assert_eq!((b.form.edit_text("row0"), b.form.edit_text("row1")), ("alice", ""));
-        let status = |b: &SecretBox| match b.form.item("status").map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        };
         let note = kit_tr!("keys-too-early");
-        assert_eq!(status(&b), [note], "the note stands in for Caps Lock's");
+        assert_eq!(b.form.lines("status").unwrap(), [note], "the note stands in for Caps Lock's");
         type_into(&mut b, "row1", "h");
-        assert_eq!(status(&b), [kit_tr!("caps-lock-on")]);
-    }
-
-    fn connect_enabled(b: &SecretBox) -> bool {
-        matches!(
-            b.form.item("connect").map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        assert_eq!(b.form.lines("status").unwrap(), [kit_tr!("caps-lock-on")]);
     }
 
     fn rect(b: &SecretBox, id: &str) -> Rect {
@@ -162,14 +151,8 @@ mod tests {
         ]);
         let b = vpn_box(&a);
         assert_eq!(b.form.edit_text("row1"), "alice");
-        assert!(matches!(
-            &b.form.item("row0").unwrap().control,
-            Control::Edit { edit, .. } if edit.is_secret()
-        ));
-        assert!(matches!(
-            &b.form.item("row1").unwrap().control,
-            Control::Edit { edit, .. } if !edit.is_secret()
-        ));
+        assert!(b.form.edit("row0").unwrap().is_secret());
+        assert!(!b.form.edit("row1").unwrap().is_secret());
         assert_eq!(b.form.focus(), b.form.index_of("row0"), "the first empty field");
         assert!(b.form.item("row2").is_none());
     }
@@ -177,9 +160,7 @@ mod tests {
     #[test]
     fn a_label_with_an_ampersand_is_drawn_as_given() {
         let b = vpn_box(&asked(vec![row("pin", "PIN & token", "", true)]));
-        let Control::Label { text, .. } = &b.form.item("row0_l").unwrap().control else {
-            panic!("a label");
-        };
+        let text = b.form.label("row0_l").unwrap();
         assert_eq!(reprisekit::text::split_mnemonic(text), ("PIN & token".into(), None));
     }
 
@@ -190,12 +171,12 @@ mod tests {
             row("otp", "One-time code", "", true),
         ]);
         let mut b = vpn_box(&a);
-        assert!(!connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(false));
         type_into(&mut b, "row0", "hunter22");
-        assert!(!connect_enabled(&b), "the code is still empty");
+        assert_eq!(b.form.enabled("connect"), Some(false), "the code is still empty");
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
         type_into(&mut b, "row1", "123456");
-        assert!(connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(true));
         let Outcome::Connect(v, false) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
@@ -217,10 +198,8 @@ mod tests {
         let ev = b.form.key(form::Key::Space);
         b.event(ev);
         for id in ["row0", "row1"] {
-            assert!(matches!(
-                &b.form.item(id).unwrap().control,
-                Control::Edit { edit, .. } if edit.is_secret() && !edit.is_masked()
-            ));
+            let edit = b.form.edit(id).unwrap();
+            assert!(edit.is_secret() && !edit.is_masked());
         }
         let plain = vpn_box(&asked(vec![row("user", "User name", "", false)]));
         assert!(plain.form.item("show").is_none());

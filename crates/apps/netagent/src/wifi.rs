@@ -233,10 +233,7 @@ mod tests {
     }
 
     fn status(b: &SecretBox) -> Vec<String> {
-        match b.form.item("status").map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        }
+        b.form.lines("status").unwrap().to_vec()
     }
 
     fn type_into(b: &mut SecretBox, s: &str) -> Outcome {
@@ -251,13 +248,6 @@ mod tests {
 
     fn rect(b: &SecretBox, id: &str) -> Rect {
         b.form.item(id).unwrap().rect
-    }
-
-    fn connect_enabled(b: &SecretBox) -> bool {
-        matches!(
-            b.form.item("connect").map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
     }
 
     #[test]
@@ -299,10 +289,6 @@ mod tests {
 
     #[test]
     fn each_secret_has_its_own_label_and_rule() {
-        let label_of = |b: &SecretBox| match &b.form.item("key_l").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("a label"),
-        };
         for (secret, label) in [
             (Secret::Leap, "&Password:"),
             (Secret::Password, "&Password:"),
@@ -310,14 +296,14 @@ mod tests {
             (Secret::Phase2KeyPassword, "Private key pass&word:"),
         ] {
             let mut b = wifi_box("Lab", false, secret);
-            assert_eq!(label_of(&b), label, "{secret:?}");
+            assert_eq!(b.form.label("key_l"), Some(label), "{secret:?}");
             assert!(rect(&b, "key_l").right() < rect(&b, "key").x, "{secret:?}");
             assert_eq!(rect(&b, "show").x, rect(&b, "key").x, "{secret:?}");
             type_into(&mut b, "x");
-            assert!(connect_enabled(&b), "{secret:?} takes any password");
+            assert_eq!(b.form.enabled("connect"), Some(true), "{secret:?} takes any password");
             assert!(status(&b).is_empty(), "no key rule for a password");
         }
-        assert_eq!(label_of(&wifi_box("Lab", false, Secret::SimPin)), "&PIN:");
+        assert_eq!(wifi_box("Lab", false, Secret::SimPin).form.label("key_l"), Some("&PIN:"));
     }
 
     #[test]
@@ -331,15 +317,15 @@ mod tests {
     fn a_sim_pin_takes_four_to_eight_digits_and_says_so() {
         let mut b = wifi_box("Dial", false, Secret::SimPin);
         type_into(&mut b, "123");
-        assert!(!connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(false));
         assert_eq!(status(&b), ["A PIN is 4 to 8 digits."]);
         b.set_caps_lock(true);
         assert_eq!(status(&b), ["A PIN is 4 to 8 digits."], "no Caps Lock line");
         type_into(&mut b, "4");
-        assert!(connect_enabled(&b), "four digits");
+        assert_eq!(b.form.enabled("connect"), Some(true), "four digits");
         assert!(status(&b).is_empty());
         type_into(&mut b, "x");
-        assert!(!connect_enabled(&b), "a letter is no digit");
+        assert_eq!(b.form.enabled("connect"), Some(false), "a letter is no digit");
         let mut b = wifi_box("Dial", false, Secret::SimPin);
         type_into(&mut b, "1234567890");
         assert_eq!(b.form.edit_text("key"), "12345678");
@@ -353,10 +339,7 @@ mod tests {
     fn show_characters_unmasks_the_field_and_it_stays_secret() {
         let mut b = wifi_box("Home", false, Secret::Psk);
         type_into(&mut b, "hunter22");
-        let edit = |b: &SecretBox| match &b.form.item("key").unwrap().control {
-            Control::Edit { edit, .. } => edit.clone(),
-            _ => panic!("an edit"),
-        };
+        let edit = |b: &SecretBox| b.form.edit("key").unwrap().clone();
         assert!(edit(&b).is_masked());
         b.form.focus_id("show");
         let ev = b.form.key(form::Key::Space);
@@ -382,7 +365,8 @@ mod tests {
         assert!(status(&b).is_empty());
         let mut b = wifi_box("Home", false, Secret::Sae);
         type_into(&mut b, "x");
-        assert!(status(&b).is_empty() && connect_enabled(&b), "an SAE password has no rule");
+        assert!(status(&b).is_empty(), "an SAE password has no rule");
+        assert_eq!(b.form.enabled("connect"), Some(true));
     }
 
     #[test]
@@ -429,10 +413,7 @@ mod tests {
             &b.form.item("remember").unwrap().control,
             Control::Check { checked: true, enabled: false, .. }
         ));
-        assert!(
-            matches!(&b.form.item("note").unwrap().control, Control::Lines(l) if !l.is_empty()),
-            "a greyed row says why"
-        );
+        assert!(!b.form.lines("note").unwrap().is_empty(), "a greyed row says why");
         type_into(&mut b, "hunter22");
         b.form.focus_id("show");
         let ev = b.form.key(form::Key::Tab { back: false });
@@ -446,12 +427,12 @@ mod tests {
         let mut b = wifi_box("Home", false, Secret::Psk);
         assert!(matches!(b.event(form::Event::Cancel), Outcome::Cancel));
         assert!(matches!(b.event(form::Event::Pressed("cancel")), Outcome::Cancel));
-        assert!(!connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(false));
         assert!(matches!(type_into(&mut b, "short"), Outcome::Redraw));
-        assert!(!connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(false));
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
         type_into(&mut b, "er!!");
-        assert!(connect_enabled(&b), "eight bytes");
+        assert_eq!(b.form.enabled("connect"), Some(true), "eight bytes");
         assert!(!format!("{:?}", b.event(form::Event::Default)).contains("shorter!!"));
         let Outcome::Connect(keys, _) = b.event(form::Event::Default) else {
             panic!("Enter connects");
@@ -581,11 +562,11 @@ mod tests {
         assert!(text.ends_with("\nKey name (CKN): ab12"), "{text}");
         let mut b = wifi_box("Wired", false, Secret::MacsecCak);
         type_into(&mut b, &"0".repeat(31));
-        assert!(!connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(false));
         type_into(&mut b, "f");
-        assert!(connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(true));
         type_into(&mut b, &"0".repeat(32));
-        assert!(!connect_enabled(&b), "a 64-digit paste isn't cut to a key");
+        assert_eq!(b.form.enabled("connect"), Some(false), "a 64-digit paste isn't cut to a key");
         assert_eq!(b.form.edit_text("key").len(), 64);
     }
 }

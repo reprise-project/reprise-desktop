@@ -60,7 +60,7 @@ pub struct PropsSheet {
 }
 
 pub(crate) fn set_edit(form: &mut Form, id: &str, s: &str) {
-    if let Some(Control::Edit { edit, .. }) = form.item_mut(id).map(|i| &mut i.control) {
+    if let Some(edit) = form.edit_mut(id) {
         *edit = TextEdit::new(s, false);
     }
 }
@@ -265,7 +265,7 @@ mod tests {
     }
 
     fn label(p: &PropsSheet, id: &str) -> String {
-        match p.sheet.pages[0].item(id).map(|i| &i.control) {
+        match p.sheet.pages[0].control(id) {
             Some(Control::Label { text, .. }) => text.clone(),
             Some(Control::Button { label, .. }) => label.clone(),
             _ => String::new(),
@@ -369,9 +369,6 @@ mod tests {
         let mut p = sheet();
         set_edit(&mut p.sheet.pages[0], NAME, "Cans ");
         p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        match p.sheet.pages[0].item(propsheet::APPLY).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) => assert!(!enabled),
-            _ => panic!("no apply button"),
-        }
+        assert_eq!(p.sheet.pages[0].enabled(propsheet::APPLY), Some(false));
     }
 }

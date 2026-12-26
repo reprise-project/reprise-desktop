@@ -91,7 +91,7 @@ fn column(s: &Sheet, tab: Tab, col: usize) -> Vec<String> {
 
 fn text(s: &Sheet, tab: Tab, id: &str) -> String {
     let i = Tab::ALL.iter().position(|t| *t == tab).unwrap();
-    match s.sheet.pages[i].item(id).map(|it| &it.control) {
+    match s.sheet.pages[i].control(id) {
         Some(Control::Label { text, .. }) => text.clone(),
         Some(Control::Link { label, .. }) => label.clone(),
         Some(Control::Edit { edit, .. }) => edit.text().to_string(),

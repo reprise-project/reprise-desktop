@@ -242,7 +242,7 @@ fn login_password(user: &User) -> Vec<Item> {
 }
 
 fn wipe(form: &mut Form, id: &str) {
-    if let Some(Control::Edit { edit, .. }) = form.item_mut(id).map(|i| &mut i.control) {
+    if let Some(edit) = form.edit_mut(id) {
         edit.wipe();
     }
 }
@@ -596,7 +596,7 @@ impl Props {
         let page = &mut self.sheet.pages[TAB_GENERAL];
         page.set_text("login", &self.user.login);
         page.set_text(KIND, &self.user.kind());
-        if let Some(Control::Edit { edit, .. }) = page.item_mut(NAME).map(|i| &mut i.control) {
+        if let Some(edit) = page.edit_mut(NAME) {
             edit.set_selected(self.user.real_name.clone());
         }
         page.set_enabled(STANDARD, !last_admin);
@@ -626,9 +626,7 @@ impl Props {
         let page = &mut self.sheet.pages[TAB_GENERAL];
         page.set_text("login", &self.user.login);
         page.set_text(KIND, &self.user.kind());
-        if !name
-            && let Some(Control::Edit { edit, .. }) = page.item_mut(NAME).map(|i| &mut i.control)
-        {
+        if !name && let Some(edit) = page.edit_mut(NAME) {
             edit.set_selected(self.user.real_name.clone());
         }
         if !admin {
@@ -696,17 +694,11 @@ impl Props {
             return;
         }
         let old = &self.sheet.pages[TAB_FINGERS];
-        let picked = match old.item(fingerprints::LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => {
-                list.selected.and_then(|i| self.fingers.fingers.get(i))
-            }
-            _ => None,
-        };
+        let picked = (old.list(fingerprints::LIST).and_then(|list| list.selected))
+            .and_then(|i| self.fingers.fingers.get(i));
         let row = picked.and_then(|f| s.fingers.iter().position(|g| g == f));
         let mut page = fingers_page(&s);
-        if let Some(Control::ListBox { list, .. }) =
-            page.item_mut(fingerprints::LIST).map(|i| &mut i.control)
-        {
+        if let Some(list) = page.list_mut(fingerprints::LIST) {
             list.selected = row;
         }
         page.carry_place(old);
@@ -791,10 +783,7 @@ mod tests {
     }
 
     fn remote_note(p: &Props) -> String {
-        match p.sheet.pages[TAB_GENERAL].item(REMOTE_NOTE).map(|i| &i.control) {
-            Some(Control::Lines(lines)) => lines.concat(),
-            _ => panic!("no note"),
-        }
+        p.sheet.pages[TAB_GENERAL].lines(REMOTE_NOTE).unwrap().concat()
     }
 
     #[test]
@@ -878,7 +867,7 @@ mod tests {
 
     #[test]
     fn a_password_that_is_only_locked_is_not_called_switched_off() {
-        let says = |p: &Props| match p.sheet.pages[TAB_GENERAL].item(OFF).map(|i| &i.control) {
+        let says = |p: &Props| match p.sheet.pages[TAB_GENERAL].control(OFF) {
             Some(Control::Check { label, checked, .. }) => (label.clone(), *checked),
             _ => panic!("the box"),
         };
@@ -1058,7 +1047,7 @@ mod tests {
     }
 
     fn picture_size(p: &Props, tab: usize, id: &str) -> (u32, u32) {
-        match p.sheet.pages[tab].item(id).map(|i| &i.control) {
+        match p.sheet.pages[tab].control(id) {
             Some(Control::Picture { canvas: Some(c), .. }) => (c.width, c.height),
             _ => (0, 0),
         }
@@ -1090,9 +1079,7 @@ mod tests {
         assert_eq!(page.rect(BROWSE).unwrap().y - preview.bottom(), 28);
         let stock = page.rect(STOCK).unwrap();
         assert!(stock.right() + 40 <= preview.x);
-        let Some(Control::IconList(l)) = page.item(STOCK).map(|i| &i.control) else {
-            unreachable!()
-        };
+        let Some(Control::IconList(l)) = page.control(STOCK) else { unreachable!() };
         let lay = iconlist::layout_grown(l.flow, stock, &ControlMetrics::CLASSIC.grown(u), u);
         assert_eq!(lay.cols, 4);
         let last = l.cell_rect(&lay, 7).unwrap();
@@ -1109,8 +1096,7 @@ mod tests {
         p.regrow(TextUnits::ONE, |_, px| userpic::silhouette(px));
         assert_eq!(picture_size(&p, TAB_PICTURE, PREVIEW), (96, 96));
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (48, 48));
-        let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE].item(STOCK).map(|i| &i.control)
-        else {
+        let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE].control(STOCK) else {
             unreachable!()
         };
         assert!(l.icons.iter().all(|c| c.as_ref().is_some_and(|c| c.width == 48)));
@@ -1210,14 +1196,8 @@ mod tests {
         });
         p.show_fingers(three);
         let page = &p.sheet.pages[TAB_FINGERS];
-        assert!(matches!(
-            page.item(fingerprints::LIST).map(|i| &i.control),
-            Some(Control::ListBox { list, .. }) if list.selected == Some(2)
-        ));
-        assert!(matches!(
-            page.item(fingerprints::DELETE).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        ));
+        assert_eq!(page.list(fingerprints::LIST).unwrap().selected, Some(2));
+        assert_eq!(page.enabled(fingerprints::DELETE), Some(true));
     }
 
     #[test]
@@ -1248,10 +1228,7 @@ mod tests {
     #[test]
     fn the_only_administrator_cannot_be_made_standard() {
         let p = Props::new(user(true, true), silhouette(), true, TextUnits::ONE);
-        assert!(matches!(
-            p.sheet.pages[TAB_GENERAL].item(STANDARD).map(|i| &i.control),
-            Some(Control::Radio { enabled: false, .. })
-        ));
+        assert_eq!(p.sheet.pages[TAB_GENERAL].enabled(STANDARD), Some(false));
     }
 
     #[test]
@@ -1309,12 +1286,7 @@ mod tests {
         let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_GENERAL, NAME, " Jr");
         p.set_busy(true);
-        let ok_lit = |p: &Props| {
-            matches!(
-                p.sheet.pages[TAB_GENERAL].item(form::OK).map(|i| &i.control),
-                Some(Control::Button { enabled: true, .. })
-            )
-        };
+        let ok_lit = |p: &Props| p.sheet.pages[TAB_GENERAL].enabled(form::OK) == Some(true);
         assert!(!ok_lit(&p));
         assert_eq!(p.event(propsheet::Event::Ok, no_file), Outcome::None);
         assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::None);
@@ -1386,17 +1358,11 @@ mod tests {
     }
 
     fn intro(p: &Props) -> Vec<String> {
-        match p.sheet.pages[TAB_PASSWORD].item("intro").map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => Vec::new(),
-        }
+        p.sheet.pages[TAB_PASSWORD].lines("intro").unwrap_or_default().to_vec()
     }
 
     fn lit(p: &Props, id: &str) -> bool {
-        match p.sheet.pages[TAB_PASSWORD].item(id).map(|i| &i.control) {
-            Some(Control::Label { enabled, .. } | Control::Edit { enabled, .. }) => *enabled,
-            _ => false,
-        }
+        p.sheet.pages[TAB_PASSWORD].enabled(id) == Some(true)
     }
 
     const NO_PASSWORD_INTRO: [&str; 2] =
@@ -1480,10 +1446,7 @@ mod tests {
         let mut p = Props::new(user(false, true), silhouette(), false, TextUnits::ONE);
         assert!(p.sheet.pages[TAB_PASSWORD].item(CURRENT).is_none());
         tick_at_login(&mut p);
-        assert!(matches!(
-            p.sheet.pages[TAB_PASSWORD].item(NEW).map(|i| &i.control),
-            Some(Control::Edit { enabled: true, .. })
-        ));
+        assert_eq!(p.sheet.pages[TAB_PASSWORD].enabled(NEW), Some(true));
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
             Outcome::Apply(vec![Op::Expire { path: "/u/1000".into() }])
@@ -1546,15 +1509,13 @@ mod tests {
     #[test]
     fn a_stock_pick_shows_and_applies_as_a_picture() {
         let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
-        if let Some(Control::IconList(l)) =
-            p.sheet.pages[TAB_PICTURE].item_mut(STOCK).map(|i| &mut i.control)
-        {
+        if let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE].control_mut(STOCK) {
             l.selected = Some(4);
         }
         p.event(propsheet::Event::Page(TAB_PICTURE, form::Event::Changed(STOCK)), no_file);
         assert!(p.dirty());
         assert_eq!(p.picture, Some(Source::Stock(reprisekit::art::userpic::Picture::Planet)));
-        let shown = match p.sheet.pages[TAB_GENERAL].item(FACE).map(|i| &i.control) {
+        let shown = match p.sheet.pages[TAB_GENERAL].control(FACE) {
             Some(Control::Picture { canvas: Some(c), .. }) => (c.width, c.height),
             _ => (0, 0),
         };

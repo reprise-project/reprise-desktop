@@ -1,7 +1,7 @@
 pub mod eap;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -275,8 +275,7 @@ impl KeyDialog {
     }
 
     pub fn wipe(&mut self) {
-        if let Some(Control::Edit { edit, .. }) = self.form.item_mut("key").map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.form.edit_mut("key") {
             edit.wipe();
         }
     }
@@ -341,6 +340,7 @@ fn greyed_connect_button() -> Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form::Control;
     use reprisekit::raster::Canvas;
 
     fn dialog() -> KeyDialog {
@@ -374,17 +374,11 @@ mod tests {
     }
 
     fn said(d: &KeyDialog) -> Vec<String> {
-        match &d.form.item("status").unwrap().control {
-            Control::Lines(lines) => lines.clone(),
-            other => panic!("{other:?}"),
-        }
+        d.form.lines("status").unwrap().to_vec()
     }
 
     fn enabled(d: &KeyDialog, id: &str) -> bool {
-        match d.form.item(id).unwrap().control {
-            Control::Button { enabled, .. } => enabled,
-            _ => panic!("{id} is no button"),
-        }
+        d.form.enabled(id).unwrap()
     }
 
     #[test]
@@ -420,18 +414,15 @@ mod tests {
         type_into(&mut d, "key", "hunter22");
         d.form.set_check("remember", false);
         d.event(form::Event::Changed("remember"));
-        assert!(!live(&d, "key"));
+        assert!(!enabled(&d, "key"));
         assert_eq!(d.field("key"), "");
         assert!(enabled(&d, "connect"), "no key is needed now");
         assert_eq!(d.event(form::Event::Default), Outcome::Connect(Some(Key::Psk(Psk::new("")))));
         let mut hidden = KeyDialog::hidden("/dev/1");
-        let ticks = |d: &KeyDialog, id: &str| {
-            matches!(d.form.item(id).unwrap().control, Control::Check { enabled: true, .. })
-        };
-        assert!(ticks(&hidden, "remember") && ticks(&hidden, "show"));
+        assert!(enabled(&hidden, "remember") && enabled(&hidden, "show"));
         pick_security(&mut hidden, Security::Open);
         assert!(
-            !ticks(&hidden, "remember") && !ticks(&hidden, "show"),
+            !enabled(&hidden, "remember") && !enabled(&hidden, "show"),
             "an open network keeps no key"
         );
     }
@@ -450,7 +441,7 @@ mod tests {
         assert!(!enabled(&d, "connect"), "no name yet");
         type_into(&mut d, "ssid", "Attic");
         assert_eq!(d.ssid(), "Attic".into());
-        assert!(live(&d, "key"));
+        assert!(enabled(&d, "key"));
         assert!(!enabled(&d, "connect"), "WPA-PSK waits for its key");
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, "key", "hunter22");
@@ -459,25 +450,21 @@ mod tests {
             Outcome::Connect(Some(Key::Psk(Psk::new("hunter22"))))
         );
         pick_security(&mut d, Security::Sae);
-        assert!(live(&d, "key"));
+        assert!(enabled(&d, "key"));
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Sae(Psk::new("hunter22"))))
         );
         pick_security(&mut d, Security::Enterprise);
-        assert!(!live(&d, "key"));
+        assert!(!enabled(&d, "key"));
         assert_eq!(label(&d, "connect"), "&Next >");
         assert_eq!(d.event(form::Event::Default), Outcome::Enterprise);
         pick_security(&mut d, Security::Open);
-        assert!(!live(&d, "key"), "an open network takes no key");
+        assert!(!enabled(&d, "key"));
         assert_eq!(d.event(form::Event::Default), Outcome::Connect(None));
         let mut long = KeyDialog::hidden("/dev/1");
         type_into(&mut long, "ssid", &"x".repeat(33));
         assert!(!long.valid(), "33 bytes is one past an SSID");
-    }
-
-    fn live(d: &KeyDialog, id: &str) -> bool {
-        matches!(d.form.item(id).unwrap().control, Control::Edit { enabled: true, .. })
     }
 
     fn label(d: &KeyDialog, id: &str) -> String {
@@ -508,10 +495,7 @@ mod tests {
         for shown in [true, false] {
             d.form.set_check("show", shown);
             d.event(form::Event::Changed("show"));
-            let Control::Edit { edit, .. } = &d.form.item("key").unwrap().control else {
-                panic!("the key is a field");
-            };
-            assert_eq!(edit.is_shown(), shown);
+            assert_eq!(d.form.edit("key").unwrap().is_shown(), shown);
             assert_eq!(said(&d), rule);
         }
     }
@@ -559,10 +543,7 @@ mod tests {
     #[test]
     fn the_key_field_is_secret_and_the_intro_names_the_network() {
         let d = dialog();
-        assert!(matches!(
-            &d.form.item("key").unwrap().control,
-            Control::Edit { edit, .. } if edit.is_secret()
-        ));
+        assert!(d.form.edit("key").unwrap().is_secret());
         let intro = intro_lines("Neighbour");
         assert!(intro[0].starts_with("The network 'Neighbour' requires"));
         assert_eq!(intro[intro.len() - 1], "Type the key, and then click Connect.");

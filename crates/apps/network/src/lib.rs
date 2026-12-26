@@ -123,10 +123,7 @@ impl VpnWin {
     }
 
     fn saving(&self) -> bool {
-        matches!(
-            self.sheet().open().item(form::OK).map(|i| &i.control),
-            Some(form::Control::Button { enabled: false, .. })
-        )
+        self.sheet().open().enabled(form::OK) == Some(false)
     }
 
     /// A WireGuard connection NetworkManager does not have yet.
@@ -2076,8 +2073,7 @@ mod tests {
         let mut twice = Canvas::new(2 * signalbars::WIDTH as u32, 2 * signalbars::HEIGHT as u32);
         signalbars::draw_grown(&mut twice, 0, 0, 3, true, 2);
         let page = app.status.as_ref().expect("the status window").sheet.open();
-        let Some(form::Control::Picture { canvas, .. }) = page.item("signal").map(|i| &i.control)
-        else {
+        let Some(form::Control::Picture { canvas, .. }) = page.control("signal") else {
             panic!("no signal bars");
         };
         assert_eq!(canvas.as_ref(), Some(&twice));
@@ -2421,14 +2417,9 @@ mod tests {
     #[test]
     fn a_known_network_not_the_users_alone_greys_remember_as_its_profile_keeps_the_key() {
         let ctx = test_ctx(folder::CLIENT);
-        let remember =
-            |form: &reprisekit::controls::form::Form| match &form.item("remember").unwrap().control
-            {
-                reprisekit::controls::form::Control::Check { checked, enabled, .. } => {
-                    (*checked, *enabled)
-                }
-                other => panic!("remember is {other:?}"),
-            };
+        let remember = |form: &reprisekit::controls::form::Form| {
+            (form.checked("remember").unwrap(), form.enabled("remember").unwrap())
+        };
         // (mine, remembered by the profile, Remember checked, Remember live)
         for (mine, remembered, checked, live) in
             [(false, true, true, false), (false, false, false, false), (true, false, true, true)]
@@ -2475,10 +2466,7 @@ mod tests {
 
     /// Whether the login's field `id` takes input.
     fn live(app: &NetApp, id: &str) -> bool {
-        match &app.eap.as_ref().unwrap().form.item(id).unwrap().control {
-            form::Control::Edit { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        app.eap.as_ref().unwrap().form.enabled(id).unwrap()
     }
 
     #[test]
@@ -2535,11 +2523,9 @@ mod tests {
         scanned(&mut app, with(&[]));
         app.chooser_outcome(needs_key("/", nm::Security::Enterprise));
         let d = app.eap.as_ref().unwrap();
-        assert!(
-            matches!(
-                d.form.item("remember").unwrap().control,
-                form::Control::Check { enabled: false, .. }
-            ),
+        assert_eq!(
+            d.form.enabled("remember"),
+            Some(false),
             "a kept row's profile is not the user's alone"
         );
         assert!(!live(&app, "password"));
@@ -3029,11 +3015,7 @@ mod tests {
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         let d = app.keys.as_mut().unwrap();
-        let Some(form::Control::ListBox { list, .. }) =
-            d.form.item_mut("keys").map(|i| &mut i.control)
-        else {
-            panic!("the list");
-        };
+        let list = d.form.list_mut("keys").unwrap();
         assert_eq!(list.items, ["Home", "Office", "Removed connection"]);
         list.selected = Some(1);
         d.form.focus_id("keys");
@@ -3068,9 +3050,7 @@ mod tests {
         ] {
             let d = app.keys.as_mut().unwrap();
             d.show(list, None);
-            if let Some(form::Control::ListBox { list, .. }) =
-                d.form.item_mut("keys").map(|i| &mut i.control)
-            {
+            if let Some(list) = d.form.list_mut("keys") {
                 list.selected = (!list.items.is_empty()).then_some(0);
             }
             d.event(form::Event::Changed("keys"));
@@ -3241,11 +3221,7 @@ mod tests {
         let d = app.eap.as_ref().unwrap();
         assert_eq!(d.form.edit_text("password"), "");
         assert_eq!(d.form.edit_text("user"), "alice", "only the secrets are cleared");
-        let status = match d.form.item("status").map(|i| &i.control) {
-            Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        };
-        assert_eq!(status, [kit_tr!("keys-too-early")]);
+        assert_eq!(d.form.lines("status").unwrap(), [kit_tr!("keys-too-early")]);
 
         typed_in(&mut app, &mut ctx, EAP, "hunter22");
         to(&mut app, &mut ctx, EAP, enter());
@@ -3299,11 +3275,7 @@ mod tests {
         assert!(sent.try_recv().is_err());
         let k = app.key.as_ref().unwrap();
         assert_eq!(k.form.edit_text("key"), "");
-        let status = match k.form.item("status").map(|i| &i.control) {
-            Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        };
-        assert_eq!(status, [kit_tr!("keys-too-early")]);
+        assert_eq!(k.form.lines("status").unwrap(), [kit_tr!("keys-too-early")]);
 
         type_key(&mut app, &mut ctx, "hunter22");
         to_key(&mut app, &mut ctx, enter());
@@ -3739,10 +3711,7 @@ mod tests {
     #[test]
     fn a_key_that_clears_the_status_leaves_the_short_login_where_it_was() {
         let status =
-            |app: &NetApp| match &app.eap.as_ref().unwrap().form.item("status").unwrap().control {
-                reprisekit::controls::form::Control::Lines(l) => l.clone(),
-                _ => panic!("the status is lines"),
-            };
+            |app: &NetApp| app.eap.as_ref().unwrap().form.lines("status").unwrap().to_vec();
         for look in [Interface::Classic, Interface::Glass] {
             let (mut app, mut ctx, _) = short_login(look);
             let d = app.eap.as_mut().unwrap();

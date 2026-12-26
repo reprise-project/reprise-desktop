@@ -218,7 +218,7 @@ fn perf_mgr(ctx: Ctx) -> (Ctx, TaskMgr) {
 }
 
 fn text(t: &TaskMgr, id: &str) -> String {
-    match t.form.item(id).map(|i| &i.control) {
+    match t.form.control(id) {
         Some(form::Control::Label { text, .. }) => text.clone(),
         Some(form::Control::Lines(lines)) => lines.join(" "),
         other => panic!("{id}: {other:?}"),
@@ -300,7 +300,7 @@ fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
     pages::follow_form(&mut t, &ctx);
     assert_eq!(text(&t, "disk_active"), "50%");
     assert_eq!(text(&t, "disk_size"), "1.0 TB");
-    let title = match t.form.item("disk_read_history").map(|i| &i.control) {
+    let title = match t.form.control("disk_read_history") {
         Some(form::Control::Group { title, .. }) => title.clone(),
         other => panic!("{other:?}"),
     };

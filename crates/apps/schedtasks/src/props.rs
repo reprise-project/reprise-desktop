@@ -65,7 +65,7 @@ fn page(icon: Option<Canvas>) -> Form {
 
 /// Text the field holds already keeps its caret and selection.
 fn set_field(page: &mut Form, id: &str, text: &str) {
-    if let Some(Control::Edit { edit, first, .. }) = page.item_mut(id).map(|i| &mut i.control)
+    if let Some(Control::Edit { edit, first, .. }) = page.control_mut(id)
         && edit.text() != text
     {
         *edit = TextEdit::new(text, false);
@@ -173,7 +173,7 @@ mod tests {
     }
 
     fn text(p: &Props, id: &str) -> String {
-        match p.sheet.pages[0].item(id).map(|i| &i.control) {
+        match p.sheet.pages[0].control(id) {
             Some(Control::Label { text, .. }) => text.clone(),
             Some(Control::Edit { edit, .. }) => edit.text().to_string(),
             _ => panic!("no {id}"),
@@ -253,12 +253,8 @@ mod tests {
         );
         assert_eq!(text(&p, STATUS), "Disabled");
         assert_eq!(text(&p, COMMAND), "/usr/bin/other");
-        match p.sheet.pages[0].item(COMMAND).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => {
-                assert!(edit.is_read_only());
-                assert_eq!(edit.caret(), 0, "the command's start in view");
-            }
-            _ => panic!("no command field"),
-        }
+        let edit = p.sheet.pages[0].edit(COMMAND).unwrap();
+        assert!(edit.is_read_only());
+        assert_eq!(edit.caret(), 0, "the command's start in view");
     }
 }

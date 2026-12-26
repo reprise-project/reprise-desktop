@@ -80,7 +80,7 @@ fn edit(id: &'static str, x: i32, y: i32, w: i32, text: &str, secret: bool) -> I
 
 /// The caret goes to the end; a secret field is wiped first.
 fn set_field(f: &mut Form, id: &str, s: &str) {
-    if let Some(Control::Edit { edit, first, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+    if let Some(Control::Edit { edit, first, .. }) = f.control_mut(id) {
         if edit.is_secret() {
             edit.wipe();
             edit.paste(s, &[]);
@@ -92,7 +92,7 @@ fn set_field(f: &mut Form, id: &str, s: &str) {
 }
 
 fn set_cue(f: &mut Form, id: &str, cue: &str) {
-    if let Some(Control::Edit { edit, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+    if let Some(edit) = f.edit_mut(id) {
         edit.set_cue(cue);
     }
 }
@@ -313,9 +313,7 @@ impl WgSheet {
         let lines: Vec<String> =
             self.cfg.peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
         let shown = self.shown;
-        if let Some(Control::ListBox { list, .. }) =
-            self.peers_form().item_mut("peers").map(|i| &mut i.control)
-        {
+        if let Some(list) = self.peers_form().list_mut("peers") {
             list.items = lines;
             list.selected = shown;
             list.top = list.top.min(list.items.len().saturating_sub(1));
@@ -444,10 +442,7 @@ impl WgSheet {
                     return wrong;
                 }
                 self.take_peer_fields();
-                let picked = match self.peers_form().item("peers").map(|i| &i.control) {
-                    Some(Control::ListBox { list, .. }) => list.selected,
-                    _ => None,
-                };
+                let picked = self.peers_form().list("peers").and_then(|list| list.selected);
                 self.show_peer(picked);
                 self.sync_list();
                 Outcome::Redraw
@@ -553,7 +548,7 @@ impl PluginSheet {
 
     pub fn values(&self) -> (String, Vec<(String, String)>) {
         let f = &self.sheet.pages[0];
-        let data = match f.item("data").map(|i| &i.control) {
+        let data = match f.control("data") {
             Some(Control::Memo(m)) => parse_data(&m.edit.text()),
             _ => vec![],
         };
@@ -895,10 +890,7 @@ mod tests {
     }
 
     fn cue_of<'a>(f: &'a Form, id: &str) -> &'a str {
-        match f.item(id).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => edit.cue(),
-            _ => "",
-        }
+        f.edit(id).map_or("", |edit| edit.cue())
     }
 
     #[test]
@@ -1037,10 +1029,7 @@ mod tests {
             assert_eq!((s.shown, s.cfg.peers.len()), (Some(0), 2));
             let f = &s.sheet.pages[TAB_PEERS];
             assert_eq!(f.edit_text("keepalive"), "25s");
-            match f.item("peers").map(|i| &i.control) {
-                Some(Control::ListBox { list, .. }) => assert_eq!(list.selected, Some(0)),
-                other => panic!("{other:?}"),
-            }
+            assert_eq!(f.list("peers").unwrap().selected, Some(0));
         }
     }
 
@@ -1071,11 +1060,8 @@ mod tests {
         page(&mut s, ev);
         let ev = type_into(&mut s.sheet.pages[TAB_PEERS], "allowed", "10.9.0.0/16");
         page(&mut s, ev);
-        let lines = match &s.sheet.pages[TAB_PEERS].item("peers").unwrap().control {
-            Control::ListBox { list, .. } => list.items.clone(),
-            _ => vec![],
-        };
-        assert_eq!(lines, ["Peer 1: vpn.example.org:51820", "Peer 2: yAnz5TF+lXXJte14..."]);
+        let list = s.sheet.pages[TAB_PEERS].list("peers").unwrap();
+        assert_eq!(list.items, ["Peer 1: vpn.example.org:51820", "Peer 2: yAnz5TF+lXXJte14..."]);
         let saved = match s.event(propsheet::Event::Ok) {
             Outcome::Save(c) => c,
             other => panic!("{other:?}"),
@@ -1088,10 +1074,7 @@ mod tests {
         assert_eq!(s.sheet.pages[TAB_PEERS].edit_text("pk"), KEY_A);
         page(&mut s, form::Event::Pressed("remove"));
         assert!(s.cfg.peers.is_empty());
-        assert!(matches!(
-            s.sheet.pages[TAB_PEERS].item("pk").unwrap().control,
-            Control::Edit { enabled: false, .. }
-        ));
+        assert_eq!(s.sheet.pages[TAB_PEERS].enabled("pk"), Some(false));
     }
 
     #[test]
@@ -1221,11 +1204,7 @@ mod tests {
     }
 
     fn live(f: &Form, id: &str) -> bool {
-        match &f.item(id).unwrap().control {
-            Control::Edit { enabled, .. } | Control::Button { enabled, .. } => *enabled,
-            Control::Combo(c) => c.enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        f.enabled(id).unwrap()
     }
 
     #[test]

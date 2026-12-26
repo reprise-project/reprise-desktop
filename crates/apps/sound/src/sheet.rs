@@ -288,9 +288,7 @@ impl Sheet {
         }
         for (page, id) in [(AUDIO, SINK.track), (APPS, APP_TRACK)] {
             let bar = volume_bar(play);
-            if let Some(Control::TrackBar(t)) =
-                self.sheet.pages[page].item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(Control::TrackBar(t)) = self.sheet.pages[page].control_mut(id) {
                 *t = TrackBar { enabled: t.enabled, ..bar };
             }
         }
@@ -482,9 +480,7 @@ impl Sheet {
         self.levels = levels;
         for ids in [&SINK, &SOURCE] {
             let meters = self.row_meters(ids.sink);
-            if let Some(Control::ListBox { list, .. }) =
-                self.sheet.pages[AUDIO].item_mut(ids.list).map(|i| &mut i.control)
-            {
+            if let Some(list) = self.sheet.pages[AUDIO].list_mut(ids.list) {
                 list.meters = meters;
             }
         }
@@ -519,10 +515,7 @@ impl Sheet {
     /// row; a card's row, or once it is on, its first device.
     fn selected(&self, ids: &Row) -> Option<Entry> {
         let k = side(ids.sink);
-        let i = match &self.sheet.pages[AUDIO].item(ids.list)?.control {
-            Control::ListBox { list, .. } => list.selected?,
-            _ => return None,
-        };
+        let i = self.sheet.pages[AUDIO].list(ids.list)?.selected?;
         let entries = self.entries(ids.sink);
         let list = self.list(ids.sink);
         let card_row = |c: u32| entries.iter().copied().find(|e| *e == Entry::Card(c));
@@ -720,10 +713,7 @@ impl Sheet {
 
     /// As last written, so it may be gone from `applied`.
     fn selected_shown(&self) -> Option<&(String, String)> {
-        match &self.sheet.pages[APPS].item(APP_LIST)?.control {
-            Control::ListBox { list, .. } => self.shown_apps.get(list.selected?),
-            _ => None,
-        }
+        self.shown_apps.get(self.sheet.pages[APPS].list(APP_LIST)?.selected?)
     }
 
     /// Once `snap` replaces `applied`, keeping only what the user changed.
@@ -888,9 +878,7 @@ impl Sheet {
         let meters = self.row_meters(ids.sink);
         let scale = self.scale(ids.sink);
         let page = &mut self.sheet.pages[AUDIO];
-        if let Some(Control::ListBox { list, icons }) =
-            page.item_mut(ids.list).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { list, icons }) = page.control_mut(ids.list) {
             let (mut items, mut detail, mut greyed) = (Vec::new(), Vec::new(), Vec::new());
             for (name, state, grey) in rows {
                 items.push(name);
@@ -972,9 +960,7 @@ impl Sheet {
         }
 
         let page = &mut self.sheet.pages[APPS];
-        if let Some(Control::ListBox { list, icons }) =
-            page.item_mut(APP_LIST).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { list, icons }) = page.control_mut(APP_LIST) {
             let mut fresh = ListBox::default();
             icons.clear();
             for (label, detail, icon) in rows {
@@ -991,16 +977,15 @@ impl Sheet {
         if let Some(item) = page.item_mut(APP_ICON) {
             item.control = Control::Picture { canvas: large, frame: 0, sharp: None };
         }
-        let same = match page.item(APP_OUTPUT).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.items.iter().map(|i| &i.text).eq(outputs.iter()),
-            _ => false,
-        };
+        let same = page
+            .combo(APP_OUTPUT)
+            .is_some_and(|c| c.items.iter().map(|i| &i.text).eq(outputs.iter()));
         if same {
             page.set_combo(APP_OUTPUT, output);
         } else {
             page.set_combo_rows(APP_OUTPUT, &outputs, output, APP_OUTPUT_ROWS);
         }
-        if let Some(Control::Combo(c)) = page.item_mut(APP_OUTPUT).map(|i| &mut i.control)
+        if let Some(c) = page.combo_mut(APP_OUTPUT)
             && let Some(row) = c.items.get_mut(outputs.len() - 1)
         {
             row.greyed = apart;
@@ -1241,8 +1226,7 @@ mod tests {
     fn a_row_the_theme_has_no_icon_for_wears_reprises_speaker_or_microphone() {
         let s = sheet(&fixture());
         for (id, name) in [(SINK.list, SPEAKER_ICON), (SOURCE.list, MIC_ICON)] {
-            let Some(Control::ListBox { icons, .. }) = s.sheet.open().item(id).map(|i| &i.control)
-            else {
+            let Some(Control::ListBox { icons, .. }) = s.sheet.open().control(id) else {
                 panic!("{id} is a list");
             };
             let own = reprisekit::art::standin::draw(&[name], ICON_PX, 1);
@@ -1273,10 +1257,7 @@ mod tests {
     }
 
     fn list(s: &Sheet, id: &str) -> ListBox {
-        match &s.sheet.open().item(id).expect("list exists").control {
-            Control::ListBox { list, .. } => list.clone(),
-            other => panic!("{id} is {other:?}"),
-        }
+        s.sheet.open().list(id).unwrap().clone()
     }
 
     fn button_state(s: &Sheet, id: &str) -> (String, bool) {
@@ -1287,10 +1268,7 @@ mod tests {
     }
 
     fn label_text(s: &Sheet, id: &str) -> String {
-        match &s.sheet.open().item(id).expect("label exists").control {
-            Control::Label { text, .. } => text.clone(),
-            other => panic!("{id} is {other:?}"),
-        }
+        s.sheet.open().label(id).unwrap().to_string()
     }
 
     fn track(s: &Sheet, id: &str) -> TrackBar {
@@ -1301,10 +1279,8 @@ mod tests {
     }
 
     fn check(s: &Sheet, id: &str) -> (bool, bool) {
-        match &s.sheet.open().item(id).expect("check exists").control {
-            Control::Check { checked, enabled, .. } => (*checked, *enabled),
-            other => panic!("{id} is {other:?}"),
-        }
+        let page = s.sheet.open();
+        (page.checked(id).unwrap(), page.enabled(id).unwrap())
     }
 
     fn select(s: &mut Sheet, id: &'static str, row: usize) {
@@ -1619,7 +1595,7 @@ mod tests {
         let t = track(&s, SINK.track);
         assert_eq!((t.pos, t.count, t.full_at), (26, 31, Some(20)));
         assert_eq!(label_text(&s, SINK.percent), "130%");
-        let app_count = |s: &Sheet| match s.sheet.pages[APPS].item(APP_TRACK).map(|i| &i.control) {
+        let app_count = |s: &Sheet| match s.sheet.pages[APPS].control(APP_TRACK) {
             Some(Control::TrackBar(t)) => t.count,
             other => panic!("{other:?}"),
         };
@@ -2047,13 +2023,9 @@ mod tests {
         for (tab, id, visible) in [(AUDIO, SINK.list, LIST_ROWS), (APPS, APP_LIST, APP_ROWS)] {
             let mut s = sheet(&snap);
             s.open(tab);
-            match s.sheet.open_mut().item_mut(id).map(|i| &mut i.control) {
-                Some(Control::ListBox { list, .. }) => {
-                    assert!(list.scroll(2, visible), "{id} scrolls");
-                    list.hot = Some(3);
-                }
-                other => panic!("{id} is {other:?}"),
-            }
+            let shown = s.sheet.open_mut().list_mut(id).unwrap();
+            assert!(shown.scroll(2, visible), "{id} scrolls");
+            shown.hot = Some(3);
             let at = |s: &Sheet| {
                 let l = list(s, id);
                 (l.selected, l.top, l.hot)
@@ -2079,12 +2051,8 @@ mod tests {
     }
 
     fn combo(s: &Sheet, id: &str) -> (Vec<String>, usize, bool) {
-        match &s.sheet.open().item(id).expect("combo exists").control {
-            Control::Combo(c) => {
-                (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.enabled)
-            }
-            other => panic!("{id} is {other:?}"),
-        }
+        let c = s.sheet.open().combo(id).unwrap();
+        (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.enabled)
     }
 
     #[test]

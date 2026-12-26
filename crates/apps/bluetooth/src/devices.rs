@@ -297,7 +297,7 @@ impl Devices {
         page.set_enabled(POWER, self.adapter);
         page.set_check(DISCOVERABLE, self.pending.discoverable);
         page.set_enabled(DISCOVERABLE, self.adapter && self.pending.powered);
-        if let Some(Control::UpDown(u)) = page.item_mut(BATTERY).map(|i| &mut i.control) {
+        if let Some(u) = page.spin_mut(BATTERY) {
             u.set(self.pending.battery_warning.into());
         }
         page.set_check(RECEIVE, self.pending.receive && self.obex);
@@ -326,9 +326,7 @@ impl Devices {
                 Outcome::Redraw
             }
             propsheet::Event::Page(_, form::Event::Changed(BATTERY)) => {
-                if let Some(Control::UpDown(u)) =
-                    self.sheet.pages[TAB_OPTIONS].item(BATTERY).map(|i| &i.control)
-                {
+                if let Some(u) = self.sheet.pages[TAB_OPTIONS].spin(BATTERY) {
                     self.pending.battery_warning = u.value().clamp(0, 255) as u8;
                 }
                 self.write();
@@ -554,10 +552,7 @@ mod tests {
     }
 
     fn enabled(d: &Devices, id: &str) -> bool {
-        matches!(
-            d.sheet.pages[TAB_DEVICES].item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        d.sheet.pages[TAB_DEVICES].enabled(id) == Some(true)
     }
 
     #[test]
@@ -576,7 +571,7 @@ mod tests {
     }
 
     fn label(d: &Devices, id: &str) -> String {
-        match d.sheet.pages[TAB_DEVICES].item(id).map(|i| &i.control) {
+        match d.sheet.pages[TAB_DEVICES].control(id) {
             Some(Control::Button { label, .. }) => label.clone(),
             _ => String::new(),
         }
@@ -748,9 +743,7 @@ mod tests {
         d.refresh(&four());
         d.sheet.tabs.open = TAB_OPTIONS;
         let set = |d: &mut Devices, v: i32| {
-            if let Some(Control::UpDown(u)) =
-                d.sheet.pages[TAB_OPTIONS].item_mut(BATTERY).map(|i| &mut i.control)
-            {
+            if let Some(u) = d.sheet.pages[TAB_OPTIONS].spin_mut(BATTERY) {
                 u.set(v);
             }
             d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(BATTERY)))
@@ -770,17 +763,11 @@ mod tests {
             let mut d = Devices::new(15, receive);
             d.refresh(&four());
             let page = |d: &Devices| d.sheet.pages[TAB_OPTIONS].clone();
-            let live = |d: &Devices| {
-                matches!(
-                    page(d).item(RECEIVE).map(|i| &i.control),
-                    Some(Control::Check { enabled: true, .. })
-                )
-            };
             assert_eq!(page(&d).checked(RECEIVE), Some(false), "unknown until told");
-            assert!(!live(&d));
+            assert_eq!(page(&d).enabled(RECEIVE), Some(false));
             d.set_obex(true);
             assert_eq!(page(&d).checked(RECEIVE), Some(receive));
-            assert!(live(&d));
+            assert_eq!(page(&d).enabled(RECEIVE), Some(true));
             d.sheet.pages[TAB_OPTIONS].set_check(RECEIVE, !receive);
             d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
             assert_eq!(
@@ -793,19 +780,11 @@ mod tests {
                 })
             );
             d.set_refused(Some("Taken.".into()));
-            assert!(matches!(
-                &page(&d).item(RECEIVE_NOTE).unwrap().control,
-                Control::Lines(l) if l[1] == "Taken."
-            ));
+            assert_eq!(page(&d).lines(RECEIVE_NOTE).unwrap()[1], "Taken.");
             d.set_obex(false);
-            assert!(!live(&d));
-            assert!(
-                matches!(
-                    &page(&d).item(RECEIVE_NOTE).unwrap().control,
-                    Control::Lines(l) if l[0].contains("obexd")
-                ),
-                "the note says what is missing"
-            );
+            assert_eq!(page(&d).enabled(RECEIVE), Some(false));
+            let note = page(&d).lines(RECEIVE_NOTE).unwrap()[0].clone();
+            assert!(note.contains("obexd"), "the note says what is missing");
         }
     }
 

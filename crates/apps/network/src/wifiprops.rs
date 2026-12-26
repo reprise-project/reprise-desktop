@@ -244,8 +244,7 @@ impl WifiProps {
 
     fn wipe(&mut self) {
         for id in ["key", "confirm"] {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = self.form.edit_mut(id) {
                 edit.wipe();
             }
         }
@@ -298,12 +297,7 @@ mod tests {
     }
 
     fn enabled(p: &WifiProps, id: &str) -> bool {
-        matches!(
-            p.form.item(id).unwrap().control,
-            Control::Button { enabled: true, .. }
-                | Control::Edit { enabled: true, .. }
-                | Control::Check { enabled: true, .. }
-        )
+        p.form.enabled(id).unwrap()
     }
 
     fn toggle(p: &mut WifiProps, id: &str) {
@@ -351,10 +345,7 @@ mod tests {
     #[test]
     fn show_characters_unmasks_the_key_and_greys_confirm() {
         let mut p = WifiProps::new("/dev/2", &row(vec![profile("Home", "wpa-psk", true)])).unwrap();
-        let shown = |p: &WifiProps| match &p.form.item("key").unwrap().control {
-            Control::Edit { edit, .. } => edit.is_shown(),
-            _ => unreachable!(),
-        };
+        let shown = |p: &WifiProps| p.form.edit("key").unwrap().is_shown();
         assert!(!shown(&p));
         typed(&mut p, "key", "hunter22");
         assert!(!enabled(&p, "ok"));
@@ -426,9 +417,7 @@ mod tests {
         let mut named = row(vec![profile("AT&T Home", "wpa-psk", true)]);
         named.ap.ssid = "AT&T Home".into();
         let p = WifiProps::new("/dev/2", &named).unwrap();
-        let Control::Label { text: name, .. } = &p.form.item("name").unwrap().control else {
-            panic!("the name is a label");
-        };
+        let name = p.form.label("name").unwrap();
         assert_eq!(reprisekit::text::split_mnemonic(name), ("AT&T Home".into(), None));
     }
 

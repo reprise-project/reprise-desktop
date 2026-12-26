@@ -1,7 +1,7 @@
 //! The box behind Add...: Create stays greyed until the fields hold together.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -215,8 +215,7 @@ impl AddUser {
             return;
         }
         let s = suggest(self.text(FULL));
-        if let Some(Control::Edit { edit, .. }) = self.form.item_mut(LOGIN).map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.form.edit_mut(LOGIN) {
             *edit = TextEdit::new(s, false);
         }
     }
@@ -270,13 +269,6 @@ mod tests {
             let ev = d.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             d.event(ev);
         }
-    }
-
-    fn create_live(d: &AddUser) -> bool {
-        matches!(
-            d.form.item(CREATE).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
     }
 
     #[test]
@@ -437,18 +429,18 @@ mod tests {
     #[test]
     fn create_waits_for_a_name_and_a_matching_password() {
         let mut d = AddUser::new(vec!["jo".into()]);
-        assert!(!create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(false));
         type_into(&mut d, FULL, "Sam Lee");
         assert_eq!(d.text(LOGIN), "sam");
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         type_into(&mut d, PASSWORD, "pw12345!");
         type_into(&mut d, CONFIRM, "pw12345?");
         assert_eq!(d.problem().as_deref(), Some("The passwords do not match."));
-        if let Some(Control::Edit { edit, .. }) = d.form.item_mut(CONFIRM).map(|i| &mut i.control) {
+        if let Some(edit) = d.form.edit_mut(CONFIRM) {
             edit.wipe();
         }
         type_into(&mut d, CONFIRM, "pw12345!");
-        assert!(create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(true));
         assert_eq!(
             d.event(form::Event::Pressed(CREATE)),
             Outcome::Create(Op::Create {
@@ -468,13 +460,13 @@ mod tests {
         type_into(&mut d, PASSWORD, "pw12345!");
         type_into(&mut d, CONFIRM, "pw12345!");
         d.set_busy(true);
-        assert!(!create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(false));
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         d.set_busy(false);
-        assert!(create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(true));
         d.set_taken(vec!["sam".into()]);
         assert_eq!(d.problem().as_deref(), Some("That user name is taken."));
-        assert!(!create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(false));
     }
 
     #[test]
@@ -515,7 +507,7 @@ mod tests {
         tick(&mut d, AT_LOGIN);
         tick(&mut d, ADMIN);
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
-        assert!(!create_live(&d));
+        assert_eq!(d.form.enabled(CREATE), Some(false));
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, PASSWORD, "first-pw1");
         type_into(&mut d, CONFIRM, "first-pw1");
