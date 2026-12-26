@@ -10,8 +10,8 @@ use reprisekit::taskbar::{Attention, BarSpan, ClockText, StateDamage};
 use reprisescene::{Input, NodeId, TreeId};
 
 use super::{
-    Bar, DrawnBar, SPOT_TICK, StartMix, TaskWindows, app_icon, empty_layout, glow_colour,
-    quick_icon, stands_over_menu, start_icon,
+    Bar, DrawnBar, SPOT_TICK, StartMix, TaskWindows, app_icon, empty_layout, quick_icon,
+    stands_over_menu, start_icon,
 };
 use crate::{
     compositor::{DeskScene, State},
@@ -251,9 +251,15 @@ impl State {
         );
         let task_px = shape.task_icon * scale;
         let glows = base.look.style().is_some_and(|s| s.task_glow.is_some());
+        let same = |t: &TaskEntry, icon: &Arc<Canvas>| {
+            t.icon.as_ref().is_some_and(|i| Arc::ptr_eq(i, icon))
+        };
         let glow_of = |icon: &Option<Arc<Canvas>>| {
-            let icon = icon.as_deref().filter(|_| glows)?;
-            glow_colour(icon, reprisekit::icon::dominant_colour)
+            let icon = icon.as_ref().filter(|_| glows)?;
+            // A pin at rest has no glow of its own, though its icon may have a colour.
+            let last = (bar.drawn.as_ref())
+                .and_then(|d| d.state.tasks.iter().find(|t| t.glow.is_some() && same(t, icon)));
+            last.map_or_else(|| reprisekit::icon::dominant_colour(icon), |t| t.glow)
         };
         let index = &self.app_index;
         let wins = &self.windows;
