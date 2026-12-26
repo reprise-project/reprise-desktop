@@ -764,15 +764,13 @@ impl Explorer {
     /// box with `d`.
     #[cfg(test)]
     pub(crate) fn finish_extracts(&mut self, d: reprisefs::progress::Decision, ctx: &mut Ctx) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while self.extracting.is_some() {
-            assert!(std::time::Instant::now() < deadline, "the extraction ends");
+        reprisebus::testbus::until("the extraction ends", || {
             if self.holds_a_job() {
                 self.answer_failed(d, ctx);
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
             let _ = self.poll_extract(ctx);
-        }
+            self.extracting.is_none()
+        });
     }
 }
 

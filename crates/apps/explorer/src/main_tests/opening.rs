@@ -24,11 +24,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     };
     let marker = dir.path().join("ran");
     let ran = || {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !marker.exists() {
-            assert!(std::time::Instant::now() < end, "the script ran in its folder");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        until("the script ran in its folder", || marker.exists());
         let token = std::fs::read_to_string(&marker).unwrap();
         std::fs::remove_file(&marker).unwrap();
         token
@@ -186,11 +182,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(reply.spawn.is_empty(), "Run runs it, not an opener");
     assert_eq!(reply.handoffs, 1, "Run asks for the token");
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !marker.exists() {
-        assert!(std::time::Instant::now() < end, "Run ran the script");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("Run ran the script", || marker.exists());
     std::fs::remove_file(&marker).unwrap();
 
     ex.open_selected(&mut ctx);
@@ -485,14 +477,11 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
 
     assert!(open(&mut ex, &[1, 2]).is_empty(), "b.txt waits for it");
     assert_eq!(open(&mut ex, &[3]), ["z.txt"], "another opens at once");
-    let end = std::time::Instant::now() + crate::LIST_WAIT;
     let mut opened = Vec::new();
-    while opened.is_empty() {
-        assert!(std::time::Instant::now() < end, "b.txt opens");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        let reply = ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx);
-        opened = opened_names(&reply);
-    }
+    until("b.txt opens", || {
+        opened = opened_names(&ex.event(MAIN, Event::Wake, &mut ctx));
+        !opened.is_empty()
+    });
     assert!(opened.contains(&"b.txt".to_string()), "{opened:?}");
 }
 
@@ -546,11 +535,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
 
     run(&mut ex, &mut ctx);
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ran.exists() {
-        assert!(std::time::Instant::now() < end, "its program opens it");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("its program opens it", || ran.exists());
     assert_eq!(std::fs::read_to_string(&ran).unwrap(), exe.to_string_lossy());
 }
 
@@ -689,11 +674,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert_eq!(mode(), 0o744);
     assert_eq!(reply.handoffs, 1, "it runs once its token is in");
     hand(&mut ex, Some("run"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !dir.path().join("ran").exists() {
-        assert!(std::time::Instant::now() < end, "it ran in its folder");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("it ran in its folder", || dir.path().join("ran").exists());
 }
 
 #[test]
@@ -907,11 +888,7 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     assert_eq!(ex.open_selected_as(ScriptOpen::Run, &mut ctx), Reply::none());
     drop(closed);
     ex.held = None;
-    let end = std::time::Instant::now() + LIST_WAIT;
-    while ex.wake(&mut ctx).handoffs == 0 {
-        assert!(std::time::Instant::now() < end, "the late read asks for the token");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the late read asks for the token", || ex.wake(&mut ctx).handoffs != 0);
 
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
@@ -944,16 +921,12 @@ fn a_file_opened_late_still_opens_when_the_window_closes_first() {
 
     closed.let_go(&mut ex);
     let mut spawned = false;
-    for _ in 0..500 {
+    until("the window quits once the opening answers", || {
         let r = ex.wake(&mut ctx);
         spawned |= opens(&r, &p);
-        if r.quit {
-            assert!(spawned, "the file opens before the window quits");
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the window quits once the opening answers");
+        r.quit
+    });
+    assert!(spawned);
 }
 
 #[test]
@@ -990,15 +963,11 @@ fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
     // Both answers land before the wake that takes them.
     std::thread::sleep(std::time::Duration::from_millis(500));
     let mut spawned = false;
-    for _ in 0..500 {
+    until("the file opens in its program and the window goes to the folder", || {
         spawned |= opens(&ex.wake(&mut ctx), &p);
-        if ex.place != here && spawned {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        ex.place != here && spawned
+    });
     assert_eq!(ex.place, Place::Folder(sub));
-    assert!(spawned, "the file opens in its program");
 }
 
 #[test]
@@ -1166,11 +1135,7 @@ fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() 
     assert!(reply.spawn.is_empty(), "started by Explorer");
     assert_eq!(reply.handoffs, 1, "a token is asked for");
     hand(&mut ex, Some("tok"), &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ran.exists() {
-        assert!(std::time::Instant::now() < end, "the editor ran");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the editor ran", || ran.exists());
     let uri = format!("file://{}", reprisefs::trash::percent_encode(&file));
     assert_eq!(std::fs::read_to_string(&ran).unwrap(), format!("tok {uri}"));
 

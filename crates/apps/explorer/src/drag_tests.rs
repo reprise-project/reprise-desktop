@@ -7,6 +7,7 @@ use crate::BTN_RIGHT;
 use crate::tests::{Held, folder_window, test_ctx, wake_until};
 use repriseapp::Mods as SeatMods;
 use repriseapp::PointerInput;
+use reprisebus::testbus::until;
 use reprisekit::controls::addressbar;
 
 /// A folder with a file and two subfolders, shown in Icons.
@@ -1176,11 +1177,7 @@ fn the_drag_image_draws_again_at_another_scale() {
     let (r, b) = rgb(&two, 2);
     assert!(r > b, "until it lands scale 2 wears the 32 px folder resampled");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ex.wake(&mut ctx).redraw_drag {
-        assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the decode asks for the image again", || ex.wake(&mut ctx).redraw_drag);
     let (two, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
     let (r, b) = rgb(&two, 2);
     assert!(b > r, "scale 2 wears the 64 px folder");
@@ -1233,11 +1230,7 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
     let (a, b) = pair(&stretched);
     assert_eq!(a, b, "until the decode lands scale 2 wears the 32 px grey resampled");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ex.wake(&mut ctx).redraw_drag {
-        assert!(std::time::Instant::now() < deadline, "the decode asks for the image again");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the decode asks for the image again", || ex.wake(&mut ctx).redraw_drag);
     let (two, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
     let (a, b) = pair(&two);
     let red = |p: u32| (p >> 16 & 0xff) as i32;
@@ -1805,11 +1798,9 @@ fn a_drag_whose_files_answer_late_offers_copy_until_they_do() {
     assert_eq!(preferred(r), Some(DragAction::Copy));
 
     closed.let_go(&mut ex);
-    let end = std::time::Instant::now() + crate::LIST_WAIT;
-    while preferred(ex.drag_over(bg.0, bg.1, &ctx)) != Some(DragAction::Move) {
-        assert!(std::time::Instant::now() < end, "the read landed");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the read landed", || {
+        preferred(ex.drag_over(bg.0, bg.1, &ctx)) == Some(DragAction::Move)
+    });
 }
 
 #[test]
@@ -2158,13 +2149,11 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
         &mut ctx,
     );
     closed.let_go(&mut ex);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while ex.busy() && ex.dialog().is_none() && std::time::Instant::now() < end {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    until("nothing is put", || {
         ex.poll_put(&mut ctx);
-    }
+        !ex.busy() || ex.dialog().is_some()
+    });
     assert!(ex.dialog().is_none(), "no box comes up");
-    assert!(!ex.busy(), "nothing is put");
     assert!(a.is_file(), "a.txt stays where it was");
 }
 
@@ -2203,15 +2192,10 @@ fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
     );
 
     drop(closed);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    loop {
+    until("Box moves once its read lands", || {
         let r = ex.drag_over(into_box.0, into_box.1, &ctx);
-        if r.drag_accept.flatten().and_then(|a| a.preferred) == Some(DragAction::Move) {
-            break;
-        }
-        assert!(std::time::Instant::now() < end, "Box moves once its read lands");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        r.drag_accept.flatten().and_then(|a| a.preferred) == Some(DragAction::Move)
+    });
 }
 
 /// A List or Details drag carries the icon its row shows: 16 px at 100%, 32 px at 200%.
@@ -2291,14 +2275,9 @@ fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
             press(&mut ex, &mut ctx, at, BTN_LEFT);
             motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
             ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            while !ex.wake(&mut ctx).redraw_drag {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "{mode:?} at {pct}%: the decode asks for the image again"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
+            until(&format!("{mode:?} at {pct}%: the decode asks for the image again"), || {
+                ex.wake(&mut ctx).redraw_drag
+            });
             let (img, _) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
             let dw = img.device_size().0 as i32;
             // The image is faded: a pixel is the icon's when only its blue channel is lit.

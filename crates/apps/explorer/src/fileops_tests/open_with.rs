@@ -69,12 +69,10 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     let next_held = next.write().unwrap();
     ex.held = Some(next.clone());
     drop(held);
-    let until = Instant::now() + Duration::from_secs(30);
-    while Arc::ptr_eq(&first, &ex.defaults) {
-        assert!(Instant::now() < until, "the late answer was not taken");
+    until("the late answer is taken", || {
         rows(&mut ex, &mut ctx);
-        std::thread::yield_now();
-    }
+        !Arc::ptr_eq(&first, &ex.defaults)
+    });
     assert!(ex.defaults_read.is_none());
     drop(next_held);
 }
@@ -103,12 +101,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
     assert!(matches!(ex.take_up(), Some(Dialog::ChooseProgram(_))));
 
     go.send(()).expect("release the scan");
-    let until = Instant::now() + HANG;
-    while ex.app_index.is_scanning() {
-        assert!(Instant::now() < until, "the scan never landed");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.app_index.is_scanning());
     let rows = ex.build_open_with(0, &mut Default::default(), &mut ctx).len();
     assert_eq!(rows, 1, "the scanned program is offered");
 }
@@ -138,19 +131,16 @@ fn open_with_at_the_start_lists_the_installed_programs() {
 
 #[test]
 fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
-    use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (ctx, mut ex) = folder_window(dir.path());
     let panicked = repriseapp::listjob::Job::spawn(None, || -> reprisefs::props::Defaults {
         panic!("a read that panics")
     });
     ex.defaults_read = Some(panicked);
-    let until = Instant::now() + Duration::from_secs(30);
-    while ex.defaults_read.is_some() {
-        assert!(Instant::now() < until, "the panicked read is still waited for");
+    until("the panicked read is given up", || {
         ex.defaults(&ctx);
-        std::thread::yield_now();
-    }
+        ex.defaults_read.is_none()
+    });
 }
 
 #[test]
@@ -223,22 +213,20 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
         _ => panic!("expected the chooser"),
     };
     let mut reply = ex.choose_program_ok(*c, "/usr/bin/nano".into(), true, &mut ctx);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while reply.spawn.is_empty() {
-        assert!(std::time::Instant::now() < until, "the program never ran");
-        std::thread::yield_now();
-        reply = ex.wake(&mut ctx);
-    }
+    until("the program runs", || {
+        if reply.spawn.is_empty() {
+            reply = ex.wake(&mut ctx);
+        }
+        !reply.spawn.is_empty()
+    });
     let argv = reply.spawn.first().expect("one command");
     assert_eq!(argv[0], std::ffi::OsString::from("/usr/bin/nano"));
     assert_eq!(argv[1], dir.path().join("b.txt").into_os_string());
     // The default goes out off the loop; it lands under this test's home before the lock drops.
     let list = dir.path().join("config/mimeapps.list");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !std::fs::read_to_string(&list).is_ok_and(|t| t.contains("=reprise-userapp-nano")) {
-        assert!(std::time::Instant::now() < until, "the default never landed");
-        std::thread::yield_now();
-    }
+    until("the default lands", || {
+        std::fs::read_to_string(&list).is_ok_and(|t| t.contains("=reprise-userapp-nano"))
+    });
 }
 
 #[test]
@@ -709,11 +697,9 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
         other => panic!("no box: {:?}", other.is_some()),
     }
     lock.unlock().expect("unlock");
-    let end = std::time::Instant::now() + crate::LIST_WAIT;
-    while !std::fs::read_to_string(&config).is_ok_and(|t| t.contains("shot.png")) {
-        assert!(std::time::Instant::now() < end, "the config is written");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the config is written", || {
+        std::fs::read_to_string(&config).is_ok_and(|t| t.contains("shot.png"))
+    });
 }
 
 /// Waits until a thread blocks on the `flock` of `lock`: `/proc/locks` lists a blocked request
@@ -721,19 +707,13 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
 fn wait_for_flock_waiter(lock: &Path) {
     use std::os::unix::fs::MetadataExt;
     let inode = format!(":{}", std::fs::metadata(lock).expect("the lock file").ino());
-    let end = std::time::Instant::now() + crate::LIST_WAIT;
-    loop {
+    until("the work waits on the config lock", || {
         let locks = std::fs::read_to_string("/proc/locks").expect("/proc/locks");
-        let waits = |l: &str| {
+        locks.lines().any(|l| {
             let mut fields = l.split_whitespace();
             fields.nth(1) == Some("->") && fields.any(|f| f.ends_with(&inode))
-        };
-        if locks.lines().any(waits) {
-            return;
-        }
-        assert!(std::time::Instant::now() < end, "the work waits on the config lock");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        })
+    });
 }
 
 #[test]
@@ -1237,17 +1217,11 @@ fn watching_apps_scanned(
     (dir, ex)
 }
 
-/// Waits up to 30 s for the text file's Open With to offer `want` programs.
+/// Waits for the text file's Open With to offer `want` programs.
 fn offers(ex: &mut Explorer, ctx: &mut Ctx, want: usize) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let n = ex.build_open_with(0, &mut Default::default(), ctx).len();
-        if n == want {
-            return;
-        }
-        assert!(std::time::Instant::now() < until, "{n} programs offered, not {want}");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    until(&format!("{want} programs offered"), || {
+        ex.build_open_with(0, &mut Default::default(), ctx).len() == want
+    });
 }
 
 fn install_editor(dir: &Path, name: &str) {
@@ -1378,20 +1352,12 @@ fn scan_user_last(dir: &Path) -> reprisefs::apps::DirApps {
     reprisefs::apps::scan_dir(dir)
 }
 
-/// Waits up to 30 s for the text file's Open With to offer `want`, by name.
+/// Waits for the text file's Open With to offer `want`, by name.
 fn offers_names(ex: &mut Explorer, ctx: &mut Ctx, want: &[&str]) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let names: Vec<String> = (ex.build_open_with(0, &mut Default::default(), ctx))
-            .into_iter()
-            .map(|(_, name, _)| name)
-            .collect();
-        if names == want {
-            return;
-        }
-        assert!(std::time::Instant::now() < until, "{names:?} offered, not {want:?}");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    until(&format!("{want:?} offered"), || {
+        let rows = ex.build_open_with(0, &mut Default::default(), ctx);
+        rows.iter().map(|(_, name, _)| name).eq(want)
+    });
 }
 
 #[test]
@@ -1660,12 +1626,7 @@ fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
     ex.open_properties(&file, "a.zzq", "a.zzq", &mut ctx);
     let named = |ex: &Explorer| ex.props.as_ref().and_then(|p| p.info.opens_with.clone());
     let mut wait = |ex: &mut Explorer, want: &str| {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while named(ex).as_deref() != Some(want) {
-            assert!(std::time::Instant::now() < until, "never {want:?}");
-            ex.wake(&mut ctx);
-            std::thread::yield_now();
-        }
+        wake_until(ex, &mut ctx, |ex| named(ex).as_deref() == Some(want));
     };
     wait(&mut ex, "");
     drop(hold);
@@ -1684,12 +1645,10 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
     let mut hidden = app("Mail", "mail", &["text/plain"]);
     hidden.shown = false;
     ex.app_index = vec![hidden, app("Mail", "mail_snap", &[])].into();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !ex.defaults_landed {
-        assert!(std::time::Instant::now() < until, "the lists were never read");
+    until("the lists are read", || {
         ex.defaults(&ctx);
-        std::thread::yield_now();
-    }
+        ex.defaults_landed
+    });
     let default = ex.defaults(&ctx).default_app("text/plain", &ex.app_index);
     assert_eq!(default, Some(0), "the hidden program is the default");
     let file = home.path().join("a.txt");

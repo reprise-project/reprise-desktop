@@ -247,6 +247,7 @@ impl Explorer {
 mod tests {
     use super::*;
     use crate::tests::{test_ctx, test_explorer};
+    use reprisebus::testbus::until;
     use reprisekit::controls::form::Control;
     use std::path::Path;
 
@@ -271,20 +272,10 @@ mod tests {
     /// Waits for the pins thread to write the edits sent and read the file back, then relists
     /// Organize as a wake does.
     fn landed(ex: &mut Explorer) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while ex.favorites_busy() || !ex.pins.as_mut().is_some_and(|p| p.take_changed()) {
-            assert!(std::time::Instant::now() < end, "timed out");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        until("the edits are written and read back", || {
+            !(ex.favorites_busy() || !ex.pins.as_mut().is_some_and(|p| p.take_changed()))
+        });
         ex.favorites_changed();
-    }
-
-    fn wait_for(ex: &mut Explorer, done: impl Fn(&Explorer) -> bool) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !done(ex) && std::time::Instant::now() < end {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(done(ex), "timed out");
     }
 
     fn organize_form(ex: &mut Explorer) -> &mut Form {
@@ -432,7 +423,7 @@ mod tests {
         let mut ex = reading(&file, &mut ctx);
         ex.run(Command::OrganizeFavorites, &mut ctx);
         std::fs::write(&file, "file:///srv/b B\nfile:///srv/a A\n").unwrap();
-        wait_for(&mut ex, |ex| ex.favorites().len() == 2);
+        until("the favorites are read", || ex.favorites().len() == 2);
         assert!(ex.favorites_changed());
         assert_eq!(listed(&mut ex), ["B", "A"]);
         assert_eq!(fav::selected(organize_form(&mut ex)), Some(1), "the pick stays on A");
@@ -448,7 +439,7 @@ mod tests {
         ex.go(Place::Folder(work.path().to_path_buf()), &mut ctx);
         ex.run(Command::AddFavorite, &mut ctx);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        wait_for(&mut ex, |ex| !ex.favorites_busy());
+        until("the edit is written", || !ex.favorites_busy());
         assert!(ex.take_favorites_failed(&mut ctx).is_some());
         match ex.dialog() {
             Some(Dialog::Message { title, text, .. }) => {
@@ -480,7 +471,7 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         ex.set_pinned(work.path(), false);
-        wait_for(&mut ex, |ex| !ex.favorites_busy());
+        until("the edit is written", || !ex.favorites_busy());
         assert!(ex.take_favorites_failed(&mut ctx).is_some());
         assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
     }
@@ -495,7 +486,7 @@ mod tests {
         let work = tempfile::tempdir().unwrap();
         ex.set_pinned(work.path(), true);
         assert!(!ex.close(&mut ctx).quit, "the edit is still to be written");
-        wait_for(&mut ex, |ex| !ex.favorites_busy());
+        until("the edit is written", || !ex.favorites_busy());
         assert!(!ex.wake(&mut ctx).quit, "the failure is still to be told");
         assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
     }
@@ -545,7 +536,7 @@ mod tests {
         let before = rows(&ex);
 
         std::fs::write(&file, &line).unwrap();
-        wait_for(&mut ex, |ex| ex.favorites().len() == 1);
+        until("the favorites are read", || ex.favorites().len() == 1);
         ex.wake(&mut ctx);
         let mut want = before.clone();
         want.push("Pinned".into());
@@ -553,7 +544,7 @@ mod tests {
 
         ex.tree.selected = Some(vec![0, before.len()]);
         std::fs::write(&file, "").unwrap();
-        wait_for(&mut ex, |ex| ex.favorites().is_empty());
+        until("the favorites are read", || ex.favorites().is_empty());
         ex.wake(&mut ctx);
         assert_eq!(rows(&ex), before, "the unpinned folder is gone");
         assert_eq!(

@@ -200,12 +200,10 @@ mod tests {
     }
 
     fn wait_for_sums(ex: &mut Explorer) {
-        let end = Instant::now() + Duration::from_secs(10);
-        while ex.props.as_ref().unwrap().checksums.sums.is_none() {
-            assert!(Instant::now() < end, "the sums land");
+        reprisebus::testbus::until("the sums land", || {
             ex.take_checksums();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            ex.props.as_ref().unwrap().checksums.sums.is_some()
+        });
     }
 
     #[test]
@@ -262,11 +260,7 @@ mod tests {
         assert!(ex.props.is_none());
         assert!(meter.cancel.load(Ordering::Relaxed));
         drop(std::fs::OpenOptions::new().write(true).open(&fifo));
-        let end = Instant::now() + Duration::from_secs(10);
-        while Arc::strong_count(&meter) > 1 {
-            assert!(Instant::now() < end, "the freed read stops");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        reprisebus::testbus::until("the freed read stops", || Arc::strong_count(&meter) <= 1);
         assert_eq!(meter.done.load(Ordering::Relaxed), 0, "nothing was read");
     }
 

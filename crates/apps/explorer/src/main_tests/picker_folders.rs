@@ -248,19 +248,13 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
     assert!(!ex.close(&mut ctx).quit, "the window waits for the rename");
 
     closed.let_go(&mut ex);
-    for _ in 0..500 {
-        if ex.wake(&mut ctx).quit {
-            assert_eq!(
-                ex.undo,
-                Some(reprisefs::undo::Label::Rename),
-                "the rename's undo lands before the quit"
-            );
-            assert!(dir.path().join("Photos").is_dir());
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the window quits once the rename lands");
+    until("the window quits once the rename lands", || ex.wake(&mut ctx).quit);
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Rename),
+        "the rename's undo lands before the quit"
+    );
+    assert!(dir.path().join("Photos").is_dir());
 }
 
 #[test]

@@ -992,6 +992,7 @@ pub(crate) mod tests {
     use crate::place::Place;
     use crate::tests::{folder_window, test_ctx};
     use repriseapp::thumbs::Done;
+    use reprisebus::testbus::until;
     use reprisekit::raster::Canvas;
     use std::sync::atomic::Ordering;
 
@@ -1432,14 +1433,12 @@ pub(crate) mod tests {
         assert!(details.contains(&("Dimensions: 800 x 600".to_string(), false)), "{details:?}");
     }
 
-    /// Waits up to five seconds for every [`Explorer::spawn_read_job`] read to answer.
-    fn reads_answer(ex: &mut Explorer, ctx: &mut Ctx) -> bool {
-        let until = Instant::now() + std::time::Duration::from_secs(5);
-        while !ex.reads.is_empty() && Instant::now() < until {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+    /// Waits for every [`Explorer::spawn_read_job`] read to answer.
+    fn reads_answer(ex: &mut Explorer, ctx: &mut Ctx) {
+        until("the reads answer", || {
             ex.take_reads(ctx);
-        }
-        ex.reads.is_empty()
+            ex.reads.is_empty()
+        });
     }
 
     #[test]
@@ -1455,7 +1454,7 @@ pub(crate) mod tests {
         };
         ex.sv.selection.set_only(Some(index_of(&ex, "a.png")));
         ex.build_taskpane(&mut ctx);
-        assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
+        reads_answer(&mut ex, &mut ctx);
         let title = shown(&ex).expect("a title");
         assert!(title.starts_with("Lake") && !title.contains('\n'), "{title:?}");
         let details = format!("{:?}", ex.taskpane.sections.last());
@@ -1470,7 +1469,7 @@ pub(crate) mod tests {
         ex.refresh(&mut ctx);
         ex.sv.selection.set_only(Some(index_of(&ex, "a.png")));
         ex.build_taskpane(&mut ctx);
-        assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
+        reads_answer(&mut ex, &mut ctx);
         assert_eq!(shown(&ex), None, "a title taken away goes");
     }
 
@@ -1489,7 +1488,7 @@ pub(crate) mod tests {
         assert!(!ex.busy(), "a size read is not work a close waits for");
         let reply = ex.close(&mut ctx);
         assert!(reply.quit, "the window quits at once");
-        assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
+        reads_answer(&mut ex, &mut ctx);
         assert!(!ex.image_dims.contains_key(&fifo), "a FIFO has no size");
     }
 
@@ -2023,18 +2022,14 @@ pub(crate) mod tests {
         icon.as_ref().map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
     }
 
-    /// Decodes what `ctx.icons` wanted and wakes `ex`, until `done` holds, for at most 5 s.
+    /// Decodes what `ctx.icons` wanted and wakes `ex`, until `done` holds.
     #[track_caller]
     pub(crate) fn land_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explorer) -> bool) {
-        for _ in 0..500 {
-            if done(ex) {
-                return;
-            }
+        until("the icons land", || {
             repriseapp::iconjobs::decode_now(&mut ctx.icons);
             ex.wake(ctx);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        panic!("the icons landed within 5 s");
+            done(ex)
+        });
     }
 
     /// A window on a theme of cold SVGs opens with blank stand-ins on its toolbar, address bar and
@@ -2552,11 +2547,9 @@ pub(crate) mod tests {
         ex.refresh(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         // The list of thumbnailers another test read stands for a moment.
-        let end = Instant::now() + Duration::from_secs(10);
-        while !ex.items[index_of(&ex, "tool.AppImage")].thumbnailable() {
-            assert!(Instant::now() < end, "the thumbnailer is listed");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        until("the thumbnailer is listed", || {
+            ex.items[index_of(&ex, "tool.AppImage")].thumbnailable()
+        });
         ex.request_thumbs(&ctx);
         assert!(ex.thumbs.asked(&tool, 1));
         assert!(!ex.thumbs.asked(&dir.path().join("b.txt"), 1));
