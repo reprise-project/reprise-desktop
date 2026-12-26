@@ -1269,20 +1269,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
             follow_expected(&conn, marks, &followed, kick, kicked).await;
         })
     });
-    let ask = Ask {
-        id: 1,
-        key: Key { path: CONNECTION.into(), setting: WIFI.into() },
-        uuid: "u-1".into(),
-        network: "Home".into(),
-        identity: String::new(),
-        asked: Asked::One(Secret::Psk),
-        again: false,
-        wps: false,
-        wired: false,
-        expected: true,
-        at: t,
-        remember: Default::default(),
-    };
+    let ask = Ask { expected: true, at: t, ..model::tests::ask(1, CONNECTION) };
     let tags = || {
         let now = Instant::now();
         let ask = Ask { at: now, ..ask.clone() };

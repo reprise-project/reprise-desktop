@@ -312,7 +312,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use model::{Ask, Facts, Key, TAG_WITHIN};
+    use model::{Ask, Facts, TAG_WITHIN};
     use repriseapp::Extended;
     use reprisekit::controls::form;
     use std::time::Duration;
@@ -337,18 +337,12 @@ mod tests {
 
     fn get_asked(app: &mut NetAgent, id: Id, uuid: &str, at: Instant, asked: Asked) {
         let ask = Ask {
-            id,
-            key: Key { path: format!("/c/{id}"), setting: "802-11-wireless-security".into() },
             uuid: uuid.into(),
             network: uuid.into(),
-            identity: String::new(),
             asked,
-            again: false,
-            wps: false,
-            wired: false,
             expected: true,
             at,
-            remember: Default::default(),
+            ..model::tests::ask(id, &format!("/c/{id}"))
         };
         let (done, _) = async_channel::bounded(1);
         app.handle(Msg::Get { ask, done });
