@@ -82,6 +82,9 @@ const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 pub(crate) const ACTIVATING: u32 = 1;
 /// `NMActiveConnectionState` ACTIVATED.
 pub(crate) const ACTIVATED: u32 = 2;
+/// `NMActiveConnectionState` DEACTIVATING: taken down by the person, for another connection or for
+/// sleep. One that fails, as with a refused key, goes from [`ACTIVATING`] to DEACTIVATED (4).
+const DEACTIVATING: u32 = 3;
 /// `NMActiveConnectionStateReason` USER_DISCONNECTED, also of one that was still activating.
 const USER_DISCONNECTED: u32 = 2;
 /// How long another session's agent may take to say whether it expects a connection, and the
@@ -577,9 +580,9 @@ fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
     Ok(vec![manager, states])
 }
 
-/// Drops the repeat marks of the profile whose connection `m` says the person ended. `uuids` has
-/// the profile of each active connection, which may be gone by the time `m` is handled.
-async fn note_disconnect(
+/// Drops the repeat marks of the profile whose connection `m` says was taken down. `uuids` has the
+/// profile of each active connection, which may be gone by the time `m` is handled.
+async fn note_taken_down(
     conn: &zbus::Connection,
     (owner, answered): (&Owner, &Answered),
     uuids: &mut HashMap<String, String>,
@@ -599,10 +602,11 @@ async fn note_disconnect(
         if let Some(uuid) = uuid.and_then(|u| String::try_from(u).ok()) {
             uuids.insert(path.to_string(), uuid);
         }
-    } else if let Some(uuid) = uuids.remove(path.as_str())
-        && reason == USER_DISCONNECTED
-    {
-        answered.disconnected(&uuid);
+    } else if let Some(uuid) = uuids.remove(path.as_str()) {
+        let by_person = reason == USER_DISCONNECTED;
+        if by_person || state == DEACTIVATING {
+            answered.taken_down(&uuid, by_person);
+        }
     }
 }
 
@@ -630,7 +634,7 @@ async fn follow_expected(
         while let Some(change) = changes.next().await {
             let _ = kick.try_send(());
             if let Ok(m) = change {
-                note_disconnect(conn, marks, &mut uuids, &m).await;
+                note_taken_down(conn, marks, &mut uuids, &m).await;
             }
         }
     };
