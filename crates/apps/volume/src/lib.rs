@@ -1039,13 +1039,8 @@ mod tests {
                 key: "mpv".into(),
                 program: "mpv".into(),
                 label: "mpv".into(),
-                media: None,
-                icon_hints: Vec::new(),
-                pids: Vec::new(),
-                binary: None,
-                streams: Vec::new(),
                 volume: 0.5,
-                mute: false,
+                ..repriseaudio::App::default()
             }],
             ..Snapshot::default()
         };
@@ -1081,13 +1076,8 @@ mod tests {
                 key: (*k).into(),
                 program: (*k).into(),
                 label: (*k).into(),
-                media: None,
-                icon_hints: Vec::new(),
-                pids: Vec::new(),
-                binary: None,
-                streams: Vec::new(),
                 volume: 0.5,
-                mute: false,
+                ..repriseaudio::App::default()
             })
             .collect()
     }
@@ -1274,14 +1264,9 @@ mod tests {
         let stream = |id: u32, running: bool| repriseaudio::Stream {
             id,
             serial: Some(u64::from(id) + 1000),
-            channels: Default::default(),
-            target: None,
-            target_serial: None,
-            named_target: false,
-            media: None,
             volume: 0.5,
-            mute: false,
             running,
+            ..repriseaudio::Stream::default()
         };
         let mut apps = playing(&["mpv", "vlc", "totem", "firefox"]);
         apps[0].streams = vec![stream(61, false), stream(60, false)];

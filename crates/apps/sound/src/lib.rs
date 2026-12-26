@@ -1032,27 +1032,12 @@ mod tests {
             key: key.into(),
             program: key.into(),
             label: key.into(),
-            media: None,
-            icon_hints: vec![],
-            pids: Vec::new(),
-            binary: None,
             streams: streams
                 .iter()
-                .map(|&id| pipewire::Stream {
-                    id,
-                    serial: None,
-                    channels: Default::default(),
-                    target: None,
-                    target_serial: None,
-                    named_target: false,
-                    media: None,
-                    volume,
-                    mute: false,
-                    running: false,
-                })
+                .map(|&id| pipewire::Stream { id, volume, ..pipewire::Stream::default() })
                 .collect(),
             volume,
-            mute: false,
+            ..pipewire::App::default()
         }
     }
 

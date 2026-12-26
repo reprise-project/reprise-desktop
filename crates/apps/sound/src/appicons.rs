@@ -320,13 +320,10 @@ mod tests {
             key: "k".into(),
             program: "k".into(),
             label: hints.last().copied().unwrap_or("K").into(),
-            media: None,
             icon_hints: hints.iter().map(|h| h.to_string()).collect(),
-            pids: Vec::new(),
             binary: binary.map(str::to_string),
-            streams: Vec::new(),
             volume: 1.0,
-            mute: false,
+            ..App::default()
         }
     }
 

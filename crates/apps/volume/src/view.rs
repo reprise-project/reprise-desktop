@@ -202,19 +202,13 @@ mod tests {
     fn snap() -> Snapshot {
         let stream = |id, levels: &[f64]| Stream {
             id,
-            serial: None,
             channels: Channels {
                 map: vec!["FL".into(), "FR".into()],
                 levels: levels.to_vec(),
                 shares: Vec::new(),
             },
-            target: None,
-            target_serial: None,
-            named_target: false,
-            media: None,
             volume: 1.0,
-            mute: false,
-            running: false,
+            ..Stream::default()
         };
         Snapshot {
             sinks: vec![dev(40, "hdmi", &[0.5, 0.5]), dev(41, "speakers", &[0.8, 0.4])],
@@ -228,13 +222,10 @@ mod tests {
                 key: "firefox".into(),
                 program: "firefox".into(),
                 label: "Firefox (libcubeb 1.5.0)".into(),
-                media: None,
-                icon_hints: Vec::new(),
-                pids: Vec::new(),
-                binary: None,
                 streams: vec![stream(90, &[0.2, 0.2]), stream(91, &[0.6, 0.3])],
                 volume: 0.6,
                 mute: true,
+                ..App::default()
             }],
         }
     }
