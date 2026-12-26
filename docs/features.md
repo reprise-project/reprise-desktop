@@ -215,7 +215,7 @@ Prompts for these name the program, and `Enter` alone never allows. Settings > P
 
 ## Not yet
 
-- Only one GPU draws. `[display] all_gpus = true` lists the monitors on others without lighting them. VR headsets don't work.
+- Only one GPU draws, and monitors on the others stay dark. VR headsets don't work.
 - No HDR or colour management.
 - X11 programs look soft on HiDPI displays unless `[display] xwayland_native_scale` is on (Settings > Advanced). A program that does not scale itself then comes out small.
 - No help viewer: the `?` buttons do nothing.

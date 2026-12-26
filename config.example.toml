@@ -344,8 +344,6 @@ suspend_after = 1200
 #                            # laptop whose HDMI port hangs off the discrete GPU needs that one, and the other GPU's
 #                            # screens then stay dark. A /dev/dri/by-path/ link keeps its name across boots, a cardN
 #                            # may not. Read when Reprise starts
-# all_gpus = false           # true also opens the other GPUs and tracks their monitors, which stay dark; an open
-#                            # discrete GPU costs battery. Read when Reprise starts
 # overlay_planes = true      # an opaque video or game window goes straight to a display plane, which saves GPU time;
 #                            # false draws every window
 # shm_gpu_copy = false       # true: the GPU copies windows' pixels instead of the CPU. Needs an Intel integrated GPU,

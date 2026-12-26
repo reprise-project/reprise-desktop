@@ -14,7 +14,7 @@ use super::links::{check_links, link_props, retrain_link};
 use super::outputs::{Probe, clear_unclaimed, scan_connectors, set_mode};
 use super::render::{callbacks_after_a_frame, render_waiting};
 use super::session::{first_frame, reset_device, reset_outputs};
-use super::{Backend, Flip, Head, Screen, commit, device_added, is_master, screen_of};
+use super::{Backend, Flip, Head, Screen, commit, is_master, screen_of};
 
 impl Backend {
     pub(super) fn quiet(&self) -> bool {
@@ -302,10 +302,6 @@ fn quiet_step(state: &mut State) {
             let links = link_props(state);
             for (node, infos) in probed {
                 scan_connectors(state, node, &infos);
-            }
-            let late = (state.backend.as_mut()).map(|b| std::mem::take(&mut b.late_secondaries));
-            for node in late.unwrap_or_default() {
-                device_added(state, node);
             }
             check_links(state, &links);
         }

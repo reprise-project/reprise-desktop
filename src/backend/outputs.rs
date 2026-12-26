@@ -333,13 +333,7 @@ fn connector_connected(
     set_preferred(&output, &connector);
     output.user_data().insert_if_missing(|| OutputScreen(Screen::Monitor(head)));
     b.parked.insert(head, Parked { output: output.clone(), connector, vrr_capable: false });
-    if !b.devices.is_primary(head.node) {
-        log::info!(
-            "{} on {}: parked; only the GPU that renders drives monitors",
-            output.name(),
-            head.node
-        );
-    } else if into_layout {
+    if into_layout {
         changes.plugged(output);
     } else {
         log::debug!("{}: no modes yet; parked", output.name());
@@ -429,11 +423,7 @@ fn connector_changed(
     connector_connected(state, connector, head, into_layout, edids, changes);
 }
 
-pub(super) fn connector_disconnected(
-    state: &mut State,
-    head: Head,
-    changes: &mut ConnectorChanges,
-) {
+fn connector_disconnected(state: &mut State, head: Head, changes: &mut ConnectorChanges) {
     let Some(b) = state.backend.as_ref() else {
         return;
     };
@@ -471,15 +461,13 @@ pub fn heads(state: &State) -> Vec<HeadState> {
             vrr_capable: s.vrr_capable,
             vrr_on: s.vrr_on,
         })
-        .chain((b.parked.iter()).filter(|(h, _)| b.devices.is_primary(h.node)).map(|(_, p)| {
-            HeadState {
-                output: p.output.clone(),
-                enabled: false,
-                modes: mode_infos(&p.connector),
-                current: current(&p.output, &p.connector),
-                vrr_capable: p.vrr_capable,
-                vrr_on: false,
-            }
+        .chain(b.parked.values().map(|p| HeadState {
+            output: p.output.clone(),
+            enabled: false,
+            modes: mode_infos(&p.connector),
+            current: current(&p.output, &p.connector),
+            vrr_capable: p.vrr_capable,
+            vrr_on: false,
         }))
         .collect();
     heads.sort_by_key(|h| h.output.name());
@@ -511,10 +499,6 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     let Some(&drm_mode) = p.connector.modes().get(index) else {
         return Enable::Refused;
     };
-    if !b.devices.is_primary(head.node) {
-        log::warn!("{}: its GPU does not render; it stays off", output.name());
-        return Enable::Refused;
-    }
     if b.retiring.contains_key(&head) {
         log::warn!("{}: its last commit has not returned; enabling it once it does", output.name());
         b.reenable.insert(head);

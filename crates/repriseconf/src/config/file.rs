@@ -155,7 +155,9 @@ pub struct FileSnapping {
 #[serde(deny_unknown_fields)]
 pub struct FileDisplay {
     pub gpu: Option<String>,
-    pub all_gpus: Option<bool>,
+    /// Read only to be ignored: Reprise drives one GPU.
+    #[allow(dead_code)]
+    pub all_gpus: Option<serde::de::IgnoredAny>,
     pub auto_rotate: Option<bool>,
     pub overlay_planes: Option<bool>,
     pub shm_gpu_copy: Option<bool>,

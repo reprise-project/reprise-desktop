@@ -603,13 +603,14 @@ fn a_home_path_is_absolute_or_under_home() {
 }
 
 #[test]
-fn window_snapping_is_on_by_default_and_the_old_grid_keys_are_ignored() {
+fn window_snapping_is_on_by_default_and_the_grids_and_other_old_keys_are_ignored() {
     let c = Config::parse("").unwrap();
     assert!(c.window_snapping.enabled, "drag snapping is on");
     assert!(c.window_snapping.picker, "the picker is on");
     assert!(c.window_snapping.layouts.is_empty(), "built-in layouts");
     let old = Config::parse(
-        "[window_snapping]\nthreshold = 20\ncolumns = 2\ncolumn_weights = [1, 1]\n\
+        "[display]\nall_gpus = true\n\
+         [window_snapping]\nthreshold = 20\ncolumns = 2\ncolumn_weights = [1, 1]\n\
          rows = 2\nrow_weights = [1]\n\n[[outputs]]\nname = \"DP-2\"\n\
          [outputs.window_snapping]\ncolumn_weights = [1, 2, 1]\nbogus = 1\n",
     )
