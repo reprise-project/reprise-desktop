@@ -202,7 +202,8 @@ const FADE_PAD: i32 = 4;
 pub(crate) struct ButtonFade(Option<(Canvas, Rect, f32)>);
 
 impl ButtonFade {
-    /// `s` is the theme's scale.
+    /// False when no pixel of the button is asked for: progress and badges cost up to half a
+    /// millisecond each. `s` is the theme's scale.
     pub(crate) fn next(
         &mut self,
         canvas: &mut Canvas,
@@ -210,15 +211,18 @@ impl ButtonFade {
         layout: &TaskbarLayout,
         (i, at): (usize, Rect),
         s: i32,
-    ) {
+    ) -> bool {
         self.end(canvas);
-        let Some(level) = state.task_fade.get(i).copied().filter(|&l| l < 1.0) else {
-            return;
-        };
         let pad = FADE_PAD * s;
         let a = layout.to_along(at);
         let r = layout.to_xy(Rect::new(a.x - pad, 0, a.width + 2 * pad, layout.thickness()));
-        self.0 = Some((canvas.copy_rect(r), r, level));
+        if !canvas.reaches(r) {
+            return false;
+        }
+        if let Some(level) = state.task_fade.get(i).copied().filter(|&l| l < 1.0) {
+            self.0 = Some((canvas.copy_rect(r), r, level));
+        }
+        true
     }
 
     pub(crate) fn end(&mut self, canvas: &mut Canvas) {
