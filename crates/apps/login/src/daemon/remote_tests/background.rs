@@ -15,6 +15,16 @@ fn a_background_session_ending_leaves_the_console_alone() {
         run.removed("c1", Some("g1")),
         [Effect::Disallocate(7), Effect::Inhibit(Inhibit::Nothing)]
     );
+    for (active_vt, seat_active, shown) in
+        [(3, Ok(None), false), (3, Err(SeatUnread), false), (7, Ok(None), true)]
+    {
+        let mut run = remote_run(enabled());
+        run.anna_in_background(7, 2);
+        run.world.active_vt = active_vt;
+        let effects = run.on(Input::SessionRemoved { id: "c2".into(), seat_active });
+        let switched = effects.contains(&Effect::SwitchTo(GREETER_VT));
+        assert_eq!(switched, shown, "c2 is on VT 7, the console on {active_vt}: {effects:?}");
+    }
 }
 
 #[test]
