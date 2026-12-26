@@ -1547,12 +1547,14 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
 /// How bsdtar, gzip, xz and zstd say that a file ends too early.
-const CUT_OFF: [&str; 7] = [
+const CUT_OFF: [&str; 8] = [
     ": Truncated input file",
     ": Truncated tar archive",
     ": Truncated ZIP file",
     // Listing unpacks a zip only when the list at its end is missing; -5 is no more data.
     "bsdtar: ZIP decompression failed (-5)",
+    // An xz file that ends before its data does.
+    "Lzma library error:  No progress is possible",
     ": truncated ",
     "nexpected end of ",
     ": premature end",
@@ -2230,6 +2232,7 @@ pub(crate) mod tests {
             "bsdtar: Truncated ZIP file header",
             "in/b.txt: Truncated ZIP file data: Unknown error 134",
             "bsdtar: ZIP decompression failed (-5)",
+            "bsdtar: Error opening archive: Lzma library error:  No progress is possible",
             "gzip: stdin: unexpected end of file",
             "xz: (stdin): Unexpected end of input",
             "/*stdin*\\ : Read error (39) : premature end ",
