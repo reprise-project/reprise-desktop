@@ -8,7 +8,7 @@ fn b(s: &str) -> Builtin {
 
 #[test]
 fn every_variant_draws_its_pinned_picture() {
-    let got: Vec<_> = Design::ALL
+    let mut got: Vec<_> = Design::ALL
         .iter()
         .flat_map(|d| d.variants().iter().map(move |v| format!("{}/{v}", d.name())))
         .map(|name| {
@@ -16,6 +16,9 @@ fn every_variant_draws_its_pinned_picture() {
             (name, h)
         })
         .collect();
+    for name in ["flow/night", "tarn/blue"] {
+        got.push((format!("{name} on its side"), fnv(&render(b(name), 90, 160, SEED))));
+    }
     crate::pins::check("wallpapers/variants", &got);
 }
 
