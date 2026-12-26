@@ -171,7 +171,10 @@ impl Cursors {
             let pictures = [name, "default"]
                 .into_iter()
                 .find_map(|n| {
-                    let (pictures, answered) = self.load(n, pixel_size);
+                    let (pictures, answered) = self.load(n, pixel_size, |images| {
+                        let shown = if self.still { 1 } else { images.len() };
+                        images[..shown].iter().map(|i| to_cursor(i, self.size)).collect()
+                    });
                     whole &= answered;
                     pictures
                 })
@@ -198,9 +201,20 @@ impl Cursors {
         &pictures[shown]
     }
 
-    /// `name`'s pictures of the size nearest `size` from the first of its files that reads, and
-    /// whether no file under home before it was left out for not answering.
-    fn load(&self, name: &str, size: u32) -> (Option<Vec<CursorImage>>, bool) {
+    /// What `of` makes of the theme's arrow at scale 1.
+    pub fn arrow<T>(&self, of: impl FnMut(&Image<'_>) -> T) -> Option<T> {
+        let mut of = of;
+        self.load("default", self.size, |images| of(&images[0])).0
+    }
+
+    /// What `of` makes of `name`'s pictures of the size nearest `size`, from the first of its files
+    /// that reads, and whether no file under home before it was left out for not answering.
+    fn load<T>(
+        &self,
+        name: &str,
+        size: u32,
+        mut of: impl FnMut(&[Image<'_>]) -> T,
+    ) -> (Option<T>, bool) {
         let mut answered = true;
         for path in self.theme.files(name) {
             match self.read(path) {
@@ -208,9 +222,7 @@ impl Cursors {
                     let images =
                         file.as_deref().and_then(|f| cursortheme::images(f, |s| nearest(s, size)));
                     if let Some(images) = images {
-                        let shown = if self.still { 1 } else { images.len() };
-                        let pictures = images[..shown].iter().map(|i| to_cursor(i, self.size));
-                        return (Some(pictures.collect()), answered);
+                        return (Some(of(&images)), answered);
                     }
                 }
                 Err(Away) => answered = false,
