@@ -227,3 +227,7 @@ resize-bilinear = Bilinear
 resize-bicubic = Bicubic
 resize-lanczos = Lanczos
 resize-bad-size = Please enter a whole number from 1 to { $max }.
+
+## The Font dialog: what OK refuses
+font-not-listed = There is no font named { $font }. Pick one from the list.
+font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrouping: "false") }.

@@ -112,7 +112,11 @@ impl SettingsApp {
         let out = dialog_input(&mut d.form, &ev, ctx);
         match fontdlg::outcome(&mut d.form, &mut d.sample, out) {
             Outcome::None => Reply::none(),
-            Outcome::Redraw | Outcome::BadSize => Reply::redraw(),
+            Outcome::Redraw => Reply::redraw(),
+            Outcome::Refused(why) => {
+                self.fail(&why);
+                Reply::redraw_all()
+            }
             Outcome::Cancel => {
                 self.font_dlg = None;
                 Reply::redraw_all()

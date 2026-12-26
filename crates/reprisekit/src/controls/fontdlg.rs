@@ -259,10 +259,18 @@ pub fn size(f: &Form) -> Option<u32> {
     typed.filter(|s| (1..=MAX_PT).contains(s))
 }
 
-/// Puts the keyboard back in the size field after the host said why [`size`] refused it.
-pub fn retype_size(f: &mut Form) {
-    f.focus_id(SIZE);
-    f.select_edit_text(SIZE);
+/// The family field's text when the picked name does not start with it, as while nothing listed
+/// does the last row it picked stays.
+pub fn unlisted_family(f: &Form) -> Option<String> {
+    let typed = f.edit_text(FAMILY).trim();
+    let picked = family(f).unwrap_or_default().to_lowercase();
+    (!picked.starts_with(&typed.to_lowercase())).then(|| typed.to_string())
+}
+
+/// Puts the keyboard back in `field` after the host said why its text was refused.
+pub fn retype(f: &mut Form, field: &'static str) {
+    f.focus_id(field);
+    f.select_edit_text(field);
 }
 
 /// The sample's renderer, already the italic face for an italic pick, and its size in device px.
