@@ -686,9 +686,8 @@ impl Explorer {
         unread
     }
 
-    /// The walk stopped short at a folder read before the next one on the way was made: that folder
-    /// is read again, and the tree follows once it lands ([`Explorer::chasing`]). A place the tree
-    /// never holds is not chased.
+    /// The walk stopped short at a folder read before the next one on the way was made, or before a
+    /// write into its zip spelled that one another way: it is read again, and the tree follows.
     fn chase(&mut self, place: &Place, ctx: &mut Ctx) {
         if self.chasing.as_ref().is_some_and(|(t, _)| t == place) {
             return;
@@ -701,10 +700,12 @@ impl Explorer {
         let Some(k) = chain.iter().rposition(|p| self.tree_path_of(p).is_some()) else {
             return;
         };
-        let Some(Place::Folder(next)) = chain.get(k + 1) else {
-            return;
+        let next = match chain.get(k + 1) {
+            Some(Place::Folder(next)) => next.file_name(),
+            Some(Place::Archive(file, inner)) => inner.file_name().or(file.file_name()),
+            _ => return,
         };
-        let dotted = (next.file_name()).is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+        let dotted = next.is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
         if dotted && !self.folders.show_hidden {
             return;
         }
