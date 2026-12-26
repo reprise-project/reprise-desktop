@@ -204,6 +204,13 @@ fn a_lit_end_cell_keeps_the_strips_dark_outline_and_round_corner() {
             l - o > 150,
             "{what}: the corner's outline ({corner}, 16) at {o} is darker than its halo at {l}"
         );
+        let rest = if st == State::InactiveHot { State::Inactive } else { State::Normal };
+        let outside = if corner == 2 { 0 } else { corner + 2 };
+        assert_eq!(
+            at(img, st, n, outside, 19),
+            at(img, rest, 0, outside, 19),
+            "{what}: no glow outside the corner"
+        );
     }
 }
 

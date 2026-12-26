@@ -550,6 +550,7 @@ fn draw(
                 (inside, cov[3]),
             ];
             let mut spot = None;
+            // The band outside a rounded corner stays as it is.
             if let Some((i, (x0, x1, _), g)) = &glow {
                 let (i, x0, x1) = (*i, *x0, *x1);
                 let mid = f64::from(x0 + x1) / 2.0;
@@ -557,7 +558,6 @@ fn draw(
                 if (x0..=x1).contains(&x) {
                     if r >= 1 {
                         let halo = g.fill_at(19.0, u);
-                        parts[0].0 = over(halo, parts[0].0);
                         parts[1].0 = over(halo, parts[1].0);
                         parts[2].0 = over(g.fill_at(18.0, u), parts[2].0);
                         let lit = over(g.fill_at(body_row(r, cy), u), body(i, r));
@@ -578,7 +578,7 @@ fn draw(
                     let (from, to) = BLEED_ENDS;
                     let fade = 1.0 - smooth((d - f64::from(from)) / f64::from(to - from));
                     let bleed = lay(edge * keep.powf(d - 1.0) * fade, g.bleed_colour);
-                    for n in [0, 1, 3, 4] {
+                    for n in [1, 3, 4] {
                         parts[n].0 = over(bleed, parts[n].0);
                     }
                     if (x < x0 && i == 0) || (x > x1 && i == last) {
