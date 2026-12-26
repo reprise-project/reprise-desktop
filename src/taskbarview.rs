@@ -1,10 +1,4 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    hash::{Hash, Hasher},
-    sync::Arc,
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use reprisekit::{
     anim::{HoverFade, Tween},
@@ -23,7 +17,7 @@ use crate::{
         TaskbarState,
     },
     taskslide,
-    theme::{Color, Metrics},
+    theme::Metrics,
     window::WindowId,
 };
 
@@ -399,37 +393,6 @@ pub(crate) fn quick_icon(
     px: i32,
 ) -> Option<Arc<Canvas>> {
     crate::icon::unread_first(icons, crate::quicklaunch::icon_names(name), px)
-}
-
-const GLOW_KEEP: usize = 256;
-
-type GlowKey = (u32, u32, u64);
-
-type GlowKept = (HashMap<GlowKey, (Option<Color>, u64)>, u64);
-
-pub(crate) fn glow_colour(icon: &Canvas, work_out: fn(&Canvas) -> Option<Color>) -> Option<Color> {
-    thread_local! {
-        static KEPT: RefCell<GlowKept> = RefCell::new((HashMap::new(), 0));
-    }
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    icon.pixels.hash(&mut h);
-    let key = (icon.width, icon.height, h.finish());
-    KEPT.with_borrow_mut(|(kept, tick)| {
-        *tick += 1;
-        if let Some((c, used)) = kept.get_mut(&key) {
-            *used = *tick;
-            return *c;
-        }
-        if kept.len() >= GLOW_KEEP {
-            let oldest = kept.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| *k);
-            if let Some(k) = oldest {
-                kept.remove(&k);
-            }
-        }
-        let c = work_out(icon);
-        kept.insert(key, (c, *tick));
-        c
-    })
 }
 
 impl State {
