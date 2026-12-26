@@ -870,6 +870,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
         label: "Network secret for Home/macsec/mka-cak".into(),
         attributes,
         secret: cak.to_owned(),
+        modified: fakesecrets::NOW,
     };
     let w = world_with(Some(State::with(&[item], false)));
     let nm = saved(&w, macsec_kept(), Fake::default());
@@ -1316,6 +1317,7 @@ fn stored_psk(value: &str) -> Stored {
         label: "Network secret for Home/802-11-wireless-security/psk".into(),
         attributes,
         secret: value.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 
@@ -1428,6 +1430,7 @@ fn stored_key_password(value: &str) -> Stored {
         label: "Network secret for Home/802-1x/private-key-password".into(),
         attributes,
         secret: value.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 
@@ -1460,6 +1463,7 @@ fn stored_card_pin(key: &str, value: &str) -> Stored {
         label: format!("Network secret for Home/802-1x/{key}"),
         attributes,
         secret: value.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 
@@ -3320,6 +3324,7 @@ fn stored_wg(key: &str, value: &str) -> Stored {
             ("setting-key".to_owned(), key.to_owned()),
         ]),
         secret: value.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 
@@ -3787,6 +3792,7 @@ fn kept_password(secret: &str) -> Stored {
         label: format!("VPN password secret for Office/{OPENVPN}/vpn"),
         attributes,
         secret: secret.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 

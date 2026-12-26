@@ -270,9 +270,7 @@ mod tests {
     fn a_file_that_keeps_no_note_gets_its_owners_bit_back() {
         let t = tempfile::tempdir().unwrap();
         let fifo = t.path().join("fifo");
-        let c = crate::ops::at::c_path(&fifo).unwrap();
-        // SAFETY: the name is NUL-terminated.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         chmod(&fifo, 0o666);
         set_read_only(&fifo, true).unwrap();
         assert_eq!(mode(&fifo), 0o444);

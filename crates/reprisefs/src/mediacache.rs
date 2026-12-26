@@ -339,9 +339,7 @@ mod tests {
         assert!(cache.load(Path::new("/m")).is_empty());
         assert_eq!(std::fs::read(&victim).unwrap(), before);
         std::fs::remove_file(&file).unwrap();
-        let c = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
-        // SAFETY: a plain system call on a NUL-ended path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&file);
         assert!(cache.keep(&answer).is_err());
         assert!(cache.load(Path::new("/m")).is_empty());
     }

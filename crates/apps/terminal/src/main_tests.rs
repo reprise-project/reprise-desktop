@@ -1847,8 +1847,7 @@ fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     let (go, fifo) = (dir.path().join("go"), dir.path().join("fifo"));
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&fifo);
     let script = format!(
         "printf '\\033]0;shell\\007'; while [ ! -e '{}' ]; do sleep 0.05; done; \
          set -m; cat '{}' >/dev/null; set +m; echo; exec cat",

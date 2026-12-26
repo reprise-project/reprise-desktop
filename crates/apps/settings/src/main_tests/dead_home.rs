@@ -21,8 +21,7 @@ fn dead_home() -> Option<PathBuf> {
 fn fifo(path: &Path) {
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
     let _ = std::fs::remove_file(path);
-    let made = std::process::Command::new("mkfifo").arg(path).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(path);
 }
 
 fn answer_with(file: &Path, text: &str) {

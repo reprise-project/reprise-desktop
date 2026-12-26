@@ -268,8 +268,7 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
 
     // A FIFO blocks its reader as a file on a stopped network mount does.
     std::fs::remove_file(&file).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&file).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&file);
     let fifo = file.clone();
     let out = h.home_files().send(move || repriseconf::filedialog::load(&fifo));
     assert_eq!(out.wait(Duration::ZERO), None);
@@ -318,8 +317,7 @@ fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     let mut h = host_of(&t.path().join("filedialog.toml"), "test.app");
     let file = reprisefs::places::user_dirs_file();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&file).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&file);
     // An earlier open's read went out to the FIFO and never came back.
     let out = h.home_files().send(UserDirs::read);
     assert!(out.wait(Duration::ZERO).is_none());

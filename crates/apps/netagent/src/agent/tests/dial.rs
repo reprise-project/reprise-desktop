@@ -47,7 +47,12 @@ fn stored_pin(value: &str, sim: Option<&str>) -> Stored {
     if let Some(sim) = sim {
         attributes.insert("sim-id".to_owned(), sim.to_owned());
     }
-    Stored { label: "Network secret for Dial/gsm/pin".into(), attributes, secret: value.to_owned() }
+    Stored {
+        label: "Network secret for Dial/gsm/pin".into(),
+        attributes,
+        secret: value.to_owned(),
+        modified: fakesecrets::NOW,
+    }
 }
 
 fn kept_pin(value: &str) -> World {

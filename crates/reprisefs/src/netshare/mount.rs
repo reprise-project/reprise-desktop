@@ -554,7 +554,7 @@ fn remember(secrets: &Secrets, addr: &Address, c: &Credentials) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zbus::{OwnedObjectPath, OwnedVariant};
+    use crate::fakesecrets;
 
     #[test]
     fn a_lookup_that_never_answers_gives_no_answer_at_its_deadline() {
@@ -666,149 +666,21 @@ mod tests {
         assert!(!again.undo, "it was connected before this connection");
     }
 
-    #[derive(Clone)]
-    struct Login {
-        attributes: HashMap<String, String>,
-        password: String,
-        modified: u64,
-    }
-
-    /// A Secret Service with these items, None for a deleted one.
-    #[derive(Clone)]
-    struct Keyring(Arc<Mutex<Vec<Option<Login>>>>);
-
-    const COLLECTION: &str = "/org/freedesktop/secrets/collection/login";
-
-    fn item(i: usize) -> OwnedObjectPath {
-        OwnedObjectPath::try_from(format!("/org/freedesktop/secrets/i{i}")).unwrap()
-    }
-
-    impl Keyring {
-        fn logins(&self) -> Vec<(usize, Login)> {
-            let kept = reprisebus::mutex::lock(&self.0);
-            let kept = kept.iter().cloned().enumerate();
-            kept.filter_map(|(i, l)| Some((i, l?))).collect()
-        }
-    }
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
-    impl Keyring {
-        fn open_session(&self, _a: String, _i: OwnedVariant) -> (OwnedVariant, OwnedObjectPath) {
-            (OwnedVariant::from(true), item(0))
-        }
-
-        fn search_items(
-            &self,
-            wanted: HashMap<String, String>,
-        ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
-            let has = |l: &Login| wanted.iter().all(|(k, v)| l.attributes.get(k) == Some(v));
-            let found = self.logins().into_iter().filter(|(_, l)| has(l));
-            (found.map(|(i, _)| item(i)).collect(), Vec::new())
-        }
-
-        fn read_alias(&self, _name: String) -> OwnedObjectPath {
-            OwnedObjectPath::try_from(COLLECTION).unwrap()
-        }
-
-        fn get_secrets(
-            &self,
-            items: Vec<OwnedObjectPath>,
-            session: OwnedObjectPath,
-        ) -> HashMap<OwnedObjectPath, (OwnedObjectPath, Vec<u8>, Vec<u8>, String)> {
-            let secret = |l: Login| {
-                let password = l.password.into_bytes();
-                (session.clone(), Vec::new(), password, "text/plain".into())
-            };
-            (self.logins().into_iter())
-                .filter(|(i, _)| items.contains(&item(*i)))
-                .map(|(i, l)| (item(i), secret(l)))
-                .collect()
-        }
-    }
-
-    struct Collection(Keyring);
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Collection")]
-    impl Collection {
-        /// Like gnome-keyring, leaves `Modified` of an item that gets the secret it has.
-        fn create_item(
-            &self,
-            mut properties: HashMap<String, OwnedVariant>,
-            secret: (OwnedObjectPath, Vec<u8>, Vec<u8>, String),
-            replace: bool,
-        ) -> (OwnedObjectPath, OwnedObjectPath) {
-            let attributes = properties.remove("org.freedesktop.Secret.Item.Attributes");
-            let made = Login {
-                attributes: attributes.unwrap().try_into().unwrap(),
-                password: String::from_utf8(secret.2).unwrap(),
-                modified: u64::MAX,
-            };
-            let mut kept = reprisebus::mutex::lock(&self.0.0);
-            let same =
-                |l: &Option<Login>| (l.as_ref()).is_some_and(|l| l.attributes == made.attributes);
-            let i = match kept.iter().position(same) {
-                Some(i) if replace => i,
-                _ => {
-                    kept.push(None);
-                    kept.len() - 1
-                }
-            };
-            if (kept[i].as_ref()).is_none_or(|l| l.password != made.password) {
-                kept[i] = Some(made);
-            }
-            (item(i), OwnedObjectPath::try_from("/").unwrap())
-        }
-    }
-
-    struct Kept(Keyring, usize);
-
-    impl Kept {
-        fn login(&self) -> zbus::fdo::Result<Login> {
-            let login = reprisebus::mutex::lock(&self.0.0).get(self.1).cloned();
-            (login.flatten()).ok_or_else(|| zbus::fdo::Error::UnknownObject(String::new()))
-        }
-    }
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
-    impl Kept {
-        #[zbus(property)]
-        fn attributes(&self) -> zbus::fdo::Result<HashMap<String, String>> {
-            Ok(self.login()?.attributes)
-        }
-
-        #[zbus(property)]
-        fn modified(&self) -> zbus::fdo::Result<u64> {
-            Ok(self.login()?.modified)
-        }
-
-        fn delete(&self) -> OwnedObjectPath {
-            reprisebus::mutex::lock(&self.0.0)[self.1] = None;
-            OwnedObjectPath::try_from("/").unwrap()
-        }
-    }
-
-    /// A session with a [`Keyring`] of these attributes, passwords and dates, and its service.
+    /// A session with a Secret Service of these attributes, passwords and dates, and the service.
     fn keyring(
         bus: &reprisebus::testbus::Bus,
         logins: Vec<(HashMap<String, String>, &str, u64)>,
-    ) -> (Secrets, Keyring, zbus::Connection) {
-        use reprisebus::testbus;
-        let logins = logins.into_iter().map(|(attributes, password, modified)| {
-            Some(Login { attributes, password: password.into(), modified })
+    ) -> (Secrets, fakesecrets::Fake) {
+        let stored = logins.into_iter().map(|(attributes, secret, modified)| {
+            let (label, secret) = (String::new(), secret.to_string());
+            fakesecrets::Stored { label, attributes, secret, modified }
         });
-        let keyring = Keyring(Arc::new(Mutex::new(logins.collect())));
-        zbus::block_on(async {
-            let service = testbus::connect(&bus.1).await;
-            // One more, for an item made later.
-            for i in 0..=keyring.logins().len() {
-                testbus::serve(&service, item(i), Kept(keyring.clone(), i)).await;
-            }
-            testbus::serve(&service, COLLECTION, Collection(keyring.clone())).await;
-            testbus::serve(&service, "/org/freedesktop/secrets", keyring.clone()).await;
-            service.request_name("org.freedesktop.secrets").await.unwrap();
-            let secrets = Secrets::connect(testbus::connect(&bus.1).await).await;
-            (secrets.unwrap(), keyring, service)
-        })
+        let state = fakesecrets::State::with(&stored.collect::<Vec<_>>(), false);
+        let fake = fakesecrets::start(&bus.1, state);
+        let secrets = zbus::block_on(async {
+            Secrets::connect(reprisebus::testbus::connect(&bus.1).await).await
+        });
+        (secrets.unwrap(), fake)
     }
 
     fn kept(protocol: &str, server: &str, more: &[(&str, &str)]) -> HashMap<String, String> {
@@ -830,7 +702,7 @@ mod tests {
             (on_port("pi", "22"), "with its own port", 1),
             (kept("sftp", "pi", &[]), "without a port", 1),
         ];
-        let (secrets, _, _service) = keyring(&bus, logins);
+        let (secrets, _fake) = keyring(&bus, logins);
         for (address, password) in [
             ("smb://BOX/photos", Some("in small letters")),
             ("smb://box/photos", Some("in small letters")),
@@ -852,15 +724,16 @@ mod tests {
         let bus = reprisebus::testbus::bus_with_no_services();
         let of = |user: &str| kept("smb", "nas", &[("user", user)]);
         let logins = vec![(of("ann"), "ann's", 1), (of("bob"), "bob's", 2)];
-        let (secrets, keyring, _service) = keyring(&bus, logins);
+        let (secrets, fake) = keyring(&bus, logins);
         let addr = Address::parse("smb://nas/photos").unwrap();
         let next = || stored(&secrets, &addr, std::future::pending()).map(|c| c.user);
         assert_eq!(next().as_deref(), Some("bob"));
         let ann = Credentials { domain: String::new(), ..creds("ann", "ann's") };
         assert_eq!(remember(&secrets, &addr, &ann), Ok(()));
         assert_eq!(next().as_deref(), Some("ann"));
-        let left = keyring.logins().into_iter().map(|(_, l)| l.password);
-        assert_eq!(left.collect::<Vec<_>>(), ["bob's", "ann's"]);
+        let state = fake.state.lock();
+        let left: Vec<&str> = state.items.values().map(|i| i.secret.as_str()).collect();
+        assert_eq!(left, ["bob's", "ann's"]);
     }
 
     fn talk(addr: &Address, stored: Option<Credentials>) -> Talk<'_> {

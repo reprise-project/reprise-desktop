@@ -1,5 +1,6 @@
 use super::*;
-use crate::testfs::{mkfifo, within};
+use crate::testfs::within;
+use reprisebus::testbus::mkfifo;
 use std::fs;
 use std::os::unix::fs::symlink;
 

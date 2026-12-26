@@ -631,8 +631,7 @@ mod tests {
     fn a_fifo_named_like_a_picture_is_not_opened() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("pipe.png");
-        let made = std::process::Command::new("mkfifo").arg(&p).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        reprisebus::testbus::mkfifo(&p);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(open(&p, never()).err().map(|e| e.why)));
         let opened = rx.recv_timeout(std::time::Duration::from_secs(60));

@@ -106,7 +106,6 @@ fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStringExt;
 
     #[test]
     fn ssh_hosts_skip_wildcards() {
@@ -136,9 +135,7 @@ mod tests {
         std::fs::write(d.join("config.d/1-work"), "Host work\nInclude deeper\n").unwrap();
         std::fs::write(d.join("config.d/2-home"), "Host home top\n").unwrap();
         std::fs::write(d.join("deeper"), "Host never\n").unwrap();
-        let fifo = std::ffi::CString::new(d.join("config.d/0-fifo").into_os_string().into_vec());
-        // SAFETY: the path is a NUL-terminated string that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&d.join("config.d/0-fifo"));
         assert_eq!(read(&d), ["top", "work", "home"]);
     }
 

@@ -1264,12 +1264,9 @@ mod tests {
 
     #[test]
     fn a_symlink_whose_target_never_answers_lists_as_a_broken_link() {
-        use std::os::unix::ffi::OsStrExt;
         let t = tempfile::tempdir().unwrap();
         let fifo = t.path().join("pipe");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         std::fs::create_dir(t.path().join("folder")).unwrap();
         std::fs::write(t.path().join("doc.txt"), "x").unwrap();
         std::os::unix::fs::symlink("folder", t.path().join("a live")).unwrap();
@@ -1307,11 +1304,8 @@ mod tests {
     /// A folder in a temp dir holding `pipe`, a FIFO whose open blocks until a writer comes, as a
     /// lookup on a stopped mount does, and `folder`.
     fn dead_and_live() -> tempfile::TempDir {
-        use std::os::unix::ffi::OsStrExt;
         let t = tempfile::tempdir().unwrap();
-        let c = std::ffi::CString::new(t.path().join("pipe").as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&t.path().join("pipe"));
         std::fs::create_dir(t.path().join("folder")).unwrap();
         t
     }

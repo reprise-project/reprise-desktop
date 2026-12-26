@@ -320,9 +320,7 @@ fn a_dropped_worker_ends_its_renderer_during_an_open_and_a_picture() {
 fn a_file_that_cannot_be_read_says_why_without_a_renderer() {
     let dir = tempfile::tempdir().unwrap();
     let fifo = dir.path().join("fifo.pdf");
-    let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: a valid C string.
-    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    reprisebus::testbus::mkfifo(&fifo);
     let zero = dir.path().join("zero.pdf");
     std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
     use std::os::unix::fs::PermissionsExt;

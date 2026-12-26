@@ -319,9 +319,7 @@ fn the_size_cache_is_never_read_or_written_through_a_link() {
     assert!(fs::symlink_metadata(&sizes).unwrap().is_file(), "the cache replaces the link");
 
     fs::remove_file(&sizes).unwrap();
-    let c = std::ffi::CString::new(sizes.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: `c` is a NUL-terminated path that outlives the call.
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    reprisebus::testbus::mkfifo(&sizes);
     crate::bincap::gone(&d.root.join("files/dir"));
 }
 

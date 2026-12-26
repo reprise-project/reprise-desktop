@@ -547,7 +547,7 @@ mod tests {
         for d in [&fifo, &zero, &big] {
             std::fs::create_dir(d).unwrap();
         }
-        crate::testfs::mkfifo(&fifo.join(DIRECTORY_FILE));
+        reprisebus::testbus::mkfifo(&fifo.join(DIRECTORY_FILE));
         std::os::unix::fs::symlink("/dev/zero", zero.join(DIRECTORY_FILE)).unwrap();
         let mut text = "[Desktop Entry]\nIcon=folder-music\n".to_string();
         text.push_str(&"#\n".repeat(DIRECTORY_MAX as usize));

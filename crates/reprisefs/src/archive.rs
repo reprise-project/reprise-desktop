@@ -3826,9 +3826,7 @@ pub(crate) mod tests {
             std::fs::write(t.path().join("cut.zip"), &zip[..cut]).unwrap();
             assert!(!zip_encrypted(&t.path().join("cut.zip")), "cut at {cut}");
         }
-        let fifo = std::ffi::CString::new(t.path().join("fifo.zip").into_os_string().into_vec());
-        // SAFETY: a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&t.path().join("fifo.zip"));
         assert!(!zip_encrypted(&t.path().join("fifo.zip")), "a FIFO is not read");
     }
 

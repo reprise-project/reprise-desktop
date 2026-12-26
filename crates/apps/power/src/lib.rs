@@ -1065,8 +1065,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-power-dead-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let hangs = dir.join("hangs.toml");
-        let made = std::process::Command::new("mkfifo").arg(&hangs).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        reprisebus::testbus::mkfifo(&hangs);
         let half = dir.join("half.toml");
         std::fs::write(&half, "[power]\ncritical_action = \"stan").unwrap();
         for (path, known) in [&hangs, &dir, &half].iter().flat_map(|&p| [(p, true), (p, false)]) {

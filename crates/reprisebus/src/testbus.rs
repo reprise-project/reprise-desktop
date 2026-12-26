@@ -41,6 +41,16 @@ pub fn oriented(v: u8) -> Vec<u8> {
     [&b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0"[..], &[v, 0, 0, 0, 0, 0, 0]].concat()
 }
 
+/// A named pipe, which blocks its reader as a file on a drive that stopped answering does.
+#[track_caller]
+pub fn mkfifo(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: `c` is a NUL-terminated path that outlives the call.
+    let made = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+    assert_eq!(made, 0, "{}: {}", path.display(), std::io::Error::last_os_error());
+}
+
 /// Holds `home` on a job it gave up on, as a drive that stopped answering does, until the returned
 /// sender sends or drops.
 #[track_caller]

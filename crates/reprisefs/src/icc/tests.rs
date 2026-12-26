@@ -232,7 +232,7 @@ fn the_list_names_display_profiles_in_folders_and_skips_the_rest() {
     write("scan.icc", &profile(2, b"scnr", &[(b"desc", desc("Scan"))]));
     write("junk.icc", b"not a profile");
     write("c.txt", &profile(2, b"mntr", &[(b"desc", desc("Text"))]));
-    crate::testfs::mkfifo(&d.join("fifo.icc"));
+    reprisebus::testbus::mkfifo(&d.join("fifo.icc"));
     let dirs = vec![d.to_path_buf(), d.join("missing")];
     let extra = vec![d.join("b.icc")];
     let listed = crate::testfs::within(move || list(&dirs, &extra));

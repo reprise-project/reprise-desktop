@@ -258,7 +258,6 @@ mod tests {
     #[test]
     fn a_file_that_hangs_ffprobe_ends_the_batch_and_costs_the_others_nothing_but_their_turn() {
         use crate::thumbnailers::tests::{PLENTY, bwrap_jail};
-        use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
         let Some(jail) = bwrap_jail(dir.path()) else { return };
         let mut runner = Runner::new(dir.path(), PLENTY, jail);
@@ -271,9 +270,7 @@ mod tests {
             wav(path, secs);
         }
         std::fs::write(&text, "not a song").unwrap();
-        let fifo = std::ffi::CString::new(hang.as_os_str().as_bytes()).unwrap();
-        // SAFETY: a plain system call on a NUL-ended path.
-        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&hang);
         let files = [&a, &text, &b, &hang, &c, &d].map(|p| (p.as_path(), true));
         let got = probe_in(&runner, &files, &AtomicBool::new(false));
         if got[0] == Probe::Nothing {

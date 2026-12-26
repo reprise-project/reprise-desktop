@@ -176,9 +176,7 @@ mod tests {
         let dest = t.path().join("dest");
         fs::create_dir(&dest).unwrap();
         let fifo = t.path().join("pipe");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         let folder = t.path().join("linked");
         std::os::unix::fs::symlink(&dest, &folder).unwrap();
 

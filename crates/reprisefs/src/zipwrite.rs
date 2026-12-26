@@ -2643,9 +2643,7 @@ mod tests {
         let outside = [("d/a.txt", "a"), ("d/shut/x.txt", "x")];
         let (t, zip) = zip_of(&[("d/old.txt", "old"), ("d/shut/x.txt", "own")], &outside);
         let src = t.path().join("src");
-        let pipe = crate::ops::at::c_path(&src.join("d/pipe")).expect("a path");
-        // SAFETY: the name is NUL-terminated.
-        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&src.join("d/pipe"));
         let chmod = |path: &str, mode| {
             let mode = std::fs::Permissions::from_mode(mode);
             std::fs::set_permissions(src.join(path), mode).expect("chmod");

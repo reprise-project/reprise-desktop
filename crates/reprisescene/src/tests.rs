@@ -1247,11 +1247,34 @@ fn an_opaque_buffer_is_opaque_whole_at_any_size() {
     }
 }
 
-struct Square(Id);
+/// Draws a red 30x30 whatever its size.
+struct Square {
+    id: Id,
+    size: (i32, i32),
+    in_backdrop: bool,
+    below: bool,
+    /// None for all of it.
+    draws: Option<Rectangle<i32, Logical>>,
+}
+
+impl Square {
+    fn new(id: Id) -> Square {
+        Square { id, size: (30, 30), in_backdrop: false, below: false, draws: None }
+    }
+}
 
 impl CustomNode<TestRenderer> for Square {
     fn size(&self) -> Size<i32, Logical> {
-        (30, 30).into()
+        self.size.into()
+    }
+    fn in_backdrop(&self) -> bool {
+        self.in_backdrop
+    }
+    fn in_backdrop_below(&self) -> bool {
+        self.in_backdrop || self.below
+    }
+    fn draws_in(&self, area: Rectangle<i32, Logical>) -> bool {
+        self.draws.is_none_or(|r| area.overlaps(r))
     }
     fn elements(
         &self,
@@ -1265,7 +1288,7 @@ impl CustomNode<TestRenderer> for Square {
             Size::from((30, 30)).to_physical_precise_round(scale),
         );
         let e = SolidColorRenderElement::new(
-            self.0.clone(),
+            self.id.clone(),
             geo,
             0usize,
             Color32F::from(RED) * alpha,
@@ -1281,7 +1304,7 @@ fn a_custom_node_renders_and_hits_like_a_leaf() {
     let root = s.root();
     let below = s.rect_create(root, (100, 100), RED);
     let id = Id::new();
-    let c = s.custom_create(root, Box::new(Square(id.clone())));
+    let c = s.custom_create(root, Box::new(Square::new(id.clone())));
     s.set_position(c, 10, 10);
     s.set_opacity(c, 0.5);
     let els = s.render_elements(&mut TestRenderer, &view(100, 100));
@@ -1301,7 +1324,7 @@ fn the_backdrop_leaves_out_the_marked_subtrees_and_custom_nodes() {
     s.rect_create(root, (100, 100), RED);
     let chrome = s.tree_create(root);
     let frame = s.rect_create(chrome, (50, 50), RED);
-    s.custom_create(root, Box::new(Square(Id::new())));
+    s.custom_create(root, Box::new(Square::new(Id::new())));
     s.set_in_backdrop(chrome, false);
     assert!(!s.in_backdrop(chrome));
     assert!(s.in_backdrop(frame), "the flag is the subtree's own");
@@ -1340,7 +1363,7 @@ fn stack() -> Stack {
         s.set_position(tree, x, 10);
         let chrome = s.tree_create(tree);
         s.set_in_backdrop(chrome, false);
-        s.custom_create(chrome, Box::new(Square(Id::new())));
+        s.custom_create(chrome, Box::new(Square::new(Id::new())));
         let frame = s.rect_create(chrome, (40, 40), RED);
         let client = s.rect_create(tree, (30, 30), RED);
         s.set_position(client, 4, 4);
@@ -1396,56 +1419,17 @@ fn chrome_below_a_subtree_is_found_where_it_meets_an_area() {
     assert!(!s.left_out_below(upper, &[rect(45, 20, 10, 10)]), "a hidden window is not there");
 }
 
-struct Pond(Id);
-
-impl CustomNode<TestRenderer> for Pond {
-    fn size(&self) -> Size<i32, Logical> {
-        (100, 100).into()
-    }
-    fn in_backdrop(&self) -> bool {
-        true
-    }
-    fn elements(
-        &self,
-        r: &mut TestRenderer,
-        location: Point<f64, Physical>,
-        scale: Scale<f64>,
-        alpha: f32,
-    ) -> Vec<CustomElement<TestRenderer>> {
-        Square(self.0.clone()).elements(r, location, scale, alpha)
-    }
-}
-
 #[test]
 fn a_custom_node_may_ask_to_be_in_the_backdrop() {
     let mut s = TestScene::new();
     let root = s.root();
     let id = Id::new();
-    s.custom_create(root, Box::new(Pond(id.clone())));
-    s.custom_create(root, Box::new(Square(Id::new())));
+    let pond = Square { size: (100, 100), in_backdrop: true, ..Square::new(id.clone()) };
+    s.custom_create(root, Box::new(pond));
+    s.custom_create(root, Box::new(Square::new(Id::new())));
     let back = s.backdrop_elements(&mut TestRenderer, &view(100, 100));
     assert_eq!(back.len(), 1, "the pond, not the glass");
     assert_eq!(back[0].id(), &id);
-}
-
-struct LowerGlass(Id);
-
-impl CustomNode<TestRenderer> for LowerGlass {
-    fn size(&self) -> Size<i32, Logical> {
-        (30, 30).into()
-    }
-    fn in_backdrop_below(&self) -> bool {
-        true
-    }
-    fn elements(
-        &self,
-        r: &mut TestRenderer,
-        location: Point<f64, Physical>,
-        scale: Scale<f64>,
-        alpha: f32,
-    ) -> Vec<CustomElement<TestRenderer>> {
-        Square(self.0.clone()).elements(r, location, scale, alpha)
-    }
 }
 
 #[test]
@@ -1456,9 +1440,9 @@ fn glass_may_ask_to_lie_below_other_glass_and_stays_out_of_the_backdrop() {
     let lower = s.tree_create(root);
     s.set_in_backdrop(lower, false);
     let id = Id::new();
-    s.custom_create(lower, Box::new(LowerGlass(id.clone())));
+    s.custom_create(lower, Box::new(Square { below: true, ..Square::new(id.clone()) }));
     let upper = s.tree_create(root);
-    s.custom_create(upper, Box::new(LowerGlass(Id::new())));
+    s.custom_create(upper, Box::new(Square { below: true, ..Square::new(Id::new()) }));
     let below: Vec<Id> = s
         .elements_below(&mut TestRenderer, upper, &view(100, 100), None)
         .iter()
@@ -1472,33 +1456,6 @@ fn glass_may_ask_to_lie_below_other_glass_and_stays_out_of_the_backdrop() {
     assert_eq!(back.len(), 1, "never in the backdrop itself");
 }
 
-/// Glass drawn only in the top 10 rows of its 30x30 node.
-struct Band(Id);
-
-impl CustomNode<TestRenderer> for Band {
-    fn size(&self) -> Size<i32, Logical> {
-        (30, 30).into()
-    }
-
-    fn in_backdrop_below(&self) -> bool {
-        true
-    }
-
-    fn draws_in(&self, area: Rectangle<i32, Logical>) -> bool {
-        area.overlaps(rect(0, 0, 30, 10))
-    }
-
-    fn elements(
-        &self,
-        r: &mut TestRenderer,
-        location: Point<f64, Physical>,
-        scale: Scale<f64>,
-        alpha: f32,
-    ) -> Vec<CustomElement<TestRenderer>> {
-        Square(self.0.clone()).elements(r, location, scale, alpha)
-    }
-}
-
 #[test]
 fn left_out_glass_counts_below_only_where_it_draws() {
     let mut s = TestScene::new();
@@ -1507,7 +1464,9 @@ fn left_out_glass_counts_below_only_where_it_draws() {
     let lower = s.tree_create(root);
     s.set_position(lower, 10, 10);
     s.set_in_backdrop(lower, false);
-    s.custom_create(lower, Box::new(Band(Id::new())));
+    let top_rows = Some(rect(0, 0, 30, 10));
+    let band = Square { below: true, draws: top_rows, ..Square::new(Id::new()) };
+    s.custom_create(lower, Box::new(band));
     let upper = s.tree_create(root);
     s.rect_create(upper, (50, 50), RED);
     assert!(s.left_out_below(upper, &[rect(0, 15, 50, 2)]), "rows 15-16 cross the band at 10-19");

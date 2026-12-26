@@ -1466,8 +1466,7 @@ pub(crate) mod tests {
     fn a_fifo_named_like_an_image_neither_hangs_its_size_read_nor_holds_a_close() {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let fifo = dir.path().join("x.png");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo x.png");
+        reprisebus::testbus::mkfifo(&fifo);
         ex.refresh(&mut ctx);
         ex.sv.set_mode(Mode::List);
         let i = index_of(&ex, "x.png");

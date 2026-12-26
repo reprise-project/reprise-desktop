@@ -18,6 +18,7 @@ mod answered;
 mod balloon;
 mod dict;
 #[cfg(test)]
+#[path = "../../../reprisebus/tests/fixtures/secrets.rs"]
 mod fakesecrets;
 mod keyring;
 mod model;
