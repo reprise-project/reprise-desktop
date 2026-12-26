@@ -72,7 +72,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
         Glyph::Speaker | Glyph::SpeakerMuted => {
             // On a 16 px grid: a 3x6 box and a cone flaring to 14 rows.
             let k = s / 16.0;
-            let at = |pts: &[Pt]| pts.iter().map(|&(x, y)| (x * k, y * k)).collect();
+            let at = |pts: &[Pt]| super::scaled(pts, k);
             let lines = if g == Glyph::Speaker {
                 vec![
                     at(&[(10.5, 5.5), (11.5, 6.5), (11.5, 9.5), (10.5, 10.5)]),

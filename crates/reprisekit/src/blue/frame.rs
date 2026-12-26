@@ -3,9 +3,8 @@
 
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::{Canvas, Fill, Insets};
-use crate::shape::{self, Px, Stops};
+use crate::shape::{self, Px, Stops, opaque};
 use crate::style::{PartImage, State};
-use crate::theme::Color;
 
 /// The caption atlas's stretchable middle, design px; flat along x, so any width works.
 const BAND_MIDDLE: i32 = 3;
@@ -17,10 +16,6 @@ const BOTTOM_MIDDLE: i32 = 4;
 /// How far (levels) the band's `across` colour one column in from the rim may sit from the face's
 /// `inner` colour for that column to count as a light line inside the rim.
 const GLINT_MATCH: f64 = 24.0;
-
-fn opaque(c: Color) -> Px {
-    shape::premul(c, 255)
-}
 
 fn apart(a: Px, b: Px) -> f64 {
     (0..3).map(|i| (a.1[i] - b.1[i]).abs()).fold(0.0, f64::max)

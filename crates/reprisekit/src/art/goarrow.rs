@@ -2,7 +2,7 @@
 //! and `go-up` where the theme's picture is smaller than the slot.
 
 use crate::raster::Canvas;
-use crate::shape::{self, Px, Stops, over, polygon, premul, radial, stroke};
+use crate::shape::{self, Px, Stops, opaque, over, polygon, premul, radial, stroke};
 use crate::theme::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +57,7 @@ pub fn draw(arrow: Arrow, px: i32) -> Canvas {
         (BACK.iter()).map(|&(x, y)| turn((snap(x * k), snap_across(y * k)))).collect();
     let mut outline = body.clone();
     outline.extend([body[0], body[1]]);
-    let solid = |c: Color| premul(c, 255);
-    let fill = [(0.0, solid(FILL_TOP)), (1.0, solid(FILL_FOOT))];
+    let fill = [(0.0, opaque(FILL_TOP)), (1.0, opaque(FILL_FOOT))];
     let gloss = [(0.0, premul(GLOSS, GLOSS_ALPHA)), (1.0, premul(GLOSS, 0))];
     let ((gx, gy), (grx, gry)) = GLOSS_AT;
     let (top, bottom) = (BACK[1].1, BACK[6].1);
@@ -71,7 +70,7 @@ pub fn draw(arrow: Arrow, px: i32) -> Canvas {
         let t = ((y + 0.5) / k - top) / (bottom - top);
         let shine = radial(x, y, gx * k, gy * k, grx * k, gry * k, &Stops(&gloss));
         let p: Px = shape::scale(over(shine, Stops(&fill).at(t)), inside);
-        over(shape::scale(solid(RIM), rim), p)
+        over(shape::scale(opaque(RIM), rim), p)
     })
 }
 

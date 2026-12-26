@@ -2,7 +2,7 @@
 //! square, so any size and scale is a fresh drawing with anti-aliased edges.
 
 use crate::raster::Canvas;
-use crate::shape::{self, Px, ellipse, over, polygon, premul, rounded, stroke};
+use crate::shape::{self, Px, ellipse, over, polygon, premul, rounded, scaled, stroke};
 use crate::theme::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -115,9 +115,7 @@ impl Pen {
     }
 
     fn line(&self, pts: &[(f64, f64)], width: f64) -> f64 {
-        let k = self.k;
-        let pts: Vec<(f64, f64)> = pts.iter().map(|&(a, b)| (a * k, b * k)).collect();
-        stroke(self.x, self.y, &pts, width * k)
+        stroke(self.x, self.y, &scaled(pts, self.k), width * self.k)
     }
 
     fn disc(&self, (cx, cy): (f64, f64), r: f64) -> f64 {
@@ -126,9 +124,7 @@ impl Pen {
     }
 
     fn poly(&self, pts: &[(f64, f64)]) -> f64 {
-        let k = self.k;
-        let pts: Vec<(f64, f64)> = pts.iter().map(|&(a, b)| (a * k, b * k)).collect();
-        polygon(self.x, self.y, &pts)
+        polygon(self.x, self.y, &scaled(pts, self.k))
     }
 }
 

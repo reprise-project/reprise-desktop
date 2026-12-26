@@ -2,10 +2,10 @@
 //! Checked falling). Each face shades down one design row at a time, so rows stay crisp at every
 //! scale.
 
-use crate::blue::scheme::{Face, Grad};
+use crate::blue::scheme::{Face, Grad, at};
 use crate::blue::{Tone, Variant};
 use crate::raster::{Canvas, Fill, Insets};
-use crate::shape::{self, Px, Stops};
+use crate::shape::{self, Px};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -63,19 +63,11 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let filler = PartImage::new(f, &[State::Normal], d);
 
     let ink = s.system.gray_text;
-    let mut a = Canvas::new((ARROW_W * d) as u32, (2 * ITEM_H * d) as u32);
-    a.blit_over(0, 0, &arrow(ink, false, d));
-    a.blit_over(0, ITEM_H * d, &arrow(ink, true, d));
+    let a = Canvas::stacked(&[false, true].map(|up| arrow(ink, up, d)));
     let mut arrow = PartImage::new(a, &[State::Normal, State::Checked], d);
     arrow.true_size = true;
 
     vec![(Part::HeaderItem, item), (Part::HeaderFiller, filler), (Part::HeaderSortArrow, arrow)]
-}
-
-fn at(g: Grad, t: f64) -> Px {
-    let stops: Vec<(f64, Px)> =
-        g.iter().map(|&(p, c)| (f64::from(p), shape::premul(c, 255))).collect();
-    Stops(&stops).at(t)
 }
 
 fn rows(g: Grad) -> Vec<Px> {

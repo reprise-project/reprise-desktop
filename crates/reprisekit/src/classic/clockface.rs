@@ -4,7 +4,7 @@ use std::f64::consts::TAU;
 
 use crate::clock::turns;
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, Px, draw, ellipse, over, premul, scale, stroke};
+use crate::shape::{CLEAR, Px, draw, ellipse, opaque, over, premul, scale, stroke};
 use crate::theme::{Color, ColorScheme};
 
 /// Design px.
@@ -36,7 +36,6 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
     };
     let hands = [(hand(HOUR_HAND, hour), HOUR_HAND.1), (hand(MINUTE_HAND, minute), MINUTE_HAND.1)];
     let sweep = hand(SECOND_HAND, second);
-    let solid = |c: Color| premul(c, 255);
     draw(side, side, d, |x, y| {
         let disc = |r: f64| ellipse(x, y, mid, mid, r, r);
         let on = disc(outer);
@@ -50,21 +49,21 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
         } else {
             (cs.button_shadow, cs.button_dk_shadow)
         };
-        let mut px = scale(solid(rim), on);
-        px = over(scale(solid(inner), disc(outer - RIM * k)), px);
+        let mut px = scale(opaque(rim), on);
+        px = over(scale(opaque(inner), disc(outer - RIM * k)), px);
         let on_dial = disc(dial);
         if on_dial == 0.0 {
             return px;
         }
-        px = over(scale(solid(cs.window), on_dial), px);
+        px = over(scale(opaque(cs.window), on_dial), px);
         px = over(tick(cs.window_text, x, y, mid, dial - TICK_IN * k, k), px);
         for (pts, width) in &hands {
-            px = over(scale(solid(cs.window_text), stroke(x, y, pts, width * k)), px);
+            px = over(scale(opaque(cs.window_text), stroke(x, y, pts, width * k)), px);
         }
         if seconds {
-            px = over(scale(solid(cs.hilight), stroke(x, y, &sweep, SECOND_HAND.1 * k)), px);
+            px = over(scale(opaque(cs.hilight), stroke(x, y, &sweep, SECOND_HAND.1 * k)), px);
         }
-        over(scale(solid(cs.window_text), disc(HUB * k)), px)
+        over(scale(opaque(cs.window_text), disc(HUB * k)), px)
     })
 }
 

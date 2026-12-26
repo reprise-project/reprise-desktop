@@ -2,7 +2,7 @@
 //! arrow's `Normal` points up for a rising sort, its `Checked` down for a falling one.
 
 use crate::raster::{Canvas, Insets, Rect};
-use crate::shape::{self, Px, Stops, centre, polygon, premul};
+use crate::shape::{self, Px, Stops, centre, opaque, polygon};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -72,12 +72,8 @@ fn filler(d: i32) -> PartImage {
     PartImage::new(frame, &[State::Normal], d)
 }
 
-fn rgb(c: Color) -> Px {
-    premul(c, 255)
-}
-
 fn between(pair: [Color; 2], t: f64) -> Px {
-    Stops(&[(0.0, rgb(pair[0])), (1.0, rgb(pair[1]))]).at(t)
+    Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
 }
 
 fn banded(row: i32, y: f64, top: Px, grad: [Color; 2]) -> Px {
@@ -90,9 +86,9 @@ fn banded(row: i32, y: f64, top: Px, grad: [Color; 2]) -> Px {
 
 fn rest_face(row: i32, y: f64) -> Px {
     match row {
-        LINE_ROW => rgb(LINE),
-        r if r > LINE_ROW => rgb(FOOT),
-        r => banded(r, y, rgb(WHITE), [FACE_TOP, FACE_BOTTOM]),
+        LINE_ROW => opaque(LINE),
+        r if r > LINE_ROW => opaque(FOOT),
+        r => banded(r, y, opaque(WHITE), [FACE_TOP, FACE_BOTTOM]),
     }
 }
 
@@ -101,26 +97,26 @@ fn item_px(state: State, x: f64, y: f64, d: i32) -> Px {
     let cy = centre(y as i32, d);
     let edge = col == 0 || col == ITEM_W - 1;
     match state {
-        State::Hot | State::Pressed if row == LINE_ROW => rgb(HOT_LINE),
-        State::Hot | State::Pressed if row > LINE_ROW => rgb(FOOT),
-        State::Hot if edge => rgb(HOT_EDGE[usize::from(row >= GRAD_TOP)]),
-        State::Hot => banded(row, cy, rgb(HOT_TOP), HOT_GRAD),
+        State::Hot | State::Pressed if row == LINE_ROW => opaque(HOT_LINE),
+        State::Hot | State::Pressed if row > LINE_ROW => opaque(FOOT),
+        State::Hot if edge => opaque(HOT_EDGE[usize::from(row >= GRAD_TOP)]),
+        State::Hot => banded(row, cy, opaque(HOT_TOP), HOT_GRAD),
         State::Pressed => {
-            let (a, [r, g, b]) = banded(row, cy, rgb(HELD_TOP), HELD_GRAD);
+            let (a, [r, g, b]) = banded(row, cy, opaque(HELD_TOP), HELD_GRAD);
             let k = 1.0 - sink(col, row);
             (a, [r * k, g * k, b * k])
         }
-        State::Checked if row > LINE_ROW => rgb(WHITE),
-        State::Checked if edge || row == LINE_ROW => rgb(SORT_EDGE),
-        State::Checked => banded(row, cy, rgb(SORT_TOP), SORT_GRAD),
+        State::Checked if row > LINE_ROW => opaque(WHITE),
+        State::Checked if edge || row == LINE_ROW => opaque(SORT_EDGE),
+        State::Checked => banded(row, cy, opaque(SORT_TOP), SORT_GRAD),
         _ if row >= LINE_ROW => rest_face(row, cy),
         _ if col == ITEM_W - 1 && row < GRAD_TOP => {
             between(DIVIDER_TOP, cy / f64::from(GRAD_TOP - 1))
         }
-        _ if col == ITEM_W - 1 => banded(row, cy, rgb(WHITE), DIVIDER_LOW),
-        _ if row < GRAD_TOP => rgb(WHITE),
-        _ if col == ITEM_W - 2 => rgb(HIGHLIGHT),
-        _ if col == 0 => shape::mix(rest_face(row, cy), rgb(WHITE), 0.5),
+        _ if col == ITEM_W - 1 => banded(row, cy, opaque(WHITE), DIVIDER_LOW),
+        _ if row < GRAD_TOP => opaque(WHITE),
+        _ if col == ITEM_W - 2 => opaque(HIGHLIGHT),
+        _ if col == 0 => shape::mix(rest_face(row, cy), opaque(WHITE), 0.5),
         _ => rest_face(row, cy),
     }
 }
@@ -169,7 +165,8 @@ fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
         from_top.min(from_left)
     };
     let shade =
-        Stops(&[(0.5, rgb(ARROW_DARK)), (1.5, rgb(ARROW_MID)), (3.0, rgb(ARROW_PALE))]).at(h);
+        Stops(&[(0.5, opaque(ARROW_DARK)), (1.5, opaque(ARROW_MID)), (3.0, opaque(ARROW_PALE))])
+            .at(h);
     shape::scale(shade, cover)
 }
 

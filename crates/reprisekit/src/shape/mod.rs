@@ -29,6 +29,10 @@ pub fn premul(c: Color, a: u8) -> Px {
     (f64::from(a), [f64::from(c.r) * k, f64::from(c.g) * k, f64::from(c.b) * k])
 }
 
+pub const fn opaque(c: Color) -> Px {
+    (255.0, [c.r as f64, c.g as f64, c.b as f64])
+}
+
 pub fn unpack(px: u32) -> Px {
     let ch = |shift: u32| f64::from((px >> shift) & 0xFF);
     (ch(24), [ch(16), ch(8), ch(0)])
@@ -59,6 +63,10 @@ pub fn phi(z: f64) -> f64 {
 pub fn mix(a: Px, b: Px, k: f64) -> Px {
     let m = |a: f64, b: f64| a + (b - a) * k;
     (m(a.0, b.0), std::array::from_fn(|i| m(a.1[i], b.1[i])))
+}
+
+pub fn scaled(pts: &[(f64, f64)], k: f64) -> Vec<(f64, f64)> {
+    pts.iter().map(|&(x, y)| (x * k, y * k)).collect()
 }
 
 pub fn scale(p: Px, k: f64) -> Px {

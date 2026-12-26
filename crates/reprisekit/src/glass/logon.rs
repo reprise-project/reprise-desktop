@@ -14,8 +14,8 @@ use crate::pointer::{Interaction, Lit, lit_of};
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
 use crate::shape::{
-    self, CLEAR, Glyph, Px, Stops, centre, ellipse, glyph, over, premul, radial, ringed, rounded,
-    stroke,
+    self, CLEAR, Glyph, Px, Stops, centre, ellipse, glyph, opaque, over, premul, radial, ringed,
+    rounded, stroke,
 };
 use crate::style::{Part as StylePart, State};
 use crate::text::{Align, Contrast, Cut, TextRenderer, split_mnemonic};
@@ -131,29 +131,29 @@ const RIM: Px = grey(230.0);
 const RIM_FOCUS: Px = grey(255.0);
 const GLOSS: Px = grey(95.0);
 const DISC: [(f64, Px); 2] =
-    [(0.0, ink(Color::rgb(0x6A, 0xB8, 0xF0))), (1.0, ink(Color::rgb(0x1C, 0x5E, 0xA8)))];
+    [(0.0, opaque(Color::rgb(0x6A, 0xB8, 0xF0))), (1.0, opaque(Color::rgb(0x1C, 0x5E, 0xA8)))];
 const DISC_HOT: [(f64, Px); 2] =
-    [(0.0, ink(Color::rgb(0x9C, 0xD8, 0xFF))), (1.0, ink(Color::rgb(0x2C, 0x7C, 0xCC)))];
+    [(0.0, opaque(Color::rgb(0x9C, 0xD8, 0xFF))), (1.0, opaque(Color::rgb(0x2C, 0x7C, 0xCC)))];
 const DISC_PRESSED: [(f64, Px); 2] =
-    [(0.0, ink(Color::rgb(0x3C, 0x86, 0xC4))), (1.0, ink(Color::rgb(0x0E, 0x3C, 0x78)))];
+    [(0.0, opaque(Color::rgb(0x3C, 0x86, 0xC4))), (1.0, opaque(Color::rgb(0x0E, 0x3C, 0x78)))];
 
-const RED_OUTLINE: Px = ink(Color::rgb(0x4A, 0x08, 0x06));
+const RED_OUTLINE: Px = opaque(Color::rgb(0x4A, 0x08, 0x06));
 const RED_LINE: Px = (130.0, [130.0, 96.0, 96.0]);
 const RED_GLOSS: Px = grey(40.0);
 const RED: [(f64, Px); 3] = [
-    (0.0, ink(Color::rgb(0xD8, 0x4A, 0x3C))),
-    (0.5, ink(Color::rgb(0xA8, 0x1C, 0x14))),
-    (1.0, ink(Color::rgb(0x7A, 0x0E, 0x0A))),
+    (0.0, opaque(Color::rgb(0xD8, 0x4A, 0x3C))),
+    (0.5, opaque(Color::rgb(0xA8, 0x1C, 0x14))),
+    (1.0, opaque(Color::rgb(0x7A, 0x0E, 0x0A))),
 ];
 const RED_HOT: [(f64, Px); 3] = [
-    (0.0, ink(Color::rgb(0xF2, 0x6E, 0x5C))),
-    (0.5, ink(Color::rgb(0xCC, 0x30, 0x24))),
-    (1.0, ink(Color::rgb(0x98, 0x18, 0x10))),
+    (0.0, opaque(Color::rgb(0xF2, 0x6E, 0x5C))),
+    (0.5, opaque(Color::rgb(0xCC, 0x30, 0x24))),
+    (1.0, opaque(Color::rgb(0x98, 0x18, 0x10))),
 ];
 const RED_PRESSED: [(f64, Px); 3] = [
-    (0.0, ink(Color::rgb(0x8C, 0x1A, 0x12))),
-    (0.5, ink(Color::rgb(0x6A, 0x0C, 0x08))),
-    (1.0, ink(Color::rgb(0x56, 0x08, 0x06))),
+    (0.0, opaque(Color::rgb(0x8C, 0x1A, 0x12))),
+    (0.5, opaque(Color::rgb(0x6A, 0x0C, 0x08))),
+    (1.0, opaque(Color::rgb(0x56, 0x08, 0x06))),
 ];
 const SPIN: [(f64, Px); 3] = [
     (0.0, (40.0, [40.0, 44.0, 48.0])),
@@ -170,10 +170,6 @@ const fn cell(outline: u8, fill: (Color, u8)) -> LightBox {
         radius: 4.0,
         fade: Fade::Box,
     }
-}
-
-const fn ink(c: Color) -> Px {
-    (255.0, [c.r as f64, c.g as f64, c.b as f64])
 }
 
 /// Premultiplied.
@@ -461,7 +457,7 @@ pub fn draw_shown(
     if let Some(r) = l.rect(Part::EaseOfAccess) {
         let f = face(m, Part::EaseOfAccess);
         glass_box_look(c, at(r), BUTTON_R, &Look::of(f, cs), s);
-        let mark = cs.map_or(WHITE, |cs| ink(contrast_ink(f, cs)));
+        let mark = cs.map_or(WHITE, |cs| opaque(contrast_ink(f, cs)));
         let r = at(r);
         crate::logon::draw_ease_mark(c, (r.x, r.y), (EASE_W, POWER_H), EASE_MARK, mark, s);
     }
@@ -1084,7 +1080,7 @@ fn glass_box_under(
     let (w, h) = (r.width / s, r.height / s);
     let put = |x, y, px| put_over(c, r.x + x, r.y + y, px);
     if let Some((outline, fill)) = look.flat {
-        let paint = |_, _, ring| ink(if ring == 0 { outline } else { fill });
+        let paint = |_, _, ring| opaque(if ring == 0 { outline } else { fill });
         shape::ringed_each(w, h, radius, 1, s, hidden, paint, put);
         return;
     }
@@ -1122,11 +1118,11 @@ fn arrow(c: &mut Canvas, r: Rect, face: Face, cs: Option<&ColorScheme>, s: i32) 
         Face::Rest | Face::Focused => &DISC,
     };
     let rim = match cs {
-        Some(cs) => ink(cs.button_text),
+        Some(cs) => opaque(cs.button_text),
         None if face == Face::Focused => RIM_FOCUS,
         None => RIM,
     };
-    let mark = cs.map_or(WHITE, |cs| ink(contrast_ink(face, cs)));
+    let mark = cs.map_or(WHITE, |cs| opaque(contrast_ink(face, cs)));
     let shaft = [(7.0 * k, half), (17.5 * k, half)];
     let head = [(13.0 * k, half - 6.0 * k), (19.5 * k, half), (13.0 * k, half + 6.0 * k)];
     let img = shape::draw(ARROW, ARROW, s, |x, y| {
@@ -1136,7 +1132,7 @@ fn arrow(c: &mut Canvas, r: Rect, face: Face, cs: Option<&ColorScheme>, s: i32) 
         }
         let inside = ellipse(x, y, half, half, half - k, half - k);
         let fill = match cs {
-            Some(cs) => ink(contrast_fill(face, cs)),
+            Some(cs) => opaque(contrast_fill(face, cs)),
             None => {
                 let fill = radial(x, y, half, 0.2 * n, 1.1 * half, n, &Stops(stops));
                 let gloss = ellipse(x, y, half, 0.32 * n, 0.36 * n, 0.24 * n);
@@ -1192,13 +1188,13 @@ fn contrast_power_button(
     if !c.reaches(Rect::new(r.x, r.y, w * s, h * s)) {
         return;
     }
-    let fill = |f| ink(contrast_fill(f, cs));
-    let mark = |f| ink(contrast_ink(f, cs));
+    let fill = |f| opaque(contrast_fill(f, cs));
+    let mark = |f| opaque(contrast_ink(f, cs));
     let px = ringed(w, h, BUTTON_R, 1, s, |x, _, ring| {
         let column = x.round() as i32;
         match ring {
-            0 => ink(cs.button_text),
-            _ if column == POWER_W - 1 => ink(cs.button_text),
+            0 => opaque(cs.button_text),
+            _ if column == POWER_W - 1 => opaque(cs.button_text),
             _ if column < POWER_W => fill(power),
             _ => fill(menu),
         }
@@ -1255,7 +1251,7 @@ fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32, cs: Option<&ColorS
     let tau = std::f64::consts::TAU;
     let head = SPIN_HEAD + f64::from(step % SPIN_STEPS) * tau / f64::from(SPIN_STEPS);
     let stops = cs.map_or(SPIN, |cs| {
-        let k = ink(cs.window_text);
+        let k = opaque(cs.window_text);
         SPIN.map(|(t, (a, _))| (t, shape::scale(k, a / 255.0)))
     });
     let img = shape::draw(SPINNER, SPINNER, s, |x, y| {

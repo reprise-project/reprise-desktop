@@ -3,7 +3,7 @@
 
 use super::sheet::{Inks, Shade};
 use crate::raster::{Canvas, Insets};
-use crate::shape::{Px, Stops, draw, mix, premul, ringed};
+use crate::shape::{Px, Stops, draw, mix, opaque, ringed};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, packed as rgb};
 
@@ -107,29 +107,25 @@ pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     ]
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 fn shade(s: Shade, t: f64) -> Px {
-    Stops(&[(0.0, solid(s.0)), (1.0, solid(s.1))]).at(t)
+    Stops(&[(0.0, opaque(s.0)), (1.0, opaque(s.1))]).at(t)
 }
 
 fn face(d: i32) -> Canvas {
-    let stops = [(0.0, solid(FACE_TOP)), (f64::from(FACE_RAMP), solid(FACE))];
+    let stops = [(0.0, opaque(FACE_TOP)), (f64::from(FACE_RAMP), opaque(FACE))];
     draw(1, FACE_RAMP + 1, d, |_, y| Stops(&stops).at(crate::shape::centre(y as i32, d)))
 }
 
 fn display(d: i32) -> Canvas {
-    let fill = DISPLAY_FILL.map(|(at, c)| (at, solid(c)));
+    let fill = DISPLAY_FILL.map(|(at, c)| (at, opaque(c)));
     let w = f64::from(DISPLAY_W);
     let px = ringed(DISPLAY_W, DISPLAY_H, DISPLAY_RADIUS, 2, d, |x, y, ring| match ring {
-        0 => solid(DISPLAY_BORDER),
-        1 => solid(WHITE),
+        0 => opaque(DISPLAY_BORDER),
+        1 => opaque(WHITE),
         _ => {
             let from_side = (x - 1.5).min(w - 2.5 - x).max(0.0);
             let k = (1.0 - from_side / f64::from(DISPLAY_SIDE)).max(0.0);
-            mix(Stops(&fill).at(y), solid(WHITE), DISPLAY_SHEEN * k * k)
+            mix(Stops(&fill).at(y), opaque(WHITE), DISPLAY_SHEEN * k * k)
         }
     });
     canvas(DISPLAY_W, DISPLAY_H, d, &px)
@@ -146,9 +142,9 @@ fn halves(upper: Shade, lower: Shade, y: f64) -> Px {
 
 fn key(i: &Inks, d: i32) -> Canvas {
     let px = ringed(KEY_W, KEY_H, KEY_RADIUS, 2, d, |_, y, ring| match ring {
-        0 => solid(i.border),
-        1 if y < 1.5 => solid(i.line_top),
-        1 if y > KEY_LAST + 0.5 => solid(i.line_bottom),
+        0 => opaque(i.border),
+        1 if y < 1.5 => opaque(i.line_top),
+        1 if y > KEY_LAST + 0.5 => opaque(i.line_bottom),
         1 => halves(i.line_upper, i.line_lower, y),
         _ => halves(i.upper, i.lower, y),
     });

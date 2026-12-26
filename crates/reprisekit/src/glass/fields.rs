@@ -5,7 +5,7 @@ use crate::glass::Mode;
 use crate::glass::dark::remap_color;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{
-    CLEAR, Glyph, Px, Stops, centre, draw, glyph, over, premul, rounded, rounded4, scale, shares,
+    CLEAR, Glyph, Px, Stops, centre, draw, glyph, opaque, over, rounded, rounded4, scale, shares,
 };
 use crate::style::{DropList, DropShadow, Part, PartImage, State};
 use crate::theme::Color;
@@ -351,13 +351,9 @@ fn chevron_ink(state: State) -> [Color; 2] {
     }
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 fn run(c: [Color; 2], a: f64, b: f64, y: f64) -> Px {
     let t = if b != a { (y - a) / (b - a) } else { 0.0 };
-    Stops(&[(0.0, solid(c[0])), (1.0, solid(c[1]))]).at(t)
+    Stops(&[(0.0, opaque(c[0])), (1.0, opaque(c[1]))]).at(t)
 }
 
 fn field_frame(line: &Line, d: i32) -> Canvas {
@@ -374,7 +370,7 @@ fn field_frame(line: &Line, d: i32) -> Canvas {
         let near = far.iter().copied().fold(f64::INFINITY, f64::min);
         let sides: Vec<usize> = (0..4).filter(|&i| far[i] == near).collect();
         let each = cover.clamp(0.0, 1.0) / sides.len() as f64;
-        let parts: Vec<(Px, f64)> = sides.iter().map(|&i| (solid(line[i]), each)).collect();
+        let parts: Vec<(Px, f64)> = sides.iter().map(|&i| (opaque(line[i]), each)).collect();
         shares(&parts)
     })
 }
@@ -390,16 +386,16 @@ fn button(
     let base = face.map(|f| {
         let last = f64::from(h - 3);
         ringed4(w, h, radii, 2, d, |_, y, ring| match (ring, f.fill) {
-            (0, _) => solid(f.line),
-            (1, _) if y < 1.5 => solid(f.inner_top),
-            (1, _) if y > f64::from(h) - 2.5 => solid(f.inner_bottom),
+            (0, _) => opaque(f.line),
+            (1, _) if y < 1.5 => opaque(f.inner_top),
+            (1, _) if y > f64::from(h) - 2.5 => opaque(f.inner_bottom),
             (1, _) => run(f.inner_sides, 1.0, f64::from(h - 2), y),
             (_, Fill::Run(c)) => run(c, 2.0, last, y),
             (_, Fill::Split { at, upper, .. }) if y < at - 0.5 => run(upper, 2.0, at - 1.0, y),
             (_, Fill::Split { at, lower, .. }) => run(lower, at, last, y),
         })
     });
-    let mask = glyph(chevron.glyph, chevron.size, d, 1.0, solid(BLACK));
+    let mask = glyph(chevron.glyph, chevron.size, d, 1.0, opaque(BLACK));
     let s = chevron.size;
     let (n, top) = (s / 2, (s - s / 2) / 2);
     let (wide, tip) = match chevron.glyph {

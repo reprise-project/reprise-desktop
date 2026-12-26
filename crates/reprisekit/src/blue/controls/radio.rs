@@ -3,10 +3,10 @@
 //! clear well. A button grown with the text ([`sided`]) keeps its rim and Hot band widths; the dot
 //! grows with it.
 
-use super::checkbox::{Well, solid};
+use super::checkbox::Well;
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, RadioFaces};
-use crate::shape::{Px, Stops, centre, draw, ellipse, mix, over, scale, shares};
+use crate::shape::{Px, Stops, centre, draw, ellipse, mix, opaque, over, scale, shares};
 use crate::style::{CHECK_STATES, Check, Part, PartImage, State};
 use crate::theme::Color;
 
@@ -71,12 +71,12 @@ impl Frame {
         let greyed = state == State::Disabled;
         Frame {
             side,
-            rim: solid(face.rim),
+            rim: opaque(face.rim),
             well: Well::of(face.down, 2),
             well_r: if greyed { GREYED_WELL_R } else { WELL_R },
             hot: state == State::Hot,
             dot: match check {
-                Check::Checked => face.mark.map(|c| (solid(c), !greyed)),
+                Check::Checked => face.mark.map(|c| (opaque(c), !greyed)),
                 _ => None,
             },
         }
@@ -117,8 +117,8 @@ fn dot_shade(ink: Px, cx: f64, cy: f64, side: i32, g: f64) -> Px {
     let (r, at) = (DOT_R * g, DOT_LIGHT_AT * g);
     let light = mid - at;
     let t = (cx - light).hypot(cy - light) / (r + at * std::f64::consts::SQRT_2);
-    let white = solid(Color::rgb(0xFF, 0xFF, 0xFF));
-    let black = solid(Color::rgb(0, 0, 0));
+    let white = opaque(Color::rgb(0xFF, 0xFF, 0xFF));
+    let black = opaque(Color::rgb(0, 0, 0));
     Stops(&[(0.0, mix(ink, white, DOT_LIGHT)), (0.5, ink), (1.0, mix(ink, black, DOT_SHADE))]).at(t)
 }
 

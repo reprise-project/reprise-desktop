@@ -7,7 +7,9 @@ use super::tint::{Recolour, Surface};
 use super::{SWATCHES, Settings};
 use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
-use crate::shape::{self, Px, Stops, centre, hsv, hsv_of, over, pack, rgb_of, rounded, smooth};
+use crate::shape::{
+    self, Px, Stops, centre, hsv, hsv_of, opaque, over, pack, rgb_of, rounded, smooth,
+};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -724,7 +726,6 @@ fn contrast_frames(
     let laid = &shape.laid;
     let (w, h) = (laid.width * n, (laid.rows - i32::from(maximized)) * n);
     let skip = i32::from(maximized) * n;
-    let solid = |c: Color| shape::premul(c, 255);
     let mut c = Canvas::new(w as u32, (h * list.len() as i32) as u32);
     for (i, &(state, lit)) in list.iter().enumerate() {
         let held = state == State::Pressed;
@@ -745,13 +746,13 @@ fn contrast_frames(
                     true => (cov[1], 0.0),
                     false => (cov[1] - cov[2], cov[2]),
                 };
-                let px = shape::shares(&[(solid(cs.button_text), rule), (solid(ground), face)]);
+                let px = shape::shares(&[(opaque(cs.button_text), rule), (opaque(ground), face)]);
                 let (gx, gy) = (xn - push, yr - push);
                 let ink = match gx >= 0 && gy >= 0 {
                     true => shape.glyph(gx, gy)[0],
                     false => 0.0,
                 };
-                let px = over(shape::scale(solid(glyph), ink), px);
+                let px = over(shape::scale(opaque(glyph), ink), px);
                 c.put_raw(xn, i as i32 * h + y, pack(px));
             }
         }

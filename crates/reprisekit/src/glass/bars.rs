@@ -2,7 +2,8 @@
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{
-    CLEAR, Px, Stops, centre, draw, mix, over, polygon, premul, ringed, rounded, scale, shares,
+    CLEAR, Px, Stops, centre, draw, mix, opaque, over, polygon, premul, ringed, rounded, scale,
+    shares,
 };
 use crate::style::{Part, PartImage, State};
 
@@ -176,10 +177,6 @@ fn thumb_v_part(d: i32) -> PartImage {
 
 fn grey(v: f64) -> Px {
     (255.0, [v; 3])
-}
-
-fn opaque(c: Color) -> Px {
-    premul(c, 255)
 }
 
 fn grey_at(stops: &[(f64, u8)], y: f64) -> f64 {

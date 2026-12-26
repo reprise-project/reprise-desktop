@@ -187,10 +187,7 @@ pub fn lines(g: Glyph, f: f64) -> Mark {
             let k = w / 10.0;
             let x = (4.5 * k - t / 2.0).round();
             vec![
-                Piece::Line(
-                    Cow::Owned(HOOK.iter().map(|&(x, y)| (x * k, y * k)).collect()),
-                    1.2 * t,
-                ),
+                Piece::Line(Cow::Owned(crate::shape::scaled(&HOOK, k)), 1.2 * t),
                 Piece::Rect(x, w - t, x + t, w),
             ]
         }

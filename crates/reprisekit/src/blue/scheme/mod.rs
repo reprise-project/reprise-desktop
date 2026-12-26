@@ -60,7 +60,11 @@ impl Tone {
 pub type Grad = &'static [(f32, Color)];
 
 pub(crate) fn stops(g: Grad) -> Vec<(f64, crate::shape::Px)> {
-    g.iter().map(|&(t, c)| (f64::from(t), crate::shape::premul(c, 255))).collect()
+    g.iter().map(|&(t, c)| (f64::from(t), crate::shape::opaque(c))).collect()
+}
+
+pub(crate) fn at(g: Grad, t: f64) -> crate::shape::Px {
+    crate::shape::Stops(&stops(g)).at(t)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

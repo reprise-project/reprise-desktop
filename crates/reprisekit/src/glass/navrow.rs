@@ -5,7 +5,9 @@
 use super::Settings;
 use super::tint::balance;
 use crate::raster::{Canvas, Insets};
-use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
+use crate::shape::{
+    CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, opaque, over, polygon, premul,
+};
 use crate::shape::{hsv_of, rounded, shares, stroke};
 use crate::style::{Part, PartImage, State};
 pub(super) use crate::theme::packed as rgb;
@@ -524,7 +526,6 @@ pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
 }
 
 pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
-    let opaque = |c: Color| premul(c, 0xFF);
     let hot_edge = match cs.hilight == cs.window_text {
         true => super::contrast::FLAT_HOT_RING,
         false => 1.0,

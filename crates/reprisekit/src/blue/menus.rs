@@ -1,10 +1,9 @@
 //! The menus the Blue Start menu opens beside it (All Programs, Recent Items and their folders).
 
-use crate::blue::scheme::Scheme;
+use crate::blue::scheme::{Scheme, stops};
 use crate::raster::Insets;
-use crate::shape::{self, Px, Stops, mix, premul};
+use crate::shape::{self, Stops, mix, opaque};
 use crate::style::{DropShadow, MenuLook, Part, PartImage, State};
-use crate::theme::Color;
 
 /// The frame's line and the strip inside it down the left edge (its sheen line included), design px.
 const LINE: i32 = 1;
@@ -52,13 +51,9 @@ pub(super) fn parts(s: &Scheme, d: i32) -> Vec<(Part, PartImage)> {
     vec![(Part::MenuFrame, frame(s, d)), (Part::MenuItem, lit(s, d))]
 }
 
-fn opaque(c: Color) -> Px {
-    premul(c, 0xFF)
-}
-
 fn frame(s: &Scheme, d: i32) -> PartImage {
     let m = &s.start_menu;
-    let band: Vec<(f64, Px)> = (m.band.iter()).map(|&(t, c)| (f64::from(t), opaque(c))).collect();
+    let band = stops(m.band);
     let band = Stops(&band);
     let (edge, face) = (opaque(m.edge), opaque(s.system.menu));
     let (w, h) = (INSET.left + 1 + INSET.right, INSET.top + 1 + INSET.bottom);

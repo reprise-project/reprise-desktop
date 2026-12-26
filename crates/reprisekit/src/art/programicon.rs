@@ -3,7 +3,7 @@
 
 use crate::raster::Canvas;
 use crate::shape::{
-    self, Px, Stops, ellipse, over, polygon, premul, radial, rounded, shares, stroke,
+    self, Px, Stops, ellipse, opaque, over, polygon, radial, rounded, shares, stroke,
 };
 use crate::theme::Color;
 use std::f64::consts::PI;
@@ -84,22 +84,21 @@ pub fn draw(px: i32) -> Canvas {
         .collect();
     let (cx, cy) = (COG_AT.0 * k, COG_AT.1 * k);
     let (cog_out, cog_in) = (cog(cx, cy, k, 0.0), cog(cx, cy, k, cog_rim));
-    let solid = |c: Color| premul(c, 255);
-    let title = [(0.0, solid(TITLE_TOP)), (1.0, solid(TITLE_FOOT))];
-    let body = [(0.0, solid(BODY_TOP)), (1.0, solid(BODY_FOOT))];
-    let metal = [(0.0, solid(COG_LIGHT)), (1.0, solid(COG_DARK))];
+    let title = [(0.0, opaque(TITLE_TOP)), (1.0, opaque(TITLE_FOOT))];
+    let body = [(0.0, opaque(BODY_TOP)), (1.0, opaque(BODY_FOOT))];
+    let metal = [(0.0, opaque(COG_LIGHT)), (1.0, opaque(COG_DARK))];
     shape::draw(px, px, 1, |x, y| {
         let outer = rounded(x - wx, y - wy, ww, wh, wr);
         let inner = rounded(x - wx - rim, y - wy - rim, ww - 2.0 * rim, wh - 2.0 * rim, wr - rim);
         let above = (title_to - y).clamp(0.0, 1.0);
         let t = |from: f64, to: f64| ((y + 0.5) - from) / (to - from);
         let mut p: Px = shares(&[
-            (solid(FRAME), outer - inner),
+            (opaque(FRAME), outer - inner),
             (Stops(&title).at(t(wy, title_to)), inner * above),
             (Stops(&body).at(t(title_to, wy + wh)), inner * (1.0 - above)),
         ]);
         for l in &lines {
-            p = over(shape::scale(solid(CONTENT), stroke(x, y, l, line_w)), p);
+            p = over(shape::scale(opaque(CONTENT), stroke(x, y, l, line_w)), p);
         }
         let teeth = polygon(x, y, &cog_out);
         if teeth == 0.0 {
@@ -110,7 +109,7 @@ pub fn draw(px: i32) -> Canvas {
         let ring = ellipse(x, y, cx, cy, COG_HOLE * k + cog_rim, COG_HOLE * k + cog_rim);
         let lit =
             radial(x, y, cx - k, cy - k, COG_TIP * k * 1.6, COG_TIP * k * 1.6, &Stops(&metal));
-        let cog_px = shares(&[(solid(COG_RIM), teeth - face + ring - hole), (lit, face - ring)]);
+        let cog_px = shares(&[(opaque(COG_RIM), teeth - face + ring - hole), (lit, face - ring)]);
         // The hole shows the window through it.
         over(cog_px, p)
     })

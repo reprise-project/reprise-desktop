@@ -10,7 +10,7 @@ use crate::pointer::{Interaction, Lit, lit_of};
 use crate::powerpanel::{BORDER, Choice, ICON, Layout, Panel, Part, SEPARATOR};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{
-    self, CLEAR, Px, Stops, centre, ellipse, hsv_of, over, polygon, premul, radial, rgb_of,
+    self, CLEAR, Px, Stops, centre, ellipse, hsv_of, opaque, over, polygon, premul, radial, rgb_of,
     rounded, rounded4, shares, stroke,
 };
 use crate::style::{State, TextSpec};
@@ -89,10 +89,6 @@ fn mix(a: Color, b: Color, k: f64) -> Color {
     Color::rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b))
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 /// The panel without its text, tiles and Cancel, at `d` device px per logical px.
 pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let ink = inks(v);
@@ -100,9 +96,9 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let (title, band) = (lay.title, lay.band);
     let sep_end = mix(ink.band, ink.edge, 0.45);
     let sep_peak = mix(ink.peak, WHITE, 0.6);
-    let sep = [(0.0, solid(sep_end)), (SEPARATOR_PEAK, solid(sep_peak)), (1.0, solid(sep_end))];
-    let lit = [(0.0, solid(ink.peak)), (1.0, solid(ink.edge))];
-    let line = solid(mix(ink.band, ink.edge, 0.15));
+    let sep = [(0.0, opaque(sep_end)), (SEPARATOR_PEAK, opaque(sep_peak)), (1.0, opaque(sep_end))];
+    let lit = [(0.0, opaque(ink.peak)), (1.0, opaque(ink.edge))];
+    let line = opaque(mix(ink.band, ink.edge, 0.15));
     let deepen = lay.cells.first().map(|&cell| {
         let (at, label) = lay.cell_parts(cell);
         (f64::from(at.y), f64::from(label.y))
@@ -116,7 +112,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     shape::draw(w, h, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
         if col < BORDER || row < BORDER || col >= w - BORDER || row >= h - BORDER {
-            return solid(BLACK);
+            return opaque(BLACK);
         }
         if row >= title.bottom() && row < title.bottom() + SEPARATOR {
             return Stops(&sep).at((centre(x as i32, d) + 0.5) / f64::from(w));
@@ -134,7 +130,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
         if row == band.bottom() {
             return line;
         }
-        solid(ink.band)
+        opaque(ink.band)
     })
 }
 
@@ -226,9 +222,9 @@ pub(super) fn glaze(hue: Hue, state: State) -> Glaze {
     };
     Glaze {
         down: [
-            (0.0, solid(mix(face, WHITE, 0.30))),
-            (0.55, solid(face)),
-            (1.0, solid(mix(face, BLACK, 0.16))),
+            (0.0, opaque(mix(face, WHITE, 0.30))),
+            (0.55, opaque(face)),
+            (1.0, opaque(mix(face, BLACK, 0.16))),
         ],
         gloss: [(0.0, premul(WHITE, gloss_a)), (1.0, CLEAR)],
         face_k,
@@ -264,7 +260,7 @@ pub fn tile(hue: Hue, mark: Mark, state: State, size: i32, d: i32) -> Canvas {
         );
         let fill = shape::scale(over(shine, Stops(&down).at(t)), face_k);
         let m = mark_cover(mark, x, y, pen);
-        let fill = over(shape::scale(solid(WHITE), m * mark_k), fill);
+        let fill = over(shape::scale(opaque(WHITE), m * mark_k), fill);
         let rim = shape::scale(premul(RIM.0, RIM.1), mark_k);
         shares(&[(rim, outer - inner), (fill, inner)])
     })

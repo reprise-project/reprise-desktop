@@ -750,9 +750,9 @@ impl CopyProgress {
         let side = r.height;
         let d = p.s * c.scale();
         let k = f64::from(d);
-        let ring = shape::mix(premul_of(p.cs.window), premul_of(p.cs.window_text), 0.35);
-        let face = shape::mix(premul_of(p.cs.window), premul_of(p.cs.button_face), 0.5);
-        let ink = premul_of(p.cs.window_text);
+        let ring = shape::mix(shape::opaque(p.cs.window), shape::opaque(p.cs.window_text), 0.35);
+        let face = shape::mix(shape::opaque(p.cs.window), shape::opaque(p.cs.button_face), 0.5);
+        let ink = shape::opaque(p.cs.window_text);
         let up = self.details;
         let s = f64::from(side);
         let chevron: Vec<(f64, f64)> = {
@@ -816,10 +816,6 @@ impl CopyProgress {
 
 fn pause_label(paused: bool) -> String {
     if paused { tr!("copyprogress-resume") } else { tr!("copyprogress-pause") }
-}
-
-fn premul_of(c: Color) -> shape::Px {
-    shape::premul(c, 255)
 }
 
 /// Whether `p`'s look draws the graph page.
