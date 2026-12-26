@@ -5669,6 +5669,28 @@ fn a_merge_waits_for_the_disk_only_where_the_old_file_goes_for_good() {
     }
 }
 
+#[test]
+fn a_merge_within_a_fat_drive_leaves_its_renames_to_the_flush_of_its_job() {
+    crate::jobs::ONTO_A_DRIVE.set(Some(true));
+    for (op, far, waits) in
+        [(DropOp::Move, false, true), (DropOp::Move, true, false), (DropOp::Copy, false, false)]
+    {
+        let b = Binned::new();
+        b.write("src/R/new.txt", "new");
+        b.write("dest/R/there.txt", "there");
+        let m = std::sync::Arc::<crate::progress::Meter>::default();
+        crate::trash::CROSS_MOUNTS.set(far);
+        let flushed = crate::testfs::unflushable(0x4d44, || {
+            crate::progress::metered(&m, || {
+                assert!(b.put("R", op, &AtomicBool::new(false)).is_ok());
+                reprisebus::mutex::lock(&m.renames).end()
+            })
+        });
+        crate::trash::CROSS_MOUNTS.set(false);
+        assert_eq!(flushed.is_err(), waits, "{op:?} far: {far}");
+    }
+}
+
 /// Runs with swaps, with hard links only, and with neither.
 fn each_way(run: impl Fn(&str)) {
     for (way, swaps, links) in [("swap", true, true), ("link", false, true), ("bare", false, false)]

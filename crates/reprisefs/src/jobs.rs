@@ -203,7 +203,7 @@ const RENAMES_WAIT: Duration = Duration::from_secs(1);
 
 /// The renames of a run on FAT drives, which [`ops::sync_renamed`] would take long to flush one by
 /// one: a write of any other file there puts their names on the disk without what they lead to.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Renames {
     /// The drives met by number, open where a rename has to be flushed.
     drives: Vec<(u64, Option<std::fs::File>)>,
@@ -232,8 +232,11 @@ impl Renames {
         }
     }
 
+    /// Flushes what was noted since the last flush.
     fn flush(&mut self) {
-        self.since = None;
+        if self.since.take().is_none() {
+            return;
+        }
         for drive in self.drives.iter().filter_map(|(_, open)| open.as_ref()) {
             if let Err(e) = progress::flushing(|| progress::sync_fs(drive)) {
                 self.failed.get_or_insert(e);
@@ -242,11 +245,24 @@ impl Renames {
     }
 
     /// Flushes what is left. The first failure of any flush.
-    pub(crate) fn end(mut self) -> std::io::Result<()> {
-        if self.since.is_some() {
-            self.flush();
-        }
-        self.failed.map_or(Ok(()), Err)
+    pub(crate) fn end(&mut self) -> std::io::Result<()> {
+        self.flush();
+        self.failed.take().map_or(Ok(()), Err)
+    }
+}
+
+/// [`Renames::note`] on this thread's job.
+pub(crate) fn renamed<'a>(dirs: impl IntoIterator<Item = &'a Path>) {
+    if let Some(m) = progress::current() {
+        lock(&m.renames).note(dirs, Instant::now());
+    }
+}
+
+/// Flushes the renames of this thread's job. Under the mount option `flush` the bin does so before
+/// it writes a file: closing one puts the names of all on the disk, without their data.
+pub(crate) fn flush_renames() {
+    if let Some(m) = progress::current() {
+        lock(&m.renames).flush();
     }
 }
 
@@ -403,7 +419,6 @@ impl PutJob {
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
-            let mut renames = Renames::default();
             let turns = ops::links::turns(&items);
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
@@ -458,9 +473,13 @@ impl PutJob {
                         )
                     })
                 });
-                if it.op == DropOp::Move && !writing {
-                    progress::metered(&m, || renames.note([&*into], Instant::now()));
-                }
+                let within = (it.op == DropOp::Move && !writing).then_some(&*into);
+                progress::metered(&m, || {
+                    renamed(within);
+                    if r.is_err() || m.paused() {
+                        flush_renames();
+                    }
+                });
                 let did = match &r {
                     Ok(landing) => &landing.over,
                     Err(unlanded) => &unlanded.over,
@@ -569,8 +588,7 @@ impl PutJob {
                     let _ = tx.send(PutEvent::Beside { path, name });
                 }
                 if !sent {
-                    finish();
-                    return;
+                    break;
                 }
                 (*wake)();
                 // A merge Cancelled about an entry inside lands what it merged, and ends the job.
@@ -592,7 +610,7 @@ impl PutJob {
             let unflushed = (wrote && !m.cancelled())
                 .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
                 .flatten()
-                .or(progress::metered(&m, || renames.end()).err().map(ops::PutError::Io));
+                .or(progress::metered(&m, || lock(&m.renames).end()).err().map(ops::PutError::Io));
             if let Some(error) = unflushed
                 && !ended.load(Ordering::Acquire)
             {
@@ -2388,6 +2406,52 @@ mod tests {
                 assert_eq!(renames.end().is_err(), flushes, "{fs:x} {drive}");
             });
         }
+    }
+
+    #[test]
+    fn a_rename_on_a_fat_drive_is_flushed_before_the_bin_writes_a_file_and_before_a_question() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        let bins = Bins::new(p("Trash"), Vec::new());
+        std::fs::create_dir(p("dir")).unwrap();
+        std::fs::write(p("a"), "a").unwrap();
+        let dir = bins.trash_only(&p("dir"), None).unwrap();
+        ONTO_A_DRIVE.set(Some(true));
+        let record = || drop(bins.trash_only(&p("a"), None));
+        let sizes = || drop(crate::trash::restore(&dir));
+        let ask = || drop(progress::entry_failed(&p("a"), std::io::ErrorKind::Other.into()));
+        // The folder that comes back writes the sizes itself.
+        let ways: [(&str, bool, &dyn Fn()); 3] =
+            [("a record", true, &record), ("the sizes", false, &sizes), ("a question", true, &ask)];
+        for (before, earlier, run) in ways {
+            let m = Arc::<Meter>::default();
+            crate::testfs::unflushable(0x4d44, || {
+                progress::metered(&m, || {
+                    renamed([t.path()].into_iter().filter(|_| earlier));
+                    run();
+                })
+            });
+            assert!(lock(&m.renames).failed.is_some(), "{before}");
+        }
+    }
+
+    #[test]
+    fn a_job_flushes_what_it_moved_on_a_fat_drive_before_it_asks_about_the_next_item() {
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        let items: Vec<_> = ["a", "missing"].map(|n| item(t.path().join(n), DropOp::Move)).into();
+        ONTO_A_DRIVE.set(Some(true));
+        crate::testfs::hung_flush(0x4d44, |release| {
+            let mut job = PutJob::start_asking(items, dest, ACTION_DEADLINE, || {});
+            let failed = |ev: &PutEvent| matches!(ev, PutEvent::Failed { .. });
+            while job.meter.stirring().1 != progress::Rest::Flushing {
+                assert!(!job.poll().iter().any(failed), "the flush comes first");
+                std::thread::yield_now();
+            }
+            release.wait();
+        });
     }
 
     #[test]

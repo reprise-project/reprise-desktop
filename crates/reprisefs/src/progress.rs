@@ -170,6 +170,7 @@ pub struct Meter {
     flushing: Mutex<Option<std::thread::JoinHandle<std::io::Result<()>>>>,
     /// The first error a flush of the job's writes met ([`Meter::flushed`]).
     flush_error: Mutex<Option<std::io::Error>>,
+    pub(crate) renames: Mutex<crate::jobs::Renames>,
     /// Bumped by every step the job takes; a job whose count stands still is stuck in a call.
     stir: AtomicU64,
     /// Waits on a drive's flush under way: a slow disk, not a stuck job.
@@ -774,6 +775,7 @@ pub(crate) fn shown_as<T>(access: &Path, shown: &Path, f: impl FnOnce() -> T) ->
 /// The host's answer about `from`, an entry of a folder copy that failed with `e`; `Err(e)` when
 /// this thread asks no one, and the copy fails whole.
 pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<(Decision, Why)> {
+    crate::jobs::flush_renames();
     let shown = SHOWN.with_borrow(|s| {
         let (access, shown) = s.as_ref()?;
         Some(shown.join(from.strip_prefix(access).ok()?))

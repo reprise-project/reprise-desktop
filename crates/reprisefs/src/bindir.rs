@@ -685,6 +685,7 @@ fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi:
 
 /// A new file `name` (0600) in `dir`, opened to write; `AlreadyExists` when the name is taken.
 fn create_new(dir: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
+    crate::jobs::flush_renames();
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600) };
