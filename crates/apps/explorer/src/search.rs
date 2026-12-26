@@ -754,7 +754,7 @@ mod tests {
         assert!(s.start(&Place::RecycleBin, "notes", false, &Arc::default()).is_none());
         assert!(!s.running());
         let run = s.start(&folder("/data"), " notes ", true, &Arc::default()).expect("a run");
-        assert_eq!(run.query.text, "notes", "the text is trimmed");
+        assert_eq!(run.query.text, "notes");
         assert_eq!(run.query.root, PathBuf::from("/data"));
         assert_eq!(run.query.depth, None, "every level under the folder");
         assert!(run.query.filter.hidden);
@@ -766,9 +766,9 @@ mod tests {
         let mut s = Search::default();
         let first = s.start(&folder("/data"), "a", false, &Arc::default()).expect("first");
         let second = s.start(&folder("/data"), "ab", false, &Arc::default()).expect("second");
-        assert!(first.cancel.load(Ordering::Relaxed), "the first run stops");
+        assert!(first.cancel.load(Ordering::Relaxed));
         assert!(!second.cancel.load(Ordering::Relaxed));
-        assert!(!s.landed(first.serial, Reach::All), "its answer is dropped");
+        assert!(!s.landed(first.serial, Reach::All));
         assert!(s.landed(second.serial, Reach::All));
         assert_eq!(s.shown(), Some(&Asked { place: folder("/data"), text: "ab".into() }));
         assert!(!s.running());
@@ -782,10 +782,10 @@ mod tests {
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         let later = Instant::now() + RERUN_AFTER;
         assert!(s.hold_change());
-        assert!(s.hold_change(), "every change during the run is held");
+        assert!(s.hold_change());
         assert_eq!(s.take_stale(later), Stale::None, "not while the run is under way");
         assert!(s.landed(run.serial, Reach::All));
-        assert_eq!(s.take_stale(later), Stale::Now, "the landed run searches once more");
+        assert_eq!(s.take_stale(later), Stale::Now);
         assert_eq!(s.take_stale(later), Stale::None);
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.hold_change());

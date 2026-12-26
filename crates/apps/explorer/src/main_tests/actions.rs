@@ -61,7 +61,7 @@ fn search_for_text_opens_its_folder_searched_for_it() {
     assert_eq!(ex.navrow.search.text(), "report");
     let names: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["report.txt"]);
-    assert_eq!(ex.focus, Focus::Search, "the caret stays in the field");
+    assert_eq!(ex.focus, Focus::Search);
 }
 
 #[test]
@@ -87,8 +87,8 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex), ["Report-old.md", "report.txt"]);
-    assert_eq!(ex.focus, Focus::Search, "the caret stays in the field");
-    assert_eq!(ex.place, place, "the window stays in the folder");
+    assert_eq!(ex.focus, Focus::Search);
+    assert_eq!(ex.place, place);
     let title = format!("Search results in {}", place.title());
     assert_eq!(ex.search.caption(&[]), Some(title));
     let deep_entry = ex.sv.entries.iter().find(|e| e.name == "report.txt");
@@ -103,14 +103,14 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
     assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(names(&ex), ["Report-old.md", "a", "other.txt"]);
     assert_eq!(ex.sv.fields, shellview::details_fields());
-    assert_eq!(ex.navrow.search.text(), "", "leaving the search clears it");
+    assert_eq!(ex.navrow.search.text(), "");
 
     ex.run(Command::SearchFocus, &mut ctx);
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex).len(), 2);
     ex.run(Command::GoTo(Place::Folder(dir.path().join("a"))), &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None, "a navigation ends the search");
+    assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(names(&ex), ["b"]);
 }
 
@@ -168,11 +168,11 @@ fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
     press(&mut ex, keysym::BACKSPACE, &mut ctx);
     assert_eq!(ex.navrow.search.text(), "");
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None, "the search is over");
+    assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.place, place);
     let mut names: Vec<_> = ex.items.iter().map(|it| it.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["a", "other.txt"], "the folder searched is back");
+    assert_eq!(names, ["a", "other.txt"]);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
-    assert!(back_on(&ex), "Back leaves the results");
+    assert!(back_on(&ex));
     assert_eq!(ex.back_rows(), [(ex.title_of(&here), Command::Back)]);
 
     ex.run(Command::Back, &mut ctx);
@@ -259,7 +259,7 @@ fn show_in_groups_over_search_results_leaves_the_folder_searched_as_it_was_kept(
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
     let key = dir.path().to_string_lossy().into_owned();
     let kept = ex.settings.sorts.get(&key).cloned();
-    assert!(kept.as_ref().is_some_and(|f| !f.groups), "its view, no groups");
+    assert!(kept.as_ref().is_some_and(|f| !f.groups));
     search_for(&mut ex, "f1", &mut ctx);
     ex.run(Command::ShowInGroups, &mut ctx);
     assert_eq!(ex.settings.sorts.get(&key), kept.as_ref());
@@ -310,13 +310,13 @@ fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder()
     assert_eq!(ex.items.len(), 1, "notes.txt alone");
 
     ex.run(Command::NewFolder, &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None, "the search is over");
+    assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(ex.place, place);
     let made = dir.path().join("New Folder (2)");
     assert!(made.is_dir(), "named past the folder's New Folder");
     let i = ex.index_of(&made).expect("the new folder is listed");
-    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i), "its rename field");
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     assert_eq!(ex.items.len(), 3, "the whole folder");
     ex.finish_puts(&mut ctx);
 }
@@ -353,7 +353,7 @@ fn new_folder_over_search_results_waits_for_a_late_listing_of_its_folder() {
     wake_until(&mut ex, &mut ctx, |ex| ex.sv.edit.is_some());
     assert!(made.is_dir());
     let i = ex.index_of(&made).expect("the new folder is listed");
-    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i), "its rename field");
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
 }
 
@@ -382,8 +382,8 @@ fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_list
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     ex.finish_puts(&mut ctx);
-    assert!(!dir.path().join("New Folder (2)").exists(), "nothing was made");
-    assert!(ex.sv.edit.is_none(), "no rename field");
+    assert!(!dir.path().join("New Folder (2)").exists());
+    assert!(ex.sv.edit.is_none());
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn a_refresh_over_search_results_searches_again_and_keeps_the_field() {
     dir.file("report-2.txt", "x");
 
     ex.run(Command::Refresh, &mut ctx);
-    assert!(ex.search.caption(&[]).is_some(), "the results stay");
+    assert!(ex.search.caption(&[]).is_some());
     assert_eq!(ex.items.len(), 2, "the new match is found");
     assert_eq!(ex.navrow.search.text(), "report");
 }
@@ -575,7 +575,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     ex.commit_rename(&mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "no clash box");
-    assert!(dir.path().join("a/y.txt").exists(), "the rename was written");
+    assert!(dir.path().join("a/y.txt").exists());
 }
 
 #[test]
@@ -598,12 +598,12 @@ fn extract_to_lands_a_zip_in_a_folder_named_after_it_and_selects_it() {
     ex.run(Command::Extract { here: false }, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(std::fs::read_to_string(d.join("pack/docs/a.txt")).expect("extracted"), "a");
-    assert_eq!(ex.selected_paths(), [d.join("pack")], "the new folder is selected");
+    assert_eq!(ex.selected_paths(), [d.join("pack")]);
 
     ex.select_paths(&[d.join("pack.zip")]);
     ex.run(Command::Extract { here: true }, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert!(d.join("docs/a.txt").exists(), "Extract Here lands beside the zip");
+    assert!(d.join("docs/a.txt").exists());
     assert_eq!(ex.selected_paths(), [d.join("docs")]);
 }
 
@@ -633,7 +633,7 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
     let listed =
         std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().expect("bsdtar runs");
     assert_eq!(String::from_utf8_lossy(&listed.stdout), "v1.2/\nv1.2/sub/\nv1.2/sub/a.txt\n");
-    assert_eq!(ex.selected_paths(), [zip], "the new zip is selected");
+    assert_eq!(ex.selected_paths(), [zip]);
     assert_eq!(
         Explorer::compress_label(&test_explorer(Place::Computer, &mut ctx)),
         None,
@@ -712,7 +712,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     assert!(ed.all_selected());
     ex.sv.edit = Some((1, reprisekit::textedit::TextEdit::new("Shell", false)));
     ex.commit_rename(&mut ctx);
-    assert!(path.is_file(), "the file keeps its name");
+    assert!(path.is_file());
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("Name=Shell\n"), "{text}");
     assert_eq!(ex.sv.entries[1].name, "Shell");
@@ -786,7 +786,7 @@ fn closing_waits_for_a_pending_terminal_to_start() {
 
     let held = Held::reads(&mut ex);
     hand(&mut ex, Some("t"), &mut ctx);
-    assert!(ex.busy(), "the terminal is still starting");
+    assert!(ex.busy());
     assert!(!ex.wake(&mut ctx).quit);
     held.let_go(&mut ex);
     until("the closed window quits", || ex.wake(&mut ctx).quit);
@@ -834,11 +834,8 @@ fn the_tree_folder_menus_rows_take_the_node() {
     let path = reprisefs::ops::shell_paths([sub.as_path()]);
     assert_eq!(r.copy, Some(path));
     let r = ex.run(Command::Node(Verb::Paste), &mut ctx);
-    assert!(r.paste_files || r.paste_image, "the clipboard is asked for");
-    assert!(
-        matches!(&ex.paste, Some(crate::fileops::PasteTo::Folder(d)) if *d == sub),
-        "the paste goes into Reports"
-    );
+    assert!(r.paste_files || r.paste_image);
+    assert!(matches!(&ex.paste, Some(crate::fileops::PasteTo::Folder(d)) if *d == sub));
     let zip_row = (ex.send_to.iter())
         .position(|r| r.dest == reprisefs::sendto::SendTo::Zip)
         .expect("Send To's zip row");
@@ -1136,7 +1133,7 @@ fn an_archive_failure_read_with_the_end_of_its_cancelled_job_ends_it() {
     until("the job's threads return", || Arc::strong_count(&meter) == 3);
 
     let _ = ex.poll_extract(&mut ctx);
-    assert!(ex.extracting.is_none(), "the job ended");
+    assert!(ex.extracting.is_none());
     assert!(!ex.holds_a_job(), "nothing asks about a job that ended");
     match ex.dialog() {
         Some(Dialog::Message { title, .. }) => assert_eq!(title, "Error Extracting File"),

@@ -89,10 +89,7 @@ fn a_start_folder_answering_late_opens_the_window_at_once() {
         test_explorer,
         &mut ctx,
     );
-    assert!(
-        opened.elapsed() < std::time::Duration::from_secs(10),
-        "the window opens before the folder answers"
-    );
+    assert!(opened.elapsed() < std::time::Duration::from_secs(10));
     assert_eq!(ex.place, Place::Folder(gone.clone()));
 
     wake_until(&mut ex, &mut ctx, |ex| ex.watch.as_ref().is_some_and(|w| w.added()));
@@ -145,7 +142,7 @@ fn search_opens_its_folder_with_the_keyboard_in_the_search_field() {
     assert_eq!(ex.focus, Focus::Search);
     assert_eq!(ex.view_name(), searching);
     ex.run(Command::Refresh, &mut ctx);
-    assert_eq!(ex.view_name(), searching, "a refresh keeps the title");
+    assert_eq!(ex.view_name(), searching);
     ex.run(Command::GoTo(Place::Computer), &mut ctx);
     ex.run(Command::GoTo(place.clone()), &mut ctx);
     assert_eq!(ex.view_name(), place.title(), "another place ends it");
@@ -154,7 +151,7 @@ fn search_opens_its_folder_with_the_keyboard_in_the_search_field() {
         parse_args([std::ffi::OsString::from("--search"), dir.path().as_os_str().to_os_string()]);
     let mut ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
     ex.run(Command::NewTab, &mut ctx);
-    assert_eq!(ex.view_name(), place.title(), "a new tab is a plain folder");
+    assert_eq!(ex.view_name(), place.title());
 
     let plain = parse_args([dir.path().as_os_str().to_os_string()]);
     let ex = Explorer::open(plain, |d| d.is_dir(), test_explorer, &mut ctx);
@@ -247,14 +244,14 @@ fn bin_properties_shows_recycle_bin_properties_alone_and_ends_with_it() {
     let ex = app.inner.as_mut().expect("the explorer");
     wake_until(ex, &mut ctx, |ex| ex.bin_props.is_some());
     let ids: Vec<WinId> = app.children(&ctx).iter().map(|c| c.id).collect();
-    assert_eq!(ids, [crate::bin_props::BIN_PROPS], "the sheet alone");
+    assert_eq!(ids, [crate::bin_props::BIN_PROPS]);
     let icon = repriseapp::Extended::window_icon(&app, crate::bin_props::BIN_PROPS);
     assert!(
         matches!(icon, Some("user-trash" | "user-trash-full")),
         "the sheet wears the bin, not the program's folder: {icon:?}"
     );
     let reply = app.event(crate::bin_props::BIN_PROPS, Event::CloseRequest, &mut ctx);
-    assert!(reply.quit, "closing the sheet ends the process");
+    assert!(reply.quit);
 }
 
 /// The start `flag` on `file` with no folder window, its first event given.
@@ -596,7 +593,7 @@ fn globs_taken_in_the_first_windows_wait_list_its_start_folder_once() {
     (ex.globs, ex.globs_landed) = (place::globs(), false);
     dir.file("b.txt", "1");
     assert!(!ex.land_globs(&mut ctx), "the window holds the read");
-    assert!(ex.globs_landed, "the read is taken");
-    assert!(ex.reading.is_none(), "no read starts");
-    assert_eq!(ex.items.len(), 1, "the start folder is not listed again");
+    assert!(ex.globs_landed);
+    assert!(ex.reading.is_none());
+    assert_eq!(ex.items.len(), 1);
 }

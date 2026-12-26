@@ -325,7 +325,7 @@ mod tests {
         std::fs::write(&config, elsewhere).expect("write");
         ex.bin_settings_changed();
         ex.bin_props_event(key(keysym::RETURN), &mut ctx);
-        assert!(ex.bin_props.is_none(), "OK closes the sheet");
+        assert!(ex.bin_props.is_none());
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("read");
         assert!(text.starts_with(mine), "{text}");
@@ -365,8 +365,8 @@ mod tests {
         ex.message_box("Explorer", "about the folder", &mut ctx);
 
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
-        assert!(ex.bin_props.is_none(), "the sheet closes");
-        assert_eq!(ex.dialogs.len(), 1, "the sheet's box left with it");
+        assert!(ex.bin_props.is_none());
+        assert_eq!(ex.dialogs.len(), 1);
         assert!(matches!(
             ex.dialog(),
             Some(crate::dialogs::Dialog::Message { text, .. }) if text == "about the folder"
@@ -395,7 +395,7 @@ mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert_eq!(ex.parent_of(ex.dialog_win()), repriseapp::MAIN);
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
-        assert!(ex.dialog().is_some(), "the failure stays up");
+        assert!(ex.dialog().is_some());
     }
 
     #[test]
@@ -437,7 +437,7 @@ mod tests {
         ex.message_over(Some(up), &title(), "about the sheet", &mut ctx);
         drop(held_second);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
-        assert!(ex.sheet_up(up), "the first sheet stays up");
+        assert!(ex.sheet_up(up));
         assert_eq!(ex.parent_of(ex.dialog_win()), BIN_PROPS);
     }
 

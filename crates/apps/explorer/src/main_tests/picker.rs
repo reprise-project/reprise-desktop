@@ -6,19 +6,19 @@ fn the_picker_resizes() {
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let child = ex.children().into_iter().find(|c| c.id == DIALOG).expect("the picker's window");
-    assert!(!child.fixed, "it resizes");
+    assert!(!child.fixed);
     assert_eq!(ex.caption(DIALOG), repriseapp::Caption::Help);
-    assert_eq!(ex.caption(MAIN), repriseapp::Caption::Window, "the main window keeps its own");
+    assert_eq!(ex.caption(MAIN), repriseapp::Caption::Window);
     assert_eq!(child.size, CLIENT);
     assert_eq!(ex.min_size(DIALOG), Some(MIN));
     ctx.size = (CLIENT.0 + 100, CLIENT.1 + 50);
     ex.dialog_event(Event::Resized, &mut ctx);
     let (lay, _) = browse_state(&ex, &ctx);
-    assert_eq!(lay.tree.frame.width, 286 + 100, "the tree takes the width");
+    assert_eq!(lay.tree.frame.width, 286 + 100);
     assert_eq!(lay.cancel.y, 317 + 50, "the buttons ride the bottom");
     let (gx, gy) = (lay.grip.x + 8, lay.grip.y + 8);
     let reply = ex.dialog_event(press_at(gx, gy, 5000), &mut ctx);
-    assert!(reply.resize, "the grip resizes the window");
+    assert!(reply.resize);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn browsing_leaves_the_folders_pane_alone() {
     ex.dialog_event(Event::Key(key_in(keysym::RIGHT)), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::DOWN)), &mut ctx);
 
-    assert!(ex.dialog().is_some(), "the picker is still up");
+    assert!(ex.dialog().is_some());
     assert_eq!(ex.tree, tree);
     assert_eq!(ex.tree_places, places);
 }
@@ -117,15 +117,15 @@ fn accept_queues_a_move_into_the_pick() {
         panic!("the Browse dialog is what is up");
     };
     let path = foldertree::path_of(&b.bf.tree, &b.places, &sub, &mounts);
-    assert!(path.is_some(), "sub has a node under its folder");
+    assert!(path.is_some());
     b.bf.tree.selected = path;
     let (accept, new_folder) = b.judge().expect("a new pick")();
     b.bf.set_enabled(accept, new_folder);
 
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
 
-    assert!(ex.dialog().is_none(), "Move closes the picker");
-    assert!(ex.put.is_some(), "the move runs on a job");
+    assert!(ex.dialog().is_none());
+    assert!(ex.put.is_some());
     ex.finish_puts(&mut ctx);
     assert!(dir.path().join("sub/a.txt").exists());
     assert!(!dir.path().join("a.txt").exists());
@@ -179,11 +179,7 @@ fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
     let picked =
         b.bf.tree.selected.as_deref().and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
     assert_ne!(picked, Some(Place::Folder(hidden)), "the hidden folder has no row");
-    assert_eq!(
-        b.bf.focus,
-        reprisekit::controls::browsefolder::Focus::Tree,
-        "the focus is on the tree"
-    );
+    assert_eq!(b.bf.focus, reprisekit::controls::browsefolder::Focus::Tree);
 }
 
 #[test]
@@ -241,12 +237,12 @@ fn make_new_folder_refills_the_folders_pane() {
         _ => None,
     };
     let before = pick(&ex);
-    assert!(before.is_some(), "the picker opens with a pick");
+    assert!(before.is_some());
 
     click_at(&mut ex, 60, 328, &mut ctx);
 
     assert!(dir.path().join("New Folder").is_dir());
-    assert!(ex.dialog().is_some(), "the picker stays up");
+    assert!(ex.dialog().is_some());
     let made = match ex.dialog() {
         Some(Dialog::Browse(b)) => {
             assert_eq!(b.bf.focus, reprisekit::controls::browsefolder::Focus::Tree);
@@ -274,7 +270,7 @@ fn make_new_folder_refills_the_folders_pane() {
     ex.finish_puts(&mut ctx);
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(labels(&ex), ["sub"], "Undo takes it out of the pane");
+    assert_eq!(labels(&ex), ["sub"]);
 }
 
 #[test]
@@ -292,18 +288,18 @@ fn make_new_folder_keeps_open_subfolders_and_undoes() {
     for k in [keysym::TAB, keysym::TAB, keysym::DOWN, keysym::RIGHT, keysym::UP] {
         ex.dialog_event(Event::Key(key_in(k)), &mut ctx);
     }
-    assert_eq!(sub_open(&ex), Some(true), "sub is open before");
+    assert_eq!(sub_open(&ex), Some(true));
 
     click_at(&mut ex, 60, 328, &mut ctx);
 
     let made = dir.path().join("New Folder");
     assert!(made.is_dir());
-    assert_eq!(sub_open(&ex), Some(true), "sub stays open");
+    assert_eq!(sub_open(&ex), Some(true));
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "Edit's first row offers the undo");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!made.exists(), "Undo takes the new folder back");
+    assert!(!made.exists());
 }
 
 #[test]
@@ -319,7 +315,7 @@ fn undo_of_the_pickers_new_folder_leaves_a_different_folder_that_took_its_name()
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert!(made.is_dir(), "the folder made since stays");
+    assert!(made.is_dir());
     assert!(dir.path().join("Renamed").is_dir());
 }
 
@@ -347,14 +343,14 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
     ex.finish_puts(&mut ctx);
 
     assert!(to.join("moved").is_dir());
-    assert!(labels(&ex, &from).is_empty(), "the source node lost it");
-    assert_eq!(labels(&ex, &to), ["moved"], "the target node shows it");
+    assert!(labels(&ex, &from).is_empty());
+    assert_eq!(labels(&ex, &to), ["moved"]);
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(from.join("moved").is_dir());
-    assert_eq!(labels(&ex, &from), ["moved"], "Undo puts it back under the source");
-    assert!(labels(&ex, &to).is_empty(), "and takes it from the target");
+    assert_eq!(labels(&ex, &from), ["moved"]);
+    assert!(labels(&ex, &to).is_empty());
 }
 
 #[test]

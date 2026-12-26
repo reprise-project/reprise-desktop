@@ -75,7 +75,7 @@ fn an_entry_another_program_removed_leaves_nothing_for_a_key_to_act_on() {
 
     let down = repriseapp::Event::Key(key_in(keysym::DOWN));
     ex.event(crate::MAIN, down, &mut ctx);
-    assert_eq!(picked(&ex), ["Crate"], "an arrow picks it");
+    assert_eq!(picked(&ex), ["Crate"]);
     let enter = repriseapp::Event::Key(key_in(keysym::RETURN));
     ex.event(crate::MAIN, enter, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Folder(dir.join("Crate")));
@@ -216,7 +216,7 @@ fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
 
     let chosen: Vec<&std::path::Path> =
         ex.sv.selection.set.iter().map(|&i| ex.items[i].path.as_path()).collect();
-    assert_eq!(chosen, [picked.as_path()], "only the picked file is selected");
+    assert_eq!(chosen, [picked.as_path()]);
 }
 
 /// A Folders node whose read does not answer (a dead mount) stays open and empty, is not read a
@@ -246,7 +246,7 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
     answer.send(()).expect("send");
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let node = ex.tree.node(&path).expect("node");
-    assert!(node.expanded, "the node stays open");
+    assert!(node.expanded);
     let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["inner"]);
 }
@@ -291,14 +291,14 @@ fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
     let closed = Held::reads(&mut ex);
     ex.run(Command::GoTo(place.clone()), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-    assert_eq!(shown(&ex), ["inner"], "the folder lists");
+    assert_eq!(shown(&ex), ["inner"]);
     assert!(ex.tree.node(&path).expect("node").children.is_empty());
     assert_eq!(ex.filling.len(), 1, "its node is read on its own");
 
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let node = ex.tree.node(&path).expect("node");
-    assert!(node.expanded, "the tree follows the folder");
+    assert!(node.expanded);
     let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
     assert_eq!(labels, ["inner"]);
     assert_eq!(ex.tree.selected, Some(path));
@@ -342,7 +342,7 @@ fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
     std::fs::create_dir(dir.path().join("new")).expect("mkdir");
     let closed = Held::reads(&mut ex);
     ex.refill_tree_node(&here, &mut ctx);
-    assert_eq!(labels(&ex), ["old"], "the node keeps its rows while the read waits");
+    assert_eq!(labels(&ex), ["old"]);
     assert_eq!(ex.filling.len(), 1);
 
     drop(closed);
@@ -432,7 +432,7 @@ fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
     ex.fill_node(twin.clone(), &mut ctx);
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-    assert_eq!(kids(&ex, &twin), ["inner", "new"], "the node opened");
+    assert_eq!(kids(&ex, &twin), ["inner", "new"]);
     assert_eq!(kids(&ex, &first), ["inner"], "the other node waits for its own read");
 }
 
@@ -582,7 +582,7 @@ fn a_refresh_keeps_the_scroll_position() {
     dir.file("f999.txt", "x");
     ex.refresh(&mut ctx);
     assert_eq!(ex.items.len(), 81, "the new file is listed");
-    assert_eq!(ex.sv.top, 20, "the view stayed where it was");
+    assert_eq!(ex.sv.top, 20);
 
     for i in 0..80 {
         std::fs::remove_file(dir.path().join(format!("f{i:03}.txt"))).expect("rm");
@@ -675,12 +675,8 @@ fn a_folder_above_the_shown_one_renamed_is_followed_and_moved_away_is_left_for_t
     assert_eq!(ex.items.len(), 1);
     assert!(!ex.history.can_back());
     let node = ex.tree_path_of(&renamed).expect("the new path in the Folders pane");
-    assert_eq!(ex.tree.selected, Some(node), "and selected there");
-    assert_eq!(
-        ex.tree_path_of(&Place::Folder(top.path().join("a"))),
-        None,
-        "the old name is gone from the pane"
-    );
+    assert_eq!(ex.tree.selected, Some(node));
+    assert_eq!(ex.tree_path_of(&Place::Folder(top.path().join("a"))), None);
 
     let away = tempfile::tempdir().expect("a temp dir");
     let moved = top.path().join("z").join("shown");
@@ -712,7 +708,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_a_second_press_drops_them() {
     assert_eq!(names(&ex), [".x", "a.txt"]);
     let faded: Vec<bool> = ex.sv.entries.iter().map(|e| e.hidden).collect();
     assert_eq!(faded, [true, false], "the dot name draws faded");
-    assert!(ex.folders.show_hidden, "shown");
+    assert!(ex.folders.show_hidden);
     assert!(ex.menu_state().hidden, "View > Hidden Items is ticked");
 
     ex.key(ctrl_h(), &mut ctx);
@@ -753,16 +749,16 @@ fn hidden_items_keeps_the_open_folders_open_and_adds_or_drops_hidden_ones() {
     ex.run(Command::ToggleHidden, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| kids(ex, &a).len() == 2);
     assert_eq!(kids(&ex, &a), [".h", "b"]);
-    assert!(node(&ex, &a).is_some_and(|n| n.expanded), "a stays open");
+    assert!(node(&ex, &a).is_some_and(|n| n.expanded));
     assert!(node(&ex, &d).is_some_and(|n| n.expanded), "d, off the way to b, stays open");
     assert_eq!(kids(&ex, &d), ["e"]);
-    assert_eq!(picked(&ex), Some(Place::Folder(b.clone())), "the pick stays on b");
-    assert!(node(&ex, &c).is_some_and(|n| n.has_children), "c now opens");
+    assert_eq!(picked(&ex), Some(Place::Folder(b.clone())));
+    assert!(node(&ex, &c).is_some_and(|n| n.has_children));
 
     ex.run(Command::ToggleHidden, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| kids(ex, &a).len() == 1);
     assert_eq!(kids(&ex, &a), ["b"]);
-    assert!(node(&ex, &a).is_some_and(|n| n.expanded), "a stays open");
+    assert!(node(&ex, &a).is_some_and(|n| n.expanded));
     assert!(node(&ex, &c).is_some_and(|n| !n.has_children));
 }
 
@@ -794,7 +790,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
     let (x, y) = (tl.body.x + 5, tl.body.y + 5);
     let wheel = repriseapp::PointerInput::Scroll { x, y, rows: rows as i32 };
     assert!(ex.pointer(wheel, &mut ctx).draws());
-    assert!(ex.tree.top > 0, "scrolled down");
+    assert!(ex.tree.top > 0);
     assert!(!ex.pointer(wheel, &mut ctx).draws(), "at its end");
 
     // The tree's reads answer after the window went on, as a slow disk's do, and after the
@@ -805,7 +801,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let shown = ex.tree.visible();
-    assert!(shown.len() < rows, "the hidden folders went");
+    assert!(shown.len() < rows);
     let tl = lay(&ex, &ctx);
     let max_top = shown.len().saturating_sub(tl.rows);
     let pick = (shown.iter())
@@ -813,7 +809,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
         .expect("the pick's row");
     // The temp folder's siblings belong to tests running beside this one: a folder one of them
     // makes may add a row, or the sideways bar, under a view already pulled back.
-    assert!(ex.tree.top <= max_top, "the view ends at or before the last row");
+    assert!(ex.tree.top <= max_top);
     assert!(pick < ex.tree.top, "the view stays past the pick");
 }
 
@@ -1148,7 +1144,7 @@ fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
     let i = ex.index_of(&made).expect("the new folder shows");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert!(ex.index_of(&made).is_some(), "it stays while its edit is open");
+    assert!(ex.index_of(&made).is_some());
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
@@ -1235,7 +1231,7 @@ fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
     assert!(ex.items.is_empty() && ex.search.asked().is_none(), "typing reads nothing below");
     let closed = gate.write().expect("lock");
     press(&mut ex, keysym::RETURN, &mut ctx);
-    assert!(ex.search.running(), "the search still runs");
+    assert!(ex.search.running());
     let name = dir.path().file_name().expect("a name").to_string_lossy();
     assert_eq!(ex.view_name(), format!("Search results in {name}"));
     assert_eq!(ex.status.panels[0].text, "Searching...");
@@ -1259,7 +1255,7 @@ fn a_search_started_over_the_whole_folder_says_it_searches() {
     ex.search_focus();
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("inner".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
-    assert!(ex.search.running(), "the search still runs");
+    assert!(ex.search.running());
     assert_eq!(shown(&ex), ["report.txt", "sub"]);
     assert_eq!(ex.status.panels[0].text, "Searching...");
     assert_eq!(ex.facts_for(&mut ctx.icons, ctx.theme.text).subtitle, "Searching...");
@@ -1282,7 +1278,7 @@ fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     let closed = gate.write().expect("lock");
     ex.delete_now(&[dir.path().join("sub/inner.txt")], &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.search.running(), "the search looks again");
+    assert!(ex.search.running());
     assert_eq!(shown(&ex), ["inner-2.txt"]);
     drop(closed);
 }
@@ -1314,7 +1310,7 @@ fn renamed_results_show_their_names_before_the_search_that_looks_again_answers()
     ];
     ex.follow_renames(&steps.map(|(from, to)| (sub.join(from), sub.join(to))), &mut ctx);
     ex.refresh(&mut ctx);
-    assert!(ex.search.running(), "the search looks again");
+    assert!(ex.search.running());
     assert_eq!(shown(&ex), ["inner.txt", "zeta.txt"]);
     ex.follow_rename(&sub, &dir.path().join("papers"), &mut ctx);
     assert_eq!(ex.selection_paths(), [dir.path().join("papers/zeta.txt")]);
@@ -1333,7 +1329,7 @@ fn escape_while_a_search_runs_brings_back_the_whole_folder() {
     press(&mut ex, keysym::RETURN, &mut ctx);
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert!(ex.search.asked().is_none(), "the search ended");
+    assert!(ex.search.asked().is_none());
     assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(shown(&ex), ["report.txt", "sub"]);
     assert_eq!(ex.sv.note, None);
@@ -1355,7 +1351,7 @@ fn escape_after_a_change_and_a_refresh_during_a_search_relists() {
     dir.file("new.txt", "x");
     assert!(ex.search.hold_change(), "the watch's change is held for the run");
     ex.run(Command::Refresh, &mut ctx);
-    assert!(ex.search.running(), "the refresh searches again");
+    assert!(ex.search.running());
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     drop(closed);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -1373,11 +1369,11 @@ fn escape_after_a_search_dropped_a_relist_relists() {
     let held = Held::listings(&mut ex);
     dir.file("new.txt", "x");
     ex.refresh(&mut ctx);
-    assert!(ex.reading.is_some(), "the relist is out");
+    assert!(ex.reading.is_some());
     let closed = gate.write().expect("lock");
     press(&mut ex, keysym::RETURN, &mut ctx);
     press(&mut ex, keysym::ESCAPE, &mut ctx);
-    assert!(ex.reading.is_some(), "Escape relists");
+    assert!(ex.reading.is_some());
     assert_eq!(shown(&ex), ["report.txt", "sub"]);
     assert_eq!(ex.sv.note, None);
     assert!(ex.status.panels[0].text.starts_with("2 objects"));
@@ -1414,9 +1410,9 @@ fn enter_right_after_typing_searches_the_subfolders() {
     ex.event(MAIN, Event::Key(enter), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     drop(ex.follow_search_text(std::time::Instant::now() + search::NARROW_AFTER * 2, &mut ctx));
-    assert_eq!(shown(&ex), ["lecture-01.txt"], "the results stay");
-    assert!(ex.narrow.applied.is_empty(), "no narrowing over the results");
-    assert!(ex.sv.note.is_none(), "no note over the results");
+    assert_eq!(shown(&ex), ["lecture-01.txt"]);
+    assert!(ex.narrow.applied.is_empty());
+    assert!(ex.sv.note.is_none());
 }
 
 /// A search below the folder that finds nothing says so, and what it looks at.
@@ -1461,7 +1457,7 @@ fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
         ex.key(typed(c, false), &mut ctx);
     }
     assert_eq!(ex.navrow.search.text(), "milk");
-    assert!(ex.sv.selection.set.is_empty(), "no result is selected");
+    assert!(ex.sv.selection.set.is_empty());
 }
 
 /// A folder narrowed to a miss whose note's search-again buttons are stubbed to answer
@@ -1623,7 +1619,7 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
     let panels = |ex: &Explorer| -> Vec<String> {
         ex.status.panels.iter().take(2).map(|p| p.text.clone()).collect()
     };
-    assert_eq!(panels(&gone), ["", ""], "nor does the status bar");
+    assert_eq!(panels(&gone), ["", ""]);
     let mut empty = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     // As while a new window's folder is still read.
     let listed = std::mem::take(&mut empty.generation);

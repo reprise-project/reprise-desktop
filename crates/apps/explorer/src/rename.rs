@@ -1250,7 +1250,7 @@ pub(crate) mod tests {
         assert!(tree.find(role, said).is_some(), "a reader hears the balloon");
         let left = crate::tests::key_in(keysym::LEFT);
         ex.rename_key(&left, &mut ctx);
-        assert_eq!(ex.rename_balloon, None, "the next key drops it");
+        assert_eq!(ex.rename_balloon, None);
     }
 
     #[test]
@@ -1381,7 +1381,7 @@ pub(crate) mod tests {
         ex.finish_puts(&mut ctx);
         let text = std::fs::read_to_string(&link).expect("the shortcut");
         assert!(text.contains("Name=Sums"), "{text}");
-        assert_eq!(ex.undo, None, "Undo is greyed");
+        assert_eq!(ex.undo, None);
     }
 
     #[test]
@@ -1416,9 +1416,9 @@ pub(crate) mod tests {
 
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
-        assert_eq!(names(dir.path()), ["b.txt", "c.txt"], "nothing renamed");
+        assert_eq!(names(dir.path()), ["b.txt", "c.txt"]);
         assert_eq!(std::fs::read_to_string(&b).expect("read"), "saved by another program");
-        assert_eq!(ex.undo, None, "the entry is dropped");
+        assert_eq!(ex.undo, None);
     }
 
     #[test]
@@ -1926,7 +1926,7 @@ pub(crate) mod tests {
         let typed = Typed { tree: false, from: it.path, text: "b.txt".into() };
         ex.rename_done(&typed, dir.path().join("b.txt"), Err(taken), &mut ctx);
 
-        assert!(ex.dialog().is_some(), "the box says why");
+        assert!(ex.dialog().is_some());
         let (i, edit) = ex.sv.edit.as_ref().expect("the other rename box");
         assert_eq!((*i, edit.text()), (1, "typing"));
     }

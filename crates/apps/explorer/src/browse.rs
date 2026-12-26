@@ -845,8 +845,8 @@ mod tests {
         for d in [&one, &two] {
             std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        assert!(kept, "the same pick is not judged again");
-        assert!(!two_judged, "a new pick is judged");
+        assert!(kept);
+        assert!(!two_judged);
     }
 
     #[test]

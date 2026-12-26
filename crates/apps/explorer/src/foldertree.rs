@@ -1370,11 +1370,7 @@ mod tests {
             tree.node(&b_path).is_some_and(|n| n.expanded && n.children.len() == 1),
             "b stays open over c"
         );
-        assert_eq!(
-            tree.selected.as_deref().and_then(|p| place_of(&tree, &places, p)),
-            Some(c),
-            "the selection follows c to its new row"
-        );
+        assert_eq!(tree.selected.as_deref().and_then(|p| place_of(&tree, &places, p)), Some(c));
         assert!(path_of(&tree, &places, &Place::Folder(home.path().join("a")), &mounts).is_some());
     }
 
@@ -1475,7 +1471,7 @@ mod tests {
                 (p, kids)
             })
             .collect();
-        assert!(read.iter().any(|(p, _)| *p == target), "the target is read");
+        assert!(read.iter().any(|(p, _)| *p == target));
         std::fs::remove_dir_all(home.path().join("a")).expect("rm a");
 
         follow_read(&mut tree, &mut places, &target, &mounts, &mut icons, read);
@@ -1510,10 +1506,7 @@ mod tests {
         );
         let a_path = path_of(&tree, &places, &Place::Folder(home.path().join("a")), &mounts)
             .expect("a's own node");
-        assert!(
-            tree.node(&a_path).is_some_and(|n| n.expanded),
-            "the folder's ancestor is expanded"
-        );
+        assert!(tree.node(&a_path).is_some_and(|n| n.expanded));
     }
 
     #[test]
@@ -1557,7 +1550,7 @@ mod tests {
         build_nav(&mut tree, &mut places, &mut icons, pinned(), srv, &[], (16, 1), &[]);
         let kids = vec![(String::new(), share.clone(), Some(false), Own::Mount)];
         fill_with(&mut tree, &mut places, vec![1], kids, &mut icons);
-        assert!(places.is_mount(&share), "the read marks the mount point");
+        assert!(places.is_mount(&share));
 
         refill_favorites(&mut tree, &mut places, &mut icons, pinned(), &[], (16, 1), &[]);
         assert!(places.is_mount(&share));

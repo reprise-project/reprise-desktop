@@ -18,7 +18,7 @@ fn a_box_up_after_an_answer_is_in_the_other_window_and_a_late_event_misses_it() 
 
     ex.event(first, enter(), &mut ctx);
     let second = box_win(&ex).expect("the second box's window");
-    assert_ne!(second, first, "the second box maps a window of its own");
+    assert_ne!(second, first);
     ex.event(first, enter(), &mut ctx);
     assert!(
         matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "second"),
@@ -35,7 +35,7 @@ fn a_clash_asked_after_an_answer_is_in_the_other_window() {
     let first = box_win(&ex).expect("the prompt's window");
     ex.event(first, alt('y'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
-    assert_ne!(box_win(&ex), Some(first), "the next clash maps a window of its own");
+    assert_ne!(box_win(&ex), Some(first));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_jobs_question_waits_behind_connect_to_server_while_an_address_is_typed() {
     let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.open_connect(&mut ctx);
     ask_failed(&mut ex, &mut ctx);
-    assert!(connect_up(&ex), "Connect to Server stays up");
+    assert!(connect_up(&ex));
 
     let connect = box_win(&ex).expect("Connect to Server's window");
     ex.event(connect, key_event_escape(), &mut ctx);
@@ -134,7 +134,7 @@ fn a_message_raised_while_an_address_is_typed_waits_behind_the_busy_connect_to_s
     let mut ctx = test_ctx();
     let (ex, _) =
         press_connect_with(|ex, ctx| drop(ex.message_box("Explorer", "plain", ctx)), &mut ctx);
-    assert!(ex.connecting_up(), "Connect to Server stays up, connecting");
+    assert!(ex.connecting_up());
     assert_eq!(ex.boxes_waiting(), 1);
 }
 

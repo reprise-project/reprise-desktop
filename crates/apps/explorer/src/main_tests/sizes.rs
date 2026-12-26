@@ -66,13 +66,13 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     let _ = ex.run(Command::Mode(reprisekit::controls::shellview::Mode::Details), &mut ctx);
     ex.save_settings_due(now, &ctx);
     let due = ex.settings_due.expect("the change waits to be written");
-    assert!(ex.settings_dirty, "not written at once");
+    assert!(ex.settings_dirty);
     let _ = ex.run(Command::ToggleLayout(LayoutPart::StatusBar), &mut ctx);
     ex.save_settings_due(now + crate::SETTINGS_SAVE_AFTER / 2, &ctx);
     assert_eq!(ex.settings_due, Some(due), "a change meanwhile joins that write");
     assert!(ex.settings_dirty);
     ex.save_settings_due(due, &ctx);
-    assert!(!ex.settings_dirty, "written once the wait is up");
+    assert!(!ex.settings_dirty);
     assert_eq!(ex.settings_due, None);
 }
 
@@ -360,18 +360,18 @@ fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximize
     ex.sv.set_mode(shellview::Mode::Details);
     ex.focus = Focus::View;
     ex.key(key_in(keysym::END), &mut ctx);
-    assert!(ex.sv.top > 0, "End scrolled the files");
+    assert!(ex.sv.top > 0);
 
     ctx.size = (1600, 1200);
     let view = ex.layout(&ctx).view;
     let sl = ex.view_layout(view, &ctx);
-    assert_eq!(sl.vscroll, None, "every file fits");
+    assert_eq!(sl.vscroll, None);
     let first = sl.cells[0];
     assert_eq!(
         shellview::cell_hit(&ex.sv, &sl, first.x + 4, first.y + 4),
         shellview::Hit::Entry(0)
     );
-    assert!(sl.body.contains(first.x + 4, first.y + 4), "the first file shows");
+    assert!(sl.body.contains(first.x + 4, first.y + 4));
 }
 
 #[test]

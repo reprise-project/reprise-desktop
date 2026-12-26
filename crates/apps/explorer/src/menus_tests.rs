@@ -372,10 +372,7 @@ fn show_in_groups_checks_its_state_and_greys_where_it_cannot_change() {
     assert_eq!(row((true, true)), (true, true, Command::ShowInGroups));
     assert_eq!(row((true, false)), (true, false, Command::ShowInGroups), "Computer's own groups");
     let bg = background_menu(&MenuState::default());
-    assert!(
-        (bg.items().iter()).any(|it| label_of(it).replace('&', "") == "Arrange Icons By"),
-        "the background menu has Arrange Icons By"
-    );
+    assert!((bg.items().iter()).any(|it| label_of(it).replace('&', "") == "Arrange Icons By"));
 }
 
 #[test]
@@ -715,7 +712,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let empty = MenuState { can_paste: false, ..s };
     let m = tree_folder_menu(true, true, true, &empty, &[]);
     let paste = (0..m.items().len()).find(|&i| label(m.items(), i) == "Paste");
-    assert!(paste.is_some_and(|i| !enabled(m.items(), i)), "Paste greys");
+    assert!(paste.is_some_and(|i| !enabled(m.items(), i)));
 }
 
 #[test]
@@ -809,7 +806,7 @@ fn file_starts_with_the_selected_files_own_rows_then_its_own() {
     let ejects = MenuState { eject: true, ..s.clone() };
     let file = &bar_menus(&ejects)[0].1;
     let ejects = (0..file.items().len()).filter(|&i| label(file.items(), i) == "Eject");
-    assert_eq!(ejects.count(), 1, "Eject shows once");
+    assert_eq!(ejects.count(), 1);
 
     let none = MenuState { item: None, ..s.clone() };
     assert_eq!(label(bar_menus(&none)[0].1.items(), 0), "New");
@@ -836,7 +833,7 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
     assert_eq!(m.command(&[8]), Command::Rename);
     assert!(enabled_by_label(&bar_rows(&s, 0), "Delete"));
     assert!(enabled_by_label(&bar_rows(&s, 0), "Rename"));
-    assert!(!enabled_by_label(&bar_rows(&s, 1), "Cut"), "an entry is not cut");
+    assert!(!enabled_by_label(&bar_rows(&s, 1), "Cut"));
     let organize = organize_menu(&s, &no_glyphs);
     assert!(enabled_by_label(organize.items(), "Delete"));
     assert!(enabled_by_label(organize.items(), "Rename"));
@@ -1023,7 +1020,7 @@ fn the_recycle_bin_with_nothing_selected_offers_properties() {
     assert!(live(&bar_menus(&bin)[0].1), "File > Properties");
     assert!(live(&background_menu(&bin)), "the background's Properties");
     let computer = MenuState { read_only: true, ..MenuState::default() };
-    assert!(!live(&background_menu(&computer)), "Computer has none");
+    assert!(!live(&background_menu(&computer)));
 }
 
 fn enabled_by_label(items: &[MenuItem], want: &str) -> bool {

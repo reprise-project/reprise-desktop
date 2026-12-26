@@ -1063,8 +1063,8 @@ pub(crate) mod tests {
 
         hover(&mut ex, &ctx, i);
         let since = ex.hover.expect("the motion arms a hover").since;
-        assert!(ex.tip.is_none(), "motion alone never shows a tip");
-        assert!(ex.tip_pending(&ctx), "the window asks for ticks");
+        assert!(ex.tip.is_none());
+        assert!(ex.tip_pending(&ctx));
 
         let early = ex.tip_tick(since + Duration::from_millis(EXPECTED_HOVER_MS - 1), &mut ctx);
         assert!(early.tick && !early.redraw, "too soon: wait for the next tick");
@@ -1468,9 +1468,9 @@ pub(crate) mod tests {
         ex.read_dims(i, true, &ctx);
         assert!(!ex.busy(), "a size read is not work a close waits for");
         let reply = ex.close(&mut ctx);
-        assert!(reply.quit, "the window quits at once");
+        assert!(reply.quit);
         reads_answer(&mut ex, &mut ctx);
-        assert!(!ex.image_dims.contains_key(&fifo), "a FIFO has no size");
+        assert!(!ex.image_dims.contains_key(&fifo));
     }
 
     #[test]
@@ -1491,7 +1491,7 @@ pub(crate) mod tests {
         assert!(!stop.load(std::sync::atomic::Ordering::Relaxed));
 
         ex.props = None;
-        assert!(stop.load(std::sync::atomic::Ordering::Relaxed), "the walk's stop flag is set");
+        assert!(stop.load(std::sync::atomic::Ordering::Relaxed));
     }
 
     #[test]
@@ -1510,7 +1510,7 @@ pub(crate) mod tests {
         });
         ex.wake(&mut ctx);
 
-        assert!(ex.sv.entries[a].thumb.is_some(), "a.png has its thumbnail");
+        assert!(ex.sv.entries[a].thumb.is_some());
         assert_eq!(ex.sv.entries[a].name, "a.png");
         let others = (0..ex.sv.entries.len()).filter(|&i| i != a);
         assert!(others.into_iter().all(|i| ex.sv.entries[i].thumb.is_none()));
@@ -1530,14 +1530,14 @@ pub(crate) mod tests {
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
         ex.request_thumbs(&ctx);
-        assert!(ex.thumbs.asked(&picture, 1), "the picture is asked for");
+        assert!(ex.thumbs.asked(&picture, 1));
         assert!(!ex.thumbs.asked(&trip, 1), "the folder itself is not");
 
         ex.thumbs.deliver(Done { thumb: Canvas::new(4, 3), ..picture_done(&ex, &picture) });
         assert!(ex.wake(&mut ctx).redraw);
         let trip_at = index_of(&ex, "trip");
         let e = &ex.sv.entries[trip_at];
-        assert!(e.thumb.is_some(), "the folder wears its picture");
+        assert!(e.thumb.is_some());
         assert!(e.detail.is_empty(), "a folder shows no picture size");
         assert!(ex.sv.entries[index_of(&ex, "plain")].thumb.is_none());
 
@@ -1590,7 +1590,7 @@ pub(crate) mod tests {
 
         ctx.icons.set_scale(2);
         ex.follow_scale(2, &mut ctx);
-        assert!(ex.thumbs.asked(&path, 2), "asked for at scale 2");
+        assert!(ex.thumbs.asked(&path, 2));
         let kept = ex.sv.entries[a].thumb.as_ref().expect("the old one shows");
         assert_eq!((kept.scale(), kept.device_size()), (1, (94, 71)));
 
@@ -1729,7 +1729,7 @@ pub(crate) mod tests {
         assert!(ex.sv.entries[a].thumb.is_some());
 
         let (_, b_path) = pick(&mut ex, &mut ctx, "b.png");
-        assert!(ex.sv.entries[a].thumb.is_none(), "the last one's thumbnail goes");
+        assert!(ex.sv.entries[a].thumb.is_none());
         let (_, c_path) = pick(&mut ex, &mut ctx, "c.png");
         assert!(!ex.thumbs.asked(&b_path, 1), "a row passed over is not decoded");
         assert!(ex.thumbs.asked(&c_path, 1));
@@ -1764,7 +1764,7 @@ pub(crate) mod tests {
         ctx.theme = ctx.theme.with_text_size(200);
         ex.follow_scale(1, &mut ctx);
         let grown = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text);
-        assert!(grown > 16, "the field grows its icon");
+        assert!(grown > 16);
         assert_eq!(worn(&ex), Some(grown as u32));
     }
 
@@ -2007,7 +2007,7 @@ pub(crate) mod tests {
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
         ex.open_properties(&music, "music", "music", &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props_due.is_some());
-        assert!(ex.props.is_none(), "the sheet waits for its icons");
+        assert!(ex.props.is_none());
 
         land_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
         let p = ex.props.as_ref().expect("the sheet went up");
@@ -2065,7 +2065,7 @@ pub(crate) mod tests {
         assert!(dir.path().join("tunes").is_dir(), "Apply renamed the folder");
 
         ex.props_outcome(propsheet::Event::Cancel, &mut ctx);
-        assert!(!ex.sheets_left(), "the read went with its sheet");
+        assert!(!ex.sheets_left());
     }
 
     #[test]
@@ -2175,7 +2175,7 @@ pub(crate) mod tests {
         assert!(ex.reading.is_some(), "a read started after the refresh");
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         index_of(&ex, "late.txt");
-        assert!(ex.reading.is_none(), "the second read leaves none behind");
+        assert!(ex.reading.is_none());
     }
 
     #[test]
@@ -2292,7 +2292,7 @@ pub(crate) mod tests {
         ex.refresh(&mut ctx);
 
         let a = index_of(&ex, "a.png");
-        assert!(ex.sv.entries[a].thumb.is_some(), "a.png keeps its thumbnail");
+        assert!(ex.sv.entries[a].thumb.is_some());
         assert_eq!(ex.sv.entries[a].detail[0], "800 x 600");
         assert!(ex.image_dims.contains_key(&dir.path().join("a.png")));
         let c = index_of(&ex, "c.png");
@@ -2356,8 +2356,8 @@ pub(crate) mod tests {
         let near = 4 * shown;
         assert!(shown > 0);
         assert!(asked(&ex).len() <= near, "{} asked", asked(&ex).len());
-        assert!(ex.thumbs.asked(&paths[0], 1), "the first picture is asked for");
-        assert!(!ex.thumbs.asked(&paths[4999], 1), "the last one waits");
+        assert!(ex.thumbs.asked(&paths[0], 1));
+        assert!(!ex.thumbs.asked(&paths[4999], 1));
 
         let mut held_most = 0;
         loop {
@@ -2374,7 +2374,7 @@ pub(crate) mod tests {
             let now = asked(&ex);
             assert!(now.len() <= near, "{} asked after a scroll", now.len());
         }
-        assert!(ex.sv.entries[4999].thumb.is_some(), "the last picture shows");
+        assert!(ex.sv.entries[4999].thumb.is_some());
         assert!(held_most <= shellview::THUMB_BUDGET, "{held_most} bytes of thumbnails held");
         assert!(ex.sv.entries[0].thumb.is_none(), "the first picture's went");
     }
@@ -2412,7 +2412,7 @@ pub(crate) mod tests {
         assert!(ex.sv.entries[a].thumb.is_none(), "Tiles draws the 48 px icon");
         assert_eq!(ex.sv.entries[a].detail[0], "800 x 600");
         ex.request_thumbs(&ctx);
-        assert!(!ex.thumbs.asked(&path, 1), "the size is not asked for again");
+        assert!(!ex.thumbs.asked(&path, 1));
     }
 
     #[test]

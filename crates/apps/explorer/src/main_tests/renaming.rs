@@ -74,7 +74,7 @@ fn a_resort_under_the_rename_box_keeps_it_on_its_item() {
     ex.sv.sort = Some((1, true));
     ex.resort();
     let (i, _) = ex.sv.edit.as_ref().expect("the box is up");
-    assert_eq!(Some(*i), ex.index_of(&a), "the box sits on a.txt");
+    assert_eq!(Some(*i), ex.index_of(&a));
     assert_eq!(*i, 1, "by Size, a.txt moved below b.txt");
 }
 
@@ -91,7 +91,7 @@ fn enter_on_a_rename_whose_write_is_out_takes_the_box_down_at_once() {
 
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("two.txt", false)));
     let reply = press(&mut ex, reprisekit::textedit::keysym::RETURN, &mut ctx);
-    assert!(!ex.acting.is_empty(), "the write is out");
+    assert!(!ex.acting.is_empty());
     assert!(ex.sv.edit.is_none());
     assert!(reply.redraw, "the window is drawn without the box");
     assert_eq!(ex.items[0].name, "one.txt");
@@ -149,7 +149,7 @@ fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
 
     ex.sv.edit = Some((0, TextEdit::new("Beach at St. Ives", false)));
     ex.commit_rename(&mut ctx);
-    assert!(ex.dialog().is_none(), "nothing to ask");
+    assert!(ex.dialog().is_none());
     assert!(dir.path().join("Beach at St. Ives.jpg").is_file());
 }
 
@@ -247,7 +247,7 @@ fn renaming_a_folder_relabels_its_row_in_the_tree() {
 
     assert!(dir.path().join("renamed").is_dir());
     let path = ex.tree_path_of(&here).expect("this folder's node");
-    assert_eq!(labels(&ex, &path), ["renamed"], "the row follows the name");
+    assert_eq!(labels(&ex, &path), ["renamed"]);
     let mut child = path.clone();
     child.push(0);
     assert_eq!(ex.place_of(&child), Some(Place::Folder(dir.path().join("renamed"))));
@@ -288,7 +288,7 @@ fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_t
     ex.run(Command::Node(Verb::Rename), &mut ctx);
     let boxed = |ex: &Explorer| ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     assert_eq!(boxed(&ex).as_deref(), Some("Work"));
-    assert_eq!(ex.focus, Focus::Tree, "the tree holds the keyboard");
+    assert_eq!(ex.focus, Focus::Tree);
 
     type_text(&mut ex, "Done", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
@@ -296,18 +296,18 @@ fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_t
     let done = dir.path().join("Done");
     assert!(done.join("Inner").is_dir() && !work.exists());
     let moved = Place::Folder(done.join("Inner"));
-    assert_eq!(ex.place, moved, "the view follows");
+    assert_eq!(ex.place, moved);
     assert_eq!(ex.address.text(), moved.address_in(&ex.shares.shares));
     assert_eq!(ex.tabs.list[1].place, moved, "the other tab follows");
     assert!(ex.tree_path_of(&Place::Folder(done.clone())).is_some());
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.place, top);
     ex.run(Command::Forward, &mut ctx);
-    assert_eq!(ex.place, moved, "Forward lands on the new name");
+    assert_eq!(ex.place, moved);
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(work.join("Inner").is_dir(), "Undo names it back");
+    assert!(work.join("Inner").is_dir());
 }
 
 /// F2 in the Folders tree opens the rename box on the shown folder's node, which a reader is
@@ -430,15 +430,15 @@ fn undo_and_redo_of_a_folder_rename_take_what_knew_the_folder_with_it() {
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(work.is_dir(), "Undo names it back");
+    assert!(work.is_dir());
     follows(&ex, 1, "Work", &work);
     ex.run(Command::Forward, &mut ctx);
-    assert_eq!(ex.place, Place::Folder(work.join("Inner")), "Forward lands on the old name");
+    assert_eq!(ex.place, Place::Folder(work.join("Inner")));
     ex.run(Command::Back, &mut ctx);
 
     ex.run(Command::Redo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(done.is_dir(), "Redo names it again");
+    assert!(done.is_dir());
     follows(&ex, 1, "Work", &done);
 }
 
@@ -476,14 +476,14 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     ex.tree_follow(&Place::Folder(a.clone()), &mut ctx);
     ex.focus = Focus::Tree;
     press(&mut ex, keysym::F2, &mut ctx);
-    assert!(ex.tree.edit.is_some(), "the tree's box is open");
+    assert!(ex.tree.edit.is_some());
     type_text(&mut ex, "B", &mut ctx);
     let made = dir.folder("New folder");
 
     ex.item_made("New folder", Ok(made), true, &mut ctx);
-    assert!(ex.sv.edit.is_none(), "no box on the list");
+    assert!(ex.sv.edit.is_none());
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
-    assert_eq!(boxed.as_deref(), Some("B"), "the tree's box keeps what was typed");
+    assert_eq!(boxed.as_deref(), Some("B"));
     assert_eq!(ex.focus, Focus::Tree);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -506,9 +506,9 @@ fn the_menu_bars_rename_leaves_the_open_tree_rename_box_alone() {
     ex.sv.selection.set_only(Some(i));
 
     ex.run(Command::Rename, &mut ctx);
-    assert!(ex.sv.edit.is_none(), "no box on the list");
+    assert!(ex.sv.edit.is_none());
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
-    assert_eq!(boxed.as_deref(), Some("B"), "the tree's box keeps what was typed");
+    assert_eq!(boxed.as_deref(), Some("B"));
 }
 
 #[test]
@@ -525,7 +525,7 @@ fn the_arrows_move_nothing_under_the_tree_rename_box() {
     ex.focus = Focus::Tree;
     press(&mut ex, keysym::F2, &mut ctx);
     let selected = ex.tree.selected.clone();
-    assert!(ex.tree.edit.is_some(), "the box is open");
+    assert!(ex.tree.edit.is_some());
 
     for sym in [keysym::UP, keysym::DOWN, keysym::PAGE_UP, keysym::PAGE_DOWN] {
         press(&mut ex, sym, &mut ctx);

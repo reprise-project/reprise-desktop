@@ -401,7 +401,7 @@ mod tests {
         // The pane fits its columns in logical pixels at every output scale; draw gives text
         // set at a scaled size its slack, so this check covers 125% and 200% too.
         let lay = detailspane::layout(&ex.details, &ctx.text, px, r, &ctx.theme.controls());
-        assert_eq!(lay.rows.len(), 2, "the date span and the size both show");
+        assert_eq!(lay.rows.len(), 2);
     }
 
     #[test]
@@ -623,6 +623,6 @@ mod tests {
         ex.fill_node(other.clone(), &mut ctx);
         settle(&mut ex, &mut ctx);
         assert!(ex.tree_path_of(&Place::Folder(i16.join("other/sub"))).is_some());
-        assert_eq!(ex.tree.selected, Some(other), "the tree stays on the opened node");
+        assert_eq!(ex.tree.selected, Some(other));
     }
 }

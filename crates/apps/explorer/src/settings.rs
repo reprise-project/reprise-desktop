@@ -839,7 +839,7 @@ mod tests {
         b.set_hidden(Field::Kind, true);
         assert!(statefile::save_changes(&path, &base, &b));
         let back = statefile::load::<Settings>(&path).clamped();
-        assert_eq!(back.hidden, ["size", "type"], "each window's hidden column stays hidden");
+        assert_eq!(back.hidden, ["size", "type"]);
 
         let a_base = a.clone();
         a.set_hidden(Field::Size, false);

@@ -1048,7 +1048,7 @@ mod tests {
             [("c.bmp", ""), ("song.mp3", ""), ("b.bmp", "20 x 10"), ("a.bmp", "100 x 90")]
                 .map(|(n, d)| (n.to_string(), d.to_string()))
         );
-        assert!(probed.lock().unwrap().is_empty(), "no song is probed");
+        assert!(probed.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1279,7 +1279,7 @@ mod tests {
         assert_eq!(batches[0], (names[..BATCH].iter().map(|n| n.to_string()).collect(), false));
         assert_eq!(batches.len(), 2, "{batches:?}");
         let songs = cells(&ex).into_iter().filter(|c| c.0.ends_with(".mp3"));
-        assert!(songs.map(|c| c.3).all(|l| l == "0:03"), "every song read");
+        assert!(songs.map(|c| c.3).all(|l| l == "0:03"));
     }
 
     #[test]
@@ -1295,7 +1295,7 @@ mod tests {
         assert_eq!(batches[0], (names[..BATCH].iter().map(|n| n.to_string()).collect(), true));
         assert_eq!(batches[1], (vec!["s20.mp3".to_string()], false));
         assert_eq!(batches[2].0, names[..BATCH], "the stopped batch again");
-        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"), "every song read");
+        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"));
     }
 
     fn cells(ex: &Explorer) -> Vec<(&str, &str, &str, &str)> {
@@ -1524,7 +1524,7 @@ mod tests {
             &ctx.theme.controls(),
         );
         let details = tl.sections.last().expect("a Details section").body;
-        assert!(details.bottom() <= tl.frame.bottom(), "the song's details rows show whole");
+        assert!(details.bottom() <= tl.frame.bottom());
         for s in [1, 2] {
             let mut c = reprisekit::raster::Canvas::with_scale(792, 573, s);
             ctx.at_scale(s, |ctx| crate::window::draw(&ex, &mut c, ctx));
@@ -1658,8 +1658,8 @@ mod tests {
         ex.refresh(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         ex.finish_puts(&mut ctx);
-        assert!(cells(&ex).iter().all(|c| !c.3.is_empty()), "every cell");
-        assert_eq!(probed.lock().unwrap().len(), read, "none read again");
+        assert!(cells(&ex).iter().all(|c| !c.3.is_empty()));
+        assert_eq!(probed.lock().unwrap().len(), read);
     }
 
     #[test]
@@ -1691,7 +1691,7 @@ mod tests {
         ex.finish_puts(&mut ctx);
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);
-        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"), "every song read");
+        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"));
     }
 
     #[test]

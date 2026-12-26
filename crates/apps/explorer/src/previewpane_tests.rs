@@ -109,7 +109,7 @@ fn a_selection_change_while_a_read_is_out_waits_for_it_and_reads_only_the_latest
     assert_eq!(note(&ex).as_deref(), Some(""), "blank for the file wanted");
     drop(closed);
     wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
-    assert_eq!(text(&ex).as_deref(), Some("other file\n"), "the latest, not the first");
+    assert_eq!(text(&ex).as_deref(), Some("other file\n"));
     assert_eq!(started(&ex), 2, "the first, then only the latest");
 }
 
@@ -149,17 +149,17 @@ fn the_command_bar_toggle_shows_the_pane_right_of_the_view_and_the_setting_keeps
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.refresh_chrome(&mut ctx);
     let sl = ex.shell_layout(&ctx).expect("shell");
-    assert_eq!(sl.preview, None, "hidden at first");
+    assert_eq!(sl.preview, None);
     let wide = sl.common.view.width;
     ex.command_bar_press(Hit::PreviewPane, sl.command, false, &mut ctx);
     assert!(ex.settings.preview_pane && ex.settings_dirty);
-    assert!(ex.cmdbar.pane_shown, "the toggle is drawn checked");
+    assert!(ex.cmdbar.pane_shown);
     let sl = ex.shell_layout(&ctx).expect("shell");
     let pane = sl.preview.expect("the pane shows");
     assert_eq!((pane.right(), pane.width), (792, 261), "260 and the divider");
     assert_eq!(sl.common.view.width, wide - 261);
     ex.command_bar_press(Hit::PreviewPane, sl.command, false, &mut ctx);
-    assert!(ex.pane.is_none(), "hidden, its read goes too");
+    assert!(ex.pane.is_none());
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn the_divider_drags_clamps_and_keeps_its_width() {
     ex.pointer(repriseapp::PointerInput::Motion { x: pane.x - 98, y }, &mut ctx);
     ex.pointer(release(pane.x - 98), &mut ctx);
     assert_eq!(ex.settings.preview_width, 360);
-    assert!(ex.settings_dirty, "kept in the state file");
+    assert!(ex.settings_dirty);
     ex.pointer(press(792 - 361), &mut ctx);
     ex.pointer(repriseapp::PointerInput::Motion { x: 790, y }, &mut ctx);
     ex.pointer(release(790), &mut ctx);
@@ -254,7 +254,7 @@ fn a_file_picked_behind_a_read_out_waits_blank_until_its_own_lands() {
     assert_eq!(ex.pane.as_ref().map(|p| p.reads.started), Some(1), "one read out");
     drop(closed);
     wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
-    assert_eq!(text(&ex).as_deref(), Some("other file\n"), "its own read lands");
+    assert_eq!(text(&ex).as_deref(), Some("other file\n"));
 }
 
 #[test]

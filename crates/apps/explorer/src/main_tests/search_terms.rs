@@ -74,7 +74,7 @@ fn the_terms_list_shows_in_the_empty_field_and_types_a_term_by_keyboard_alone() 
     key(&mut ex, keysym::DOWN, &mut ctx);
     key(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.navrow.search.text(), "modified:today ");
-    assert_eq!(ex.focus, Focus::Search, "the keyboard stays in the field");
+    assert_eq!(ex.focus, Focus::Search);
     assert!(ex.terms.list.is_open(), "the keys again, for the next term");
 
     key(&mut ex, keysym::ESCAPE, &mut ctx);
@@ -101,7 +101,7 @@ fn one_escape_in_the_empty_field_leaves_it_with_the_list_showing() {
     ex.event(crate::MAIN, Event::Blink, &mut ctx);
     assert!(ex.terms.list.is_open());
     ex.event(crate::MAIN, Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert_eq!(ex.focus, Focus::View, "the file list has the keyboard");
+    assert_eq!(ex.focus, Focus::View);
     assert!(!ex.terms.list.is_open());
 }
 

@@ -23,13 +23,13 @@ fn escape_abandons_a_marquee_and_a_divider_drag() {
     ex.sv.selection.set = [0, 1].into_iter().collect();
     ex.key(escape(), &mut ctx);
     assert!(ex.marquee_from.is_none() && ex.sv.marquee.is_none());
-    assert_eq!(ex.sv.selection.set, base, "the selection is back");
+    assert_eq!(ex.sv.selection.set, base);
 
     ex.resizing = Some((0, 100, 178));
     ex.sv.columns[0].width = 218;
     ex.key(escape(), &mut ctx);
     assert!(ex.resizing.is_none());
-    assert_eq!(ex.sv.columns[0].width, 178, "the width is back");
+    assert_eq!(ex.sv.columns[0].width, 178);
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
     press(&mut ex, ESCAPE, &mut ctx);
     press(&mut ex, UP, &mut ctx);
     assert_eq!(ex.sv.selection.picked(), Some(0), "Up picks a.txt");
-    assert_eq!(ex.place, here, "the window stays in the folder");
+    assert_eq!(ex.place, here);
 
     let frame = ex.layout(&ctx).tree.expect("the Folders pane");
     let px = ctx.theme.fonts.size_px;
@@ -271,7 +271,7 @@ fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
     ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
     assert!(ex.sv.selection.is_empty());
     assert_eq!(ex.sv.selection.focus, Some(1), "the keyboard stays on b");
-    assert!(ex.popup.take().is_some(), "the folder's menu is up");
+    assert!(ex.popup.take().is_some());
 
     ex.run(Command::Properties, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
@@ -353,18 +353,18 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.tree.hot, Some(i), "a's label is hot");
     ex.pointer(press(x, y), &mut ctx);
-    assert_eq!(ex.place, a, "the view went to a");
-    assert!(open(&ex, &a_path), "a opened");
+    assert_eq!(ex.place, a);
+    assert!(open(&ex, &a_path));
     let here_path = ex.tree_path_of(&here).expect("here's node");
     assert!(open(&ex, &here_path), "here holds a, so it stays open");
 
     let (x, y, _, b_path) = aim(&mut ex, &b, &ctx);
     ex.pointer(press(x, y), &mut ctx);
     assert_eq!(ex.place, b);
-    assert!(open(&ex, &b_path), "b opened");
-    assert!(!open(&ex, &a_path), "a closed");
+    assert!(open(&ex, &b_path));
+    assert!(!open(&ex, &a_path));
     ex.pointer(PointerInput::Leave, &mut ctx);
-    assert_eq!(ex.tree.hot, None, "nothing is hot once the pointer leaves");
+    assert_eq!(ex.tree.hot, None);
 }
 
 #[test]
@@ -393,11 +393,11 @@ fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
         .expect("here's box");
     let press = press_input(x, y, 0);
     ex.pointer(press, &mut ctx);
-    assert!(!ex.tree.node(&here_path).unwrap().expanded, "here closed");
-    assert_eq!(ex.tree.selected, Some(here_path), "here is picked");
-    assert_eq!(ex.place, inner, "the view stays");
+    assert!(!ex.tree.node(&here_path).unwrap().expanded);
+    assert_eq!(ex.tree.selected, Some(here_path));
+    assert_eq!(ex.place, inner);
     ex.key(key_in(reprisekit::textedit::keysym::UP), &mut ctx);
-    assert_eq!(ex.tree.selected, Some(above), "the row above here");
+    assert_eq!(ex.tree.selected, Some(above));
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn the_views_thumb_drags_and_its_track_pages() {
     let end = ex.sv.top;
     assert!(end > paged, "dragged past the end, off the view");
     ex.pointer(PointerInput::Motion { x, y: view.y }, &mut ctx);
-    assert!(ex.sv.top < end, "and back up");
+    assert!(ex.sv.top < end);
     ex.pointer(release(), &mut ctx);
     let after = ex.sv.top;
     ex.pointer(PointerInput::Motion { x, y: 9000 }, &mut ctx);
@@ -613,8 +613,8 @@ fn a_double_click_on_a_divider_fits_the_column_and_keeps_the_width() {
     let u = ctx.theme.controls().text;
     let px = ctx.theme.fonts.size_px;
     let widest = reprisekit::controls::listview::cells_width(&rows, 0, &ctx.text, px, u);
-    assert_eq!(ex.sv.columns[0].width, widest, "the long name shows whole");
-    assert_eq!(ex.settings.width(Field::Name), Some(widest), "the fitted width is kept");
+    assert_eq!(ex.sv.columns[0].width, widest);
+    assert_eq!(ex.settings.width(Field::Name), Some(widest));
 }
 
 #[test]
@@ -652,7 +652,7 @@ fn a_folder_opens_with_name_wide_enough_for_its_longest_name() {
     let name = ex.sv.columns[0].width;
     assert!((179..=widest).contains(&name), "Name grows toward {widest}: {name}");
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
-    assert_eq!(sl.hscroll, None, "the columns fit the window");
+    assert_eq!(sl.hscroll, None);
     assert!(ex.settings.columns.is_empty(), "opening saves no width");
 }
 
@@ -702,7 +702,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     let (x, y) = centre(0);
     ex.pointer(PointerInput::Motion { x, y }, &mut ctx);
     assert_eq!(ex.sv.selection.set.len(), 2, "b.txt and c.txt stay selected");
-    assert!(ex.sv.marquee.is_none(), "no band is drawn");
+    assert!(ex.sv.marquee.is_none());
 
     ex.sv.set_mode(shellview::Mode::Details);
     let view = ex.layout(&ctx).view;
@@ -718,7 +718,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     let ex = app.inner.as_mut().expect("the window");
     ex.pointer(PointerInput::Motion { x: x + 60, y }, &mut ctx);
     assert_eq!(ex.sv.columns[0].width, width + 30, "Name stays 30 px wider");
-    assert_eq!(ex.settings.width(Field::Name), Some(width + 30), "the width is kept");
+    assert_eq!(ex.settings.width(Field::Name), Some(width + 30));
 }
 
 #[test]
@@ -737,8 +737,8 @@ fn a_press_off_a_menu_closes_it_and_selects_the_entry_under_it() {
     let reply = ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
     ex.event(crate::MAIN, release_at(x, y), &mut ctx);
     assert!(reply.redraw, "the menu's room is repainted");
-    assert!(ex.popup.is_none(), "the press closed the menu");
-    assert_eq!(ex.sv.selection.single(), Some(0), "and selected the entry");
+    assert!(ex.popup.is_none());
+    assert_eq!(ex.sv.selection.single(), Some(0));
     ex.properties(&mut ctx);
     assert_eq!(ex.props_child().map(|c| c.title), Some("a.txt Properties".to_string()));
 }
@@ -760,8 +760,8 @@ fn a_click_after_esc_leaves_the_menu_bar_and_selects_the_entry_under_it() {
     let reply = ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
     ex.event(crate::MAIN, release_at(x, y), &mut ctx);
     assert!(reply.redraw, "the bar's title is repainted");
-    assert!(!ex.bar.is_active(), "the click left keyboard mode");
-    assert_eq!(ex.sv.selection.single(), Some(0), "and selected the entry");
+    assert!(!ex.bar.is_active());
+    assert_eq!(ex.sv.selection.single(), Some(0));
 }
 
 #[test]
@@ -771,7 +771,7 @@ fn a_focus_loss_leaves_the_menu_bar_s_keyboard_mode() {
     press(&mut ex, reprisekit::textedit::keysym::F10, &mut ctx);
     assert!(ex.bar.is_active());
     let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
-    assert!(!ex.bar.is_active(), "the bar's title unlights");
+    assert!(!ex.bar.is_active());
     assert!(reply.redraw);
 }
 
@@ -847,7 +847,7 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
     let saved = ex.settings.clone();
     let place = Place::Folder(dir.path().to_path_buf());
     let again = Explorer::with_settings(place, saved, Vec::new().into(), None, &mut ctx);
-    assert_eq!(titles(&again), titles(&ex), "a new window opens in the order");
+    assert_eq!(titles(&again), titles(&ex));
     assert_eq!(again.sv.fields, ex.sv.fields);
     assert_eq!(again.sv.columns[1].width, 130);
     assert_eq!(again.sv.sort, ex.sv.sort);
@@ -864,7 +864,7 @@ fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothin
     let home = (size.0 + 2 * reprisekit::controls::listview::MOVE_PX, size.1);
     drag_title(&mut ex, &mut ctx, shellview::Hit::Header(1), home);
     assert_eq!((ex.sv.sort, titles(&ex)), (before, cols.clone()));
-    assert!(!ex.settings_dirty, "nothing to save");
+    assert!(!ex.settings_dirty);
 
     let edge = details_point(&ex, &ctx, shellview::Hit::Divider(3));
     let at = details_point(&ex, &ctx, shellview::Hit::Header(1));
@@ -884,7 +884,7 @@ fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothin
     assert!(ex.sv.moving.is_some_and(|m| m.live));
     let escape = repriseapp::KeyInput::pressed(reprisekit::textedit::keysym::ESCAPE, None, mods);
     ex.key(escape, &mut ctx);
-    assert_eq!(ex.sv.moving, None, "Esc drops it");
+    assert_eq!(ex.sv.moving, None);
     let release =
         repriseapp::PointerInput::Release { x: edge.0, y: edge.1, button: crate::BTN_LEFT, mods };
     ex.pointer(release, &mut ctx);
@@ -1069,7 +1069,7 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
         (rows != 0).then(|| ex.event(MAIN, Event::Pointer(scroll), ctx).redraw)
     };
 
-    assert_eq!(turn(&mut ex, &mut ctx, -120, ctrl), Some(false), "the scroll is dropped");
+    assert_eq!(turn(&mut ex, &mut ctx, -120, ctrl), Some(false));
     assert_eq!(ex.sv.mode, Mode::List);
     turn(&mut ex, &mut ctx, -240, ctrl);
     assert_eq!(ex.sv.mode, Mode::Tiles);
@@ -1114,18 +1114,15 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
     let fit = crate::window::toolbar_fit(&ex, band, &ctx);
     let more = fit.more.expect("the buttons past the room fold");
     assert!(more.right() <= 160, "» {more:?} in the window");
-    assert!(
-        fit.rects.last().is_none_or(|r| r.right() <= more.x),
-        "the shown buttons end before the »"
-    );
+    assert!(fit.rects.last().is_none_or(|r| r.right() <= more.x));
     assert_eq!(crate::window::search_field(&ex, &ctx), None, "no Search field past the »");
 
     let (x, y) = (more.x + more.width / 2, more.y + more.height / 2);
     ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
-    assert!(ex.toolbar.more_hot, "the » lights under the pointer");
+    assert!(ex.toolbar.more_hot);
     let Event::Pointer(press) = press_at(x, y, 5000) else { unreachable!() };
     ex.pointer(press, &mut ctx);
-    assert!(ex.more_held(), "the » shows held");
+    assert!(ex.more_held());
     let folded: Vec<usize> = fit.folded(&ex.toolbar).collect();
     let m = ex.popup.as_ref().expect("the » menu is up").menu();
     let rows: Vec<(String, bool)> = (m.items().iter())
@@ -1155,8 +1152,8 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
     let Event::Pointer(again) = press_at(x, y, 5400) else { unreachable!() };
     ex.pointer(again, &mut ctx);
     ex.pointer(release, &mut ctx);
-    assert!(ex.popup.is_none(), "a click on the » closes its menu");
-    assert!(!ex.more_held(), "closed, the » is up again");
+    assert!(ex.popup.is_none());
+    assert!(!ex.more_held());
 }
 
 #[test]
@@ -1180,5 +1177,5 @@ fn a_click_on_the_views_drop_closes_the_menu_it_opened() {
     let popup = ex.popup.as_ref().expect("the Views drop opens its menu");
     assert_eq!(popup.from_tool, Some(toolbar::Hit::Item(views)));
     click(&mut ex, &mut ctx, 5400);
-    assert!(ex.popup.is_none(), "a second click closes it");
+    assert!(ex.popup.is_none());
 }

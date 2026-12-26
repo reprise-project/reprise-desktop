@@ -207,7 +207,7 @@ mod tests {
         f.sheet.sheet.open_mut().focus_id("show");
         ex.folder_opts_event(key(keysym::SPACE), &mut ctx);
         ex.folder_opts_event(key(keysym::RETURN), &mut ctx);
-        assert!(ex.folder_opts.is_none(), "OK closes the sheet");
+        assert!(ex.folder_opts.is_none());
         assert_eq!(names(&ex), [".secret", "config.toml", "notes.txt"]);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("read");
@@ -239,7 +239,7 @@ mod tests {
         };
         let folder = home.path().display();
         assert!(text.ends_with(&format!("you do not have permission to save in {folder}.")));
-        assert_eq!(ex.folders, saved, "the windows show what the file says");
+        assert_eq!(ex.folders, saved);
         let sheet = &ex.folder_opts.as_ref().unwrap().sheet;
         assert_eq!((sheet.pending, sheet.applied), (want, saved));
         mode(0o700);

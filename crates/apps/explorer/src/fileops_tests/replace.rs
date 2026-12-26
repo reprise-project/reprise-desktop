@@ -67,7 +67,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     closed.run_out(&mut ex);
     ex.wake(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!dest.join("a.txt").exists(), "the late check starts no copy");
+    assert!(!dest.join("a.txt").exists());
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     let statting = Held::reads(&mut ex);
     drop(checking);
     wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
-    assert_eq!(asked(&ex), None, "no prompt before its files are read");
+    assert_eq!(asked(&ex), None);
     assert!(ex.reading());
     statting.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -119,7 +119,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
-    assert!(ex.holds_a_job(), "the failure is up after the prompt");
+    assert!(ex.holds_a_job());
 }
 
 /// After Close the window is hidden, so a prompt could never be answered.
@@ -302,7 +302,7 @@ fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     assert_eq!(t.names(), ["a.txt", "r.txt"], "what they replaced");
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "asks");
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "nothing stayed");
@@ -373,8 +373,8 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
     assert_eq!((ex.undo, ex.redo), (None, None));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "nothing is asked");
-    assert!(earlier.exists(), "the earlier copy stays");
+    assert!(ex.dialog().is_none());
+    assert!(earlier.exists());
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         ex.start_put(pending, items, &ctx);
         ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
         ex.finish_puts(&mut ctx);
-        assert!(ex.put.is_none(), "the put ended");
+        assert!(ex.put.is_none());
         ex.undo
     };
     assert_eq!(undo_after(vec![gone(), failed(true), PutEvent::Finished]), None);
@@ -471,8 +471,8 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     assert!(ex.dialog().is_none(), "nothing inside it is asked about");
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(read("Reports/r.txt").ends_with("dest"), "the folder there is kept");
-    assert!(read("Reports (2)/r.txt").ends_with("src"), "the copy lands beside it");
+    assert!(read("Reports/r.txt").ends_with("dest"));
+    assert!(read("Reports (2)/r.txt").ends_with("src"));
 }
 
 fn ticked(ex: &Explorer) -> Option<bool> {
@@ -638,7 +638,7 @@ fn do_this_for_all_ends_with_its_paste() {
     );
     ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
-    assert_eq!(ticked(&ex), Some(false), "Space takes the tick off");
+    assert_eq!(ticked(&ex), Some(false));
     ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
     ex.event(ex.dialog_win(), right(), &mut ctx);
     assert_eq!(ticked(&ex), Some(true), "an arrow keeps the tick");
@@ -696,7 +696,7 @@ fn cancel_puts_nothing() {
         ex.dialog_event(right(), &mut ctx);
     }
     ex.dialog_event(enter(), &mut ctx);
-    assert!(ex.dialog().is_none() && ex.put.is_none(), "Cancel puts nothing");
+    assert!(ex.dialog().is_none() && ex.put.is_none());
     assert!(!dest.join("a (2).txt").exists(), "not even a's Keep both");
 }
 
@@ -718,7 +718,7 @@ fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
     assert_eq!(read("a.txt"), "old");
     assert_eq!(read("a (2).txt"), "new a 2");
     assert_eq!(read("a (3).txt"), "new a");
-    assert!(!src.join("a.txt").exists(), "a.txt moved");
+    assert!(!src.join("a.txt").exists());
 }
 
 #[test]
@@ -726,7 +726,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.message_box("Error Copying File or Folder", "Cannot copy x", &mut ctx);
-    assert!(asked(&ex).is_some(), "the prompt stays up");
+    assert!(asked(&ex).is_some());
 
     let other = tempfile::tempdir().expect("a temp dir");
     std::fs::write(other.path().join("a.txt"), "other a").expect("write");
@@ -883,7 +883,7 @@ fn the_same_files_are_skipped_and_the_others_asked_about() {
     assert_eq!(skip_same(&ex), None, "they are skipped already");
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(there(&src), ["b.txt: one", "d.txt: one"], "they stay");
+    assert_eq!(there(&src), ["b.txt: one", "d.txt: one"]);
     assert_eq!(there(&dest), ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]);
     assert!(ex.dialog().is_none(), "they are not named");
 }

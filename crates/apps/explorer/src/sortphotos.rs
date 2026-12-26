@@ -828,7 +828,7 @@ pub(crate) mod tests {
         after.extend(BEFORE);
         assert_eq!(listed(t.path()), after, "a folder used since stays");
         assert_eq!(listed(&t.path().join("2024-07")), ["kept.txt"]);
-        assert!(ex.dialog().is_none(), "and says nothing");
+        assert!(ex.dialog().is_none());
     }
 
     #[test]
@@ -1037,7 +1037,7 @@ pub(crate) mod tests {
         ex.narrow.applied = "a".into();
         assert!(!ex.offers_sort_photos_here());
         ex.run(Command::SortPhotosHere, &mut ctx);
-        assert!(ex.dialog().is_none(), "nothing is picked");
+        assert!(ex.dialog().is_none());
         pick(&mut ex, &["b.jpg", "c.jpg"]);
         assert!(ex.offers_sort_photos());
         assert_eq!(
@@ -1360,7 +1360,7 @@ pub(crate) mod tests {
         let shut = gate.write().unwrap();
         ex.held = Some(gate.clone());
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        assert!(ex.busy(), "a close waits for the check");
+        assert!(ex.busy());
         drop(shut);
         ex.held = None;
         wake_until(&mut ex, &mut ctx, |ex| !ex.busy());

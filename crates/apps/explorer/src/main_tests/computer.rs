@@ -15,10 +15,10 @@ fn computer_lists_the_cached_drives() {
     }];
 
     ex.go(Place::Computer, &mut ctx);
-    assert!(ex.items.iter().any(|it| it.path == stick), "Computer lists /run/media/u/STICK");
+    assert!(ex.items.iter().any(|it| it.path == stick));
     ex.fill_node(vec![0, 2], &mut ctx);
     let computer = ex.tree.node(&[0, 2]).expect("Computer's node");
-    assert!(computer.children.iter().any(|n| n.label == "STICK"), "the tree lists STICK");
+    assert!(computer.children.iter().any(|n| n.label == "STICK"));
 }
 
 #[test]
@@ -90,11 +90,10 @@ fn computer_sorts_within_its_groups() {
         std::env::var_os("HOME").map(PathBuf::from),
         "the documents folder heads Files Stored on This Computer"
     );
-    assert_eq!(first_of("Hard Disk Drives"), Some(PathBuf::from("/")), "/ heads Hard Disk Drives");
+    assert_eq!(first_of("Hard Disk Drives"), Some(PathBuf::from("/")));
     assert_eq!(
         first_of("Devices with Removable Storage"),
-        Some(PathBuf::from("/run/media/u/STICK")),
-        "the stick heads Devices with Removable Storage"
+        Some(PathBuf::from("/run/media/u/STICK"))
     );
 }
 
@@ -119,13 +118,13 @@ fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
 
     let reply = ex.volumes_changed(plugged.clone(), &mut ctx);
     assert!(reply.redraw);
-    assert!(listed(&ex), "the locked stick is listed once plugged in");
+    assert!(listed(&ex));
 
     let reply = ex.volumes_changed(plugged, &mut ctx);
     assert_eq!(reply, Reply::none(), "an unchanged snapshot re-lists nothing");
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
-    assert!(!listed(&ex), "the stick's row goes once it is pulled out");
+    assert!(!listed(&ex));
 }
 
 #[test]
@@ -146,7 +145,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
     };
 
     ex.volumes_changed(snap, &mut ctx);
-    assert!(ex.drives[0].removable, "/dev/sdz1 is marked removable");
+    assert!(ex.drives[0].removable);
 }
 
 #[test]
@@ -223,7 +222,7 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
     assert!(listed(&ex), "the image is a drive row in Computer");
     let with_image: Vec<Place> =
         drives.iter().cloned().chain([Place::Folder(mount.clone())]).collect();
-    assert_eq!(computer_nodes(&ex), with_image, "and under Computer in the tree");
+    assert_eq!(computer_nodes(&ex), with_image);
 
     ex.volumes_changed(Default::default(), &mut ctx);
     assert!(!listed(&ex), "ejected, its row goes");
@@ -279,13 +278,9 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
     assert!(!node.children[i].has_children, "nothing to list till it mounts");
 
     ex.tree.selected = Some([at.as_slice(), &[i]].concat());
-    assert_eq!(
-        ex.folder_at(ex.tree.selected.as_ref().expect("a node")),
-        None,
-        "the phone's node is no folder"
-    );
+    assert_eq!(ex.folder_at(ex.tree.selected.as_ref().expect("a node")), None);
     ex.note_node_subject();
-    assert_eq!(ex.subject_pin_dir(), None, "nor one to pin");
+    assert_eq!(ex.subject_pin_dir(), None);
     assert!(
         matches!(ex.unmounted_at(&address), Some(crate::Unmounted::Device(d)) if d.name == "Pixel 7"),
         "opening it mounts the phone"
@@ -332,12 +327,8 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.filling.is_empty() && !computer_nodes(ex).contains(&node)
     });
-    assert_eq!(ex.place, mounted, "the view stays");
-    assert_eq!(
-        ex.tree.selected,
-        ex.tree_path_of(&mounted),
-        "the tree picks the folder the view shows"
-    );
+    assert_eq!(ex.place, mounted);
+    assert_eq!(ex.tree.selected, ex.tree_path_of(&mounted));
 }
 
 #[test]
@@ -402,7 +393,7 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
         "the CD's node is no folder to copy or delete"
     );
     ex.note_node_subject();
-    assert_eq!(ex.subject_pin_dir(), None, "nor to pin");
+    assert_eq!(ex.subject_pin_dir(), None);
 
     ex.go(sr0, &mut ctx);
     assert_eq!(ex.place, Place::Computer, "the device is mounted, never listed");
@@ -416,8 +407,8 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
     let (mut ex, sub, first, twin) = super::listing::twin_nodes(dir.path(), &mut ctx);
     ex.tree.selected = Some(twin.clone());
     ex.go(sub, &mut ctx);
-    assert_eq!(ex.tree.selected, Some(twin.clone()), "the picked node stays picked");
-    assert!(ex.tree.node(&twin).is_some_and(|n| n.expanded), "it is open");
+    assert_eq!(ex.tree.selected, Some(twin.clone()));
+    assert!(ex.tree.node(&twin).is_some_and(|n| n.expanded));
     assert_eq!(super::listing::kids(&ex, &twin), ["inner"]);
     assert!(ex.tree.node(&first).is_some_and(|n| !n.expanded), "the walk's node stays shut");
 }
@@ -452,7 +443,7 @@ fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let sheet = ex.props.as_ref().and_then(|p| p.volume.as_ref());
     assert_eq!(sheet.map(|v| v.device.as_str()), Some("/dev/sr0"));
-    assert!(a.exists(), "a.txt stays");
+    assert!(a.exists());
     assert_eq!(ex.place, here);
 }
 
@@ -562,7 +553,7 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     ex.go(inner, &mut ctx);
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.place, Place::Home);
-    assert_eq!(ex.tree.selected, Some(home), "Back to Home stays under Computer");
+    assert_eq!(ex.tree.selected, Some(home));
 }
 
 #[test]
@@ -624,7 +615,7 @@ fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_
     ex.ask_paste();
     ex.build_address(&mut ctx, true);
     let _ = ex.paste_text("/srv");
-    assert_eq!(ex.address.text(), "/srv", "the paste lands");
+    assert_eq!(ex.address.text(), "/srv");
 }
 
 #[test]
@@ -633,10 +624,10 @@ fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
     let place = ex.address.text().to_string();
     ex.run(Command::AddressFocus, &mut ctx);
     press(&mut ex, keysym::F4, &mut ctx);
-    assert!(ex.address.combo.open.is_some(), "F4 opens the list");
+    assert!(ex.address.combo.open.is_some());
     press(&mut ex, keysym::DOWN, &mut ctx);
     let stepped = ex.address.text().to_string();
-    assert_ne!(stepped, place, "Down shows another row's place");
+    assert_ne!(stepped, place);
     ex.build_address(&mut ctx, true);
     assert_eq!(ex.address.text(), stepped);
 }
@@ -659,7 +650,7 @@ fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     mount(&mut ex, &mut ctx);
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
-    assert!(!ex.drives.is_empty() || scanned.is_empty(), "the scan landed");
+    assert!(!ex.drives.is_empty() || scanned.is_empty());
 }
 
 #[test]
@@ -758,13 +749,13 @@ fn a_stick_a_cd_and_a_phone_come_and_go_under_computers_node_while_a_folder_show
     };
     let cd: Event = |ex, ctx, plugged| {
         let snap = if plugged { unmounted_cd() } else { Default::default() };
-        assert!(ex.volumes_changed(snap, ctx).redraw, "the tree is drawn again");
+        assert!(ex.volumes_changed(snap, ctx).redraw);
     };
     let phone: Event = |ex, ctx, plugged| {
         let (tx, rx) = std::sync::mpsc::channel();
         ex.portable_changes = Some(rx);
         tx.send(plugged.then(test_phone).into_iter().collect()).unwrap();
-        assert!(ex.poll_portable(ctx).expect("a change").redraw, "the tree is drawn again");
+        assert!(ex.poll_portable(ctx).expect("a change").redraw);
     };
     let phones_node = Place::Device {
         uri: "mtp://Reprise_Test_Phone/".into(),
@@ -810,12 +801,11 @@ fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
 
     let renamed = reprisefs::portable::Device { name: "Work Phone".into(), ..test_phone() };
     plug(&mut ex, renamed);
-    assert_eq!(ex.tree.selected, Some(at.clone()), "the node stays picked");
+    assert_eq!(ex.tree.selected, Some(at.clone()));
     let n = ex.tree.node(&at).expect("the phone's node");
     assert_eq!(n.label, "Work Phone");
     assert!(
-        matches!(&ex.tree_places[n.id as usize], Place::Device { name, .. } if name.0 == "Work Phone"),
-        "the node's place carries the new name"
+        matches!(&ex.tree_places[n.id as usize], Place::Device { name, .. } if name.0 == "Work Phone")
     );
 }
 
@@ -831,12 +821,12 @@ fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
 
     std::fs::create_dir(&at).expect("the share's folder");
     ex.shares_changed(phone_mount(at.clone()), &mut ctx);
-    assert!(listed(&ex), "the share's folder is listed once it mounts");
+    assert!(listed(&ex));
 
     std::fs::remove_dir(&at).expect("the share goes");
     let none = reprisefs::netshare::Snapshot { gio: true, shares: Vec::new() };
     ex.shares_changed(none, &mut ctx);
-    assert!(!listed(&ex), "the share's folder is gone once it unmounts");
+    assert!(!listed(&ex));
 }
 
 #[test]
@@ -917,10 +907,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
     plugged.push(space_drive(&stick.to_string_lossy(), "/dev/sdb1", true));
     ex.drives_read(plugged, &mut ctx);
     picked_under_computer(&mut ex, &mut ctx, 1);
-    assert!(
-        ex.tree.node(&parent).is_some_and(|n| !n.expanded),
-        "the drive walked through folds up"
-    );
+    assert!(ex.tree.node(&parent).is_some_and(|n| !n.expanded));
 }
 
 #[test]
@@ -930,11 +917,7 @@ fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_a
     let (mut ctx, mut ex) = folder_window(&stick);
     let reply = ex.volumes_changed(loop_image("N14BSTICK", &stick), &mut ctx);
     assert!(reply.redraw, "the tree moved");
-    assert_eq!(
-        ex.crumb_places,
-        [Place::Computer, Place::Folder(stick.clone())],
-        "the crumbs run through Computer to the drive"
-    );
+    assert_eq!(ex.crumb_places, [Place::Computer, Place::Folder(stick.clone())]);
     assert!(
         ex.navrow.crumbs.crumbs[1].label.starts_with("N14BSTICK"),
         "the drive's crumb is its label"
@@ -1212,7 +1195,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.sv.selection.set_only(Some(row(&ex, "/run/media/u/DATA")));
     assert!(!ex.menu_state().relabel, "UDisks2 has no tools for xfs here");
     ex.begin_rename(&mut ctx);
-    assert!(ex.sv.edit.is_none() && ex.dialog().is_none(), "F2 does nothing");
+    assert!(ex.sv.edit.is_none() && ex.dialog().is_none());
 
     ex.sv.selection.set_only(Some(row(&ex, "/run/media/u/IMAGE")));
     assert!(!ex.menu_state().relabel, "a read-only image");
@@ -1375,7 +1358,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     assert!(ex.props.is_some(), "OK waits for the label");
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
     assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some("MOON"));
-    assert!(ex.props.is_none(), "OK closes once the label is set");
+    assert!(ex.props.is_none());
 
     let unmounted = Volume { mounts: Vec::new(), ..stick };
     ex.volumes.volumes = vec![unmounted.clone()];
@@ -1410,7 +1393,7 @@ fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
 
     let relabelled = Volume { label: Some("SUN".into()), ..stick.clone() };
     ex.volumes_changed(snap(relabelled), &mut ctx);
-    assert!(ex.props.is_some(), "a new label keeps the sheet");
+    assert!(ex.props.is_some());
 
     let other = Volume { uuid: "uuid-other".into(), ..stick.clone() };
     ex.volumes_changed(snap(other), &mut ctx);
@@ -1626,12 +1609,8 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
     ex.volumes = stick_snapshot("Stick", "uuid-stick");
     open_sheet(&mut ex);
     eject(&mut ex, &mut ctx);
-    assert_eq!(
-        state.lock().unwrap().powered_off,
-        ["Stick"],
-        "the drive of the volume the sheet opened on is powered off"
-    );
-    assert!(ex.props.is_none(), "the sheet closes with Eject");
+    assert_eq!(state.lock().unwrap().powered_off, ["Stick"]);
+    assert!(ex.props.is_none());
 
     state.lock().unwrap().powered_off.clear();
     state.lock().unwrap().drive = "Other";

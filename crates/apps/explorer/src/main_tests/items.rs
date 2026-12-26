@@ -195,7 +195,7 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
     );
     let selected: Vec<&str> =
         (ex.sv.selection.set.iter()).map(|&i| ex.items[i].name.as_str()).collect();
-    assert_eq!(selected, ["big.bin"], "the selection follows its item");
+    assert_eq!(selected, ["big.bin"]);
     assert_eq!(ex.menu_state().groups, (true, true));
     let asc = ex.sv.sort.expect("sorted by Size").1;
     assert_eq!(
@@ -232,7 +232,7 @@ fn each_folder_opens_on_its_own_sort_and_groups() {
 
     ex.run(Command::GoTo(Place::Folder(a)), &mut ctx);
     assert_eq!((ex.sv.sort, ex.settings.groups), (Some((size, true)), true));
-    assert!(!ex.sv.groups.is_empty(), "its groups come back");
+    assert!(!ex.sv.groups.is_empty());
 
     ex.run(Command::GoTo(Place::Computer), &mut ctx);
     assert!(!ex.settings.groups, "a place without a folder opens without groups");

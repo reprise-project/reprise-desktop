@@ -293,7 +293,7 @@ fn a_delete_prompt_has_the_prompt_caption() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Delete asks");
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
     assert_eq!(ex.caption(crate::dialogs::DIALOG), Caption::Prompt);
     assert_eq!(ex.caption(crate::props_dialog::PROPS), Caption::Help);
     assert_eq!(ex.caption(repriseapp::MAIN), Caption::Window);
@@ -330,12 +330,12 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     assert!(draw(&mut ex, &ctx) == still, "Yes is drawn raised again");
 
     ex.dialog_event(pointer_press(yes), &mut ctx);
-    assert!(up(&ex), "the press keeps the prompt up");
+    assert!(up(&ex));
     assert!(draw(&mut ex, &ctx) != still, "Yes is drawn pressed");
     assert!(draw(&mut ex, &ctx) != still, "Yes stays pressed through a redraw");
     ex.dialog_event(pointer_release(yes), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the release over Yes answers the prompt");
+    assert!(ex.dialog().is_none());
     assert!(!dir.join("a.txt").exists(), "Yes sends a.txt to the Recycle Bin");
 }
 
@@ -366,8 +366,8 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     assert_eq!(focused(&ex), Some(BUTTON_IDS[1]), "Shift+Delete opens on No");
     ex.dialog_event(enter(), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "Enter closes the prompt");
-    assert!(dir.path().join("a.txt").exists(), "Enter keeps a.txt");
+    assert!(ex.dialog().is_none());
+    assert!(dir.path().join("a.txt").exists());
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     ex.node_menu(&mut ctx);
     assert!(ex.run(Command::Node(Verb::Cut), &mut ctx).copy_files.is_none());
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
-    assert!(ex.dialog().is_none(), "Delete opens no confirm box");
+    assert!(ex.dialog().is_none());
     assert!(stick.join("a.txt").exists());
 }
 
@@ -437,11 +437,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
         assert!(live(cmd.clone()), "{cmd:?}");
     }
     let usage = ex.run(Command::Node(Verb::DiskUsage), &mut ctx);
-    assert_eq!(
-        usage.spawn[0].last().map(PathBuf::from),
-        Some(stick.clone()),
-        "Disk Usage on the drive"
-    );
+    assert_eq!(usage.spawn[0].last().map(PathBuf::from), Some(stick.clone()));
     ex.run(Command::Node(Verb::Properties), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
 }
@@ -503,7 +499,7 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
 
     assert!(dir.join("b.iso").exists() && dir.join("c.iso").exists());
     assert_eq!(ex.undo, None, "a.iso's undo went with it");
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -539,7 +535,7 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
     for p in kept {
         assert!(p.exists(), "{} is back", p.display());
     }
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
     assert_eq!(ex.undo, None);
 }
 
@@ -605,7 +601,7 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     ex.clipboard(false, &mut ctx);
     assert_eq!(dim(&ex), [true, false], "and after a Copy");
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_some(), "the question is up");
+    assert!(ex.dialog().is_some());
     assert_eq!(dim(&ex), [false, false]);
     ex.refresh(&mut ctx);
     assert_eq!(dim(&ex), [false, false]);
@@ -631,10 +627,10 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
 
     home.recycle_bin("remove_immediately = true\nconfirm = false\n");
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(ex.dialog().is_none(), "no prompt");
+    assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     assert!(!dir.join("a.txt").exists());
-    assert!(!home.path().join("Trash/files").exists(), "nothing trashed");
+    assert!(!home.path().join("Trash/files").exists());
 }
 
 #[test]
@@ -691,11 +687,11 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!copy.exists());
-    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename), "the rename stays undoable");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
     assert!(dir.join("a.txt").exists(), "the rename was undone");
     assert_eq!(ex.undo, None, "the copy of the erased file went with it");
 }
@@ -747,7 +743,7 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
     ex.undos.push(renamed(&a, &b));
     ex.delete_now(std::slice::from_ref(&b), &[true], &mut ctx);
     made_late(&mut ex, Removed::Erased, &mut ctx);
-    assert_eq!(ex.undo, None, "no undo reaches the deleted file");
+    assert_eq!(ex.undo, None);
 
     // Every name is back as far as the job can tell, and one could not go back.
     let via = dir.join("a (2).txt");
@@ -860,7 +856,7 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "no question with the confirmation off");
-    assert!(copies.iter().all(|c| !c.exists()), "the copies went");
+    assert!(copies.iter().all(|c| !c.exists()));
 }
 
 #[test]
@@ -894,7 +890,7 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none());
     assert!(!copy.exists(), "Yes erases it");
-    assert!(!home.path().join("Trash/files").exists(), "nothing trashed");
+    assert!(!home.path().join("Trash/files").exists());
     assert_eq!(ex.undo, None);
 }
 
@@ -919,7 +915,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!asked.exists(), "Yes erases the item it asked about");
+    assert!(!asked.exists());
     assert!(during.exists(), "and not the one that landed meanwhile");
 
     ex.run(Command::Undo, &mut ctx);
@@ -1027,7 +1023,7 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
 
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "no second question");
+    assert!(ex.dialog().is_none());
     assert_eq!(std::fs::read_dir(&dir).expect("the share").count(), 0);
     let at_top: Vec<_> = (std::fs::read_dir(&share).expect("the share's top"))
         .flatten()
@@ -1071,8 +1067,8 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
 
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "no second question");
-    assert!(!remote.join("r.txt").exists(), "the share's item is gone");
+    assert!(ex.dialog().is_none());
+    assert!(!remote.join("r.txt").exists());
     assert_eq!(
         std::fs::read_dir(&share).expect("the share's top").count(),
         1,
@@ -1105,7 +1101,7 @@ fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
     ex.finish_puts(&mut ctx);
 
     assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
-    assert!(target.join("x.txt").is_file(), "the target is untouched");
+    assert!(target.join("x.txt").is_file());
     assert!(ex.dialog().is_none());
 }
 

@@ -80,7 +80,7 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     let mut app = started(&args);
     let mut ctx = test_ctx();
     let ended = run(&mut app, &mut ctx, |ex| asked(ex).is_some());
-    assert!(!ended, "the process waits on the replace prompt");
+    assert!(!ended);
     assert!(app.children(&ctx).iter().any(|c| c.id == crate::dialogs::DIALOG));
     app.event(crate::dialogs::DIALOG, alt('y'), &mut ctx);
     run_out(&mut app, &mut ctx);
@@ -108,7 +108,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     );
     assert!(a.exists(), "nothing goes before the answer");
     let ex = app.inner.as_ref().expect("the program");
-    assert!(ex.items.is_empty() && ex.reading.is_none(), "the folder is not listed");
+    assert!(ex.items.is_empty() && ex.reading.is_none());
     assert!(ex.watch.as_ref().is_none_or(|w| !w.added()) && ex.tree_watched.is_empty());
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
@@ -270,7 +270,7 @@ fn add_to_zip_puts_copies_of_the_sources_into_the_zip_but_never_the_zip_itself()
             ("kept.txt".into(), "kept".into()),
         ]
     );
-    assert!(a.exists() && b.exists(), "the sources stay where they were");
+    assert!(a.exists() && b.exists());
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
     app.event(crate::dialogs::DIALOG, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    assert!(from.exists(), "the file stays where it was");
+    assert!(from.exists());
 }
 
 #[test]
@@ -330,12 +330,8 @@ fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     });
     let ex = app.inner.as_ref().expect("the program");
     let win = ex.dialog_win();
-    assert_eq!(raised.raise, Some(win), "the box asks to come to the front");
-    assert_eq!(
-        repriseapp::Extended::caption(&app, win),
-        repriseapp::Caption::Fixed,
-        "the box keeps a task button"
-    );
+    assert_eq!(raised.raise, Some(win));
+    assert_eq!(repriseapp::Extended::caption(&app, win), repriseapp::Caption::Fixed);
     app.event(win, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -405,7 +401,7 @@ fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
     assert!(!copy.exists());
-    assert!(home.path().join("Trash/files/a.txt").exists(), "recycled");
+    assert!(home.path().join("Trash/files/a.txt").exists());
 }
 
 #[test]

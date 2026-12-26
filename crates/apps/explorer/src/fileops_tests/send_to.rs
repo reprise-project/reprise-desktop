@@ -30,7 +30,7 @@ fn send_to_zip_packs_the_set_into_one_zip_named_after_the_folder() {
         String::from_utf8_lossy(&listed.stdout).lines().map(String::from).collect();
     names.sort();
     assert_eq!(names, ["a.txt", "b.txt"]);
-    assert_eq!(ex.selected_paths(), [zip], "the new zip is selected");
+    assert_eq!(ex.selected_paths(), [zip]);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     ex.take_up();
     // The menu's rows wait on the late stat, so it has landed once they are built.
     let (i, enabled) = send_row(&mut ex, &mut ctx);
-    assert!(enabled, "the late stat landed");
+    assert!(enabled);
     ex.finish_puts(&mut ctx);
     assert!(!stick.join("a.txt").exists(), "the late stat sends nothing");
 
@@ -156,7 +156,7 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
     assert!(!mail(&mut ex, &mut ctx), "a folder among them greys the row");
     let paths = ex.selected_paths();
     let reply = ex.mail(paths, &mut ctx);
-    assert!(reply.spawn.is_empty() && ex.dialog().is_none(), "nothing sent");
+    assert!(reply.spawn.is_empty() && ex.dialog().is_none());
 }
 
 #[test]

@@ -162,7 +162,7 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
     drop(lock);
 
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert!(chose(last), "the last choice stays");
+    assert!(chose(last));
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
     quick(start, "Listing a folder");
-    assert!(ex.templates.is_empty(), "no templates read yet");
+    assert!(ex.templates.is_empty());
 
     drop(held);
     until("the next listing takes the templates", || {
@@ -250,7 +250,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     let start = Instant::now();
     let (mut ctx, mut ex) = folder_window(dir.path());
     quick(start, "Opening a window");
-    assert_eq!(ex.items.len(), 1, "the folder lists");
+    assert_eq!(ex.items.len(), 1);
 
     std::fs::write(&globs2, "50:application/x-reprise-test:*.rpt\n").expect("answer the read");
     let typed = |ex: &Explorer| {
@@ -270,7 +270,7 @@ fn a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list() {
     stop(&mut ex);
     let start = Instant::now();
     let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
-    assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
+    assert_eq!(ex.entry_dir(i), Some(zip));
     quick(start, "The zip's menu and a drop onto it");
 }
 
@@ -288,7 +288,7 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
     let start = Instant::now();
     let (_ctx, ex) = folder_window(dir.path());
     quick(start, "Listing a folder holding a zip");
-    assert_eq!(ex.items.len(), 1, "the folder lists");
+    assert_eq!(ex.items.len(), 1);
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
     let start = Instant::now();
     let (_ctx, ex) = folder_window(dir.path());
     quick(start, "Listing a text file");
-    assert_eq!(ex.items.len(), 1, "the folder lists");
+    assert_eq!(ex.items.len(), 1);
     assert_eq!(ex.items[0].kind, "Plain Words", "the system's description");
 }
 

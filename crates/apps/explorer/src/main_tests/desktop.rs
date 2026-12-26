@@ -75,7 +75,7 @@ fn a_desktop_row_takes_no_file_operation() {
     let computer = row_of(&ex, &Place::Computer);
     ex.sv.selection.set_only(Some(computer));
     ex.run(Command::Properties, &mut ctx);
-    assert!(ex.dialog().is_none() && ex.props.is_none(), "Computer has no sheet");
+    assert!(ex.dialog().is_none() && ex.props.is_none());
     assert_eq!(std::fs::read_dir(dir.path()).expect("read").count(), 1);
 }
 
@@ -88,7 +88,7 @@ fn a_drop_on_a_desktop_row_lands_in_its_places_folder() {
         let want = (!place.read_only()).then(|| place.path()).flatten();
         assert_eq!(ex.entry_dir(row_of(&ex, &place)), want, "{place:?}");
     }
-    assert!(ex.entry_dir(row_of(&ex, &Place::Home)).is_some(), "Home takes drops");
+    assert!(ex.entry_dir(row_of(&ex, &Place::Home)).is_some());
 }
 
 #[test]
