@@ -199,22 +199,8 @@ pub(super) fn sheet_glass(lay: &SheetLayout, look: &NotifyLook, scale: i32) -> P
             let well = Rect::new(icon.x, icon.y, icon.width, sheet.y - icon.y);
             Pane {
                 shapes: vec![
-                    PaneShape {
-                        rect: well,
-                        corner: &WELL_CORNER,
-                        square_bottom: true,
-                        square_top: false,
-                        square_left: false,
-                        square_right: false,
-                    },
-                    PaneShape {
-                        rect: sheet,
-                        corner: (look.corner)(lay.shape),
-                        square_bottom: false,
-                        square_top: false,
-                        square_left: false,
-                        square_right: false,
-                    },
+                    PaneShape { square_bottom: true, ..PaneShape::new(well, &WELL_CORNER) },
+                    PaneShape::new(sheet, (look.corner)(lay.shape)),
                 ],
                 holes: vec![],
             }

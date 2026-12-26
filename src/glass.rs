@@ -1602,6 +1602,19 @@ pub struct PaneShape {
     pub square_right: bool,
 }
 
+impl PaneShape {
+    pub const fn new(rect: Rect, corner: &'static [i32]) -> PaneShape {
+        PaneShape {
+            rect,
+            corner,
+            square_bottom: false,
+            square_top: false,
+            square_left: false,
+            square_right: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
     /// They must not overlap: each draws on its own.
@@ -1636,6 +1649,12 @@ pub fn sheet_pane(size: (i32, i32), corner: &'static [i32]) -> Pane {
         }],
         holes: vec![],
     }
+}
+
+/// The glass under a panel with the look's own corner.
+pub fn panel_pane(config: &Config, size: (i32, i32)) -> Option<Pane> {
+    let g = config.theme.glass().filter(|_| wanted(config))?;
+    Some(sheet_pane(size, g.panel.corner))
 }
 
 fn flyout_pane(size: (i32, i32), border: i32, corner: &'static [i32]) -> Pane {

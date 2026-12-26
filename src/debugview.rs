@@ -14,7 +14,7 @@ use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::{SceneOwner, State};
-use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::glass::Backdrop;
 use crate::output::upload_scaled;
 use crate::raster::{Rect, Target};
 
@@ -292,20 +292,7 @@ fn draw(state: &mut State, p: &mut Panel, want: StatsPanel) {
     let canvas = statspanel::draw(&theme, state.text.for_target(target), &want);
     let m = panel::margin(&state.config.theme);
     let (w, h) = statspanel::size(want.rows.len(), state.config.theme.text);
-    let pane = match state.config.theme.glass() {
-        Some(g) if crate::glass::wanted(&state.config) => Some(Pane {
-            shapes: vec![PaneShape {
-                rect: Rect::new(0, 0, w, h),
-                corner: g.panel.corner,
-                square_bottom: false,
-                square_top: false,
-                square_left: false,
-                square_right: false,
-            }],
-            holes: Vec::new(),
-        }),
-        _ => None,
-    };
+    let pane = crate::glass::panel_pane(&state.config, (w, h));
     p.backdrop.set(&mut state.scene, &state.glass, p.glass_tree, pane);
     state.scene.set_position(p.buffer, -m.left, -m.top);
     upload_scaled(&mut state.scene, p.buffer, &canvas, scale);

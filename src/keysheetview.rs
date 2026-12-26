@@ -17,7 +17,7 @@ use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::{SceneOwner, State};
 use crate::config::{Action, GlobalShortcut, Keybind};
-use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::glass::Backdrop;
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 use crate::output::upload_scaled;
 use crate::raster::Rect;
@@ -254,20 +254,7 @@ impl State {
         let canvas = keysheet::draw(&theme, text, &k, &lay);
         let size = (lay.width, lay.height);
         let at = sheet_origin(usable, size);
-        let pane = match self.config.theme.glass() {
-            Some(g) if crate::glass::wanted(&self.config) => Some(Pane {
-                shapes: vec![PaneShape {
-                    rect: Rect::new(0, 0, size.0, size.1),
-                    corner: g.panel.corner,
-                    square_bottom: false,
-                    square_top: false,
-                    square_left: false,
-                    square_right: false,
-                }],
-                holes: Vec::new(),
-            }),
-            _ => None,
-        };
+        let pane = crate::glass::panel_pane(&self.config, size);
         let scene = &mut self.scene;
         let tree = scene.tree_create(self.layers.overlay);
         scene.set_data(tree, Some(SceneOwner::KeySheet));

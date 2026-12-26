@@ -1160,14 +1160,7 @@ mod tests {
     #[test]
     fn the_glass_under_a_still_stretches_with_it() {
         let pane = Pane {
-            shapes: vec![PaneShape {
-                rect: Rect::new(10, 10, 200, 100),
-                corner: &[3, 1, 1],
-                square_bottom: false,
-                square_top: false,
-                square_left: false,
-                square_right: false,
-            }],
+            shapes: vec![PaneShape::new(Rect::new(10, 10, 200, 100), &[3, 1, 1])],
             holes: vec![Rect::new(14, 40, 192, 66)],
         };
         let from = Rect::new(0, 0, 220, 120);

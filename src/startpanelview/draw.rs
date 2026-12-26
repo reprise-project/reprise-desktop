@@ -133,12 +133,8 @@ pub(super) fn panel_room(dock: StartMenuDock, p: &BarPlacement, area: Rect, over
 pub(super) fn panel_pane(l: &Layout) -> Pane {
     Pane {
         shapes: vec![PaneShape {
-            rect: l.panel,
-            corner: reprisekit::glass::startpanel::PANEL_CORNER,
             square_bottom: true,
-            square_top: false,
-            square_left: false,
-            square_right: false,
+            ..PaneShape::new(l.panel, reprisekit::glass::startpanel::PANEL_CORNER)
         }],
         holes: vec![l.pane],
     }
