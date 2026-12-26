@@ -122,7 +122,7 @@ Mute a program's balloons or sounds in the history's menu or on Settings > Notif
 
 ## Lock, power and session
 
-**Lock** with `Super+L`, from Log Off or from Glass's Shut down menu. Your password or fingerprint unlocks. The lock screen also has Stand By, and Switch User under `reprise-login` or SDDM. Restart and Turn Off show there only under `reprise-login`, while nobody else is logged on and there is no autologin. After an automatic login, SDDM opens a second session instead of returning to yours. `[lock] media` shows or hides what is playing.
+**Lock** with `Super+L`, from Log Off or from Glass's Shut down menu. Your password or fingerprint unlocks. The lock screen also has Stand By, which the computer's power button opens too, and Switch User under `reprise-login` or SDDM. Restart and Turn Off show there only under `reprise-login`, while nobody else is logged on and there is no autologin. After an automatic login, SDDM opens a second session instead of returning to yours. `[lock] media` shows or hides what is playing.
 
 **`Ctrl+Alt+Delete`** opens the security page: Lock, Switch User, Log Off, Change a Password and Task Manager. From a Remote Desktop client, press `Ctrl+Alt+End`.
 
