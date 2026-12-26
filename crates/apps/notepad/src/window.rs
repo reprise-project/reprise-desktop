@@ -152,10 +152,8 @@ impl Notepad {
         if let Some((was, shown)) = self.caret_seen
             && was != shape
         {
-            if shown && row < self.view.top {
-                self.view.top = row;
-            } else if shown && row >= self.view.top + lay.rows {
-                self.view.top = row + 1 - lay.rows;
+            if shown {
+                reprisekit::selection::scroll_into_view(&mut self.view.top, row, lay.rows);
             }
             self.view.scroll_lines(0, &lay);
             let (mono, m, edit) = (self.mono.get(), &self.metrics, &self.edit);

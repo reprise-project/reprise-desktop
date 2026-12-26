@@ -8,6 +8,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::text::{Align, TextRenderer};
 use std::fmt::Write;
 
@@ -230,15 +231,8 @@ impl CharMap {
 
     /// Scrolls the picked row into a view `visible` rows tall.
     pub fn follow(&mut self, visible: usize) {
-        let Some(at) = self.selected else {
-            return;
-        };
-        let row = at / COLS;
-        let visible = visible.max(1);
-        if row < self.top {
-            self.top = row;
-        } else if row >= self.top + visible {
-            self.top = row + 1 - visible;
+        if let Some(at) = self.selected {
+            scroll_into_view(&mut self.top, at / COLS, visible);
         }
     }
 

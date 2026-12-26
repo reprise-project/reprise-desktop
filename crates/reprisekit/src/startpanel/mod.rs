@@ -7,6 +7,7 @@ pub mod layout;
 pub mod search;
 
 use crate::raster::Canvas;
+use crate::selection::scroll_into_view;
 use crate::textedit::{EditKey, TextEdit};
 use crate::theme::TextUnits;
 
@@ -698,14 +699,9 @@ impl StartPanel {
     }
 
     fn scroll_to(&mut self, i: usize) {
-        let Some(at) = self.tree_rows().iter().position(|&r| r == i) else {
-            return;
-        };
-        let cap = layout::tree_capacity(self).max(1);
-        if at < self.tree_top {
-            self.tree_top = at;
-        } else if at >= self.tree_top + cap {
-            self.tree_top = at + 1 - cap;
+        if let Some(at) = self.tree_rows().iter().position(|&r| r == i) {
+            let rows = layout::tree_capacity(self);
+            scroll_into_view(&mut self.tree_top, at, rows);
         }
     }
 

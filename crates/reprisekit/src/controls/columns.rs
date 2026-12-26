@@ -5,6 +5,7 @@ use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_pos_at};
 use crate::controls::combo::{self, Combo};
 use crate::controls::form;
 use crate::pointer::{Interaction, Lit, PartCarry, Pointer};
+use crate::selection::scroll_into_view;
 use crate::trackbar::TrackBar;
 use std::cell::Cell;
 
@@ -222,11 +223,7 @@ pub(crate) trait Strip {
         let (shown, last) = (self.shown(lay), self.last_first(lay));
         let first = self.first_mut();
         *first = (*first).min(last);
-        if a < *first {
-            *first = a;
-        } else if a >= *first + shown {
-            *first = a + 1 - shown;
-        }
+        scroll_into_view(first, a, shown);
     }
 
     fn last_first(&self, lay: &Self::Layout) -> usize {

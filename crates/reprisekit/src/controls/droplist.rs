@@ -9,6 +9,7 @@ use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::look::Paint;
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::text::TextRenderer;
 use accesskit::{Node, NodeId, Role};
 
@@ -117,13 +118,11 @@ impl DropList {
     /// The first row in view when `rows` show: where the wheel left it, moved as little as
     /// keeping a highlight Up or Down moved in view needs.
     pub fn top(&self, rows: usize) -> usize {
-        let rows = rows.max(1);
-        let top = self.first.min(self.rows.len().saturating_sub(rows));
-        match self.hot.filter(|_| self.follow) {
-            Some(h) if h < top => h,
-            Some(h) if h >= top + rows => h + 1 - rows,
-            _ => top,
+        let mut top = self.first.min(self.rows.len().saturating_sub(rows.max(1)));
+        if let Some(hot) = self.hot.filter(|_| self.follow) {
+            scroll_into_view(&mut top, hot, rows);
         }
+        top
     }
 
     /// The wheel turned `lines` rows (down is positive) while `rows` show: true when the list
