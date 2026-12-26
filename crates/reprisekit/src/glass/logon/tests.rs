@@ -1,6 +1,7 @@
 use super::*;
 use crate::art::userpic;
 use crate::interface::Interface;
+use crate::logon::tests::{LockState, assert_whole, remote_since};
 use crate::logon::{LogonKey, LogonUser, Part, PowerAction, UserNote, hit};
 use crate::pointer::Interaction;
 use crate::textedit::Preedit;
@@ -246,56 +247,8 @@ fn glass_hit_finds_arrow_switch_user_and_power() {
 }
 
 fn locked_states() -> Vec<(&'static str, Logon)> {
-    let user = users(1).remove(0);
-    let rest = Logon::locked(Interface::Glass, user.clone(), true, true);
-    let mut typed = rest.clone();
-    typed.key(LogonKey::Text("hunter2"));
-    typed.caps_lock = true;
-    typed.layout = Some("EN".into());
-    let mut failed = rest.clone();
-    failed.key(LogonKey::Text("x"));
-    failed.fail(tr!("logon-incorrect"));
-    let mut busy = rest.clone();
-    busy.key(LogonKey::Text("hunter2"));
-    busy.set_busy(true);
-    let mut arrow = rest.clone();
-    arrow.focus = Part::Submit;
-    let alone = Logon::locked(Interface::Glass, user.clone(), false, true);
-    let powerless = Logon::locked(Interface::Glass, user, true, false);
-    let mut remote = rest.clone();
-    remote.remote_since = Some(remote_since(false, &[]));
-    let mut remote_caps = remote.clone();
-    remote_caps.remote_since = Some(remote_since(true, &[]));
-    remote_caps.caps_lock = true;
-    let mut remote_from = remote_caps.clone();
-    remote_from.remote_since = Some(remote_since(true, &crate::logon::tests::LONGEST_CLIENTS));
-    vec![
-        ("locked", rest),
-        ("locked arrow focused", arrow),
-        ("locked remote", remote),
-        ("locked remote on another day with caps lock", remote_caps),
-        ("locked remote from three computers with caps lock", remote_from),
-        ("locked typed with caps lock and badge", typed),
-        ("locked failed", failed),
-        ("locked busy", busy),
-        ("locked without power", powerless),
-        ("locked without switch user", alone),
-    ]
-}
-
-/// `lines` hold the Caps Lock notice when it shows, then the text shown whole.
-fn assert_whole(m: &Logon, lines: &[String], what: &str) {
-    let got: Vec<&str> = lines.iter().map(|l| l.as_str()).collect();
-    let want = crate::logon::tests::whole(m);
-    assert_eq!(got.join(" "), want, "{what}: {got:?}");
-}
-
-fn remote_since(dated: bool, clients: &[&str]) -> crate::logon::RemoteSince {
-    crate::logon::RemoteSince {
-        time: "18:27".into(),
-        date: dated.then(|| "12/15/2026".into()),
-        clients: clients.iter().map(|c| c.to_string()).collect(),
-    }
+    let own: [LockState; 1] = [("locked arrow focused", |m| m.focus = Part::Submit)];
+    crate::logon::tests::locked_states(Interface::Glass, users(1).remove(0), &own)
 }
 
 #[test]

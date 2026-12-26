@@ -79,6 +79,62 @@ pub(crate) fn whole(m: &Logon) -> String {
     said.join(" ").replace('\n', " ")
 }
 
+pub(crate) fn assert_whole(m: &Logon, lines: &[String], what: &str) {
+    assert_eq!(lines.join(" "), whole(m), "{what}: {lines:?}");
+}
+
+pub(crate) fn remote_since(dated: bool, clients: &[&str]) -> RemoteSince {
+    RemoteSince {
+        time: "18:27".into(),
+        date: dated.then(|| "12/15/2026".into()),
+        clients: clients.iter().map(|c| c.to_string()).collect(),
+    }
+}
+
+pub(crate) type LockState = (&'static str, fn(&mut Logon));
+
+/// The lock of `look` in the states that all looks draw, then in its `own`. The first is at rest,
+/// the last has no Switch User.
+pub(crate) fn locked_states(
+    look: Interface,
+    user: LogonUser,
+    own: &[LockState],
+) -> Vec<(&'static str, Logon)> {
+    let shared: [LockState; 7] = [
+        ("locked", |_| {}),
+        ("locked remote", |m| m.remote_since = Some(remote_since(false, &[]))),
+        ("locked remote on another day with caps lock", |m| {
+            m.remote_since = Some(remote_since(true, &[]));
+            m.caps_lock = true;
+        }),
+        ("locked remote from three computers with caps lock", |m| {
+            m.remote_since = Some(remote_since(true, &LONGEST_CLIENTS));
+            m.caps_lock = true;
+        }),
+        ("locked typed with caps lock and badge", |m| {
+            typed(m, "hunter2");
+            m.caps_lock = true;
+            m.layout = Some("EN".into());
+        }),
+        ("locked failed", |m| {
+            typed(m, "x");
+            m.fail(tr!("logon-incorrect"));
+        }),
+        ("locked busy", |m| {
+            typed(m, "hunter2");
+            m.set_busy(true);
+        }),
+    ];
+    let lock = |switch, power| Logon::locked(look, user.clone(), switch, power);
+    let changed = shared.iter().chain(own).map(|(name, change)| {
+        let mut m = lock(true, true);
+        change(&mut m);
+        (*name, m)
+    });
+    let powerless = ("locked without power", lock(true, false));
+    changed.chain([powerless, ("locked without switch user", lock(false, true))]).collect()
+}
+
 fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
         .map(|i| LogonUser {
