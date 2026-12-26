@@ -14,8 +14,8 @@ const BLUE: u32 = 0xFF00_00FF;
 
 const RED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#;
 
-/// The sizes and `images` flag of [`green`]'s calls, but for the files other tests ask for.
-static ASKED: Mutex<Vec<(Vec<u32>, bool)>> = Mutex::new(Vec::new());
+/// The sizes of [`green`]'s calls, but for the files other tests ask for.
+static ASKED: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
 static LATER_ASKED: AtomicU32 = AtomicU32::new(0);
 static NEVER_ASKED: AtomicU32 = AtomicU32::new(0);
 static HELD_ONCE: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
@@ -28,7 +28,7 @@ fn hold_alone() -> MutexGuard<'static, ()> {
 
 /// `refuse` is refused, `short` answered with too few pixels, `never` with nothing, and `later` and
 /// `held-once` files with nothing the first time.
-fn green(file: &[u8], sizes: &[u32], images: bool) -> SvgDrawn {
+fn green(file: &[u8], sizes: &[u32]) -> SvgDrawn {
     match file {
         b"never" => {
             NEVER_ASKED.fetch_add(1, Ordering::SeqCst);
@@ -45,7 +45,7 @@ fn green(file: &[u8], sizes: &[u32], images: bool) -> SvgDrawn {
                 return Err(Some(Duration::ZERO));
             }
         }
-        _ => ASKED.lock().unwrap().push((sizes.to_vec(), images)),
+        _ => ASKED.lock().unwrap().push(sizes.to_vec()),
     }
     let draw = |px: u32| match file {
         b"refuse" => Err("refused".into()),
@@ -64,7 +64,7 @@ fn temp_dir(name: &str) -> PathBuf {
 
 fn centre(file: &[u8], px: u32) -> Option<u32> {
     let half = px as i32 / 2;
-    decode_bytes(Path::new("a.svg"), file, px, true).map(|c| c.get(half, half))
+    decode_bytes(Path::new("a.svg"), file, px).map(|c| c.get(half, half))
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_process_with_an_svg_decoder_draws_every_svg_icon_through_it() {
     set_svg_decoder(green);
     let p = Path::new("red.svg");
     assert_eq!(
-        decode_bytes(p, RED, 16, false).map(|c| c.get(8, 8)),
+        decode_bytes(p, RED, 16).map(|c| c.get(8, 8)),
         Some(GREEN),
         "a red SVG comes back as the decoder drew it"
     );
@@ -83,7 +83,7 @@ fn a_process_with_an_svg_decoder_draws_every_svg_icon_through_it() {
     );
     assert_eq!(centre(b"refuse", 16), None, "the decoder's refusal holds");
     assert_eq!(centre(b"short", 16), None, "too few pixels are refused");
-    let drawn = decode_bytes_at(p, RED, &[16, 0, 32, 2000], true);
+    let drawn = decode_bytes_at(p, RED, &[16, 0, 32, 2000]);
     let sides: Vec<_> = drawn.iter().map(|c| c.as_ref().map(|c| c.width)).collect();
     assert_eq!(sides, [Some(16), None, Some(32), None]);
     let dir = temp_dir("svg-decoder");
@@ -93,14 +93,7 @@ fn a_process_with_an_svg_decoder_draws_every_svg_icon_through_it() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(
         *ASKED.lock().unwrap(),
-        [
-            (vec![16], false),
-            (vec![16], true),
-            (vec![16], true),
-            (vec![16], true),
-            (vec![16, 32], true),
-            (vec![24], true),
-        ],
+        [vec![16], vec![16], vec![16], vec![16], vec![16, 32], vec![24]],
         "one call per icon, every size that fits in it"
     );
 }

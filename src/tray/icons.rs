@@ -106,15 +106,6 @@ pub enum IconFiles {
 }
 
 impl IconFiles {
-    /// An SVG from a sandbox may not embed a raster image.
-    fn decode(&self, path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
-        decode_bytes(path, bytes, px, matches!(self, IconFiles::Host))
-    }
-
-    fn decode_at(&self, path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
-        decode_bytes_at(path, bytes, sizes, matches!(self, IconFiles::Host))
-    }
-
     fn list(&self, dir: &Path, max: usize) -> HashSet<OsString> {
         match self {
             IconFiles::Host => list_at_most(dir, max),
@@ -183,14 +174,13 @@ fn decode_item_icon<F: FnMut(&Path, usize) -> HashSet<OsString>>(
     tree: Option<&mut ExtraTree<F>>,
     sizes: &[i32],
 ) -> Vec<IconSource> {
-    let files = reads.files;
     if name.starts_with('/') {
         let path = Path::new(name);
         let Some(bytes) = reads.read(path) else {
             return Vec::new();
         };
         let sizes: Vec<u32> = sizes.iter().filter_map(|&px| px.try_into().ok()).collect();
-        return (files.decode_at(path, &bytes, &sizes).into_iter())
+        return (decode_bytes_at(path, &bytes, &sizes).into_iter())
             .flatten()
             .map(IconSource::from)
             .collect();
@@ -204,7 +194,7 @@ fn decode_item_icon<F: FnMut(&Path, usize) -> HashSet<OsString>>(
         let own = (tree.as_mut().zip(u32::try_from(px).ok())).and_then(|(tree, dpx)| {
             tree.files(bare, px).into_iter().find_map(|path| {
                 let bytes = read.entry(path.clone()).or_insert_with(|| reads.read(&path));
-                let decoded = files.decode(&path, bytes.as_deref()?, dpx);
+                let decoded = decode_bytes(&path, bytes.as_deref()?, dpx);
                 if decoded.is_none() {
                     *bytes = None;
                 }

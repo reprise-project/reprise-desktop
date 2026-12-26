@@ -280,9 +280,9 @@ impl Served {
         Served { child, stdin, sizes, replies }
     }
 
-    fn ask(&mut self, file: &[u8], sizes: &[u32], images: bool) -> io::Result<()> {
+    fn ask(&mut self, file: &[u8], sizes: &[u32]) -> io::Result<()> {
         self.sizes.send(sizes.to_vec()).unwrap();
-        let request = SvgRequest { len: file.len() as u64, images, sizes: sizes.to_vec() };
+        let request = SvgRequest { len: file.len() as u64, sizes: sizes.to_vec() };
         self.stdin.write_all(&request.to_bytes())?;
         self.stdin.write_all(file)
     }
@@ -292,11 +292,7 @@ impl Served {
     }
 
     fn draw(&mut self, file: &[u8], sizes: &[u32]) -> Vec<Drawn> {
-        self.draw_as(file, sizes, false)
-    }
-
-    fn draw_as(&mut self, file: &[u8], sizes: &[u32], images: bool) -> Vec<Drawn> {
-        self.ask(file, sizes, images).unwrap();
+        self.ask(file, sizes).unwrap();
         let reply = || self.reply(Duration::from_secs(10)).expect("a reply").unwrap();
         sizes.iter().map(|_| reply()).collect()
     }
@@ -307,11 +303,11 @@ impl Served {
 }
 
 fn icon(px: u32) -> Drawn {
-    drawn(ICON.as_bytes(), px, false)
+    drawn(ICON.as_bytes(), px)
 }
 
-fn drawn(svg: &[u8], px: u32, images: bool) -> Drawn {
-    let pixels = reprisesvg::Svg::parse(svg, images).unwrap().draw(px).unwrap();
+fn drawn(svg: &[u8], px: u32) -> Drawn {
+    let pixels = reprisesvg::Svg::parse(svg).unwrap().draw(px).unwrap();
     Drawn::Picture { side: px, pixels }
 }
 
@@ -332,7 +328,7 @@ fn spawned_a_serving_helper_draws_each_icon_at_each_size_as_in_process() {
     assert_eq!(served.draw(ICON.as_bytes(), &[16]), [icon(16)]);
     assert_eq!(served.draw(ICON.as_bytes(), &[1024; 4]), [(); 4].map(|_| icon(1024)));
     let floods = floods();
-    let want = drawn(floods.as_bytes(), 48, false);
+    let want = drawn(floods.as_bytes(), 48);
     let replies = served.draw(floods.as_bytes(), &[48; 4]);
     assert!(
         replies.iter().all(|r| *r == want),
@@ -377,8 +373,8 @@ fn spawned_a_serving_helper_draws_embedded_pictures_as_in_process() {
         picture("image/svg+xml", NESTED, 16),
     );
     let mut served = Served::start();
-    let want = [48, 96].map(|px| drawn(svg.as_bytes(), px, true));
-    assert_eq!(served.draw_as(svg.as_bytes(), &[48, 96], true), want);
+    let want = [48, 96].map(|px| drawn(svg.as_bytes(), px));
+    assert_eq!(served.draw(svg.as_bytes(), &[48, 96]), want);
     let Drawn::Picture { pixels, .. } = &want[0] else { unreachable!() };
     let [png, jpeg, nested] = [8, 24, 40].map(|x| pixels[24 * 48 + x].to_be_bytes());
     assert_eq!(png, [0xff, 0, 0, 0xff], "the PNG draws blue");
@@ -428,29 +424,29 @@ fn reaped(pid: u32) -> bool {
 fn spawned_the_svg_client_draws_every_size_of_an_icon_from_one_helper() {
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
     let sizes = [16, 24, 32, 48, 64];
-    assert_eq!(client.draw(ICON.as_bytes(), &sizes, false), Ok(sizes.map(icon).into()));
+    assert_eq!(client.draw(ICON.as_bytes(), &sizes), Ok(sizes.map(icon).into()));
     let pid = client.pid().expect("a running helper");
-    assert_eq!(client.draw(ICON.as_bytes(), &[96], false), Ok(vec![icon(96)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[96]), Ok(vec![icon(96)]));
     assert_eq!(client.pid(), Some(pid));
 }
 
 #[test]
 fn spawned_the_svg_client_answers_a_refused_icon_and_draws_the_next_in_the_same_helper() {
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
-    let drawn = client.draw(DASHES.as_bytes(), &[48, 16], false).unwrap();
+    let drawn = client.draw(DASHES.as_bytes(), &[48, 16]).unwrap();
     for refused in &drawn {
         let Drawn::Refused(why) = refused else { panic!("{drawn:?}") };
         assert!(why.contains("past the render budget"), "{why}");
     }
     let pid = client.pid().expect("the helper still runs");
-    assert_eq!(client.draw(ICON.as_bytes(), &[32], false), Ok(vec![icon(32)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[32]), Ok(vec![icon(32)]));
     assert_eq!(client.pid(), Some(pid));
 }
 
 #[test]
 fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     let crashed = client.pid().unwrap();
     // SAFETY: signals the helper this test's client started and has not reaped.
     assert_eq!(unsafe { libc::kill(crashed as i32, libc::SIGABRT) }, 0);
@@ -461,7 +457,7 @@ fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
         libc::waitid(libc::P_PID, crashed, &mut info, flags)
     };
     assert_eq!(waited, 0);
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(crashed));
     assert!(reaped(crashed));
 }
@@ -469,28 +465,28 @@ fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
 #[test]
 fn spawned_the_svg_client_kills_a_helper_past_its_deadline_and_starts_another() {
     let client = svg_client(Duration::from_secs(1), svgclient::IDLE);
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     let stuck = client.pid().unwrap();
     // SAFETY: signals the helper this test's client started and has not reaped.
     assert_eq!(unsafe { libc::kill(stuck as i32, libc::SIGSTOP) }, 0);
     let start = Instant::now();
-    let Err(NoPicture::Unreadable(why)) = client.draw(ICON.as_bytes(), &[24], false) else {
+    let Err(NoPicture::Unreadable(why)) = client.draw(ICON.as_bytes(), &[24]) else {
         panic!("a stopped helper gives no icon")
     };
     assert!(why.contains("past its deadline"), "{why}");
     assert!(start.elapsed() < Duration::from_secs(10));
     assert!(reaped(stuck));
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(stuck));
 }
 
 #[test]
 fn spawned_an_idle_svg_client_stops_its_helper_and_starts_one_for_the_next_icon() {
     let client = svg_client(svgclient::DEADLINE, Duration::from_secs(2));
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     let idle = client.pid().unwrap();
     assert!(reaped(idle));
     assert_eq!(client.pid(), None);
-    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
+    assert_eq!(client.draw(ICON.as_bytes(), &[24]), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(idle));
 }

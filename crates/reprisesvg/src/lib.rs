@@ -17,21 +17,20 @@ pub struct Svg {
     tree: usvg::Tree,
     /// Of [`SVG_MAX_WORK`], what building `tree` took.
     built: f64,
-    images: bool,
 }
 
 impl Svg {
-    /// Refused with an embedded picture unless `images`. usvg and resvg recurse per level of
-    /// nesting and link; an accepted SVG draws within a 512 KiB stack.
-    pub fn parse(bytes: &[u8], images: bool) -> Result<Svg, String> {
+    /// usvg and resvg recurse per level of nesting and link; an accepted SVG draws within a
+    /// 512 KiB stack.
+    pub fn parse(bytes: &[u8]) -> Result<Svg, String> {
         if bytes.len() > SVG_MAX_BYTES {
             return Err("svg larger than an icon".into());
         }
         let (tree, built) = std::str::from_utf8(bytes)
             .map_err(|_| "not utf-8".to_string())
-            .and_then(|text| svg_tree(text, images))
+            .and_then(svg_tree)
             .map_err(|why| format!("svg refused: {why}"))?;
-        Ok(Svg { tree, built, images })
+        Ok(Svg { tree, built })
     }
 
     /// `px` square, row-major premultiplied ARGB, clear beside an SVG that is not square. Refused
@@ -41,7 +40,7 @@ impl Svg {
         if px == 0 || px > MAX_SIDE {
             return Err(format!("refusing to draw an svg at {px} px"));
         }
-        let side = svg_side(&self.tree, self.images, px, SVG_MAX_WORK - self.built)
+        let side = svg_side(&self.tree, px, SVG_MAX_WORK - self.built)
             .map_err(|why| format!("svg refused at {px} px: {why}"))?;
         let no_pixmap = || format!("no {px} px pixmap");
         let ((w, h), ts) = fitted(self.tree.size(), side);
@@ -236,14 +235,9 @@ fn fitted(size: Size, side: u32) -> ((u32, u32), Transform) {
 }
 
 /// Why `tree` is refused at `px` square, or `None` within the limits; the walk stops once over.
-pub(crate) fn svg_over_budget(
-    tree: &usvg::Tree,
-    images: bool,
-    px: u32,
-    budget: f64,
-) -> Option<&'static str> {
+pub(crate) fn svg_over_budget(tree: &usvg::Tree, px: u32, budget: f64) -> Option<&'static str> {
     let ((w, h), ts) = fitted(tree.size(), px);
-    let mut cost = Cost { no_images: !images, budget, ..Cost::default() };
+    let mut cost = Cost { budget, ..Cost::default() };
     let canvas = (w as f32, h as f32);
     cost.pixmap(canvas, BYTES_PIXMAP);
     cost.children(tree.root(), ts, canvas, layer_bound(canvas));
@@ -257,16 +251,11 @@ const PAST_BUDGET: &str = "past the render budget";
 const PAST_PIXMAPS: &str = "pixmaps past the size limit";
 
 /// `px`, or for a `tree` past `budget` there the largest side within it, down to a quarter of `px`.
-pub(crate) fn svg_side(
-    tree: &usvg::Tree,
-    images: bool,
-    px: u32,
-    budget: f64,
-) -> Result<u32, &'static str> {
+pub(crate) fn svg_side(tree: &usvg::Tree, px: u32, budget: f64) -> Result<u32, &'static str> {
     let floor = (px / 4).max(1);
     let mut side = px;
     loop {
-        match svg_over_budget(tree, images, side, budget) {
+        match svg_over_budget(tree, side, budget) {
             None => return Ok(side),
             Some(PAST_BUDGET | PAST_PIXMAPS) if side > floor => side = (side * 3 / 4).max(floor),
             Some(why) => return Err(why),
@@ -316,7 +305,6 @@ fn stroke_bounds(g: &Group) -> f64 {
 /// pixmap's size and resvg's bound on a layer under it.
 #[derive(Default)]
 struct Cost {
-    no_images: bool,
     budget: f64,
     work: f64,
     bytes: f64,
@@ -702,10 +690,6 @@ impl Cost {
 
     fn image(&mut self, image: &usvg::Image, ts: Transform, target: (f32, f32)) {
         if !image.is_visible() {
-            return;
-        }
-        if self.no_images {
-            self.over = Some("an embedded image");
             return;
         }
         let kind = image.kind();
@@ -1502,7 +1486,7 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
         }
         d.work = work;
         // At 1 px only its nodes count: the icon's own walk prices its pixels where it is drawn.
-        return svg_over_budget(&tree, true, 1, budget - work)
+        return svg_over_budget(&tree, 1, budget - work)
             .is_none()
             .then_some((ImageKind::SVG(tree), 0));
     }
@@ -1523,15 +1507,11 @@ fn blank(size: Option<Size>) -> Option<ImageKind> {
     Some(ImageKind::SVG(tree))
 }
 
-/// The tree and the work of building it. A picture past the budgets draws [`blank`]; unless
-/// `images`, any refuses the SVG.
-fn svg_tree(text: &str, images: bool) -> Result<(resvg::usvg::Tree, f64), String> {
+/// The tree and the work of building it. A picture past the budgets draws [`blank`].
+fn svg_tree(text: &str) -> Result<(resvg::usvg::Tree, f64), String> {
     let (doc, work) = parse_xml(text, SVG_MAX_WORK)?;
     if data_hrefs(&doc).next().is_none() {
         return tree_with(&doc, work, &[]);
-    }
-    if !images {
-        return Err("an embedded image".into());
     }
     let hoisted = hoist_pictures(&doc)?;
     drop(doc);

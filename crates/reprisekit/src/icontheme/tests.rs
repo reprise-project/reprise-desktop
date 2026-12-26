@@ -327,20 +327,6 @@ fn an_extra_tree_walk_stops_at_its_caps() {
     assert!(listed.iter().all(|&max| max == EXTRA_MAX_ENTRIES));
 }
 
-#[test]
-fn a_peer_svg_embedding_a_raster_image_is_refused() {
-    const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image width="16" height="16" href="data:image/png;base64,{DOT}"/></svg>"##
-    );
-    let p = tmp("embedding.svg");
-    fs::write(&p, &svg).unwrap();
-    assert!(decode(&p, 16).is_some(), "a theme's file");
-    assert!(decode_bytes(&p, svg.as_bytes(), 16, true).is_some());
-    assert!(decode_bytes(&p, svg.as_bytes(), 16, false).is_none());
-    fs::remove_file(&p).unwrap();
-}
-
 /// 8x8 baseline, all #ff0000.
 const RED_JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAHCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADoDFU3/2Q==";
 

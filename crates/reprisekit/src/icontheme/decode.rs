@@ -205,14 +205,14 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
 /// nothing through no fault of the icon: how long until it draws again, `None` for never.
 pub type SvgDrawn = Result<Vec<Result<Vec<u32>, String>>, Option<Duration>>;
 
-/// Takes an SVG file's bytes, the sizes, and whether to draw embedded pictures.
-pub type SvgDecoder = dyn Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync;
+/// Takes an SVG file's bytes and the sizes.
+pub type SvgDecoder = dyn Fn(&[u8], &[u32]) -> SvgDrawn + Send + Sync;
 
 static SVG_DECODER: OnceLock<Box<SvgDecoder>> = OnceLock::new();
 
 /// `decoder` draws every SVG icon of this process from then on; a later call is ignored. Without
 /// one the process draws them itself, as tests and the gallery do.
-pub fn set_svg_decoder(decoder: impl Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync + 'static) {
+pub fn set_svg_decoder(decoder: impl Fn(&[u8], &[u32]) -> SvgDrawn + Send + Sync + 'static) {
     if SVG_DECODER.set(Box::new(decoder)).is_err() {
         log::debug!("an svg decoder is already set");
     }
@@ -253,10 +253,10 @@ pub(super) fn held_misses_over(seen: u64) -> Option<u64> {
 }
 
 /// Drawn at each of `sizes`, each within 1..=[`MAX_ICON_DIMENSION`].
-fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Option<Canvas>> {
+fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
     let drawn = match SVG_DECODER.get() {
-        Some(decoder) => decoder(bytes, sizes, images),
-        None => Ok(match reprisesvg::Svg::parse(bytes, images) {
+        Some(decoder) => decoder(bytes, sizes),
+        None => Ok(match reprisesvg::Svg::parse(bytes) {
             Ok(svg) => sizes.iter().map(|&px| svg.draw(px)).collect(),
             Err(why) => vec![Err(why); sizes.len()],
         }),
@@ -318,7 +318,7 @@ pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
             return None;
         }
     };
-    decode_bytes(path, &bytes, px, true)
+    decode_bytes(path, &bytes, px)
 }
 
 pub fn is_icon_file(path: &Path) -> bool {
@@ -326,19 +326,13 @@ pub fn is_icon_file(path: &Path) -> bool {
     ext.is_some_and(|e| ["png", "svg", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// For an icon file a peer named, read elsewhere within [`MAX_ICON_BYTES`]. An SVG embedding a
-/// raster image is refused unless `images`.
-pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
-    decode_bytes_at(path, bytes, &[px], images).pop().flatten()
+/// For an icon file a peer named, read elsewhere within [`MAX_ICON_BYTES`].
+pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
+    decode_bytes_at(path, bytes, &[px]).pop().flatten()
 }
 
 /// Decoded once for all of `sizes`.
-pub fn decode_bytes_at(
-    path: &Path,
-    bytes: &[u8],
-    sizes: &[u32],
-    images: bool,
-) -> Vec<Option<Canvas>> {
+pub fn decode_bytes_at(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
     let fits = |px: &u32| (1..=MAX_ICON_DIMENSION).contains(px);
     let fitting: Vec<u32> = sizes.iter().copied().filter(fits).collect();
     // Not the extension: themes ship PNGs named `.svg`.
@@ -355,7 +349,7 @@ pub fn decode_bytes_at(
             log::warn!("icon {}: {e}", path.display());
             Vec::new()
         }
-        None => decode_svg(path, bytes, &fitting, images),
+        None => decode_svg(path, bytes, &fitting),
     };
     let mut drawn = drawn.into_iter();
     (sizes.iter()).map(|px| if fits(px) { drawn.next().flatten() } else { None }).collect()
