@@ -182,6 +182,22 @@ fn tab_wraps_the_focus_order() {
 }
 
 #[test]
+fn tab_or_the_access_key_into_file_name_selects_it_so_typing_replaces_it() {
+    let mut d = multi(DlgMode::Save, false);
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    let typed = |s: &str| form::Key::Edit(EditKey::Insert(s.into()));
+    for arrive in [form::Key::Tab { back: true }, form::Key::Access('n')] {
+        d.focus = Focus::FileName;
+        key(&mut d, typed("old"));
+        key(&mut d, form::Key::Tab { back: false });
+        assert_eq!(d.focus, Focus::FileType);
+        key(&mut d, arrive.clone());
+        key(&mut d, typed("new"));
+        assert_eq!(d.file_name(), "new", "{arrive:?}");
+    }
+}
+
+#[test]
 fn the_toolbar_takes_tab_and_its_buttons_answer_the_arrows_enter_and_space() {
     let mut d = sample();
     let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());

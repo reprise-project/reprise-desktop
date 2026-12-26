@@ -1098,7 +1098,7 @@ enum Field<'a> {
     Lines(&'a mut multiedit::MultiEdit, multiedit::Pos),
 }
 
-fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedit::TextEdit> {
+pub(super) fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedit::TextEdit> {
     match control {
         Control::Edit { edit, .. } => Some(edit),
         Control::Combo(c) => c.edit.as_mut(),

@@ -61,6 +61,9 @@ impl FileDlg {
         self.lookin.open = None;
         self.filetype.open = None;
         self.focus = focus;
+        if focus == Focus::FileName {
+            self.filename.select_all();
+        }
         if focus == Focus::Accept {
             return self.activate(true);
         }
@@ -152,6 +155,7 @@ impl FileDlg {
         match self.focus {
             Focus::Address => self.chrome.nav.crumbs.start_edit(),
             Focus::Search => self.chrome.nav.search.focus(),
+            Focus::FileName => self.filename.select_all(),
             Focus::ToolBar => self.toolbar_at = self.toolbar.first_live().unwrap_or(0),
             Focus::Commands if self.chrome.bar.focus.is_none() => {
                 self.chrome.bar.focus = Some(crate::controls::commandbar::Hit::Item(0));
