@@ -234,6 +234,19 @@ impl Viewer {
         Reply::redraw_if(moved || was != self.focus)
     }
 
+    fn arrow_held(&self) -> bool {
+        self.pages.ticking() || self.thumbs.ticking() || self.outline_thumb.ticking()
+    }
+
+    fn bars_tick(&mut self, ctx: &Ctx) -> Reply {
+        let now = std::time::Instant::now();
+        let paged = self.frame(ctx).is_some_and(|f| self.pages.tick(now, &f.lay));
+        if paged {
+            self.scrolled(ctx);
+        }
+        Reply { redraw: self.side_tick(now, ctx) || paged, tick: true, ..Reply::none() }
+    }
+
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
         if matches!(p, PointerInput::Press { .. }) {
             self.alt_arm.interrupt();
@@ -431,7 +444,10 @@ impl Viewer {
                 Reply::none()
             }
             Event::KeyUp(k) => self.key_up(k, ctx),
-            Event::Pointer(p) => self.pointer(p, ctx),
+            Event::Pointer(p) => {
+                let r = self.pointer(p, ctx);
+                Reply { tick: r.tick || self.arrow_held(), ..r }
+            }
             Event::Wake => match self.drain() {
                 true => {
                     if self.follow_head {
@@ -453,6 +469,7 @@ impl Viewer {
                 Reply::redraw().and(picked)
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
+            Event::Tick if self.arrow_held() => self.bars_tick(ctx),
             Event::Tick => self.tools.tick(),
             Event::Fullscreen(on) if self.full != on => {
                 Reply { fullscreen: None, ..self.full_screen(on) }

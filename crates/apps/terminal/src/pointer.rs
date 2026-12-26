@@ -256,7 +256,7 @@ impl Terminal {
         let Some(hit) = termgrid::bar_hit(sb, bar, thumb_min, x, y) else {
             return Reply::none();
         };
-        let rows = self.w.bar.press(hit, sb.rows as i64);
+        let rows = self.w.bar.press(hit).by(1, sb.rows as i64);
         if let Some(tab) = self.w.tabs.current() {
             tab.scroll(Scroll::Delta(-rows as i32));
         }

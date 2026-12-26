@@ -2923,3 +2923,30 @@ fn bin_items_dropped_on_the_trees_recycle_bin_are_refused() {
     drop_at(&mut ex, &mut ctx, at, vec![entry], DragAction::Move);
     assert!(ex.dialog().is_none(), "no delete question");
 }
+
+#[test]
+fn a_held_scroll_arrow_goes_on_until_the_release() {
+    use reprisekit::controls::scrollbar::REPEAT_AFTER;
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..100 {
+        std::fs::create_dir(dir.path().join(format!("f{i:02}"))).expect("mkdir");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
+    ex.sv.set_mode(Mode::Details);
+    let sb = ex.view_layout(ex.layout(&ctx).view, &ctx).vscroll.expect("100 folders overflow");
+    let at = (sb.x + 3, sb.bottom() - 3);
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    assert!(ex.arrow_held());
+    let (t0, top) = (Instant::now(), ex.sv.top);
+    assert!(top > 0);
+    ex.bars_tick(t0, &mut ctx);
+    assert_ne!(ex.bars_tick(t0 + REPEAT_AFTER, &mut ctx), Reply::none());
+    assert_eq!(ex.sv.top, 2 * top);
+    use repriseapp::{Event, MAIN};
+    assert!(ex.event(MAIN, Event::Tick, &mut ctx).tick);
+    let release =
+        PointerInput::Release { x: at.0, y: at.1, button: BTN_LEFT, mods: Default::default() };
+    ex.event(MAIN, Event::Pointer(release), &mut ctx);
+    assert!(!ex.arrow_held());
+}

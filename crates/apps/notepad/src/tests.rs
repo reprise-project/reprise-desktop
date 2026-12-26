@@ -1038,7 +1038,7 @@ fn the_text_boxs_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
 
 #[test]
 fn the_text_boxs_thumb_drags_and_its_track_pages() {
-    let ctx = test_ctx();
+    let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new(&"line\n".repeat(200));
     let el = np.edit_layout(&ctx);
@@ -1053,6 +1053,14 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
     };
     let release =
         PointerInput::Release { x: 0, y: 0, button: BTN_LEFT, mods: repriseapp::Mods::default() };
+    assert!(np.pointer(press(sb.x + 8, sb.bottom() - 3), &ctx).tick);
+    assert!(np.main_event(Event::Tick, &mut ctx).tick);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
+    np.main_event(Event::Tick, &mut ctx);
+    assert_eq!(np.view.top, 2, "a held arrow goes on");
+    np.pointer(release, &ctx);
+    assert!(!np.main_event(Event::Tick, &mut ctx).tick, "let go");
+    np.view.top = 0;
     np.pointer(press(sb.x + 8, sb.bottom() - 20), &ctx);
     assert_eq!(np.view.top, el.rows, "the track below the thumb: a page");
     np.pointer(release, &ctx);

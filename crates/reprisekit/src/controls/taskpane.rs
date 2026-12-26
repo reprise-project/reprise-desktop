@@ -12,6 +12,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, wrap, wrap_bold};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
+use std::time::Instant;
 
 pub const ROW_H: i32 = 20;
 /// Background between one section's bottom border and the next header.
@@ -405,8 +406,9 @@ impl TaskPane {
         let Hit::Bar(part) = hit else {
             return self.press(hit);
         };
-        let rows = self.bar.press(part, i64::from(lay.frame.height / SCROLL_STEP));
-        self.scroll(rows as i32 * SCROLL_STEP, lay);
+        let page = lay.frame.height / SCROLL_STEP * SCROLL_STEP;
+        let by = self.bar.press(part).by(SCROLL_STEP.into(), page.into());
+        self.scroll(by as i32, lay);
         Event::Redraw
     }
 
@@ -425,9 +427,9 @@ impl TaskPane {
         }
         let lay = &layout(self, text, px, r, cm);
         let at = lay.scroll();
-        let top = lay
-            .scrollbar
-            .and_then(|sb| self.bar.drag(&at.parts(sb, lay.thumb_min), y, at.visible, at.total));
+        let top = lay.scrollbar.and_then(|sb| {
+            self.bar.drag(&at.parts(sb, lay.thumb_min), (x, y), at.visible, at.total)
+        });
         let lit = self.hover(r.contains(x, y).then(|| hit(lay, x, y)));
         top.is_some_and(|top| self.scroll(top as i32 - lay.top, lay)) || lit
     }
@@ -450,11 +452,15 @@ impl TaskPane {
         self.bar.hover(part) || changed
     }
 
+    /// While an arrow is held ([`RowBar::ticking`]). True when the pane scrolled.
+    pub fn tick(&mut self, now: Instant, lay: &Layout) -> bool {
+        let by = self.bar.tick(now) as i32;
+        self.scroll(by * SCROLL_STEP, lay)
+    }
+
     /// The button came up. True when a part of the bar was held.
     pub fn release(&mut self) -> bool {
-        let lit = self.bar.lit();
-        self.bar.release();
-        lit != self.bar.lit()
+        self.bar.release()
     }
 
     fn press(&mut self, hit: Hit) -> Event {

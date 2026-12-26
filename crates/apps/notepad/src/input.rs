@@ -1,6 +1,7 @@
 //! Keys and the pointer in the main window.
 
 use super::*;
+use reprisekit::classic::widgets::BarHit;
 use reprisekit::pointer::Shape;
 
 impl Notepad {
@@ -130,7 +131,7 @@ impl Notepad {
                 if self.corner_grip(&el, ctx).is_some_and(|g| g.contains(x, y)) {
                     return Reply::resize();
                 }
-                let over = self.bar_at(&el, x, y, ctx);
+                let over = self.bar_at(&el, x, y);
                 let lit = self.view.bars.press_bar(over) && ctx.styled();
                 if el.inner.contains(x, y) {
                     let pos = multiedit::pos_at(
@@ -160,15 +161,8 @@ impl Notepad {
                     y,
                 ) {
                     self.thumb.press(bar, hit);
-                    self.view = self.view.press_bar(
-                        self.mono.get(),
-                        &self.metrics,
-                        &self.edit,
-                        &el,
-                        bar,
-                        hit,
-                    );
-                    return Reply::redraw();
+                    self.bar_by(bar, hit, &el);
+                    return Reply { tick: self.thumb.ticking(), ..Reply::redraw() };
                 }
                 Reply::redraw_if(lit)
             }
@@ -236,7 +230,7 @@ impl Notepad {
                 }
                 let title = self.bar.hover(x, y, &lay);
                 let el = self.edit_layout(ctx);
-                let over = self.bar_at(&el, x, y, ctx);
+                let over = self.bar_at(&el, x, y);
                 let lit = (self.view.bars.motion(over) || title) && ctx.styled();
                 let pointer = match self.dragging {
                     Some(_) => Shape::Text,
@@ -257,16 +251,21 @@ impl Notepad {
         }
     }
 
-    fn bar_at(
-        &self,
-        el: &multiedit::Layout,
-        x: i32,
-        y: i32,
-        ctx: &Ctx,
-    ) -> Option<(Axis, ScrollHit)> {
-        if !ctx.styled() {
-            return None;
+    /// As a press on part `hit` of `bar`.
+    fn bar_by(&mut self, bar: Axis, hit: BarHit, el: &multiedit::Layout) {
+        let (mono, m) = (self.mono.get(), &self.metrics);
+        self.view = self.view.press_bar(mono, m, &self.edit, el, bar, hit);
+    }
+
+    fn bar_tick(&mut self, ctx: &Ctx) -> Reply {
+        let step = self.thumb.tick(std::time::Instant::now(), self.view.bars.lit());
+        if let Some((bar, hit)) = step {
+            self.bar_by(bar, hit, &self.edit_layout(ctx));
         }
+        Reply { redraw: step.is_some(), tick: true, ..Reply::none() }
+    }
+
+    fn bar_at(&self, el: &multiedit::Layout, x: i32, y: i32) -> Option<(Axis, ScrollHit)> {
         multiedit::bar_hit(self.mono.get(), &self.metrics, &self.edit, el, self.view, x, y)
             .and_then(|(bar, hit)| Some((bar, hit.part()?)))
     }
@@ -343,6 +342,7 @@ impl Notepad {
             | Event::DragLanded { .. }
             | Event::DragDrop { .. } => self.drop_event(ev, ctx),
             Event::Tick if self.dragging.is_some() => self.select_drag(true, ctx),
+            Event::Tick if self.thumb.ticking() => self.bar_tick(ctx),
             Event::Tick => self.drop_event(ev, ctx),
             Event::Wake if self.walk_woke_at(std::time::Instant::now()) => {
                 self.scroll_to_caret(ctx);

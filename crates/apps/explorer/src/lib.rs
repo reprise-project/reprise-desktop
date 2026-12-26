@@ -4260,7 +4260,7 @@ impl Explorer {
             if faded {
                 reply.changed.extend(self.layout(ctx).tree);
             }
-            reply.tick |= fading;
+            reply.tick |= fading || self.arrow_held();
             let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
             reply = reply.and(narrowed);
             reply.tick |= typing;
@@ -4418,6 +4418,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             }
             .and(rested)
             .and(banded)
+            .and(ex.bars_tick(now, ctx))
         }
         Event::Focus(false) => {
             ex.keyboard = false;

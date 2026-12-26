@@ -7,12 +7,11 @@ use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::listjob::Job;
 use repriseapp::{App, BTN_LEFT, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::charmap::{self, CharMap, Hit};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::scrollbar::ThumbDrag;
+use reprisekit::controls::scrollbar::RowBar;
 use reprisekit::gridstep::Step;
-use reprisekit::pointer::{Axis, DoubleClick};
+use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
@@ -34,7 +33,7 @@ struct CharMapWindow {
     form: Form,
     grid_focus: bool,
     clicks: DoubleClick<usize>,
-    thumb: ThumbDrag,
+    bar: RowBar,
     elsewhere: Option<Elsewhere>,
 }
 
@@ -58,7 +57,7 @@ impl CharMapWindow {
             glyphs,
             grid_focus: true,
             clicks: DoubleClick::default(),
-            thumb: ThumbDrag::default(),
+            bar: RowBar::default(),
             elsewhere: None,
         }
     }
@@ -236,16 +235,9 @@ impl CharMapWindow {
                         return Reply::redraw();
                     }
                     Some(Hit::Bar(hit)) => {
-                        self.thumb.press(Axis::Vertical, hit);
-                        let (rows, page) = (lay.rows, lay.rows as i64);
-                        match hit {
-                            BarHit::Back => self.map.scroll(-1, rows),
-                            BarHit::Forward => self.map.scroll(1, rows),
-                            BarHit::PageBack => self.map.scroll(-page, rows),
-                            BarHit::PageForward => self.map.scroll(page, rows),
-                            BarHit::Thumb(_) | BarHit::Track => false,
-                        };
-                        return Reply::redraw();
+                        let by = self.bar.press(hit).by(1, lay.rows as i64);
+                        self.map.scroll(by, lay.rows);
+                        return Reply { tick: self.bar.ticking(), ..Reply::redraw() };
                     }
                     None if lay.frame.contains(x, y) => {
                         self.focus_grid();
@@ -254,15 +246,19 @@ impl CharMapWindow {
                     None => {}
                 }
             }
-            PointerInput::Motion { x, y } if self.thumb.holding() => {
+            PointerInput::Motion { x, y } if self.bar.holding() => {
+                self.bar.hover(match charmap::hit(&self.map, &lay, &cm, x, y) {
+                    Some(Hit::Bar(hit)) => Some(hit),
+                    _ => None,
+                });
                 let parts = lay.bar_parts(&self.map, cm.thumb_min);
                 let total = self.map.rows();
-                if let Some(top) = self.thumb.pos(Axis::Vertical, &parts, (x, y), lay.rows, total) {
+                if let Some(top) = self.bar.drag(&parts, (x, y), lay.rows, total) {
                     self.map.scroll_to(top, lay.rows);
                 }
                 return Reply::redraw();
             }
-            PointerInput::Release { button: BTN_LEFT, .. } if self.thumb.release() => {
+            PointerInput::Release { button: BTN_LEFT, .. } if self.bar.release() => {
                 return Reply::redraw();
             }
             PointerInput::Scroll { x, y, rows } if !popup && lay.frame.contains(x, y) => {
@@ -301,6 +297,11 @@ impl App for CharMapWindow {
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
             Event::CloseRequest => Reply::quit(),
             Event::Wake => self.looked(ctx),
+            Event::Tick if self.bar.ticking() => {
+                let by = self.bar.tick(std::time::Instant::now());
+                let moved = self.grid(ctx).is_some_and(|lay| self.map.scroll(by, lay.rows));
+                Reply { redraw: moved, tick: true, ..Reply::none() }
+            }
             _ => match form_input(&mut self.form, &ev, ctx) {
                 Some(e) => self.form_event(e, ctx),
                 None => Reply::none(),

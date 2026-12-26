@@ -337,7 +337,7 @@ impl EmojiPicker {
                 self.pick()
             }
             Hit::Bar(b) => {
-                let rows = self.bar.press(b, ROWS as i64);
+                let rows = self.bar.press(b).by(1, ROWS as i64);
                 self.scroll(rows);
                 Event::None
             }
@@ -362,7 +362,7 @@ impl EmojiPicker {
         let p = self.bar_parts(&lay);
         let on = lay.scrollbar.contains(x, y).then(|| bar_hit(&p, x, y, false));
         self.bar.hover(on);
-        match self.bar.drag(&p, y, ROWS, self.rows()) {
+        match self.bar.drag(&p, (0, y), ROWS, self.rows()) {
             Some(top) if top != self.top => {
                 self.top = top;
                 true

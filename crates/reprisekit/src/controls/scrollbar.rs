@@ -1,13 +1,13 @@
 //! What a press on a scrollbar does, the one model every host scrolls with. A grabbed thumb follows
 //! the pointer along its bar until the release, on the bar or off it. The geometry is
 //! `classic::widgets`'; what lights is [`crate::pointer::Pointer`]'s. A control keeps a
-//! [`ThumbDrag`] next to the position it scrolls, a list scrolled by rows a [`RowBar`], and a page
-//! that shows through a shorter view a [`PageScroll`].
+//! [`ThumbDrag`] next to the position it scrolls, one with a single bar a [`RowBar`], and a page
+//! that shows through a shorter view a [`PageScroll`]. A held arrow steps on its host's ticks.
 
 use std::time::{Duration, Instant};
 
 use crate::classic::widgets::{
-    BarHit, LINE_H, ScrollParts, bar_hit, scrollbar_parts, scrollbar_pos_at,
+    BarHit, LINE_H, ScrollParts, axis_lit, bar_hit, scrollbar_parts, scrollbar_pos_at,
 };
 use crate::pointer::{Axis, Interaction, Lit, Pointer, ScrollHit};
 use crate::raster::Rect;
@@ -15,43 +15,6 @@ use crate::raster::Rect;
 /// From the first tick after the press (a host ticks every 50 ms or so).
 pub const REPEAT_AFTER: Duration = Duration::from_millis(350);
 pub const REPEAT_EVERY: Duration = Duration::from_millis(50);
-
-/// A held arrow's repeat, timed from the first tick after the press.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ArrowRepeat {
-    /// The next step: `Some(None)` from the press until the first tick sets its time.
-    next: Option<Option<Instant>>,
-}
-
-impl ArrowRepeat {
-    pub fn press(&mut self, hit: BarHit) {
-        self.next = matches!(hit, BarHit::Back | BarHit::Forward).then_some(None);
-    }
-
-    pub fn release(&mut self) {
-        self.next = None;
-    }
-
-    pub fn held(&self) -> bool {
-        self.next.is_some()
-    }
-
-    /// A host tick at `now`: true when the held arrow steps now.
-    pub fn due(&mut self, now: Instant) -> bool {
-        match self.next {
-            None => false,
-            Some(None) => {
-                self.next = Some(Some(now + REPEAT_AFTER));
-                false
-            }
-            Some(Some(at)) if now < at => false,
-            Some(Some(_)) => {
-                self.next = Some(Some(now + REPEAT_EVERY));
-                true
-            }
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -103,29 +66,58 @@ pub(crate) fn left_at(p: &ScrollParts, x: i32, grab: i32, visible: i32, total: i
     scrollbar_pos_at(p, x - grab, visible, total, true) as i32
 }
 
-/// The held thumb's bar, and how far from its leading edge it was grabbed.
+/// What the pointer holds of a view's bars: a thumb, which follows it, or an arrow, which repeats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ThumbDrag {
+    /// The thumb's bar, and how far from its leading edge it was grabbed.
     held: Option<(Axis, i32)>,
+    /// The held arrow's next step: `Some(None)` from the press until the first tick sets its time.
+    next: Option<Option<Instant>>,
 }
 
 impl ThumbDrag {
-    /// A press off the thumb lets go of whatever was held.
+    /// A press off the thumb and the arrows lets go of whatever was held.
     pub fn press(&mut self, axis: Axis, hit: BarHit) -> Press {
         self.held = match hit {
             BarHit::Thumb(grab) => Some((axis, grab)),
             _ => None,
         };
+        self.next = matches!(hit, BarHit::Back | BarHit::Forward).then_some(None);
         Press::of(hit)
     }
 
-    /// The release lets go. True when a thumb was held.
+    /// The release lets go. True when a thumb or an arrow was held.
     pub fn release(&mut self) -> bool {
-        self.held.take().is_some()
+        std::mem::take(self) != ThumbDrag::default()
     }
 
+    /// Whether a thumb is held.
     pub fn holding(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// Whether an arrow is held: the host sends [`ThumbDrag::tick`] until the release.
+    pub fn ticking(&self) -> bool {
+        self.next.is_some()
+    }
+
+    /// A host tick at `now`: the arrow to scroll by as if it was pressed again, once the held one
+    /// repeats and while `lit`, the bars' lit part, says that the pointer is on it.
+    pub fn tick(&mut self, now: Instant, lit: Lit<(Axis, ScrollHit)>) -> Option<(Axis, BarHit)> {
+        let next = self.next.as_mut()?;
+        let Some(at) = *next else {
+            *next = Some(now + REPEAT_AFTER);
+            return None;
+        };
+        if now < at {
+            return None;
+        }
+        *next = Some(now + REPEAT_EVERY);
+        match lit? {
+            ((axis, ScrollHit::Back), Interaction::Pressed) => Some((axis, BarHit::Back)),
+            ((axis, ScrollHit::Forward), Interaction::Pressed) => Some((axis, BarHit::Forward)),
+            _ => None,
+        }
     }
 
     /// The pointer's distance from the thumb's leading edge at the press, which a `top_at` takes.
@@ -151,39 +143,23 @@ impl ThumbDrag {
     }
 }
 
-/// The pointer's hold on the vertical bar of a list scrolled by whole rows.
+/// The pointer's hold on a view's only bar, and the part of it that lights.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowBar {
+    axis: Axis,
     drag: ThumbDrag,
-    repeat: ArrowRepeat,
-    /// The held arrow's step in rows, and whether the pointer is on it.
-    arrow: Option<(i64, bool)>,
-    bars: Pointer<ScrollHit>,
+    bars: Pointer<(Axis, ScrollHit)>,
 }
 
 impl RowBar {
-    /// A press on part `hit` of a bar that pages `page` rows: the rows the view scrolls now.
-    pub fn press(&mut self, hit: BarHit, page: i64) -> i64 {
-        self.bars.press(hit.part(), matches!(hit, BarHit::Thumb(_)));
-        self.repeat.press(hit);
-        self.arrow = match hit {
-            BarHit::Back => Some((-1, true)),
-            BarHit::Forward => Some((1, true)),
-            _ => None,
-        };
-        self.drag.press(Axis::Vertical, hit).by(1, page)
+    pub fn press(&mut self, hit: BarHit) -> Press {
+        self.bars.press_bar(hit.part().map(|p| (self.axis, p)));
+        self.drag.press(self.axis, hit)
     }
 
     /// The pointer moved onto `hit` of the bar, `None` off it. True when the lit part changed.
     pub fn hover(&mut self, hit: Option<BarHit>) -> bool {
-        if let Some((step, on)) = &mut self.arrow {
-            *on = match hit {
-                Some(BarHit::Back) => *step < 0,
-                Some(BarHit::Forward) => *step > 0,
-                _ => false,
-            };
-        }
-        self.bars.motion(hit.and_then(BarHit::part))
+        self.bars.motion(hit.and_then(BarHit::part).map(|p| (self.axis, p)))
     }
 
     /// The pointer left the bar's surface. True when the lit part changed.
@@ -192,44 +168,43 @@ impl RowBar {
     }
 
     pub fn lit(&self) -> Lit<ScrollHit> {
-        self.bars.lit()
+        axis_lit(self.bars.lit(), self.axis)
     }
 
-    /// The top row the held thumb asks for with the pointer at `y`; `None` unless it is held.
-    pub fn drag(&self, parts: &ScrollParts, y: i32, visible: usize, total: usize) -> Option<usize> {
-        self.drag.pos(Axis::Vertical, parts, (0, y), visible, total)
+    /// [`ThumbDrag::pos`] on this bar.
+    pub fn drag(
+        &self,
+        parts: &ScrollParts,
+        at: (i32, i32),
+        visible: usize,
+        total: usize,
+    ) -> Option<usize> {
+        self.drag.pos(self.axis, parts, at, visible, total)
     }
 
     /// The held thumb's grab offset, which a list's `top_at` takes.
     pub fn grab(&self) -> Option<i32> {
-        self.drag.grab(Axis::Vertical)
+        self.drag.grab(self.axis)
     }
 
+    /// Whether the thumb or an arrow is held.
     pub fn holding(&self) -> bool {
-        self.drag.holding() || self.repeat.held()
+        self.drag.holding() || self.ticking()
     }
 
     /// Whether an arrow is held: the host ticks [`RowBar::tick`] until the release.
     pub fn ticking(&self) -> bool {
-        self.repeat.held()
+        self.drag.ticking()
     }
 
-    /// The pointer let go. True when the thumb or an arrow was held.
+    /// The pointer let go. True when the thumb or an arrow was held or the lit part changed.
     pub fn release(&mut self) -> bool {
-        let held = self.holding();
-        self.drag.release();
-        self.repeat.release();
-        self.arrow = None;
-        self.bars.release();
-        held
+        self.drag.release() | self.bars.release_bar()
     }
 
-    /// The rows a held arrow steps now: 0 before it repeats or with the pointer off it.
+    /// The lines a held arrow steps now: 0 before it repeats or with the pointer off it.
     pub fn tick(&mut self, now: Instant) -> i64 {
-        match (self.repeat.due(now), self.arrow) {
-            (true, Some((step, true))) => step,
-            _ => 0,
-        }
+        self.drag.tick(now, self.bars.lit()).map_or(0, |(_, hit)| Press::of(hit).by(1, 0))
     }
 }
 
@@ -274,28 +249,19 @@ pub struct PageScroll {
     pub short: i32,
     /// How far the page is scrolled up (left): 0 to the owner's range.
     pub top: i32,
-    horizontal: bool,
-    drag: ThumbDrag,
-    bars: Pointer<ScrollHit>,
-    repeat: ArrowRepeat,
+    pub bar: RowBar,
 }
 
 impl PageScroll {
     /// A page scrolled sideways under a bar along the view's bottom.
     pub fn across() -> PageScroll {
-        PageScroll { horizontal: true, ..PageScroll::default() }
-    }
-
-    fn axis(&self) -> Axis {
-        if self.horizontal { Axis::Horizontal } else { Axis::Vertical }
+        let bar = RowBar { axis: Axis::Horizontal, ..RowBar::default() };
+        PageScroll { bar, ..PageScroll::default() }
     }
 
     /// The top it asks for. A held arrow then repeats on [`PageScroll::tick`].
     pub fn press(&mut self, hit: BarHit, visible: i32) -> i32 {
-        self.bars.press(hit.part(), matches!(hit, BarHit::Thumb(_)));
-        self.repeat.press(hit);
-        let by = self.drag.press(self.axis(), hit);
-        self.top + by.by(LINE_H as i64, visible as i64) as i32
+        self.top + self.bar.press(hit).by(LINE_H as i64, visible as i64) as i32
     }
 
     /// The top the held thumb asks for with the pointer at `at`; `None` unless it is held.
@@ -306,57 +272,20 @@ impl PageScroll {
         visible: i32,
         total: i32,
     ) -> Option<i32> {
-        let pos = self.drag.pos(self.axis(), parts, at, visible as usize, total as usize)?;
+        let pos = self.bar.drag(parts, at, visible as usize, total as usize)?;
         Some(pos as i32)
-    }
-
-    /// The pointer moved onto `hit` of the bar, `None` off it. True when the bar's look changed.
-    pub fn motion(&mut self, hit: Option<BarHit>) -> bool {
-        self.bars.motion(hit.and_then(BarHit::part))
-    }
-
-    pub fn leave(&mut self) -> bool {
-        self.bars.leave()
-    }
-
-    /// The pointer let go: true when a thumb was held or the bar's look changed.
-    pub fn release(&mut self) -> bool {
-        let held = self.drag.release();
-        self.repeat.release();
-        let lit = self.bars.lit();
-        self.bars.release();
-        held || lit != self.bars.lit()
-    }
-
-    pub fn holding(&self) -> bool {
-        self.drag.holding()
-    }
-
-    /// Whether an arrow is held: the host ticks [`PageScroll::tick`] until the release.
-    pub fn ticking(&self) -> bool {
-        self.repeat.held()
     }
 
     /// The top a held arrow asks for once it repeats, while the pointer is on it.
     pub fn tick(&mut self, now: Instant) -> Option<i32> {
-        if !self.repeat.due(now) {
-            return None;
-        }
-        match self.bars.lit() {
-            Some((ScrollHit::Back, Interaction::Pressed)) => Some(self.top - LINE_H),
-            Some((ScrollHit::Forward, Interaction::Pressed)) => Some(self.top + LINE_H),
-            _ => None,
-        }
-    }
-
-    pub fn lit(&self) -> Lit<ScrollHit> {
-        self.bars.lit()
+        let by = self.bar.tick(now) as i32;
+        (by != 0).then_some(self.top + by * LINE_H)
     }
 
     /// The bar's parts in `bar`, over a view `visible` of a page `total` long.
     pub fn parts(&self, bar: Rect, visible: i32, total: i32, thumb_min: i32) -> ScrollParts {
         let (top, visible, total) = (self.top as usize, visible as usize, total as usize);
-        scrollbar_parts(bar, 1, top, visible, total, self.horizontal, thumb_min)
+        scrollbar_parts(bar, 1, top, visible, total, self.bar.axis == Axis::Horizontal, thumb_min)
     }
 
     /// How far to scroll for the span `r` to show in `view` (both top, bottom), its top first.
@@ -386,7 +315,7 @@ mod tests {
     fn a_row_bars_held_arrow_repeats_only_while_the_pointer_is_on_it() {
         let mut b = RowBar::default();
         let t0 = Instant::now();
-        assert_eq!(b.press(BarHit::Forward, 6), 1, "the press steps a row");
+        assert_eq!(b.press(BarHit::Forward).by(1, 6), 1, "the press steps a row");
         assert!(b.holding());
         assert_eq!(b.tick(t0), 0, "the first tick sets the pause");
         assert_eq!(b.tick(t0 + REPEAT_AFTER), 1);
@@ -397,7 +326,7 @@ mod tests {
         assert!(b.release());
         assert!(!b.holding());
         assert_eq!(b.tick(t0 + REPEAT_AFTER + 3 * REPEAT_EVERY), 0);
-        assert_eq!(b.press(BarHit::PageBack, 6), -6, "the track pages");
+        assert_eq!(b.press(BarHit::PageBack).by(1, 6), -6, "the track pages");
         assert!(!b.holding(), "the track holds nothing");
     }
 
@@ -409,7 +338,7 @@ mod tests {
         assert!(!b.hover(Some(BarHit::Forward)), "unchanged");
         assert!(b.leave());
         assert_eq!(b.lit(), None);
-        b.press(BarHit::Thumb(4), 6);
+        b.press(BarHit::Thumb(4)).by(1, 6);
         b.hover(None);
         assert_eq!(
             b.lit(),
@@ -418,7 +347,7 @@ mod tests {
         );
         b.release();
         assert_eq!(b.lit(), None);
-        b.press(BarHit::Back, 6);
+        b.press(BarHit::Back).by(1, 6);
         assert!(b.ticking());
         b.hover(Some(BarHit::PageForward));
         assert_eq!(b.lit(), None, "a held arrow with the pointer off it");
@@ -431,11 +360,11 @@ mod tests {
         let p = bar(0);
         let thumb = p.thumb.unwrap();
         let mut b = RowBar::default();
-        assert_eq!(b.press(bar_hit(&p, 8, thumb.y + 5, false), 6), 0);
-        assert_eq!(b.drag(&p, 500, 6, 20), Some(14), "past the end holds the last page");
-        assert_eq!(b.drag(&p, -500, 6, 20), Some(0));
+        assert_eq!(b.press(bar_hit(&p, 8, thumb.y + 5, false)).by(1, 6), 0);
+        assert_eq!(b.drag(&p, (0, 500), 6, 20), Some(14), "past the end holds the last page");
+        assert_eq!(b.drag(&p, (0, -500), 6, 20), Some(0));
         assert!(b.release());
-        assert_eq!(b.drag(&p, 500, 6, 20), None, "released");
+        assert_eq!(b.drag(&p, (0, 500), 6, 20), None, "released");
     }
 
     #[test]

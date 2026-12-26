@@ -830,3 +830,28 @@ fn a_reader_hears_the_notes_text_field_by_name() {
         .expect("the note's text field");
     assert_eq!(edit.label(), Some("Note text"));
 }
+
+#[test]
+fn a_held_scroll_arrow_goes_on_until_the_release() {
+    let mut ctx = test_ctx();
+    let mut n = Notes::new(None, false);
+    let text = "milk\n".repeat(200);
+    let win = n.add(Saved { id: "1".into(), text, colour: Colour::Yellow, size: None });
+    let sb = n.edit_layout(n.note(win).unwrap(), &ctx).vscroll.expect("200 lines overflow");
+    let (x, y) = (sb.x + 3, sb.bottom() - 3);
+    n.note_mut(win).unwrap().view.top = 0;
+    let top = |n: &Notes| n.note(win).unwrap().view.top;
+    assert!(n.event(win, press(x, y, BTN_LEFT), &mut ctx).tick);
+    assert!(n.event(win, Event::Tick, &mut ctx).tick);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
+    n.event(win, Event::Pointer(PointerInput::Motion { x: x - 60, y }), &mut ctx);
+    n.event(win, Event::Tick, &mut ctx);
+    assert_eq!(top(&n), 1, "off the arrow");
+    n.event(win, Event::Pointer(PointerInput::Motion { x, y }), &mut ctx);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_EVERY);
+    n.event(win, Event::Tick, &mut ctx);
+    assert_eq!(top(&n), 2);
+    let (button, mods) = (BTN_LEFT, Mods::default());
+    n.event(win, Event::Pointer(PointerInput::Release { x, y, button, mods }), &mut ctx);
+    assert!(!n.event(win, Event::Tick, &mut ctx).tick);
+}

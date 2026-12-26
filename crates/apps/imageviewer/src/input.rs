@@ -195,7 +195,8 @@ impl Viewer {
                     self.view.release();
                     return self.full_screen(!self.full);
                 }
-                Reply::redraw_if(self.view.press(x, y, &lay))
+                let moved = self.view.press(x, y, &lay);
+                Reply { redraw: moved, tick: self.view.ticking(), ..Reply::none() }
             }
             PointerInput::Press { x, y, button: BTN_RIGHT, .. }
                 if lay.view.contains(x, y) && self.view.bar_at(&lay, x, y).is_none() =>
@@ -361,6 +362,11 @@ impl Viewer {
                 self.tools.leave();
                 self.command_leave();
                 Reply::redraw()
+            }
+            Event::Tick if self.view.ticking() => {
+                let lay = self.view_layout(ctx);
+                let moved = self.view.tick(std::time::Instant::now(), &lay);
+                Reply { redraw: moved, tick: true, ..Reply::none() }
             }
             Event::Tick => {
                 let scrolled = self.crop_tick(ctx);

@@ -201,7 +201,7 @@ impl ScrollView {
         x: i32,
         y: i32,
     ) -> Option<Moved> {
-        if self.across.holding() {
+        if self.across.bar.grab().is_some() {
             let parts = self.hbar_parts(f, lay.hbar?, thumb_min);
             let (visible, total) = f.hspan();
             let left = self.across.drag(&parts, (x, y), visible, total)?;
@@ -220,26 +220,26 @@ impl ScrollView {
             Some(Hit::Across(h)) => (None, Some(h)),
             None => (None, None),
         };
-        self.down.motion(down) | self.across.motion(across)
+        self.down.bar.hover(down) | self.across.bar.hover(across)
     }
 
     pub fn leave(&mut self) -> bool {
-        self.down.leave() | self.across.leave()
+        self.down.bar.leave() | self.across.bar.leave()
     }
 
     /// The pointer let go: true when a thumb was held or a bar's look changed.
     pub fn release(&mut self) -> bool {
-        self.down.release() | self.across.release()
+        self.down.bar.release() | self.across.bar.release()
     }
 
     /// Whether the pointer holds a thumb or an arrow.
     pub fn holding(&self) -> bool {
-        self.down.holding() || self.across.holding() || self.ticking()
+        self.down.bar.holding() || self.across.bar.holding()
     }
 
     /// Whether an arrow is held: the host sends [`ScrollView::tick`] until it lets go.
     pub fn ticking(&self) -> bool {
-        self.down.ticking() || self.across.ticking()
+        self.down.bar.ticking() || self.across.bar.ticking()
     }
 
     /// A host tick at `now`: a held arrow steps once it repeats, while the pointer is on it.
@@ -264,13 +264,13 @@ impl ScrollView {
     pub fn draw(&self, c: &mut Canvas, p: &Paint, f: &Frame, lay: &Layout) {
         if let Some(bar) = lay.bar {
             let (visible, total) = f.span();
-            let (top, lit) = (self.down.top as usize, self.down.lit());
+            let (top, lit) = (self.down.top as usize, self.down.bar.lit());
             let (visible, total) = (visible as usize, total as usize);
             draw_scrollbar(c, p, bar.scaled(p.s), top, visible, total, lit);
         }
         if let Some(bar) = lay.hbar {
             let (visible, total) = f.hspan();
-            let (left, lit) = (self.across.top as usize, self.across.lit());
+            let (left, lit) = (self.across.top as usize, self.across.bar.lit());
             let (visible, total) = (visible as usize, total as usize);
             draw_hscrollbar(c, p, bar.scaled(p.s), left, visible, total, lit);
         }

@@ -4773,3 +4773,24 @@ mod cropping {
         reprisekit::pins::check_file(&file, &got);
     }
 }
+
+#[test]
+fn a_held_scroll_arrow_goes_on_until_the_release() {
+    use reprisekit::controls::imageview::LINE;
+    let dir = folder(&[("big.bmp", 1200, 900)]);
+    let mut v = opened(dir.path().join("big.bmp"));
+    let mut ctx = test_ctx();
+    ctrl(&mut v, u32::from(b'0'), &mut ctx);
+    let sb = v.view_layout(&ctx).vscroll.expect("taller than the box");
+    let (x, y, button, mods) =
+        (sb.x + 3, sb.bottom() - 3, repriseapp::BTN_LEFT, Default::default());
+    let press = Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods });
+    let from = v.view.top;
+    assert!(v.event(MAIN, press, &mut ctx).tick);
+    assert!(v.event(MAIN, Event::Tick, &mut ctx).tick);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
+    assert!(v.event(MAIN, Event::Tick, &mut ctx).redraw);
+    assert_eq!(v.view.top, from + 2 * LINE);
+    v.event(MAIN, Event::Pointer(PointerInput::Release { x, y, button, mods }), &mut ctx);
+    assert!(!v.event(MAIN, Event::Tick, &mut ctx).tick);
+}

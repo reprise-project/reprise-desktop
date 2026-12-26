@@ -218,7 +218,7 @@ impl ClipHistory {
                 self.selected().map_or(Event::None, Event::Pick)
             }
             Hit::Bar(b) => {
-                let rows = self.bar.press(b, page.into());
+                let rows = self.bar.press(b).by(1, page.into());
                 self.scroll(rows as i32)
             }
             _ => Event::None,

@@ -284,8 +284,9 @@ impl<P: Copy + Eq> Pointer<P> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Axis {
+    #[default]
     Vertical,
     Horizontal,
 }

@@ -575,7 +575,10 @@ impl Light {
                 Light::Body
             ) | (Control::Combo(_), Light::Drop | Light::Field | Light::Bar(_))
                 | (
-                    Control::ListBox { .. } | Control::Tree(_) | Control::IconList(_),
+                    Control::ListBox { .. }
+                        | Control::Tree(_)
+                        | Control::IconList(_)
+                        | Control::Memo(_),
                     Light::Bar(_)
                 )
                 | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))

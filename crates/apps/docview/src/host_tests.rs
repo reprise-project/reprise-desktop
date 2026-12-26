@@ -2883,3 +2883,20 @@ fn a_restored_viewer_opens_its_file_at_the_page_it_showed() {
         assert_eq!(started_with(arg.into()), (arg.into(), None), "{arg}");
     }
 }
+
+#[test]
+fn a_held_scroll_arrow_goes_on_until_the_release() {
+    use reprisekit::controls::imageview::LINE;
+    let (mut v, mut ctx) = shown(&[(612, 792); 4]);
+    let sb = v.frame(&ctx).expect("the pages").lay.vscroll.expect("4 pages overflow");
+    let (x, y, button, mods) = (sb.x + 3, sb.bottom() - 3, repriseapp::BTN_LEFT, Mods::default());
+    let press = Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods });
+    let from = v.pages.top;
+    assert!(v.event(MAIN, press, &mut ctx).tick);
+    assert!(v.event(MAIN, Event::Tick, &mut ctx).tick);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
+    assert!(v.event(MAIN, Event::Tick, &mut ctx).redraw);
+    assert_eq!(v.pages.top, from + 2 * LINE);
+    v.event(MAIN, Event::Pointer(PointerInput::Release { x, y, button, mods }), &mut ctx);
+    assert!(!v.event(MAIN, Event::Tick, &mut ctx).tick);
+}

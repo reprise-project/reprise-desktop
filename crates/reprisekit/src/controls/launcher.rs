@@ -601,7 +601,7 @@ fn glass_scroll(l: &Launcher, theme: &Theme) -> RowScroll {
 /// list moved.
 pub fn bar_press(l: &mut Launcher, theme: &Theme, b: BarHit) -> bool {
     let page = shown(l, theme, &headings(l), l.list.top) as i64;
-    let rows = l.bar.press(b, page) as i32;
+    let rows = l.bar.press(b).by(1, page) as i32;
     rows != 0 && wheel(l, theme, rows)
 }
 
