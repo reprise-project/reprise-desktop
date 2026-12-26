@@ -10,6 +10,7 @@ use reprise_taskmgr_helper::proto::Io;
 use reprisebus::procfile::{COMM_MAX, comm_text};
 use reprisefs::sysinfo::{CpuTimes, parse_cpu};
 
+use crate::details::read::printable;
 use crate::roles::{self, Role};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -121,7 +122,7 @@ pub struct Cmdline {
 
 pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     let s = String::from_utf8_lossy(b);
-    let line = (s.split('\0').filter(|a| !a.is_empty())).collect::<Vec<_>>().join(" ");
+    let line = printable(&(s.split('\0').filter(|a| !a.is_empty())).collect::<Vec<_>>().join(" "));
     let args = args(&s, comm);
     let words: Vec<&str> = (args.first().into_iter())
         .chain(args.iter().skip(1).filter(|a| !a.is_empty()))
@@ -178,10 +179,15 @@ fn split_title(title: &str) -> Vec<&str> {
     words.into_iter().map(|(from, to)| &title[from..to]).collect()
 }
 
-/// The `comm`, or where the kernel cut that short, the longer file name of `argv0` it begins.
+/// The longest file name, in bytes. A process sets its `argv0` to any length.
+const NAME_MAX: usize = 255;
+
+/// The `comm`, or where the kernel cut that short, the longer file name of `argv0` it begins, as
+/// one line: a process picks both, and the End Process question shows them.
 pub fn image_name(comm: &str, argv0: &str) -> String {
     let file = argv0.rsplit('/').next().unwrap_or_default();
-    if cut_to(comm, file) { file.to_string() } else { comm.to_string() }
+    let name = if cut_to(comm, file) { file } else { comm };
+    printable(&name[..name.floor_char_boundary(NAME_MAX)])
 }
 
 /// Whether `comm` is the program `path` names, whole or as the kernel cut it short.
@@ -407,6 +413,7 @@ mod tests {
             Some("file.txt"),
             "an empty argument is passed over"
         );
+        assert_eq!(parse_cmdline(b"sh\0-c\0a\nb\0", "sh").line, "sh -c a\u{fffd}b");
     }
 
     #[test]
@@ -458,6 +465,7 @@ mod tests {
 
     #[test]
     fn a_name_the_kernel_cut_at_15_bytes_reads_whole_from_argv0() {
+        let long = format!("reprise-explore{}", "r".repeat(NAME_MAX));
         for (what, comm, argv0, name) in [
             ("cut", "reprise-explore", "/usr/bin/reprise-explorer", "reprise-explorer"),
             ("cut inside the eighth letter", "програм", "/tmp/программа", "программа"),
@@ -466,6 +474,14 @@ mod tests {
             ("too short in letters of two bytes", "прог", "/tmp/программа", "прог"),
             ("a thread", "Isolated Web Co", "/usr/lib/firefox/firefox", "Isolated Web Co"),
             ("a kernel thread", "kworker/u16:3-e", "", "kworker/u16:3-e"),
+            ("a line break", "a\n\nb", "/tmp/a", "a\u{fffd}\u{fffd}b"),
+            (
+                "a bidi mark",
+                "reprise-explore",
+                "/x/reprise-explore\u{202e}r",
+                "reprise-explore\u{fffd}r",
+            ),
+            ("no file's length", "reprise-explore", &long, &long[..NAME_MAX]),
         ] {
             assert_eq!(image_name(comm, argv0), name, "{what}");
         }
