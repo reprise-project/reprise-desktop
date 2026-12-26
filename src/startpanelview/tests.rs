@@ -693,7 +693,7 @@ fn the_pointer_takes_the_panel_and_the_picture_only() {
     let at = |x: i32, y: i32| Point::from(((x - l.canvas.x) as f64, (y - l.canvas.y) as f64));
     assert!(t(at(0, 0)));
     assert!(t(at(l.panel.width - 1, l.panel.height - 1)));
-    let pic = l.picture.expect("Home shows the picture");
+    let pic = l.rect(Spot::Picture).expect("Home shows the picture");
     assert!(t(at(pic.x + 1, pic.y + 1)), "the picture over the top edge");
     assert!(!t(at(1, -1)), "above the panel beside the picture");
     assert!(!t(at(pic.right(), -1)), "right of the picture");

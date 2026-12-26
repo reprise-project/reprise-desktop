@@ -12,10 +12,7 @@ pub const W: i32 = 411;
 pub const H: i32 = 476;
 pub const JUMP_W: i32 = 491;
 pub const OVERHANG: i32 = 26;
-const PICTURE_FRAME: Rect = Rect::new(304, -OVERHANG, 64, 62);
 
-const PANE: Rect = Rect::new(9, 9, 250, 458);
-const SEARCH_PANE_W: i32 = 393;
 const JUMP_PANE_W: i32 = 473;
 
 const ROW_X: i32 = 11;
@@ -24,18 +21,9 @@ const PROGRAM_TOP: i32 = 10;
 const PROGRAM_H: i32 = 38;
 /// Where the jump-list arrow starts, design px in from the row's left.
 pub const SPLIT_X: i32 = 218;
-const PIN_RULE_H: i32 = 4;
-const PIN_RULE_DOWN: i32 = 2;
 const LEFT_RULE_X: i32 = 20;
 const LEFT_RULE_W: i32 = 232;
 const RULE_H: i32 = 1;
-
-const ALL_RULE_Y: i32 = 391;
-const ALL_PROGRAMS: Rect = Rect::new(ROW_X, 395, ROW_W, 23);
-const SEARCH: Rect = Rect::new(21, 434, super::search::FIELD.0, super::search::FIELD.1);
-const CLEAR: Rect = Rect::new(220, 435, 21, 20);
-const SHUTDOWN: Rect = Rect::new(267, 434, 72, 22);
-const SHUTDOWN_ARROW: Rect = Rect::new(339, 434, 22, 22);
 
 const TREE_TOP: i32 = 10;
 pub const TREE_ROW_H: i32 = 19;
@@ -45,10 +33,8 @@ const TREE_BAR_W: i32 = 16;
 
 const RESULTS_TOP: i32 = 26;
 const HEADER_X: i32 = 17;
-const HEADER_W: i32 = 375;
 pub const HEADER_H: i32 = 21;
 const RESULT_X: i32 = 25;
-const RESULT_W: i32 = 371;
 pub const RESULT_H: i32 = 21;
 pub const GROUP_GAP: i32 = 11;
 
@@ -59,20 +45,15 @@ const JUMP_HEADER_Y: i32 = 12;
 const JUMP_ROW_H: i32 = 22;
 const JUMP_SECTION_GAP: i32 = 6;
 
-const PLACE_X: i32 = 266;
 const PLACE_W: i32 = 138;
 const PLACE_TOP: i32 = 44;
 const PLACE_H: i32 = 33;
 const PLACE_PITCH: i32 = 35;
 const PLACE_PITCH_LEAST: i32 = 22;
 const PLACE_RULE_H: i32 = 3;
-const PLACE_RULE_X: i32 = 274;
-const PLACE_RULE_W: i32 = 124;
 const PLACE_RULE_LINE: i32 = 2;
 
-/// The most the right column narrows at 100% text: the panel's right edge stays 10 px past the Shut down arrow.
-const NARROW_MOST: i32 = 40;
-/// The most the left column narrows past that: the panel stands 320 px wide.
+/// The most the left column narrows past [`Geo::narrow_most`]: the panel stands 320 px wide.
 const SHIFT_MOST: i32 = 51;
 
 /// At 100% text, design px.
@@ -99,6 +80,7 @@ struct Geo {
     place_w: i32,
     place_rule_x: i32,
     place_rule_w: i32,
+    /// The most the right column narrows: its edge stays 10 px past the Shut down arrow on Glass.
     narrow_most: i32,
 }
 
@@ -106,25 +88,25 @@ const GLASS: Geo = Geo {
     w: W,
     h: H,
     overhang: OVERHANG,
-    picture_frame: PICTURE_FRAME,
-    pane: PANE,
-    pin_rule_h: PIN_RULE_H,
-    pin_rule_down: PIN_RULE_DOWN,
-    all_rule_y: ALL_RULE_Y,
-    all_programs: ALL_PROGRAMS,
-    search: SEARCH,
-    clear: CLEAR,
-    shutdown: SHUTDOWN,
+    picture_frame: Rect::new(304, -OVERHANG, 64, 62),
+    pane: Rect::new(9, 9, 250, 458),
+    pin_rule_h: 4,
+    pin_rule_down: 2,
+    all_rule_y: 391,
+    all_programs: Rect::new(ROW_X, 395, ROW_W, 23),
+    search: Rect::new(21, 434, super::search::FIELD.0, super::search::FIELD.1),
+    clear: Rect::new(220, 435, 21, 20),
+    shutdown: Rect::new(267, 434, 72, 22),
     lock: None,
-    shutdown_arrow: SHUTDOWN_ARROW,
-    search_pane_w: SEARCH_PANE_W,
-    header_w: HEADER_W,
-    result_w: RESULT_W,
-    place_x: PLACE_X,
+    shutdown_arrow: Rect::new(339, 434, 22, 22),
+    search_pane_w: 393,
+    header_w: 375,
+    result_w: 371,
+    place_x: 266,
     place_w: PLACE_W,
-    place_rule_x: PLACE_RULE_X,
-    place_rule_w: PLACE_RULE_W,
-    narrow_most: NARROW_MOST,
+    place_rule_x: 274,
+    place_rule_w: 124,
+    narrow_most: 40,
 };
 
 const ONYX_OVERHANG: i32 = 24;
@@ -195,7 +177,6 @@ pub struct Layout {
     pub spots: Vec<(Spot, Rect)>,
     pub rules: Vec<Rect>,
     pub headers: Vec<(usize, Rect)>,
-    pub picture: Option<Rect>,
     pub tree_bar: Option<Rect>,
     pub scale: i32,
 }
@@ -210,7 +191,6 @@ impl Layout {
             spots: self.spots.iter().map(|&(k, r)| (k, r.scaled(s))).collect(),
             rules: self.rules.iter().map(|r| r.scaled(s)).collect(),
             headers: self.headers.iter().map(|&(g, r)| (g, r.scaled(s))).collect(),
-            picture: self.picture.map(|r| r.scaled(s)),
             tree_bar: self.tree_bar.map(|r| r.scaled(s)),
             scale: self.scale * s,
         }
@@ -477,7 +457,7 @@ pub fn layout(p: &StartPanel) -> Layout {
         })
         .collect();
     let panel = u.rect(l.panel);
-    let picture = l.picture.map(kept);
+    let picture = l.rect(Spot::Picture).map(kept);
     Layout {
         panel,
         canvas: picture.map_or(panel, |r| panel.union(&r)),
@@ -486,7 +466,6 @@ pub fn layout(p: &StartPanel) -> Layout {
         spots,
         rules,
         headers: l.headers.iter().map(|&(g, r)| (g, u.rect(r))).collect(),
-        picture,
         tree_bar,
         scale: l.scale,
     }
@@ -619,18 +598,7 @@ fn layout_100(p: &StartPanel) -> Layout {
     spots.push((Spot::ShutdownArrow, down(left(at.shutdown_arrow, shift), g)));
 
     let canvas = picture.map_or(panel, |r| panel.union(&r));
-    Layout {
-        panel,
-        canvas,
-        pane,
-        jump_pane: jump,
-        spots,
-        rules,
-        headers,
-        picture,
-        tree_bar,
-        scale: 1,
-    }
+    Layout { panel, canvas, pane, jump_pane: jump, spots, rules, headers, tree_bar, scale: 1 }
 }
 
 #[cfg(test)]
@@ -701,7 +669,7 @@ mod tests {
             (2 * (H - 4 * PROGRAM_H), 6),
             "at 200% four rows come off a 700 px room"
         );
-        assert_eq!(l.picture.unwrap().y, -OVERHANG, "the picture keeps its overhang");
+        assert_eq!(l.rect(Spot::Picture).unwrap().y, -OVERHANG, "the picture keeps its overhang");
 
         p.room = Some((1024, 10));
         assert_eq!(programs_shown(&p), 1, "one row always stays");
@@ -864,7 +832,7 @@ mod tests {
         assert_eq!((place.x, place.width), (266, 127), "7 px short of the edge");
         let rule = l.rules.iter().find(|r| r.x == 274).unwrap();
         assert_eq!(rule.width, 113);
-        assert_eq!(l.picture, Some(Rect::new(299, -OVERHANG, 64, 62)));
+        assert_eq!(l.rect(Spot::Picture), Some(Rect::new(299, -OVERHANG, 64, 62)));
         assert_eq!(l.canvas.right(), 400, "the picture stays inside");
         assert_eq!(l.rect(Spot::ShutdownArrow).unwrap().right(), 361, "Shut down stays put");
 
@@ -896,7 +864,7 @@ mod tests {
         let l = layout(&p);
         assert_eq!(l.pane.right(), 402);
         assert_eq!(l.rect(Spot::Place(0)), None);
-        assert_eq!(l.picture, None);
+        assert_eq!(l.rect(Spot::Picture), None);
         assert_eq!(l.rect(Spot::AllPrograms), None);
         assert_eq!(l.rect(Spot::SeeMore), Some(Rect::new(11, 395, 389, 23)));
         assert!(l.rules.contains(&Rect::new(20, 391, 375, 1)), "a rule over See more results");
@@ -1060,7 +1028,7 @@ mod tests {
         );
         assert_eq!(l.rect(Spot::SeeMore).map(|r| r.width), Some(246));
         assert!(l.rect(Spot::Place(3)).is_some(), "the places stay");
-        assert!(l.picture.is_some(), "the picture stays");
+        assert!(l.rect(Spot::Picture).is_some(), "the picture stays");
     }
 
     #[test]
