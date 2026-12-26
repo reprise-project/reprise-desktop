@@ -109,9 +109,7 @@ fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> Ope
 
 struct Choose {
     input: Input,
-    apps: Vec<AppEntry>,
     ow: OpenWith,
-    default: Option<DesktopId>,
     icon: Option<Canvas>,
     row_icons: Vec<Option<Canvas>>,
     /// The edge `row_icons` are loaded at, which grows with the text.
@@ -141,24 +139,19 @@ impl Choose {
             .collect();
     }
 
-    fn apply_updates(&mut self) {
-        let docs = std::mem::take(&mut *self.pending.lock().unwrap());
+    /// `docs` name programs of `apps`, and `default` opens the type.
+    fn apply_updates(&mut self, docs: Vec<String>, apps: &[AppEntry], default: Option<&DesktopId>) {
         for doc in docs {
             match toml::from_str::<Update>(&doc) {
                 Ok(u) => {
-                    let (rec, oth) = group(
-                        &u.choices,
-                        &self.apps,
-                        self.input.content_type.as_deref(),
-                        self.default.as_ref(),
-                    );
+                    let mime = self.input.content_type.as_deref();
+                    let (rec, oth) = group(&u.choices, apps, mime, default);
                     self.input.choices = u.choices;
                     self.ow.set_programs(rec, oth);
                 }
                 Err(e) => log::warn!("appchoose update: {e}"),
             }
         }
-        self.resolve_icons(self.row_px);
     }
 
     /// OK on `id`: with the box ticked it becomes the type's default program, then it is the
@@ -221,7 +214,14 @@ impl App for Choose {
             }
             _ if self.picked => return Reply::none(),
             Event::Wake => {
-                self.apply_updates();
+                let docs = std::mem::take(&mut *self.pending.lock().unwrap());
+                // An update comes as a program is installed or removed.
+                if !docs.is_empty() {
+                    let (apps, default) = installed(self.input.content_type.as_deref());
+                    self.apply_updates(docs, &apps, default.as_ref());
+                    self.icons = dialog::icons();
+                }
+                self.resolve_icons(self.row_px);
                 return Reply::redraw();
             }
             ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
@@ -289,6 +289,14 @@ impl repriseapp::Extended for Choose {
     }
 }
 
+/// Every program, and the one that opens `mime`.
+fn installed(mime: Option<&str>) -> (Vec<AppEntry>, Option<DesktopId>) {
+    let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let default = mime.and_then(|m| reprisefs::props::default_app(m, &apps));
+    let default = default.map(|i| apps[i].id.clone());
+    (apps, default)
+}
+
 pub fn run_dialog() {
     let mut docs = dialog::docs(std::io::BufReader::new(std::io::stdin()));
     let Some(input) = docs.next().and_then(|d| {
@@ -296,21 +304,14 @@ pub fn run_dialog() {
     }) else {
         return;
     };
-    let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let (apps, default) = installed(input.content_type.as_deref());
     let mut icons = dialog::icons();
     let icon = icons.get(openwith::ICON, dialog::ICON_PX);
-    let default = input
-        .content_type
-        .as_deref()
-        .and_then(|m| reprisefs::props::default_app(m, &apps))
-        .map(|i| apps[i].id.clone());
     let ow = chooser(&input, &apps, default.as_ref());
     let out = Arc::new(Mutex::new(Output::default()));
     let mut app = Choose {
         input,
-        apps,
         ow,
-        default,
         icon,
         row_icons: Vec::new(),
         row_px: 0,
@@ -342,9 +343,7 @@ mod tests {
     fn choose(input: Input, apps: Vec<AppEntry>) -> Choose {
         Choose {
             ow: chooser(&input, &apps, None),
-            default: None,
             input,
-            apps,
             icon: None,
             row_icons: Vec::new(),
             row_px: 0,
@@ -475,16 +474,14 @@ mod tests {
             last_choice: Some("zed".into()),
             ..Default::default()
         };
-        let mut app = choose(input, apps);
+        let mut app = choose(input, apps.clone());
         let update = Update { choices: vec!["vim".into(), "zed".into(), "ark".into()] };
-        app.pending.lock().unwrap().push(toml::to_string(&update).unwrap());
-        app.apply_updates();
+        let now = [&apps[..], &[e("ark.desktop", "Ark", &["text/plain"])]].concat();
+        app.apply_updates(vec![toml::to_string(&update).unwrap()], &now, None);
         let names: Vec<&str> = app.ow.list.rows.iter().map(|r| r.label()).collect();
-        assert_eq!(names, [&openwith::recommended(), "Vim", &openwith::others(), "ark", "Zed"]);
+        assert_eq!(names, [&openwith::recommended(), "Ark", "Vim", &openwith::others(), "Zed"]);
         assert_eq!(app.ow.chosen().map(|p| p.id.as_str()), Some("zed"));
         assert_eq!(app.input.choices, update.choices);
-        assert_eq!(app.row_icons.len(), 5, "one icon slot per row");
-        assert!(app.pending.lock().unwrap().is_empty());
     }
 
     #[test]
