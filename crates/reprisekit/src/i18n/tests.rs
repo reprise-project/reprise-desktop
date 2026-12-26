@@ -170,7 +170,8 @@ fn the_locale_comes_from_language_then_the_message_locale() {
     assert_eq!(got, [lang("fr"), lang("de"), lang("pt-BR")]);
     let got = requested(env_of(&[("LC_MESSAGES", "de_AT@euro"), ("LANG", "en_US.UTF-8")]));
     assert_eq!(got, [lang("de-AT")]);
-    let got = requested(env_of(&[("LC_ALL", "C.UTF-8"), ("LANGUAGE", "de")]));
+    let c = [("LC_ALL", "C.UTF-8"), ("LC_MESSAGES", "de_DE"), ("LANGUAGE", "de")];
+    let got = requested(env_of(&c));
     assert_eq!(got, [lang("en")], "a C locale silences LANGUAGE");
     assert!(requested(env_of(&[])).is_empty());
 }

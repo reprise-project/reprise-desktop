@@ -684,8 +684,7 @@ pub fn requested(env: impl Fn(&str) -> Option<String>) -> Vec<LanguageIdentifier
 /// The message locales as written (`de_AT.UTF-8@euro`): `LANGUAGE`'s list, then the message locale.
 /// As in gettext, a `C` or `POSIX` locale silences `LANGUAGE` and is the only one.
 pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|n| env(n));
-    let Some(locale) = locale else {
+    let Some(locale) = message_locale_in(&env) else {
         return Vec::new();
     };
     if is_posix(&locale) {
@@ -693,6 +692,16 @@ pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
     }
     let list = env("LANGUAGE").unwrap_or_default();
     (list.split(':')).filter(|l| !l.is_empty()).map(str::to_string).chain([locale]).collect()
+}
+
+fn message_locale_in(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|n| env(n))
+}
+
+/// This process's as written, for a service that words its messages by it: `LANGUAGE` may name one
+/// that is not installed.
+pub fn message_locale() -> Option<String> {
+    message_locale_in(env)
 }
 
 /// This process's, read once.

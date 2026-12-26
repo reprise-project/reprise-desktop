@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::dialog::User;
+use crate::taskmgr::MESSAGE_MAX;
 use zbus::OwnedVariant;
 use zbus::message::Header;
 use zbus_polkit::policykit1::Subject;
@@ -157,6 +158,17 @@ fn image_message(action_id: &str, purpose: Purpose) -> Option<String> {
     (action_id == IMAGE_ACTION).then(|| crate::tr!("polkit-disk-image", own = own))
 }
 
+/// Polkit's own `message` on one line of at most [`MESSAGE_MAX`] characters: part of it may be the
+/// asking program's. Characters without a shape stay, as some scripts spell with them.
+fn paragraph(message: &str) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let mut line = message.replace(breaks, " ");
+    if let Some((end, _)) = line.char_indices().nth(MESSAGE_MAX) {
+        line.replace_range(end.., "...");
+    }
+    line
+}
+
 pub struct Request {
     pub cookie: String,
     pub message: String,
@@ -265,11 +277,11 @@ type Dismissals = Arc<Mutex<Dismissed>>;
 /// pid: one already on its way from the service when the program withdrew.
 const WITHDRAWN_FOR: Duration = Duration::from_secs(3);
 
-/// The requests under way, each cookie with the pid polkitd names as its subject, and the pids
-/// that withdrew their prompts, with when.
+/// The requests under way, each cookie with the pid polkitd names as its subject, if any, and the
+/// pids that withdrew their prompts, with when.
 #[derive(Default)]
 struct Requests {
-    open: Vec<(String, u32)>,
+    open: Vec<(String, Option<u32>)>,
     withdrawn: Vec<(u32, Instant)>,
 }
 
@@ -279,10 +291,10 @@ struct Open(Arc<Mutex<Requests>>);
 impl Open {
     /// Registers request `cookie` for `pid` from its start, before its prompt opens; None when
     /// `pid` withdrew its prompts within [`WITHDRAWN_FOR`] of `now`.
-    fn add(&self, cookie: &str, pid: u32, now: Instant) -> Option<Entry> {
+    fn add(&self, cookie: &str, pid: Option<u32>, now: Instant) -> Option<Entry> {
         let mut r = lock(&self.0);
         r.withdrawn.retain(|(_, at)| now.saturating_duration_since(*at) < WITHDRAWN_FOR);
-        if r.withdrawn.iter().any(|(p, _)| *p == pid) {
+        if r.withdrawn.iter().any(|(p, _)| Some(*p) == pid) {
             return None;
         }
         r.open.push((cookie.to_string(), pid));
@@ -300,6 +312,14 @@ impl Open {
         open
     }
 
+    /// Ends the requests whose cookie is `gone`, then runs `cancel` for their prompts. Under the
+    /// lock, so one still on its way opens no prompt after it.
+    fn cancel(&self, gone: impl Fn(&str) -> bool, cancel: impl FnOnce()) {
+        let mut r = lock(&self.0);
+        r.open.retain(|(c, _)| !gone(c));
+        cancel();
+    }
+
     /// Withdraws `pid`'s requests, running `cancel` on each open one's cookie, and when `marked`
     /// at that instant also those that arrive within [`WITHDRAWN_FOR`]. The number withdrawn.
     fn withdraw(&self, pid: u32, marked: Option<Instant>, cancel: impl Fn(String)) -> usize {
@@ -309,7 +329,7 @@ impl Open {
         }
         let mut n = 0;
         r.open.retain(|(c, p)| {
-            let mine = *p == pid;
+            let mine = *p == Some(pid);
             if mine {
                 cancel(c.clone());
                 n += 1;
@@ -360,16 +380,13 @@ impl Agent {
             log::warn!("refusing {action_id}: its subject is the agent itself");
             return Err(Error::Failed("the subject is the agent itself".into()));
         }
-        let entry = match pid.map(|pid| self.open.add(cookie, pid, Instant::now())) {
-            Some(None) => {
-                log::info!("{action_id}: its program withdrew its prompts");
-                // A retry from a session end cancelled meanwhile then comes back without a box.
-                if let Some(pid) = pid {
-                    lock(&self.dismissed).record(pid, Instant::now());
-                }
-                return Err(Error::Cancelled("withdrawn".into()));
+        let Some(entry) = self.open.add(cookie, pid, Instant::now()) else {
+            log::info!("{action_id}: its program withdrew its prompts");
+            // A retry from a session end cancelled meanwhile then comes back without a box.
+            if let Some(pid) = pid {
+                lock(&self.dismissed).record(pid, Instant::now());
             }
-            entry => entry.flatten(),
+            return Err(Error::Cancelled("withdrawn".into()));
         };
         // polkitd names the subject by pid alone, so there is no start time to pin it with.
         let cgroup =
@@ -412,7 +429,7 @@ impl Agent {
             cookie: cookie.to_string(),
             message: shown
                 .or_else(|| image_message(action_id, purpose))
-                .unwrap_or_else(|| message.to_string()),
+                .unwrap_or_else(|| paragraph(message)),
             purpose,
             users,
             selected,
@@ -420,14 +437,7 @@ impl Agent {
             done,
         };
         let begin = || self.poster.post(Msg::Begin(request));
-        let posted = match entry {
-            Some(_) => self.open.post_unless_withdrawn(cookie, begin),
-            None => {
-                begin();
-                true
-            }
-        };
-        if !posted {
+        if !self.open.post_unless_withdrawn(cookie, begin) {
             return Err(Error::Cancelled("withdrawn".into()));
         }
         let outcome = wait.recv().await;
@@ -452,7 +462,7 @@ impl Agent {
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
         check_caller(conn, &hdr).await?;
-        self.poster.post(Msg::Cancel(cookie.to_string()));
+        self.open.cancel(|c| c == cookie, || self.poster.post(Msg::Cancel(cookie.to_string())));
         Ok(())
     }
 }
@@ -617,7 +627,8 @@ async fn run(poster: repriseapp::Poster<Msg>, ready: Sender<bool>) {
             return;
         }
     };
-    let agent = Agent { poster: poster.clone(), dismissed, open, session: session.clone() };
+    let agent =
+        Agent { poster: poster.clone(), dismissed, open: open.clone(), session: session.clone() };
     if let Err(e) = conn.object_server().at(PATH, agent).await {
         log::warn!("cannot serve the agent: {e}");
         let _ = ready.send(false);
@@ -625,8 +636,8 @@ async fn run(poster: repriseapp::Poster<Msg>, ready: Sender<bool>) {
     }
     let authority = zbus_polkit::policykit1::AuthorityProxy::new(&conn).await;
     let authority = authority.expect("constant names");
-    let locale = std::env::var("LANG").unwrap_or_else(|_| "C".into());
-    keep_registered(authority.inner(), &session, &locale, ready, &poster).await;
+    let locale = reprisekit::i18n::message_locale().unwrap_or_else(|| "C".into());
+    keep_registered(authority.inner(), &session, &locale, ready, &open, &poster).await;
 }
 
 /// Registers [`PATH`] as the agent for `session` with whichever polkitd owns the authority.
@@ -647,6 +658,7 @@ async fn keep_registered(
     session: &str,
     locale: &str,
     ready: Sender<bool>,
+    open: &Open,
     poster: &repriseapp::Poster<Msg>,
 ) {
     use futures_util::StreamExt;
@@ -667,7 +679,7 @@ async fn keep_registered(
     log::info!("registered as the polkit agent for session {session}");
     let _ = ready.send(true);
     while let Some(owner) = owners.next().await {
-        poster.post(Msg::CancelAll);
+        open.cancel(|_| true, || poster.post(Msg::CancelAll));
         if owner.is_none() {
             continue;
         }
@@ -799,6 +811,19 @@ mod tests {
     }
 
     #[test]
+    fn polkits_own_message_is_one_bounded_line_with_its_joiners() {
+        let long = "a".repeat(MESSAGE_MAX);
+        for (message, shown) in [
+            ("Run `x'\n\nReprise needs\u{2028}it\u{2029}.\u{1b}", "Run `x'  Reprise needs it . "),
+            ("\u{d15}\u{d7b}\u{200d}", "\u{d15}\u{d7b}\u{200d}"),
+            (long.as_str(), long.as_str()),
+            (&format!("{long}b"), &format!("{long}...")),
+        ] {
+            assert_eq!(paragraph(message), shown);
+        }
+    }
+
+    #[test]
     fn a_dismissal_is_answered_once_for_its_own_pid_within_the_ttl() {
         let t0 = Instant::now();
         let mut d = Dismissed::default();
@@ -812,16 +837,27 @@ mod tests {
 
     #[test]
     fn a_request_withdrawn_before_its_prompt_opens_never_opens() {
-        let open = Open::default();
         let t0 = Instant::now();
-        let entry = open.add("c", 10, t0).expect("nothing withdrawn yet");
-        let cancelled = std::cell::RefCell::new(Vec::new());
-        let n = open.withdraw(10, None, |c| cancelled.borrow_mut().push(c));
-        assert_eq!((n, cancelled.take()), (1, vec!["c".to_string()]));
-        let mut opened = false;
-        assert!(!open.post_unless_withdrawn("c", || opened = true));
-        assert!(!opened, "the prompt does not open after its user lookup");
-        drop(entry);
+        let by_program = |open: &Open| {
+            let cancelled = std::cell::RefCell::new(Vec::new());
+            let n = open.withdraw(10, None, |c| cancelled.borrow_mut().push(c));
+            assert_eq!((n, cancelled.take()), (1, vec!["c".to_string()]));
+        };
+        let by_polkitd = |open: &Open| open.cancel(|c| c == "c", || ());
+        for (pid, withdraw) in [
+            (Some(10), &by_program as &dyn Fn(&Open)),
+            (Some(10), &by_polkitd),
+            (None, &by_polkitd),
+        ] {
+            let open = Open::default();
+            let _entry = open.add("c", pid, t0).expect("nothing withdrawn yet");
+            let _other = open.add("other", Some(20), t0).expect("nothing withdrawn yet");
+            withdraw(&open);
+            let mut opened = false;
+            assert!(!open.post_unless_withdrawn("c", || opened = true));
+            assert!(!opened, "the prompt does not open after its user lookup");
+            assert!(open.post_unless_withdrawn("other", || ()));
+        }
     }
 
     #[test]
@@ -829,13 +865,13 @@ mod tests {
         let open = Open::default();
         let t0 = Instant::now();
         assert_eq!(open.withdraw(10, None, |_| ()), 0, "nothing open yet");
-        let retry = open.add("retry", 10, t0).expect("a plain withdrawal marks nothing");
+        let retry = open.add("retry", Some(10), t0).expect("a plain withdrawal marks nothing");
         drop(retry);
         assert_eq!(open.withdraw(10, Some(t0), |_| ()), 0, "the session ends");
-        assert!(open.add("late", 10, t0 + Duration::from_secs(1)).is_none());
-        assert!(open.add("other", 20, t0).is_some(), "another program's");
+        assert!(open.add("late", Some(10), t0 + Duration::from_secs(1)).is_none());
+        assert!(open.add("other", Some(20), t0).is_some(), "another program's");
         let after = t0 + WITHDRAWN_FOR;
-        let entry = open.add("next", 10, after).expect("a later request opens");
+        let entry = open.add("next", Some(10), after).expect("a later request opens");
         assert!(open.post_unless_withdrawn("next", || ()));
         drop(entry);
         assert!(!open.post_unless_withdrawn("next", || ()), "ended requests leave");
@@ -971,7 +1007,7 @@ mod tests {
         }
 
         fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
-            seen.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what}"))
+            seen.recv_timeout(reprisebus::testbus::CEILING).unwrap_or_else(|_| panic!("{what}"))
         }
 
         #[test]
@@ -982,16 +1018,20 @@ mod tests {
             let address = bus.1.clone();
             let (ready_tx, ready) = channel();
             let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
+            let open = super::super::Open::default();
+            let _dying = open.add("dying", None, std::time::Instant::now());
+            let held = open.clone();
             std::thread::spawn(move || {
                 zbus::block_on(async {
                     let conn = connect(&address).await;
                     let authority =
                         zbus_polkit::policykit1::AuthorityProxy::new(&conn).await.unwrap();
                     let (session, locale) = ("7", "de_DE.UTF-8");
-                    keep_registered(authority.inner(), session, locale, ready_tx, &poster).await;
+                    let authority = authority.inner();
+                    keep_registered(authority, session, locale, ready_tx, &held, &poster).await;
                 })
             });
-            assert_eq!(ready.recv_timeout(Duration::from_secs(5)), Ok(true));
+            assert_eq!(ready.recv_timeout(reprisebus::testbus::CEILING), Ok(true));
             let expected = (
                 "unix-session".to_string(),
                 "7".to_string(),
@@ -1003,11 +1043,12 @@ mod tests {
             assert!(msgs.try_recv().is_err(), "nothing is cancelled at start");
 
             zbus::block_on(first.close()).unwrap();
-            let left = msgs.recv_timeout(Duration::from_secs(5));
+            let left = msgs.recv_timeout(reprisebus::testbus::CEILING);
             assert!(
                 matches!(left, Ok(super::super::Msg::CancelAll)),
                 "the requests of the polkitd that left are cancelled"
             );
+            assert!(!open.post_unless_withdrawn("dying", || ()), "one on its way opens nothing");
             let _second = zbus::block_on(polkitd(&bus.1, seen_tx));
             assert_eq!(next(&seen, "registered with the new owner"), expected);
             assert!(
@@ -1017,14 +1058,42 @@ mod tests {
         }
 
         #[test]
+        fn a_request_that_polkitd_cancels_opens_no_prompt_and_nobody_else_can_cancel_it() {
+            let bus = bus();
+            let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::waker());
+            let open = super::super::Open::default();
+            let _entry = open.add("c", None, std::time::Instant::now());
+            let agent = super::super::Agent {
+                poster,
+                dismissed: Default::default(),
+                open: open.clone(),
+                session: "7".into(),
+            };
+            zbus::block_on(async {
+                let conn = connect(&bus.1).await;
+                reprisebus::testbus::serve(&conn, PATH, agent).await;
+                let polkitd = connect(&bus.1).await;
+                polkitd.request_name(NAME).await.unwrap();
+                let stranger = connect(&bus.1).await;
+                for (from, cancels) in [(&stranger, false), (&polkitd, true)] {
+                    let iface = Some("org.freedesktop.PolicyKit1.AuthenticationAgent");
+                    let to = conn.unique_name().map(|n| n.as_str());
+                    let call = from.call_method(to, PATH, iface, "CancelAuthentication", &("c",));
+                    assert_eq!(call.await.is_ok(), cancels);
+                    assert_eq!(open.post_unless_withdrawn("c", || ()), !cancels);
+                }
+            });
+        }
+
+        #[test]
         fn a_program_withdraws_its_own_open_prompts_and_no_other_programs() {
             let bus = bus();
             let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
             let open = super::super::Open::default();
             let me = std::process::id();
             let now = std::time::Instant::now();
-            let _mine = open.add("mine", me, now);
-            let _theirs = open.add("theirs", me + 1, now);
+            let _mine = open.add("mine", Some(me), now);
+            let _theirs = open.add("theirs", Some(me + 1), now);
             let iface = super::super::DismissalsIface {
                 dismissed: Default::default(),
                 open: open.clone(),
