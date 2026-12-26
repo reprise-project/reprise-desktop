@@ -27,6 +27,7 @@ pub mod toolbar;
 pub mod tooltip;
 pub mod trackbar;
 
+use crate::classic::widgets::RingInk;
 use crate::look::Paint;
 use crate::pointer::Interaction;
 use crate::style::{Part, State, Style};
@@ -34,6 +35,18 @@ use crate::theme::Color;
 
 pub(crate) fn disabled_ink(st: &Style, part: Part, p: &Paint) -> Color {
     st.text_color(part, State::Disabled).unwrap_or(p.cs.gray_text)
+}
+
+/// Relative luminance above which a label is light, so the face under it is dark.
+const LIGHT_INK: f64 = 0.18;
+
+/// The dots of a focus ring round a `label` ink. High Contrast dots stay a scheme colour, and XOR
+/// would leave them dark on a dark face.
+pub(crate) fn ring_ink(st: &Style, p: &Paint, label: Color) -> RingInk {
+    match st.high_contrast || label.luminance() > LIGHT_INK {
+        true => RingInk::Solid(label),
+        false => RingInk::Xor(p.cs.button_face),
+    }
 }
 
 pub(crate) fn state(enabled: bool, ptr: Interaction) -> State {
