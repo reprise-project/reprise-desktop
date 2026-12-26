@@ -33,8 +33,9 @@ pub(super) fn draw_start_pill(
     let label = Rect::new(st.x + x, st.y, (st.width - x).max(0), st.height);
     let spec = &style.start_text;
     let start_size = spec.size_in(start_text) * s as u32;
+    let word = tr!("blue-taskbar-start");
     let labelled = st.width >= style.metrics.start_button_width * s
-        || !start_text.cuts("start", label.width, spec.bold, start_size);
+        || !start_text.cuts(&word, label.width, spec.bold, start_size);
     let flag_x = match labelled {
         true => st.x + 10 * s,
         false => st.x + (st.width - flag) / 2,
@@ -65,7 +66,7 @@ pub(super) fn draw_start_pill(
     let (w, h) = scratch.device_size();
     let inner = Rect::new(reach, reach, label.width, label.height);
     let mut coverage = scratch.ink_coverage(|c, white| {
-        start_text.draw(c, inner, "start", spec.bold, white, Align::Left, start_size);
+        start_text.draw(c, inner, &word, spec.bold, white, Align::Left, start_size);
     });
     spec.weigh(&mut coverage);
     let (w, h) = (w as usize, h as usize);
