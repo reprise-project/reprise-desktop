@@ -5,15 +5,14 @@
 use crate::choices;
 use crate::dialog;
 use crate::filechooser::{Input, Kind, Output, save_files_paths};
-use repriseapp::filedlg::{Host, Resolved, Step, save_file, taken};
+use repriseapp::filedlg::{Driven, Host, Resolved, Routed, save_file, taken};
 use repriseapp::keys::armed;
 use repriseapp::oneshot::{MsgBox, Outcome};
 use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
+use reprisefs::listing::Item;
 use reprisefs::mimetree::MimeTree;
 use reprisekit::access::Tree;
-use reprisekit::controls::filedlg::{
-    self, CLIENT, DlgMode, Event as FileEvent, Fields, FileDlg, FolderId,
-};
+use reprisekit::controls::filedlg::{self, CLIENT, DlgMode, Fields, FileDlg, FolderId};
 use reprisekit::controls::form::{self, Arm};
 
 use reprisekit::raster::Canvas;
@@ -80,6 +79,13 @@ fn decide(
     }
 }
 
+/// The files that the Files of type row picked in `dlg` shows.
+fn keep(input: &Input, dlg: &FileDlg) -> impl Fn(&Item) -> bool + Clone + Send + 'static + use<> {
+    let f = input.filters.get(dlg.filter()).cloned();
+    let tree = MimeTree::shared();
+    move |i| f.as_ref().is_none_or(|f| crate::filters::keeps(f, i, &tree))
+}
+
 struct Pick {
     input: Input,
     kind: Kind,
@@ -93,19 +99,6 @@ struct Pick {
 }
 
 impl Pick {
-    fn keep_owned(&self) -> impl Fn(&reprisefs::listing::Item) -> bool + Clone + Send + 'static {
-        let f = self.input.filters.get(self.dlg.filter()).cloned();
-        let tree = MimeTree::shared();
-        move |i: &reprisefs::listing::Item| {
-            f.as_ref().is_none_or(|f| crate::filters::keeps(f, i, &tree))
-        }
-    }
-
-    fn list(&mut self, id: FolderId, ctx: &mut Ctx) {
-        let keep = self.keep_owned();
-        self.host.list(&mut self.dlg, id, &mut ctx.icons, &keep);
-    }
-
     fn finish(&mut self, paths: Vec<PathBuf>) -> Reply {
         let dir = match self.input.folder_mode {
             true => paths.first().map(PathBuf::as_path),
@@ -160,7 +153,8 @@ impl Pick {
         match decision {
             Decision::Done(p) => self.finish(p),
             Decision::Navigate(id) => {
-                self.list(id, ctx);
+                let keep = keep(&self.input, &self.dlg);
+                self.host.list(&mut self.dlg, id, &mut ctx.icons, &keep);
                 self.dlg.clear_file_name();
                 Reply::redraw()
             }
@@ -221,49 +215,14 @@ impl App for Pick {
         if win != MAIN || !armed(&mut self.arm, &ev, Instant::now()) {
             return Reply::none();
         }
-        let keep = self.keep_owned();
-        self.host.ensure_listed(&mut self.dlg, &mut ctx.icons, &keep);
-        let step = self.host.event(
-            &mut self.dlg,
-            &ev,
-            &ctx.text,
-            &ctx.forms(),
-            ctx.size,
-            &ctx.theme.metrics,
-        );
-        self.host.follow_view(&mut self.dlg, &mut ctx.icons);
-        let reply = match step {
-            Step::Closed | Step::Out(FileEvent::Cancel) => Reply::quit(),
-            Step::Redraw => Reply::redraw(),
-            Step::Resize => Reply::resize(),
-            Step::None => Reply::none(),
-            Step::Out(FileEvent::NeedListing(id)) => {
-                self.list(id, ctx);
-                Reply::redraw()
-            }
-            Step::Out(FileEvent::FilterChanged(_)) => {
-                if let Some(id) = self.host.folder {
-                    self.list(id, ctx);
-                }
-                Reply::redraw()
-            }
-            Step::Out(FileEvent::Accept(names)) => self.accept(names, ctx),
-            Step::Out(FileEvent::Search { serial, text }) => {
-                let keep = self.keep_owned();
-                let scale = ctx.icons.scale();
-                self.host.search(&mut self.dlg, serial, &text, scale, keep);
-                Reply::redraw()
-            }
-            Step::Out(_) => Reply::redraw(),
-        };
-        // A completion that landed during the event moved Files of type.
-        if !reply.quit
-            && self.host.type_moved(&self.dlg)
-            && let Some(id) = self.host.folder
-        {
-            self.list(id, ctx);
+        let (text, forms) = (ctx.text.clone(), ctx.forms());
+        let input = &self.input;
+        let keep = |dlg: &FileDlg| keep(input, dlg);
+        match self.host.route(&mut self.dlg, &ev, &text, &forms, ctx, keep) {
+            Routed::Names(names) => self.accept(names, ctx),
+            Routed::Done(Driven::Reply(r)) => *r,
+            Routed::Done(_) => Reply::quit(),
         }
-        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -394,6 +353,7 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::filedlg::Event as FileEvent;
     use reprisekit::raster::Rect;
     use reprisekit::theme::Theme;
     use std::path::Path;

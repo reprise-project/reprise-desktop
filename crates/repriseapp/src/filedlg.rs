@@ -592,6 +592,13 @@ pub enum Driven {
     Cancelled,
 }
 
+/// [`Host::route`]'s answer.
+pub enum Routed {
+    /// Accept, with the names typed or picked.
+    Names(Vec<String>),
+    Done(Driven),
+}
+
 /// Where dialogs keep their folder, view and sort, and the app id they keep them under.
 #[derive(Clone, Debug)]
 pub struct Memory {
@@ -2243,7 +2250,7 @@ impl Host {
 
     /// Lists the dialog's folder once, unless it is still being read, and again when
     /// [`Host::type_moved`].
-    pub fn ensure_listed<K>(&mut self, dlg: &mut FileDlg, icons: &mut IconCache, keep: &K)
+    fn ensure_listed<K>(&mut self, dlg: &mut FileDlg, icons: &mut IconCache, keep: &K)
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
@@ -2258,7 +2265,7 @@ impl Host {
     /// Files of type moved off the type the open folder was listed for without an event saying
     /// so: a pasted, dropped or completed File name. The App host then sends the program
     /// `Event::FieldDropped` for File name, whose drive lists the folder again before it draws.
-    pub fn type_moved(&self, dlg: &FileDlg) -> bool {
+    pub(crate) fn type_moved(&self, dlg: &FileDlg) -> bool {
         (self.folder.zip(self.again.as_ref()))
             .is_some_and(|(id, (k, ..))| k.id == id && k.filter != dlg.filter())
     }
@@ -2289,6 +2296,28 @@ impl Host {
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
+        match self.route(dlg, ev, text, forms, ctx, &keep) {
+            Routed::Names(names) => {
+                let out = reprisekit::controls::filedlg::Event::Accept(names);
+                self.handle(dlg, out, &mut ctx.icons, &keep)
+            }
+            Routed::Done(driven) => driven,
+        }
+    }
+
+    /// [`Host::drive_keeping`] for a program that takes the accepted names itself.
+    pub fn route<K>(
+        &mut self,
+        dlg: &mut FileDlg,
+        ev: &Event,
+        text: &TextRenderer,
+        forms: &Theme,
+        ctx: &mut crate::Ctx,
+        keep: impl Fn(&FileDlg) -> K,
+    ) -> Routed
+    where
+        K: Fn(&Item) -> bool + Clone + Send + 'static,
+    {
         self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
         let step = self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics);
         self.follow_view(dlg, &mut ctx.icons);
@@ -2297,6 +2326,9 @@ impl Host {
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
+            Step::Out(reprisekit::controls::filedlg::Event::Accept(names)) => {
+                return Routed::Names(names);
+            }
             Step::Out(out) => self.handle(dlg, out, &mut ctx.icons, &keep),
         };
         // A completion that landed during the event moved Files of type: the reply draws the
@@ -2306,7 +2338,7 @@ impl Host {
         {
             self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
         }
-        driven
+        Routed::Done(driven)
     }
 
     /// The part of [`Host::drive`] after the dialog gave out `out`.
@@ -2351,12 +2383,9 @@ impl Host {
         driven
     }
 
-    /// Enter in the search: what [`reprisefs::search`] finds below the folder shown, as Explorer's
-    /// Search finds it, read on a listing thread with icons at `scale` and kept as a listing keeps
-    /// entries; the answer lands through [`Host::take_thumbs`]. A search under way stops. Recent
-    /// Items has no folder to search, so the dialog stops waiting at once. A host that routes the
-    /// dialog's events itself calls it for [`Event::Search`](reprisekit::controls::filedlg::Event).
-    pub fn search<K>(&mut self, dlg: &mut FileDlg, serial: u64, text: &str, scale: i32, keep: K)
+    /// The answer lands through [`Host::take_thumbs`]; a search under way stops. Recent Items has
+    /// no folder to search, so the dialog stops waiting at once.
+    fn search<K>(&mut self, dlg: &mut FileDlg, serial: u64, text: &str, scale: i32, keep: K)
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
@@ -2426,7 +2455,7 @@ impl Host {
     /// The dialog's entries wear their icons at the sizes its view draws ([`drawn_sizes`]) before
     /// the next frame. A host that routes the dialog's events itself calls it after
     /// [`Host::event`].
-    pub fn follow_view(&mut self, dlg: &mut FileDlg, icons: &mut IconCache) {
+    fn follow_view(&mut self, dlg: &mut FileDlg, icons: &mut IconCache) {
         (self.list_icons).draw(drawn_sizes(dlg.view()), icons, dlg.entries_mut());
     }
 
