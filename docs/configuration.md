@@ -8,7 +8,7 @@ Run `reprise --config FILE` to use another file. Child programs receive that pat
 
 ## If the file has an error
 
-If a value is invalid, Reprise keeps the previous value for that key and shows a notice naming it.
+If a value is invalid, Reprise keeps the previous value for that key and shows a notice naming it. A Start menu row with a mistake is left out until you correct it.
 
 If the file isn't valid TOML, Reprise ignores the whole save and keeps your previous settings. The notice gives the line and column. Click it to open the file.
 

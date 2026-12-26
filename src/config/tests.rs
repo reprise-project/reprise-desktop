@@ -196,16 +196,27 @@ fn menu_labels(c: &Config) -> Vec<&str> {
 }
 
 #[test]
-fn a_reload_dropping_a_menu_change_takes_no_other_change_in_its_place() {
-    let foot = "[[startmenu_changes]]\nlabel = \"Foot\"\ncommand = \"foot\"\n";
-    let help = "[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n";
-    let (running, _, base) =
-        Config::parse_over(&format!("{foot}\n{help}"), &toml::Table::new()).unwrap();
-    let bad = "[[startmenu_changes]]\ndefault = \"run\"\ncommand = \"x\"\n";
-    let (c, dropped, _) = Config::parse_over(&format!("{bad}\n{foot}\n{help}"), &base).unwrap();
-    assert_eq!(menu_labels(&c), menu_labels(&running), "Foot once, Help hidden");
-    assert_eq!(dropped.len(), 1);
-    assert!(!dropped[0].kept);
+fn a_reload_dropping_a_menu_row_takes_no_other_row_in_its_place() {
+    for [foot, help, bad] in [
+        [
+            "[[startmenu_changes]]\nlabel = \"Foot\"\ncommand = \"foot\"\n",
+            "[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n",
+            "[[startmenu_changes]]\ndefault = \"run\"\ncommand = \"x\"\n",
+        ],
+        [
+            "[[startmenu]]\nlabel = \"Foot\"\ncommand = \"foot\"\n",
+            "[[startmenu]]\nlabel = \"Run\"\naction = \"run\"\n",
+            "[[startmenu]]\nlabel = \"New\"\naction = \"dance\"\n",
+        ],
+    ] {
+        let (running, _, base) =
+            Config::parse_over(&format!("{foot}\n{help}"), &toml::Table::new()).unwrap();
+        let text = format!("{bad}\n{foot}\n{help}");
+        let (c, dropped, _) = Config::parse_over(&text, &base).unwrap();
+        assert_eq!(menu_labels(&c), menu_labels(&running), "{text}");
+        assert_eq!(dropped.len(), 1);
+        assert!(!dropped[0].kept);
+    }
 }
 
 #[test]

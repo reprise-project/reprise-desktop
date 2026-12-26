@@ -179,7 +179,7 @@ pub struct FilePrivacy {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct FileDrives {
-    pub on_insert: Option<String>,
+    pub on_insert: Option<super::OnInsert>,
 }
 
 #[derive(Deserialize, Default)]

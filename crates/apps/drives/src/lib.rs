@@ -26,6 +26,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::unlock;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::instance::Handoff;
+use repriseconf::config::OnInsert;
 use reprisefs::udisks::{ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
@@ -36,7 +37,7 @@ use reprisekit::taskbar::Edge;
 use reprisekit::tr;
 use reprisetray::Msg;
 
-use model::{Arrival, Entry, OnInsert, Target};
+use model::{Arrival, Entry, Target};
 
 /// How long a balloon asking what to do with a new drive or device stays up, longer than an
 /// ordinary balloon so a slower user still answers it there and not from the history.
@@ -262,8 +263,7 @@ impl DrivesApp {
 
     /// `[drives] on_insert` is read at each arrival, so a change applies to the next drive.
     fn arrived(&mut self, a: Arrival) {
-        let mode = OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
-        match mode {
+        match repriseconf::current().drives_on_insert {
             OnInsert::Ask => self.ask(a),
             OnInsert::Mount => self.go(a, None),
             OnInsert::Open => self.go(a, Some(Handoff::default())),
@@ -717,8 +717,7 @@ impl DrivesApp {
             !plugged.iter().any(|p| p.uri == d.uri)
         });
         self.entries_changed();
-        let mode = OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
-        if mode == OnInsert::Nothing {
+        if repriseconf::current().drives_on_insert == OnInsert::Nothing {
             return;
         }
         for d in new {

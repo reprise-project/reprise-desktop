@@ -1,4 +1,4 @@
-# Reprise configuration. Every key is optional.
+# Reprise configuration. Every key is optional. A value that is not valid keeps the one in force, or takes the default at log on; a notice names the key.
 
 terminal = "reprise-terminal"   # a command line, arguments included (quote a program path with spaces); programs that need a terminal run as <terminal> -e <program> (gnome-terminal takes them after --, xfce4-terminal, mate-terminal and lxterminal as one quoted string, xterm and konsole a lone program after /usr/bin/env --), so the arguments hold no -e; a Terminal=true launcher runs only in a terminal Reprise knows (reprise-terminal, xterm, foot, alacritty, konsole, ghostty, urxvt, st and those three); Default Programs sets it
 # script_open = "run"   # what opening a script from the desktop, Explorer or a search does: "run" runs it with no window, "terminal" runs it in `terminal`; its menu has Run and Run in terminal either way; Default Programs sets it
@@ -128,7 +128,7 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # smooth their text; none is fully hinted monochrome
 
 [appearance]
-interface = "classic"        # classic | blue | glass; an unknown value runs classic and the config notice names it
+interface = "classic"        # classic | blue | glass
 # color_scheme = "Brick"     # Classic: a scheme name (Reprise Settings' Appearance page lists them); Blue: "Blue", "Olive Green", "Silver", "Slate", "Sapphire", "Obsidian", "Ember", "Cobalt", "Carbon" or "Steel"; Glass: a High Contrast scheme's name, else the [glass] color
 #                            # a name from another interface takes that interface's default and the config notice names it; Glass ignores any name but the four High Contrast ones
 # mode = "light"             # light | dark | night (dark from sunset to sunrise, or between

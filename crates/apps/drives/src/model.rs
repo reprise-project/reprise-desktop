@@ -21,18 +21,6 @@ impl Arrival {
     }
 }
 
-reprisekit::names! {
-    /// `[drives] on_insert`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub enum OnInsert {
-        #[default]
-        Ask = "ask",
-        Mount = "mount",
-        Open = "open",
-        Nothing = "nothing",
-    }
-}
-
 /// Whether `v` is the user's own removable volume and fine to act on without being asked. A
 /// cleartext volume carries its container's hints. `HintAuto` is ignored: e2fsprogs and xfsprogs
 /// clear it on every volume of their kind, and arrivals under a lock are already left alone
