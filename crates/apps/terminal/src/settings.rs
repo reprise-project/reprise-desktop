@@ -41,7 +41,7 @@ pub struct Settings {
     pub scrollback: usize,
     /// Ask before a paste holding a line end goes to a program not in bracketed-paste mode.
     pub confirm_multiline_paste: bool,
-    /// Empty picks the first installed of [`crate::FONTS`].
+    /// Empty picks the first installed of [`reprisekit::text::MONOSPACE`].
     pub font: String,
     /// The font's size at 100% text, in points.
     pub size: u32,

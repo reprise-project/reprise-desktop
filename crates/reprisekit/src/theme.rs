@@ -575,15 +575,11 @@ impl Theme {
     pub fn scaled(&self, n: i32) -> Theme {
         let n = n.max(1);
         Theme {
-            colors: self.colors.clone(),
             metrics: self.metrics.scaled(n),
             fonts: self.fonts.scaled(n),
             scale: n,
             look: self.look.at_scale(n),
-            text: self.text,
-            active: self.active,
-            access_keys: self.access_keys,
-            maximized: self.maximized,
+            ..self.clone()
         }
     }
 
