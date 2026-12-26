@@ -1161,6 +1161,9 @@ fn opener(is_dir: bool) -> &'static str {
 
 pub const DEFAULT_TERMINAL: &str = "reprise-terminal";
 
+/// The app id of Explorer's windows.
+pub const EXPLORER_APP_ID: &str = "reprise.explorer";
+
 /// None when `path` is not UTF-8, which no `Exec=` line can hold.
 pub fn open_command_for(path: &Path) -> Option<String> {
     open_command_as(path, path.is_dir())

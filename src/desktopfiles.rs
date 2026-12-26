@@ -1,6 +1,7 @@
 //! The desktop's Delete, Shift+Delete and Empty Recycle Bin. Files go to Explorer, which asks and
 //! deletes them (`filejobs`), and shows Properties, Open With and Print in its own process.
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use crate::compositor::State;
@@ -22,7 +23,7 @@ pub fn set_for_delete(entries: &[DesktopEntry], set: &[usize]) -> (Vec<String>, 
 
 impl State {
     pub fn show_properties(&mut self, paths: &[PathBuf]) {
-        self.explorer_box("--properties", paths);
+        self.explorer_sheet("--properties", paths);
     }
 
     pub fn choose_program(&mut self, path: &Path) {
@@ -45,6 +46,23 @@ impl State {
 
     pub fn browse_archive(&mut self, path: &Path) {
         self.explorer_box("--archive", &[path.to_path_buf()]);
+    }
+
+    /// [`State::explorer_box`], or the sheet that one started like this still shows.
+    fn explorer_sheet(&mut self, flag: &str, paths: &[PathBuf]) {
+        let mut started = [flag.as_bytes(), b"\0"].concat();
+        for path in paths {
+            started.extend(path.as_os_str().as_bytes());
+            started.push(0);
+        }
+        let shows = |w: &crate::window::Window, pid| {
+            w.app_id() == reprisefs::apps::EXPLORER_APP_ID
+                && std::fs::read(format!("/proc/{pid}/cmdline"))
+                    .is_ok_and(|line| line.ends_with(&started))
+        };
+        if !self.bring_up_of(shows) {
+            self.explorer_box(flag, paths);
+        }
     }
 
     fn explorer_box(&mut self, flag: &str, paths: &[PathBuf]) {
@@ -137,7 +155,7 @@ impl State {
     }
 
     pub fn open_bin_properties(&mut self) {
-        self.explorer_box("--bin-properties", &[]);
+        self.explorer_sheet("--bin-properties", &[]);
     }
 }
 
@@ -227,6 +245,17 @@ mod tests {
         h.state.choose_program(Path::new("/d/a.txt"));
         assert!(h.state.dialogs.views.is_empty());
         assert_eq!(crate::spawn::recorded(), [EXPLORER, EXPLORER]);
+
+        // This process stands for the Explorer that shows the sheet.
+        let started = std::env::args().next_back().unwrap();
+        let (mut c, sheet) = h.client(reprisefs::apps::EXPLORER_APP_ID, 300, 200);
+        h.map_toplevel(&mut c, "app", 300, 200);
+        assert_ne!(h.state.focused, Some(sheet.id));
+        h.state.explorer_sheet(&started, &[]);
+        assert_eq!(h.state.focused, Some(sheet.id), "asked for again");
+        assert_eq!(crate::spawn::recorded().len(), 2);
+        h.state.open_bin_properties();
+        assert_eq!(crate::spawn::recorded().len(), 3, "another sheet");
     }
 
     #[test]

@@ -4526,7 +4526,7 @@ impl App for Lazy {
     }
 
     fn app_id(&self) -> String {
-        "reprise.explorer".to_string()
+        reprisefs::apps::EXPLORER_APP_ID.to_string()
     }
 
     fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
