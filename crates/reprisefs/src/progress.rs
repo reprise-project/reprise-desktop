@@ -861,26 +861,30 @@ impl Writeback {
         len: u64,
         meter: &Meter,
     ) -> std::io::Result<()> {
-        use std::os::fd::AsRawFd;
         let full = len - len % WINDOW;
         if full <= self.sent {
             return Ok(());
         }
-        let sync = |from: u64, to: u64, flags| {
-            // SAFETY: `file` is open; sync_file_range reads no memory.
-            os_result(unsafe {
-                libc::sync_file_range(file.as_raw_fd(), from as i64, (to - from) as i64, flags)
-            })
-        };
-        sync(self.sent, full, libc::SYNC_FILE_RANGE_WRITE)?;
+        sync_range(file, self.sent, full, libc::SYNC_FILE_RANGE_WRITE)?;
         if self.waited < self.sent {
-            let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE
-                | libc::SYNC_FILE_RANGE_WRITE
-                | libc::SYNC_FILE_RANGE_WAIT_AFTER;
-            meter.flush_wait(|| sync(self.waited, self.sent, flags))?;
+            meter.flush_wait(|| sync_range(file, self.waited, self.sent, WRITTEN))?;
         }
         (self.waited, self.sent) = (self.sent, full);
         Ok(())
+    }
+
+    /// Waits for the last of the `len` bytes of `file`: two windows at most.
+    pub(crate) fn finish(
+        self,
+        file: &std::fs::File,
+        len: u64,
+        meter: &Meter,
+    ) -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(FlushFault::Eio) = FLUSH_FAULT.get() {
+            return Err(std::io::Error::from_raw_os_error(libc::EIO));
+        }
+        meter.flush_wait(|| sync_range(file, self.waited, len, WRITTEN))
     }
 
     /// Whether any window was sent: the file was large enough to be flushed as it went.
@@ -889,7 +893,25 @@ impl Writeback {
     }
 }
 
-/// Tests: how [`sync_fs`] misbehaves on a thread ([`FLUSH_FAULT`]).
+/// [`sync_range`] sends the bytes and returns once they are on the disk.
+const WRITTEN: libc::c_uint = libc::SYNC_FILE_RANGE_WAIT_BEFORE
+    | libc::SYNC_FILE_RANGE_WRITE
+    | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+
+fn sync_range(
+    file: &std::fs::File,
+    from: u64,
+    to: u64,
+    flags: libc::c_uint,
+) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: `file` is open; sync_file_range reads no memory.
+    os_result(unsafe {
+        libc::sync_file_range(file.as_raw_fd(), from as i64, (to - from) as i64, flags)
+    })
+}
+
+/// Tests: how a flush misbehaves on a thread ([`FLUSH_FAULT`]).
 #[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) enum FlushFault {
@@ -1274,6 +1296,9 @@ mod tests {
         let past = 1 << 40;
         let lens = [WINDOW - 1, WINDOW, 2 * WINDOW, past, past + WINDOW];
         assert_eq!(lens.map(&mut waits), [0, 0, 1, 2, 3]);
+        assert_eq!(back.waited, past);
+        back.finish(&file, past + WINDOW, &m).unwrap();
+        assert_eq!(m.stirring().0, 4);
         // A pipe has no windows to flush.
         let (_end, pipe) = std::io::pipe().unwrap();
         let pipe = std::fs::File::from(std::os::fd::OwnedFd::from(pipe));
