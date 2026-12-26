@@ -58,20 +58,15 @@ pub(crate) struct Connection {
 
 /// `text` wrapped to the boxes' message width at `ctx`'s text size, at most three lines.
 fn wrapped(text: &str, ctx: &Ctx) -> Vec<String> {
-    let mut out = wrapped_to(nc::MSG_W, text, ctx);
-    out.truncate(nc::MSG_LINES);
-    out
+    wrapped_to((nc::MSG_W, nc::MSG_LINES), text, ctx)
 }
 
-/// `text` wrapped to `width` design px at `ctx`'s text size.
-fn wrapped_to(width: i32, text: &str, ctx: &Ctx) -> Vec<String> {
-    let forms = ctx.forms();
-    let width = forms.text.len(width);
-    let mut out = Vec::new();
-    for para in text.split('\n').filter(|l| !l.trim().is_empty()) {
-        out.extend(reprisekit::text::wrap(&ctx.text, para, width, forms.fonts.size_px));
-    }
-    out
+/// `text` wrapped to `width` design px at `ctx`'s text size, at most `most` lines.
+fn wrapped_to((width, most): (i32, usize), text: &str, ctx: &Ctx) -> Vec<String> {
+    let (forms, text) = (ctx.forms(), text.lines().filter(|l| !l.trim().is_empty()));
+    let (width, px) = (forms.text.len(width), forms.fonts.size_px);
+    let text = text.collect::<Vec<_>>().join("\n");
+    reprisekit::text::wrap_capped(&ctx.text, &text, width, px, false, most)
 }
 
 fn slot(ctx: &mut Ctx, name: &str) -> IconSlot {
@@ -88,7 +83,8 @@ impl ConnectBox {
 
     fn rewrap(&mut self, ctx: &Ctx) {
         self.form.set_lines("message", &wrapped(&nc::connect_message(), ctx));
-        nc::set_status(&mut self.form, &wrapped_to(nc::STATUS_W, &self.status, ctx));
+        let room = (nc::STATUS_W, nc::STATUS_LINES);
+        nc::set_status(&mut self.form, &wrapped_to(room, &self.status, ctx));
     }
 
     /// Shows `status`, greyed but for Cancel while `busy`.
@@ -769,6 +765,8 @@ pub(crate) mod tests {
         };
         assert_eq!(status(&b.form), tr!("shares-problem-no-gio"));
         assert!(height(&ex) > short);
+        let reason = wrapped_to((nc::STATUS_W, nc::STATUS_LINES), &"No answer\n".repeat(9), &ctx);
+        assert_eq!(reason, ["No answer", "No answer", "No answer", "No answer..."]);
     }
 
     #[test]
