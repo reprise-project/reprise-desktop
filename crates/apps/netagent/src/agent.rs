@@ -330,10 +330,12 @@ const UNLOCK_REST: Duration = Duration::from_secs(5);
 /// the focus, and `UnlockKeyring` shows the keyring's prompt with the keyboard.
 #[zbus::interface(name = "reprise.netagent.Expectations")]
 impl Expectations {
-    /// Whether a box for `uuid` can open in this session; only then is it expected.
+    /// Whether a box for `uuid` can open in this session; only then is it expected. `token`, empty
+    /// for none, is the activation token of the click that starts it.
     async fn expect(
         &self,
         uuid: String,
+        token: String,
         #[zbus(header)] hdr: Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<bool> {
@@ -341,7 +343,11 @@ impl Expectations {
         if uuid.is_empty() || uuid.len() > model::UUID_MAX {
             return Err(zbus::fdo::Error::InvalidArgs("not a connection uuid".into()));
         }
-        Ok(expect(&self.expected, &self.kick, &uuid))
+        let expected = expect(&self.expected, &self.kick, &uuid);
+        if let Some(token) = reprisebus::instance::usable_token(token) {
+            lock(&self.expected).set_token(&uuid, token);
+        }
+        Ok(expected)
     }
 
     /// Network Connections typed the values of `digests` into its next update of `uuid`: a save

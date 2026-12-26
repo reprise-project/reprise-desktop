@@ -93,7 +93,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                 } else if s.get("802-1x").is_some_and(agent_login) {
                     asked = Asked::Password;
                 }
-                expect(&uuid_of(s), asked).await?;
+                expect(&uuid_of(s), asked, None).await?;
             }
             let active = activate(conn, &connection, device, ap).await?;
             Ok((active, asked != Asked::Nothing))
@@ -104,7 +104,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             // The agent's store after the update may show the keyring's prompt for an expected
             // connection only.
             if keyring && let Some(s) = &saved {
-                expect(&uuid_of(s), Asked::Nothing).await?;
+                expect(&uuid_of(s), Asked::Nothing, None).await?;
             }
             let (uuid, held, moved) =
                 rekey(conn, &conn_path, key, ap_offers, *unsaved, keyring).await?;
@@ -113,7 +113,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                 Key::Enterprise(_) => Asked::Password,
                 _ => Asked::Key,
             };
-            expect(&uuid, asked).await?;
+            expect(&uuid, asked, None).await?;
             let active = activate(conn, &conn_path, device, ap).await?;
             Ok((active, held || moved))
         }
@@ -129,7 +129,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
             let asked = Asked::of_new(key, flags);
-            expect(&uuid, asked).await?;
+            expect(&uuid, asked, None).await?;
             let asked_at = std::time::Instant::now();
             let (_, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
@@ -142,7 +142,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             )
             .await?;
             if asked_at.elapsed() > EXPECT_AGAIN {
-                expect(&uuid, asked).await?;
+                expect(&uuid, asked, None).await?;
             }
             Ok((active.as_str().to_string(), secret && flags != 0))
         }
@@ -216,12 +216,12 @@ pub(super) fn vpn_asked(asked: Asked, boxes: bool, dialog: bool) -> bool {
 /// Tells the agent that `uuid` is about to connect, so the box for its key opens in this session
 /// and takes the focus. Without an agent nothing waits. True when the agent may open a box in this
 /// session.
-async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
+async fn expect(uuid: &str, asked: Asked, token: Option<&str>) -> Result<bool, Failure> {
     if uuid.is_empty() {
         return Ok(false);
     }
     let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
-    let answer = reprisebus::netagent::expect(&session, uuid).await;
+    let answer = reprisebus::netagent::expect(&session, uuid, token).await;
     if let Err(e) = &answer {
         log::info!("no secret agent told of {uuid}: {e}");
     }
@@ -861,7 +861,7 @@ pub(super) async fn command(
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
             Ok(())
         }
-        Cmd::VpnUp(connection) => {
+        Cmd::VpnUp { connection, token } => {
             let mut agent_asks = false;
             if let Ok(s) = settings_of(conn, connection).await {
                 let wireguard =
@@ -873,7 +873,7 @@ pub(super) async fn command(
                     false if vpn_agent_secret(&s) => Asked::Vpn,
                     _ => Asked::Nothing,
                 };
-                let boxes = expect(&uuid_of(&s), asked).await?;
+                let boxes = expect(&uuid_of(&s), asked, token.as_deref()).await?;
                 let dialog = boxes
                     && !wireguard
                     && (s.get("vpn")).is_some_and(|v| {

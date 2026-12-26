@@ -38,9 +38,10 @@ impl Agent {
     ) -> Result<VpnSecrets, Error> {
         let uuid = w.uuid;
         let allows = |e: &Expected| e.facts.map(|f| f.allow(w.expected));
+        let token = w.expected.then(|| lock(&self.expected).take_token(uuid)).flatten();
         let ran = async {
             let a11y = a11y_address(&self.session).await;
-            let env = oldstyle::env(std::env::vars_os(), a11y.as_deref());
+            let env = oldstyle::env(std::env::vars_os(), a11y.as_deref(), token.as_deref());
             Ended::Ran(oldstyle::run(w.program, &w.argv, &env, &w.input).await)
         };
         let cancel = async {

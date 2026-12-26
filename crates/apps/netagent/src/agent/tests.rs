@@ -113,9 +113,12 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
         let caller = connect(&bus.1).await;
         let to = agent.unique_name().unwrap().to_string();
         let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
+        let to = Some(to.as_str());
         for member in ["Expect", "Expects"] {
-            let reply =
-                caller.call_method(Some(to.as_str()), path, Some(iface), member, &("u-1",)).await;
+            let reply = match member {
+                "Expect" => caller.call_method(to, path, Some(iface), member, &("u-1", "")).await,
+                _ => caller.call_method(to, path, Some(iface), member, &("u-1",)).await,
+            };
             let denied = format!("{:?}", reply.as_ref().err());
             assert!(denied.contains("AccessDenied"), "{member}: {reply:?}");
         }
@@ -979,15 +982,23 @@ fn a_key_typed_for_a_request_withdrawn_meanwhile_reaches_no_other() {
     assert_eq!(eap_texts(reply(&login))["password"], "swordfish");
 }
 
-fn expectation<R>(from: &zbus::Connection, session: &str, method: &str, uuid: &str) -> R
+/// Calls session 7's `method`.
+fn expectation<B>(from: &zbus::Connection, method: &str, body: B) -> zbus::Result<bool>
 where
-    R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+    B: serde::Serialize + zbus::zvariant::DynamicType,
 {
-    let name = reprisebus::netagent::name(session).unwrap();
+    let name = reprisebus::netagent::name("7").unwrap();
     let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
-    let reply =
-        zbus::block_on(from.call_method(Some(name.as_str()), path, Some(iface), method, &(uuid,)));
-    reply.unwrap().body().deserialize::<R>().unwrap()
+    let call = from.call_method(Some(name.as_str()), path, Some(iface), method, &body);
+    zbus::block_on(call)?.body().deserialize()
+}
+
+fn expect_from(from: &zbus::Connection, uuid: &str, token: &str) -> bool {
+    expectation(from, "Expect", (uuid, token)).unwrap()
+}
+
+fn expects_from(from: &zbus::Connection, uuid: &str) -> bool {
+    expectation(from, "Expects", (uuid,)).unwrap()
 }
 
 fn next_get(w: &World) -> Ask {
@@ -1001,23 +1012,15 @@ fn next_get(w: &World) -> Ask {
 fn an_expected_connection_boxes_here_tagged_and_others_hear_it_is_expected() {
     let w = world();
     let caller = zbus::block_on(connect(&w._bus.1));
-    assert!(expectation::<bool>(&caller, "7", "Expect", "u-1"));
-    assert!(expectation::<bool>(&caller, "7", "Expects", "u-1"));
-    assert!(!expectation::<bool>(&caller, "7", "Expects", "u-2"));
+    assert!(expect_from(&caller, "u-1", ""));
+    assert!(expects_from(&caller, "u-1"));
+    assert!(!expects_from(&caller, "u-2"));
     let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     let ask = next_get(&w);
     assert!(ask.expected, "the box may take the focus");
     assert_eq!(ask.uuid, "u-1");
-    let name = reprisebus::netagent::name("7").unwrap();
-    let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
     let long = "u".repeat(crate::model::UUID_MAX + 1);
-    let refused = zbus::block_on(caller.call_method(
-        Some(name.as_str()),
-        path,
-        Some(iface),
-        "Expect",
-        &(long,),
-    ));
+    let refused = expectation(&caller, "Expect", (long, ""));
     assert!(refused.is_err(), "no uuid that long");
 }
 
@@ -1027,14 +1030,11 @@ fn a_session_that_cannot_box_expects_nothing_and_says_so() {
     let caller = zbus::block_on(connect(&w._bus.1));
     for facts in [None, Some(Facts::UNSEEN), Some(Facts::LOCKED)] {
         lock(&w.expected).facts = facts;
-        assert!(!expectation::<bool>(&caller, "7", "Expect", "u-1"), "{facts:?}: Expect is false");
-        assert!(!expectation::<bool>(&caller, "7", "Expects", "u-1"));
+        assert!(!expect_from(&caller, "u-1", ""), "{facts:?}: Expect is false");
+        assert!(!expects_from(&caller, "u-1"));
     }
     lock(&w.expected).facts = Some(Facts::BEHIND);
-    assert!(
-        expectation::<bool>(&caller, "7", "Expect", "u-1"),
-        "a session behind no seat boxes what it expects"
-    );
+    assert!(expect_from(&caller, "u-1", ""), "a session behind no seat boxes what it expects");
 }
 
 #[test]
@@ -4164,7 +4164,7 @@ impl FakeA11yLauncher {
 }
 
 #[test]
-fn a_plugins_own_window_gets_the_accessibility_bus_and_no_session_bus() {
+fn a_plugins_own_window_gets_the_accessibility_bus_and_the_clicks_token_once() {
     let plugin = FakePlugin::windowed(&format!("env > \"$SEEN.env\"\n{ANSWERS_THEN_QUITS}"));
     let w = world_in(Some(State::default()), plugin.plugins());
     let _launcher = zbus::block_on(async {
@@ -4173,12 +4173,18 @@ fn a_plugins_own_window_gets_the_accessibility_bus_and_no_session_bus() {
         conn.request_name("org.a11y.Bus").await.unwrap();
         conn
     });
-    let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
-    assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
-    let env = plugin.seen("env").unwrap();
-    let lines: Vec<&str> = env.lines().collect();
-    assert!(lines.contains(&"AT_SPI_BUS_ADDRESS=unix:path=/run/user/1000/at-spi/bus"), "{env}");
-    assert!(lines.contains(&"DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"), "{env}");
+    let caller = zbus::block_on(connect(&w._bus.1));
+    assert!(expect_from(&caller, "u-2", "t-click"));
+    // The second window is asked for in the same connect, whose click's token is spent.
+    for tokens in [1, 0] {
+        let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
+        assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
+        let env = plugin.seen("env").unwrap();
+        let count = |line| env.lines().filter(|l| *l == line).count();
+        assert_eq!(count("AT_SPI_BUS_ADDRESS=unix:path=/run/user/1000/at-spi/bus"), 1, "{env}");
+        assert_eq!(count("DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"), 1, "{env}");
+        assert_eq!(count("XDG_ACTIVATION_TOKEN=t-click"), tokens, "{env}");
+    }
 }
 
 /// Answers ann's kept "wrong" password from the keyring, then sends the plugin's re-ask.
