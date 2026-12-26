@@ -1,21 +1,13 @@
-//! The box that asks for a WireGuard connection's keys: the private key, and each peer's preshared
-//! key named by the start of the peer's public key. One Remember row covers every asked key
-//! ([`crate::remember`]).
+//! The words and the fields of the box ([`crate::secretbox`]) for a WireGuard connection's keys:
+//! the private key, and each peer's preshared key named by the start of the peer's public key.
 
-use std::cell::Cell;
-
-use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::classic::widgets::LINE_H;
+use reprisekit::controls::form::Item;
+use reprisekit::raster::Rect;
 use reprisekit::textedit::{Limit, TextEdit};
-use reprisekit::{kit_tr, tr};
-use zeroize::Zeroizing;
+use reprisekit::tr;
 
-use crate::remember::Row;
-use crate::wifi::{
-    BUTTONS_GAP, CANCEL_X, CHECK_GAP, CHECKS_GAP, CLIENT_W, CONNECT_X, FIELD_H, ICON, INTRO_W,
-    INTRO_Y, MARGIN, NOTE_GAP, ROW_GAP, ROW_Y, STATUS_GAP, STATUS_LINES, TEXT_X,
-};
+use crate::secretbox::{self, FIELD_H, INTRO_W, ROW_Y, TEXT_X};
 use crate::wireguard::{FIELDS_MAX, Field};
 
 pub const ICON_NAME: &str = "network-vpn";
@@ -46,176 +38,32 @@ fn label(field: &Field) -> String {
     }
 }
 
-pub enum Outcome {
-    None,
-    Redraw,
-    /// One key per field, in order, and whether Remember is checked.
-    Connect(Vec<Zeroizing<String>>, bool),
-    Cancel,
-}
-
-pub struct WgBox {
-    pub form: Form,
-    pub size: (i32, i32),
-    pub title: String,
-    fields: usize,
-    caps_lock: bool,
-    /// The status says the keys were cleared ([`WgBox::retyped`]) until a field changes.
-    retyped: bool,
-}
-
-impl WgBox {
-    /// `intro` and `note` come wrapped to [`INTRO_W`]; `fields` holds 1 to [`FIELDS_MAX`] keys.
-    pub fn new(
-        title: String,
-        intro: &[String],
-        icon: Option<Canvas>,
-        fields: &[Field],
-        remember: Row,
-        note: &[String],
-    ) -> WgBox {
-        let fields = &fields[..fields.len().min(FIELDS_MAX)];
-        let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
-        let note: Vec<&str> = note.iter().map(|s| s.as_str()).collect();
-        let intro_h = LINE_H * refs.len() as i32;
-        let mut y = ROW_Y.max(INTRO_Y + intro_h + ROW_GAP);
-        let mut items = vec![
-            Item::picture("icon", ICON, icon),
-            Item::lines("intro", Rect::new(TEXT_X, INTRO_Y, INTRO_W, intro_h), &refs),
-        ];
-        for (i, field) in fields.iter().enumerate() {
+/// Under an intro of `intro` lines; `fields` holds 1 to [`FIELDS_MAX`] keys.
+pub fn rows(fields: &[Field], intro: usize) -> Vec<secretbox::Field> {
+    let top = secretbox::fields_y(ROW_Y, intro);
+    (fields.iter().zip(LABEL_IDS.into_iter().zip(FIELD_IDS)).enumerate())
+        .map(|(i, (field, (label_id, id)))| {
+            let y = top + i as i32 * (LINE_H + LABEL_GAP + FIELD_H + FIELD_GAP);
             let label_r = Rect::new(TEXT_X, y, INTRO_W, LINE_H);
-            items.push(Item::label(LABEL_IDS[i], label_r, &label(field)));
-            y += LINE_H + LABEL_GAP;
+            let label = Item::label(label_id, label_r, &label(field));
+            let rect = Rect::new(TEXT_X, y + LINE_H + LABEL_GAP, INTRO_W, FIELD_H);
             let mut edit = TextEdit::secret();
             edit.set_limit(Limit::Bytes(KEY_MAX));
-            let edit = Control::Edit { edit, first: Cell::new(0), enabled: true };
-            items.push(Item::new(FIELD_IDS[i], Rect::new(TEXT_X, y, INTRO_W, FIELD_H), edit));
-            y += FIELD_H + FIELD_GAP;
-        }
-        let check_y = y - FIELD_GAP + CHECK_GAP;
-        let remember_y = check_y + CHECK + CHECKS_GAP;
-        let note_y = remember_y + CHECK + NOTE_GAP;
-        let note_h = LINE_H * note.len() as i32;
-        let status_y = match note_h {
-            0 => remember_y + CHECK,
-            h => note_y + h,
-        } + STATUS_GAP;
-        let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
-        items.extend([
-            Item::check("show", TEXT_X, check_y, &tr!("netagent-show")),
-            Item::check("remember", TEXT_X, remember_y, &tr!("netagent-remember"))
-                .checked(remember.checked)
-                .enabled(remember.greyed.is_none()),
-            Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
-            Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
-                .live(),
-            Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
-                .enabled(false)
-                .default(),
-            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
-        ]);
-        let mut form = Form::new(items);
-        form.focus_id(FIELD_IDS[0]);
-        form.band = Some(crate::wifi::band(btn_y));
-        WgBox {
-            form,
-            size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
-            title,
-            fields: fields.len(),
-            caps_lock: false,
-            retyped: false,
-        }
-    }
-
-    fn ids(&self) -> &'static [&'static str] {
-        &FIELD_IDS[..self.fields]
-    }
-
-    /// `ev` has already been through the form.
-    pub fn event(&mut self, ev: form::Event) -> Outcome {
-        match ev {
-            form::Event::Changed("show") => {
-                let shown = self.form.checked("show") == Some(true);
-                for id in self.ids() {
-                    self.form.set_shown(id, shown);
-                }
-                Outcome::Redraw
-            }
-            form::Event::Changed(_) => {
-                self.retyped = false;
-                self.sync();
-                Outcome::Redraw
-            }
-            form::Event::Pressed("connect") | form::Event::Default => {
-                if !self.valid() {
-                    return Outcome::None;
-                }
-                let keys = (self.ids().iter())
-                    .map(|id| Zeroizing::new(self.form.edit_text(id).trim().to_owned()))
-                    .collect();
-                self.wipe();
-                Outcome::Connect(keys, self.form.checked("remember") == Some(true))
-            }
-            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
-            form::Event::Redraw => Outcome::Redraw,
-            _ => Outcome::None,
-        }
-    }
-
-    /// Read as the box draws.
-    pub fn set_caps_lock(&mut self, on: bool) {
-        if self.caps_lock != on {
-            self.caps_lock = on;
-            self.sync();
-        }
-    }
-
-    /// After keys the box dropped ([`Form::take_retype`]).
-    pub fn retyped(&mut self) {
-        self.retyped = true;
-        self.wipe();
-    }
-
-    fn valid(&self) -> bool {
-        (self.ids().iter()).all(|id| crate::wireguard::valid(self.form.edit_text(id)))
-    }
-
-    /// After a key or Caps Lock changed.
-    fn sync(&mut self) {
-        let valid = self.valid();
-        self.form.set_enabled_or("connect", valid, FIELD_IDS[0]);
-        let wrong = self.ids().iter().any(|id| {
-            let key = self.form.edit_text(id);
-            !key.is_empty() && !crate::wireguard::valid(key)
-        });
-        let lines: Vec<String> = [
-            self.caps_lock.then(|| kit_tr!("caps-lock-on")),
-            (self.retyped).then(|| kit_tr!("keys-too-early")),
-            wrong.then(|| tr!("netagent-wg-rule")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        self.form.set_lines("status", &lines);
-    }
-
-    pub fn wipe(&mut self) {
-        for id in self.ids() {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
-                edit.wipe();
-            }
-        }
-        self.sync();
-    }
+            secretbox::Field::new(label, id, rect, edit)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remember::{Greyed, note};
+    use crate::need::Asked;
+    use crate::remember::{Greyed, Row, note};
+    use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
+    use reprisekit::controls::form::{self, Control};
     use reprisekit::interface::Interface;
+    use reprisekit::kit_tr;
+    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
 
@@ -235,19 +83,24 @@ mod tests {
 
     const REMEMBERED: Row = Row { checked: true, greyed: None };
 
-    fn wg_box(fields: &[Field]) -> WgBox {
+    fn boxed(lines: &[String], fields: &[Field], row: Row, note: &[String]) -> SecretBox {
+        let (rows, asked) = (rows(fields, lines.len()), Asked::WireGuard(fields.to_vec()));
+        SecretBox::new(crate::wifi::title("Office"), lines, None, rows, &asked, row, note)
+    }
+
+    fn wg_box(fields: &[Field]) -> SecretBox {
         remembering(fields, REMEMBERED)
     }
 
-    fn remembering(fields: &[Field], row: Row) -> WgBox {
+    fn remembering(fields: &[Field], row: Row) -> SecretBox {
         let lines = reprisekit::text::wrap_chars(&intro("Office", false), INTRO_COLS);
         let note = (row.greyed)
             .map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS))
             .unwrap_or_default();
-        WgBox::new(crate::wifi::title("Office"), &lines, None, fields, row, &note)
+        boxed(&lines, fields, row, &note)
     }
 
-    fn type_into(b: &mut WgBox, id: &'static str, s: &str) -> Outcome {
+    fn type_into(b: &mut SecretBox, id: &'static str, s: &str) -> Outcome {
         b.form.focus_id(id);
         let mut out = Outcome::None;
         for c in s.chars() {
@@ -257,25 +110,25 @@ mod tests {
         out
     }
 
-    fn rect(b: &WgBox, id: &str) -> Rect {
+    fn rect(b: &SecretBox, id: &str) -> Rect {
         b.form.item(id).unwrap().rect
     }
 
-    fn text_of(b: &WgBox, id: &str) -> String {
+    fn text_of(b: &SecretBox, id: &str) -> String {
         match &b.form.item(id).unwrap().control {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("a label"),
         }
     }
 
-    fn status(b: &WgBox) -> Vec<String> {
+    fn status(b: &SecretBox) -> Vec<String> {
         match b.form.item("status").map(|i| &i.control) {
             Some(Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         }
     }
 
-    fn connect_enabled(b: &WgBox) -> bool {
+    fn connect_enabled(b: &SecretBox) -> bool {
         matches!(
             b.form.item("connect").map(|i| &i.control),
             Some(Control::Button { enabled: true, .. })
@@ -333,27 +186,6 @@ mod tests {
         };
         let keys: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
         assert_eq!(keys, [KEY, PEER_A], "trimmed, in field order");
-        assert_eq!(b.form.edit_text("key0"), "", "the fields are wiped");
-        assert_eq!(b.form.edit_text("key1"), "");
-    }
-
-    #[test]
-    fn remember_goes_out_with_the_keys_and_a_greyed_one_stays_put() {
-        let mut b = wg_box(&[Field::Private]);
-        b.form.focus_id("remember");
-        let ev = b.form.key(form::Key::Space);
-        b.event(ev);
-        type_into(&mut b, "key0", KEY);
-        assert!(matches!(b.event(form::Event::Default), Outcome::Connect(_, false)));
-        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
-        let b = remembering(&[Field::Private], shared);
-        assert!(matches!(
-            &b.form.item("remember").unwrap().control,
-            Control::Check { checked: true, enabled: false, .. }
-        ));
-        let note = rect(&b, "note");
-        assert!(note.y > rect(&b, "remember").bottom() && note.height > 0);
-        assert!(rect(&b, "status").y > note.bottom());
     }
 
     #[test]
@@ -365,29 +197,8 @@ mod tests {
         assert_eq!(status(&b), [rule]);
         b.set_caps_lock(true);
         assert_eq!(status(&b), ["Caps Lock is on.", rule]);
-        b.wipe();
-        assert_eq!(status(&b), ["Caps Lock is on."]);
-    }
-
-    #[test]
-    fn show_characters_unmasks_every_field() {
-        let mut b = wg_box(&[Field::Private, psk(PEER_A)]);
-        b.form.focus_id("show");
-        let ev = b.form.key(form::Key::Space);
-        assert!(matches!(b.event(ev), Outcome::Redraw));
-        for id in ["key0", "key1"] {
-            assert!(matches!(
-                &b.form.item(id).unwrap().control,
-                Control::Edit { edit, .. } if edit.is_secret() && !edit.is_masked()
-            ));
-        }
-    }
-
-    #[test]
-    fn cancel_passes_through() {
-        let mut b = wg_box(&[Field::Private]);
-        assert!(matches!(b.event(form::Event::Cancel), Outcome::Cancel));
-        assert!(matches!(b.event(form::Event::Pressed("cancel")), Outcome::Cancel));
+        b.retyped();
+        assert_eq!(status(&b), ["Caps Lock is on.", &kit_tr!("keys-too-early")]);
     }
 
     #[test]
@@ -400,8 +211,7 @@ mod tests {
             let lines = wrap(&intro("Office", true));
             let note = wrap(&note(Greyed::NoKeyring));
             let row = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
-            let title = crate::wifi::title("Office");
-            let mut b = WgBox::new(title, &lines, None, &all(), row, &note);
+            let mut b = boxed(&lines, &all(), row, &note);
             type_into(&mut b, "key0", "short");
             b.set_caps_lock(true);
             vec![("keys".to_owned(), b.form.clone())]
@@ -434,8 +244,7 @@ mod tests {
                 };
                 let lines = wrap(&intro("Office", false));
                 let note = row.greyed.map(|g| wrap(&note(g))).unwrap_or_default();
-                let title = crate::wifi::title("Office");
-                let mut b = WgBox::new(title, &lines, None, &fields, row, &note);
+                let mut b = boxed(&lines, &fields, row, &note);
                 type_into(&mut b, "key0", typed);
                 if show {
                     b.form.focus_id("show");

@@ -680,6 +680,22 @@ fn home(key_mgmt: &str) -> Dict {
     ])
 }
 
+/// A profile that asks its password each time.
+fn peap() -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut dict = home("wpa-eap");
+    dict.insert(
+        EAP.into(),
+        HashMap::from([
+            ("eap".into(), OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap()),
+            ("phase2-auth".into(), v("mschapv2")),
+            ("identity".into(), v("ann")),
+            ("password-flags".into(), OwnedVariant::from(2u32)),
+        ]),
+    );
+    dict
+}
+
 const CONNECTION: &str = "/org/freedesktop/NetworkManager/Settings/3";
 
 /// On a thread of its own; the reply is the secrets or the error's name.
@@ -769,18 +785,7 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
 #[test]
 fn an_8021x_request_gets_the_password_its_method_needs() {
     let w = world();
-    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
-    let mut dict = home("wpa-eap");
-    dict.insert(
-        EAP.into(),
-        HashMap::from([
-            ("eap".into(), OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap()),
-            ("phase2-auth".into(), v("mschapv2")),
-            ("identity".into(), v("ann")),
-            ("password-flags".into(), OwnedVariant::from(2u32)),
-        ]),
-    );
-    let rx = get_setting(&w, &w.nm, dict, EAP, &[], USER_ASKS);
+    let rx = get_setting(&w, &w.nm, peap(), EAP, &[], USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
@@ -975,6 +980,34 @@ fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
         panic!("the cancel reaches the model");
     };
     assert_eq!((key.path.as_str(), key.setting.as_str()), (CONNECTION, WIFI));
+}
+
+#[test]
+fn a_key_typed_for_a_request_withdrawn_meanwhile_reaches_no_other() {
+    use crate::tests::{arm_passed, box_text, ctx, enter, typed};
+    let w = world();
+    let (mut ctx, mut app) = (ctx(), crate::NetAgent::default());
+    app.handle(Msg::Facts(Some(Facts::FRONT)));
+    let next = |app: &mut crate::NetAgent, ctx: &mut repriseapp::Ctx| {
+        app.handle(w.msgs.recv_timeout(Duration::from_secs(60)).expect("the call reaches the box"));
+        app.sync_box(ctx);
+    };
+    let withdrawn = get_secrets(&w, &w.nm, home("sae"), USER_ASKS);
+    next(&mut app, &mut ctx);
+    let login = get_setting(&w, &w.nm, peap(), EAP, &[], USER_ASKS);
+    next(&mut app, &mut ctx);
+    arm_passed(&mut app, &mut ctx);
+    typed(&mut app, &mut ctx, "hunter22");
+    assert_eq!(box_text(&app, "key"), "hunter22");
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
+    next(&mut app, &mut ctx);
+    assert_eq!(reply(&withdrawn), error("AgentCanceled"));
+    assert_eq!(box_text(&app, "key"), "", "the login's box opens empty");
+    arm_passed(&mut app, &mut ctx);
+    typed(&mut app, &mut ctx, "swordfish");
+    enter(&mut app, &mut ctx);
+    assert_eq!(eap_texts(reply(&login))["password"], "swordfish");
 }
 
 fn expectation<R>(from: &zbus::Connection, session: &str, method: &str, uuid: &str) -> R

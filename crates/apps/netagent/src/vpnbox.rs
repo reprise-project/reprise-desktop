@@ -1,21 +1,16 @@
-//! The box that asks for a VPN's secrets, a labelled field for each the plugin's auth dialog asks.
-//! The plugin's title, description and labels are drawn as plain text.
+//! The words and the fields of the box ([`crate::secretbox`]) for a VPN's secrets, a labelled field
+//! for each the plugin's auth dialog asks. The plugin's title, description and labels are drawn as
+//! plain text.
 
-use std::cell::Cell;
-
-use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::classic::widgets::LINE_H;
+use reprisekit::controls::form::Item;
+use reprisekit::raster::Rect;
 use reprisekit::text::escape_mnemonic;
 use reprisekit::textedit::{Limit, TextEdit};
-use reprisekit::{kit_tr, tr};
-use zeroize::Zeroizing;
+use reprisekit::tr;
 
+use crate::secretbox::{self, FIELD_H, INTRO_W, ROW_Y, TEXT_X};
 use crate::vpn::{Asked, ROWS_MAX};
-use crate::wifi::{
-    BUTTONS_GAP, CANCEL_X, CHECK_GAP, CLIENT_W, CONNECT_X, FIELD_H, ICON, INTRO_W, INTRO_Y, MARGIN,
-    ROW_GAP, ROW_Y, STATUS_GAP, TEXT_X,
-};
 
 pub const ICON_NAME: &str = "network-vpn";
 
@@ -45,185 +40,37 @@ pub fn intro(asked: &Asked, network: &str, again: bool) -> String {
     }
 }
 
-#[derive(Debug)]
-pub enum Outcome {
-    None,
-    Redraw,
-    Connect(Vec<Zeroizing<String>>),
-    Cancel,
-}
-
-pub struct VpnBox {
-    pub form: Form,
-    pub size: (i32, i32),
-    pub title: String,
-    rows: usize,
-    caps_lock: bool,
-    /// The status says the secrets were cleared ([`VpnBox::retyped`]) until a field changes.
-    retyped: bool,
-}
-
-impl VpnBox {
-    pub fn new(title: String, intro: &[String], icon: Option<Canvas>, asked: &Asked) -> VpnBox {
-        let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
-        let intro_h = LINE_H * refs.len() as i32;
-        // The first field's top is the Wi-Fi box's, clear of the icon, unless the intro is longer.
-        let rows_y = (ROW_Y - LABEL_H).max(INTRO_Y + intro_h + ROW_GAP);
-        let rows = asked.rows.len().min(ROWS_MAX);
-        let any_secret = asked.rows.iter().take(rows).any(|r| r.secret);
-        let mut items = vec![
-            Item::picture("icon", ICON, icon),
-            Item::lines("intro", Rect::new(TEXT_X, INTRO_Y, INTRO_W, intro_h), &refs),
-        ];
-        for (i, row) in asked.rows.iter().take(rows).enumerate() {
-            let y = rows_y + i as i32 * ROW_PITCH;
+/// Under an intro of `intro` lines; each field holds what the plugin gave for it.
+pub fn rows(asked: &Asked, intro: usize) -> Vec<secretbox::Field> {
+    // The first field's top is the Wi-Fi box's, clear of the icon, unless the intro is longer.
+    let top = secretbox::fields_y(ROW_Y - LABEL_H, intro);
+    (asked.rows.iter().zip(LABELS.into_iter().zip(FIELDS)).enumerate())
+        .map(|(i, (row, (label_id, id)))| {
+            let y = top + i as i32 * ROW_PITCH;
+            let label_r = Rect::new(TEXT_X, y, INTRO_W, LINE_H);
+            let label = Item::label(label_id, label_r, &escape_mnemonic(&row.label));
             let mut edit = if row.secret { TextEdit::secret() } else { TextEdit::new("", false) };
             edit.set_limit(Limit::Bytes(VALUE_MAX));
             edit.paste(&row.value, &[]);
-            items.push(Item::label(
-                LABELS[i],
-                Rect::new(TEXT_X, y, INTRO_W, LINE_H),
-                &escape_mnemonic(&row.label),
-            ));
-            items.push(Item::new(
-                FIELDS[i],
-                Rect::new(TEXT_X, y + LABEL_H, INTRO_W, FIELD_H),
-                Control::Edit { edit, first: Cell::new(0), enabled: true },
-            ));
-        }
-        let fields_end = rows_y + rows as i32 * ROW_PITCH - 8;
-        let mut y = fields_end + CHECK_GAP;
-        if any_secret {
-            items.push(Item::check("show", TEXT_X, y, &tr!("netagent-show")));
-            y += CHECK + STATUS_GAP;
-        }
-        items.push(Item::lines("status", Rect::new(TEXT_X, y, INTRO_W, LINE_H), &[]).live());
-        let btn_y = y + LINE_H + BUTTONS_GAP;
-        items.extend([
-            Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
-                .enabled(false)
-                .default(),
-            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
-        ]);
-        let mut form = Form::new(items);
-        form.band = Some(crate::wifi::band(btn_y));
-        let mut b = VpnBox {
-            form,
-            size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
-            title,
-            rows,
-            caps_lock: false,
-            retyped: false,
-        };
-        let first_empty = (0..rows).find(|&i| b.value(i).is_empty()).unwrap_or(0);
-        if rows > 0 {
-            b.form.focus_id(FIELDS[first_empty]);
-        }
-        b.sync();
-        b
-    }
-
-    fn value(&self, i: usize) -> &str {
-        self.form.edit_text(FIELDS[i])
-    }
-
-    fn valid(&self) -> bool {
-        (0..self.rows).all(|i| !self.value(i).is_empty())
-    }
-
-    /// `ev` has already been through the form.
-    pub fn event(&mut self, ev: form::Event) -> Outcome {
-        match ev {
-            form::Event::Changed("show") => {
-                let shown = self.form.checked("show") == Some(true);
-                for id in &FIELDS[..self.rows] {
-                    self.form.set_shown(id, shown);
-                }
-                Outcome::Redraw
-            }
-            form::Event::Changed(_) => {
-                self.retyped = false;
-                self.sync();
-                Outcome::Redraw
-            }
-            form::Event::Pressed("connect") | form::Event::Default => {
-                if !self.valid() {
-                    return Outcome::None;
-                }
-                let values =
-                    (0..self.rows).map(|i| Zeroizing::new(self.value(i).to_owned())).collect();
-                self.wipe();
-                Outcome::Connect(values)
-            }
-            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
-            form::Event::Redraw => Outcome::Redraw,
-            _ => Outcome::None,
-        }
-    }
-
-    /// Read as the box draws.
-    pub fn set_caps_lock(&mut self, on: bool) {
-        if self.caps_lock != on {
-            self.caps_lock = on;
-            self.sync();
-        }
-    }
-
-    /// After a field or Caps Lock changed.
-    fn sync(&mut self) {
-        let valid = self.valid();
-        self.form.set_enabled_or("connect", valid, FIELDS[0]);
-        // One line: the note that keys came too early stands in for Caps Lock's until it goes.
-        let status = match (self.retyped, self.caps_lock) {
-            (true, _) => Some(kit_tr!("keys-too-early")),
-            (false, caps) => caps.then(|| kit_tr!("caps-lock-on")),
-        };
-        let lines: Vec<String> = status.into_iter().collect();
-        self.form.set_lines("status", &lines);
-    }
-
-    /// The masked fields.
-    fn secrets(&mut self) -> impl Iterator<Item = &mut TextEdit> {
-        (self.form.items.iter_mut()).filter(|it| FIELDS[..self.rows].contains(&it.id)).filter_map(
-            |it| match &mut it.control {
-                Control::Edit { edit, .. } if edit.is_secret() => Some(edit),
-                _ => None,
-            },
-        )
-    }
-
-    /// After keys the box dropped ([`Form::take_retype`]): the rest, drawn as typed, stays for the
-    /// user to check.
-    pub fn retyped(&mut self) {
-        self.secrets().for_each(TextEdit::wipe);
-        self.retyped = true;
-        self.sync();
-    }
-
-    pub fn wipe(&mut self) {
-        for id in &FIELDS[..self.rows] {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
-                edit.wipe();
-            }
-        }
-        self.sync();
-    }
-}
-
-impl Drop for VpnBox {
-    fn drop(&mut self) {
-        self.wipe();
-    }
+            let rect = Rect::new(TEXT_X, y + LABEL_H, INTRO_W, FIELD_H);
+            secretbox::Field::new(label, id, rect, edit)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::need;
+    use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
     use crate::vpn::Row;
+    use reprisekit::controls::form::{self, Control};
     use reprisekit::interface::Interface;
+    use reprisekit::kit_tr;
+    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
+    use zeroize::Zeroizing;
 
     const INTRO_COLS: usize = 52;
 
@@ -240,12 +87,17 @@ mod tests {
         }
     }
 
-    fn vpn_box(a: &Asked) -> VpnBox {
-        let lines = reprisekit::text::wrap_chars(&intro(a, "Office", false), INTRO_COLS);
-        VpnBox::new(title(a, "Office"), &lines, None, a)
+    fn boxed(lines: &[String], a: &Asked) -> SecretBox {
+        let (rows, asked) = (rows(a, lines.len()), need::Asked::Vpn(a.clone()));
+        SecretBox::new(title(a, "Office"), lines, None, rows, &asked, Default::default(), &[])
     }
 
-    fn type_into(b: &mut VpnBox, id: &str, s: &str) {
+    fn vpn_box(a: &Asked) -> SecretBox {
+        let lines = reprisekit::text::wrap_chars(&intro(a, "Office", false), INTRO_COLS);
+        boxed(&lines, a)
+    }
+
+    fn type_into(b: &mut SecretBox, id: &str, s: &str) {
         b.form.focus_id(id);
         for c in s.chars() {
             let ev = b.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
@@ -263,8 +115,8 @@ mod tests {
         b.set_caps_lock(true);
         type_into(&mut b, "row1", "hunter22");
         b.retyped();
-        assert_eq!((b.value(0), b.value(1)), ("alice", ""));
-        let status = |b: &VpnBox| match b.form.item("status").map(|i| &i.control) {
+        assert_eq!((b.form.edit_text("row0"), b.form.edit_text("row1")), ("alice", ""));
+        let status = |b: &SecretBox| match b.form.item("status").map(|i| &i.control) {
             Some(Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         };
@@ -274,14 +126,14 @@ mod tests {
         assert_eq!(status(&b), [kit_tr!("caps-lock-on")]);
     }
 
-    fn connect_enabled(b: &VpnBox) -> bool {
+    fn connect_enabled(b: &SecretBox) -> bool {
         matches!(
             b.form.item("connect").map(|i| &i.control),
             Some(Control::Button { enabled: true, .. })
         )
     }
 
-    fn rect(b: &VpnBox, id: &str) -> Rect {
+    fn rect(b: &SecretBox, id: &str) -> Rect {
         b.form.item(id).unwrap().rect
     }
 
@@ -346,13 +198,11 @@ mod tests {
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
         type_into(&mut b, "row1", "123456");
         assert!(connect_enabled(&b));
-        let Outcome::Connect(v) = b.event(form::Event::Default) else {
+        let Outcome::Connect(v, false) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
         let v: Vec<&str> = v.iter().map(|s| s.as_str()).collect();
         assert_eq!(v, ["hunter22", "123456"]);
-        assert_eq!(b.form.edit_text("row0"), "", "the fields are wiped");
-        assert!(!format!("{:?}", Outcome::Connect(vec![Zeroizing::new("x".into())])).contains('x'));
         assert!(
             !format!("{:?}", row("password", "Password", "hunter22", true)).contains("hunter22")
         );
@@ -416,13 +266,13 @@ mod tests {
                 row("cert-pass", "Certificate password", "", true),
             ]);
             let lines = intro_lines(text, &a, w, px);
-            let mut b = VpnBox::new(title(&a, "Office"), &lines, None, &a);
+            let mut b = boxed(&lines, &a);
             b.set_caps_lock(true);
             let long = Asked { description: "The server says: ".repeat(200), ..a.clone() };
             let cut = intro_lines(text, &long, w, px);
             assert_eq!(cut.len(), crate::INTRO_LINES);
             assert!(cut[crate::INTRO_LINES - 1].ends_with("..."), "{cut:?}");
-            let long = VpnBox::new(title(&long, "Office"), &cut, None, &long);
+            let long = boxed(&cut, &long);
             vec![("vpn".to_owned(), b.form.clone()), ("long".to_owned(), long.form.clone())]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -454,7 +304,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let lines = intro_lines(&text, a, INTRO_W, px);
-                let mut b = VpnBox::new(title(a, "Office"), &lines, None, a);
+                let mut b = boxed(&lines, a);
                 type_into(&mut b, "row0", typed);
                 if show {
                     b.form.focus_id("show");

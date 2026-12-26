@@ -23,6 +23,7 @@ mod keyring;
 mod model;
 mod need;
 mod remember;
+mod secretbox;
 mod seen_shared;
 mod statefile;
 mod unproven;
@@ -39,16 +40,13 @@ use std::time::Instant;
 use repriseapp::keys::dialog_input;
 use repriseapp::{App, Caption, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
-use reprisekit::controls::form;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
 use agent::Msg;
 use model::{Answer, Id, Replies, Requests};
 use need::Asked;
-use vpnbox::VpnBox;
-use wgbox::WgBox;
-use wifi::WifiBox;
+use secretbox::{Outcome, SecretBox};
 
 /// Plain text of at most `max` characters, ending in "..." when cut. Control characters become
 /// spaces, except newlines with `lines`, and invisible ones are dropped.
@@ -78,109 +76,12 @@ fn box_win(id: Id) -> WinId {
     repriseapp::window_id(id as usize)
 }
 
-enum Prompt {
-    Wifi(WifiBox),
-    WireGuard(WgBox),
-    Vpn(VpnBox),
-}
-
-enum Step {
-    None,
-    Redraw,
-    Answer(Answer),
-}
-
-impl Prompt {
-    #[cfg(test)]
-    fn form(&self) -> &form::Form {
-        match self {
-            Prompt::Wifi(b) => &b.form,
-            Prompt::WireGuard(b) => &b.form,
-            Prompt::Vpn(b) => &b.form,
-        }
-    }
-
-    fn form_mut(&mut self) -> &mut form::Form {
-        match self {
-            Prompt::Wifi(b) => &mut b.form,
-            Prompt::WireGuard(b) => &mut b.form,
-            Prompt::Vpn(b) => &mut b.form,
-        }
-    }
-
-    fn size(&self) -> (i32, i32) {
-        match self {
-            Prompt::Wifi(b) => b.size,
-            Prompt::WireGuard(b) => b.size,
-            Prompt::Vpn(b) => b.size,
-        }
-    }
-
-    fn title(&self) -> &str {
-        match self {
-            Prompt::Wifi(b) => &b.title,
-            Prompt::WireGuard(b) => &b.title,
-            Prompt::Vpn(b) => &b.title,
-        }
-    }
-
-    fn set_caps_lock(&mut self, on: bool) {
-        match self {
-            Prompt::Wifi(b) => b.set_caps_lock(on),
-            Prompt::WireGuard(b) => b.set_caps_lock(on),
-            Prompt::Vpn(b) => b.set_caps_lock(on),
-        }
-    }
-
-    /// The Enter or Connect click came after keys the arm dropped ([`form::Form::take_retype`]).
-    fn retyped(&mut self) {
-        match self {
-            Prompt::Wifi(b) => b.retyped(),
-            Prompt::WireGuard(b) => b.retyped(),
-            Prompt::Vpn(b) => b.retyped(),
-        }
-    }
-
-    fn event(&mut self, ev: form::Event) -> Step {
-        if self.form_mut().take_retype() {
-            self.retyped();
-            return Step::Redraw;
-        }
-        match self {
-            Prompt::Wifi(b) => match b.event(ev) {
-                wifi::Outcome::None => Step::None,
-                wifi::Outcome::Redraw => Step::Redraw,
-                wifi::Outcome::Connect(values, remember) => {
-                    Step::Answer(Answer::Secrets { values, remember })
-                }
-                wifi::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
-            },
-            Prompt::WireGuard(b) => match b.event(ev) {
-                wgbox::Outcome::None => Step::None,
-                wgbox::Outcome::Redraw => Step::Redraw,
-                wgbox::Outcome::Connect(values, remember) => {
-                    Step::Answer(Answer::Secrets { values, remember })
-                }
-                wgbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
-            },
-            Prompt::Vpn(b) => match b.event(ev) {
-                vpnbox::Outcome::None => Step::None,
-                vpnbox::Outcome::Redraw => Step::Redraw,
-                vpnbox::Outcome::Connect(values) => {
-                    Step::Answer(Answer::Secrets { values, remember: false })
-                }
-                vpnbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
-            },
-        }
-    }
-}
-
 #[derive(Default)]
 struct NetAgent {
     msgs: Option<Receiver<Msg>>,
     requests: Requests,
     waiting: HashMap<Id, async_channel::Sender<Answer>>,
-    shown: Option<(Id, Prompt)>,
+    shown: Option<(Id, SecretBox)>,
     expected: agent::Shared,
     /// The shown box asks for the focus as it maps.
     tagged: bool,
@@ -232,13 +133,13 @@ impl NetAgent {
             return;
         };
         let forms = ctx.forms();
-        let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
-        let icon_px = forms.text.len(wifi::ICON.width);
+        let (px, width) = (forms.fonts.size_px, forms.text.len(secretbox::INTRO_W));
+        let icon_px = forms.text.len(secretbox::ICON.width);
         let wrap =
             |s: &str| reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
         let mut note = (ask.remember.greyed).map(|g| wrap(&remember::note(g))).unwrap_or_default();
-        let title = wifi::title(&ask.network);
-        let mut b = match &ask.asked {
+        let mut title = wifi::title(&ask.network);
+        let (lines, icon, fields) = match &ask.asked {
             Asked::One(secret) => {
                 let intro = wifi::intro(&ask.network, &ask.identity, *secret, ask.again);
                 let mut lines = wrap(&intro);
@@ -250,30 +151,30 @@ impl NetAgent {
                 if *secret == need::Secret::MacsecCak {
                     note.extend(wrap(&tr!("netagent-macsec-note")));
                 }
-                let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
-                Prompt::Wifi(b)
+                let fields = wifi::rows(&[wifi::field(*secret)], lines.len());
+                (lines, icon, fields)
             }
             Asked::Tls(secrets) => {
                 let lines = wrap(&wifi::tls_intro(&ask.network, secrets, ask.again));
                 let icon = ctx.icons.get(wifi::icon_name(ask.wired), icon_px);
-                let fields = wifi::tls_fields(secrets);
-                let b = WifiBox::with_fields(title, &lines, icon, fields, ask.remember, &note);
-                Prompt::Wifi(b)
+                let fields = wifi::rows(&wifi::tls_fields(secrets), lines.len());
+                (lines, icon, fields)
             }
             Asked::WireGuard(fields) => {
                 let lines = wrap(&wgbox::intro(&ask.network, ask.again));
-                let icon = ctx.icons.get(wgbox::ICON_NAME, icon_px);
-                Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
+                let fields = wgbox::rows(fields, lines.len());
+                (lines, ctx.icons.get(wgbox::ICON_NAME, icon_px), fields)
             }
             Asked::Vpn(asked) => {
+                title = vpnbox::title(asked, &ask.network);
                 let lines = wrap(&vpnbox::intro(asked, &ask.network, ask.again));
-                let icon = ctx.icons.get(vpnbox::ICON_NAME, icon_px);
-                let title = vpnbox::title(asked, &ask.network);
-                Prompt::Vpn(VpnBox::new(title, &lines, icon, asked))
+                let fields = vpnbox::rows(asked, lines.len());
+                (lines, ctx.icons.get(vpnbox::ICON_NAME, icon_px), fields)
             }
         };
-        b.form_mut().set_armed();
-        b.form_mut().consent_focused(Instant::now());
+        let mut b = SecretBox::new(title, &lines, icon, fields, &ask.asked, ask.remember, &note);
+        b.form.set_armed();
+        b.form.consent_focused(Instant::now());
         self.tagged = reprisebus::mutex::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
     }
@@ -288,11 +189,12 @@ impl NetAgent {
         let Some((_, b)) = self.shown.as_mut() else {
             return Reply::none();
         };
-        let ev = dialog_input(b.form_mut(), &ev, ctx);
+        let ev = dialog_input(&mut b.form, &ev, ctx);
         let answer = match b.event(ev) {
-            Step::None => return Reply::none(),
-            Step::Redraw => return Reply::redraw(),
-            Step::Answer(a) => a,
+            Outcome::None => return Reply::none(),
+            Outcome::Redraw => return Reply::redraw(),
+            Outcome::Connect(values, remember) => Answer::Secrets { values, remember },
+            Outcome::Cancel => Answer::UserCanceled,
         };
         let replies = self.requests.answered(answer);
         self.send(replies);
@@ -310,13 +212,13 @@ impl App for NetAgent {
     }
 
     fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        (wifi::CLIENT_W, 160)
+        (secretbox::CLIENT_W, 160)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let size = |b: &Prompt| ctx.form_units().size(b.size());
+        let size = |b: &SecretBox| ctx.form_units().size(b.size);
         (self.shown.iter())
-            .map(|(id, b)| Child::modal(box_win(*id), b.title().to_owned(), size(b)))
+            .map(|(id, b)| Child::modal(box_win(*id), b.title.clone(), size(b)))
             .collect()
     }
 
@@ -383,7 +285,7 @@ impl repriseapp::Extended for NetAgent {
 
     fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
         let (_, b) = self.shown.as_mut().filter(|(id, _)| win == box_win(*id))?;
-        Some(ReaderForm::Form(DropForm { form: b.form_mut(), px: None }))
+        Some(ReaderForm::Form(DropForm { form: &mut b.form, px: None }))
     }
 
     /// Every request ends with AgentCanceled, so NetworkManager asks the next agent.
@@ -421,10 +323,11 @@ mod tests {
     use super::*;
     use model::{Ask, Facts, Key, TAG_WITHIN};
     use repriseapp::Extended;
+    use reprisekit::controls::form;
     use std::time::Duration;
     use zeroize::Zeroizing;
 
-    fn ctx() -> Ctx {
+    pub(crate) fn ctx() -> Ctx {
         Ctx::new(
             reprisekit::theme::Theme::default(),
             reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
@@ -434,7 +337,7 @@ mod tests {
             )),
             repriseapp::waker(),
         )
-        .with_size((wifi::CLIENT_W, 160))
+        .with_size((secretbox::CLIENT_W, 160))
     }
 
     fn get(app: &mut NetAgent, id: Id, uuid: &str, at: Instant) {
@@ -478,29 +381,29 @@ mod tests {
         deliver(app, ctx, Event::Key(k));
     }
 
-    fn typed(app: &mut NetAgent, ctx: &mut Ctx, s: &str) {
+    pub(crate) fn typed(app: &mut NetAgent, ctx: &mut Ctx, s: &str) {
         for c in s.chars() {
             press(app, ctx, c as u32, Some(c));
         }
     }
 
-    fn enter(app: &mut NetAgent, ctx: &mut Ctx) {
+    pub(crate) fn enter(app: &mut NetAgent, ctx: &mut Ctx) {
         press(app, ctx, reprisekit::textedit::keysym::RETURN, None);
     }
 
     /// The open box's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
-    fn arm_passed(app: &mut NetAgent, ctx: &mut Ctx) {
+    pub(crate) fn arm_passed(app: &mut NetAgent, ctx: &mut Ctx) {
         let (_, b) = app.shown.as_mut().unwrap();
-        b.form_mut().consent_focused(Instant::now() - form::CONSENT_ARM);
+        b.form.consent_focused(Instant::now() - form::CONSENT_ARM);
         deliver(app, ctx, Event::Tick);
     }
 
-    fn box_text(app: &NetAgent, id: &str) -> String {
-        app.shown.as_ref().unwrap().1.form().edit_text(id).to_owned()
+    pub(crate) fn box_text(app: &NetAgent, id: &str) -> String {
+        app.shown.as_ref().unwrap().1.form.edit_text(id).to_owned()
     }
 
     fn status(app: &NetAgent) -> Vec<String> {
-        match app.shown.as_ref().unwrap().1.form().item("status").map(|i| &i.control) {
+        match app.shown.as_ref().unwrap().1.form.item("status").map(|i| &i.control) {
             Some(form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         }
@@ -646,12 +549,12 @@ mod tests {
                     b.set_caps_lock(retyped);
                     let state = if retyped { "retyped" } else { "waiting" };
                     for s in [1, 2] {
-                        let (w, h) = ctx.form_units().size(b.size());
+                        let (w, h) = ctx.form_units().size(b.size);
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         let forms = ctx.forms();
                         c.fill_rect(c.bounds(), forms.colors.button_face);
                         let px = forms.fonts.size_px;
-                        form::draw(&mut c, &ctx.text, &forms.paint(), b.form(), true, px);
+                        form::draw(&mut c, &ctx.text, &forms.paint(), &b.form, true, px);
                         got.push((format!("{kind} {state} {look} {s}"), reprisekit::pins::fnv(&c)));
                     }
                 }
@@ -709,7 +612,7 @@ mod tests {
         get(&mut app, 1, "u-1", Instant::now());
         app.sync_box(&mut ctx);
         let (_, b) = app.shown.as_ref().expect("the box opened");
-        let width = match b.form().item("icon").map(|i| &i.control) {
+        let width = match b.form.item("icon").map(|i| &i.control) {
             Some(form::Control::Picture { canvas: Some(c), .. }) => c.width,
             _ => 0,
         };
@@ -736,20 +639,19 @@ mod tests {
         get_asked(&mut app, 1, "u-1", Instant::now(), asked);
         app.sync_box(&mut ctx);
         let (_, b) = app.shown.as_mut().expect("the box opened");
-        let edits = (b.form().items.iter())
+        let edits = (b.form.items.iter())
             .filter(|i| matches!(i.control, form::Control::Edit { .. }))
             .count();
         assert_eq!(edits, 3);
         for (id, text) in [("key", "pw"), ("key1", "1111"), ("key2", "2222")] {
-            b.form_mut().focus_id(id);
+            b.form.focus_id(id);
             for c in text.chars() {
-                let ev = b
-                    .form_mut()
-                    .key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
+                let ev =
+                    b.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
                 b.event(ev);
             }
         }
-        let Step::Answer(Answer::Secrets { values, .. }) = b.event(form::Event::Default) else {
+        let Outcome::Connect(values, _) = b.event(form::Event::Default) else {
             panic!("Connect answers");
         };
         let values: Vec<&str> = values.iter().map(|v| v.as_str()).collect();
