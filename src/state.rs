@@ -525,6 +525,19 @@ mod tests {
         crate::harness::scratch_dir(&format!("state-{name}"))
     }
 
+    /// What loads after `save` ran over a file of `text`.
+    fn saved(name: &str, text: &str, save: impl FnOnce()) -> Persisted {
+        let dir = scratch(name);
+        let path = dir.join("state.toml");
+        std::fs::write(&path, text).unwrap();
+        OWN_PATH.set(Some(path.clone()));
+        save();
+        flush();
+        let back = load_from(&path);
+        std::fs::remove_dir_all(&dir).unwrap();
+        back
+    }
+
     #[test]
     fn load_drops_only_the_keys_that_fail_and_keeps_the_file_as_bad() {
         let dir = scratch("bad");
@@ -634,9 +647,6 @@ mod tests {
 
     #[test]
     fn a_session_save_round_trips_and_keeps_the_desktop() {
-        let dir = scratch("session");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "auto_arrange = true\n").unwrap();
         let frame = crate::windowrules::Remembered {
             output: "DP-1".into(),
             x: 20,
@@ -681,15 +691,12 @@ mod tests {
             columns: true,
             bands: vec![(2.0, 1), (1.0, 2)],
         }];
-        OWN_PATH.set(Some(path.clone()));
         let lists = crate::session::Lists { apps, tabs, snaps };
-        save_session(Read(()), salt, &lists);
-        flush();
-        let back = load_from(&path);
+        let back =
+            saved("session", "auto_arrange = true\n", || save_session(Read(()), salt, &lists));
         assert_eq!(back.session_lists(), lists);
         assert_eq!(back.session_salt, Some(salt));
         assert!(back.auto_arrange);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -792,19 +799,13 @@ title = "secret page"
 
     #[test]
     fn a_start_save_loads_back_and_keeps_the_other_keys() {
-        let dir = scratch("start");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "run_history = [\"calc\"]\n").unwrap();
         let l = crate::launches::Launches {
             pins: vec!["a.desktop".parse().unwrap()],
             recent: vec!["b.desktop".parse().unwrap(), "a.desktop".parse().unwrap()],
             browser: None,
             browser_unpinned: true,
         };
-        OWN_PATH.set(Some(path.clone()));
-        save_start(Read(()), &l);
-        flush();
-        let back = load_from(&path);
+        let back = saved("start", "run_history = [\"calc\"]\n", || save_start(Read(()), &l));
         assert_eq!(back.start_pins, ["a.desktop"]);
         assert_eq!(back.launches, ["b.desktop", "a.desktop"]);
         let again = crate::launches::Launches::from_saved(
@@ -814,39 +815,27 @@ title = "secret page"
         );
         assert_eq!(again, l, "the ids load back as saved");
         assert_eq!(back.run_history, ["calc"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn jump_pins_save_and_load_back() {
-        let dir = scratch("jump-pins");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "run_history = [\"calc\"]\n").unwrap();
         let mut pins = crate::jumppins::JumpPins::default();
         pins.pin("org.reprise.Notepad.desktop", Path::new("/home/u/todo.txt"));
-        OWN_PATH.set(Some(path.clone()));
-        save_jump_pins(Read(()), &pins);
-        flush();
-        let back = load_from(&path);
+        let back =
+            saved("jump-pins", "run_history = [\"calc\"]\n", || save_jump_pins(Read(()), &pins));
         assert_eq!(back.jump_pins, pins);
         assert_eq!(back.run_history, ["calc"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_taskbar_save_loads_back_and_keeps_the_desktop_keys() {
-        let dir = scratch("taskbar");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "auto_arrange = true\n").unwrap();
         let bands = Bands { tasks_first: true, first_width: Some(425) };
-        OWN_PATH.set(Some(path.clone()));
-        save_taskbar(Read(()), false, bands, false);
-        flush();
-        let back = load_from(&path);
+        let back = saved("taskbar", "auto_arrange = true\n", || {
+            save_taskbar(Read(()), false, bands, false)
+        });
         assert_eq!(back.taskbar_locked, Some(false));
         assert_eq!(back.bands, bands);
         assert_eq!(back.quicklaunch_shown, Some(false));
         assert!(back.auto_arrange);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
