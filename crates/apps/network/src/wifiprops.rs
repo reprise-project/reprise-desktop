@@ -27,9 +27,10 @@ const KEY_Y: i32 = 60;
 const CONFIRM_Y: i32 = 88;
 const SHOW_Y: i32 = CONFIRM_Y + FIELD_H + 7;
 const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
+const CAPS_Y: i32 = REMEMBER_Y + CHECK + 6;
 /// Connect automatically's row below the security row, or below Remember.
 const AUTO_GAP: i32 = 28;
-const AUTO_GAP_KEYED: i32 = 14;
+const AUTO_GAP_KEYED: i32 = 26;
 const BUTTON_GAP_Y: i32 = 20;
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
@@ -117,6 +118,7 @@ impl WifiProps {
                 Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("key-remember"))
                     .checked(profile.remembered)
                     .enabled(profile.mine),
+                crate::caps_note(FIELD_X, CAPS_Y, FIELD_W),
             ]);
             check_y = REMEMBER_Y + CHECK + AUTO_GAP_KEYED;
         }

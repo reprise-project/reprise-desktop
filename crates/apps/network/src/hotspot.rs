@@ -7,7 +7,7 @@ use reprisekit::{kit_tr, tr};
 
 use crate::nm::{Band, Psk};
 
-pub const CLIENT: (i32, i32) = (360, 214);
+pub const CLIENT: (i32, i32) = (360, 227);
 
 const MARGIN: i32 = 12;
 const LABEL_W: i32 = 96;
@@ -17,6 +17,7 @@ const FIELD_H: i32 = 20;
 const ROW_Y: [i32; 4] = [40, 70, 100, 130];
 const LABEL_DY: i32 = 4;
 const HINT_Y: i32 = ROW_Y[3] + 30;
+const CAPS_Y: i32 = HINT_Y + LINE_H;
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const START_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
@@ -107,6 +108,7 @@ impl HotspotDialog {
                 3,
             ),
             Item::lines_at("hint", MARGIN, HINT_Y, CLIENT.0 - 2 * MARGIN, &[&tr!("hotspot-hint")]),
+            crate::caps_note(MARGIN, CAPS_Y, CLIENT.0 - 2 * MARGIN),
             Item::push_button("start", START_X, btn_y, &tr!("hotspot-start"))
                 .enabled(false)
                 .default(),
@@ -114,7 +116,7 @@ impl HotspotDialog {
         ];
         if !warning.is_empty() {
             let lines: Vec<&str> = warning.iter().map(String::as_str).collect();
-            let y = HINT_Y + LINE_H + WARNING_GAP;
+            let y = CAPS_Y + LINE_H + WARNING_GAP;
             items.push(Item::lines_at("warning", MARGIN, y, CLIENT.0 - 2 * MARGIN, &lines));
         }
         let mut d = HotspotDialog {

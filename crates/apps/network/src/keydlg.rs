@@ -8,7 +8,7 @@ use reprisekit::{kit_tr, tr};
 use crate::nm::{Key, Psk, Security, Ssid};
 use crate::rules;
 
-pub const CLIENT: (i32, i32) = (380, 240);
+pub const CLIENT: (i32, i32) = (380, 253);
 
 const MARGIN: i32 = 12;
 const INTRO_Y: i32 = MARGIN;
@@ -24,8 +24,9 @@ const KEY_Y: i32 = 112;
 const LABEL_DY: i32 = 4;
 const SHOW_DY: i32 = FIELD_H + 7;
 const REMEMBER_DY: i32 = SHOW_DY + CHECK + 7;
+const CAPS_DY: i32 = REMEMBER_DY + CHECK + 6;
 /// Says why the keys were cleared, or what is wrong with the key.
-const STATUS_DY: i32 = REMEMBER_DY + CHECK + 6;
+const STATUS_DY: i32 = CAPS_DY + LINE_H;
 const STATUS_LINES: i32 = 2;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
@@ -33,7 +34,7 @@ const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
 /// Two rows, name and security, come above the key row.
-pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 236);
+pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 249);
 const HIDDEN_ROW_Y: [i32; 3] = [48, 76, 104];
 
 /// The security a hidden network can have, the first one picked at the start.
@@ -93,6 +94,7 @@ impl KeyDialog {
             field("key", KEY_Y),
             show(KEY_Y),
             remember(KEY_Y),
+            crate::caps_note(MARGIN, KEY_Y + CAPS_DY, INTRO_W),
             status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
             greyed_connect_button(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
@@ -147,6 +149,7 @@ impl KeyDialog {
             field("key", key_y),
             show(key_y),
             remember(key_y),
+            crate::caps_note(MARGIN, key_y + CAPS_DY, INTRO_W),
             status(key_y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect,
             Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
