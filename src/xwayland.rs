@@ -478,7 +478,7 @@ fn give_up(state: &mut State, why: &str) {
     }
     state.xwayland.cookie = None;
     state.env.x11 = None;
-    crate::spawn::unpublish_x11(&state.env);
+    crate::spawn::export_session_env(&state.env);
 }
 
 /// A copy of the pidfd Smithay opened on the Xwayland server it spawned.
@@ -2158,11 +2158,9 @@ mod tests {
         crate::spawn::user_manager_calls();
         give_up(&mut h.state, "test");
         assert_eq!(h.state.env.x11, None);
-        assert_eq!(
-            crate::spawn::user_manager_calls(),
-            [["systemctl", "--user", "unset-environment", "DISPLAY", "XAUTHORITY"]],
-            "one unset-environment, no publish"
-        );
+        let calls = crate::spawn::user_manager_calls();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert!(!calls[0].iter().any(|a| a.starts_with("DISPLAY=")), "{calls:?}");
     }
 
     #[test]
