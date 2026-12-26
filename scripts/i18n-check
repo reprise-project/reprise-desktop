@@ -17,6 +17,8 @@ SKIP = {"target", "tmp", ".git", "node_modules", "fixtures"}
 # Strings::new. Another crate's Strings::new reads a second domain and declares none.
 DOMAIN = re.compile(r'\bstrings!\(\s*"([\w-]+)"\s*\)|\bStrings::new\(\s*"([\w-]+)"')
 TR = re.compile(r'(?<![\w:])(?:\$?crate::|reprisekit::)?(kit_)?tr!\(\s*"([^"]*)"')
+# Settings' lists: a prefix, then the words that end an id each.
+CHOICES = re.compile(r'\bchoices!\s*\{\s*"([^"]*)"((?:\s*"[^"]*")+)\s*\}')
 MESSAGE = re.compile(r"^([A-Za-z][\w-]*)\s*=", re.M)
 VARIABLE = re.compile(r"\$([A-Za-z][\w-]*)")
 RUST = re.compile(r"""("(?:\\.|[^"\\])*"|'(?:\\[^']+|[^\\'])')|([(\[{])|([)\]}])|[^"'()\[\]{}]+|'""", re.S)
@@ -85,6 +87,9 @@ def main():
                 n = text.count("\n", 0, m.start()) + 1
                 use = f"{rs.relative_to(TREE)}:{n}", arguments(text, m.end())
                 ids.append(("reprisekit" if m.group(1) else None, m.group(2), use))
+            for m in CHOICES.finditer(text):
+                use = f"{rs.relative_to(TREE)}:{text.count(chr(10), 0, m.start()) + 1}", set()
+                ids += [(None, m.group(1) + w, use) for w in re.findall(r'"([^"]*)"', m.group(2))]
         name = name or fallback
         if name:
             domains[name] = crate

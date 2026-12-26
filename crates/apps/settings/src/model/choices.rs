@@ -7,47 +7,45 @@ pub type Label = fn() -> String;
 /// The value the config takes, then the text the combo shows for it.
 pub type Choices = [(&'static str, Label)];
 
-pub const TASKBAR_BUTTONS: &Choices = &[
-    ("combine", || tr!("choices-taskbar-buttons-combine")),
-    ("when_full", || tr!("choices-taskbar-buttons-when-full")),
-    ("never", || tr!("choices-taskbar-buttons-never")),
-    ("group", || tr!("choices-taskbar-buttons-group")),
-];
+/// `choices! { "choices-modes-" "light" "dark" }`: each word's text is the message with the words'
+/// prefix before it. In braces, which rustfmt leaves alone.
+macro_rules! choices {
+    ($prefix:literal $($word:literal)+) => {
+        &[$(($word, || crate::i18n::STRINGS.tr(concat!($prefix, $word)))),+]
+    };
+}
+
+pub const TASKBAR_BUTTONS: &Choices = choices! {
+    "choices-taskbar-buttons-"
+    "combine" "when_full" "never" "group"
+};
 
 /// What a title bar double click does.
-pub const TITLE_DOUBLE_CLICKS: &Choices = &[
-    ("maximize", || tr!("choices-title-double-clicks-maximize")),
-    ("shade", || tr!("choices-title-double-clicks-shade")),
-    ("minimize", || tr!("choices-title-double-clicks-minimize")),
-    ("none", || tr!("choices-title-double-clicks-none")),
-];
+pub const TITLE_DOUBLE_CLICKS: &Choices = choices! {
+    "choices-title-double-clicks-"
+    "maximize" "shade" "minimize" "none"
+};
 
-pub const STARTMENU_STYLES: &Choices = &[
-    ("glass", || tr!("choices-startmenu-styles-glass")),
-    ("blue", || tr!("choices-startmenu-styles-blue")),
-    ("classic", || tr!("choices-startmenu-styles-classic")),
-];
+pub const STARTMENU_STYLES: &Choices = choices! {
+    "choices-startmenu-styles-"
+    "glass" "blue" "classic"
+};
 
-pub const STARTMENU_POWERS: &Choices = &[
-    ("shut_down", || tr!("choices-startmenu-powers-shut-down")),
-    ("log_off", || tr!("choices-startmenu-powers-log-off")),
-    ("lock", || tr!("choices-startmenu-powers-lock")),
-    ("restart", || tr!("choices-startmenu-powers-restart")),
-];
+pub const STARTMENU_POWERS: &Choices = choices! {
+    "choices-startmenu-powers-"
+    "shut_down" "log_off" "lock" "restart"
+};
 
-pub const TASKBAR_POSITIONS: &Choices = &[
-    ("bottom", || tr!("choices-taskbar-positions-bottom")),
-    ("top", || tr!("choices-taskbar-positions-top")),
-    ("left", || tr!("choices-taskbar-positions-left")),
-    ("right", || tr!("choices-taskbar-positions-right")),
-];
+pub const TASKBAR_POSITIONS: &Choices = choices! {
+    "choices-taskbar-positions-"
+    "bottom" "top" "left" "right"
+};
 
 /// What pressing a clickpad clicks.
-pub const CLICK_METHODS: &Choices = &[
-    ("default", || tr!("choices-click-methods-default")),
-    ("areas", || tr!("choices-click-methods-areas")),
-    ("clickfinger", || tr!("choices-click-methods-clickfinger")),
-];
+pub const CLICK_METHODS: &Choices = choices! {
+    "choices-click-methods-"
+    "default" "areas" "clickfinger"
+};
 
 pub const GESTURE_FINGERS: &[(i64, Label)] =
     &[(3, || tr!("fingers", n = 3)), (4, || tr!("fingers", n = 4))];
@@ -114,31 +112,19 @@ pub const CAPS_LOCK: XkbPick = XkbPick {
 };
 
 /// What flashes on the bell.
-pub const VISUAL_BELLS: &Choices = &[
-    ("none", || tr!("choices-visual-bells-none")),
-    ("window", || tr!("choices-visual-bells-window")),
-    ("screen", || tr!("choices-visual-bells-screen")),
-];
+pub const VISUAL_BELLS: &Choices = choices! { "choices-visual-bells-" "none" "window" "screen" };
 
-pub const SWITCHER_STYLES: &Choices = &[
-    ("icons", || tr!("choices-switcher-styles-icons")),
-    ("thumbnails", || tr!("choices-switcher-styles-thumbnails")),
-];
+pub const SWITCHER_STYLES: &Choices = choices! { "choices-switcher-styles-" "icons" "thumbnails" };
 
-pub const SWITCHER_SIZES: &Choices = &[
-    ("small", || tr!("choices-switcher-sizes-small")),
-    ("medium", || tr!("choices-switcher-sizes-medium")),
-    ("large", || tr!("choices-switcher-sizes-large")),
-    ("huge", || tr!("choices-switcher-sizes-huge")),
-];
+pub const SWITCHER_SIZES: &Choices = choices! {
+    "choices-switcher-sizes-"
+    "small" "medium" "large" "huge"
+};
 
-pub const HOT_CORNERS: &Choices = &[
-    ("none", || tr!("choices-hot-corners-none")),
-    ("top-left", || tr!("choices-hot-corners-top-left")),
-    ("top-right", || tr!("choices-hot-corners-top-right")),
-    ("bottom-left", || tr!("choices-hot-corners-bottom-left")),
-    ("bottom-right", || tr!("choices-hot-corners-bottom-right")),
-];
+pub const HOT_CORNERS: &Choices = choices! {
+    "choices-hot-corners-"
+    "none" "top-left" "top-right" "bottom-left" "bottom-right"
+};
 
 pub const SWITCH_ANIMATIONS: &Choices = &[
     ("none", || tr!("choices-menu-animations-none")),
@@ -150,21 +136,12 @@ pub const SWITCH_ANIMATIONS: &Choices = &[
 ];
 
 /// What the lock shows of the media playing.
-pub const LOCK_MEDIA: &Choices = &[
-    ("title", || tr!("choices-lock-media-title")),
-    ("controls", || tr!("choices-lock-media-controls")),
-    ("off", || tr!("choices-lock-media-off")),
-];
+pub const LOCK_MEDIA: &Choices = choices! { "choices-lock-media-" "title" "controls" "off" };
 
 /// How menus open.
-pub const MENU_ANIMATIONS: &Choices = &[
-    ("fade", || tr!("choices-menu-animations-fade")),
-    ("slide", || tr!("choices-menu-animations-slide")),
-    ("none", || tr!("choices-menu-animations-none")),
-];
+pub const MENU_ANIMATIONS: &Choices = choices! { "choices-menu-animations-" "fade" "slide" "none" };
 
-pub const PAGER_MARKS: &Choices =
-    &[("light", || tr!("choices-pager-marks-light")), ("tile", || tr!("choices-pager-marks-tile"))];
+pub const PAGER_MARKS: &Choices = choices! { "choices-pager-marks-" "light" "tile" };
 
 pub const TEXT_SIZES: &[(i64, Label)] = &[
     (100, || tr!("percent", n = 100)),
@@ -201,72 +178,41 @@ pub const QT_PLATFORM_THEMES: &Choices = &[
 ];
 
 /// How GTK and the browsers smooth their text; [`SUBPIXELS`] is Reprise's own.
-pub const FONT_SMOOTHINGS: &Choices = &[
-    ("grayscale", || tr!("choices-font-smoothings-grayscale")),
-    ("subpixel", || tr!("choices-font-smoothings-subpixel")),
-    ("none", || tr!("choices-font-smoothings-none")),
-];
+pub const FONT_SMOOTHINGS: &Choices = choices! {
+    "choices-font-smoothings-"
+    "grayscale" "subpixel" "none"
+};
 
-pub const SUBPIXELS: &Choices = &[
-    ("off", || tr!("choices-subpixels-off")),
-    ("auto", || tr!("choices-subpixels-auto")),
-    ("rgb", || tr!("choices-subpixels-rgb")),
-    ("bgr", || tr!("choices-subpixels-bgr")),
-];
+pub const SUBPIXELS: &Choices = choices! { "choices-subpixels-" "off" "auto" "rgb" "bgr" };
 
-pub const CONTRASTS: &Choices = &[
-    ("off", || tr!("choices-contrasts-off")),
-    ("mild", || tr!("choices-contrasts-mild")),
-    ("strong", || tr!("choices-contrasts-strong")),
-];
+pub const CONTRASTS: &Choices = choices! { "choices-contrasts-" "off" "mild" "strong" };
 
 /// `[appearance] mode`, in `AppearanceMode::ALL`'s order.
-pub const MODES: &Choices = &[
-    ("light", || tr!("choices-modes-light")),
-    ("dark", || tr!("choices-modes-dark")),
-    ("night", || tr!("choices-modes-night")),
-    ("hours", || tr!("choices-modes-hours")),
-];
+pub const MODES: &Choices = choices! { "choices-modes-" "light" "dark" "night" "hours" };
 
-pub const GLASS_MATERIALS: &Choices = &[
-    ("frosted", || tr!("choices-glass-materials-frosted")),
-    ("smoked", || tr!("choices-glass-materials-smoked")),
-    ("molten", || tr!("choices-glass-materials-molten")),
-];
+pub const GLASS_MATERIALS: &Choices = choices! {
+    "choices-glass-materials-"
+    "frosted" "smoked" "molten"
+};
 
 /// `[glass] notification_style`, the values of `reprisekit::style::SheetShape::name`.
-pub const GLASS_NOTIFY_STYLES: &Choices = &[
-    ("lozenge", || tr!("choices-glass-notify-styles-lozenge")),
-    ("halo", || tr!("choices-glass-notify-styles-halo")),
-    ("droplet", || tr!("choices-glass-notify-styles-droplet")),
-];
+pub const GLASS_NOTIFY_STYLES: &Choices = choices! {
+    "choices-glass-notify-styles-"
+    "lozenge" "halo" "droplet"
+};
 
-pub const GLASS_FRAMES: &Choices = &[
-    ("rounded", || tr!("choices-glass-frames-rounded")),
-    ("square", || tr!("choices-glass-frames-square")),
-];
+pub const GLASS_FRAMES: &Choices = choices! { "choices-glass-frames-" "rounded" "square" };
 
-pub const GLASS_STYLES: &Choices = &[
-    ("glass", || tr!("choices-glass-styles-glass")),
-    ("onyx", || tr!("choices-glass-styles-onyx")),
-];
+pub const GLASS_STYLES: &Choices = choices! { "choices-glass-styles-" "glass" "onyx" };
 
-pub const INTERFACES: &Choices = &[
-    ("classic", || tr!("choices-interfaces-classic")),
-    ("blue", || tr!("choices-interfaces-blue")),
-    ("glass", || tr!("choices-interfaces-glass")),
-];
+pub const INTERFACES: &Choices = choices! { "choices-interfaces-" "classic" "blue" "glass" };
 
-pub const WALLPAPER_MODES: &Choices = &[
-    ("picture", || tr!("choices-wallpaper-modes-picture")),
-    ("slideshow", || tr!("choices-wallpaper-modes-slideshow")),
-];
+pub const WALLPAPER_MODES: &Choices = choices! { "choices-wallpaper-modes-" "picture" "slideshow" };
 
-pub const REMOTE_QUALITIES: &Choices = &[
-    ("speed", || tr!("choices-remote-qualities-speed")),
-    ("balanced", || tr!("choices-remote-qualities-balanced")),
-    ("sharp", || tr!("choices-remote-qualities-sharp")),
-];
+pub const REMOTE_QUALITIES: &Choices = choices! {
+    "choices-remote-qualities-"
+    "speed" "balanced" "sharp"
+};
 
 /// The [`REMOTE_QUALITIES`] row `v` names; a name the server does not know reads as its default.
 pub fn remote_quality_row(v: &str) -> usize {
@@ -277,14 +223,10 @@ pub fn remote_quality_row(v: &str) -> usize {
 }
 
 /// The Remote Desktop video encoders; the server greys those that do not work there.
-pub const REMOTE_ENCODERS: &Choices = &[
-    ("auto", || tr!("choices-remote-encoders-auto")),
-    ("vaapi", || tr!("choices-remote-encoders-vaapi")),
-    ("nvenc", || tr!("choices-remote-encoders-nvenc")),
-    ("vulkan", || tr!("choices-remote-encoders-vulkan")),
-    ("software", || tr!("choices-remote-encoders-software")),
-    ("none", || tr!("choices-remote-encoders-none")),
-];
+pub const REMOTE_ENCODERS: &Choices = choices! {
+    "choices-remote-encoders-"
+    "auto" "vaapi" "nvenc" "vulkan" "software" "none"
+};
 
 /// The screen recording encoders: Remote Desktop's, less its RemoteFX row.
 pub const ENCODERS: &Choices = REMOTE_ENCODERS.split_at(5).0;
@@ -312,29 +254,16 @@ pub fn encoder_text(using: EncoderChoice, chosen: EncoderChoice, codec: Codec) -
     tr!("choices-encoder-stand-in", encoder = encoder, chosen = missing)
 }
 
-pub const SHOT_FORMATS: &Choices = &[
-    ("png", || tr!("choices-shot-formats-png")),
-    ("jpg", || tr!("choices-shot-formats-jpg")),
-    ("jxl", || tr!("choices-shot-formats-jxl")),
-];
+pub const SHOT_FORMATS: &Choices = choices! { "choices-shot-formats-" "png" "jpg" "jxl" };
 
-pub const PNG_COMPRESSIONS: &Choices = &[
-    ("fast", || tr!("choices-png-compressions-fast")),
-    ("default", || tr!("choices-png-compressions-default")),
-    ("best", || tr!("choices-png-compressions-best")),
-];
+pub const PNG_COMPRESSIONS: &Choices = choices! {
+    "choices-png-compressions-"
+    "fast" "default" "best"
+};
 
-pub const VIDEO_CODECS: &Choices = &[
-    ("h264", || tr!("choices-video-codecs-h264")),
-    ("h265", || tr!("choices-video-codecs-h265")),
-    ("av1", || tr!("choices-video-codecs-av1")),
-];
+pub const VIDEO_CODECS: &Choices = choices! { "choices-video-codecs-" "h264" "h265" "av1" };
 
-pub const RATE_MODES: &Choices = &[
-    ("quality", || tr!("choices-rate-modes-quality")),
-    ("average", || tr!("choices-rate-modes-average")),
-    ("constant", || tr!("choices-rate-modes-constant")),
-];
+pub const RATE_MODES: &Choices = choices! { "choices-rate-modes-" "quality" "average" "constant" };
 
 /// `[recording] frame_rate`'s rows; 0 is the screen's refresh rate.
 pub const RECORD_FRAME_RATES: &[(i64, Label)] = &[
@@ -345,11 +274,7 @@ pub const RECORD_FRAME_RATES: &[(i64, Label)] = &[
     (15, || tr!("frames-per-second", n = 15)),
 ];
 
-pub const AUDIO_CODECS: &Choices = &[
-    ("aac", || tr!("choices-audio-codecs-aac")),
-    ("opus", || tr!("choices-audio-codecs-opus")),
-    ("flac", || tr!("choices-audio-codecs-flac")),
-];
+pub const AUDIO_CODECS: &Choices = choices! { "choices-audio-codecs-" "aac" "opus" "flac" };
 
 pub const FRAME_RATES: &[(i64, Label)] = &[
     (30, || tr!("frames-per-second", n = 30)),
@@ -376,47 +301,31 @@ pub const SLIDE_INTERVALS: &[(i64, Label)] = &[
     (1440, || tr!("choices-slide-intervals-1440")),
 ];
 
-pub const POSITIONS: &Choices = &[
-    ("fill", || tr!("choices-positions-fill")),
-    ("fit", || tr!("choices-positions-fit")),
-    ("stretch", || tr!("choices-positions-stretch")),
-    ("tile", || tr!("choices-positions-tile")),
-    ("center", || tr!("choices-positions-center")),
-    ("span", || tr!("choices-positions-span")),
-];
+pub const POSITIONS: &Choices = choices! {
+    "choices-positions-"
+    "fill" "fit" "stretch" "tile" "center" "span"
+};
 
-pub const WATER_STYLES: &Choices = &[
-    ("calm", || tr!("choices-water-styles-calm")),
-    ("lively", || tr!("choices-water-styles-lively")),
-    ("rain", || tr!("choices-water-styles-rain")),
-    ("ink", || tr!("choices-water-styles-ink")),
-    ("glow", || tr!("choices-water-styles-glow")),
-    ("sparks", || tr!("choices-water-styles-sparks")),
-    ("neon", || tr!("choices-water-styles-neon")),
-];
+pub const WATER_STYLES: &Choices = choices! {
+    "choices-water-styles-"
+    "calm" "lively" "rain" "ink" "glow" "sparks" "neon"
+};
 
 /// The row order is the contract: the second row is `[folders] hide_extensions` on, and the values
 /// go unread.
-pub const EXTENSION_CHOICES: &Choices =
-    &[("show", || tr!("choices-extensions-show")), ("hide", || tr!("choices-extensions-hide"))];
+pub const EXTENSION_CHOICES: &Choices = choices! { "choices-extensions-" "show" "hide" };
 
 /// Default Programs' plugged-in drive combo.
-pub const DRIVE_INSERTS: &Choices = &[
-    ("ask", || tr!("choices-drive-inserts-ask")),
-    ("mount", || tr!("choices-drive-inserts-mount")),
-    ("open", || tr!("choices-drive-inserts-open")),
-    ("nothing", || tr!("choices-drive-inserts-nothing")),
-];
+pub const DRIVE_INSERTS: &Choices = choices! {
+    "choices-drive-inserts-"
+    "ask" "mount" "open" "nothing"
+};
 
 /// Default Programs' script opening combo.
-pub const SCRIPT_OPENS: &Choices = &[
-    ("run", || tr!("choices-script-opens-run")),
-    ("terminal", || tr!("choices-script-opens-terminal")),
-];
+pub const SCRIPT_OPENS: &Choices = choices! { "choices-script-opens-" "run" "terminal" };
 
 /// Default Programs' script combo.
-pub const SCRIPT_ENDS: &Choices =
-    &[("stay", || tr!("choices-script-ends-stay")), ("close", || tr!("choices-script-ends-close"))];
+pub const SCRIPT_ENDS: &Choices = choices! { "choices-script-ends-" "stay" "close" };
 
 pub const RECYCLE_BIN: &str = "recycle-bin";
 
