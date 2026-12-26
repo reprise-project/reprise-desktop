@@ -1534,7 +1534,7 @@ impl State {
             node.shown(fit, texture.clone());
             changed = true;
             let out = w.nodes[i_node].0.clone();
-            self.water_wallpaper(&out, Pane::Desktop, &canvas, texture, fading_in);
+            self.water_wallpaper(&out, &canvas, texture, fading_in);
         }
         for (i, size) in recalled {
             let p = &mut w.pictures[i];
@@ -1677,7 +1677,7 @@ impl State {
                     fit.px,
                 );
                 node.shown(fit, texture.clone());
-                state.water_wallpaper(&out, Pane::Desktop, &canvas, texture, fading_in);
+                state.water_wallpaper(&out, &canvas, texture, fading_in);
                 state.start_fade();
                 state.release_wallpaper();
                 crate::lockview::repaint_wall(state, &out);
@@ -2985,7 +2985,7 @@ mod tests {
         let d = h.add_output("D-1", 320, 200, None);
         h.state.water.import_panes(&mut renderer);
         let landed = Canvas::new(320, 200);
-        (h.state).water_wallpaper(&d, Pane::Desktop, &landed, None, true);
+        (h.state).water_wallpaper(&d, &landed, None, true);
         h.state.water.import_panes(&mut renderer);
         assert!(h.state.water.fades_on("D-1"));
         assert!(h.state.water.next_step(&d).is_none(), "the fade's own clock draws it");
