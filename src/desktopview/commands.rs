@@ -284,7 +284,7 @@ impl State {
                     state.open_dialog(Dialog::ask_remove_from_start(doc.file))
                 });
             }
-            if with.is_none() && apps::file_gone(&doc.file) {
+            if apps::file_gone(&doc.file) {
                 return Box::new(move |state: &mut State| {
                     state.open_dialog(Dialog::file_gone(&doc.file))
                 });
