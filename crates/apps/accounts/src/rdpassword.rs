@@ -1,5 +1,6 @@
 //! The dialogs that create, change and remove your Remote Desktop password.
 
+use repriseapp::keys::show_caps_note;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 use reprisekit::controls::remotepassword::Action;
@@ -22,6 +23,7 @@ pub const LOGIN: &str = "login_password";
 pub const NEW: &str = "remote_password";
 pub const CONFIRM: &str = "confirm";
 pub const WHY: &str = "why";
+const CAPS: &str = "caps_lock";
 
 pub enum Outcome {
     None,
@@ -78,9 +80,11 @@ impl RdPasswordDialog {
         };
         let mut items: Vec<Item> = (0..).zip(fields).flat_map(|(row, f)| secret(f, row)).collect();
         let rows = fields.len() as i32;
-        let why_y = MARGIN + rows * ROW_H;
+        let caps_y = MARGIN + rows * ROW_H;
+        let why_y = caps_y + LINE_H;
         let btn_y = why_y + LINE_H + MARGIN;
         items.extend([
+            Item::label_at(CAPS, FIELD_X, caps_y, FIELD_W, "").live(),
             Item::label_at(WHY, MARGIN, why_y, W - 2 * MARGIN, ""),
             Item::push_button(OK, OK_X, btn_y, &kit_tr!("ok")).enabled(false).default(),
             Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
@@ -101,6 +105,10 @@ impl RdPasswordDialog {
     pub fn client(&self) -> (i32, i32) {
         let ok = self.form.item(OK).map_or(0, |i| i.rect.bottom());
         (W, ok + MARGIN)
+    }
+
+    pub fn show_caps_lock(&mut self, on: bool) {
+        show_caps_note(&mut self.form, CAPS, on);
     }
 
     /// A key or a click the host has already given the form, as what it should do about it.
@@ -305,6 +313,9 @@ mod tests {
                     .map(|r| {
                         let mut d = RdPasswordDialog::new(a, 1);
                         d.refused(r);
+                        d.form.focus_id(LOGIN);
+                        d.show_caps_lock(true);
+                        assert_eq!(d.form.label(CAPS), Some("Caps Lock is on."));
                         (format!("{} {r:?}", d.title()), d.form)
                     })
                 })

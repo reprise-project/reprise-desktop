@@ -1,5 +1,6 @@
 //! The box behind Add...: Create stays greyed until the fields hold together.
 
+use repriseapp::keys::show_caps_note;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CANCEL, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
@@ -10,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::acct::Op;
 
-pub const CLIENT: (i32, i32) = (372, 362);
+pub const CLIENT: (i32, i32) = (372, 376);
 
 const FULL: &str = "full";
 const LOGIN: &str = "login";
@@ -19,6 +20,7 @@ const PASSWORD: &str = "password";
 const CONFIRM: &str = "confirm";
 const AT_LOGIN: &str = "at_login";
 const HINT: &str = "hint";
+const CAPS: &str = "caps_lock";
 const STANDARD_D: &str = "standard_d";
 const ADMIN_D: &str = "admin_d";
 const CREATE: &str = "create";
@@ -30,7 +32,7 @@ const CANCEL_X: i32 = CLIENT.0 - X - BUTTON_W;
 const CREATE_X: i32 = CANCEL_X - 6 - BUTTON_W;
 const FIELD_H: i32 = 21;
 /// Tall enough for the hint's ink in every look; ends where the scrolled view ends.
-const HINT_Y: i32 = 304;
+const HINT_Y: i32 = 318;
 const HINT_H: i32 = 16;
 /// The most [`lay`] narrows the form by; past it the view scrolls across too.
 const NARROW_MAX: i32 = 60;
@@ -72,7 +74,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
         match it.id {
             "intro" | "kind_g" | "password_g" | HINT => r.width = CLIENT.0 - 2 * X - narrow,
             FULL | LOGIN => r.width = FIELD_W - narrow,
-            PASSWORD | CONFIRM => r.width = FIELD_W - 12 - narrow,
+            PASSWORD | CONFIRM | CAPS => r.width = FIELD_W - 12 - narrow,
             STANDARD_D | ADMIN_D => r.width = DESC_W - narrow,
             CREATE => r.x = CREATE_X - narrow,
             CANCEL => r.x = CANCEL_X - narrow,
@@ -134,14 +136,15 @@ impl AddUser {
             desc(ADMIN_D, gy + 72, &tr!("props-admin-desc")),
             Item::group(
                 "password_g",
-                Rect::new(X, py, CLIENT.0 - 2 * X, 92),
+                Rect::new(X, py, CLIENT.0 - 2 * X, 106),
                 &tr!("props-tab-password"),
             ),
             Item::label_at("password_l", X + 12, py + 22, 96, &tr!("add-account-password")),
             Item::secret(PASSWORD, Rect::new(FIELD_X, py + 18, FIELD_W - 12, FIELD_H)),
             Item::label_at("confirm_l", X + 12, py + 48, 96, &tr!("add-account-confirm")),
             Item::secret(CONFIRM, Rect::new(FIELD_X, py + 44, FIELD_W - 12, FIELD_H)),
-            Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
+            Item::label_at(CAPS, FIELD_X, py + 68, FIELD_W - 12, "").live(),
+            Item::check(AT_LOGIN, X + 12, py + 86, &tr!("add-account-at-login")),
             Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
             Item::push_button(CREATE, CREATE_X, by, &tr!("add-account-create"))
                 .enabled(false)
@@ -189,6 +192,10 @@ impl AddUser {
         let typed = !self.text(FULL).is_empty() || !self.text(LOGIN).is_empty();
         self.form.set_text(HINT, if typed { problem.as_deref().unwrap_or("") } else { "" });
         self.form.set_enabled(CREATE, problem.is_none() && !self.busy);
+    }
+
+    pub fn show_caps_lock(&mut self, on: bool) {
+        show_caps_note(&mut self.form, CAPS, on);
     }
 
     /// Unless the user is an `admin`: Create's helper asks for an administrator's password.
@@ -276,6 +283,8 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut d = AddUser::new(vec![]);
             d.shield_create(false);
+            d.form.focus_id(PASSWORD);
+            d.show_caps_lock(true);
             vec![("add".into(), d.form.clone())]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -294,6 +303,21 @@ mod tests {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, &text, &theme.paint(), &d.form, false, 11);
         reprisekit::raster::write_preview(&c, "accounts-add-preview.png");
+    }
+
+    #[test]
+    fn caps_lock_is_told_on_a_password_beside_the_problem() {
+        let mut d = AddUser::new(Vec::new());
+        type_into(&mut d, FULL, "Jo Doe");
+        let mut said = |id: &str, on| {
+            d.form.focus_id(id);
+            d.show_caps_lock(on);
+            assert_eq!(d.form.label(HINT), Some("Type a password for the account."));
+            d.form.label(CAPS).unwrap_or_default().to_string()
+        };
+        assert_eq!(said(LOGIN, true), "");
+        assert_eq!(said(PASSWORD, true), "Caps Lock is on.");
+        assert_eq!(said(CONFIRM, false), "");
     }
 
     #[test]
