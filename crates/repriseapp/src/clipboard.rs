@@ -3,7 +3,8 @@
 use crate::fielddrop::FILE_NAME;
 use crate::pastewait::{Held, PASTE_HOLD, PasteId};
 use crate::{Event, FileClip, Host, KeyInput, MAIN, Reply, WinId};
-use reprisefs::dropdata::Mark;
+use reprisefs::dropdata::{self, FILE_TRANSFER, Mark};
+use reprisefs::fileclip::Files;
 use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
 use reprisekit::controls::form::Event::Changed;
 use reprisekit::textedit::EditKey;
@@ -165,10 +166,12 @@ impl Host {
         let Some(offer) = self.selection_offer() else {
             return;
         };
-        let Some(source) = offer.with_mime_types(fileclip::source) else {
-            return;
-        };
         let mark = offer.with_mime_types(Mark::of);
+        let source = match offer.with_mime_types(paste_source) {
+            Some(Files::List(source)) => source,
+            Some(Files::Portal) => return self.paste_portal_files(win, offer, mark),
+            None => return,
+        };
         if !source.kde_cut {
             return self.paste_files_as(win, &offer, None, source.files, false, mark);
         }
@@ -192,8 +195,38 @@ impl Host {
         }
     }
 
-    /// `out` is a paste asked already, whose cut marker was read first: this read shares
-    /// [`PASTE_TIMEOUT`] with the marker's.
+    /// The list beside the key is read when the key brings no files, as one that was used up does.
+    fn paste_portal_files(&mut self, win: WinId, offer: SelectionOffer, mark: Mark) {
+        let Ok(pipe) = offer.receive(FILE_TRANSFER.to_string()) else {
+            return;
+        };
+        let id = self.await_paste(win);
+        let asked = Instant::now();
+        let read = move |host: &mut Host, buf: Option<PasteBuf>| {
+            let Some(buf) = buf else {
+                return host.paste_landed(id, None);
+            };
+            host.retrieve(buf.bytes(), move |host, paths| {
+                let list = offer.with_mime_types(reprisefs::fileclip::source);
+                match (paths, list) {
+                    (None, Some(list)) => {
+                        let out = Some((id, asked));
+                        host.paste_files_as(win, &offer, out, list.files, false, mark)
+                    }
+                    (paths, _) => {
+                        let paths = paths.unwrap_or_default();
+                        host.files_pasted(id, offer, FileClip { paths, cut: false })
+                    }
+                }
+            });
+        };
+        if !read_capped(&self.loop_handle, pipe, PASTE_TIMEOUT, read) {
+            self.paste_wait.land(id, None);
+        }
+    }
+
+    /// `out` is a paste asked already, whose cut marker or portal key was read first: this read
+    /// shares [`PASTE_TIMEOUT`] with that one's.
     fn paste_files_as(
         &mut self,
         win: WinId,
@@ -502,6 +535,11 @@ pub(crate) fn pasted_text(mime: &str, buf: PasteBuf) -> String {
 /// The type a text paste reads.
 pub(crate) fn text_mime(types: &[String]) -> Option<&'static str> {
     PASTE_MIMES.into_iter().find(|m| types.iter().any(|t| t == m))
+}
+
+/// How a file paste reads what is offered.
+pub(crate) fn paste_source(types: &[String]) -> Option<Files> {
+    reprisefs::fileclip::files_from(types, dropdata::sandboxed(types))
 }
 
 /// What it holds as of the event being handled; nothing before a window first had the keyboard.

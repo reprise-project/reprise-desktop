@@ -1,7 +1,7 @@
 //! Handing an event to the program and carrying out its `Reply`; a modal child gates input and
 //! close requests.
 
-use crate::clipboard::{CLIPBOARD, Clipboard, image_mime, offered_here, text_mime};
+use crate::clipboard::{CLIPBOARD, Clipboard, image_mime, offered_here, paste_source, text_mime};
 use crate::sizing::{bounded, sane_size, wants_size};
 use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
@@ -145,7 +145,7 @@ impl Host {
         let offer = self.selection_offer();
         CLIPBOARD.set(offer.map_or_else(Clipboard::default, |o| Clipboard {
             text: o.with_mime_types(text_mime).is_some(),
-            files: o.with_mime_types(reprisefs::fileclip::source).is_some(),
+            files: o.with_mime_types(paste_source).is_some(),
             own_files: offered_here(&o),
             image: o.with_mime_types(image_mime).is_some(),
         }));

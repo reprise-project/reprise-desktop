@@ -410,7 +410,7 @@ impl Host {
         self.send(win, Event::DragFiles { paths });
     }
 
-    fn retrieve(
+    pub(crate) fn retrieve(
         &self,
         bytes: &[u8],
         done: impl FnOnce(&mut Host, Option<Vec<PathBuf>>) + Send + 'static,

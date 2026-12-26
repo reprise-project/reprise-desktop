@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::dropdata::{self, Dropped, GNOME_FILES, URI_LIST};
+use crate::dropdata::{self, Dropped, FILE_TRANSFER, GNOME_FILES, URI_LIST};
 
 /// `1` when the URI list beside it was cut, `0` when copied.
 pub const KDE_CUT: &str = "application/x-kde-cutselection";
@@ -50,6 +50,23 @@ pub fn source<S: AsRef<str>>(offered: &[S]) -> Option<Source> {
     } else {
         has(URI_LIST).then(|| Source { files: URI_LIST, kde_cut: has(KDE_CUT) })
     }
+}
+
+/// How a paste reads a selection's files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Files {
+    List(Source),
+    /// Traded for the key in [`FILE_TRANSFER`].
+    Portal,
+}
+
+/// A sandboxed program's files come through its document portal key when it offers one;
+/// its file list is held to [`sandboxed_list_taken`] once read.
+pub fn files_from<S: AsRef<str>>(offered: &[S], sandboxed: bool) -> Option<Files> {
+    if sandboxed && offered.iter().any(|m| m.as_ref() == FILE_TRANSFER) {
+        return Some(Files::Portal);
+    }
+    source(offered).map(Files::List)
 }
 
 /// The local files in `bytes` read as `mime`; web links and other hosts' files are skipped.
@@ -117,6 +134,20 @@ mod tests {
             Some(Source { files: URI_LIST, kde_cut: false })
         );
         assert_eq!(source(&["text/plain", KDE_CUT]), None);
+    }
+
+    #[test]
+    fn only_a_sandboxed_programs_portal_key_is_read_before_its_list() {
+        let list = Files::List(Source { files: URI_LIST, kde_cut: false });
+        for (offered, sandboxed, from) in [
+            (&[URI_LIST, FILE_TRANSFER][..], true, Some(Files::Portal)),
+            (&[FILE_TRANSFER], true, Some(Files::Portal)),
+            (&[URI_LIST], true, Some(list)),
+            (&[URI_LIST, FILE_TRANSFER], false, Some(list)),
+            (&[FILE_TRANSFER], false, None),
+        ] {
+            assert_eq!(files_from(offered, sandboxed), from, "{offered:?} sandboxed: {sandboxed}");
+        }
     }
 
     #[test]
