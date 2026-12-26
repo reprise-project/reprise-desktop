@@ -604,51 +604,26 @@ pub fn exif_dpi(tiff: &[u8]) -> Option<u32> {
 }
 
 /// When a picture was taken, as its camera's clock told it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Taken {
-    pub year: i32,
-    pub month: i32,
-    pub day: i32,
-    pub hour: i32,
-    pub minute: i32,
-    pub second: i32,
+pub use jiff::civil::DateTime as Taken;
+
+/// None for a date or time that no calendar or clock shows. A leap second reads as the one before.
+pub fn real([year, month, day]: [i32; 3], [hour, minute, second]: [i32; 3]) -> Option<Taken> {
+    let two = |n: i32| i8::try_from(n).ok();
+    let year = i16::try_from(year).ok().filter(|y| *y > 0)?;
+    let second = if second == 60 { 59 } else { second };
+    Taken::new(year, two(month)?, two(day)?, two(hour)?, two(minute)?, two(second)?, 0).ok()
 }
 
-impl Taken {
-    /// None for a date or time that no calendar or clock shows.
-    pub fn real([year, month, day]: [i32; 3], [hour, minute, second]: [i32; 3]) -> Option<Taken> {
-        let days = reprisekit::controls::calendar::days_in_month(year, month as u32) as i32;
-        let real = (1..=9999).contains(&year)
-            && (1..=12).contains(&month)
-            && (1..=days).contains(&day)
-            && (0..24).contains(&hour)
-            && (0..60).contains(&minute)
-            && (0..=60).contains(&second);
-        real.then_some(Taken { year, month, day, hour, minute, second })
-    }
+/// `text` in the strptime format `format`, held as [`real`] holds it.
+pub(crate) fn written(format: &str, text: &str) -> Option<Taken> {
+    Taken::strptime(format, text).ok().filter(|t| t.year() > 0)
+}
 
-    /// Seconds from the epoch to this time in UTC.
-    pub(crate) fn as_utc(self) -> i64 {
-        // Years from March, so a leap day ends one.
-        let months = i64::from(self.month + 9) % 12;
-        let year = i64::from(self.year) - i64::from(months >= 10);
-        let day = (153 * months + 2) / 5 + i64::from(self.day) - 1;
-        let days = 365 * year + year / 4 - year / 100 + year / 400 + day - 719_468;
-        let time = 3600 * self.hour + 60 * self.minute + self.second;
-        86_400 * days + i64::from(time)
-    }
-
-    pub fn now() -> Option<Taken> {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
-        Taken::local(now.as_secs() as i64)
-    }
-
-    /// The time `secs` since the epoch in the computer's time zone; None for one before 1970.
-    pub fn local(secs: i64) -> Option<Taken> {
-        let tm = (secs >= 0).then(|| crate::locale::localtime(secs))?;
-        let date = [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday];
-        Taken::real(date, [tm.tm_hour, tm.tm_min, tm.tm_sec])
-    }
+/// The time `secs` since the epoch in the computer's time zone; None for one before 1970.
+pub fn local(secs: i64) -> Option<Taken> {
+    let tm = (secs >= 0).then(|| crate::locale::localtime(secs))?;
+    let date = [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday];
+    real(date, [tm.tm_hour, tm.tm_min, tm.tm_sec])
 }
 
 /// DateTimeOriginal; None when it is missing, blank or no calendar date.
@@ -656,18 +631,15 @@ pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
     let t = Tiff::of(tiff)?;
     let (ifd, count) = t.sub_ifd(t.ifd, t.count, 0x8769)?;
     let text = std::str::from_utf8(t.ascii(ifd, count, 0x9003)?.get(..19)?).ok()?;
-    let (date, time) = text.split_once(' ')?;
-    let three = |s: &str| -> Option<[i32; 3]> {
-        let n: Vec<i32> = s.split(':').map(|n| n.parse().ok()).collect::<Option<_>>()?;
-        n.try_into().ok()
-    };
-    Taken::real(three(date)?, three(time)?)
+    written("%Y:%m:%d %H:%M:%S", text)
 }
 
 /// [`exif_taken_at`] as a local time, in seconds since the epoch.
 pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
     let t = exif_taken_at(tiff)?;
-    let secs = crate::locale::mktime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+    let [month, day, hour, minute, second] =
+        [t.month(), t.day(), t.hour(), t.minute(), t.second()].map(i32::from);
+    let secs = crate::locale::mktime(t.year().into(), month, day, hour, minute, second);
     (secs != -1).then_some(secs)
 }
 
@@ -1279,6 +1251,8 @@ mod tests {
             let mut tiff = photo_tiff(big, (3, 1), false);
             let taken = crate::locale::mktime(2024, 7, 15, 20, 5, 0);
             assert_eq!(exif_taken(&tiff), Some(taken), "{big}");
+            tiff[136..155].copy_from_slice(b"2024:07:15 20:04:60");
+            assert_eq!(exif_taken(&tiff), Some(taken - 1), "a leap second");
             for date in ["    :  :     :  :  ", "0000:00:00 00:00:00", "2024:13:15 20:05:00"] {
                 tiff[136..155].copy_from_slice(date.as_bytes());
                 assert_eq!(exif_taken(&tiff), None, "{date:?}");

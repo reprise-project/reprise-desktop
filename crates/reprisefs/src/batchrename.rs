@@ -651,7 +651,7 @@ fn folded_prefix(s: &str, needle: &[char]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::orient::Taken;
+    use crate::orient::real;
 
     fn plan(
         items: &[(&Path, bool)],
@@ -691,7 +691,7 @@ mod tests {
 
     fn taken(times: &[Option<(i32, i32)>], keep_ext: bool) -> Options {
         let of = |(hour, minute)| Date {
-            at: Taken::real([2024, 7, 5], [hour, minute, 0]).unwrap(),
+            at: real([2024, 7, 5], [hour, minute, 0]).unwrap(),
             said: bydate::Said::InFile,
         };
         Options { scheme: Scheme::Taken(times.iter().map(|t| t.map(of)).collect()), keep_ext }

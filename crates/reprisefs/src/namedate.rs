@@ -4,7 +4,8 @@
 //! `2026-12-23 10.11.12.jpg`.
 
 use crate::bydate::{Date, Said};
-use crate::orient::Taken;
+use crate::orient::{Taken, local, real};
+use jiff::tz::TimeZone;
 
 /// What such a name starts with, in lower case; one with a time may start with the date.
 const KINDS: [&str; 14] = [
@@ -24,7 +25,7 @@ const KINDS: [&str; 14] = [
     "whatsapp video",
 ];
 /// No phone wrote names like these before.
-const FIRST_YEAR: i32 = 1990;
+const FIRST_YEAR: i16 = 1990;
 
 /// The date in file name `name`, a real one that is not after `now`.
 pub(crate) fn read(name: &str, now: Taken) -> Option<Date> {
@@ -40,9 +41,9 @@ pub(crate) fn read(name: &str, now: Taken) -> Option<Date> {
         None if day_alone(kind, &stem, rest) => ([0; 3], Said::DayInName),
         None => return None,
     };
-    let mut at = Taken::real(date, time).filter(|t| t.year >= FIRST_YEAR)?;
+    let mut at = real(date, time).filter(|t| t.year() >= FIRST_YEAR)?;
     if kind == Some("pxl") {
-        at = Taken::local(at.as_utc())?;
+        at = local(at.to_zoned_datetime(TimeZone::UTC).ok()?.timestamp().as_second())?;
     }
     (at <= now).then_some(Date { at, said })
 }
@@ -129,7 +130,7 @@ mod tests {
     use super::*;
 
     fn at(date: [i32; 3], time: [i32; 3]) -> Taken {
-        Taken::real(date, time).unwrap()
+        real(date, time).unwrap()
     }
 
     #[test]
@@ -155,9 +156,9 @@ mod tests {
             let want = Date { at: at([2023, 5, 1], [12, 0, 10]), said: Said::InName };
             assert_eq!(read(name, now), Some(want), "{name}");
         }
-        let utc = at([2023, 5, 1], [12, 0, 10]).as_utc();
+        let utc = 1682942410;
         let pixel = read("PXL_20230501_120010123.MP.jpg", now).unwrap();
-        assert_eq!(pixel.at, Taken::local(utc).unwrap(), "in UTC");
+        assert_eq!(pixel.at, local(utc).unwrap(), "in UTC");
     }
 
     #[test]
@@ -166,7 +167,7 @@ mod tests {
         let time = |time: &str| {
             let name = format!("Screenshot 2023-05-01 at {time}.png");
             let date = read(&name, now).filter(|d| d.said == Said::InName)?;
-            Some([date.at.hour, date.at.minute, date.at.second])
+            Some([date.at.hour(), date.at.minute(), date.at.second()])
         };
         assert_eq!(time("10.15.20 PM"), Some([22, 15, 20]));
         assert_eq!(time("10.15.20 AM"), Some([10, 15, 20]));
@@ -180,7 +181,7 @@ mod tests {
             assert_eq!(time(wrong), None, "{wrong}");
         }
         let whatsapp = "WhatsApp Image 2023-05-01 at 10.15.20 PM (1).jpeg";
-        assert_eq!(read(whatsapp, now).map(|d| d.at.hour), Some(22));
+        assert_eq!(read(whatsapp, now).map(|d| d.at.hour()), Some(22));
     }
 
     #[test]

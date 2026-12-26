@@ -1680,16 +1680,10 @@ pub fn format_pane_time(secs: i64, is_12h: bool) -> String {
     long_date(secs, is_12h, false)
 }
 
-/// Days from 1970-01-01, so subtracting two gives the days between.
-fn civil_day(t: &libc::tm) -> i64 {
-    let (y, m, d) = (t.tm_year as i64 + 1900, t.tm_mon as i64 + 1, t.tm_mday as i64);
-    // March-based years, so a leap day falls at the end.
-    let y = y - i64::from(m <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+/// None for a year past 9999.
+fn civil_day(t: &libc::tm) -> Option<jiff::civil::Date> {
+    let year = i16::try_from(i64::from(t.tm_year) + 1900).ok()?;
+    jiff::civil::Date::new(year, t.tm_mon as i8 + 1, t.tm_mday as i8).ok()
 }
 
 fn long_date(secs: i64, is_12h: bool, seconds: bool) -> String {
@@ -1705,10 +1699,13 @@ fn long_date_in(secs: i64, now: i64, is_12h: bool, seconds: bool, locale: &str) 
     let today = crate::locale::localtime(now);
     let words = |id| crate::i18n::STRINGS.words_in(id, locale);
     // Calendar days, not seconds, so a DST shift cannot move a date across midnight.
-    let named_day = match civil_day(&today) - civil_day(&then) {
-        0 if words("date-today") => Some(tr!("date-today")),
-        1 if words("date-yesterday") => Some(tr!("date-yesterday")),
-        _ => None,
+    let (today, then_day) = (civil_day(&today), civil_day(&then));
+    let named_day = if then_day == today && words("date-today") {
+        Some(tr!("date-today"))
+    } else if then_day.and_then(|d| d.tomorrow().ok()) == today && words("date-yesterday") {
+        Some(tr!("date-yesterday"))
+    } else {
+        None
     };
     let mut date = crate::locale::long_date_format();
     if let Some(day) = named_day {

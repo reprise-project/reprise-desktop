@@ -28,8 +28,8 @@ impl By {
     /// The folder for a photo of `t`: its digits alone, so folders list by date in every language.
     pub fn folder(self, t: Taken) -> String {
         match self {
-            By::Year => format!("{:04}", t.year),
-            By::Month => format!("{:04}-{:02}", t.year, t.month),
+            By::Year => t.strftime("%Y").to_string(),
+            By::Month => t.strftime("%Y-%m").to_string(),
         }
     }
 }
@@ -53,12 +53,11 @@ pub struct Date {
 
 /// `2024-07-15 20.05.00`, or `2024-07-15` for a day alone: names every drive takes.
 pub fn stem(date: Date) -> String {
-    let t = date.at;
-    let day = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day);
-    match date.said {
-        Said::DayInName => day,
-        _ => format!("{day} {:02}.{:02}.{:02}", t.hour, t.minute, t.second),
-    }
+    let format = match date.said {
+        Said::DayInName => "%Y-%m-%d",
+        _ => "%Y-%m-%d %H.%M.%S",
+    };
+    date.at.strftime(format).to_string()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -522,7 +521,7 @@ pub fn date(path: &Path) -> Option<Date> {
     if is_raw(path) {
         return None;
     }
-    let now = Taken::now()?;
+    let now = orient::local(jiff::Timestamp::now().as_second())?;
     let in_file =
         |at: Option<Taken>| at.filter(|t| *t <= now).map(|at| Date { at, said: Said::InFile });
     if let Some(at) = taken(path) {
@@ -540,7 +539,7 @@ pub fn date(path: &Path) -> Option<Date> {
 pub fn changed(path: &Path) -> Option<Date> {
     let at = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
     let secs = Some(crate::listing::unix_secs(at)).filter(|s| *s != 0)?;
-    Some(Date { at: Taken::local(secs)?, said: Said::Changed })
+    Some(Date { at: orient::local(secs)?, said: Said::Changed })
 }
 
 /// `read` ([`date`] or [`changed`]) holds each path to a deadline. The first that misses it fails
@@ -573,7 +572,7 @@ mod tests {
     }
 
     fn moment(year: i32, month: i32) -> Option<Taken> {
-        Some(Taken { year, month, day: 15, hour: 20, minute: 5, second: 0 })
+        orient::real([year, month, 15], [20, 5, 0])
     }
 
     fn photo(path: &str, taken: Option<Date>) -> Photo {
@@ -766,7 +765,7 @@ mod tests {
             std::fs::write(&path, crate::film::tests::sample(1_600_000_000, 3, None)).unwrap();
             super::date(&path).unwrap()
         };
-        let in_file = Date { at: Taken::local(1_600_000_000).unwrap(), said: Said::InFile };
+        let in_file = Date { at: orient::local(1_600_000_000).unwrap(), said: Said::InFile };
         assert_eq!(date("clip.mp4"), in_file);
         assert_eq!(date("VID-20230501-WA0001.mp4"), in_file);
         let named = date("VID_20200913_142640.mp4");
@@ -972,7 +971,7 @@ mod tests {
         assert_eq!(taken("a.HEIC", &heic), want);
         assert_eq!(taken("a.hif", &heic), want);
         let photo = crate::tifftext::tests::photo(false, far, vec![]);
-        assert_eq!(taken("a.tif", &photo).map(|t| t.year), Some(2018));
+        assert_eq!(taken("a.tif", &photo).map(|t| t.year()), Some(2018));
         assert_eq!(taken("a.nef", &photo), None);
         assert_eq!(taken("a.dng", &photo), None);
         assert_eq!(taken("a.tif", &photo[..far]), None, "cut short");
@@ -1182,7 +1181,7 @@ mod tests {
             file.set_modified(when).unwrap();
             changed(&path)
         };
-        let want = Taken::local(1_600_000_000).map(|at| Date { at, said: Said::Changed });
+        let want = orient::local(1_600_000_000).map(|at| Date { at, said: Said::Changed });
         assert_eq!(at(1_600_000_000), want);
         assert_eq!(at(0), None);
         assert_eq!(changed(&dir.path().join("gone")), None);

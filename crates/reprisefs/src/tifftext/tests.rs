@@ -41,7 +41,7 @@ fn a_tiff_s_date_and_camera_come_out_without_its_pixels_facing_and_maker_note() 
         let file = photo(big, 300_000, vec![(0x2bc, 1, 5, b"<xmp>".to_vec())]);
         let exif = exif(&file[..], 4096).unwrap().unwrap();
         let taken = exif_taken_at(&exif).unwrap();
-        assert_eq!((taken.year, taken.month, taken.day), (2018, 6, 13));
+        assert_eq!((taken.year(), taken.month(), taken.day()), (2018, 6, 13));
         assert_eq!(exif_camera(&exif).as_deref(), Some("Imacon"));
         assert!(holds(&exif, "Kovács".as_bytes()));
         assert!(!holds(&exif, &[0xab; 2]) && !holds(&exif, b"SECRET") && !holds(&exif, b"<xmp>"));

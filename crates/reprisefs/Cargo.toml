@@ -23,6 +23,8 @@ hmac = "0.13"
 image.workspace = true
 jpeg-decoder = { version = "0.3", default-features = false }
 inotify.workspace = true
+# The dates in photos, films and file names, and the stamps of the recent files.
+jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
 log.workspace = true
