@@ -2171,10 +2171,9 @@ fn black_png() -> Vec<u8> {
     file::encode(&Bitmap::new(2, 1, BLACK), &PNG, None).unwrap().bytes
 }
 
-/// A paste is answered whenever the clipboard's owner writes it, so it can land while a box over
-/// the picture is up.
 #[test]
 fn a_picture_pasted_under_open_asks_to_save_before_the_pick_replaces_it() {
+    // A paste lands whenever the clipboard's owner writes it, so also under a box.
     let dir = tempfile::tempdir().unwrap();
     let picked = dir.path().join("picked.png");
     file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
@@ -3624,7 +3623,6 @@ fn zip_of(dir: &Path, name: &str) -> PathBuf {
     zip
 }
 
-/// What `zip` holds as `name`.
 fn held(zip: &Path, name: &str) -> Vec<u8> {
     let entry = std::process::Command::new("bsdtar")
         .args(["-x", "-O", "-f"])

@@ -472,8 +472,6 @@ mod tests {
         assert!(app.shown.is_none());
     }
 
-    /// Still waiting, and after an Enter that followed dropped keys: the Wi-Fi box under Caps Lock,
-    /// the VPN box keeping its user name.
     #[test]
     fn the_armed_boxes_pin_their_pixels_in_every_look() {
         use reprisekit::interface::Interface;

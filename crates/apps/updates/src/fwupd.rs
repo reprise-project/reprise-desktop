@@ -916,9 +916,9 @@ mod tests {
             }
         }
 
-        /// fwupd prompts whatever the call's flags, so the six-hourly refresh asks polkit first.
         #[test]
         fn a_background_refresh_hands_over_no_metadata_that_needs_a_password() {
+            // fwupd prompts whatever the call's flags, so the six-hourly refresh asks polkit first.
             let bus = bus();
             let dir =
                 std::env::temp_dir().join(format!("reprise-fwupd-refresh-{}", std::process::id()));

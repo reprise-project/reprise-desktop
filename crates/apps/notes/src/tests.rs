@@ -45,9 +45,9 @@ fn a_blink_draws_the_notes_caret_alone() {
     }
 }
 
-/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_draws_the_lines_it_changes() {
+    // Every frame here equals the window drawn whole (`repriseapp::FrameCheck`).
     use repriseapp::{Frame, FrameCheck};
     use reprisekit::raster::Target;
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {

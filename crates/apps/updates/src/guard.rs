@@ -435,10 +435,9 @@ mod tests {
         assert!(unmet("Failed to download: http://archive.ubuntu.com/ubuntu").is_empty());
     }
 
-    /// From apt's de.po msgstrs. One package has a second dependency on an indented line, and
-    /// apt-get's "name :" also parses.
     #[test]
     fn translated_unmet_dependencies_are_known_by_their_shape() {
+        // From apt's de.po msgstrs. apt-get's "name :" also parses.
         let details = "Die folgenden Pakete haben unerfüllte Abhängigkeiten:\n  \
             dpkg: Hängt ab von (vorher): libc6 (>= 2.38) soll aber nicht installiert werden\n  \
             libparted2t64: Hängt ab von: libc6 (>= 2.38) soll aber nicht installiert werden\n                 \

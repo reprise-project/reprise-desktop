@@ -432,7 +432,6 @@ impl Paged {
         self.change.take()
     }
 
-    /// Whether `path` names this file.
     pub(crate) fn is(&self, path: &Path) -> bool {
         std::fs::metadata(path)
             .is_ok_and(|m| (m.dev(), m.ino()) == (self.opened.dev, self.opened.ino))

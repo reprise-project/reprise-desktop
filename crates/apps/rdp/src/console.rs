@@ -154,8 +154,7 @@ impl Console {
     }
 }
 
-/// A place in a run taken over at login, until its client's monitors are known. Left when
-/// dropped.
+/// A place in a run taken over at login, until its client's monitors are known. Left when dropped.
 pub struct Place(Joined);
 
 impl Place {

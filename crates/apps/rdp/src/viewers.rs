@@ -12,7 +12,6 @@ pub const LOGGING_IN_PER_IP: usize = 2;
 pub enum Kick {
     Asked,
     PortChanged,
-    /// The server is stopping.
     Stopped,
     /// Another connection logged in with `second_client = "replace"`.
     Replaced,

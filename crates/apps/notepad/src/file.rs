@@ -81,7 +81,6 @@ impl Notepad {
         }
     }
 
-    /// What a save's job found at `p`.
     pub(crate) fn save_found(&mut self, p: PathBuf, format: Format, found: saving::Found) -> bool {
         use saving::Found;
         match found {

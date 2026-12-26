@@ -48,8 +48,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
             id: "reprise-drives",
             title: tr!("tip"),
             notify_icon: "drive-removable-media",
-            // No window to raise: a second instance clicks the root,
-            // which is no row, and exits.
+            // No window to raise: a second instance clicks the root, which is no row, and exits.
             raise: Raise::MenuRow(0),
         },
         shown(&[]),

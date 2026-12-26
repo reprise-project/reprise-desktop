@@ -155,7 +155,6 @@ enum Plan {
         at: Installation,
         args: Vec<String>,
     },
-    /// Install a `.flatpakref`'s app into the installation `at`.
     FlatpakRef {
         at: Installation,
         job: RefInstall,

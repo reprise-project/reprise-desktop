@@ -64,7 +64,6 @@ const COLORS: WinId = WinId::named("colors");
 
 const NEW_SIZE: (i32, i32) = (480, 320);
 
-/// What waits on a prompt's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Prompt {
     Error,

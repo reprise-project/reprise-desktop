@@ -14,7 +14,6 @@ pub const BUS_NAME: &str = "reprise.sound";
 pub enum TrayMsg {
     /// A left click at its click point: the volume popup, or with a second one Volume Control.
     Activate(i32, i32),
-    /// The sheet.
     Properties,
     /// The mixer window.
     VolumeControl,

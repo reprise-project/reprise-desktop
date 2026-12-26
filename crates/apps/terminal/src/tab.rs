@@ -52,7 +52,6 @@ enum Answer {
     Size(Arc<dyn Fn(WindowSize) -> String + Send + Sync>),
 }
 
-/// What came since the last pump.
 #[derive(Default)]
 pub struct Pumped {
     pub bell: bool,

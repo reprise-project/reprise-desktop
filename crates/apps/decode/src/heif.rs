@@ -28,7 +28,6 @@ pub struct Shown<'a> {
     pub size: (u32, u32),
     pub colour: Image<'a>,
     pub alpha: Option<Image<'a>>,
-    /// The colour samples are multiplied by alpha.
     pub premultiplied: bool,
     pub nclx: Option<Nclx>,
     pub icc: Option<&'a [u8]>,

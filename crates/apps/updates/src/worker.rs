@@ -472,7 +472,6 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
     out
 }
 
-/// What Flatpak does in each installation.
 type Plans = BTreeMap<Install, Vec<Op>>;
 
 /// What Flatpak would update beyond the picked `updates` and `allowed`, and its whole plans, or

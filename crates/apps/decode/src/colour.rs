@@ -19,7 +19,6 @@ pub struct ToSrgb {
     curve: Curve,
     /// The largest sample: 255 for 8-bit samples, more for deeper ones.
     pub max: u16,
-    /// Each sample's linear value.
     linear: Vec<f32>,
     /// HLG's OOTF: linear RGB's luminance weights, and the power of luminance scaling each sample.
     ootf: Option<([f32; 3], f32)>,

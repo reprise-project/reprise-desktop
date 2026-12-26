@@ -368,8 +368,7 @@ impl Desk {
         self.relayout()
     }
 
-    /// Every screen at its offset, unscaled, for bitmaps from now on; true if the layout
-    /// changed.
+    /// Every screen at its offset, unscaled, for bitmaps from now on; true if the layout changed.
     pub fn whole(&mut self) -> bool {
         self.bitmaps = true;
         self.relayout()

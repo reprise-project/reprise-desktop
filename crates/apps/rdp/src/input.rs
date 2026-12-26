@@ -335,9 +335,8 @@ impl RdpServerInputHandler for Input {
     }
 }
 
-/// Send `feed`'s events into the session of the grant `grants` holds until the client's input
-/// ends, moving to each grant the screens are shared again with. Runs on the connection's
-/// `LocalSet`.
+/// Send `feed`'s events into the session of the grant `grants` holds until the client's input ends,
+/// moving to each grant the screens are shared again with. Runs on the connection's `LocalSet`.
 pub async fn serve(
     mut grants: watch::Receiver<Arc<Grant>>,
     mut events: UnboundedReceiver<Event>,

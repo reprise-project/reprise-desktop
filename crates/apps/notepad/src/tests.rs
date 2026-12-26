@@ -155,9 +155,9 @@ fn a_blink_draws_the_caret_alone() {
     }
 }
 
-/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_and_selecting_draw_the_lines_they_change() {
+    // Every frame here equals the window drawn whole (`repriseapp::FrameCheck`).
     let area = |f: &Frame, window: i32| match f {
         Frame::Parts(areas, _) => {
             let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
@@ -237,9 +237,9 @@ fn typing_and_selecting_draw_the_lines_they_change() {
     }
 }
 
-/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_on_the_last_row_in_view_draws_it_alone() {
+    // Every frame here equals the window drawn whole (`repriseapp::FrameCheck`).
     for (look, pct, wrap, over) in [Interface::Classic, Interface::Blue]
         .into_iter()
         .flat_map(|look| [100, 200].map(|pct| (look, pct)))
@@ -271,9 +271,9 @@ fn typing_on_the_last_row_in_view_draws_it_alone() {
     }
 }
 
-/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_in_find_draws_its_field() {
+    // Every frame here equals the window drawn whole (`repriseapp::FrameCheck`).
     let letter = |s: &str| KeyInput {
         sym: s.chars().next().unwrap() as u32,
         utf8: Some(s.into()),
@@ -1197,9 +1197,9 @@ fn dialogs_grow_with_the_text_size() {
     assert_eq!(size(GOTO), (414, 147));
 }
 
-/// An accent over a capital clears the row above: DejaVu Sans Mono's line at 13 px is 15 px.
 #[test]
 fn rows_are_as_tall_as_the_edit_fonts_line() {
+    // An accent over a capital clears the row above: DejaVu Sans Mono's line at 13 px is 15 px.
     reprisekit::pins::fonts();
     let mut np = Notepad::new(None);
     np.follow(&test_ctx());
@@ -4177,9 +4177,9 @@ fn every_control_in_the_window_has_a_name() {
     assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
 }
 
-/// The FIFO blocks the settings file's reader.
 #[test]
 fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
+    // The FIFO blocks the settings file's reader.
     if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
@@ -4288,10 +4288,9 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
     assert!(settings::load(&path).word_wrap);
 }
 
-/// The file holds other text by then. A FIFO cannot stand in for the stopped home, as only a
-/// regular recovery file is read.
 #[test]
 fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
+    // No FIFO stands in for the stopped home, as only a regular recovery file is read.
     let tmp = tempfile::tempdir().expect("tempdir");
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");

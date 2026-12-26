@@ -666,7 +666,6 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// Writes target/datetime-preview.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
