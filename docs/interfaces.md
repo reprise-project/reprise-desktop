@@ -15,6 +15,8 @@ Set `[appearance] interface` to `"classic"` (default), `"blue"` or `"glass"`, or
 
 Grey bevelled frames, a gradient title bar, a 28 px grey taskbar and a cascading Start menu.
 
+![Reprise Classic with Computer, Notepad, Reprise Settings and About Reprise open](screenshots/classic.png)
+
 ![Reprise Classic in the Tokyo Night scheme](screenshots/classic-dark.png)
 
 Choose a palette with `[appearance] color_scheme`:
