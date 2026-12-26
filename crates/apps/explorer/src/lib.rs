@@ -2605,6 +2605,8 @@ impl repriseapp::Extended for Lazy {
             bin_props::BIN_PROPS => self.inner.as_mut()?.bin_props.as_mut()?.sheet.sheet.open_mut(),
             w if is_dialog(w) => match self.inner.as_mut()?.dialogs.up_mut()? {
                 Dialog::NewShortcut(w) if w.browse.is_none() => &mut w.wizard.wizard.form,
+                Dialog::SortPhotos(b) => &mut b.form,
+                Dialog::ChangeIcon { form, .. } | Dialog::About(form, _) => form,
                 _ => return None,
             },
             _ => return self.inner.as_mut()?.printing.drop_form(win),
@@ -2616,7 +2618,8 @@ impl repriseapp::Extended for Lazy {
         match (win, &mut self.inner) {
             (MAIN, Some(ex)) => window::reader(ex, act, ctx),
             (w, Some(ex)) if is_dialog(w) => {
-                ex.tall_box_reader(act, ctx) || ex.chooser_reader(act, ctx)
+                let done = ex.tall_box_reader(act, ctx) || ex.chooser_reader(act, ctx);
+                done || repriseapp::reader_forms(self, win, act, ctx)
             }
             _ => repriseapp::reader_forms(self, win, act, ctx),
         }

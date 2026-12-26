@@ -3,7 +3,8 @@
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, CANCEL, CLOSE, Form, Item};
+use crate::controls::form::{self, CANCEL, CLOSE, Control, Form, Item};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::listview::{self, Column, Group, ListView, Rows};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
@@ -28,6 +29,10 @@ const SOURCE_Y: i32 = 44;
 const SOURCE_LABEL_W: i32 = 80;
 const SOURCE_W: i32 = 140;
 const LIST: Rect = Rect::new(MARGIN, 72, WIDE, 236);
+/// The header and three rows.
+const LIST_LEAST: i32 = 75;
+/// Stands in the form where the list draws.
+const LIST_AT: &str = "list";
 const ABOUT_Y: i32 = LIST.y + LIST.height + 8;
 const ABOUT_LINES: usize = 2;
 const BUTTON_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
@@ -35,6 +40,16 @@ const COLUMN_WIDTHS: [i32; 3] = [168, 132, 170];
 
 fn column_titles() -> [String; 3] {
     [tr!("importsheet-setting"), tr!("importsheet-now"), tr!("importsheet-new")]
+}
+
+/// The list gives up height, and it and the lines around it the width.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    for id in [HEAD, LIST_AT, ABOUT] {
+        if let Some(it) = form.item_mut(id) {
+            it.rect.width = WIDE.min(room.0 - 2 * MARGIN);
+        }
+    }
+    form.give_height((LIST_AT, LIST.height, LIST_LEAST), CLIENT, room)
 }
 
 /// A `greyed` row is a setting Reprise can't take, `now` saying why.
@@ -155,10 +170,10 @@ impl Sheet {
         .collect();
         self.list.checks = Some(lines.iter().map(|l| !l.greyed).collect());
         self.list.rows = lines;
-        self.list.top = 0;
-        let lay = listview::layout(&self.list, cm.text.rect(LIST), cm);
+        let lay = listview::layout(&self.list, self.list_rect(), cm);
         let first = (!self.list.rows.is_empty()).then_some(0);
         self.list.select(first, &lay);
+        self.list.top = 0;
     }
 
     fn headline(&self) -> String {
@@ -212,7 +227,10 @@ impl Sheet {
         };
         let head = lines(&self.headline(), HEAD_LINES);
         let head: Vec<&str> = head.iter().map(String::as_str).collect();
-        let mut items = vec![Item::lines_at(HEAD, MARGIN, HEAD_Y, WIDE, &head)];
+        let mut items = vec![
+            Item::lines_at(HEAD, MARGIN, HEAD_Y, WIDE, &head),
+            Item::new(LIST_AT, LIST, Control::Blank),
+        ];
         if self.sources.len() > 1 && !self.ended() {
             let names: Vec<&str> = self.sources.iter().map(|s| s.name.as_str()).collect();
             items.push(Item::label_at(
@@ -244,7 +262,7 @@ impl Sheet {
             items.push(Item::button(CANCEL, right, &tr!("cancel"), true, !any));
         }
         let focus = self.form.focus().map(|i| self.form.items[i].id);
-        self.form = Form::new(items);
+        self.form = Form::new(items).fits(FormScroll::new(&[IMPORT, CANCEL, CLOSE], lay));
         let band_y = BUTTON_Y - form::BAND_ABOVE;
         self.form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 - band_y));
         self.form.set_combo(SOURCE, self.source);
@@ -294,8 +312,8 @@ impl Sheet {
         }
     }
 
-    fn list_rect(&self, cm: &ControlMetrics) -> Rect {
-        cm.text.rect(LIST)
+    fn list_rect(&self) -> Rect {
+        self.form.rect(LIST_AT).unwrap_or_default()
     }
 
     /// A form event; the host hands Import and Close on.
@@ -338,7 +356,7 @@ impl Sheet {
             return None;
         }
         let cm = forms.controls();
-        let list = self.list_rect(&cm);
+        let list = self.list_rect();
         let lay = listview::layout(&self.list, list, &cm);
         let took = self.list.pointer(ev, &lay, list, !self.ended())?;
         if matches!(ev, listview::Input::Press(..)) {
@@ -353,14 +371,14 @@ impl Sheet {
             return Shape::Default;
         }
         let cm = forms.controls();
-        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        let lay = listview::layout(&self.list, self.list_rect(), &cm);
         self.list.shape(&lay, x, y)
     }
 
     /// Tips a cut cell's whole text. True to draw again.
     pub fn list_rest(&mut self, x: i32, y: i32, text: &TextRenderer, forms: &Theme) -> bool {
         let cm = forms.controls();
-        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        let lay = listview::layout(&self.list, self.list_rect(), &cm);
         self.list.rest_at(&lay, x, y, text, forms.fonts.size_px)
     }
 
@@ -379,7 +397,7 @@ impl Sheet {
             return None;
         }
         let cm = forms.controls();
-        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        let lay = listview::layout(&self.list, self.list_rect(), &cm);
         let took = self.list.key(key, &lay, !self.ended())?;
         Some(self.took(took, text, forms))
     }
@@ -399,7 +417,7 @@ impl Sheet {
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, forms: &Theme) -> Option<NodeId> {
         let focus = self.form.access(tree, ROOT, text, forms.fonts.size_px);
         let cm = forms.controls();
-        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        let lay = listview::layout(&self.list, self.list_rect(), &cm);
         let row = self.list.access(&lay, tree, ROOT, "settings", &tr!("importsheet-list"));
         if self.list_focus { Some(row) } else { focus }
     }
@@ -407,7 +425,7 @@ impl Sheet {
     /// A screen reader's ScrollIntoView on row `row`; true when the list moved.
     pub fn reveal(&mut self, row: usize, forms: &Theme) -> bool {
         let cm = forms.controls();
-        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        let lay = listview::layout(&self.list, self.list_rect(), &cm);
         self.list.reveal(row, &lay)
     }
 
@@ -429,7 +447,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, s: &Sheet, px: u32) 
     c.fill_rect(c.bounds(), p.cs.button_face);
     form::draw(c, text, p, &s.form, true, px);
     let cm = p.look.controls_at_100().grown(p.text);
-    let lay = listview::layout(&s.list, cm.text.rect(LIST), &cm);
+    let lay = listview::layout(&s.list, s.list_rect(), &cm);
     listview::draw(c, text, &s.form.on_content(p), &s.list, &lay, None, px);
     form::draw_popups(c, text, p, &s.form, px);
 }

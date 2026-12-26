@@ -915,7 +915,7 @@ fn a_bin_item_without_a_date_drops_the_row() {
 }
 
 #[test]
-fn a_bin_items_page_fits_its_text() {
+fn a_bin_items_page_and_the_change_icon_box_fit_their_text() {
     let date = "Wednesday, September 30, 2026, 12:00:00 PM";
     let facts = BinFacts {
         type_name: "Encapsulated PostScript image with a TIFF preview".into(),
@@ -930,6 +930,8 @@ fn a_bin_items_page_fits_its_text() {
         ..facts.clone()
     };
     let over = crate::interfaces::form_overflows(|_, _, _| {
+        let icons = crate::controls::iconlist::IconList::default();
+        let change_icon = ("change icon".to_string(), change_icon_form("hicolor", icons, true));
         [("bin item", &facts), ("bin item, origin without spaces", &unbroken)]
             .map(|(name, facts)| {
                 let page = bin_page(facts, "Quarterly report 2026.odt", None);
@@ -940,7 +942,9 @@ fn a_bin_items_page_fits_its_text() {
                 );
                 (name.into(), sheet.pages[0].clone())
             })
-            .into()
+            .into_iter()
+            .chain([change_icon])
+            .collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
