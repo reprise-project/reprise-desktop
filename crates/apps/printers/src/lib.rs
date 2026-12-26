@@ -1128,6 +1128,9 @@ impl repriseapp::Extended for PrintersApp {
         if let Some(&queue) = self.sheet_over.get(&win) {
             return Some(queue);
         }
+        if win == BROWSE {
+            return Some(WIZARD);
+        }
         // A question covers the sheet or queue it was asked from while that is open, else the
         // folder.
         let from = self.confirm.parent(win);
@@ -1358,7 +1361,7 @@ mod tests {
     }
 
     #[test]
-    fn have_disk_shrinks_back_to_the_dialog_minimum() {
+    fn have_disk_opens_over_the_wizard_and_shrinks_back_to_the_dialog_minimum() {
         let ctx = test_ctx(folder::CLIENT);
         let mut app = PrintersApp::default();
         let mut d = FileDlg::new(
@@ -1376,6 +1379,7 @@ mod tests {
         assert!(min.0 < 800 && min.1 < 600, "{min:?}");
         app.browse = Some((Host::default(), d));
         assert_eq!(app.min_size(BROWSE, &ctx), Some(min));
+        assert_eq!(app.parent(BROWSE), Some(WIZARD));
         assert_eq!(app.min_size(WIZARD, &ctx), None);
     }
 
