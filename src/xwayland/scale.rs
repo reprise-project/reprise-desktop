@@ -577,10 +577,10 @@ mod tests {
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         assert_ne!((cx, cy), old, "the window moved");
 
-        h.state.open_overview();
+        h.state.drop_window_focus();
         h.run_for(20);
         h.state.refresh_constraint();
-        assert_eq!(h.state.pointers.constrained, None, "free under the overview");
+        assert_eq!(h.state.pointers.constrained, None, "the window lost the keys");
         assert_eq!(
             h.state.pointer_location(),
             Point::from((f64::from(cx + 150), f64::from(cy + 50))),
