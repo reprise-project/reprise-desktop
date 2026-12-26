@@ -160,6 +160,7 @@ impl Display {
                     .map_or_else(|| self.running(h), |(_, p)| *p)
             })
             .collect();
+        self.profile_picks.retain(|(n, _)| self.heads.iter().any(|h| h.name == *n));
     }
 
     fn layout_of_heads(&self) -> Vec<Tile> {
@@ -474,10 +475,7 @@ impl Display {
             })
             .collect();
         let primary = self.primary.clone().filter(|_| self.primary != self.primary_saved);
-        let profiles = (self.profile_picks.iter())
-            .filter(|(n, _)| self.head_named(n).is_some())
-            .cloned()
-            .collect::<Vec<_>>();
+        let profiles = self.profile_picks.clone();
         let any = !vrr.is_empty() || !set.is_empty() || primary.is_some() || !profiles.is_empty();
         any.then_some(Changes { vrr, set, back, primary, profiles })
     }
@@ -1253,6 +1251,9 @@ mod tests {
         d.pick_profile(1);
         d.reset();
         assert_eq!(d.profile_rows().1, 2, "reset drops the unwritten pick");
+        d.pick_profile(1);
+        d.set_heads(d.heads[1..].to_vec());
+        assert!(!d.dirty(), "the pick goes with its monitor");
     }
 
     #[test]

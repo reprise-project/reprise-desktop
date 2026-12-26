@@ -384,28 +384,35 @@ impl SettingsApp {
     pub(crate) fn display_effects(&mut self, effects: Vec<Effect>) -> Reply {
         let mut r = Reply::none();
         let mut failed = false;
-        // The compositor saves the layout once it has reloaded what was written.
-        let mut saved = false;
+        let mut saves = Vec::new();
         for e in effects {
             match e {
-                Effect::Save(name, keys) => match outputwrite::save(&self.path, &name, &keys) {
-                    Ok(()) => {
-                        self.display.model.written(&name, keys);
-                        saved = true;
-                    }
-                    Err(why) => {
-                        self.fail(&why);
-                        failed = true;
-                    }
-                },
+                Effect::Save(name, keys) => saves.push((name, keys)),
                 Effect::SavePrimary(name) => self.start_primary(name),
                 Effect::Fail(why) => {
                     self.fail(&why);
                     failed = true;
                 }
-                Effect::Quit => r.quit = !failed,
+                Effect::Quit => r.quit = true,
             }
         }
+        // The compositor saves the layout once it has reloaded what was written.
+        let mut saved = false;
+        if !saves.is_empty() {
+            match outputwrite::save(&self.path, &saves) {
+                Ok(()) => {
+                    for (name, keys) in saves {
+                        self.display.model.written(&name, keys);
+                    }
+                    saved = true;
+                }
+                Err(why) => {
+                    self.fail(&why);
+                    failed = true;
+                }
+            }
+        }
+        r.quit &= !failed;
         if r.quit && self.display.primary_job.is_some() {
             r.quit = false;
             self.display.quit_after_primary = true;

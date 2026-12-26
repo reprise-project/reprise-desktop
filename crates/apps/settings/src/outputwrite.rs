@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use repriseapp::heads::{Head, Transform};
-use repriseconf::config::VrrPolicy;
+use repriseconf::config::{Config, OutputConfig, VrrPolicy};
 use repriseconf::displays::{Layouts, Monitor, monitor_ids, outputs_fingerprint};
 use repriseconf::hz_string;
 use repriseconf::outputs::{check_outputs, entries, entry_mut, outputs_mut};
@@ -207,15 +207,21 @@ pub fn read_primary(text: &str) -> Option<String> {
         .and_then(|t| t.get("name")?.as_str().map(str::to_string))
 }
 
-/// The saved side-by-side arrangement in `layouts` first, else the `[[outputs]]` entry.
-pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Home)> {
-    let monitors: Vec<Monitor<'_>> = (connected.iter())
+/// By which the compositor tells the monitors of `heads` apart, in their order.
+pub fn ids<'a>(heads: impl IntoIterator<Item = &'a Head>) -> Vec<String> {
+    let monitors: Vec<Monitor<'_>> = (heads.into_iter())
         .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
         .collect();
-    let ids = monitor_ids(&monitors);
-    let outputs = (repriseconf::config::Config::parse_lenient(config))
-        .map(|(c, _)| c.outputs)
-        .unwrap_or_default();
+    monitor_ids(&monitors)
+}
+
+fn outputs_in(config: &str) -> Vec<OutputConfig> {
+    Config::parse_lenient(config).map(|(c, _)| c.outputs).unwrap_or_default()
+}
+
+/// The saved side-by-side arrangement in `layouts` first, else the `[[outputs]]` entry.
+pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Home)> {
+    let (ids, outputs) = (ids(connected), outputs_in(config));
     let saved = Layouts::parse(layouts);
     let extended = (saved.find(&ids, &outputs_fingerprint(&outputs)))
         .and_then(|l| l.extended())
@@ -227,15 +233,9 @@ pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Ho
 
 /// The one the saved layout for the `connected` monitors marks, else the one `config` marks.
 pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Option<String> {
-    let monitors: Vec<Monitor<'_>> = (connected.iter())
-        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
-        .collect();
-    let ids = monitor_ids(&monitors);
-    let outputs = (repriseconf::config::Config::parse_lenient(config))
-        .map(|(c, _)| c.outputs)
-        .unwrap_or_default();
+    let ids = ids(connected);
     let saved = Layouts::parse(layouts);
-    let marked = (saved.find(&ids, &outputs_fingerprint(&outputs)))
+    let marked = (saved.find(&ids, &outputs_fingerprint(&outputs_in(config))))
         .and_then(|l| l.monitors.iter().find(|(_, m)| m.primary))
         .and_then(|(id, _)| ids.iter().position(|i| i == id));
     match marked {
@@ -247,11 +247,8 @@ pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Optio
 /// The compositor keeps its primary through the reload and saves the layouts again under the new
 /// `[[outputs]]`.
 pub fn layouts_behind(layouts: &str, config: &str) -> bool {
-    let outputs = (repriseconf::config::Config::parse_lenient(config))
-        .map(|(c, _)| c.outputs)
-        .unwrap_or_default();
     let saved = Layouts::parse(layouts);
-    !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs)
+    !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs_in(config))
 }
 
 #[derive(Debug, PartialEq)]
@@ -266,16 +263,20 @@ pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, U
     Ok(doc.to_string())
 }
 
-/// Runs under `repriseconf::edit`'s lock. Err is the error box's text.
-pub fn save(path: &Path, name: &str, keys: &OutputKeys) -> Result<(), String> {
-    match repriseconf::edit(path, |text| set_output(text, name, keys)) {
+/// All in one write, or none of them. Err is the error box's text.
+pub fn save(path: &Path, outputs: &[(String, OutputKeys)]) -> Result<(), String> {
+    let set = |text: &str| {
+        let mut outputs = outputs.iter();
+        outputs.try_fold(text.to_string(), |text, (name, keys)| set_output(&text, name, keys))
+    };
+    match repriseconf::edit(path, set) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(Unsaved::Parse(e))) => {
             log::warn!("{} does not parse, refusing to rewrite it: {e}", path.display());
             Err(tr!("outputwrite-config-toml-does-not-parse-the"))
         }
         Ok(Err(Unsaved::Refused(why))) => {
-            log::warn!("{name} in {}: {why}", path.display());
+            log::warn!("{}: {why}", path.display());
             Err(tr!("outputwrite-not-saved-why", why = why.to_string()))
         }
         Err(e) => {
@@ -442,22 +443,23 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         std::fs::write(&path, "# mine\n").unwrap();
-        let vrr = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
-        assert_eq!(save(&path, "DP-1", &vrr), Ok(()));
+        let keys = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
+        let vrr = [("DP-1".to_string(), keys)];
+        assert_eq!(save(&path, &vrr), Ok(()));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "# mine\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = true\n"
         );
         std::fs::write(&path, "[[[").unwrap();
         assert_eq!(
-            save(&path, "DP-1", &vrr),
+            save(&path, &vrr),
             Err("config.toml does not parse; the display setting was not saved.".into()),
             "a file that does not parse is left alone"
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[[[");
         std::fs::write(&path, "outputs = 1\n").unwrap();
         assert_eq!(
-            save(&path, "DP-1", &vrr),
+            save(&path, &vrr),
             Err("The display setting was not saved: `outputs` is not an array of tables.".into()),
             "a refused value says why"
         );
