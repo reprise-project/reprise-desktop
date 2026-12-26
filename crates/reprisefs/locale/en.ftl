@@ -208,8 +208,10 @@ archive-copy-full = the copies kept for earlier Deletes already take { $size }.
 archive-delete-linked = it has other links to it, which would keep what is deleted.
 archive-gone = it no longer holds '{ $name }'.
 archive-entry-links = '{ $name }' holds links or special files, which a compressed folder leaves as they are.
-# Two names in a zip that differ only in how they write an accent.
+# Two names in a zip that differ only in how they write an accent. Extract All gives both.
 archive-names-join = two items in it would both be named '{ $name }'. Extract them and rename one of them first.
+# The same, in a zip that shows and extracts them under one name.
+archive-names-twice = two items in it are both named '{ $name }'. Copy that item to another folder to get the first of them, and use Extract All to get the last.
 archive-rename-taken = it already holds an item named '{ $name }' there.
 archive-rename-bad = a name cannot hold a slash or be . or ..
 archive-rename-backslash = a name cannot hold a \, which a zip reads as a folder.
