@@ -2183,10 +2183,15 @@ impl TestClient {
 
     /// Destroy toplevel `t`'s role objects, as a client closing it does.
     pub fn destroy(&mut self, t: Toplevel) {
+        self.destroy_role(t);
+        self.side.shells[t.shell].surface.destroy();
+    }
+
+    /// As a client that hides its window and keeps the surface.
+    pub fn destroy_role(&mut self, t: Toplevel) {
         let s = &self.side.shells[t.shell];
         s.toplevel.destroy();
         s.xdg.destroy();
-        s.surface.destroy();
     }
 }
 

@@ -1183,6 +1183,7 @@ impl State {
             let win = self.windows.remove(i);
             self.scene.destroy(win.tree);
         }
+        crate::idle::inhibition_changed(self);
         self.refresh_owned();
         // Windows it hid as a minimized owner show on their own.
         if owned {
