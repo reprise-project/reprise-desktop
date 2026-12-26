@@ -2331,6 +2331,7 @@ mod tests {
     }
 
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     const ALONE: Others = Others { on_bus: Some(false), elsewhere: false };
     use std::ffi::OsStr;
@@ -2888,16 +2889,13 @@ mod tests {
         assert_eq!(session_scope(path), Some("/user.slice/user-1000.slice/session-3.scope"));
         let app = "/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope";
         assert_eq!(session_scope(app), None);
-        let root = std::env::temp_dir().join(format!("reprise-cgroup-tree-{}", std::process::id()));
+        let root = crate::harness::scratch_dir("cgroup-tree");
         for (dir, procs) in
             [("", "10\n"), ("payload", "20\n"), ("sibling", "30\n31\n"), ("sibling/deeper", "40\n")]
         {
-            let at = root.join(dir);
-            std::fs::create_dir_all(&at).unwrap();
-            std::fs::write(at.join("cgroup.procs"), procs).unwrap();
+            root.join(dir).file("cgroup.procs", procs);
         }
         let mut pids = cgroup_tree_procs(&root);
-        let _ = std::fs::remove_dir_all(&root);
         pids.sort_unstable();
         assert_eq!(pids, [10, 20, 30, 31, 40]);
     }
@@ -3928,8 +3926,7 @@ mod tests {
 
     #[test]
     fn the_gtk_portal_backend_takes_the_theme_through_a_drop_in() {
-        let runtime =
-            std::env::temp_dir().join(format!("reprise-portal-gtk-{}", std::process::id()));
+        let runtime = crate::harness::scratch_dir("portal-gtk");
         let file = runtime.join("systemd/user/xdg-desktop-portal-gtk.service.d/reprise.conf");
         let read = || std::fs::read_to_string(&file).unwrap();
         assert!(write_portal_gtk_drop_in(&runtime, "Adwaita-dark").unwrap());
@@ -3957,7 +3954,6 @@ mod tests {
             "--user daemon-reload\n--user --no-block try-restart xdg-desktop-portal-gtk.service\n"
         );
         assert!(!file.exists(), "the session's end takes the theme back");
-        std::fs::remove_dir_all(&runtime).unwrap();
     }
 
     #[test]
