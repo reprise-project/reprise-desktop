@@ -157,7 +157,11 @@ impl State {
             }
             let show = here && !self.minimized_along_chain(w);
             if let Some(tree) = self.win(w).map(|x| x.tree) {
+                let shown = self.scene.enabled(tree);
                 self.scene.set_enabled(tree, show);
+                if show && !shown {
+                    crate::peek::window_mapped(self, w);
+                }
             }
         }
         if let Some(f) = self.focused

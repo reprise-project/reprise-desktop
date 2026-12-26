@@ -499,7 +499,8 @@ fn hide_one(state: &mut State, w: WindowId, at_once: bool) {
     else {
         return;
     };
-    if state.minimized_along_chain(w) {
+    // One of another desktop hides as it arrives (`State::bring_in_line`).
+    if state.minimized_along_chain(w) || !state.on_current_desktop(w) {
         return;
     }
     let enabled = state.scene.enabled(content);
@@ -995,6 +996,20 @@ mod tests {
         let s = &h.state.scene;
         let flags = ids.iter().map(|&n| (s.enabled(n), s.opacity(n))).collect();
         (flags, x.sheeted().collect())
+    }
+
+    #[test]
+    fn a_peek_hides_a_window_of_another_desktop_only_as_it_arrives() {
+        let (mut h, mut c, here) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
+        let away = h.map_toplevel(&mut c, "b", 300, 200);
+        h.state.set_desktop_count(2);
+        h.state.move_to_desktop(&[away.id], 1);
+        arm(&mut h.state, PeekTarget::Desktop);
+        h.run_for(PEEK_MS + 100);
+        let hides = |h: &crate::harness::Harness| [here, away].map(|t| h.state.peek.hides(t.id));
+        assert_eq!(hides(&h), [true, false]);
+        h.state.switch_desktop(1);
+        assert!(hides(&h)[1]);
     }
 
     #[test]
