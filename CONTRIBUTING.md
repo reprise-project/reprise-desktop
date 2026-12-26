@@ -42,12 +42,22 @@ Pixel tests pin Wine 9.0 Tahoma, Noto Sans 2.015, Noto Color Emoji 2.051 and Dej
 - **UI strings.** Wrap user-visible text in `tr!("id")` with English in `locale/en.ftl`. `cargo test -p reprisekit` runs `scripts/i18n-check`. See [docs/i18n.md](docs/i18n.md).
 - **Dependency changes.** Run `scripts/feature-drift` (must print nothing; fix splits in `crates/reprisekit-pins` or `crates/repriseapp-pins`). Update `docs/install.md`, `packaging/arch/PKGBUILD` and `packaging/deb` (`build-depends` for linked `-dev` libs, `Depends` or `Recommends` in `build.sh` for runtime deps). An optional package is a name and up to eight words in the PKGBUILD; a feature that uses a listed package edits `docs/install.md` only.
 
-## Debug stalls
+## Debug switches
 
-A main-loop turn over 2 s logs the main thread's backtrace, state and syscall to the journal, repeating at 10 s and every 30 s. Test it with two env vars:
+These environment variables are for checks by hand. Installed builds read them too. Set one for the session, or for the program that reads it.
+
+A main-loop turn over 2 s logs the main thread's backtrace, state and syscall to the journal, repeating at 10 s and every 30 s. Two of them test it:
 
 - `REPRISE_STALL_ON_RELOAD=<ms>`: blocks the main loop for `ms` when a file in the config directory changes.
 - `REPRISE_COMMIT_DELAY=<connector>:<ms>`: delays commits on that connector (append `:modeset`, such as `HDMI-A-1:5000:modeset`, to delay only modesets).
+
+The others stand in for hardware and long waits, or check drawing:
+
+- `REPRISE_CHECK_FRAMES=1`: a program draws each partly drawn frame again as a whole and logs one that differs.
+- `REPRISE_SYSFS_ROOT=<dir>`: the compositor reads `<dir>` in place of `/sys` for backlights and monitors, and writes the brightness to its file there. For a computer without a backlight.
+- `REPRISE_BLUEZ_BUS=session`: `reprise-bluetooth` looks for BlueZ on the session bus, where a stand-in service can take its name.
+- `REPRISE_LOW_SPACE_PATHS=<dir>[:<dir>...]`: `reprise-drives` watches these folders for low disk space in place of `$HOME` and `/`. Mount a small file system on one.
+- `REPRISE_ZIP_DEADLINE_SECS=<s>`: a change inside a zip file gives up after `<s>` seconds of work.
 
 ## Understand the code layout
 
