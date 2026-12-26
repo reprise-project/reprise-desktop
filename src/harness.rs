@@ -916,6 +916,13 @@ impl Harness {
         reader.join().expect("reader")
     }
 
+    /// The middle of the text field of the first open dialog.
+    pub fn dialog_field(&self) -> (f64, f64) {
+        let v = &self.state.dialogs.views[0];
+        let r = v.dialog.field_rect().expect("a field");
+        ((v.x + r.x + r.width / 2).into(), (v.y + r.y + r.height / 2).into())
+    }
+
     /// Requests and events back and forth until both sides have nothing left.
     pub fn roundtrip(&mut self, c: &mut TestClient) {
         self.exchange(&mut c.queue, &mut c.side);
@@ -1960,9 +1967,9 @@ impl TestClient {
         self.drag_answering(shell, self.side.touch_down_serial, &["text/plain"], b"x");
     }
 
-    /// As [`TestClient::start_touch_text_drag`], offering `mime` besides `text/plain`.
-    pub fn start_touch_drag_offering(&mut self, shell: usize, mime: &str) {
-        self.drag_answering(shell, self.side.touch_down_serial, &["text/plain", mime], b"x");
+    /// As [`TestClient::start_drag_of`], under the last finger down.
+    pub fn start_touch_drag_of(&mut self, shell: usize, mimes: &[&str], bytes: &[u8]) {
+        self.drag_answering(shell, self.side.touch_down_serial, mimes, bytes);
     }
 
     /// Starts a drag from `shell` under the last button press, offering `mimes`, each read as

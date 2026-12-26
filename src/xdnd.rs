@@ -48,7 +48,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum PointerFocus {
     Surface(WlSurface),
-    /// Reprise's own drawing, as the target of an X11 program's drag. Only a pointer grab is
+    /// Reprise's own drawing, as the target of an X11 program's drag. Only a drag's grab is
     /// handed it; neither pointer nor touch is ever focused on it.
     Reprise,
 }
@@ -488,6 +488,10 @@ mod tests {
         h.finger_to(0, sx + 20.0, sy);
         assert!(h.state.x11_drag_running());
         assert!(h.state.drag_finger().is_some());
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let field = h.dialog_field();
+        h.finger_to(0, field.0, field.1);
+        assert!(h.state.drag_source().is_some_and(|d| d.reprise_target()), "the Run box takes it");
         h.finger_to(0, tx - 20.0, ty);
         h.finger_to(0, tx, ty);
         h.roundtrip(&mut c);
