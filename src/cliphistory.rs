@@ -27,7 +27,7 @@ pub const MAX_BYTES: usize = 10 << 20;
 const EXTRA_MAX: usize = 64 << 10;
 const MAX_EXTRAS: usize = 8;
 const STEP_TIMEOUT: Duration = Duration::from_secs(2);
-/// A password manager's mark on a selection; the value `secret` keeps it out.
+/// A password manager's mark on a selection; any value but `public` keeps it out.
 const HINT: &str = "x-kde-passwordManagerHint";
 const PNG: &str = "image/png";
 const THUMB_MAX_SIDE: u32 = 8192;
@@ -275,7 +275,7 @@ impl Step {
     }
 }
 
-/// A public copy may carry the hint too: only its value, which takes a read, says `secret`.
+/// A public copy may carry the hint too: only its value, which takes a read, tells.
 pub fn hinted(offered: &[String]) -> bool {
     offered.iter().any(|o| o == HINT)
 }
@@ -577,7 +577,7 @@ impl State {
         let bytes = buf.bytes();
         match step {
             Step::Hint => {
-                if bytes.trim_ascii() == b"secret" {
+                if bytes.trim_ascii() != b"public" {
                     log::debug!("clipboard history: a secret selection; not kept");
                     self.abandon_history_read();
                     return PostAction::Remove;
@@ -985,7 +985,7 @@ mod tests {
     }
 
     /// The types a copied password is offered as: KeePassXC's through Qt, Firefox's through GTK 3,
-    /// Bitwarden's through arboard.
+    /// Bitwarden's through arboard. A GTK 4 program can leave the hint empty.
     const QT: &[&str] = &["text/plain", HINT];
     const GTK3: &[&str] = &[
         "UTF8_STRING",
@@ -998,6 +998,7 @@ mod tests {
     ];
     const ARBOARD: &[&str] =
         &["text/plain;charset=utf-8", "text/plain", "STRING", "UTF8_STRING", "TEXT", HINT];
+    const GTK4: &[&str] = &["text/plain;charset=utf-8", "text/plain", HINT];
 
     /// The hint answers `hint`, every other type `text`.
     fn copy_hinted(
@@ -1030,14 +1031,18 @@ mod tests {
 
     #[test]
     fn a_password_managers_copy_is_never_read_nor_kept_after_its_program_quits() {
-        for (who, mimes, control) in
-            [("Qt", QT, false), ("GTK 3", GTK3, false), ("arboard", ARBOARD, true)]
-        {
+        for (who, mimes, hint, control) in [
+            ("Qt", QT, "secret", false),
+            ("GTK 3", GTK3, "secret", false),
+            ("arboard", ARBOARD, "secret", true),
+            ("GTK 4", GTK4, "", false),
+            ("a value of its own", QT, "private", false),
+        ] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
             h.map_toplevel(&mut c, "test.app", 300, 200);
-            copy_hinted(&mut c, mimes, b"hunter2", b"secret", control);
+            copy_hinted(&mut c, mimes, b"hunter2", hint.as_bytes(), control);
             read_over(&mut h, &mut c);
             assert_eq!(c.side.source_sends, [HINT], "{who}: only the hint is read");
             assert_eq!(h.state.panels.history.history.entries().count(), 0, "{who}");
@@ -1123,7 +1128,7 @@ mod tests {
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
             h.map_toplevel(&mut c, "test.app", 300, 200);
-            c.copy(&mimes, b"text");
+            copy_hinted(&mut c, &mimes, b"text", b"public", false);
             c.queue.flush().expect("client flush");
             h.until("the history reads", |s| s.panels.history.reading().is_some());
             while h.state.panels.history.reading() != Some(failing) {
