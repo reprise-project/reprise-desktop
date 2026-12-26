@@ -4786,3 +4786,27 @@ fn the_glass_under_a_maximized_client_is_one_pixel_stretched() {
     s.redraw_frame(w);
     assert!(canvas(s) == restored, "restored, the whole band again");
 }
+
+#[test]
+fn an_x11_window_that_asks_to_start_minimized_does_unless_a_rule_names_a_state() {
+    const NORMAL: Option<u32> = Some(1);
+    const ICONIC: Option<u32> = Some(3);
+    for (rule, minimized) in [("", true), ("state = \"normal\"", false)] {
+        let rules = format!("[[window_rules]]\napp_id = \"iconic\"\n{rule}\n");
+        let config = crate::config::Config::parse(&rules).expect("config");
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let front = h.map_x11(&x, "front", 300, 200);
+        let t = h.map_x11_iconic(&x, "iconic");
+        let xid = h.state.win(t).unwrap().x11().unwrap().window_id();
+        let win = h.state.win(t).unwrap();
+        assert_eq!((win.minimized, win.attention.is_some()), (minimized, false), "{rule}");
+        assert_eq!(h.state.focused == Some(front), minimized, "{rule}");
+        let told = if minimized { ICONIC } else { NORMAL };
+        assert_eq!(x.first_value(xid, "WM_STATE"), told, "{rule}");
+        h.state.set_minimized(t, false);
+        h.run_for(5);
+        assert_eq!(x.first_value(xid, "WM_STATE"), NORMAL, "{rule}");
+    }
+}

@@ -9,6 +9,7 @@ use smithay::{
         wayland_server::protocol::wl_surface::WlSurface,
     },
     wayland::shell::xdg::ToplevelSurface,
+    xwayland::X11Surface,
 };
 
 use crate::compositor::{SceneOwner, State};
@@ -692,11 +693,17 @@ impl State {
         // The window active at the last session's end comes back active, and the restore's
         // other windows come back behind it, unflagged.
         let restored_focus = took.and_then(|b| crate::session::restored_focus(self, w, b));
+        // An X11 program that asks to start minimized does, unless the plan names a state.
+        let starts_minimized = !waits
+            && last.is_none()
+            && want.as_ref().and_then(|x| x.state).is_none()
+            && (self.win(w))
+                .is_some_and(|x| x.can_minimize() && x.x11().is_some_and(X11Surface::is_hidden));
         let mut quiet = false;
         let mut on_top = false;
         let mut handed = false;
         let on_map = crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
-            if waits {
+            if waits || starts_minimized {
                 return false;
             }
             handed = !a && !kept && self.handed_over_elsewhere(w, self.focused);
@@ -731,6 +738,7 @@ impl State {
             win.activate_on_map = None;
         }
         match on_map {
+            _ if starts_minimized => self.place_behind_focus(w),
             on if waits => {
                 match on {
                     OnMap::Locked => {}
@@ -829,7 +837,7 @@ impl State {
         {
             win.own_size = true;
         }
-        if state == Some(WindowState::Minimized) {
+        if starts_minimized || state == Some(WindowState::Minimized) {
             self.set_minimized(w, true);
         }
         // A window mapped without focus gets an inactive configure even if the state is unchanged,

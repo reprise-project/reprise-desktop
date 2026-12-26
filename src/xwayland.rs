@@ -909,8 +909,10 @@ impl State {
         let Some(x) = win.x11() else {
             return;
         };
-        let written =
-            x.set_maximized(win.maximized).and_then(|()| x.set_fullscreen(win.fullscreen));
+        let written = x
+            .set_maximized(win.maximized)
+            .and_then(|()| x.set_fullscreen(win.fullscreen))
+            .and_then(|()| x.set_hidden(win.hidden()));
         tell("state", written);
         self.write_x11_desktop(w);
     }
