@@ -544,6 +544,7 @@ mod tests {
     use super::*;
     use crate::listen::Ending;
     use crate::portal::Screen;
+    use crate::portal::tests::screen;
     use futures_util::FutureExt;
     use tokio::task::LocalSet;
 
@@ -809,13 +810,7 @@ mod tests {
     fn granted(locks: bool, virtual_outputs: &[bool], gone: bool) -> End {
         let ending = Ending::default();
         let screens: Vec<Screen> = (virtual_outputs.iter())
-            .map(|&virtual_output| Screen {
-                node: 0,
-                position: (0, 0),
-                size: (1920, 1080),
-                mapping_id: None,
-                virtual_output,
-            })
+            .map(|&virtual_output| screen((1920, 1080), virtual_output))
             .collect();
         ending.granted(locks, &screens);
         if gone {

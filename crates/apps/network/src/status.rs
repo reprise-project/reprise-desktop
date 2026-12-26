@@ -381,12 +381,7 @@ mod tests {
                 dhcp: true,
                 lease: None,
             }),
-            ip6: vec![],
-            wifi: None,
-            hotspot: None,
-            hotspot_clients: None,
-            profile: None,
-            active_wifi: None,
+            ..nm::Device::default()
         }
     }
 

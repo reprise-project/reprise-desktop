@@ -58,8 +58,7 @@ fn vpn(name: &str) -> nm::Vpn {
         uuid: "uuid-7".into(),
         name: name.into(),
         kind: "openvpn".into(),
-        iface: String::new(),
-        state: nm::VpnState::Down,
+        ..nm::Vpn::default()
     }
 }
 

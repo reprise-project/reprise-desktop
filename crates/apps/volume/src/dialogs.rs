@@ -192,20 +192,10 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseaudio::{App, Channels, Device};
+    use repriseaudio::{App, Device};
 
     fn dev(id: u32, name: &str) -> Device {
-        Device {
-            id,
-            name: name.into(),
-            serial: Some(id.into()),
-            label: name.to_uppercase(),
-            volume: 0.5,
-            mute: false,
-            card: None,
-            channels: Channels::default(),
-            route: None,
-        }
+        Device { label: name.to_uppercase(), ..crate::tests::device(id, name) }
     }
 
     fn snap() -> Snapshot {

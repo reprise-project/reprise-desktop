@@ -797,8 +797,7 @@ mod tests {
             uuid: path.into(),
             name: name.into(),
             kind: "wireguard".into(),
-            iface: String::new(),
-            state: nm::VpnState::Down,
+            ..nm::Vpn::default()
         };
         let mut s = snap(vec![]);
         s.vpns = vec![vpn("/Settings/3", "Work")];

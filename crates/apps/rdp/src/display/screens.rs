@@ -473,14 +473,7 @@ mod tests {
 
     fn lock_mode() -> Ending {
         let ending = Ending::default();
-        let screen = crate::portal::Screen {
-            node: 0,
-            position: (0, 0),
-            size: (4, 2),
-            mapping_id: None,
-            virtual_output: true,
-        };
-        assert!(ending.granted(true, &[screen]));
+        assert!(ending.granted(true, &[crate::portal::tests::screen((4, 2), true)]));
         ending
     }
 

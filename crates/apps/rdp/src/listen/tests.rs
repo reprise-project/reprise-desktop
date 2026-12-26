@@ -1212,14 +1212,7 @@ impl Leave for Console {
 /// A lock-mode grant's ending whose screens all went, and a console unlocked or not.
 async fn lock_mode_screens_gone(unlocked: bool) -> (Ending, Console) {
     let ending = Ending::default();
-    let screen = crate::portal::Screen {
-        node: 0,
-        position: (0, 0),
-        size: (1920, 1080),
-        mapping_id: None,
-        virtual_output: true,
-    };
-    assert!(ending.granted(true, &[screen]));
+    assert!(ending.granted(true, &[crate::portal::tests::screen((1920, 1080), true)]));
     ending.screen_gone();
     tokio::time::timeout(Duration::from_secs(1), ending.0.gone.wait())
         .await

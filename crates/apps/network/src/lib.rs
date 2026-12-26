@@ -2722,9 +2722,8 @@ mod tests {
             profile: Some(nm::Profile {
                 uuid: "uuid-1".into(),
                 id: "Wired connection 1".into(),
-                transient: false,
                 ip4: Some(nm::ProfileIp4::default()),
-                generated: false,
+                ..nm::Profile::default()
             }),
             ..nm::Device::default()
         }

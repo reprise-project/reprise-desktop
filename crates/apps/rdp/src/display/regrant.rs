@@ -260,9 +260,7 @@ mod tests {
             .map(|i| Screen {
                 node: i as u32,
                 position: (4 * i as i32, 0),
-                size: (4, 2),
-                mapping_id: None,
-                virtual_output: false,
+                ..crate::portal::tests::screen((4, 2), false)
             })
             .collect();
         grant

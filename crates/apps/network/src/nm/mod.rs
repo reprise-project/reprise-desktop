@@ -1631,12 +1631,8 @@ mod tests {
                 ("dhcp_lease_time", Variant::from("86400")),
                 ("dhcp_server_identifier", Variant::from("10.0.0.1")),
             ])),
-            aps: vec![],
-            known_ssids: HashMap::new(),
-            active_ap: None,
             dhcp: true,
-            hotspot: None,
-            profile: None,
+            ..DeviceProps::default()
         });
         assert_eq!(d.iface, "enp3s0");
         assert_eq!(d.kind, Kind::Wired);
@@ -1686,9 +1682,6 @@ mod tests {
                 ("Driver", Variant::from("iwlwifi")),
             ]),
             link: props(vec![("Bitrate", Variant::from(130000u32))]),
-            ip4: None,
-            ip6: None,
-            dhcp4: None,
             aps: vec![
                 ("/ap/1".to_string(), ap("weak", 30, 0x100)),
                 ("/ap/2".to_string(), ap("strong", 80, 0x200)),
@@ -1698,9 +1691,8 @@ mod tests {
                 Saved { has_key: false, manual: true, profiles: vec![SavedProfile::default()] },
             )]),
             active_ap: Some("/ap/2".to_string()),
-            dhcp: false,
             hotspot: Some("Desk".into()),
-            profile: None,
+            ..DeviceProps::default()
         });
         assert_eq!(d.kind, Kind::Wifi);
         assert!(d.carrier);

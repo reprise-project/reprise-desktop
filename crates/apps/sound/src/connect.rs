@@ -187,17 +187,7 @@ mod tests {
     const NONE: &Screens = &Screens::new();
 
     fn dev(id: u32, name: &str, card: Option<u32>) -> Device {
-        Device {
-            id,
-            name: name.into(),
-            serial: Some(id.into()),
-            label: name.into(),
-            volume: 0.5,
-            mute: false,
-            card,
-            channels: Default::default(),
-            route: None,
-        }
+        Device { label: name.into(), card, ..crate::tests::device(id, name) }
     }
 
     fn card(id: u32, serial: u64, off: bool) -> Card {
@@ -221,9 +211,8 @@ mod tests {
             default_sink: Some("speaker".into()),
             default_source: Some("mic".into()),
             configured_sink: Some("speaker".into()),
-            configured_source: None,
             cards: vec![card(40, 400, false)],
-            apps: Vec::new(),
+            ..Snapshot::default()
         }
     }
 
