@@ -1144,6 +1144,7 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
         again: false,
         after: Vec::new(),
         fresh: false,
+        asked: true,
     });
 
     for text in ["r", "re", "rep", "oth"] {

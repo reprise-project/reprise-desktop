@@ -2181,6 +2181,7 @@ pub(crate) mod tests {
             again: false,
             after: Vec::new(),
             fresh: false,
+            asked: true,
         });
         let before = ex.place.clone();
 
@@ -2213,6 +2214,7 @@ pub(crate) mod tests {
             again: false,
             after: Vec::new(),
             fresh: false,
+            asked: true,
         });
 
         ex.go(home.clone(), &mut ctx);
@@ -2245,6 +2247,7 @@ pub(crate) mod tests {
             again: false,
             after: Vec::new(),
             fresh: false,
+            asked: true,
         });
         std::fs::write(dir.path().join("late.txt"), "x").expect("write");
 

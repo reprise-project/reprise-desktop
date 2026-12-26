@@ -288,6 +288,76 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
 }
 
 #[test]
+fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
+    use reprisefs::extract::ArchiveJob;
+    let (_dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Archive(zip.clone(), "docs".into()), &mut ctx);
+    ex.app_index = opener_index();
+    wake_until(&mut ex, &mut ctx, |ex| ex.watch.as_ref().is_some_and(|w| w.added()));
+    let text = "inside, and a good deal longer".to_string();
+    let undo = reprisefs::undo::SharedUndo::default();
+    let bytes = text.clone().into_bytes();
+    let mut save =
+        ArchiveJob::update_entry(zip.clone(), "docs/a.txt".into(), bytes, None, undo, || {});
+    until("the save ends", || {
+        save.poll();
+        save.is_finished()
+    });
+    let longer = text.len() as u64;
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.iter().any(|it| it.size == longer));
+
+    ex.select_paths(&[zip.join("docs/a.txt")]);
+    let reply = ex.open_selected(&mut ctx);
+    let copy = (reply.spawn.iter().flatten().map(PathBuf::from))
+        .find(|p| p.file_name() == Some("a.txt".as_ref()))
+        .expect("the opener gets the copy");
+    assert_eq!(std::fs::read_to_string(&copy).expect("copied"), text);
+}
+
+#[test]
+fn a_compressed_folder_read_while_a_program_writes_it_stays_as_it_was_until_it_is_whole() {
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let here = Place::Archive(zip.clone(), PathBuf::new());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    // `tempdir` names start with a dot, which the tree hides by default.
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(here, &mut ctx);
+    let docs = Place::Archive(zip.clone(), "docs".into());
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.tree_path_of(&docs).is_some() && ex.watch.as_ref().is_some_and(|w| w.added())
+    });
+    ex.select_paths(&[zip.join("top.txt")]);
+    ex.run(Command::Rename, &mut ctx);
+    let whole = std::fs::read(&zip).expect("read");
+
+    std::fs::write(&zip, &whole[..whole.len() / 2]).expect("write");
+    ex.unasked(|ex| ex.refresh(&mut ctx));
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none() && ex.filling.is_empty());
+    assert_eq!(names(&ex), ["docs", "top.txt"]);
+    assert!(ex.sv.selection.single().is_some() && ex.sv.edit.is_some());
+    assert!(ex.tree_path_of(&docs).is_some() && ex.dialog().is_none(), "{:?}", message(&ex));
+
+    let held = Held::listings(&mut ex);
+    ex.unasked(|ex| ex.refresh(&mut ctx));
+    ex.refresh_asked(&mut ctx);
+    ex.unasked(|ex| ex.refresh(&mut ctx));
+    held.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    assert!(names(&ex).is_empty(), "F5 among the watch's reads says that it does not open");
+
+    std::fs::create_dir(dir.path().join("more")).expect("mkdir");
+    let mut pack = std::process::Command::new("bsdtar");
+    pack.current_dir(dir.path()).args(["-a", "-cf", "new.zip", "more"]);
+    assert!(pack.status().expect("bsdtar runs").success());
+    std::fs::rename(dir.path().join("new.zip"), &zip).expect("rename");
+    let more = Place::Archive(zip.clone(), "more".into());
+    wake_until(&mut ex, &mut ctx, |ex| names(ex) == ["more"] && ex.tree_path_of(&more).is_some());
+}
+
+#[test]
 fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
