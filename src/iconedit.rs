@@ -494,7 +494,9 @@ impl State {
             }
             return;
         }
-        if entry.label_is_name_key() && (typed.is_empty() || typed == entry.label) {
+        // Untouched: a blank at an end of the name stays.
+        let untouched = edit.text() == entry.label;
+        if untouched || entry.label_is_name_key() && (typed.is_empty() || typed == entry.label) {
             self.relayout_desktop();
             return;
         }

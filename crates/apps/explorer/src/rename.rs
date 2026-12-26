@@ -449,12 +449,16 @@ impl Explorer {
         let Some(it) = self.items.get(i).cloned() else {
             return Reply::none();
         };
+        let shown = self.shown_name(&it);
+        // Untouched: a blank at an end of the name stays.
+        if text == shown {
+            return Reply::none();
+        }
         if it.shortcut.is_some() {
             return self.rename_shortcut(&it, text.trim(), ctx);
         }
         let typed = text.to_string();
         // A hidden extension goes back on the typed name; an empty one stays empty, so it cancels.
-        let shown = self.shown_name(&it);
         let text = match (it.name.strip_prefix(shown.as_str()), text.trim()) {
             (Some(ext), typed) if !ext.is_empty() && !typed.is_empty() => format!("{typed}{ext}"),
             _ => text.to_string(),
@@ -1301,6 +1305,20 @@ pub(crate) mod tests {
         assert!(ex.sv.edit.is_none());
         assert!(matches!(ex.dialog(), Some(Dialog::BatchRename(_))));
         assert_eq!(ex.children()[0].title, "Rename");
+    }
+
+    #[test]
+    fn a_rename_box_left_as_it_opened_keeps_the_blank_in_the_files_name() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("Report .pdf"), "x").expect("write");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.folders.hide_extensions = true;
+        ex.sv.selection.set_only(Some(0));
+        ex.run(Command::Rename, &mut ctx);
+        assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("Report "));
+        ex.commit_rename(&mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+        assert_eq!(names(dir.path()), ["Report .pdf"]);
     }
 
     #[test]
