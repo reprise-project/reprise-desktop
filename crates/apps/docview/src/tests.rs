@@ -355,10 +355,12 @@ fn a_picture_wanted_again_during_a_stop_is_drawn() {
     for _ in 0..3 {
         drawing.extend(picture());
     }
-    let program = scripted(&[&opened_reply(), &drawing], "exec sleep 30", &dir);
+    let asked = dir.path().join("asked");
+    let then = on_ask(&format!("touch '{}'; exec sleep 30", asked.display()));
+    let program = scripted(&[&opened_reply(), &drawing], &then, &dir);
     let w = worker_on(program, slow, &dir);
     w.want(vec![want(1)], 0);
-    std::thread::sleep(Duration::from_millis(200));
+    reprisebus::testbus::until("the renderer reads its first ask", || asked.exists());
     w.want(vec![want(2)], 0);
     w.want(vec![want(1)], 0);
     let (_, job, px) = next_drawn(&w);

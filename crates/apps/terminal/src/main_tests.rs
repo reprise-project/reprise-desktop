@@ -884,10 +884,10 @@ fn the_toolbar_band_is_opaque_outside_glass() {
 fn apply_updates_open_tabs() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
-    let cmd = ["sh", "-c", "seq 1 200; sleep 5"].map(OsString::from);
+    let cmd = ["sh", "-c", "seq 1 200; sleep 600"].map(OsString::from);
     t.cmd = Some(cmd.to_vec());
     t.start(repriseapp::waker());
-    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None).unwrap();
+    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 600"]), None).unwrap();
     assert_eq!(t.w.tabs.list.len(), 2);
     until("the output reached every scrollback", || {
         t.w.tabs.list.iter().all(|tab| tab.history() >= 100)
@@ -994,7 +994,7 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
     let home = home::Home::new();
     let go = home.stop();
     let start = std::time::Instant::now();
-    let cmd = Some(argv(&["sleep", "5"]));
+    let cmd = Some(argv(&["sleep", "600"]));
     let state = dir.path().join("state.toml");
     let mut t = Terminal::open(home, config, state, cmd, None);
     t.start(repriseapp::waker());
@@ -1019,7 +1019,7 @@ fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     let home = home::Home::new();
     let go = home.stop();
     let state = dir.path().join("state.toml");
-    let cmd = Some(argv(&["sleep", "5"]));
+    let cmd = Some(argv(&["sleep", "600"]));
     let mut t = Terminal::open(home, config.clone(), state, cmd, None);
     t.start(repriseapp::waker());
     apply(&mut t, |s| s.size = 15);
@@ -1057,7 +1057,7 @@ fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
 fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_written() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
-    t.cmd = Some(argv(&["sleep", "5"]));
+    t.cmd = Some(argv(&["sleep", "600"]));
     t.start(repriseapp::waker());
     t.w.tabs.list[0].stand_in_for_shell();
     let mut ctx = themed_ctx(Theme::default());
@@ -1089,7 +1089,7 @@ fn a_window_closed_before_its_settings_fail_to_save_comes_back_to_say_so() {
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
-    t.cmd = Some(argv(&["sleep", "5"]));
+    t.cmd = Some(argv(&["sleep", "600"]));
     t.start(repriseapp::waker());
     t.w.tabs.list[0].stand_in_for_shell();
     std::fs::create_dir(&t.config).unwrap();
@@ -1172,14 +1172,14 @@ fn drag(t: &mut Terminal, ctx: &mut Ctx, from: (i32, i32), to: (i32, i32), mods:
 #[test]
 fn a_selection_copies_to_primary_and_shift_overrides_mouse_mode() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the text shows", || row_text(&t, 0) == "abc def");
     let reply = drag(&mut t, &mut ctx, (1, 0), (5, 0), Mods::default());
     assert_eq!(reply.copy_primary.as_deref(), Some("bc de"));
     assert!(!reply.paste_primary);
 
-    let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006habc def'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006habc def'; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
         t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
@@ -1207,7 +1207,7 @@ fn middle_click_pastes_the_primary_selection() {
 #[test]
 fn the_wheel_moves_the_scrollback() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "seq 100; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "seq 100; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the lines scroll off", || {
         t.w.tabs.current().unwrap().with_term(|term| {
@@ -1255,7 +1255,7 @@ fn the_grid_leaves_the_scrollback_bar_its_columns() {
 
 /// A terminal at scale 1 that printed 100 lines, most of them scrolled off.
 fn scrolled_off(ctx: &mut Ctx) -> Terminal {
-    let mut t = terminal(&["sh", "-c", "seq 100; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "seq 100; sleep 600"]);
     t.follow_scale(MAIN, 1, ctx);
     until("the lines scroll off", || {
         let sb = t.w.tabs.current().unwrap().scrollback();
@@ -1338,7 +1338,7 @@ fn paste_arrives(bracketed: bool) {
     const MB: usize = 1 << 20;
     let marks = if bracketed { 12 } else { 0 };
     let script = format!(
-        "{} stty raw -echo; echo ready; head -c {} | wc -c; sleep 5",
+        "{} stty raw -echo; echo ready; head -c {} | wc -c; sleep 600",
         if bracketed { "printf '\\033[?2004h';" } else { "" },
         MB + marks
     );
@@ -1486,8 +1486,8 @@ fn switching_tabs_moves_the_search() {
 #[test]
 fn a_held_selection_ends_with_its_tab() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
-    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 5"]), None).unwrap();
+    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 600"]);
+    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 600"]), None).unwrap();
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the text shows", || row_text(&t, 0) == "uvw xyz");
     // Presses far apart in time, so none pairs into a double click.
@@ -1545,7 +1545,7 @@ fn a_held_selection_ends_with_its_tab() {
 #[test]
 fn every_reported_press_reports_its_release() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006h'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006h'; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
         t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
@@ -1573,7 +1573,7 @@ fn every_reported_press_reports_its_release() {
 #[test]
 fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf '\\033[?1002h\\033[?1006h'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033[?1002h\\033[?1006h'; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
         t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
@@ -1591,7 +1591,7 @@ fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep(
     let written = t.w.tabs.current().unwrap().written.borrow().concat();
     assert_eq!(String::from_utf8(written).unwrap(), "\x1b[<0;1;1M\x1b[<32;3;1M\x1b[<0;3;1m");
 
-    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the text shows", || row_text(&t, 0) == "abc def");
     let (x, y) = cell_point(&mut t, &ctx, 1, 0, false);
@@ -1868,7 +1868,7 @@ fn only_a_switch_ends_the_search() {
 #[test]
 fn a_palette_query_answers_the_palette_colour() {
     let ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf '\\033]4;196;?\\007\\033]4;244;?\\007'; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033]4;196;?\\007\\033]4;244;?\\007'; sleep 600"]);
     let scheme = t.scheme(&ctx.theme);
     let answers =
         |t: &Terminal| String::from_utf8(t.w.tabs.list[0].written.borrow().concat()).unwrap();
@@ -1884,7 +1884,8 @@ fn a_palette_query_answers_the_palette_colour() {
 #[test]
 fn a_long_title_is_cut() {
     let mut ctx = test_ctx();
-    let script = "printf '\\033]0;'; head -c 5000 /dev/zero | tr '\\0' x; printf '\\007'; sleep 5";
+    let script =
+        "printf '\\033]0;'; head -c 5000 /dev/zero | tr '\\0' x; printf '\\007'; sleep 600";
     let mut t = terminal(&["sh", "-c", script]);
     until("the title arrives", || {
         t.event(MAIN, Event::Wake, &mut ctx);
@@ -1935,7 +1936,7 @@ fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after
 #[test]
 fn a_title_the_foreground_program_sets_stays_while_it_runs() {
     let mut ctx = test_ctx();
-    let child = "printf '\\033]0;own\\007'; sleep 5";
+    let child = "printf '\\033]0;own\\007'; sleep 600";
     let mut t = terminal(&["/bin/sh", "-c", &format!("set -m; sh -c \"{child}\"")]);
     title_until(&mut t, &mut ctx, "the program's title", "own");
     for _ in 0..3 {
@@ -1948,7 +1949,7 @@ fn a_title_the_foreground_program_sets_stays_while_it_runs() {
 fn a_program_s_clipboard_store_is_copied() {
     let mut ctx = test_ctx();
     let script =
-        "printf '\\033]52;c;aGVsbG8=\\007\\033]52;p;d29ybGQ=\\007\\033]52;c;?\\007'; sleep 5";
+        "printf '\\033]52;c;aGVsbG8=\\007\\033]52;p;d29ybGQ=\\007\\033]52;c;?\\007'; sleep 600";
     let mut t = terminal(&["sh", "-c", script]);
     t.event(MAIN, Event::Focus(true), &mut ctx);
     let (mut copy, mut primary) = (None, None);
@@ -1963,7 +1964,7 @@ fn a_program_s_clipboard_store_is_copied() {
     assert!(t.w.tabs.list[0].written.borrow().is_empty(), "a load request is not answered");
 }
 
-const STORE_THEN_DONE: &str = "printf '\\033]52;c;aGVsbG8=\\007\\033]0;done\\007'; sleep 5";
+const STORE_THEN_DONE: &str = "printf '\\033]52;c;aGVsbG8=\\007\\033]0;done\\007'; sleep 600";
 
 /// What `t` copies until tab `tab` takes the title its program sets after its store.
 fn copied_until_done(t: &mut Terminal, ctx: &mut Ctx, tab: usize) -> Option<String> {
@@ -1987,7 +1988,7 @@ fn a_store_from_a_background_tab_is_dropped() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", STORE_THEN_DONE]);
     t.event(MAIN, Event::Focus(true), &mut ctx);
-    t.spawn_tab(&launch(&["sleep", "5"]), None).unwrap();
+    t.spawn_tab(&launch(&["sleep", "600"]), None).unwrap();
     assert_eq!(t.w.tabs.strip.open, 1, "the new tab is open");
     assert_eq!(copied_until_done(&mut t, &mut ctx, 0), None);
 }
@@ -2329,17 +2330,17 @@ fn output_in_one_caption_tab_redraws_only_its_window() {
     let (w, h) = ctx.size;
     let mut c = Canvas::new(w as u32, h as u32);
     let mut settle = |t: &mut Terminal, ctx: &mut Ctx| {
-        for w in [MAIN, second, third] {
-            t.draw(w, &mut c, ctx);
-        }
-        for _ in 0..20 {
-            t.event(MAIN, Event::Wake, ctx);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        for w in [MAIN, second, third] {
-            t.draw(w, &mut c, ctx);
-        }
+        until("the windows are quiet", || {
+            for w in [MAIN, second, third] {
+                t.draw(w, &mut c, ctx);
+            }
+            t.event(MAIN, Event::Wake, ctx).redraw_wins.is_empty()
+        });
     };
+    for shell in [second, third] {
+        t.enter(shell);
+        until("the shell shows its prompt", || !row_text(&t, 0).trim().is_empty());
+    }
     settle(&mut t, &mut ctx);
     assert!(
         t.event(MAIN, Event::Wake, &mut ctx).redraw_wins.is_empty(),
@@ -2378,7 +2379,7 @@ fn output_in_one_caption_tab_redraws_only_its_window() {
 #[test]
 fn a_drop_types_its_paths_as_a_bracketed_paste_and_raises_the_window() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sh", "-c", "printf '\\033[?2004h'; echo ready; sleep 5"]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033[?2004h'; echo ready; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program asks for bracketed paste", || {
         t.w.tabs.current().unwrap().mode().contains(TermMode::BRACKETED_PASTE)
@@ -2407,7 +2408,7 @@ fn a_drop_types_its_paths_as_a_bracketed_paste_and_raises_the_window() {
 #[test]
 fn bel_rings_the_window_s_bell_once_per_gap() {
     let mut ctx = test_ctx();
-    let mut t = terminal(&["sleep", "5"]);
+    let mut t = terminal(&["sleep", "600"]);
     let bel = |t: &Terminal, bytes: &[u8]| {
         let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
         t.w.tabs.list[0].with_term(|term| parser.advance(term, bytes))
