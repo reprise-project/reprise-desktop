@@ -295,20 +295,13 @@ pub fn picture_drop(
 /// lends `app` below `root`, with no link on their path: any other path is one inside its sandbox.
 /// Opens each file, so it runs off the loop.
 pub fn held_drop(root: &Path, data: Dropped, app: Option<&str>) -> Option<Dropped> {
-    let taken = match &data {
-        Dropped::Files(paths) => held_paths(root, app, paths),
-        Dropped::Uris(items) => {
-            !items.is_empty() && reprisefs::dropdata::web_only(items)
-                || reprisefs::dropdata::all_lent(root, app, items)
-        }
-        Dropped::Text(_) => true,
-    };
-    taken.then_some(data)
-}
-
-/// Taken when the portal lends the app each one ([`reprisefs::dropdata::lent_unlinked`]).
-pub fn held_paths(root: &Path, app: Option<&str>, paths: &[PathBuf]) -> bool {
-    !paths.is_empty() && (paths.iter()).all(|p| reprisefs::dropdata::lent_unlinked(root, app, p))
+    use reprisefs::dropdata::{all_lent, items_lent, web_only};
+    match data {
+        Dropped::Files(paths) => all_lent(root, app, &paths).map(Dropped::Files),
+        Dropped::Uris(items) if !items.is_empty() && web_only(&items) => Some(Dropped::Uris(items)),
+        Dropped::Uris(items) => items_lent(root, app, &items).map(Dropped::Uris),
+        Dropped::Text(_) => Some(data),
+    }
 }
 
 /// A drag of files a window starts.
@@ -667,7 +660,10 @@ mod tests {
             let held = |paths: &[&PathBuf], app| {
                 held_drop(&root, decode_drop(&list(paths), kind, URI_LIST), app)
             };
-            assert!(held(&[&doc], app).is_some(), "{kind:?}: a document lent to it");
+            let taken = Some(decode_drop(&list(&[&doc]), kind, URI_LIST));
+            assert_eq!(held(&[&doc], app), taken, "{kind:?}: a document lent to it");
+            let sandbox = PathBuf::from("/run/flatpak/doc/abc/dir/x.png");
+            assert_eq!(held(&[&sandbox], app), taken, "{kind:?}: as its sandbox names it");
             assert_eq!(held(&[&other], app), None, "{kind:?}: a document lent to another app");
             assert_eq!(held(&[&doc], None), None, "{kind:?}: no app");
             assert_eq!(held(&[&doc, &linked], app), None, "{kind:?}: one path through a link");

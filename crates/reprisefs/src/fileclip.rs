@@ -61,7 +61,7 @@ pub enum Files {
 }
 
 /// A sandboxed program's files come through its document portal key when it offers one;
-/// its file list is held to [`sandboxed_list_taken`] once read.
+/// its file list is held to [`sandboxed_list`] once read.
 pub fn files_from<S: AsRef<str>>(offered: &[S], sandboxed: bool) -> Option<Files> {
     if sandboxed && offered.iter().any(|m| m.as_ref() == FILE_TRANSFER) {
         return Some(Files::Portal);
@@ -82,12 +82,10 @@ pub fn decode(mime: &str, bytes: &[u8]) -> FileClip {
     FileClip { paths, cut }
 }
 
-/// Only a copy of files the portal lends `app` below `root`: it lends them read-only, so a cut is
-/// refused. The check can wait on the portal's mount.
-pub fn sandboxed_list_taken(root: &Path, app: Option<&str>, clip: &FileClip) -> bool {
-    !clip.cut
-        && !clip.paths.is_empty()
-        && (clip.paths.iter()).all(|p| dropdata::lent_unlinked(root, app, p))
+/// Only a copy of files the portal lends `app` below `root`, as [`dropdata::all_lent`] gives them:
+/// it lends them read-only, so a cut is refused. The check can wait on the portal's mount.
+pub fn sandboxed_list(root: &Path, app: Option<&str>, clip: &FileClip) -> Option<Vec<PathBuf>> {
+    dropdata::all_lent(root, app, &clip.paths).filter(|_| !clip.cut)
 }
 
 pub fn is_cut_marker(bytes: &[u8]) -> bool {
@@ -189,17 +187,17 @@ mod tests {
         let (doc, other) = (root.join("abc/x.png"), root.join("def/x.png"));
         let key = Path::new("/home/u/.ssh/id_ed25519");
         let app = Some("org.example.App");
-        assert!(sandboxed_list_taken(&root, app, &clip(&[&doc], false)));
-        assert!(!sandboxed_list_taken(&root, app, &clip(&[&doc], true)), "a cut");
-        assert!(!sandboxed_list_taken(&root, app, &clip(&[], false)), "no files");
-        assert!(
-            !sandboxed_list_taken(&root, app, &clip(&[&doc, key], false)),
-            "one path outside the document portal"
-        );
-        assert!(
-            !sandboxed_list_taken(&root, app, &clip(&[&doc, &other], false)),
-            "a document lent to another app"
-        );
-        assert!(!sandboxed_list_taken(&root, None, &clip(&[&doc], false)), "no app");
+        let sandbox = Path::new("/run/flatpak/doc/abc/x.png");
+        for (paths, cut, app, taken, why) in [
+            (&[&doc, sandbox][..], false, app, true, "lent to it, by both names"),
+            (&[&doc], true, app, false, "a cut"),
+            (&[], false, app, false, "no files"),
+            (&[&doc, key], false, app, false, "one path outside the document portal"),
+            (&[&doc, &other], false, app, false, "a document lent to another app"),
+            (&[&doc], false, None, false, "no app"),
+        ] {
+            let expected = taken.then(|| vec![doc.clone(); paths.len()]);
+            assert_eq!(sandboxed_list(&root, app, &clip(paths, cut)), expected, "{why}");
+        }
     }
 }

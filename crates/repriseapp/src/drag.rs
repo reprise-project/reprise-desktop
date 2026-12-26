@@ -388,11 +388,8 @@ impl Host {
                     host.off_loop(
                         move || {
                             let root = reprisefs::dropdata::document_root();
-                            if dnd::held_paths(&root, app.as_deref(), &paths) {
-                                paths
-                            } else {
-                                Vec::new()
-                            }
+                            let app = app.as_deref();
+                            reprisefs::dropdata::all_lent(&root, app, &paths).unwrap_or_default()
                         },
                         move |host, paths| host.peeked(&offer, paths),
                     );

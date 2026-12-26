@@ -410,9 +410,8 @@ fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
     }
 }
 
-/// A document portal key is traded for its files, which blocks on the bus: runs off the loop.
-/// A sandboxed program's link that names a file holds no item, which leaves the picture beside it;
-/// any other list of its is taken only when [`dropdata::all_lent`] to its `mark`'s app.
+/// Blocks on the bus and the portal's mount. A sandboxed program's link that names a file holds no
+/// item, which leaves the picture beside it; a list of its files is one that the portal lends it.
 fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec<Dropped>> {
     if mime != dropdata::FILE_TRANSFER {
         let items = dropdata::decode(mime, bytes);
@@ -427,12 +426,14 @@ fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec
             }
             return Ok(items);
         }
-        if (items.is_empty() || !web) && !dropdata::all_lent(&document_root(), mark.app(), &items) {
-            return Err(std::io::Error::other(
-                "a sandboxed program's list names files the document portal does not lend it",
-            ));
+        if web && !items.is_empty() {
+            return Ok(items);
         }
-        return Ok(items);
+        return dropdata::items_lent(&document_root(), mark.app(), &items).ok_or_else(|| {
+            std::io::Error::other(
+                "a sandboxed program's list names files the document portal does not lend it",
+            )
+        });
     }
     Ok(dropdata::portal_files(bytes)?.into_iter().map(Dropped::File).collect())
 }
@@ -1608,6 +1609,25 @@ mod tests {
         assert_eq!(read(b"https://a.test/\r\nhttps://b.test/\r\n").unwrap(), 2);
         assert!(read(b"https://a.test/\r\nfile:///etc/passwd\r\n").is_err());
         assert!(read(b"").is_err(), "an empty list");
+    }
+
+    #[test]
+    fn a_drop_names_a_lent_document_as_the_session_has_it() {
+        let doc = test_document_root().join("abc/x.png");
+        let listed = "/run/flatpak/doc/abc/x.png";
+        let read = |mark: &[String]| {
+            let list = format!("file://{listed}\r\n");
+            items(dropdata::URI_LIST, list.as_bytes(), &dropdata::Mark::of(mark)).ok()
+        };
+        let flatpak = |app: &str| dropdata::Mark::Sandboxed(Some(app.into())).types();
+        for (mark, path, whose) in [
+            (flatpak("org.example.App"), Some(doc), "the app it is lent to"),
+            (flatpak("org.example.Other"), None, "another app"),
+            (vec![dropdata::SANDBOXED.to_string()], None, "an X11 program"),
+            (Vec::new(), Some(listed.into()), "a host program"),
+        ] {
+            assert_eq!(read(&mark), path.map(|p| vec![Dropped::File(p)]), "{whose}");
+        }
     }
 
     #[test]

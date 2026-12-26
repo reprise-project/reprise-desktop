@@ -447,9 +447,8 @@ impl State {
         });
     }
 
-    /// `mark` is the selection's. A sandboxed program's files go to `done` only once
-    /// [`fileclip::sandboxed_list_taken`] took them, which reads the document portal's mount and so
-    /// runs off the loop.
+    /// `mark` is the selection's. A sandboxed program's files pass [`fileclip::sandboxed_list`]
+    /// first, off the loop, as it reads the document portal's mount.
     fn clip_taken_files(
         &mut self,
         clip: FileClip,
@@ -464,10 +463,8 @@ impl State {
         self.clip.portal_paste = Some((serial, Box::new(done)));
         self.spawn_fs_job(move || {
             let root = crate::dnddrop::document_root();
-            let got = match fileclip::sandboxed_list_taken(&root, app.as_deref(), &clip) {
-                true => Ok(clip.paths),
-                false => Err(std::io::Error::other("a sandboxed program's file list is refused")),
-            };
+            let got = fileclip::sandboxed_list(&root, app.as_deref(), &clip)
+                .ok_or_else(|| std::io::Error::other("a sandboxed program's file list is refused"));
             Box::new(move |state| state.portal_answered(serial, got))
         });
     }
@@ -1015,8 +1012,11 @@ mod tests {
         h.map_toplevel(&mut c, "test.app", 300, 200);
         let exported = root.join("abc/x.png");
         let exported_uri = format!("file://{}", exported.display());
+        const SANDBOX: &str = "file:///run/flatpak/doc";
         let cases = [
             (vec![URI_LIST], format!("{exported_uri}\r\n"), true, "lent to it"),
+            (vec![URI_LIST], format!("{SANDBOX}/abc/x.png\r\n"), true, "as its sandbox names it"),
+            (vec![URI_LIST], format!("{SANDBOX}/def/x.png\r\n"), false, "another app's, so named"),
             (
                 vec![URI_LIST],
                 format!("file://{}\r\n", root.join("def/x.png").display()),
@@ -1054,6 +1054,12 @@ mod tests {
                 h.roundtrip(&mut c);
             }
         }
+        let mut host = h.connect();
+        h.map_toplevel(&mut host, "host.app", 300, 200);
+        host.copy(&[URI_LIST], format!("{SANDBOX}/abc/x.png\r\n").as_bytes());
+        h.roundtrip(&mut host);
+        let own = vec!["/run/flatpak/doc/abc/x.png".into()];
+        assert_eq!(clip_paths(&mut h, &mut host), Some(own), "a host program's keeps its path");
     }
 
     /// `None` when the list is refused.
