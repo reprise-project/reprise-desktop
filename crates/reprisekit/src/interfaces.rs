@@ -1149,12 +1149,7 @@ mod tests {
                     let text = crate::text::TextRenderer::load(&t.scaled(s).fonts);
                     let size = look::sample::APPEARANCE_SIZE;
                     let c = look::draw_sample(&t, s, &text, size, Some(desktop));
-                    let wall = crate::wallpapers::render(
-                        desktop,
-                        c.width,
-                        c.height,
-                        crate::wallpapers::SEED,
-                    );
+                    let wall = crate::wallpapers::render(desktop, c.width, c.height);
                     let name = format!("{mode:?} {} @{s}", frame.name());
                     assert_eq!(c.get(1, 1), wall.get(1, 1), "{name}: the desktop");
                     got.push((name, crate::pins::fnv(&c)));

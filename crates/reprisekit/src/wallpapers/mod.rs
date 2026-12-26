@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::sync::Mutex;
 
-pub const SEED: u32 = 7;
+const SEED: u32 = 7;
 
 /// Bump when any design draws different pixels for the same inputs, so cached pictures are drawn
 /// again.
@@ -170,18 +170,18 @@ impl fmt::Display for Builtin {
     }
 }
 
-pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
+pub fn render(b: Builtin, w: u32, h: u32) -> Canvas {
     let (wu, hu) = (w.max(1) as usize, h.max(1) as usize);
     let mut px = match b.design {
-        Design::Caustic => caustic::render(wu, hu, b.variant, seed),
-        Design::Reeded => reeded::render(wu, hu, b.variant, seed),
-        Design::Panes => panes::render(wu, hu, b.variant, seed),
-        Design::Ridges => ridges::render(wu, hu, b.variant, seed),
-        Design::Tarn => tarn::render(wu, hu, b.variant, seed),
-        Design::Terraces => terraces::render(wu, hu, b.variant, seed),
-        Design::Fold => fold::render(wu, hu, b.variant, seed),
-        Design::Contour => contour::render(wu, hu, b.variant, seed),
-        Design::Flow => flow::render(wu, hu, b.variant, seed),
+        Design::Caustic => caustic::render(wu, hu, b.variant),
+        Design::Reeded => reeded::render(wu, hu, b.variant),
+        Design::Panes => panes::render(wu, hu, b.variant),
+        Design::Ridges => ridges::render(wu, hu, b.variant),
+        Design::Tarn => tarn::render(wu, hu, b.variant),
+        Design::Terraces => terraces::render(wu, hu, b.variant),
+        Design::Fold => fold::render(wu, hu, b.variant),
+        Design::Contour => contour::render(wu, hu, b.variant),
+        Design::Flow => flow::render(wu, hu, b.variant),
     };
     if let Variant::Grey { .. } = b.variant {
         par_rows(&mut px, wu, |_, row| row.iter_mut().for_each(|p| *p = tone::grey_px(*p)));
@@ -189,14 +189,14 @@ pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
     Canvas::from_pixels(wu as u32, hu as u32, px)
 }
 
-pub fn cache_name(b: Builtin, w: u32, h: u32, seed: u32) -> String {
+pub fn cache_name(b: Builtin, w: u32, h: u32) -> String {
     let v = match b.variant {
         Variant::Named(v) => v.to_string(),
         Variant::Hue { hue, dark } => format!("hue{hue}{}", if dark { "d" } else { "" }),
         Variant::Grey { dark } => format!("grey{}", if dark { "d" } else { "" }),
         Variant::Glass => "glass".into(),
     };
-    format!("{}-{v}-{w}x{h}-s{seed}-v{VERSION}", b.design.name())
+    format!("{}-{v}-{w}x{h}-s{SEED}-v{VERSION}", b.design.name())
 }
 
 /// Below this OKLCH chroma a `[glass]` colour is grey, and so is its wallpaper.

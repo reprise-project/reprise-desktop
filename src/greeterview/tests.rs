@@ -691,7 +691,7 @@ fn capture(h: &Harness) -> Canvas {
         Interface::Glass => {
             let b = reprisekit::interfaces::default_wallpaper(Interface::Glass).unwrap();
             let b = reprisekit::interfaces::resolve_wallpaper(b, &h.state.config.glass);
-            reprisekit::wallpapers::render(b, w, hh, reprisekit::wallpapers::SEED)
+            reprisekit::wallpapers::render(b, w, hh)
         }
         _ => {
             let mut c = Canvas::new(w, hh);

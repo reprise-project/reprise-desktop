@@ -9,18 +9,18 @@ use super::noise::form::{Field, fbm};
 use super::tone::{
     C, Ramp, hex, lit, mix, mul, oklch, quantise_px, sat as clamp01, smooth as smoothstep, to_srgb,
 };
-use super::{Variant, par_bands};
+use super::{SEED, Variant, par_bands};
 
 const BAND_ROWS: usize = 32;
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let pal = match v {
         Variant::Named(n) => named(n),
         Variant::Hue { hue, dark } => from_hue(hue as f32, dark),
         Variant::Grey { dark } => from_hue(super::GREY_DRAWN_IN as f32, dark),
         Variant::Glass => named("night"),
     };
-    draw(w, h, &pal, seed)
+    draw(w, h, &pal)
 }
 
 fn dist(x: f32, y: f32, cx: f32, cy: f32) -> f32 {
@@ -98,10 +98,10 @@ struct Stroke {
     in_disc: bool,
 }
 
-fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
+fn draw(w: usize, h: usize, pal: &FlowPalette) -> Vec<u32> {
     let aspect = w as f32 / h as f32;
     let (hw, hh) = (aspect * 0.5 + 0.02, 0.52);
-    let s = seed;
+    let s = SEED;
     // Nearer the middle on a screen narrower than 5:4, so that most of the disc is on it.
     let (cx, cy, cr) = ((aspect * 0.5 - 0.2).min(0.42), -0.08, 0.25);
     let angle = Field::build((-hw, -hh), (hw, hh), 1.0 / 200.0, |x, y| {
@@ -148,7 +148,7 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
         }
         true
     };
-    let mut rng = Rng(seed as u64 ^ 0xf10e);
+    let mut rng = Rng(SEED as u64 ^ 0xf10e);
     let mut seeds: Vec<(f32, f32)> = Vec::new();
     {
         let n = (2.0 * hw / dsep) as usize;
@@ -330,7 +330,7 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
                 let inside = clamp01(0.5 - (r - cr) * scale);
                 let b = mix(b, bg.at(1.0), inside * 0.6);
                 let (cov, col) = ink[n];
-                *o = quantise_px(mix(b, col, cov), i, j, seed);
+                *o = quantise_px(mix(b, col, cov), i, j);
             }
         }
     });

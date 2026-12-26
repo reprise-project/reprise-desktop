@@ -265,9 +265,7 @@ fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
         static KEPT: RefCell<Kept<(Builtin, u32, u32), Canvas>> =
             const { RefCell::new(Kept::new(2)) };
     }
-    KEPT.with_borrow_mut(|kept| {
-        kept.get((b, w, h), || wallpapers::render(b, w, h, wallpapers::SEED))
-    })
+    KEPT.with_borrow_mut(|kept| kept.get((b, w, h), || wallpapers::render(b, w, h)))
 }
 
 #[cfg(test)]

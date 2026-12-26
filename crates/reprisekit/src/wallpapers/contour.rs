@@ -2,14 +2,14 @@
 
 use super::noise::form::{Field, fbm};
 use super::tone::{C, Ramp, mix, mul, quantise, sat as clamp01};
-use super::{Variant, par_rows};
+use super::{SEED, Variant, par_rows};
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
         _ => "teal",
     };
-    quantise(&draw(w, h, var, seed), w, seed)
+    quantise(&draw(w, h, var), w)
 }
 
 struct ContourPalette {
@@ -58,11 +58,11 @@ fn palette(v: &str) -> ContourPalette {
     }
 }
 
-fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
+fn draw(w: usize, h: usize, v: &str) -> Vec<C> {
     let pal = palette(v);
     let px = 1.0 / h as f32;
     let aspect = w as f32 / h as f32;
-    let s = seed;
+    let s = SEED;
     let m = 0.15;
     let field = Field::build(
         (-aspect * 0.5 - m, -0.5 - m),

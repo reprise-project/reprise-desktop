@@ -52,7 +52,7 @@ fn cell(m: &Logon, scale: i32, draw: impl FnOnce(&mut Canvas)) -> Canvas {
     draw(&mut screen);
     match default_wallpaper(m.interface) {
         Some(b) if m.interface == Interface::Glass => {
-            let mut wall = wallpapers::render(b, w, h, 0);
+            let mut wall = wallpapers::render(b, w, h);
             wall.blit_over(0, 0, &screen);
             wall
         }

@@ -5,14 +5,14 @@ use std::f32::consts::TAU;
 use super::noise::Rng;
 use super::noise::form::perlin;
 use super::tone::{C, Ramp, hex, mul, quantise, sat as clamp01, smooth as smoothstep};
-use super::{Variant, each};
+use super::{SEED, Variant, each};
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
         _ => "teal",
     };
-    quantise(&draw(w, h, var, seed), w, seed)
+    quantise(&draw(w, h, var), w)
 }
 
 struct FoldPalette {
@@ -51,10 +51,10 @@ fn tri(u: f32) -> (f32, f32) {
     if f < 0.5 { (2.0 * f, 2.0) } else { (2.0 - 2.0 * f, -2.0) }
 }
 
-fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
+fn draw(w: usize, h: usize, v: &str) -> Vec<C> {
     let pal = palette(v);
     let ramp = Ramp::hex(&pal.ramp);
-    let mut rng = Rng(seed as u64 ^ 0xf01d);
+    let mut rng = Rng(SEED as u64 ^ 0xf01d);
     let phase = (rng.f(), rng.f());
     let px = 1.0 / h as f32;
     // Pleat width, row height, how far each row's zigzag swings, and the
@@ -104,7 +104,7 @@ fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
     };
     each(w, h, |_, _, x, y| {
         let lift =
-            0.07 * (-x * 0.25 - y * 0.7) + pal.grain * perlin(x * 420.0, y * 420.0, seed ^ 0x9a1);
+            0.07 * (-x * 0.25 - y * 0.7) + pal.grain * perlin(x * 420.0, y * 420.0, SEED ^ 0x9a1);
         let (t, id, near) = tone(x, y);
         if !near {
             return paint(t + lift, id);
