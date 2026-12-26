@@ -468,6 +468,7 @@ mod tests {
     use super::*;
     use crate::tests::{key, test_ctx};
     use repriseapp::scan::Resolutions;
+    use reprisebus::testbus::until;
     use reprisekit::interface::Interface;
     use reprisekit::textedit::keysym;
     use std::sync::atomic::Ordering;
@@ -555,12 +556,10 @@ mod tests {
     }
 
     fn land(p: &mut Paint, ctx: &mut Ctx) {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while p.scan.as_ref().is_some_and(|s| s.job.is_some()) {
+        until("the job's end", || {
             p.event(MAIN, Event::Wake, ctx);
-            assert!(std::time::Instant::now() < until, "the job lands");
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+            p.scan.as_ref().is_none_or(|s| s.job.is_none())
+        });
     }
 
     fn opened(backend: Backend, ctx: &mut Ctx) -> Paint {

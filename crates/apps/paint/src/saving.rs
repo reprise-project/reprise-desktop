@@ -443,6 +443,7 @@ mod tests {
     use crate::files::Loaded;
     use crate::tests::{answer, key, press_close, prompt_text, test_ctx};
     use repriseapp::filedlg::Driven;
+    use reprisebus::testbus::until;
     use std::sync::mpsc::{Receiver, Sender, channel};
 
     const PNG: Still = Still::Png(reprisefs::stillfile::PngLevel::Default);
@@ -498,15 +499,10 @@ mod tests {
     }
 
     fn wake_until(p: &mut Paint, ctx: &mut Ctx, done: impl Fn(&Paint, &Reply) -> bool) {
-        let until = std::time::Instant::now() + Duration::from_secs(60);
-        loop {
+        until("its end", || {
             let reply = p.event(MAIN, Event::Wake, ctx);
-            if done(p, &reply) {
-                return;
-            }
-            assert!(std::time::Instant::now() < until, "it never ends");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            done(p, &reply)
+        });
     }
 
     #[test]

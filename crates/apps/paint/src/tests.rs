@@ -4,6 +4,7 @@ use crate::mapping::Zoom;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
+use reprisebus::testbus::until;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::palette;
@@ -27,6 +28,10 @@ pub(crate) fn test_ctx() -> Ctx {
         repriseapp::waker(),
     )
     .with_size(view::INITIAL_SIZE)
+}
+
+pub(crate) fn fresh() -> (Paint, Ctx) {
+    (Paint::new(None), test_ctx())
 }
 
 pub(crate) fn press(x: i32, y: i32, button: u32) -> Event {
@@ -167,8 +172,7 @@ fn click_command(p: &mut Paint, ctx: &mut Ctx, label: &str, piece: Piece) -> Rep
 
 #[test]
 fn a_press_on_the_tool_box_picks_the_tool_and_its_option() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Line);
     let l = p.lay(&ctx);
     let tb = p.toolbox(None, &ctx);
@@ -182,8 +186,7 @@ fn a_press_on_the_tool_box_picks_the_tool_and_its_option() {
 
 #[test]
 fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let l = p.lay(&ctx);
     let pal = p.palette(&ctx);
     let lay = palette::layout(&pal, l.colors);
@@ -218,8 +221,7 @@ fn focused_name(p: &mut Paint, ctx: &Ctx) -> Option<String> {
 
 #[test]
 fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let swatch = |name: &str| art::PALETTE.iter().find(|(_, n)| n() == name).unwrap().0.argb();
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Pencil"));
     p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
@@ -269,8 +271,7 @@ fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
 
 #[test]
 fn enter_in_the_colour_box_closes_a_polygon_in_progress_and_leaves_the_colour() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Polygon);
     drag(&mut p, &mut ctx, (1, 1), (8, 1), BTN_LEFT);
     assert!(p.doc.pending());
@@ -284,8 +285,7 @@ fn enter_in_the_colour_box_closes_a_polygon_in_progress_and_leaves_the_colour() 
 
 #[test]
 fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let l = p.lay(&ctx);
     let lay = palette::layout(&p.palette(&ctx), l.colors);
     let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
@@ -301,8 +301,7 @@ fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
 
 #[test]
 fn a_motion_keeps_the_tool_pictures_drawn_and_lights_a_tool_only_over_the_tool_box() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let (w, h) = ctx.size;
     p.draw(MAIN, &mut Canvas::with_scale(w as u32, h as u32, 2), &ctx);
     let l = p.lay(&ctx);
@@ -324,8 +323,7 @@ fn a_motion_keeps_the_tool_pictures_drawn_and_lights_a_tool_only_over_the_tool_b
 
 #[test]
 fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let draw = |p: &mut Paint, ctx: &Ctx| {
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         p.draw(MAIN, &mut c, ctx);
@@ -355,8 +353,7 @@ fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
 #[test]
 fn at_100_percent_a_picture_px_is_one_device_px_at_every_scale() {
     for d in SCALES {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(480, 320, WHITE);
         at_output(&mut p, d, &mut ctx);
         for zoom in [1, 2, 4] {
@@ -374,8 +371,7 @@ fn at_100_percent_a_picture_px_is_one_device_px_at_every_scale() {
 #[test]
 fn a_drag_on_the_picture_draws_at_every_zoom() {
     for zoom in [1, 4] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.zoom = Zoom::times(zoom);
         pick(&mut p, &mut ctx, Tool::Line);
         drag(&mut p, &mut ctx, (2, 3), (9, 3), BTN_LEFT);
@@ -391,8 +387,7 @@ fn a_drag_on_the_picture_draws_at_every_zoom() {
 
 #[test]
 fn the_picker_sets_a_color_and_goes_back_to_the_tool_before() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img.set(4, 4, 0xFF12_3456);
     pick(&mut p, &mut ctx, Tool::Brush);
     pick(&mut p, &mut ctx, Tool::Picker);
@@ -403,8 +398,7 @@ fn the_picker_sets_a_color_and_goes_back_to_the_tool_before() {
 
 #[test]
 fn the_text_toolbar_is_up_only_with_the_text_tool() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let toolbar_row = |p: &mut Paint| {
         p.sync_menus();
         matches!(
@@ -434,8 +428,7 @@ fn the_text_toolbar_is_up_only_with_the_text_tool() {
 
 #[test]
 fn the_picture_starts_below_a_fonts_bar_lying_across_the_top_of_the_canvas() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let before = p.lay(&ctx).view;
     pick(&mut p, &mut ctx, Tool::Text);
     let bar = Rect::new(before.right() - 300, before.y - 10, 300, 60);
@@ -453,8 +446,7 @@ fn the_picture_starts_below_a_fonts_bar_lying_across_the_top_of_the_canvas() {
 
 #[test]
 fn the_magnifier_zooms_in_on_the_point_and_back_out() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Magnifier);
     drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
     assert_eq!(p.zoom, Zoom::times(4));
@@ -468,8 +460,7 @@ fn the_magnifier_zooms_in_on_the_point_and_back_out() {
 
 #[test]
 fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Magnifier);
     drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
     assert_eq!(p.zoom, Zoom::times(4));
@@ -492,8 +483,7 @@ fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
 
 #[test]
 fn the_grid_shows_from_four_times() {
-    let ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, ctx) = fresh();
     p.doc.img = Bitmap::new(20, 20, BLACK);
     for (zoom, grid) in [(2, false), (4, true)] {
         p.zoom = Zoom::times(zoom);
@@ -509,8 +499,7 @@ fn the_grid_shows_from_four_times() {
 
 #[test]
 fn copy_puts_the_selection_on_the_clipboard_as_png_and_paste_floats_it() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img.fill_rect(Rect::new(2, 2, 3, 2), BLACK);
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (2, 2), (4, 3), BTN_LEFT);
@@ -534,8 +523,7 @@ fn copy_puts_the_selection_on_the_clipboard_as_png_and_paste_floats_it() {
 
 #[test]
 fn ctrl_shift_v_asks_for_the_clipboard_s_picture_as_ctrl_v_does() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     repriseapp::fake_clipboard(|c| c.image = true);
     p.sync_menus();
     let reply = p.event(MAIN, ctrl_shift(0x56), &mut ctx);
@@ -548,8 +536,7 @@ fn paste_floats_a_copied_picture_file_when_the_clipboard_holds_no_picture() {
     let dir = tempfile::tempdir().unwrap();
     let copied = dir.path().join("copied.png");
     file::save(&Bitmap::new(2, 3, BLACK), &copied, &PNG).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     repriseapp::fake_clipboard(|c| c.files = true);
     p.sync_menus();
     let paste = &p.bar.menus[menu::title::EDIT][menu::row::PASTE];
@@ -567,8 +554,7 @@ fn paste_floats_a_copied_picture_file_when_the_clipboard_holds_no_picture() {
 
 #[test]
 fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG, None).unwrap().bytes;
     p.event(MAIN, Event::PastedImage(png), &mut ctx);
     assert!(!p.doc.dirty);
@@ -583,24 +569,14 @@ fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
-    p.event(
-        MAIN,
-        Event::Key(KeyInput {
-            sym: u32::from(b'H'),
-            utf8: Some("H".into()),
-            mods: Mods::default(),
-            edit: Some(reprisekit::textedit::EditKey::Insert("H".into())),
-        }),
-        &mut ctx,
-    );
+    p.event(MAIN, letter('H'), &mut ctx);
     assert!(!p.doc.dirty);
     assert!(p.unsaved.lock().unwrap().is_some(), "typed text holds");
 }
 
 #[test]
 fn an_empty_paste_changes_nothing() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.event(MAIN, Event::PastedImage(Vec::new()), &mut ctx);
     assert!(p.doc.sel.is_none() && p.prompt.is_empty());
 }
@@ -647,8 +623,7 @@ fn a_pasted_jpeg_xl_or_avif_is_decoded_by_reprise_decode_and_floats() {
 #[test]
 fn a_pasted_picture_reprise_decode_cannot_read_says_what_an_unreadable_png_does() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.event(MAIN, Event::PastedImage(b"\x89PNG\r\n\x1a\ncut".to_vec()), &mut ctx);
     let png = prompt_text(&p).expect("an unreadable PNG is refused");
     for body in ["exit 0", "kill -ABRT $$"] {
@@ -676,8 +651,7 @@ fn a_pasted_jpeg_xl_past_the_budget_is_refused_before_reprise_decode_runs() {
 
 #[test]
 fn text_typed_in_the_box_lands_on_the_picture_when_clicked_outside() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Text);
     assert!(p.fonts.is_some(), "the text toolbar opens with the text tool");
     if p.families.is_empty() {
@@ -687,18 +661,7 @@ fn text_typed_in_the_box_lands_on_the_picture_when_clicked_outside() {
     p.text.font.px = 20;
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
     assert_eq!(p.doc.text_box, Some(Rect::new(10, 10, 111, 31)));
-    for ch in ["H", "i"] {
-        p.event(
-            MAIN,
-            Event::Key(KeyInput {
-                sym: ch.as_bytes()[0] as u32,
-                utf8: Some(ch.into()),
-                mods: Mods::default(),
-                edit: Some(reprisekit::textedit::EditKey::Insert(ch.into())),
-            }),
-            &mut ctx,
-        );
-    }
+    typed(&mut p, &mut ctx, "Hi");
     assert_eq!(p.text.edit.text(), "Hi");
     assert!(!p.doc.hist.can_undo(), "nothing is on the picture yet");
     drag(&mut p, &mut ctx, (300, 300), (300, 300), BTN_LEFT);
@@ -723,8 +686,7 @@ fn letter(ch: char) -> Event {
 #[test]
 fn a_pick_in_the_fonts_bar_gives_the_keyboard_back_and_loses_no_typing() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
     p.event(FONTS, letter('H'), &mut ctx);
@@ -757,8 +719,7 @@ fn a_pick_in_the_fonts_bar_gives_the_keyboard_back_and_loses_no_typing() {
 #[test]
 fn tab_in_the_untouched_fonts_bar_goes_on_from_the_tool_that_opened_it() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.tool_focus = Tool::Text as usize;
     p.event(MAIN, key(keysym::SPACE, false), &mut ctx);
     assert!(p.fonts.is_some(), "Space picks the text tool");
@@ -774,8 +735,7 @@ fn tab_in_the_untouched_fonts_bar_goes_on_from_the_tool_that_opened_it() {
 #[test]
 fn a_second_click_on_an_arrow_of_the_fonts_bar_gives_the_keyboard_back() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
     for field in ["family", "size"] {
@@ -797,8 +757,7 @@ fn a_second_click_on_an_arrow_of_the_fonts_bar_gives_the_keyboard_back() {
 #[test]
 fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
     let zoomed = |win: WinId, sym: u32| {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(2400, 1800, WHITE);
         pick(&mut p, &mut ctx, Tool::Text);
         if win == FONTS {
@@ -816,8 +775,7 @@ fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
 
 #[test]
 fn shift_let_go_in_another_window_no_longer_squares_a_shape() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Rect);
     let bottom = |p: &Paint| {
         let shown = p.doc.composite(p.doc.img.bounds());
@@ -849,8 +807,7 @@ fn text_shows_the_picture_between_its_letters_unless_opaque_background_is_ticked
     reprisekit::pins::fonts();
     const SKY: u32 = 0xFF80_C0FF;
     for opaque in [false, true] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(200, 100, SKY);
         pick(&mut p, &mut ctx, Tool::Text);
         if opaque {
@@ -872,8 +829,7 @@ fn text_shows_the_picture_between_its_letters_unless_opaque_background_is_ticked
 #[test]
 fn a_size_typed_in_the_fonts_bar_sets_the_text_and_a_bad_one_goes_back() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(600, 450, WHITE);
     pick(&mut p, &mut ctx, Tool::Text);
     let field = p.fonts.as_ref().unwrap().rect("size").unwrap();
@@ -912,8 +868,7 @@ fn a_size_typed_in_the_fonts_bar_sets_the_text_and_a_bad_one_goes_back() {
 fn a_click_on_the_size_with_a_list_open_leaves_the_keyboard_there() {
     reprisekit::pins::fonts();
     for list in ["family", "size"] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         pick(&mut p, &mut ctx, Tool::Text);
         drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
         let bar = p.fonts.as_ref().unwrap();
@@ -969,8 +924,7 @@ fn a_long_font_name_leaves_the_size_whole() {
 #[test]
 fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_pastes() {
     use reprisekit::textedit::keysym;
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Text);
     if p.families.is_empty() {
         reprisekit::pins::skipped("no fonts installed");
@@ -1007,8 +961,7 @@ fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_past
 fn the_mouse_places_the_caret_and_picks_text_in_the_text_box() {
     reprisekit::pins::fonts();
     for zoom in [view::ACTUAL, Zoom::times(2)] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         pick(&mut p, &mut ctx, Tool::Text);
         p.zoom = zoom;
         drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
@@ -1072,8 +1025,7 @@ fn the_mouse_places_the_caret_and_picks_text_in_the_text_box() {
 
 #[test]
 fn attributes_size_the_canvas_and_refuse_a_bad_number() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.command(menu::title::IMAGE, menu::row::ATTRIBUTES, &ctx);
     let f = &mut p.dialog.as_mut().unwrap().1;
     set_edit(f, "width", "64");
@@ -1089,8 +1041,7 @@ fn attributes_size_the_canvas_and_refuse_a_bad_number() {
 
 #[test]
 fn typing_replaces_the_number_a_size_field_opens_on_and_a_refused_one() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.command(menu::title::IMAGE, menu::row::ATTRIBUTES, &ctx);
     let enter = |p: &mut Paint, ctx: &mut Ctx, s: &str| {
         for ch in s.chars() {
@@ -1120,8 +1071,7 @@ fn handle_point(p: &Paint, ctx: &Ctx, h: sizehandles::Handle) -> (i32, i32) {
 
 #[test]
 fn the_corner_handle_grows_the_picture_into_the_background_colour_and_undo_takes_it_back() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     p.doc.img.set(0, 0, BLACK);
     p.doc.img.set(39, 29, BLACK);
@@ -1145,8 +1095,7 @@ fn the_corner_handle_grows_the_picture_into_the_background_colour_and_undo_takes
 
 #[test]
 fn the_edge_handles_move_one_side_at_the_zoom_and_escape_drops_the_drag() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     p.zoom = Zoom::times(2);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Right);
@@ -1168,8 +1117,7 @@ fn the_edge_handles_move_one_side_at_the_zoom_and_escape_drops_the_drag() {
 #[test]
 fn a_sizing_handle_shows_its_arrow_over_it_and_through_its_drag() {
     use reprisekit::pointer::Shape;
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Bottom);
     assert_eq!(p.event(MAIN, motion(x, y), &mut ctx).pointer, Shape::SResize);
@@ -1188,8 +1136,7 @@ fn a_sizing_handle_shows_its_arrow_over_it_and_through_its_drag() {
 
 #[test]
 fn a_sizing_drag_resting_past_the_view_scrolls_it_and_grows_the_picture_past_the_window() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Right);
     p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
@@ -1220,8 +1167,7 @@ fn a_sizing_drag_resting_past_the_view_scrolls_it_and_grows_the_picture_past_the
 
 #[test]
 fn the_wheel_scrolls_down_and_leaves_a_picture_that_is_only_too_wide() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let mut turned = |h| {
         p.doc.img = Bitmap::new(2000, h, WHITE);
         let Rect { x, y, .. } = p.lay(&ctx).view;
@@ -1235,8 +1181,7 @@ fn the_wheel_scrolls_down_and_leaves_a_picture_that_is_only_too_wide() {
 
 #[test]
 fn ctrl_and_the_wheel_zoom_and_hold_the_point_under_the_pointer() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(2000, 1600, WHITE);
     p.zoom_to(Zoom::times(2), Some((900, 700)), &ctx);
     let l = p.lay(&ctx);
@@ -1261,8 +1206,7 @@ fn retype(p: &mut Paint, ctx: &mut Ctx, s: &str) {
 
 #[test]
 fn resize_keeps_the_proportions_and_takes_pixels() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(400, 300, WHITE);
     p.open_dialog(dialogs::Kind::Stretch);
     let field = |p: &Paint, id: &str| p.dialog.as_ref().unwrap().1.edit_text(id).to_string();
@@ -1291,8 +1235,7 @@ fn resize_keeps_the_proportions_and_takes_pixels() {
 
 #[test]
 fn resize_fields_stay_in_range_and_round_as_they_preview() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(3, 3, WHITE);
     p.open_dialog(dialogs::Kind::Stretch);
     let field = |p: &Paint, id: &str| p.dialog.as_ref().unwrap().1.edit_text(id).to_string();
@@ -1316,8 +1259,7 @@ fn resize_fields_stay_in_range_and_round_as_they_preview() {
 
 #[test]
 fn a_skew_past_the_largest_picture_is_refused_and_changes_nothing() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(1920, 1080, WHITE);
     p.open_dialog(dialogs::Kind::Stretch);
     let f = &mut p.dialog.as_mut().unwrap().1;
@@ -1335,8 +1277,7 @@ fn a_skew_past_the_largest_picture_is_refused_and_changes_nothing() {
 
 #[test]
 fn a_covered_window_ends_a_stroke_where_it_is_and_commits_it() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Pencil);
     let l = p.lay(&ctx);
     let (a, b, c) = (at(&p, &l, 1, 3), at(&p, &l, 6, 3), at(&p, &l, 12, 3));
@@ -1353,8 +1294,7 @@ fn a_covered_window_ends_a_stroke_where_it_is_and_commits_it() {
 #[test]
 fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Pencil);
     assert!(p.unsaved.lock().unwrap().is_none(), "a new picture holds nothing");
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
@@ -1409,13 +1349,11 @@ fn ctrl_shift_z_redoes() {
 
 #[test]
 fn new_on_a_changed_picture_asks_first() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     p.event(MAIN, key(0x6e, true), &mut ctx);
-    assert!(matches!(p.prompt.up(), Some((_, Prompt::SaveChanges(Then::New)))));
-    p.prompt.close();
-    p.answered(Prompt::SaveChanges(Then::New), Some(1));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::New));
+    answer(&mut p, Some(1));
     assert!(!p.doc.dirty && !p.doc.hist.can_undo());
     assert_eq!(p.doc.img.get(3, 1), Some(WHITE));
 }
@@ -1495,8 +1433,7 @@ fn emergency_with_an_edited_picture_writes_a_recovery_file_with_its_pixels() {
 #[test]
 fn emergency_with_a_saved_or_untouched_picture_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.rescue_dir = Some(dir.path().to_path_buf());
     p.emergency();
     let mut p = edited_picture(dir.path(), &mut ctx);
@@ -1666,8 +1603,7 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     assert_eq!(exts, ["png", "jpg", "jxl", "bmp"]);
     assert_eq!(types[1], Still::Jpg(75), "JPEG takes the quality row's");
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, how, _| Ok(format!("{how:?}").into_bytes().into());
     p.wait = std::time::Duration::ZERO;
     p.doc.dirty = true;
@@ -1688,22 +1624,18 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
 
 /// Wakes `p` until its save lands; the reply of that wake.
 fn land_save(p: &mut Paint, ctx: &mut Ctx) -> Reply {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    loop {
-        let reply = p.event(MAIN, Event::Wake, ctx);
-        if p.saving.is_none() {
-            return reply;
-        }
-        assert!(std::time::Instant::now() < until, "the save ends");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    let mut reply = Reply::none();
+    until("the save's end", || {
+        reply = p.event(MAIN, Event::Wake, ctx);
+        p.saving.is_none()
+    });
+    reply
 }
 
 #[test]
 fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_meanwhile() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     pick(&mut p, &mut ctx, Tool::Pencil);
@@ -1730,8 +1662,7 @@ fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_mean
 #[test]
 fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| panic!("the codec broke");
     p.wait = std::time::Duration::ZERO;
     let jxl = dir.path().join("cat.jxl");
@@ -1761,8 +1692,7 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
 fn a_save_into_a_folder_of_someone_else_names_the_missing_permission() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o555)).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let to = dir.path().join("cat.png");
     p.path = Some(to.clone());
     p.event(MAIN, key(0x73, true), &mut ctx);
@@ -1914,8 +1844,7 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
     p.set_background();
     assert_eq!(prompt_text(&p), Some(tr!("background-save-first")));
     assert!(p.saveas.is_none(), "no background can show a GIF");
-    p.prompt.close();
-    p.answered(Prompt::SaveForBackground, Some(0));
+    answer(&mut p, Some(0));
     assert!(p.saveas.is_some());
     assert_eq!(p.after_save, Some(Then::Background));
 
@@ -1942,8 +1871,7 @@ fn a_background_much_smaller_than_the_screen_asks_to_be_centered_or_enlarged() {
     p.set_background();
     assert_eq!(prompt_text(&p), Some(tr!("background-small")));
     assert_eq!(config(&p), "", "nothing is set before the answer");
-    p.prompt.close();
-    p.answered(Prompt::SmallBackground(pic.clone()), None);
+    answer(&mut p, None);
     assert_eq!(config(&p), "", "Cancel sets nothing");
     p.answered(Prompt::SmallBackground(pic.clone()), Some(1));
     let filled = config(&p);
@@ -2022,10 +1950,8 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
     file::save(&Bitmap::new(2, 2, WHITE), &drawing, &PNG).unwrap();
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
     p.saveas_driven(Driven::Picked(drawing.clone()));
-    let (what, _) = prompt_up(&p).expect("a copy onto the picture's own file asks first");
-    assert_eq!(what, Prompt::Overwrite(drawing.clone(), PNG));
-    p.prompt.close();
-    p.answered(what, Some(0));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::Overwrite(drawing.clone(), PNG));
+    answer(&mut p, Some(0));
     assert_eq!(file::load(&drawing).unwrap(), copied);
     assert!(p.saveas.is_none() && p.doc.dirty);
 }
@@ -2033,8 +1959,7 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
 #[test]
 fn a_jpeg_xl_copy_to_encodes_the_selection_on_the_worker() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |img, _, _| Ok(format!("{}x{}", img.w, img.h).into_bytes().into());
     p.wait = std::time::Duration::ZERO;
     pick(&mut p, &mut ctx, Tool::Select);
@@ -2053,8 +1978,7 @@ fn paste_from_floats_the_picked_picture_at_the_view_s_top_left() {
     let dir = tempfile::tempdir().unwrap();
     let picked = dir.path().join("stamp.png");
     file::save(&Bitmap::new(3, 2, BLACK), &picked, &PNG).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
     let (dlg, _) = p.open.as_ref().expect("Paste From opens a file dialog");
     assert_eq!(dlg.title(), "Paste From");
@@ -2107,9 +2031,7 @@ fn copy_to_onto_the_unchanged_picture_s_own_file_marks_it_changed() {
 
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
     p.saveas_driven(Driven::Picked(own.clone()));
-    let (what, _) = prompt_up(&p).expect("a copy onto the picture's own file asks first");
-    p.prompt.close();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     assert_eq!(file::load(&own).unwrap().w, 2);
     assert!(p.doc.dirty, "the picture on screen is no longer the file");
     assert_eq!(p.path.as_deref(), Some(own.as_path()));
@@ -2210,8 +2132,7 @@ fn a_file_changed_while_its_jxl_encodes_asks_and_yes_acts_on_the_close_pressed_m
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dunes.jxl");
     std::fs::write(&path, "old").unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.path = Some(path.clone());
     p.stamp = Stamp::of(&path);
     p.doc.dirty = true;
@@ -2247,8 +2168,7 @@ pub(crate) fn answer(p: &mut Paint, pick: Option<usize>) -> Reply {
 #[test]
 fn a_copy_to_that_cannot_write_keeps_save_as_up_and_the_picture_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (1, 1), (2, 2), BTN_LEFT);
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
@@ -2270,20 +2190,17 @@ fn a_picture_pasted_under_open_asks_to_save_before_the_pick_replaces_it() {
     let dir = tempfile::tempdir().unwrap();
     let picked = dir.path().join("picked.png");
     file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
     assert!(p.open.is_some(), "Open is up at once over a clean picture");
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
 
     p.open_driven(Driven::Picked(picked.clone()), &ctx);
     assert_eq!(p.doc.img.get(0, 0), Some(BLACK), "the pick leaves the paste");
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
-    assert_eq!(what, Prompt::SaveChanges(Then::Pick(picked.clone())));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::Pick(picked.clone())));
     assert!(p.open.is_none(), "Open is not left up beside the prompt");
 
-    p.prompt.close();
-    p.answered(what, Some(1));
+    answer(&mut p, Some(1));
     assert_eq!(p.path.as_deref(), Some(picked.as_path()), "No opens the pick");
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
 }
@@ -2296,10 +2213,8 @@ fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
     let mut ctx = test_ctx();
     let mut p = changed_picture(dir.path(), &mut ctx);
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
-    p.prompt.close();
-    p.answered(what, Some(1));
+    answer(&mut p, Some(1));
 
     p.open_driven(Driven::Picked(picked.clone()), &ctx);
     assert!(prompt_up(&p).is_none(), "No was the answer for the paste too");
@@ -2313,9 +2228,7 @@ fn no_then_open(dir: &Path, ctx: &mut Ctx) -> (Paint, PathBuf) {
     let mut p = changed_picture(dir, ctx);
     p.rescued = Some(kept.clone());
     p.command(menu::title::FILE, menu::row::OPEN, ctx);
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
-    p.prompt.close();
-    p.answered(what, Some(1));
+    answer(&mut p, Some(1));
     assert!(p.open.is_some(), "No brings Open up");
     (p, kept)
 }
@@ -2396,16 +2309,13 @@ fn no_on_a_pick_after_a_paste_under_open_that_fails_to_load_keeps_the_paste_unsa
     std::fs::write(&bad, "not a picture").unwrap();
     let kept = dir.path().join("kept.png");
     std::fs::write(&kept, black_png()).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.rescued = Some(kept.clone());
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
     p.open_driven(Driven::Picked(bad.clone()), &ctx);
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
-    assert_eq!(what, Prompt::SaveChanges(Then::Pick(bad)));
-    p.prompt.close();
-    p.answered(what, Some(1));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::Pick(bad)));
+    answer(&mut p, Some(1));
     assert!(p.open.is_none());
     assert!(prompt_text(&p).is_some(), "the failed load shows a box");
     p.prompt.close();
@@ -2449,12 +2359,10 @@ fn an_open_that_does_not_end_shows_a_box_and_cancel_keeps_the_picture_as_it_was(
         kept_unsaved(&p, &kept);
 
         ask(&mut p, &ctx);
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while p.loading.is_some() {
-            assert!(std::time::Instant::now() < until, "{how}: the read ends");
+        until(how, || {
             p.event(MAIN, Event::Wake, &mut ctx);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+            p.loading.is_none()
+        });
         assert!(p.prompt.is_empty(), "{how}");
         let landed = match &p.doc.sel {
             Some(sel) => (sel.rect.width, sel.rect.height),
@@ -2487,14 +2395,11 @@ fn a_close_lets_go_of_an_open_that_does_not_end() {
 #[test]
 fn a_picture_pasted_under_save_as_is_in_the_file_saved_before_quitting() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Pencil);
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     p.event(MAIN, Event::CloseRequest, &mut ctx);
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
-    p.prompt.close();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     assert!(p.saveas.is_some(), "Yes on an untitled picture opens Save As");
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
 
@@ -2507,8 +2412,7 @@ fn a_picture_pasted_under_save_as_is_in_the_file_saved_before_quitting() {
 
 #[test]
 fn a_picture_pasted_under_flip_and_rotate_is_flipped_with_the_rest() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(10, 4, WHITE);
     p.open_dialog(dialogs::Kind::Flip);
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
@@ -2520,8 +2424,7 @@ fn a_picture_pasted_under_flip_and_rotate_is_flipped_with_the_rest() {
 
 #[test]
 fn delete_with_ctrl_or_alt_held_clears_no_selection() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     p.command(menu::title::EDIT, menu::row::SELECT_ALL, &ctx);
     for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
@@ -2542,8 +2445,7 @@ fn delete_with_ctrl_or_alt_held_clears_no_selection() {
 
 #[test]
 fn the_status_bar_shows_the_pointer_and_the_selection_size() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Select);
     let l = p.lay(&ctx);
     assert_eq!(p.status(&l, &ctx).unwrap().0.panels.len(), 3, "hint, position and zoom");
@@ -2563,8 +2465,7 @@ fn the_status_bar_shows_the_pointer_and_the_selection_size() {
 #[test]
 fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
     use reprisekit::controls::statusbar;
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(200, 120, WHITE);
     let slider = |p: &Paint, ctx: &Ctx| {
         let l = p.lay(ctx);
@@ -2607,8 +2508,7 @@ fn a_narrow_status_bar_drops_the_zoom_slider() {
 
 #[test]
 fn at_text_150_the_first_window_and_the_status_fields_grow() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     ctx.text_size = 150;
     ctx.theme = Theme::default().with_form_text(150);
     assert_eq!(p.initial_size(&ctx), (989, 742), "17 px text over 11 px");
@@ -2779,8 +2679,7 @@ fn printing_lays_a_floating_paste_and_a_moved_selection_where_they_show() {
 #[test]
 fn the_clipboard_keeps_a_selection_s_alpha_both_ways() {
     use crate::bitmap::TRANSPARENT;
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(3, 2, TRANSPARENT);
     p.doc.img.set(0, 0, 0x8000_00FF);
     pick(&mut p, &mut ctx, Tool::Select);
@@ -2805,8 +2704,7 @@ fn a_pasted_logo_with_soft_edges_saves_as_jpeg_without_a_light_ring() {
     logo.fill_rect(Rect::new(8, 8, 8, 8), 0xFF00_00FF);
     let png = file::encode(&logo, &PNG, None).unwrap().bytes;
     for opaque in [true, false] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(32, 32, BLACK);
         p.doc.opts.opaque = opaque;
         p.event(MAIN, Event::PastedImage(png.clone()), &mut ctx);
@@ -2860,25 +2758,14 @@ fn clear_pixels_show_over_a_checkerboard_pinned_at_scale_one_and_two() {
 
 fn typed(p: &mut Paint, ctx: &mut Ctx, s: &str) {
     for ch in s.chars() {
-        let ch = ch.to_string();
-        p.event(
-            MAIN,
-            Event::Key(KeyInput {
-                sym: ch.chars().next().unwrap() as u32,
-                utf8: Some(ch.clone()),
-                mods: Mods::default(),
-                edit: Some(reprisekit::textedit::EditKey::Insert(ch)),
-            }),
-            ctx,
-        );
+        p.event(MAIN, letter(ch), ctx);
     }
 }
 
 #[test]
 fn the_text_caret_inverts_the_picture_so_a_stem_under_it_shows_white() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(160, 100, WHITE);
     p.doc.img.fill_rect(Rect::new(10, 10, 1, 4), BLACK);
     p.doc.primary = 0xFFFF_0000;
@@ -3066,7 +2953,7 @@ fn composing(p: &mut Paint, ctx: &Ctx, text: &str, cursor: i32) -> Canvas {
 fn text_being_composed_shows_underlined_at_the_text_boxs_caret() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = open_text_box_on_480x320(&mut ctx);
+    let mut p = text_box(&mut ctx, (480, 320), 16, (10, 10), (90, 25));
     p.doc.primary = 0xFFFF_0000;
     typed(&mut p, &mut ctx, "Hi");
     let before = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
@@ -3081,7 +2968,7 @@ fn text_being_composed_shows_underlined_at_the_text_boxs_caret() {
     assert_eq!(spot.caret.height, p.text.line_h());
     assert_eq!(p.text.edit.text(), "Hi", "nothing is typed yet");
 
-    let mut other = open_text_box_on_480x320(&mut ctx);
+    let mut other = text_box(&mut ctx, (480, 320), 16, (10, 10), (90, 25));
     other.doc.primary = 0xFFFF_0000;
     typed(&mut other, &mut ctx, "Hiabc");
     let mut plain = composing(&mut other, &ctx, "", 0);
@@ -3234,8 +3121,7 @@ fn a_blink_redraws_the_layer_only_around_the_caret() {
 #[test]
 fn a_text_box_right_of_the_view_draws() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(160, 100, WHITE);
     p.text.font.opaque = true;
     pick(&mut p, &mut ctx, Tool::Text);
@@ -3246,12 +3132,13 @@ fn a_text_box_right_of_the_view_draws() {
     }
 }
 
-fn open_text_box_on_480x320(ctx: &mut Ctx) -> Paint {
+/// In Tahoma of `px`, dragged out from `from` to `to` on a white picture.
+fn text_box(ctx: &mut Ctx, (w, h): (i32, i32), px: u32, from: (i32, i32), to: (i32, i32)) -> Paint {
     let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(480, 320, WHITE);
+    p.doc.img = Bitmap::new(w, h, WHITE);
     pick(&mut p, ctx, Tool::Text);
-    p.text.font = textbox::Font { family: "Tahoma".into(), px: 16, ..textbox::Font::default() };
-    drag(&mut p, ctx, (10, 10), (90, 25), BTN_LEFT);
+    p.text.font = textbox::Font { family: "Tahoma".into(), px, ..textbox::Font::default() };
+    drag(&mut p, ctx, from, to, BTN_LEFT);
     p
 }
 
@@ -3259,7 +3146,7 @@ fn open_text_box_on_480x320(ctx: &mut Ctx) -> Paint {
 fn a_paste_keeps_the_lines_that_start_on_the_picture_and_counts_a_replaced_selection_out() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = open_text_box_on_480x320(&mut ctx);
+    let mut p = text_box(&mut ctx, (480, 320), 16, (10, 10), (90, 25));
     let most = ((320 - 10) / p.text.line_h() + 1) as usize;
     p.event(MAIN, Event::Pasted("x\n".repeat(100_000).into()), &mut ctx);
     assert_eq!(p.text.edit.lines().len(), most);
@@ -3280,8 +3167,7 @@ fn a_wrapped_box_fits_draws_and_places_its_caret_as_pinned() {
     };
     let mut got = Vec::new();
     for (name, to) in [("dragged", (90, 25)), ("clicked", (10, 10))] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(160, 200, WHITE);
         pick(&mut p, &mut ctx, Tool::Text);
         p.text.font = textbox::Font {
@@ -3317,11 +3203,7 @@ fn a_wrapped_box_fits_draws_and_places_its_caret_as_pinned() {
 fn a_long_pasted_line_keeps_what_the_box_can_hold_and_a_redraw_wraps_nothing() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(200, 200, WHITE);
-    pick(&mut p, &mut ctx, Tool::Text);
-    p.text.font = textbox::Font { family: "Tahoma".into(), px: 16, ..textbox::Font::default() };
-    drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
+    let mut p = text_box(&mut ctx, (200, 200), 16, (10, 10), (90, 25));
     let b = p.doc.text_box.expect("the box is open");
     let most = ((200 - b.y) / p.text.line_h() + 1) as usize * b.width as usize;
     p.event(MAIN, Event::Pasted("x".repeat(1 << 20).into()), &mut ctx);
@@ -3343,7 +3225,7 @@ fn a_long_pasted_line_keeps_what_the_box_can_hold_and_a_redraw_wraps_nothing() {
 fn a_long_wrapped_paste_inks_a_box_cut_to_the_picture() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = open_text_box_on_480x320(&mut ctx);
+    let mut p = text_box(&mut ctx, (480, 320), 16, (10, 10), (90, 25));
     p.event(MAIN, Event::Pasted("x".repeat(5_000).into()), &mut ctx);
     let fit = p.text.fit(p.doc.text_box.expect("the box is open"));
     assert!(fit.bottom() > 320, "the wrapped rows run past the picture: {fit:?}");
@@ -3357,11 +3239,7 @@ fn a_long_wrapped_paste_inks_a_box_cut_to_the_picture() {
 fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(160, 100, WHITE);
-    pick(&mut p, &mut ctx, Tool::Text);
-    p.text.font = textbox::Font { family: "Tahoma".into(), px: 13, ..textbox::Font::default() };
-    drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
+    let mut p = text_box(&mut ctx, (160, 100), 13, (10, 10), (90, 25));
     let b = p.doc.text_box.unwrap();
     typed(&mut p, &mut ctx, "the quick brown fox jumps over");
     let lh = p.text.line_h();
@@ -3392,20 +3270,14 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
             );
         }
     }
-    let mut c = Canvas::new(160, 100);
-    for y in 0..100 {
-        for x in 0..160 {
-            c.put_raw(x, y, p.doc.img.get(x, y).unwrap());
-        }
-    }
+    let c = Canvas::from_pixels(160, 100, p.doc.img.px.clone());
     check_pins("textbox", &[("wrapped".into(), fnv(&c))]);
 }
 
 /// In a box clicked at (10, 10) on a white 300x60 picture, with the text toolbar's access keys
 /// `keys` pressed.
 fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(300, 60, WHITE);
     p.text.font = textbox::Font { family: "Tahoma".into(), px, ..textbox::Font::default() };
     pick(&mut p, &mut ctx, Tool::Text);
@@ -3416,13 +3288,7 @@ fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {
     typed(&mut p, &mut ctx, text);
     drag(&mut p, &mut ctx, (295, 55), (295, 55), BTN_LEFT);
     assert!(p.doc.text_box.is_none());
-    let mut c = Canvas::new(300, 60);
-    for y in 0..60 {
-        for x in 0..300 {
-            c.put_raw(x, y, p.doc.img.get(x, y).unwrap());
-        }
-    }
-    c
+    Canvas::from_pixels(300, 60, p.doc.img.px.clone())
 }
 
 /// Of non-white pixels, in any row.
@@ -3483,11 +3349,7 @@ fn a_clicked_box_grows_to_hold_slanted_text_whole() {
 fn a_click_opens_a_line_tall_box_that_widens_as_text_is_typed() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(160, 100, WHITE);
-    pick(&mut p, &mut ctx, Tool::Text);
-    p.text.font = textbox::Font { family: "Tahoma".into(), px: 13, ..textbox::Font::default() };
-    drag(&mut p, &mut ctx, (20, 10), (20, 10), BTN_LEFT);
+    let mut p = text_box(&mut ctx, (160, 100), 13, (20, 10), (20, 10));
     let lh = p.text.line_h();
     let open = p.text.fit(p.doc.text_box.expect("a click opens a box"));
     assert_eq!((open.x, open.y, open.height), (20, 10, lh), "one line tall at the click");
@@ -3620,8 +3482,7 @@ fn opened_and_saved_pictures_go_to_the_recent_files_as_paint_s() {
     let xbel = dir.path().join("recently-used.xbel");
     let (opened, saved_as) = (dir.path().join("opened.png"), dir.path().join("saved.png"));
     file::save(&Bitmap::new(3, 3, WHITE), &opened, &PNG).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.recent = Recent::at(DESKTOP, Some(xbel.clone()));
     p.open_driven(Driven::Picked(opened.clone()), &ctx);
     p.recent.settle();
@@ -3651,8 +3512,7 @@ fn a_recent_picture_in_the_file_menu_opens_and_exit_moves_below_it() {
     let xbel = dir.path().join("recently-used.xbel");
     let opened = dir.path().join("opened.png");
     file::save(&Bitmap::new(3, 3, WHITE), &opened, &PNG).unwrap();
-    let ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, ctx) = fresh();
     p.recent = Recent::at(DESKTOP, Some(xbel));
     p.open_driven(Driven::Picked(opened.clone()), &ctx);
     p.command(menu::title::FILE, menu::row::NEW, &ctx);
@@ -3724,11 +3584,9 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
     p.doc.dirty = true;
     let reply = p.answered(Prompt::SaveChanges(Then::Quit), Some(0));
     assert!(!reply.quit);
-    let (what, _) = prompt_up(&p).expect("the read-only box");
-    assert_eq!(what, Prompt::ReadOnly(Some(Then::Quit)));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::ReadOnly(Some(Then::Quit)));
     assert!(prompt_text(&p).is_some_and(|t| t.starts_with("dunes.bmp is read-only.\n")));
-    p.prompt.close();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     let (dlg, _) = p.saveas.as_ref().expect("OK opens Save As");
     assert_eq!((dlg.file_name(), dlg.filter()), ("dunes.bmp", 3));
     assert_eq!(p.after_save, Some(Then::Quit));
@@ -3745,8 +3603,7 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     let mut p = Paint::new(None);
     p.saveas_dialog();
     p.saveas_driven(Driven::Picked(pic.clone()));
-    let (what, _) = prompt_up(&p).expect("a box");
-    assert_eq!(what, Prompt::NotSaved);
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::NotSaved);
     assert!(prompt_text(&p).is_some_and(|t| t.starts_with("dunes.png is read-only.\n")));
     assert!(p.saveas.is_some());
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
@@ -3778,8 +3635,7 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
              Do you want to update Photos.zip with your changes?"
         )
     );
-    p.prompt.close();
-    p.answered(what, Some(1));
+    answer(&mut p, Some(1));
     let (dlg, _) = p.saveas.as_ref().expect("No opens Save As");
     assert_eq!(dlg.file_name(), "dunes.bmp");
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
@@ -3813,14 +3669,14 @@ fn held(zip: &Path, name: &str) -> Vec<u8> {
 }
 
 fn finish_zip_save(p: &mut Paint) -> Reply {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    loop {
-        if let Woke::Ended(ended) = p.zip_save.wake() {
-            return p.zip_saved(ended);
+    let mut ended = None;
+    until("the save's end", || {
+        if let Woke::Ended(e) = p.zip_save.wake() {
+            ended = Some(e);
         }
-        assert!(std::time::Instant::now() < until, "the save ends");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        ended.is_some()
+    });
+    p.zip_saved(ended.unwrap())
 }
 
 #[test]
@@ -3832,16 +3688,14 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.confirm(Then::Quit);
-    let (what, _) = prompt_up(&p).expect("the save box");
-    assert_eq!(what, Prompt::SaveChanges(Then::Quit));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::Quit));
     assert_eq!(
         prompt_text(&p).as_deref(),
         Some(
             "The picture in the dunes.bmp file has changed.\nDo you want to update the compressed folder Photos.zip with the changes?"
         )
     );
-    p.prompt.close();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     assert!(prompt_up(&p).is_none(), "no second box");
     assert!(p.zip_save.running(), "the save runs on a job");
     let reply = finish_zip_save(&mut p);
@@ -3857,8 +3711,7 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     let pic = dir.path().join("dunes.jxl");
     std::fs::write(&pic, b"old").unwrap();
     let zip = zip_of(dir.path(), "dunes.jxl");
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
@@ -3879,8 +3732,7 @@ fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
     let pic = dir.path().join("dunes.jxl");
     std::fs::write(&pic, b"old").unwrap();
     let zip = zip_of(dir.path(), "dunes.jxl");
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
@@ -3929,8 +3781,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
 #[test]
 fn a_second_save_while_a_jxl_encodes_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     p.doc.dirty = true;
@@ -3951,16 +3802,14 @@ fn save_as_keeps_its_jpeg_quality_only_once_the_file_is_written() {
     let mut p = Paint::new(None);
     p.doc.dirty = true;
     let fifty = 3;
-    for (answer, quality) in [(1, repriseapp::saveas::DEFAULT_QUALITY), (0, 50)] {
+    for (button, quality) in [(1, repriseapp::saveas::DEFAULT_QUALITY), (0, 50)] {
         p.saveas_dialog();
         let (dlg, _) = p.saveas.as_mut().unwrap();
         dlg.set_filter(1);
         dlg.extra_mut().unwrap().set_combo("quality", fifty);
         p.saveas_driven(Driven::Picked(jpg.clone()));
-        let (what, _) = prompt_up(&p).expect("the overwrite box");
-        p.prompt.close();
-        p.answered(what, Some(answer));
-        assert_eq!(p.quality, quality, "after answer {answer}");
+        answer(&mut p, Some(button));
+        assert_eq!(p.quality, quality, "after button {button}");
     }
 }
 
@@ -3987,9 +3836,7 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.save();
-    let (what, _) = prompt_up(&p).expect("the update box");
-    p.prompt.close();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     finish_zip_save(&mut p);
     assert!(!p.doc.dirty);
     let saved = || file::decode(&held(&zip, "dunes.bmp")).unwrap();
@@ -4013,19 +3860,10 @@ fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
     p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
     p.doc.dirty = true;
     p.save();
-    let (what, _) = prompt_up(&p).expect("the update box");
-    assert_eq!(what, Prompt::Update(None));
-    p.prompt.close();
-    p.answered(what, Some(0));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::Update(None));
+    answer(&mut p, Some(0));
     assert!(p.zip_save.running(), "the save runs on a job");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let reply = loop {
-        if let Woke::Ended(ended) = p.zip_save.wake() {
-            break p.zip_saved(ended);
-        }
-        assert!(std::time::Instant::now() < until, "the save ends");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    };
+    let reply = finish_zip_save(&mut p);
     assert!(!reply.quit);
     assert_eq!(
         prompt_text(&p).as_deref(),
@@ -4037,17 +3875,7 @@ fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
 
 fn dialog_typed(p: &mut Paint, ctx: &mut Ctx, s: &str) {
     for ch in s.chars() {
-        let ch = ch.to_string();
-        p.event(
-            DIALOG,
-            Event::Key(KeyInput {
-                sym: ch.chars().next().unwrap() as u32,
-                utf8: Some(ch.clone()),
-                mods: Mods::default(),
-                edit: Some(reprisekit::textedit::EditKey::Insert(ch)),
-            }),
-            ctx,
-        );
+        p.event(DIALOG, letter(ch), ctx);
     }
 }
 
@@ -4062,12 +3890,10 @@ fn red_with_selection(rect: Rect) -> Paint {
 
 /// Wakes `p` until no effect job runs.
 fn land_effects(p: &mut Paint, ctx: &mut Ctx) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while p.fx.busy() {
+    until("the effect", || {
         p.event(MAIN, Event::Wake, ctx);
-        assert!(std::time::Instant::now() < until, "the effect lands");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+        !p.fx.busy()
+    });
 }
 
 /// Runs the tick after the dialog's fields held still.
@@ -4100,8 +3926,7 @@ fn an_effect_changes_only_the_selection_and_undoes_in_one_step() {
 
 #[test]
 fn an_effect_with_nothing_selected_changes_the_whole_picture() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(8, 6, RED);
     p.command(menu::title::IMAGE, menu::row::GRAYSCALE, &ctx);
     land_effects(&mut p, &mut ctx);
@@ -4110,8 +3935,7 @@ fn an_effect_with_nothing_selected_changes_the_whole_picture() {
 
 #[test]
 fn a_moved_selection_is_laid_down_before_its_effect() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(8, 6, WHITE);
     p.doc.paste(Bitmap::new(2, 2, RED), (3, 3));
     p.command(menu::title::IMAGE, menu::row::INVERT, &ctx);
@@ -4124,8 +3948,7 @@ fn a_moved_selection_is_laid_down_before_its_effect() {
 
 #[test]
 fn an_effect_being_kept_holds_input_and_a_close_until_it_lands() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(8, 6, RED);
     p.command(menu::title::IMAGE, menu::row::SEPIA, &ctx);
     assert!(p.fx.applying, "the effect runs on its worker");
@@ -4222,27 +4045,23 @@ fn a_preview_closed_while_it_runs_never_lands() {
 
 #[test]
 fn a_close_pressed_while_a_kept_effect_fails_goes_ahead_then() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(8, 6, RED);
     p.effect_run = |_, _| panic!("the effect broke");
     p.command(menu::title::IMAGE, menu::row::SEPIA, &ctx);
     p.event(MAIN, Event::CloseRequest, &mut ctx);
     let mut quit = false;
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while p.fx.busy() {
+    until("the effect", || {
         quit |= p.event(MAIN, Event::Wake, &mut ctx).quit;
-        assert!(std::time::Instant::now() < until, "the effect lands");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+        !p.fx.busy()
+    });
     assert!(quit, "nothing changed, so the close quits");
     assert!(!p.fx.close && !p.fx.applying);
 }
 
 #[test]
 fn resize_runs_on_the_worker_and_holds_input_until_it_lands() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(10, 4, WHITE);
     p.open_dialog(dialogs::Kind::Stretch);
     set_edit(&mut p.dialog.as_mut().unwrap().1, "resize-h", "200");
@@ -4321,8 +4140,7 @@ fn each_effect_field_shows_the_range_ok_takes_in_its_unit() {
 
 #[test]
 fn a_costly_blur_previews_off_and_still_applies_on_ok() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(2400, 2400, WHITE);
     p.doc.img.fill_rect(Rect::new(0, 0, 1200, 2400), BLACK);
     p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Blur));
@@ -4455,8 +4273,7 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for s in [1, 2] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(120, 80, BLACK);
         // A picture px is a logical px, as at scale 1.
         at_output(&mut p, f64::from(s), &mut ctx);
@@ -4490,8 +4307,7 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
 #[test]
 fn a_slowly_dragged_free_form_path_alternates_black_and_white() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(120, 80, BLACK);
     pick(&mut p, &mut ctx, Tool::FreeSelect);
     let l = p.lay(&ctx);
@@ -4554,8 +4370,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
         for zoom in [1, 2, 4] {
             for scroll in [(0, 0), (7, 5)] {
                 let case = format!("@{d} x{zoom} scrolled {scroll:?}");
-                let mut ctx = test_ctx();
-                let mut p = Paint::new(None);
+                let (mut p, mut ctx) = fresh();
                 p.doc.img = Bitmap::new(2000, 1600, WHITE);
                 p.kept.grid = false;
                 at_output(&mut p, d, &mut ctx);
@@ -4622,8 +4437,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
 fn the_pencil_draws_nothing_from_the_device_px_just_past_the_picture() {
     for d in SCALES {
         for zoom in [1, 2] {
-            let mut ctx = test_ctx();
-            let mut p = Paint::new(None);
+            let (mut p, mut ctx) = fresh();
             p.doc.img = Bitmap::new(40, 30, WHITE);
             at_output(&mut p, d, &mut ctx);
             p.zoom = Zoom::times(zoom);
@@ -4645,8 +4459,7 @@ fn the_pencil_draws_nothing_from_the_device_px_just_past_the_picture() {
 fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
     for from in SCALES {
         for to in SCALES {
-            let mut ctx = test_ctx();
-            let mut p = Paint::new(None);
+            let (mut p, mut ctx) = fresh();
             p.doc.img = Bitmap::new(2000, 1500, WHITE);
             at_output(&mut p, from, &mut ctx);
             (p.scroll.across.top, p.scroll.down.top) = (300, 200);
@@ -4667,8 +4480,7 @@ fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
 
 #[test]
 fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(41, 29, WHITE);
     at_output(&mut p, 1.5, &mut ctx);
     pick(&mut p, &mut ctx, Tool::Pencil);
@@ -4689,8 +4501,7 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
 
 #[test]
 fn at_scale_2_the_sizing_handles_butt_a_picture_of_odd_device_width() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(481, 29, WHITE);
     at_output(&mut p, 2.0, &mut ctx);
     let l = p.lay(&ctx);
@@ -4717,8 +4528,7 @@ fn at_scale_2_the_sizing_handles_butt_a_picture_of_odd_device_width() {
 #[test]
 fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edges() {
     for d in [1.25, 1.5, 1.75] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(41, 29, WHITE);
         at_output(&mut p, d, &mut ctx);
         let l = p.lay(&ctx);
@@ -4774,8 +4584,7 @@ fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edg
 fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
     let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG, None).unwrap().bytes;
     for off in 0..6 {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         p.doc.img = Bitmap::new(2000, 1500, WHITE);
         at_output(&mut p, 1.5, &mut ctx);
         p.scroll.across.top = 100 + off;
@@ -4791,8 +4600,7 @@ fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
 
 #[test]
 fn a_scale_change_drops_a_sizing_drag() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(41, 29, WHITE);
     at_output(&mut p, 1.5, &mut ctx);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Corner);
@@ -4807,8 +4615,7 @@ fn a_scale_change_drops_a_sizing_drag() {
 
 #[test]
 fn at_150_percent_the_magnifier_keeps_the_point_in_the_middle() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(800, 600, WHITE);
     at_output(&mut p, 1.5, &mut ctx);
     p.zoom_to(Zoom::times(4), Some((300, 200)), &ctx);
@@ -4820,8 +4627,7 @@ fn at_150_percent_the_magnifier_keeps_the_point_in_the_middle() {
 
 #[test]
 fn at_150_percent_a_corner_drag_of_one_picture_px_grows_the_picture_by_one() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     at_output(&mut p, 1.5, &mut ctx);
     let l = p.lay(&ctx);
@@ -4838,8 +4644,7 @@ fn at_150_percent_a_corner_drag_of_one_picture_px_grows_the_picture_by_one() {
 #[test]
 fn every_control_in_every_window_has_a_name() {
     use crate::dialogs::{Fx, Kind};
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let mut found = Vec::new();
     let mut check = |p: &mut Paint, what: &str, win: WinId, ctx: &Ctx| {
         let mut tree = Tree::window("Paint", ctx.size);
@@ -4883,8 +4688,7 @@ fn every_control_in_every_window_has_a_name() {
 
 #[test]
 fn under_glass_the_ribbon_stands_in_for_the_menu_bar_tool_box_and_colour_box() {
-    let mut ctx = test_ctx();
-    let p = Paint::new(None);
+    let (p, mut ctx) = fresh();
     let classic = p.lay(&ctx);
     assert_eq!(classic.ribbon, None);
     assert_eq!(classic.tools.width, toolbox::width(1));
@@ -5145,8 +4949,7 @@ fn a_picture_dropped_on_the_window_opens_after_save_changes() {
     let dir = tempfile::tempdir().unwrap();
     let dropped = dir.path().join("dropped.png");
     file::save(&Bitmap::new(3, 3, BLACK), &dropped, &PNG).unwrap();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     let enter = Event::DragEnter {
         x: 100,
         y: 100,
@@ -5169,18 +4972,15 @@ fn a_picture_dropped_on_the_window_opens_after_save_changes() {
     p.bar.open = Some(0);
     p.event(MAIN, drop, &mut ctx);
     assert_eq!(p.bar.open, None, "the drop closes the menu");
-    let (what, _) = prompt_up(&p).expect("Save changes is up");
-    assert_eq!(what, Prompt::SaveChanges(Then::Pick(dropped.clone())));
-    p.prompt.close();
-    p.answered(what, Some(1));
+    assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::Pick(dropped.clone())));
+    answer(&mut p, Some(1));
     assert_eq!(p.path.as_deref(), Some(dropped.as_path()), "No opens the drop");
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
 }
 
 #[test]
 fn a_photo_fits_the_window_and_zooms_on_from_there_by_the_steps() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(2400, 1800, WHITE);
     let bars = |p: &Paint, ctx: &Ctx| {
         let l = p.lay(ctx);
@@ -5214,8 +5014,7 @@ fn a_photo_fits_the_window_and_zooms_on_from_there_by_the_steps() {
 #[test]
 fn below_100_percent_a_device_px_is_the_mean_of_the_picture_px_in_it() {
     for d in [1.0, 1.5] {
-        let mut ctx = test_ctx();
-        let mut p = Paint::new(None);
+        let (mut p, mut ctx) = fresh();
         let mut img = Bitmap::new(41, 30, WHITE);
         for y in 0..30 {
             for x in (y % 2..20).step_by(2) {
@@ -5239,8 +5038,7 @@ fn below_100_percent_a_device_px_is_the_mean_of_the_picture_px_in_it() {
 
 #[test]
 fn a_drag_past_the_far_corner_below_100_percent_selects_the_whole_picture() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(400, 301, WHITE);
     p.zoom = Zoom::over(3);
     pick(&mut p, &mut ctx, Tool::Select);
@@ -5254,8 +5052,7 @@ fn a_drag_past_the_far_corner_below_100_percent_selects_the_whole_picture() {
 
 #[test]
 fn a_box_dragged_out_below_100_percent_holds_every_px_of_its_corners_cells() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(400, 300, WHITE);
     p.zoom = Zoom::over(10);
     let o = p.on_window(&p.lay(&ctx), p.doc.img.bounds());
@@ -5445,8 +5242,7 @@ fn a_photo_whose_exif_is_broken_says_so_before_a_save_over_it_and_after_one_besi
         let mut p = Paint::new(Some(path.clone()));
         p.doc.dirty = true;
         p.confirm(Then::Quit);
-        let what = p.prompt.close().unwrap();
-        p.answered(what, Some(0));
+        answer(&mut p, Some(0));
         assert!(prompt_text(&p).unwrap().contains("Its Exif is dropped."));
         let mut p = Paint::new(Some(path.clone()));
         p.saveas_dialog();
@@ -5464,8 +5260,7 @@ fn a_photo_whose_exif_is_broken_says_so_before_a_save_over_it_and_after_one_besi
         p.doc.dirty = true;
         p.save();
         assert!(prompt_text(&p).unwrap().contains("Its Exif is dropped."));
-        let what = p.prompt.close().unwrap();
-        p.answered(what, Some(0));
+        answer(&mut p, Some(0));
         assert!(!p.doc.dirty);
         assert_eq!(stated(&path), None);
         assert_eq!(file::load(&path).unwrap().w, 2);
@@ -5493,16 +5288,13 @@ fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
     p.save();
     let asked = prompt_text(&p).unwrap();
     assert!(asked.contains("about the picture. Some of its text is dropped.\n"), "{asked}");
-    let what = p.prompt.close().unwrap();
-    p.answered(what, Some(1));
+    answer(&mut p, Some(1));
     assert!(p.doc.dirty && std::fs::read(&path).unwrap() == photo, "No");
 
     p.confirm(Then::New);
-    let what = p.prompt.close().unwrap();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     assert!(p.doc.dirty, "asked again on the way to a new picture");
-    let what = p.prompt.close().unwrap();
-    p.answered(what, Some(0));
+    answer(&mut p, Some(0));
     assert!(p.path.is_none(), "the new picture came after the save");
     assert!(holds(&path, b"Kapu") && !holds(&path, b"yard"));
 
@@ -5629,8 +5421,7 @@ fn a_recovered_picture_is_not_saved_onto_its_own_recovery_file() {
 
 #[test]
 fn a_close_with_the_button_down_asks_to_save_the_stroke() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Pencil);
     let l = p.lay(&ctx);
     let (from, to) = (at(&p, &l, 1, 1), at(&p, &l, 6, 1));
@@ -5699,8 +5490,7 @@ fn attributes_and_a_resize_past_memory_are_refused_and_change_nothing() {
 
 #[test]
 fn a_paste_grows_the_picture_only_as_far_as_memory_holds() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.memory_cap = 0;
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
     assert!(p.doc.sel.is_some(), "one that fits the sheet takes no more");
@@ -5731,8 +5521,7 @@ fn a_sizing_drag_stops_at_the_area_memory_holds() {
     let past = effects::held_size((400, 300), (300, 300), cap);
     assert_eq!(past, (300, 300), "a picture past it keeps its size");
 
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
+    let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(40, 30, WHITE);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Right);
     let edge = p.lay(&ctx).view.right();
