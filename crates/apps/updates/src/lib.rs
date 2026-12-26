@@ -1138,9 +1138,12 @@ mod tests {
         app.worker_msg(refused("No network."));
         app.worker_msg(found(Ok(vec![update("b")])));
         assert!(matches!(app.phase, Phase::Failed(_)), "the failure shows first");
-        app.worker_msg(worker::Msg::Checking);
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
+        app.worker_msg(worker::Msg::Checking);
+        assert_eq!(app.phase, Phase::Installed(Restart::System), "a check shows nothing over it");
+        app.worker_msg(found(Ok(Vec::new())));
+        assert_eq!(app.phase, Phase::Installed(Restart::System), "a check that finds nothing");
     }
 
     #[test]
