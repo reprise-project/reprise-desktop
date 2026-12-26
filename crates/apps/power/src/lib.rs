@@ -952,20 +952,17 @@ mod tests {
         let path = std::env::temp_dir().join(format!("reprise-power-{}.toml", std::process::id()));
         std::fs::write(&path, "[power]\nbattery_low = 10\n").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = PowerApp { path: path.clone(), snapshots: Some(rx), ..PowerApp::default() };
+        let (app, sent) = low_on_battery();
+        let mut power = app.power.clone();
+        power.battery.as_mut().unwrap().percent = 40;
+        let mut app = PowerApp { path: path.clone(), snapshots: Some(rx), ..app };
         app.reload_settings();
         std::fs::write(&path, "[power]\nbattery_low = 50\n").unwrap();
-        tx.send(Power {
-            available: true,
-            on_battery: true,
-            battery: Some(Battery { state: State::Discharging, percent: 40, ..Battery::default() }),
-            ..Power::default()
-        })
-        .unwrap();
+        tx.send(power).unwrap();
         app.wake();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(app.settings.battery_low, 50);
-        assert_ne!(app.alarms, alarms::Alarms::default(), "the low alarm fired");
+        assert_eq!(sent.urgencies(), [("Low battery".to_string(), true)]);
     }
 
     #[test]
