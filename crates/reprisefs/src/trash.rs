@@ -48,12 +48,11 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
     trash_at(root, &path, id)
 }
 
-/// Whether `path` sits on the same file system as the trash at `root`, so
-/// trashing it is a rename. Anything else has no Recycle Bin and is
-/// deleted for good: moving it would copy it whole into the home trash.
-/// `root` need not exist yet; its nearest existing ancestor stands in,
-/// with links followed. A `path` that cannot be looked at counts as
-/// recyclable, so trashing it reports the real error.
+/// Whether `path` sits on the same file system as the trash at `root`, so trashing it is a rename.
+/// Anything else has no Recycle Bin and is deleted for good: moving it would copy it whole into the
+/// home trash. `root` need not exist yet; its nearest existing ancestor stands in, with links
+/// followed. A `path` that cannot be looked at counts as recyclable, so trashing it reports the
+/// real error.
 pub fn recyclable_in(root: &Path, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(item) = std::fs::symlink_metadata(path) else {
@@ -116,14 +115,12 @@ pub(crate) fn no_trash() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, tr!("no-trash"))
 }
 
-/// Every trash a session uses: the home trash, and the one each other
-/// mounted drive keeps at its top. A path goes to the home trash when it
-/// is on the home trash's drive, else to its own drive's
-/// `$topdir/.Trash/$uid` (when `.Trash` is a real folder with the sticky
-/// bit) or `$topdir/.Trash-$uid`. A drive where neither can be made (read
-/// only, a FAT drive mounted for another user), one [`Bins::roots`] never
-/// lists (a network share, gvfs's FUSE mount) and one that reports no size
-/// have no Recycle Bin.
+/// Every trash a session uses: the home trash, and the one each other mounted drive keeps at its
+/// top. A path goes to the home trash when it is on the home trash's drive, else to its own drive's
+/// `$topdir/.Trash/$uid` (when `.Trash` is a real folder with the sticky bit) or
+/// `$topdir/.Trash-$uid`. A drive where neither can be made (read only, a FAT drive mounted for
+/// another user), one [`Bins::roots`] never lists (a network share, gvfs's FUSE mount) and one that
+/// reports no size have no Recycle Bin.
 #[derive(Clone, Debug)]
 pub struct Bins {
     pub home: PathBuf,
@@ -258,10 +255,9 @@ impl Bins {
             .map(PathBuf::as_path)
     }
 
-    /// The trash deleting `path` uses, made first when `make`: the home
-    /// trash for a path on its drive, else the drive's own. `None` when
-    /// that drive has none and none can be made. Without `make` nothing on
-    /// disk changes: a trash that would be made counts when its folder is
+    /// The trash deleting `path` uses, made first when `make`: the home trash for a path on its
+    /// drive, else the drive's own. `None` when that drive has none and none can be made. Without
+    /// `make` nothing on disk changes: a trash that would be made counts when its folder is
     /// writable.
     pub fn bin_for(&self, path: &Path, make: bool) -> Option<PathBuf> {
         self.bin_at(&real(path).ok()?, make)
@@ -269,8 +265,7 @@ impl Bins {
 
     /// [`Bins::bin_for`] of `real`, a path whose folder's links are resolved ([`real`]).
     fn bin_at(&self, real: &Path, make: bool) -> Option<PathBuf> {
-        // By the folder holding it: a mount point itself is an entry on
-        // the drive below.
+        // By the folder holding it: a mount point itself is an entry on the drive below.
         let top = self.topdir(real.parent().unwrap_or(real));
         if top == self.home_top() {
             return Some(self.home.clone());
@@ -407,10 +402,9 @@ impl Bins {
         if make { create_bin(&own).ok().map(|()| own) } else { writable(top).then_some(own) }
     }
 
-    /// Whether deleting `path` can move it into a trash: its drive has one
-    /// or can make one, and the move is a rename. A `path` that cannot be
-    /// looked at counts as recyclable, so trashing it reports the real
-    /// error.
+    /// Whether deleting `path` can move it into a trash: its drive has one or can make one, and the
+    /// move is a rename. A `path` that cannot be looked at counts as recyclable, so trashing it
+    /// reports the real error.
     pub fn recyclable(&self, path: &Path) -> bool {
         if std::fs::symlink_metadata(path).is_err() {
             return true;
@@ -778,12 +772,10 @@ impl Counted {
         })
     }
 
-    /// How many items it lists.
     pub fn count(&self) -> usize {
         self.bins.iter().map(|bin| bin.items.len()).sum()
     }
 
-    /// How many of them are hidden files.
     fn hidden(&self) -> usize {
         self.bins.iter().map(|bin| bin.hidden).sum()
     }
@@ -944,9 +936,8 @@ fn take_into(
     })
 }
 
-/// `path` made absolute with its folder's links resolved and its own name
-/// kept: where it really is, without following a link that `path` itself
-/// is.
+/// `path` made absolute with its folder's links resolved and its own name kept: where it really is,
+/// without following a link that `path` itself is.
 fn real(path: &Path) -> io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
     match (path.parent(), path.file_name()) {
@@ -990,9 +981,8 @@ fn create_bin(root: &Path) -> io::Result<()> {
     std::fs::DirBuilder::new().mode(0o700).create(root)
 }
 
-/// The drive top a trash at `root` records paths against: the folder
-/// holding `.Trash-$uid`, or the one holding `.Trash/$uid`. `None` for
-/// any other trash: the home trash records absolute paths.
+/// The drive top a trash at `root` records paths against: the folder holding `.Trash-$uid`, or the
+/// one holding `.Trash/$uid`. `None` for any other trash: the home trash records absolute paths.
 pub(crate) fn topdir_of(root: &Path) -> Option<&Path> {
     let parent = root.parent()?;
     if root.file_name()?.as_bytes().starts_with(b".Trash-") {
@@ -1057,11 +1047,9 @@ fn sync_records(t: &Trashed) -> io::Result<()> {
     crate::ops::sync_each(&[t.info.parent().unwrap_or(&t.info).to_path_buf()])
 }
 
-/// The trashed item at `files`, an entry of a trash's `files/`, with the
-/// original path and deletion date its `info/NAME.trashinfo` records.
-/// Fails with `NotFound` when there is no info file, and `InvalidData`
-/// when it names no absolute path, or for a drive's trash a path off that
-/// drive.
+/// The trashed item at `files`, an entry of a trash's `files/`, with the original path and deletion
+/// date its `info/NAME.trashinfo` records. Fails with `NotFound` when there is no info file, and
+/// `InvalidData` when it names no absolute path, or for a drive's trash a path off that drive.
 pub fn trashed(files: &Path) -> io::Result<Trashed> {
     let info = info_path(files)?;
     let root = bin_root(files)?;
@@ -1073,8 +1061,7 @@ pub fn trashed(files: &Path) -> io::Result<Trashed> {
             }
             _ => e,
         })?;
-    // A relative record is against the drive's top, or for the home
-    // trash the folder holding it.
+    // A relative record is against the drive's top, or for the home trash the folder holding it.
     let top = topdir_of(root);
     let original = original_path(&body, top.or(root.parent())).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, tr!("restore-record-unreadable"))
@@ -1121,10 +1108,9 @@ fn info_value<'a>(body: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// The `Path=` key of a `.trashinfo` body's `[Trash Info]` group,
-/// decoded. A relative one is resolved against `base`, the folder the
-/// trash sits in (a drive's top for a drive trash). `None` when it is
-/// missing, or relative with no `base` or with a `..` in it.
+/// The `Path=` key of a `.trashinfo` body's `[Trash Info]` group, decoded. A relative one is
+/// resolved against `base`, the folder the trash sits in (a drive's top for a drive trash). `None`
+/// when it is missing, or relative with no `base` or with a `..` in it.
 pub fn original_path(body: &str, base: Option<&Path>) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     let v = info_value(body, "Path")?;
@@ -1139,9 +1125,8 @@ pub fn original_path(body: &str, base: Option<&Path>) -> Option<PathBuf> {
     base.map(|b| b.join(path))
 }
 
-/// The `DeletionDate=` key of a `.trashinfo` body's `[Trash Info]` group,
-/// `YYYY-MM-DDThh:mm:ss` in local time, as epoch seconds. `None` when it
-/// is missing or not in that form.
+/// The `DeletionDate=` key of a `.trashinfo` body's `[Trash Info]` group, `YYYY-MM-DDThh:mm:ss` in
+/// local time, as epoch seconds. `None` when it is missing or not in that form.
 pub fn deletion_date(body: &str) -> Option<i64> {
     let v = info_value(body, "DeletionDate")?.as_bytes();
     let shaped = v.len() == 19
@@ -1165,11 +1150,10 @@ pub fn deletion_date(body: &str) -> Option<i64> {
     (when != -1).then_some(when)
 }
 
-/// Check that the item at `files` (an entry of a trash's `files/`) is
-/// still the one `expected` records, as it was listed: the same original
-/// path and deletion date, or, for `None`, still no readable record. An
-/// action picked on a listing so never lands on an item that has taken
-/// the name since. Fails with `Other` on a mismatch.
+/// Check that the item at `files` (an entry of a trash's `files/`) is still the one `expected`
+/// records, as it was listed: the same original path and deletion date, or, for `None`, still no
+/// readable record. An action picked on a listing so never lands on an item that has taken the name
+/// since. Fails with `Other` on a mismatch.
 pub fn check_listed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> {
     if trashed(files).ok().as_ref() == expected {
         Ok(())
@@ -1778,9 +1762,8 @@ fn candidates(name: &str) -> impl Iterator<Item = String> {
     stems(std::ffi::OsStr::new(name)).map(|c| c.to_string_lossy().into_owned())
 }
 
-/// The freedesktop-style names to try for `name`, in order: `x.txt`,
-/// then `x.2.txt`, `x.3.txt`... (no extension: `x`, `x.2`, `x.3`...), each cut so its
-/// [`info_name`] fits `NAME_MAX`.
+/// The freedesktop-style names to try for `name`, in order: `x.txt`, then `x.2.txt`, `x.3.txt`...
+/// (no extension: `x`, `x.2`, `x.3`...), each cut so its [`info_name`] fits `NAME_MAX`.
 pub(crate) fn stems(name: &std::ffi::OsStr) -> impl Iterator<Item = std::ffi::OsString> {
     let max = crate::names::NAME_MAX - ".trashinfo".len();
     crate::names::numbered_within(name, |n| format!(".{n}"), max)
@@ -1801,19 +1784,17 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Res
     }
 }
 
-/// The cross-device half of `move_path`. `symlink_metadata`, not
-/// `is_dir`: a link is moved as a link, not by copying whatever tree it
-/// points at and unlinking only the link. A mount point is refused before
-/// the copy, as [`move_to_free`] refuses it before the rename, and so is a
-/// folder holding one: the remove would empty that drive. With [`Stuck::Refuse`], so is an original
-/// that could not be removed after the copy ([`crate::ops::refuse_stuck_move`]).
-/// The copy is built and flushed under a hidden part name, then renamed to `to`
-/// ([`crate::ops::land_part`]): `stop` set by then, or a failed flush, removes only
-/// the part and keeps `from`. The original then loses only what was copied as the copy read it
-/// ([`crate::ops::erase_made`]): an entry the host skipped, one changed since, and one that cannot
-/// be removed stay, with the folders holding them. Once the copy has landed the move no longer
-/// fails: what stayed at `from` is in the [`LeftOut`] it returns. A link says `says` at `to`, or
-/// else what it says now.
+/// The cross-device half of `move_path`. `symlink_metadata`, not `is_dir`: a link is moved as a
+/// link, not by copying whatever tree it points at and unlinking only the link. A mount point is
+/// refused before the copy, as [`move_to_free`] refuses it before the rename, and so is a folder
+/// holding one: the remove would empty that drive. With [`Stuck::Refuse`], so is an original that
+/// could not be removed after the copy ([`crate::ops::refuse_stuck_move`]). The copy is built and
+/// flushed under a hidden part name, then renamed to `to` ([`crate::ops::land_part`]): `stop` set
+/// by then, or a failed flush, removes only the part and keeps `from`. The original then loses only
+/// what was copied as the copy read it ([`crate::ops::erase_made`]): an entry the host skipped, one
+/// changed since, and one that cannot be removed stay, with the folders holding them. Once the copy
+/// has landed the move no longer fails: what stayed at `from` is in the [`LeftOut`] it returns. A
+/// link says `says` at `to`, or else what it says now.
 fn copy_then_remove(
     from: &Path,
     to: &Path,
@@ -1900,9 +1881,8 @@ pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// [`move_to_free`], whose copy to another file system is stopped by `stop` as
-/// [`copy_then_remove`] stops it.
-/// Returns what a copy to another drive left at `from` ([`copy_then_remove`]).
+/// [`move_to_free`], whose copy to another file system is stopped by `stop` as [`copy_then_remove`]
+/// stops it. Returns what a copy to another drive left at `from` ([`copy_then_remove`]).
 pub(crate) fn move_to_free_until(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     move_free(from, to, Some(stop), Stuck::Leave)
 }
@@ -2021,10 +2001,9 @@ fn move_free(
             None => Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("move-other-drive"))),
         },
         Some(libc::EINVAL) | Some(libc::ENOSYS) => {
-            // No RENAME_NOREPLACE here. A file or a link is linked in
-            // under the new name first, which refuses a taken name in the
-            // same step, then unlinked from the old one; a folder, which
-            // cannot be linked, is checked and renamed.
+            // No RENAME_NOREPLACE here. A file or a link is linked in under the new name first,
+            // which refuses a taken name in the same step, then unlinked from the old one; a
+            // folder, which cannot be linked, is checked and renamed.
             if !std::fs::symlink_metadata(from)?.is_dir() {
                 match std::fs::hard_link(from, to) {
                     Ok(()) => {
@@ -2759,10 +2738,9 @@ mod tests {
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
     }
 
-    /// A drive trash name that is a link is somebody else's doing: the
-    /// drive has no Recycle Bin rather than one that leads elsewhere.
     #[test]
     fn a_linked_drive_trash_is_not_used() {
+        // Such a link is somebody else's doing and may lead anywhere.
         let (t, bins, drive) = drives();
         fs::create_dir(t.path().join("away")).unwrap();
         let own = drive.join(format!(".Trash-{}", uid()));
@@ -3099,10 +3077,9 @@ mod tests {
         assert_eq!(trashed.info, root.join("info/x.2.txt.trashinfo"));
     }
 
-    /// `files/x.txt` is a dangling link with no `.trashinfo`: a check that
-    /// follows links sees the name as free, the claim does not.
     #[test]
     fn trash_in_skips_a_name_held_only_in_files_and_keeps_it() {
+        // `files/x.txt` is a dangling link: a check that follows links sees the name as free.
         let (t, root) = root();
         let src = t.file("x.txt", "mine");
         fs::create_dir_all(root.join("files")).unwrap();
@@ -3279,8 +3256,6 @@ mod tests {
         assert!(!put_b.files.exists());
     }
 
-    /// An item that took the name of the one listed is not the one the
-    /// user picked: erase and the check refuse it and leave it be.
     #[test]
     fn erase_trashed_refuses_an_item_that_is_not_the_one_listed() {
         let (t, root) = root();
@@ -3403,10 +3378,9 @@ mod tests {
         assert!(!t.path().join("x (2).txt").exists());
     }
 
-    /// A drive Restore over a file brings the item back into the folder the file left, though
-    /// another folder took that folder's name in between.
     #[test]
     fn a_drive_restore_over_a_file_lands_in_the_folder_the_file_left() {
+        // Another folder took that folder's name in between.
         let (_t, bins, drive) = drives();
         let work = drive.folder("Work");
         let src = work.file("x.txt", "old");
@@ -3474,7 +3448,6 @@ mod tests {
         assert_eq!(read(&held.files), "new");
     }
 
-    /// The name holds another item than the one the caller saw: it stays and nothing is listed.
     #[test]
     fn a_file_another_item_replaced_since_the_look_is_not_binned() {
         let (_t, bins, drive) = drives();
@@ -3497,10 +3470,9 @@ mod tests {
         assert!(names(&root.join("info")).is_empty());
     }
 
-    /// An item swapped in for the one held, after its check and before the move, goes to the bin,
-    /// is told from the held one there, and goes back under its name: nothing is listed.
     #[test]
     fn an_item_swapped_in_as_the_held_one_goes_to_the_bin_comes_back() {
+        // The swap comes after the check and before the move.
         let (_t, bins, drive) = drives();
         let src = drive.join("x.txt");
         let aside = drive.join("aside.txt");
@@ -3560,10 +3532,9 @@ mod tests {
         assert_eq!(fs::read_dir(root.join("files")).unwrap().count(), 0);
     }
 
-    /// A folder restored onto a folder merges: a file answered Yes goes to the bin before the one
-    /// coming in takes its name; a file not answered Yes stays in the bin inside the folder.
     #[test]
     fn restore_over_a_folder_merges_sending_each_replaced_file_to_the_bin() {
+        // A file not answered Yes stays in the bin inside the folder.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let dir = t.folder("D");
@@ -3664,9 +3635,9 @@ mod tests {
         }
     }
 
-    /// From the home bin and from a drive's: half of the files stay, as `D` holds their names.
     #[test]
     fn a_restore_merge_steps_at_each_entry_it_reads() {
+        // From the home bin and from a drive's: half of the files stay, as `D` holds their names.
         let (t, root) = root();
         let (_d, drive_bins, drive) = drives();
         let home = Bins::new(root, Vec::new());
@@ -3862,7 +3833,6 @@ mod tests {
         assert_eq!(bincap::used(&bins.home), bincap::item_size(&put.files, u64::MAX).unwrap());
     }
 
-    /// A file alone and one in a folder that merges.
     #[test]
     fn a_restore_whose_bin_refuses_the_file_in_the_way_says_that_it_is_still_there() {
         for (file, on_drive) in [("x.txt", false), ("D/x.txt", false), ("D/x.txt", true)] {
@@ -3895,9 +3865,9 @@ mod tests {
         }
     }
 
-    /// The next Delete makes the room.
     #[test]
     fn a_restore_merge_into_a_full_bin_erases_nothing() {
+        // The next Delete makes the room.
         let (t, bins, _drive, cap) = capped();
         let home = t.path().join("home");
         sparse(&home.join("old"), cap * 2 / 5);
@@ -4091,9 +4061,9 @@ mod tests {
         assert_eq!(read(&put.files.join("private/f.txt")), "x");
     }
 
-    /// A drive's trash records the path from the drive's top; the folder made again does too.
     #[test]
     fn undoing_a_whole_restore_merge_on_a_drive_lists_the_folder_as_it_was() {
+        // A drive's trash records the path from the drive's top; the folder made again does too.
         let (_t, bins, drive) = drives();
         let old = [("a.txt", "a"), ("r.txt", "old r")];
         let (dir, put, back) =
@@ -4263,10 +4233,9 @@ mod tests {
         assert_eq!(names(&bins.home.join("files")), ["D"]);
     }
 
-    /// The merge failed on `r.txt` after sending the file there to the bin, and another took its
-    /// name before it could go back.
     #[test]
     fn undoing_a_restore_merge_never_puts_a_replaced_file_over_one_that_took_its_name() {
+        // The merge failed on `r.txt` after it sent the file there to the bin.
         let (t, bins, _drive, _cap) = capped();
         let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
         let taken = |to: &Path, stop: &AtomicBool| {
@@ -4309,11 +4278,10 @@ mod tests {
         assert_eq!(read(&put.files.join("r.txt")), "old r, edited");
     }
 
-    /// One replaced file erased from the bin, the other restored from it by hand (numbered, as
-    /// the name was taken): the files that replaced them stay, so neither name is left empty.
     #[test]
     fn undoing_a_restore_merge_whose_replaced_files_left_the_bin_keeps_the_files_that_replaced_them()
      {
+        // One was erased from the bin, the other restored from it by hand under a numbered name.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let old = [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "c")];
@@ -4500,10 +4468,9 @@ mod tests {
         }
     }
 
-    /// A bin that cannot take the entry now (its records' folder read-only) keeps the step on
-    /// the history, and the next Undo puts it back.
     #[test]
     fn an_undo_of_a_restore_merge_that_fails_for_now_can_be_tried_again() {
+        // The folder of the bin's records is read-only for now.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let (_, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
@@ -4543,7 +4510,6 @@ mod tests {
         assert!(u.redo_head().is_none());
     }
 
-    /// An item put at the entry's name after the checks goes into the bin and back out again.
     #[test]
     fn undoing_a_restore_merge_moves_back_an_item_swapped_in_after_its_checks() {
         let (t, root) = root();
@@ -4564,11 +4530,10 @@ mod tests {
         assert!(names(&put.files).is_empty());
     }
 
-    /// The replaced file cannot leave the bin for now (`files` read-only) after the entry went in:
-    /// the entry comes back out, the step stays, and the next Undo puts both back.
     #[test]
     fn an_undo_of_a_restore_merge_whose_replaced_file_cannot_go_back_for_now_takes_the_entry_out_again()
      {
+        // `files` is read-only once the entry went in.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let old = [("a.txt", "a"), ("r.txt", "old r"), ("s.txt", "old s")];
@@ -4604,10 +4569,9 @@ mod tests {
         assert_eq!(names(&files), ["D"]);
     }
 
-    /// A folder above the merged one swapped for a link to a folder on the same drive that holds
-    /// the same names: the Undo moves nothing through it.
     #[test]
     fn undoing_a_drive_restore_merge_follows_no_link_above_its_folder() {
+        // The link leads to a folder on the same drive that holds the same names.
         let (_t, bins, drive) = drives();
         let work = drive.join("Work");
         let old = [("a.txt", "a"), ("r.txt", "old r")];
@@ -4657,9 +4621,9 @@ mod tests {
         }
     }
 
-    /// The drive's top goes as an unmount takes it, and comes back.
     #[test]
     fn an_undo_of_a_restore_merge_while_its_drive_is_away_stays_to_try_again() {
+        // The drive's top goes as an unmount takes it, and comes back.
         let (t, bins, drive) = drives();
         let old = [("a.txt", "a"), ("r.txt", "old r")];
         let (dir, put, back) =
@@ -4682,9 +4646,9 @@ mod tests {
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
     }
 
-    /// A bind mount's top shares its parent's device, and an idle automount's top has autofs's.
     #[test]
     fn a_drive_is_away_by_the_mount_table_at_its_top() {
+        // A bind mount's top shares its parent's device; an idle automount's top has autofs's.
         let t = tempfile::tempdir().unwrap();
         let top = t.folder("drive");
         let root = top.join(".Trash-1000");
@@ -4700,10 +4664,9 @@ mod tests {
         assert!(!away(""), "a trash still reached");
     }
 
-    /// The file coming in cannot leave its read-only bin folder, so the replaced file comes back
-    /// from the bin, which moves its ctime; the Retry once the folder opens puts it over that file.
     #[test]
     fn a_retry_after_a_restore_merge_took_a_file_back_replaces_it() {
+        // The way back from the bin moves the ctime of the replaced file.
         for on_drive in [false, true] {
             let (t, bins, drive) = drives();
             let dir = match on_drive {
@@ -4742,9 +4705,9 @@ mod tests {
         }
     }
 
-    /// The bin folder kept a skipped file, and was made read-only after the Restore.
     #[test]
     fn undoing_a_restore_merge_moves_back_into_a_bin_folder_made_read_only_since() {
+        // The bin folder kept a skipped file, and was made read-only after the Restore.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let old = [("a.txt", "a"), ("s.txt", "old s")];
@@ -4776,10 +4739,9 @@ mod tests {
         assert!(!root.exists());
     }
 
-    /// The bin folder was read-only when the merge took its subfolders' files, and was emptied
-    /// from the bin since: it is made again read-only, with each subfolder made inside it.
     #[test]
     fn undoing_a_restore_merge_makes_folders_again_inside_a_read_only_one() {
+        // The folder left the bin since: it is made again read-only, its subfolders in it.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let dir = t.path().join("D");
@@ -4816,9 +4778,9 @@ mod tests {
         assert!(names(&dir.join("sub")).is_empty() && names(&dir.join("sub2")).is_empty());
     }
 
-    /// A tool that writes no deletion date listed the folder; the merge left part of it there.
     #[test]
     fn undoing_a_restore_merge_goes_back_into_its_folder_listed_without_a_date() {
+        // A tool that writes no deletion date listed the folder; the merge left part of it there.
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
         let dir = t.folder("D");
@@ -4943,7 +4905,6 @@ mod tests {
         assert!(!root.join("directorysizes").exists());
     }
 
-    /// Each bin's list is its own, and a bin that came since is in none.
     #[test]
     fn a_count_of_several_bins_erases_those_items_and_no_bin_that_came_later() {
         let t = tempfile::tempdir().unwrap();
@@ -4975,9 +4936,9 @@ mod tests {
         assert_eq!(names(&bin(&mounts[1]).join("files")), ["plugged in"]);
     }
 
-    /// What a pulled stick held is still in its bin, so its Undo has to stay too.
     #[test]
     fn a_drive_that_went_fails_the_erase_of_what_it_holds() {
+        // What a pulled stick held is still in its bin, so its Undo has to stay too.
         let (t, bins, drive) = drives();
         let x = drive.file("x.txt", "x");
         let put = bins.trash(&x, None).unwrap();
@@ -5078,7 +5039,6 @@ mod tests {
         );
     }
 
-    /// What it reports as gone is gone, and what it does not is there, however it ends.
     #[test]
     fn an_empty_that_fails_or_is_cancelled_tells_what_went() {
         let (t, root) = root();
@@ -5150,9 +5110,9 @@ mod tests {
         assert_eq!(fs::read_dir(root.join("info")).unwrap().count(), 3);
     }
 
-    /// A delete makes the record first, then moves its item in.
     #[test]
     fn an_empty_takes_an_old_record_without_an_item_and_leaves_that_of_a_delete_on_its_way() {
+        // A delete makes the record first, then moves its item in.
         let (t, root) = root();
         for name in ["a", "lost"] {
             fs::write(t.path().join(name), "x").unwrap();
@@ -5173,9 +5133,9 @@ mod tests {
         assert_eq!(names(&root.join("info")), ["early.trashinfo", "late.trashinfo"]);
     }
 
-    /// The new item may have the old one's inode number and even its date to the second.
     #[test]
     fn an_empty_leaves_the_same_file_deleted_again_and_one_that_took_an_unrecorded_items_name() {
+        // The new item may have the old one's inode number and even its date to the second.
         let (t, root) = root();
         let a = t.file("a", "x");
         let first = trash_in(&root, &a).unwrap();
@@ -5238,8 +5198,7 @@ mod tests {
         assert_eq!(percent_decode("x%2Fy%zz%4"), b"x/y%zz%4");
     }
 
-    // EXDEV needs two file systems, so these tests call the cross-device
-    // fallback directly.
+    // EXDEV needs two file systems, so these tests call the cross-device fallback directly.
 
     #[test]
     fn copy_then_remove_keeps_an_existing_destination_folder() {

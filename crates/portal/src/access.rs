@@ -135,9 +135,8 @@ pub struct Output {
     pub token: Option<String>,
 }
 
-/// The icon names to try, in order: the caller's without `-symbolic`
-/// (the theme's colour icon), the caller's as sent, then the question
-/// icon.
+/// The icon names to try, in order: the caller's without `-symbolic` (the theme's colour icon), the
+/// caller's as sent, then the question icon.
 pub fn icon_names(icon: Option<&str>) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(name) = icon.filter(|n| !n.is_empty()) {

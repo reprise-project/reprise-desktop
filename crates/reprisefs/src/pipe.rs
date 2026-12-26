@@ -331,8 +331,7 @@ fn file_type(fd: BorrowedFd) -> std::io::Result<libc::mode_t> {
 }
 
 fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
-    // SAFETY: F_GETFL and F_SETFL take no pointers, and `fd` is open while
-    // borrowed.
+    // SAFETY: F_GETFL and F_SETFL take no pointers, and `fd` is open while borrowed.
     let ok = unsafe {
         let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
         flags >= 0 && libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) >= 0
@@ -382,8 +381,7 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
     let mut chunk = [0u8; 4096];
     loop {
         ready_by(fd, libc::POLLIN, deadline, "writer stalled")?;
-        // SAFETY: `chunk` is `chunk.len()` writable bytes, and `fd` is open
-        // while borrowed.
+        // SAFETY: `chunk` is `chunk.len()` writable bytes, and `fd` is open while borrowed.
         let r = unsafe {
             libc::read(fd.as_raw_fd(), chunk.as_mut_ptr() as *mut libc::c_void, chunk.len())
         };

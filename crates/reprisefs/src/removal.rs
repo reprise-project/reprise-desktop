@@ -911,9 +911,9 @@ mod tests {
         assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 4);
     }
 
-    /// A long walk is no stall for the watch while each entry moves the step count it reads.
     #[test]
     fn the_fingerprint_walk_before_an_undo_steps_at_each_entry() {
+        // A step count that stands still reads as a stall.
         let t = tempfile::tempdir().unwrap();
         let copy = t.path().join("copy");
         tree(&copy, 500);
@@ -985,9 +985,9 @@ mod tests {
         assert!(copy.exists());
     }
 
-    /// A Cancel as the new file has left its name waits for the old one to take it.
     #[test]
     fn a_cancelled_undo_leaves_no_name_empty() {
+        // A Cancel as the new file has left its name waits for the old one to take it.
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
         let bins = Bins::new(p("Trash"), Vec::new());
@@ -1033,10 +1033,9 @@ mod tests {
         assert_eq!((read("src/a"), read("dest/a")), ("".into(), "new".into()));
     }
 
-    /// An undo of a two-item move runs its steps last item first; once a step fails the rest
-    /// stops, and what is left goes back on the stack in the batch's order.
     #[test]
     fn an_undo_batch_reverses_last_first_and_leaves_what_a_failure_stopped() {
+        // What is left goes back on the stack in the batch's order.
         use crate::undo::Undoable;
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("from"), t.path().join("to"));
@@ -1184,8 +1183,6 @@ mod tests {
         }
     }
 
-    /// A restore that sent the file holding its name to the bin undoes as one step: the restored
-    /// file goes back to the bin, and the one it replaced comes back.
     #[test]
     fn undoing_a_restore_over_a_file_brings_both_back() {
         let t = tempfile::tempdir().unwrap();
@@ -1256,12 +1253,9 @@ mod tests {
         }
     }
 
-    /// A restore into a folder that refuses new entries blames that folder, also for a file that
-    /// lands beside a folder of its name there; one that fails inside a merge, in a subfolder that
-    /// refuses them, keeps the system's text, even when the folder holding the merged one refuses
-    /// new entries too.
     #[test]
     fn a_restore_blames_its_folder_only_when_the_folder_refuses_it() {
+        // A failure inside a merge keeps the system's text, whatever the outer folder refuses.
         let mode = |p: &Path, m: u32| {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
         };
@@ -1373,8 +1367,6 @@ mod tests {
         }
     }
 
-    /// A bin item restored into another folder lands there without its record, and its undo sends
-    /// it back to the bin.
     #[test]
     fn a_restore_into_a_folder_lands_there_and_undoes_into_the_bin() {
         let t = tempfile::tempdir().unwrap();
@@ -1424,8 +1416,6 @@ mod tests {
         assert_eq!(listed[0].original, moved, "back in the bin from the folder it went to");
     }
 
-    /// A restore beside the file holding its name undoes as a Restore that sends it back to the
-    /// bin and leaves that file; Redo puts it back beside it again, as a Restore.
     #[test]
     fn undoing_a_restore_beside_a_taken_name_bins_it_again_and_redo_restores_it() {
         use crate::undo::Label;
@@ -1477,10 +1467,9 @@ mod tests {
         assert_eq!(u.label(), Some(Label::Restore));
     }
 
-    /// A folder restored onto one of its name merges, here with No on `b.txt`: one Undo Restore
-    /// takes back what came in and puts back what it replaced, and the folder stays in the bin.
     #[test]
     fn a_restore_merge_records_one_undo_restore() {
+        // `b.txt` is answered No, so its folder stays in the bin.
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let dir = t.folder("D");
@@ -1540,9 +1529,9 @@ mod tests {
         assert_eq!(std::fs::read_dir(root.join("files")).unwrap().count(), 1);
     }
 
-    /// The bin is left over its cap until the next Delete makes room.
     #[test]
     fn a_restore_s_yes_answers_erase_nothing_from_a_full_bin() {
+        // The bin is left over its cap until the next Delete makes room.
         let t = tempfile::tempdir().unwrap();
         let home = t.path().join("home");
         let mut bins = Bins::new(home.join("Trash"), vec![t.path().to_path_buf()]);
@@ -1596,9 +1585,9 @@ mod tests {
         assert!(crate::bincap::used(&bins.home) <= cap);
     }
 
-    /// Two Deletes of a file each that together pass the limit, in two windows.
     #[test]
     fn a_delete_job_keeps_its_items_until_its_steps_are_in_the_history() {
+        // Two Deletes of a file each that together pass the limit, in two windows.
         let t = tempfile::tempdir().unwrap();
         let mut bins = Bins::new(t.path().join("Trash"), Vec::new());
         bins.policy.global.max_percent = 1;

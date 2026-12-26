@@ -9,9 +9,9 @@ use counting::{Counting, peak_of};
 #[global_allocator]
 static ALLOC: Counting = Counting;
 
-/// A 2 MiB `ay` next to a number decodes in under 64 KiB; one `Variant` per byte would be ~80 MiB.
 #[test]
 fn a_large_byte_array_is_skipped_without_allocating_for_it() {
+    // One `Variant` per byte would take about 80 MiB.
     let bytes = vec![7u8; 2 << 20];
     let body = (
         "application://mail.desktop",

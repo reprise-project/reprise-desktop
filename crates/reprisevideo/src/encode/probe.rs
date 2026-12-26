@@ -1,6 +1,5 @@
-//! What encodes each codec asked for, found once at start: the FFmpeg backends that open and code
-//! a test frame on the session's render node, and the stream modifiers each one's GPU maps
-//! correctly.
+//! What encodes each codec asked for, found once at start: the FFmpeg backends that open and code a
+//! test frame on the session's render node, and the stream modifiers each one's GPU maps correctly.
 
 use super::colour;
 use super::ffmpeg::Ffmpeg;

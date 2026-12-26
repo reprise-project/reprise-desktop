@@ -12,16 +12,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// A browser's link: `url\ntitle` pairs, in UTF-16 from Firefox and
-/// Chromium.
+/// A browser's link: `url\ntitle` pairs, in UTF-16 from Firefox and Chromium.
 pub const MOZ_URL: &str = "text/x-moz-url";
 /// One URI per line (`\r\n`-terminated), `#` lines are comments.
 pub const URI_LIST: &str = "text/uri-list";
 pub const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
-/// Offered, never sent, by a drag whose URI list names the files
-/// themselves: Reprise's own drags, and every drag the compositor sees a
-/// program outside a sandbox start (it takes the mime off a sandboxed
-/// program's drag).
+/// Offered, never sent, by a drag whose URI list names the files themselves: Reprise's own drags,
+/// and every drag the compositor sees a program outside a sandbox start (it takes the mime off a
+/// sandboxed program's drag).
 pub const HOST_FILES: &str = "application/x-reprise-host-files";
 /// Offered, never sent, by every drag and clipboard selection the compositor sees a sandboxed
 /// program make (it takes the mime off any other program's): its file list names host files

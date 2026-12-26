@@ -227,9 +227,9 @@ fn edits_keep_the_rest_of_the_list() {
     assert_eq!(without_default("", "text/plain"), "");
 }
 
-/// A stat would hang on a dead mount: even a folder by that name opens as a file.
 #[test]
 fn open_file_asks_the_file_system_nothing() {
+    // A stat would hang on a dead mount: even a folder by that name opens as a file.
     let dir = tempfile::tempdir().unwrap();
     let viewer =
         AppEntry { exec_line: "viewer %F".into(), ..app("viewer.desktop", &["image/svg+xml"]) };
@@ -1094,9 +1094,9 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// In a sticky folder only the owner of the file or the folder renames it.
 #[test]
 fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
+    // In a sticky folder only the owner of the file or the folder renames it.
     let me = rustix::process::geteuid().as_raw();
     let t = tempfile::tempdir().unwrap();
     let file = t.file("a.txt", "x");
@@ -1475,9 +1475,9 @@ fn times_name_today_and_carry_seconds() {
     assert!(old.starts_with(&format!("{long}, ")), "{old} is the locale's {long}");
 }
 
-/// Among another language's month names the weekday stays.
 #[test]
 fn today_stands_for_the_weekday_only_in_the_dates_own_language() {
+    // Among another language's month names the weekday stays.
     let now = now_secs();
     let long = crate::locale::long_date(&crate::locale::localtime(now));
     let english = long_date_in(now, now, false, true, "C.UTF-8");

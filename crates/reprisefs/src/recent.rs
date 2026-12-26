@@ -629,8 +629,7 @@ mod tests {
         // By Name: the recorded exec's program differs from the entry's.
         assert_eq!(recent.for_app(10, &eog), [both, pic]);
         assert!(recent.for_app(10, &entry("Terminal", "foot")).is_empty());
-        // `env`, `flatpak run` and a quoted path with spaces name the
-        // program they run.
+        // `env`, `flatpak run` and a quoted path with spaces name the program they run.
         let wrapped = |exec: &str| used_by_app("", exec, &gedit);
         assert!(wrapped("'env LANG=C GTK_THEME=x gedit %u'"));
         assert!(wrapped("'/usr/bin/env -i PATH=/bin /usr/bin/gedit'"));

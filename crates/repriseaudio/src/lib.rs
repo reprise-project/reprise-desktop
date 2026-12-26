@@ -1472,9 +1472,9 @@ mod tests {
         assert_eq!(once.snapshot().sinks, sinks);
     }
 
-    /// Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going.
     #[test]
     fn a_resync_lands_while_the_stream_reports_the_one_shot_client() {
+        // Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going.
         let full = json(DUMP);
         let partial: Vec<&Value> = (full.as_array().unwrap().iter())
             .filter(|o| o["info"]["props"]["media.class"] != "Audio/Sink")
@@ -1666,9 +1666,9 @@ mod tests {
         let _ = std::fs::remove_file(&script);
     }
 
-    /// As PipeWire 1.6 reports `pw-metadata -d 0 default.configured.audio.sink`.
     #[test]
     fn a_deleted_metadata_key_goes_once_the_object_is_read_again() {
+        // As PipeWire 1.6 reports `pw-metadata -d 0 default.configured.audio.sink`.
         let monitor =
             concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump-m-deleted-key.json");
         let fresh =
@@ -2312,9 +2312,9 @@ mod tests {
         assert!(store.snapshot().cards[0].off);
     }
 
-    /// Active routes as pw-dump of PipeWire 1.6.12 lists them, cut to the port.
     #[test]
     fn a_card_playing_through_hdmi_is_on_a_screen() {
+        // Active routes as pw-dump of PipeWire 1.6.12 lists them, cut to the port.
         for (screen, info) in [
             (
                 true,
@@ -2606,9 +2606,9 @@ mod tests {
         assert_eq!(labels, ["Audacious", "zoom"]);
     }
 
-    /// Serials arrive as numbers or strings.
     #[test]
     fn a_streams_target_object_names_its_sink() {
+        // Serials arrive as numbers or strings.
         let mut store = loaded();
         let props = r#""application.name": "Game""#;
         store.apply(&json(&format!(

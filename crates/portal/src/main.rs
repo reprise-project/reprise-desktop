@@ -115,17 +115,15 @@ pub(crate) fn owned<'a>(v: impl Into<Variant<'a>>) -> OwnedVariant {
     v.into().try_to_owned().expect("no file descriptor")
 }
 
-/// Casts start and stop one at a time: a client that shares again right
-/// after closing would otherwise open the new capture session while the old
-/// one is still stopping, and a compositor that renders an initial frame
-/// only for the first session on a source would leave the new one waiting
-/// for damage a static window never produces. Held inside the blocking pool
-/// only, never across an await.
+/// Casts start and stop one at a time: a client that shares again right after closing would
+/// otherwise open the new capture session while the old one is still stopping, and a compositor
+/// that renders an initial frame only for the first session on a source would leave the new one
+/// waiting for damage a static window never produces. Held inside the blocking pool only, never
+/// across an await.
 static CAST_TURN: Mutex<()> = Mutex::new(());
 
-/// Stop casts off the executor: `Cast::stop` joins the capture
-/// thread, which can wait a frame and PipeWire's teardown. Every path
-/// that ends a cast comes through here so none of them stalls zbus.
+/// Stop casts off the executor: `Cast::stop` joins the capture thread, which can wait a frame and
+/// PipeWire's teardown. Every path that ends a cast comes through here so none of them stalls zbus.
 async fn stop_casts(casts: Vec<Cast>) {
     if casts.is_empty() {
         return;
@@ -137,8 +135,7 @@ async fn stop_casts(casts: Vec<Cast>) {
     .await;
 }
 
-/// The unique bus name a call came from; empty off a bus, which no
-/// NameOwnerChanged ever names.
+/// The unique bus name a call came from; empty off a bus, which no NameOwnerChanged ever names.
 pub(crate) fn sender(hdr: &zbus::message::Header<'_>) -> String {
     hdr.sender().map(|s| s.to_string()).unwrap_or_default()
 }
@@ -392,10 +389,9 @@ impl Frontend {
         lock(&self.owner).as_deref() == Some(name)
     }
 
-    /// AccessDenied unless the call came from xdg-desktop-portal: app ids,
-    /// restore data and handles are taken on its word only. The owner of
-    /// `FRONTEND` must also run outside any sandbox, since a sandboxed app
-    /// may hold that name while xdg-desktop-portal does not.
+    /// AccessDenied unless the call came from xdg-desktop-portal: app ids, restore data and handles
+    /// are taken on its word only. The owner of `FRONTEND` must also run outside any sandbox, since
+    /// a sandboxed app may hold that name while xdg-desktop-portal does not.
     pub(crate) async fn check(&self, hdr: &zbus::message::Header<'_>) -> zbus::fdo::Result<Caller> {
         let cached = lock(&self.owner).clone();
         let sender = hdr.sender().map(|s| s.as_str());
@@ -469,9 +465,8 @@ fn check_frontend(sender: Option<&str>, owner: Option<&str>) -> zbus::fdo::Resul
     }
 }
 
-/// End a session already taken out of the map: cancel its dialog, stop
-/// its cast, signal `Closed` and take its object off the bus. The EIS
-/// client and the capture object go with `data`.
+/// End a session already taken out of the map: cancel its dialog, stop its cast, signal `Closed`
+/// and take its object off the bus. The EIS client and the capture object go with `data`.
 pub(crate) async fn end_session(conn: &zbus::Connection, key: &str, data: Option<SessionData>) {
     if let Some(mut s) = data {
         for c in s.picking.drain(..) {
@@ -808,7 +803,6 @@ struct CastState {
     casts: Vec<Cast>,
 }
 
-/// What a restore token names.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Restore {
     /// A picture Remember was ticked for, and its grant's id in [`grants::Grants`].
@@ -1506,12 +1500,10 @@ fn stream_for(
     (node, StreamProps { position, size, source_type, mapping_id, pipewire_serial: serial })
 }
 
-/// Wait for cast `node_id` under `key` to end and, if the session still holds
-/// it (the compositor stopped it, not a Close from the frontend),
-/// close the session the way `Session::close` would: signal `Closed`
-/// and take the object off the bus. The share it went on with ends too.
-/// A Close from the frontend removes the session first, so the thread's end
-/// then finds nothing to do.
+/// Wait for cast `node_id` under `key` to end and, if the session still holds it (the compositor
+/// stopped it, not a Close from the frontend), close the session the way `Session::close` would:
+/// signal `Closed` and take the object off the bus. The share it went on with ends too. A Close
+/// from the frontend removes the session first, so the thread's end then finds nothing to do.
 async fn cast_ended(
     conn: zbus::Connection,
     sessions: Sessions,
@@ -1588,9 +1580,8 @@ async fn follow_stops(
     }
 }
 
-/// The cursor mode to capture with: metadata only for an output (a
-/// window has no cursor session; it falls back to hidden, which is what
-/// the mode shows without a cursor session).
+/// The cursor mode to capture with: metadata only for an output (a window has no cursor session; it
+/// falls back to hidden, which is what the mode shows without a cursor session).
 fn cursor_mode_for(requested: u32, target: &Target) -> cast::CursorMode {
     if requested & CURSOR_METADATA != 0 && matches!(target, Target::Output(_)) {
         cast::CursorMode::Metadata
@@ -1753,9 +1744,8 @@ fn choose(
 }
 
 /// [`every_screen`] for [`Pick::All`], the named outputs for [`Pick::Remote`], every output for
-/// [`Pick::Recorder`]; for [`Pick::Ask`] a
-/// remembered target still there, else what `dialog` picks from the share dialog's rows. None
-/// when the dialog is cancelled.
+/// [`Pick::Recorder`]; for [`Pick::Ask`] a remembered target still there, else what `dialog` picks
+/// from the share dialog's rows. None when the dialog is cancelled.
 fn choose_from(
     pick: Pick,
     types: u32,

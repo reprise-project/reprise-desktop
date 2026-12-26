@@ -373,9 +373,9 @@ fn budget_tree(body: &str) -> resvg::usvg::Tree {
 
 const SHAPE: &str = r##"<rect width="14" height="14" fill="#f00"/>"##;
 
-/// Stock icons blur a shadow and fade a layer or two.
 #[test]
 fn an_icon_with_a_blur_and_a_faded_layer_draws_at_its_size() {
+    // Stock icons blur a shadow and fade a layer or two.
     let icon = budget_tree(&format!(
         r##"<filter id="f"><feGaussianBlur stdDeviation="1"/></filter><g filter="url(#f)">{SHAPE}</g><g opacity=".5">{SHAPE}</g>"##
     ));
@@ -383,9 +383,9 @@ fn an_icon_with_a_blur_and_a_faded_layer_draws_at_its_size() {
     assert_eq!(svg_side(&icon, true, 256, SVG_MAX_WORK), Ok(256));
 }
 
-/// Each takes a large part of a second to draw at its size without the budget.
 #[test]
 fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
+    // Each takes a large part of a second to draw at its size without the budget.
     let blurs = budget_tree(&format!(
         r##"<filter id="f">{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
         r#"<feGaussianBlur stdDeviation="4"/>"#.repeat(1024)
@@ -449,9 +449,9 @@ fn an_svgs_own_size_changes_neither_what_it_draws_nor_what_it_may_cost() {
     assert!(side("4096", 512).is_err(), "still past the budget");
 }
 
-/// Each group draws into a layer of its own, and its clip path into two more pixmaps.
 #[test]
 fn an_svg_of_two_hundred_clipped_layers_draws_smaller_at_96_px() {
+    // Each group draws into a layer of its own, and its clip path into two more pixmaps.
     let groups = (0..200).map(|i| {
         format!(
             r##"<clipPath id="k{i}"><circle cx="8" cy="8" r="7.5"/></clipPath><g opacity=".95" clip-path="url(#k{i})"><rect width="16" height="16" fill="#0a0"/></g>"##
@@ -487,10 +487,9 @@ fn shadowed_tree() -> resvg::usvg::Tree {
     resvg::usvg::Tree::from_str(svg, &Default::default(), &Default::default()).unwrap()
 }
 
-/// Each primitive is priced by its kind: the shadow's offset and flood cost a few percent of its
-/// blur.
 #[test]
 fn a_shadow_over_a_wide_region_draws_at_its_size_up_to_256_px() {
+    // A shadow's offset and flood cost a few percent of its blur.
     let shadowed = shadowed_tree();
     for px in [16, 24, 32, 48, 96, 128, 256] {
         assert_eq!(svg_side(&shadowed, true, px, SVG_MAX_WORK), Ok(px));
@@ -543,11 +542,9 @@ fn column_blur_tree(transform: &str, deviation: &str) -> resvg::usvg::Tree {
     ))
 }
 
-/// A blur halving one axis passes over every row of the other at each level, down and back up:
-/// over a column 1 px wide that costs far more than its pixels, and under a steep skew the
-/// column's rows reach past the budget and its padded halved images past the pixmap cap.
 #[test]
 fn a_one_axis_blur_over_a_narrow_column_is_priced_per_row_and_level() {
+    // Such a blur passes over every row of the other axis at each level, down and back up.
     let blur = |deviation: &str| least_budget(&column_blur_tree("skewX(0)", deviation), 48);
     let (unhalved, halved) = (blur("2 0"), blur("1e11 0"));
     assert!(halved > 5.0 * unhalved, "36 halvings priced at {halved}, none at {unhalved}");
@@ -582,9 +579,9 @@ fn a_filter_row_is_priced_in_whole_chunks_of_8_pixels() {
     assert!(nine > 1.2 * eight, "{nine} against {eight}");
 }
 
-/// The price grows with the square of the inputs until the pieces are single pixels.
 #[test]
 fn a_merge_is_priced_per_piece_its_inputs_split_a_row_into() {
+    // The price grows with the square of the inputs until the pieces are single pixels.
     let merge = |n: usize| {
         let tree = budget_tree(&format!(
             r##"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><feMerge>{}</feMerge></filter><g filter="url(#f)">{SHAPE}</g>"##,
@@ -693,18 +690,18 @@ impl Region {
     }
 }
 
-/// The method behind the work weights in lib.rs. Each case is drawn 64 and 256 px square with its
-/// primitive (or element) once and 17 times over (5 over a wide region, within the pixmap cap); the
-/// CPU time of the copies past the first, per region pixel or path, is printed next to the price's
-/// work and their ratio. A primitive chains onto the copy before (`{i}` and `{p}` name the results;
-/// one without an input feeds an arithmetic composite of it), since filtra skips a result no
-/// primitive reads.
-///
-/// `REPRISE_PRICE_CASE=<part of a name> cargo test --profile vm -p reprisesvg --lib
-/// svg_price_timings -- --ignored --nocapture`
 #[test]
 #[ignore = "timing, run by hand"]
 fn svg_price_timings() {
+    // The method behind the work weights in lib.rs. Each case is drawn 64 and 256 px square with its
+    // primitive (or element) once and 17 times over (5 over a wide region, within the pixmap cap); the
+    // CPU time of the copies past the first, per region pixel or path, is printed next to the price's
+    // work and their ratio. A primitive chains onto the copy before (`{i}` and `{p}` name the results;
+    // one without an input feeds an arithmetic composite of it), since filtra skips a result no
+    // primitive reads.
+    //
+    // `REPRISE_PRICE_CASE=<part of a name> cargo test --profile vm -p reprisesvg --lib
+    // svg_price_timings -- --ignored --nocapture`
     type Make = Box<dyn Fn(u32, usize) -> String>;
     let svg = |w: u32, defs: &str, body: &str| {
         format!(
@@ -1077,10 +1074,9 @@ fn wide_region() -> (resvg::tiny_skia::IntRect, resvg::tiny_skia::Rect) {
     (bound, Rect::from_xywh(-1e5, -1e5, 2e5, 2e5).unwrap())
 }
 
-/// resvg stretches a skewed filtered group's layer bound by about tan(angle) each way: at 89.5
-/// degrees a 16 px icon asks for a layer 9000 px a side.
 #[test]
 fn a_steeply_skewed_filter_region_draws_smaller_or_is_refused() {
+    // resvg stretches a skewed group's layer by about tan(angle) each way: 9000 px at 89.5 deg.
     assert_eq!(svg_side(&wide_filter_tree("skewX(0)"), true, 16, SVG_MAX_WORK), Ok(16));
     for angle in [88.0, 89.0, 89.5, 89.99, 89.9999] {
         let tree = wide_filter_tree(&format!("skewX({angle})"));
@@ -1096,10 +1092,9 @@ fn a_steeply_skewed_filter_region_draws_smaller_or_is_refused() {
     assert!(drawn(svg.as_bytes(), 16, true).is_none());
 }
 
-/// The price also never falls as a skew steepens, so no angle between two priced ones slips
-/// through.
 #[test]
 fn a_skewed_or_rotated_filter_region_is_priced_at_least_at_the_layer_resvg_draws() {
+    // The price never falls as a skew steepens, so no angle between two priced ones slips by.
     let (bound, region) = wide_region();
     let covers = |transform: &str, ts: Transform| {
         let price = least_budget(&wide_filter_tree(transform), 16);
@@ -1131,9 +1126,9 @@ fn a_skewed_or_rotated_filter_region_is_priced_at_least_at_the_layer_resvg_draws
     }
 }
 
-/// A skewed filtered group inside another stretches the bound again.
 #[test]
 fn nested_skewed_filter_regions_are_priced_at_least_at_the_layers_resvg_draws() {
+    // A skewed filtered group inside another stretches the bound again.
     let (bound, region) = wide_region();
     for angle in [10.0f32, 30.0, 45.0, 60.0, 70.0, 75.0, 80.0] {
         let tree = budget_tree(&format!(
@@ -1153,10 +1148,9 @@ fn nested_skewed_filter_regions_are_priced_at_least_at_the_layers_resvg_draws() 
     }
 }
 
-/// resvg draws a pattern's content at the scale that fits it to its rounded tile: a tile of half
-/// a pixel rounds to one and draws its content at twice the device scale.
 #[test]
 fn a_pattern_tile_rounded_up_prices_its_content_at_the_scale_resvg_draws_it() {
+    // resvg rounds a tile of half a pixel to one and draws its content at twice the scale.
     let tree = budget_tree(&format!(
         r##"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20"><feFlood flood-color="#f00"/>{}</filter><pattern id="p" patternUnits="userSpaceOnUse" width="0.5" height="0.5"><g filter="url(#f)">{SHAPE}</g></pattern><rect width="16" height="16" fill="url(#p)"/>"##,
         r#"<feColorMatrix type="saturate" values=".5"/>"#.repeat(3)
@@ -1166,10 +1160,9 @@ fn a_pattern_tile_rounded_up_prices_its_content_at_the_scale_resvg_draws_it() {
     assert!(price >= pixels * WIDE_FILTER_WORK, "{price} covers a {pixels} px layer");
 }
 
-/// resvg bounds the picture's layers by five times the pixmap it lands in: in a filter's layer, 25
-/// times the canvas.
 #[test]
 fn an_svg_picture_in_a_wide_layer_is_priced_with_the_layers_it_draws() {
+    // resvg bounds the picture's layers by five times the pixmap it lands in.
     let picture = budget_svg(&format!(
         r##"<filter id="f" filterUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5"><feFlood/>{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
         r#"<feComponentTransfer><feFuncR type="gamma" exponent="2"/></feComponentTransfer>"#
@@ -1185,10 +1178,9 @@ fn an_svg_picture_in_a_wide_layer_is_priced_with_the_layers_it_draws() {
     assert!((4..16).contains(&side), "drawn between 4 and 15 px, not {side}");
 }
 
-/// A merge keeps each flood it stacks: 300 floods over a region five times a 48 px canvas take
-/// about 66 MiB of pixmaps.
 #[test]
 fn an_svg_whose_pixmaps_pass_the_size_limit_draws_smaller() {
+    // A merge keeps each flood it stacks: 300 over five times a 48 px canvas take about 66 MiB.
     let floods: String =
         (0..300).map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#)).collect();
     let nodes: String = (0..300).map(|i| format!(r#"<feMergeNode in="f{i}"/>"#)).collect();
@@ -1235,9 +1227,9 @@ fn an_svg_whose_pictures_build_past_the_budget_together_draws_the_last_blank() {
     assert_eq!((c.get(4, 8), c.get(12, 8)), (0xFFFF_0000, 0));
 }
 
-/// Each would become a tree of hundreds of thousands of nodes or more, in a second or more.
 #[test]
 fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
+    // Each would become a tree of hundreds of thousands of nodes, in a second or more.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
     let why = Some("too many elements once uses and references expand");
     let mut uses = String::from(r##"<rect id="g0" width="1" height="1"/>"##);
@@ -1279,10 +1271,9 @@ fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
     assert_eq!(refused(&filled), None);
 }
 
-/// usvg converts a marker's contents once for each vertex it is drawn at, so 14 markers of 20
-/// vertices, each drawn at those of the one before, build about 18^14 elements.
 #[test]
 fn a_chain_of_markers_is_refused_however_its_names_are_written() {
+    // usvg converts a marker once per vertex it is drawn at: 14 of 20 vertices make 18^14 parts.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
     let why = Some("too many elements once uses and references expand");
     let d = format!("M0 0{}", "L1 1".repeat(19));
@@ -1306,10 +1297,9 @@ fn a_chain_of_markers_is_refused_however_its_names_are_written() {
     }
 }
 
-/// usvg searches each element an `<feImage>` names for loops, its filter used or not: 60 nested
-/// groups named so walk 4000 rects 60 times.
 #[test]
 fn an_svg_whose_pictures_name_nested_groups_is_refused_before_usvg_builds_it() {
+    // usvg searches each element an `<feImage>` names for loops: here 4000 rects 60 times.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
     let why = Some("too many elements once uses and references expand");
     let rects = r#"<rect width="1" height="1"/>"#.repeat(4_000);
@@ -1329,10 +1319,9 @@ fn an_svg_whose_pictures_name_nested_groups_is_refused_before_usvg_builds_it() {
     assert_eq!(refused(&groups(60, &inside)), why);
 }
 
-/// usvg looks each element's inherited style up through its ancestors: 1000 nested groups
-/// around 18 000 rects take it a third of a second.
 #[test]
 fn an_svg_nested_deeper_than_icons_nest_is_refused() {
+    // usvg looks an inherited style up through all ancestors: here a third of a second.
     let nested = |depth: usize, rects: usize| {
         let (open, close) = ("<g>".repeat(depth), "</g>".repeat(depth));
         let rects = r#"<rect width="1" height="1"/>"#.repeat(rects);
@@ -1549,9 +1538,9 @@ fn parse_xml_refuses_references_nested_too_deep() {
     }
 }
 
-/// The pricing walk reads links usvg ignores, so a loop it meets need not be one usvg cuts.
 #[test]
 fn parse_xml_refuses_a_link_back_into_an_element_being_priced() {
+    // The pricing walk reads links usvg ignores, so a loop it meets need not be one usvg cuts.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).is_err();
     let deep = |inside: &str| format!("{}{inside}{}", "<g>".repeat(58), "</g>".repeat(58));
     let named: String = (1..=100).map(|k| format!(" url(#c{k})")).collect();
@@ -1623,10 +1612,9 @@ fn an_svg_does_not_read_the_files_it_names() {
     assert!(c.pixels.iter().all(|&px| px == 0), "the file's pixels leaked in");
 }
 
-/// Adwaita's user-trash-full builds and draws at 96 px, the 48 px desktop at scale 2, for about
-/// 28e6 work together; an icon of its shape at more than half again its cost draws at its size.
 #[test]
 fn an_icon_costing_what_user_trash_full_does_draws_at_96_px() {
+    // Adwaita's user-trash-full costs about 28e6 work at 96 px, the 48 px desktop at scale 2.
     let svg = trash_shaped(47, 95);
     let (_, built) = parse_xml(&svg, SVG_MAX_WORK).unwrap();
     let tree = resvg::usvg::Tree::from_str(&svg, &Default::default(), &Default::default()).unwrap();

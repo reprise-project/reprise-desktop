@@ -816,7 +816,6 @@ pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) 
     mime.and_then(|m| db.description(m)).unwrap_or_else(|| props::generic_type_name(path))
 }
 
-/// The Date Modified text.
 pub fn date_text(secs: i64, is_12h: bool) -> String {
     let tm = locale::localtime(secs);
     format!("{} {}", locale::short_date(&tm), locale::clock_text(&tm, is_12h))

@@ -853,10 +853,9 @@ mod tests {
         assert_eq!(requests.next(), None, "both requests are passed by");
     }
 
-    /// A copy started without handing queues for the name and takes it over once the first copy
-    /// shows something else.
     #[test]
     fn a_start_hands_its_request_to_the_copy_showing_the_same_thing() {
+        // A copy started without handing takes the name once the first shows something else.
         let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
@@ -927,9 +926,9 @@ mod tests {
         assert_eq!(requests.next(), None);
     }
 
-    /// The name is held meanwhile, so a move cannot let it go between the check and the queuing.
     #[test]
     fn a_shown_owner_queues_a_start_under_the_name_it_checked() {
+        // The name stays held, so a move cannot let it go between the check and the queuing.
         let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());

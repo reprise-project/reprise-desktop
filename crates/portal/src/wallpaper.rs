@@ -1,8 +1,7 @@
-//! `org.freedesktop.impl.portal.Wallpaper`: an app's picture as the
-//! desktop background, after the Wallpaper permit prompt or an Allow the
-//! permission store remembers for a picture the app reads itself. The picture is copied under
-//! `$XDG_DATA_HOME/reprise/wallpapers`, so a document portal path that goes
-//! away with the app does not take the background with it.
+//! `org.freedesktop.impl.portal.Wallpaper`: an app's picture as the desktop background, after the
+//! Wallpaper permit prompt or an Allow the permission store remembers for a picture the app reads
+//! itself. The picture is copied under `$XDG_DATA_HOME/reprise/wallpapers`, so a document portal
+//! path that goes away with the app does not take the background with it.
 
 use crate::permit::Consent;
 use repriseconf::wallpaper::{IMAGE, Screens, Seen, point};

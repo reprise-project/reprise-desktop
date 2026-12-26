@@ -332,8 +332,7 @@ pub(super) fn copies_size(dir: &Path) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 
-/// `name` as a basic regular expression matching itself: `\`, `.`, `[`, `*`, `^` and `$`
-/// escaped.
+/// `name` as a basic regular expression matching itself: `\`, `.`, `[`, `*`, `^` and `$` escaped.
 fn regex(name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 * name.len());
     for &b in name {

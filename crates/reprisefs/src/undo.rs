@@ -301,8 +301,7 @@ impl Undoable {
         }
     }
 
-    /// Add to `out` the folders reversing this adds an entry to or takes
-    /// one from, each once.
+    /// Add to `out` the folders reversing this adds an entry to or takes one from, each once.
     pub(crate) fn dirs(&self, out: &mut Vec<PathBuf>) {
         let paths: Vec<&Path> = match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => vec![from, to],
@@ -327,10 +326,9 @@ impl Undoable {
         }
     }
 
-    /// Whether this entry survives dropping the bin items `gone`
-    /// picks: a batch keeps the members that survive and survives while
-    /// any is left; every other kind survives. A replaced file whose name another member took
-    /// stays, for that member to see that it is gone.
+    /// Whether this entry survives dropping the bin items `gone` picks: a batch keeps the members
+    /// that survive and survives while any is left; every other kind survives. A replaced file
+    /// whose name another member took stays, for that member to see that it is gone.
     fn retain_trash(&mut self, gone: &impl Fn(&Trashed) -> bool) -> bool {
         match self {
             Undoable::Trash(t, _) | Undoable::Binned { old: t, .. } => !gone(t),
@@ -1184,8 +1182,7 @@ impl Undo {
     }
 
     /// Reverses the steps in order up to the first failure that stops them
-    /// ([`Undoable::pass_over`]): how many it got through, that failure, and what they did
-    /// besides.
+    /// ([`Undoable::pass_over`]): how many it got through, that failure, and what they did besides.
     pub fn reverse(
         &self,
         bins: Option<&trash::Bins>,
@@ -2180,10 +2177,9 @@ impl UndoStack {
         }
     }
 
-    /// Drop the undos that would put back an item that has left the
-    /// trash from `files` (its path under `files/`), restored or deleted
-    /// for good, so it is no longer there to put back; a batch keeps whatever
-    /// survives.
+    /// Drop the undos that would put back an item that has left the trash from `files` (its path
+    /// under `files/`), restored or deleted for good, so it is no longer there to put back; a batch
+    /// keeps whatever survives.
     pub fn forget_gone(&mut self, files: &[PathBuf]) {
         let files: HashSet<&PathBuf> = files.iter().collect();
         self.retain_trash(&|t| files.contains(&t.files));
@@ -2546,9 +2542,9 @@ mod tests {
         }
     }
 
-    /// Four files that fill the bin's limit, replaced by copies that pass it.
     #[test]
     fn undo_and_redo_of_many_replaced_files_erase_none_of_them() {
+        // Four files that fill the bin's limit, replaced by copies that pass it.
         let t = tempfile::tempdir().unwrap();
         let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
         bins.policy.global.max_percent = 1;
@@ -2721,9 +2717,9 @@ mod tests {
         assert_eq!(fs::read_to_string(&at).unwrap(), "old");
     }
 
-    /// As an I/O error does, which another try may get past.
     #[test]
     fn an_undo_that_the_bin_fails_again_and_again_names_a_file_once_and_keeps_its_entry() {
+        // As an I/O error does, which another try may get past.
         let (t, bins, u) = replaced_two(|info| {
             fs::remove_file(info).unwrap();
             fs::create_dir(info).unwrap();
@@ -2735,9 +2731,9 @@ mod tests {
         assert_eq!(fs::read_to_string(t.path().join("a")).unwrap(), "old");
     }
 
-    /// As a drive that went away leaves it.
     #[test]
     fn an_undo_past_an_empty_or_missing_record_names_the_file_and_frees_the_action_before() {
+        // As a drive that went away leaves it.
         let fails: [fn(&Path); 2] =
             [|info| fs::write(info, "").unwrap(), |info| fs::remove_file(info).unwrap()];
         for fails in fails {
@@ -3481,10 +3477,9 @@ mod tests {
         assert_eq!(u.label(), None);
     }
 
-    /// A copy onto a drive that removes files immediately is not erased by Undo unasked: Undo fails
-    /// naming it, keeps the entry, and only Undo with erasing removes the copies, none into the bin.
     #[test]
     fn undo_of_a_copy_its_bin_refuses_waits_for_erasing() {
+        // As on a drive that removes files immediately.
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let (a, b) = (t.path().join("a.txt"), t.path().join("b.txt"));
@@ -3727,10 +3722,9 @@ mod tests {
         assert_eq!(u.label(), None);
     }
 
-    /// Of a sort into a new folder one photo was edited since and one finds its name taken: the
-    /// others go back, both are named, and only the second waits for another try, with its folder.
     #[test]
     fn an_undo_goes_past_what_it_cannot_take_back_and_names_it() {
+        // One photo was edited since and one finds its name taken: only the second waits for a try.
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
         fs::create_dir(p("2020")).unwrap();
@@ -3883,9 +3877,9 @@ mod tests {
         assert_eq!(u.label(), None);
     }
 
-    /// A drive that is not mounted leaves its mount point on the root's device, or no folder.
     #[test]
     fn a_step_whose_folder_is_on_another_drive_or_gone_fails_to_try_again() {
+        // A drive that is not mounted leaves its mount point on the root's device, or no folder.
         let t = tempfile::tempdir().unwrap();
         let to = t.file("b.txt", "b");
         let (dev, ino) = file_id(&to).unwrap();

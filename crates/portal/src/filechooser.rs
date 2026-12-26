@@ -17,8 +17,7 @@ pub fn bytes_path(v: &[u8]) -> PathBuf {
     PathBuf::from(OsStr::from_bytes(v))
 }
 
-/// `path` as a `file://` URI: every byte outside RFC 3986's unreserved set
-/// and `/` percent-encoded.
+/// `path` as a `file://` URI: every byte outside RFC 3986's unreserved set and `/` percent-encoded.
 pub fn uri(path: &Path) -> String {
     let mut s = String::from("file://");
     for &b in path.as_os_str().as_bytes() {
@@ -66,10 +65,9 @@ fn start_in(asked: Vec<PathBuf>) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// SaveFiles' answer: each of `files` in `dir`, a name taken on disk or
-/// by an earlier name numbered to the next free one. None when a name is
-/// empty, `.`, `..`, or has a `/` or a NUL: it would leave the folder the
-/// user picked.
+/// SaveFiles' answer: each of `files` in `dir`, a name taken on disk or by an earlier name numbered
+/// to the next free one. None when a name is empty, `.`, `..`, or has a `/` or a NUL: it would
+/// leave the folder the user picked.
 pub fn save_files_paths(dir: &Path, files: &[Vec<u8>]) -> Option<Vec<PathBuf>> {
     if !save_files_names_ok(files) {
         return None;
@@ -126,10 +124,9 @@ pub struct FileChooser {
     pub link: crate::inputlink::Link,
 }
 
-/// SaveFile's starting name: `current_file`'s file name, else the last
-/// part of `current_name` when it is a plain name, so the app names the
-/// file and the user picks the folder; and the real bytes when the name is
-/// not UTF-8, so a Save keeps them.
+/// SaveFile's starting name: `current_file`'s file name, else the last part of `current_name` when
+/// it is a plain name, so the app names the file and the user picks the folder; and the real bytes
+/// when the name is not UTF-8, so a Save keeps them.
 pub(crate) fn start_name(o: &HashMap<String, Variant<'_>>) -> (String, Option<Vec<u8>>) {
     if let Some(name) = o
         .get("current_file")

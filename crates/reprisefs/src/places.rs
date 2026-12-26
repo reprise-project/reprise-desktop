@@ -57,9 +57,8 @@ pub fn user_dir(key: &str, fallback: &str) -> Option<PathBuf> {
     UserDirs::read().dir(key, fallback)
 }
 
-/// `user-dirs.dirs` as read once, so a host can read it off its loop ([`UserDirs::read`]) and
-/// look its folders up on it. The default is the file not read: every folder at its fallback
-/// under home.
+/// `user-dirs.dirs` as read once, so a host can read it off its loop ([`UserDirs::read`]) and look
+/// its folders up on it. The default is the file not read: every folder at its fallback under home.
 #[derive(Clone, Debug)]
 pub struct UserDirs {
     home: Option<PathBuf>,
@@ -311,11 +310,10 @@ pub const DIALOG_PLACE_ICONS: [&str; 6] = [
     "computer",
 ];
 
-/// The Open and Save dialogs' places bar, top to bottom: Recent Items,
-/// home ([`home_label`]), Desktop, Documents, Downloads and
-/// Computer (`/`). Shared by every program's dialog and the compositor's
-/// Browse. Without `recent` (`[privacy] recent_files = false`) the Recent
-/// Items tile is greyed.
+/// The Open and Save dialogs' places bar, top to bottom: Recent Items, home ([`home_label`]),
+/// Desktop, Documents, Downloads and Computer (`/`). Shared by every program's dialog and the
+/// compositor's Browse. Without `recent` (`[privacy] recent_files = false`) the Recent Items tile
+/// is greyed.
 pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
     let tiles = [
         (recent_label(), recent.then(|| PathBuf::from(RECENT))),
@@ -1070,12 +1068,11 @@ pub(crate) fn unescape_mount(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The drives in `mounts`: `/dev/` devices deduplicated by device (first
-/// mount wins), minus `is_pseudo` ones. `sys_removable` answers for a device
-/// basename, `labels` for a device and `stat` for a mount point. A mapper
-/// device is never removable and an optical one always is. A `/` that is not
-/// a block device (ZFS, NFS, a container's overlay) is added first, since
-/// Computer is the only way into the file system.
+/// The drives in `mounts`: `/dev/` devices deduplicated by device (first mount wins), minus
+/// `is_pseudo` ones. `sys_removable` answers for a device basename, `labels` for a device and
+/// `stat` for a mount point. A mapper device is never removable and an optical one always is. A `/`
+/// that is not a block device (ZFS, NFS, a container's overlay) is added first, since Computer is
+/// the only way into the file system.
 pub fn drives_from(
     mounts: impl AsRef<[u8]>,
     sys_removable: &dyn Fn(&str) -> bool,
@@ -1640,10 +1637,9 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(listed, [(Path::new("/"), false), (Path::new("/run/media/u/WIN"), true)]);
     }
 
-    /// A root that is not a block device (a ZFS pool, an NFS server, a
-    /// container's `overlay`) still reaches Computer.
     #[test]
     fn drives_from_lists_a_root_that_is_not_a_block_device() {
+        // A ZFS pool, an NFS server or a container's `overlay`.
         let mounts = "overlay / overlay rw 0 0\n\
              tmpfs /tmp tmpfs rw 0 0\n\
              zroot/home /home zfs rw 0 0\n";
@@ -1665,10 +1661,9 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(ds[0].name(), "Network Drive (/)");
     }
 
-    /// `/proc/mounts` can name `/` twice (the initramfs `rootfs` line, then the
-    /// real root): the list gets one root, a block device preferred to the placeholder.
     #[test]
     fn drives_from_lists_the_root_once_when_mounts_names_it_twice() {
+        // The initramfs `rootfs` line, then the real root.
         let ds = drives_from(
             "rootfs / rootfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n",
             &|_| false,
@@ -1719,7 +1714,6 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(ds[0].mount, mount);
     }
 
-    /// A table naming a non-UTF-8 path is still read, so the network mount in it stays out of the walk.
     #[test]
     fn mounted_drives_skip_a_network_mount_in_a_table_that_is_not_utf8() {
         let t = tempfile::tempdir().unwrap();

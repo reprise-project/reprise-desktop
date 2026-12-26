@@ -548,9 +548,9 @@ fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
     }
 }
 
-/// A file that changed or came after the prompt counts as not answered.
 #[test]
 fn a_merge_replaces_only_the_files_answered_yes() {
+    // A file that changed or came after the prompt counts as not answered.
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
     for op in [DropOp::Copy, DropOp::Move] {
@@ -1627,10 +1627,9 @@ enum Seam {
     Reborn,
 }
 
-/// The replaced file always has a name; any other goes only when another client removed or saved
-/// over its one name. A part name, which the next copy sweeps, is in no row.
 #[test]
 fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
+    // Another file goes only when another client removed or saved over its one name.
     use Other::*;
     use Put::*;
     use Seam::*;
@@ -1763,10 +1762,9 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     }
 }
 
-/// On a phone, where what a rename put is told only by kind and size, a rename that failed is no
-/// lost answer while the name it renames from is still there.
 #[test]
 fn a_failed_plain_replace_on_a_phone_of_a_file_the_same_size_is_reported_failed() {
+    // A phone tells what a rename put only by kind and size.
     for moving in [false, true] {
         let t = tempfile::tempdir().unwrap();
         let seams = || {
@@ -1839,9 +1837,9 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     assert!(refuse_stuck_original(&src.join("R")).is_ok());
 }
 
-/// Steps keep a slow drive from reading as stuck.
 #[test]
 fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
+    // Steps keep a slow drive from reading as stuck.
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
     fs::create_dir_all(src.join("a/c")).unwrap();
@@ -1860,9 +1858,9 @@ fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
     );
 }
 
-/// One it cannot even read is left to the copy, which asks about it.
 #[test]
 fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy() {
+    // One it cannot even read is left to the copy, which asks about it.
     let shm = tempfile::tempdir_in("/dev/shm").unwrap();
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
@@ -1894,9 +1892,9 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     }
 }
 
-/// `EXDEV` also comes between two mounts of one file system (a bind mount).
 #[test]
 fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy() {
+    // `EXDEV` also comes between two mounts of one file system (a bind mount).
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
     fs::create_dir_all(src.join("locked")).unwrap();
@@ -2190,9 +2188,9 @@ fn copy_new_refuses_an_existing_destination() {
     assert_eq!(fs::read_to_string(&to).unwrap(), "new");
 }
 
-/// `/proc/self/mem` is a regular file whose read at offset 0 is `EIO`.
 #[test]
 fn copy_new_removes_the_destination_when_the_read_fails() {
+    // `/proc/self/mem` is a regular file whose read at offset 0 is `EIO`.
     let t = tempfile::tempdir().unwrap();
     let to = t.path().join("b");
     assert!(copy_new(Path::new("/proc/self/mem"), Top::Follow, &to).is_err());
@@ -2916,9 +2914,9 @@ fn copy_dir_all_leaves_an_existing_destination_alone() {
     assert!(!dest.join("new.txt").exists());
 }
 
-/// bsdtar reads `-C` and `@` even past the double dash.
 #[test]
 fn zip_members_take_a_name_like_an_option_as_a_name() {
+    // bsdtar reads `-C` and `@` even past the double dash.
     let paths: [PathBuf; 4] = ["/d/-x".into(), "/d/-Cy".into(), "/d/@z".into(), "/d/a-b".into()];
     let (dir, names) = members(&paths);
     assert_eq!(dir, Path::new("/d"));
@@ -2990,11 +2988,9 @@ fn is_mount_point_takes_the_root_and_not_a_plain_folder_or_a_link() {
     assert_eq!(refuse_mount_point(Path::new("/")).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
 }
 
-/// `Mounted` stands in for a mount: the lookup puts it and what is
-/// under it on device 2, the rest of the tree on 1. The link to it is
-/// not followed, so a tree holding only the link passes.
 #[test]
 fn mount_under_finds_a_folder_on_another_device_and_skips_links() {
+    // `Mounted` stands in for a mount: the lookup puts it and what is under it on device 2.
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("Stuff");
     let mounted = root.join("Docs").join("Mounted");
@@ -3014,9 +3010,9 @@ fn mount_under_finds_a_folder_on_another_device_and_skips_links() {
     assert!(refuse_holding_mount(&root).is_ok());
 }
 
-/// The search for a mount steps once per folder, so a slow drive does not read as stuck.
 #[test]
 fn the_search_for_a_mount_steps_per_folder() {
+    // Steps keep a slow drive from reading as stuck.
     let t = tempfile::tempdir().unwrap();
     fs::create_dir_all(t.path().join("a/b")).unwrap();
     fs::create_dir_all(t.path().join("c")).unwrap();
@@ -3027,9 +3023,9 @@ fn the_search_for_a_mount_steps_per_folder() {
     assert_eq!((found, m.stirring().0), (None, 4), "the root, a, a/b and c");
 }
 
-/// A bind mount on the same drive shows only in the mount table.
 #[test]
 fn mount_under_finds_a_mount_table_entry_at_or_under_the_folder() {
+    // A bind mount on the same drive shows only in the mount table.
     let t = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(t.path()).unwrap().join("Public");
     fs::create_dir_all(root.join("inner")).unwrap();
@@ -4034,10 +4030,9 @@ fn a_save_making_folders_makes_them_under_a_trusted_link() {
     assert_eq!(fs::read_to_string(mine.join("a/b/out.txt")).expect("read"), "new");
 }
 
-/// The first link sits in a folder only its owner writes, so it is followed whoever owns it; the
-/// second is another user's in a shared folder.
 #[test]
 fn a_save_refuses_a_chain_whose_later_link_is_another_users_in_a_shared_folder() {
+    // Only its owner writes the first link's folder, so that link is followed whoever owns it.
     let (tmp, shared, secret) = links_folder(0o1777);
     let mine = tmp.folder("mine");
     fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -4050,8 +4045,6 @@ fn a_save_refuses_a_chain_whose_later_link_is_another_users_in_a_shared_folder()
     assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
 }
 
-/// `shared/proj`, a folder holding the document, is swapped for another user's link to `home`
-/// while the document is open.
 #[test]
 fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
     for mode in [0o1777, 0o775] {
@@ -4067,9 +4060,9 @@ fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
     }
 }
 
-/// The user's own link leads into `shared/proj`, which is another user's link to `home`.
 #[test]
 fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
+    // The user's own link leads into `shared/proj`, another user's link to `home`.
     let (tmp, shared, _) = links_folder(0o1777);
     let home = tmp.folder("home");
     std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
@@ -4083,10 +4076,9 @@ fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
     assert_eq!(fs::read_dir(&home).expect("list").count(), 0);
 }
 
-/// Once the path is checked, `shared/proj` is swapped for a link to `home`: the save still lands
-/// in the folder it checked, by a rename and in place, the in-place backup beside it there.
 #[test]
 fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
+    // By a rename and in place, the in-place backup beside it there.
     let tmp = tempfile::tempdir().expect("tempdir");
     let me = fs::metadata(tmp.path()).expect("stat").uid();
     for saver in [me, SAVER] {
@@ -5659,10 +5651,9 @@ fn each_way(run: impl Fn(&str)) {
     NO_LINK.set(false);
 }
 
-/// A bin that refuses the old file, then an end of the program, with the new file at the name and
-/// the old one not in the bin yet.
 #[test]
 fn a_name_always_holds_the_old_file_or_the_new_one() {
+    // The end comes with the new file at the name and the old one not in the bin yet.
     let looks: fn(&Path, &Path) -> std::io::Result<()> = |at, now| {
         let read = |p: &Path| fs::read_to_string(p).unwrap();
         assert!(read(at).starts_with("new"), "{}", at.display());
@@ -5740,9 +5731,9 @@ fn a_name_always_holds_the_old_file_or_the_new_one() {
     });
 }
 
-/// The old file is on a drive with its own bin, in a folder reached through a link.
 #[test]
 fn a_second_undo_after_one_that_did_not_get_through_brings_the_old_file_back() {
+    // The old file is on a drive with its own bin, in a folder reached through a link.
     let mut b = Binned::new();
     fs::remove_dir(b.p("dest")).unwrap();
     fs::create_dir_all(b.p("drive/real")).unwrap();
@@ -5761,9 +5752,9 @@ fn a_second_undo_after_one_that_did_not_get_through_brings_the_old_file_back() {
     assert_eq!((b.read("src/a.txt"), b.read("dest/a.txt")), ("new".into(), "old".into()));
 }
 
-/// A stick has a bin at its top; a btrfs subvolume in the home folder is no mount and has none.
 #[test]
 fn a_put_into_a_link_to_another_drive_asks_about_and_uses_the_bin_there() {
+    // A stick has a bin at its top; a btrfs subvolume in the home folder is no mount and has none.
     for (stick, op) in
         [(true, DropOp::Copy), (true, DropOp::Move), (false, DropOp::Copy), (false, DropOp::Move)]
     {
@@ -5827,9 +5818,9 @@ fn a_put_moves_nothing_once_the_link_to_its_folder_was_changed_after_the_questio
     }
 }
 
-/// A hard link stands in for the other case in which a drive that ignores it finds a file.
 #[test]
 fn what_goes_to_the_bin_for_a_replace_or_its_undo_records_the_name_its_folder_lists() {
+    // A hard link stands in for the other case in which a drive that ignores it finds a file.
     let unlisted = |name: Option<&str>| crate::trash::UNLISTED.set(name.map(Into::into));
     let go = AtomicBool::new(false);
     let b = Binned::new();
@@ -5859,9 +5850,9 @@ fn what_goes_to_the_bin_for_a_replace_or_its_undo_records_the_name_its_folder_li
     assert_eq!(b.binned(), ["dest/A.TXT", "dest/a.txt"]);
 }
 
-/// On a tmpfs that ignores case, where the kernel has one.
 #[test]
 fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
+    // On a tmpfs that ignores case, where the kernel has one.
     if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
@@ -5904,10 +5895,9 @@ fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
     });
 }
 
-/// Between the old file's way to the bin and the new one's to its name, where a file system has
-/// neither swaps nor hard links.
 #[test]
 fn a_put_that_ends_between_the_bin_and_its_name_loses_neither_file() {
+    // Where a file system has neither swaps nor hard links.
     NO_EXCHANGE.set(true);
     NO_LINK.set(true);
     let cancel: fn(&Path, &AtomicBool) =
@@ -6002,9 +5992,9 @@ fn alike_folders(b: &Binned) {
     }
 }
 
-/// The preflight and the merge read each of the 21 entries once.
 #[test]
 fn a_folder_merge_steps_at_each_entry_it_reads() {
+    // The preflight and the merge read each of the 21 entries once.
     for op in [DropOp::Copy, DropOp::Move] {
         let b = Binned::new();
         alike_folders(&b);

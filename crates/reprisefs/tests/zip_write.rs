@@ -562,10 +562,9 @@ fn a_file_the_zip_got_after_the_question_is_not_replaced() {
     }
 }
 
-/// A 7-Zip archive holds a file's exact time in its central directory alone, and a rewrite takes
-/// the entries it keeps from their local headers.
 #[test]
 fn a_file_whose_date_alone_a_rewrite_moved_is_replaced_as_asked() {
+    // 7-Zip keeps the exact time in the central directory, a rewrite reads the local headers.
     let dir = fresh(&[("a.txt", b"old"), ("b.txt", b"new")]);
     let zip = zip_of(&dir, &["a.txt"]);
     let mut bytes = std::fs::read(&zip).expect("read");

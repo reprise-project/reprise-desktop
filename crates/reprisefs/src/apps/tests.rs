@@ -81,9 +81,9 @@ fn exec_argv_follows_the_spec_not_the_shell() {
     assert!(exec_argv("").is_empty());
 }
 
-/// The entries Wine writes for an installed program escape its path outside quotes.
 #[test]
 fn a_backslash_outside_quotes_takes_the_next_character_as_it_is() {
+    // Wine escapes the path of an installed program outside quotes.
     let text = r#"[Desktop Entry]
 Type=Application
 Name=7-Zip
@@ -2764,9 +2764,9 @@ fn a_kept_ending_wins_over_the_editor_for_a_script_of_that_ending() {
     assert_ne!(opens("").as_deref(), Some("CAD"));
 }
 
-/// Nothing hands an AppImage's entry a file but the hosts that ask its question.
 #[test]
 fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
+    // Nothing hands an AppImage's entry a file but the hosts that ask its question.
     let t = tempfile::tempdir().unwrap();
     let (named, bare) = (t.path().join("My CAD.AppImage"), t.path().join("cad"));
     std::fs::write(&bare, b"\x7fELF\x02\x01\x01\0AI\x02\0").unwrap();

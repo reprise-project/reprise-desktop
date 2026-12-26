@@ -97,7 +97,6 @@ pub(crate) fn off_locked_drive(path: &Path) -> bool {
     memory_folder(path).is_some()
 }
 
-/// Whether the scratch folder `dir` is one in memory.
 pub(super) fn in_memory(dir: &Path) -> bool {
     noted(dir).is_some()
 }
@@ -275,7 +274,6 @@ mod tests {
         Store::Memory(Some(mount_key(&mounts().unwrap(), on.id).unwrap()))
     }
 
-    /// The store of an archive on a drive that went.
     fn went() -> Store {
         Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec()))
     }

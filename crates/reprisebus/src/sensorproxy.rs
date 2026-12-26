@@ -64,8 +64,7 @@ pub async fn orientation(conn: &Connection) -> zbus::Result<Option<Orientation>>
     Ok(Orientation::named(&s))
 }
 
-/// Start the sensor for `conn`; the proxy stops it once every claimant released it or left the
-/// bus.
+/// Start the sensor for `conn`; the proxy stops it once every claimant released it or left the bus.
 pub async fn claim(conn: &Connection) -> zbus::Result<()> {
     conn.call_method(Some(NAME), PATH, Some(IFACE), "ClaimAccelerometer", &()).await.map(|_| ())
 }

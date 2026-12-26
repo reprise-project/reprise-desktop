@@ -1,10 +1,9 @@
-//! Drives and volumes as UDisks2 reports them, and the calls that mount,
-//! unlock and safely remove them. [`fold`] reads the map
-//! `GetManagedObjects` returns without a bus, so it is testable; [`Udisks`]
-//! is a blocking client over the system bus for callers without an
-//! executor of their own; [`follow`] posts a fresh [`Snapshot`] after each
-//! change. Polkit decides every call; the session's agent prompts when it has to. A disk image
-//! is set up read-only on a loop device ([`Udisks::mount_image`]) and stands in for a drive.
+//! Drives and volumes as UDisks2 reports them, and the calls that mount, unlock and safely remove
+//! them. [`fold`] reads the map `GetManagedObjects` returns without a bus, so it is testable;
+//! [`Udisks`] is a blocking client over the system bus for callers without an executor of their
+//! own; [`follow`] posts a fresh [`Snapshot`] after each change. Polkit decides every call; the
+//! session's agent prompts when it has to. A disk image is set up read-only on a loop device
+//! ([`Udisks::mount_image`]) and stands in for a drive.
 
 use crate::places::DriveKind;
 use reprisekit::tr;
@@ -128,7 +127,6 @@ pub struct Volume {
     pub fstab: Vec<PathBuf>,
     /// It is swap space in use.
     pub swap: bool,
-    /// It is an encrypted container.
     pub encrypted: bool,
     /// For an unlocked container: its cleartext volume.
     pub cleartext: Option<String>,
@@ -296,14 +294,12 @@ impl Snapshot {
         self.volumes.iter().find(|v| v.path == path)
     }
 
-    /// The volume behind `/dev/sdb1` or `/dev/mapper/luks-...`, as
-    /// `/proc/mounts` names it.
+    /// The volume behind `/dev/sdb1` or `/dev/mapper/luks-...`, as `/proc/mounts` names it.
     pub fn volume_by_device(&self, device: &str) -> Option<&Volume> {
         self.volumes.iter().find(|v| v.device == device || v.preferred == device)
     }
 
-    /// Whether the device `/proc/mounts` names is a removable volume
-    /// (a cleartext one included).
+    /// Whether the device `/proc/mounts` names is a removable volume (a cleartext one included).
     pub fn removable_device(&self, device: &str) -> bool {
         self.volume_by_device(device).is_some_and(|v| self.removable(v))
     }
@@ -664,8 +660,7 @@ pub fn unlock_late() -> [String; 2] {
 
 type Options = HashMap<&'static str, Variant<'static>>;
 
-/// The empty `a{sv}` every call takes: UDisks2 picks the mount point and
-/// options itself.
+/// The empty `a{sv}` every call takes: UDisks2 picks the mount point and options itself.
 fn no_options() -> Options {
     HashMap::new()
 }

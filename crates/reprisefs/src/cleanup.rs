@@ -6,9 +6,8 @@
 //! which folders are refused.
 //!
 //! Flatpak decides which runtimes are unused: a removal asks it again and removes only the
-//! confirmed ones it still calls unused. The package cache and old logs go through the system's
-//! own tools, run as root by pkexec with constant command lines: nothing counted here reaches
-//! them.
+//! confirmed ones it still calls unused. The package cache and old logs go through the system's own
+//! tools, run as root by pkexec with constant command lines: nothing counted here reaches them.
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_at};

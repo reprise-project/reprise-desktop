@@ -236,8 +236,7 @@ pub(crate) fn rewriting(copy: &Path, write: impl FnOnce() -> io::Result<()>) -> 
 }
 
 /// How long a sweep, or the last holder's [`settle`], waits in all for copies that are open: a
-/// program this one is starting holds the files open here until it runs, and an indexer only
-/// looks.
+/// program this one is starting holds the files open here until it runs, and an indexer only looks.
 pub(super) const CLOSING: Duration = Duration::from_millis(100);
 
 /// Erases what this module's rule allows of the finished folder `dir`, which nothing holds, waiting
@@ -714,10 +713,9 @@ mod tests {
         until(&format!("{} is let go", dir.display()), || !held(dir) && !gone.exists());
     }
 
-    /// The rule as a table: the folder's mark, what it holds, then what becomes of that once
-    /// nothing holds the folder any more, and two days later.
     #[test]
     fn only_a_mark_that_reprise_wrote_a_file_and_nobody_changed_it_lets_it_be_erased() {
+        // A row: the mark, what the folder holds, what is left once unheld, and two days later.
         #[rustfmt::skip]
         let table = [
             (Mark::Unfinished,   Holds::Copy,       Erased, Erased),

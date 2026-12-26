@@ -1,13 +1,11 @@
-//! The portal's dialogs. Each runs as our own child (`reprise-portal --pick`,
-//! `--permit`, `--access`, `--file`, `--appchoose`), so
-//! its Wayland connection closes with it and a toolkit failure cannot take
-//! the daemon down. `run_toml` is the parent's end for most: the child reads
-//! one TOML document on stdin (`read_input`), including the asking window's
-//! handle, and opens owned by and modal to that window. `--appchoose` keeps
-//! stdin open through `run_live`: the request and each refill are NUL-separated
-//! TOML documents, read with `docs`. `Prompt` is the child's window: a 32 px
-//! icon at (12, 12), two text lines from x 54 on lines 12 and 38, and accept
-//! and cancel buttons at the bottom right.
+//! The portal's dialogs. Each runs as our own child (`reprise-portal --pick`, `--permit`,
+//! `--access`, `--file`, `--appchoose`), so its Wayland connection closes with it and a toolkit
+//! failure cannot take the daemon down. `run_toml` is the parent's end for most: the child reads
+//! one TOML document on stdin (`read_input`), including the asking window's handle, and opens owned
+//! by and modal to that window. `--appchoose` keeps stdin open through `run_live`: the request and
+//! each refill are NUL-separated TOML documents, read with `docs`. `Prompt` is the child's window:
+//! a 32 px icon at (12, 12), two text lines from x 54 on lines 12 and 38, and accept and cancel
+//! buttons at the bottom right.
 
 use crate::inputlink::Asks;
 use repriseapp::formscroll;
@@ -396,11 +394,10 @@ impl Job {
     }
 }
 
-/// A prompt's window: `icon` over `form`, fixed at `size` (100% text), owned by `parent`
-/// and, when `modal`, blocking it. `accept` runs `on_accept`, which returns
-/// whether the prompt is answered; any other close runs `on_cancel` and quits.
-/// The first answer or close stands: input queued behind it in the same dispatch
-/// runs neither callback.
+/// A prompt's window: `icon` over `form`, fixed at `size` (100% text), owned by `parent` and, when
+/// `modal`, blocking it. `accept` runs `on_accept`, which returns whether the prompt is answered;
+/// any other close runs `on_cancel` and quits. The first answer or close stands: input queued
+/// behind it in the same dispatch runs neither callback.
 pub struct Prompt {
     pub title: String,
     pub size: (i32, i32),

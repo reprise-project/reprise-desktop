@@ -290,17 +290,16 @@ impl ArchiveJob {
         })
     }
 
-    /// Deletes the entries `roots` of the zip `zip`, with everything below them, on a thread: a
-    /// zip with other hard links, or a root that is or holds a link, is refused. With
-    /// [`Keep::Copy`] it first copies what it takes out and deletes nothing unless that copy holds
-    /// exactly it: then it pushes the entry owning the copy itself, and lands with no undo. While
-    /// the history keeps the push out ([`crate::undo::SharedUndo::push_owned`]) the job shows
-    /// [`Phase::Waiting`] and logs where the copy waits, which a process killed meanwhile leaves
-    /// there until the next session starts. When the history takes no push it lands with a
-    /// barrier and an [`ArchiveEvent::Failed`] naming where the copy is kept ([`unrecorded`]).
-    /// When no copy can be made, or [`delete_undo`] refuses one, it sends
-    /// [`ArchiveEvent::Unkept`] instead of landing. [`Keep::ForGood`]'s undo is a barrier. Its
-    /// other events are [`ArchiveJob::add_to_zip`]'s.
+    /// Deletes the entries `roots` of the zip `zip`, with everything below them, on a thread: a zip
+    /// with other hard links, or a root that is or holds a link, is refused. With [`Keep::Copy`] it
+    /// first copies what it takes out and deletes nothing unless that copy holds exactly it: then
+    /// it pushes the entry owning the copy itself, and lands with no undo. While the history keeps
+    /// the push out ([`crate::undo::SharedUndo::push_owned`]) the job shows [`Phase::Waiting`] and
+    /// logs where the copy waits, which a process killed meanwhile leaves there until the next
+    /// session starts. When the history takes no push it lands with a barrier and an
+    /// [`ArchiveEvent::Failed`] naming where the copy is kept ([`unrecorded`]). When no copy can be
+    /// made, or [`delete_undo`] refuses one, it sends [`ArchiveEvent::Unkept`] instead of landing.
+    /// [`Keep::ForGood`]'s undo is a barrier. Its other events are [`ArchiveJob::add_to_zip`]'s.
     pub fn delete_in_zip(
         zip: PathBuf,
         roots: Vec<PathBuf>,
@@ -436,10 +435,9 @@ impl ArchiveJob {
     }
 }
 
-/// What the box after a Delete whose entry the history did not take says: the copy `copy` of
-/// what it took out of `zip`, which nothing names now, is set beside the zip ([`edits::set_out`])
-/// or, failing that, left where it is until the next session's
-/// [`crate::undo::SharedUndo::forget`].
+/// What the box after a Delete whose entry the history did not take says: the copy `copy` of what
+/// it took out of `zip`, which nothing names now, is set beside the zip ([`edits::set_out`]) or,
+/// failing that, left where it is until the next session's [`crate::undo::SharedUndo::forget`].
 pub(crate) fn unrecorded(copy: &Path, zip: &Path) -> String {
     let (kept, copy) = match edits::set_out(copy, zip) {
         Ok(out) => ("out", out),
@@ -798,8 +796,7 @@ fn refusal(rekey: Rekey, locks: Option<&archive::ZipLocks>, links: u64) -> Optio
     if locks.outside {
         return Some(tr!("archive-key-outside"));
     }
-    // libarchive writes a link's target as the zip holds it: never encrypted, and never
-    // decrypted.
+    // libarchive writes a link's target as the zip holds it: never encrypted, and never decrypted.
     if locks.links {
         return Some(tr!("archive-key-links", doing = rekey.name()));
     }
@@ -1873,7 +1870,6 @@ fn walk(
     Ok((out, links))
 }
 
-/// Makes `at` in `work` a link to the folder `dir`.
 fn link_at(work: &Scratch, at: &str, dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
     let link = work.path().join(at);

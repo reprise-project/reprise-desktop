@@ -268,9 +268,9 @@ fn a_document_shortcut_names_the_file_it_opens() {
     }
 }
 
-/// `xdg-open` gets none of them: it would run a program unasked, and one swapped for a folder.
 #[test]
 fn a_document_shortcut_leaves_nothing_to_xdg_open() {
+    // `xdg-open` would run a program unasked, and one swapped for a folder.
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
     program(&bin.join("xdg-open"));

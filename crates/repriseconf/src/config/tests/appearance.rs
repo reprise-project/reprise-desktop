@@ -511,10 +511,9 @@ fn glass_in_a_high_contrast_scheme_has_no_default_wallpaper() {
     }
 }
 
-/// A built-in leaves `position` to the picture files a slideshow, a desktop or a monitor shows;
-/// the compositor draws the built-in itself at the screen's size.
 #[test]
 fn wallpaper_reads_a_builtin_and_keeps_the_position_for_picture_files() {
+    // `position` is for the picture files a slideshow, a desktop or a monitor shows.
     let c = Config::parse("[wallpaper]\nimage = \"reprise:terraces/frost\"\nposition = \"tile\"\n")
         .unwrap();
     assert_eq!(c.wallpaper.image.as_deref(), Some(Path::new("reprise:terraces/frost")));

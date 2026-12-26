@@ -59,7 +59,6 @@ fn record_of(pid: u32, start: u64, path: &Path) -> Option<PathBuf> {
     Some(records()?.join(format!("{}-{pid}-{start}-{hash:016x}", machine()?)))
 }
 
-/// What a record holds.
 #[derive(Debug, PartialEq, Eq)]
 enum Recorded {
     /// The part's top entry was not made yet.

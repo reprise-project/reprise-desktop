@@ -248,9 +248,9 @@ fn a_clearing_killed_at_any_step_leaves_no_part_of_an_item_and_the_next_one_ends
     }
 }
 
-/// The name in the bin is free again as soon as its item is aside.
 #[test]
 fn a_delete_of_a_file_whose_namesake_is_being_erased_keeps_its_undo() {
+    // The name in the bin is free again as soon as its item is aside.
     let t = tempfile::tempdir().unwrap();
     let (seen, old) = Seen::full(t.path());
     seen.file("one", 5);
@@ -282,9 +282,9 @@ fn an_undo_that_a_clearing_keeps_waiting_says_so() {
     assert_eq!(seen.history.held(), None, "an erase keeps no one waiting");
 }
 
-/// As an older Reprise's undo does, which knows no `.putting`.
 #[test]
 fn a_clearing_takes_nothing_while_an_undo_holds_the_run_file_alone() {
+    // As an older Reprise's undo does, which knows no `.putting`.
     let t = tempfile::tempdir().unwrap();
     let (seen, _) = Seen::full(t.path());
     seen.file("one", 5);
@@ -395,9 +395,9 @@ fn nothing_beside_a_bin_is_erased_when_the_folder_that_holds_the_bin_is_named_fi
     }
 }
 
-/// Each rewrite of a long history takes its time, with the bins held.
 #[test]
 fn the_items_that_one_look_takes_leave_the_history_together_before_the_first_is_erased() {
+    // Each rewrite of a long history takes its time, with the bins held.
     let t = tempfile::tempdir().unwrap();
     let (seen, _) = Seen::full(t.path());
     for name in ["b", "c"] {

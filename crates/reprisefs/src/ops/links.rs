@@ -228,7 +228,6 @@ fn stands(dir: &Path, rest: &Path) -> bool {
     true
 }
 
-/// One item's turn in a put.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Turn {
     pub index: usize,

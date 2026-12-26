@@ -416,8 +416,7 @@ fn table(e: &Entry, was: Option<&Table>) -> Table {
             }
         }
         Target::Special(s, _) => t["submenu"] = toml_edit::value(s),
-        // An empty array of tables prints as nothing, so an empty folder
-        // is written `items = []`.
+        // An empty array of tables prints as nothing, so an empty folder is written `items = []`.
         Target::Folder(items) if items.is_empty() => {
             t["items"] = toml_edit::value(toml_edit::Array::new());
         }

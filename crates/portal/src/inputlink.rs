@@ -1790,8 +1790,6 @@ pub(crate) mod tests {
         compositor.join().unwrap();
     }
 
-    /// The requests `reprise_input_v1` gets until `stop` arrives: opcode and the string at
-    /// `at` in the body, if any.
     #[test]
     fn only_a_v18_compositor_hears_what_a_prompt_or_pick_asks_and_for_whom() {
         const PICK_COLOR: u32 = 6;
@@ -1813,6 +1811,8 @@ pub(crate) mod tests {
         assert_eq!(new[1..3], told);
     }
 
+    /// The requests `reprise_input_v1` gets until `stop` arrives: opcode and the string at
+    /// `at` in the body, if any.
     fn named_requests(
         version: u32,
         stop: u32,

@@ -187,8 +187,7 @@ impl Limits {
 const SERVICE_GAVE_UP: Duration = Duration::from_secs(20);
 
 /// Whether `e`, from [`asking`], is its call giving up on the prompt: its limit, or the service's
-/// late `NoReply`. The change may have been made as the call gave up, unless `e` is
-/// [`unanswered`].
+/// late `NoReply`. The change may have been made as the call gave up, unless `e` is [`unanswered`].
 pub fn gave_up(e: &zbus::Error) -> bool {
     matches!(e, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
 }
@@ -258,7 +257,6 @@ fn timeout() -> zbus::Error {
     zbus::Error::InputOutput(std::sync::Arc::new(e))
 }
 
-/// Whether `e` is a `NoReply`.
 fn no_reply(e: &zbus::Error) -> bool {
     crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
 }

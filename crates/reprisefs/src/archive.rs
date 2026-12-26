@@ -1307,11 +1307,10 @@ impl Listings {
         self.listing(archive).unwrap_or_else(|| Err(Failure::Cancelled.why()))
     }
 
-    /// [`Listings::entries`] for a reader beside the view (a folder tree): a listing the view
-    /// keeps is taken, and an archive it does not keep lists without stopping the view's listing,
-    /// kept beside it while unchanged. Readers of one archive share one listing, the view's
-    /// included, and other archives list at once beside it. [`Listings::close_beside`] stops
-    /// them.
+    /// [`Listings::entries`] for a reader beside the view (a folder tree): a listing the view keeps
+    /// is taken, and an archive it does not keep lists without stopping the view's listing, kept
+    /// beside it while unchanged. Readers of one archive share one listing, the view's included,
+    /// and other archives list at once beside it. [`Listings::close_beside`] stops them.
     pub fn entries_beside(&self, archive: &Path) -> Listed {
         let Some(stamp) = Stamp::of(archive) else {
             return Err(tr!("archive-missing"));
@@ -2372,9 +2371,8 @@ struct TreePlan<'a> {
     passed: std::collections::HashSet<&'a OsStr>,
 }
 
-/// The [`TreePlan`] for the entries `picked` of the listing `entries`, each path under the
-/// folder at most `room` bytes long, refused as soon as it passes `most` items; cancelling `m`
-/// stops it.
+/// The [`TreePlan`] for the entries `picked` of the listing `entries`, each path under the folder
+/// at most `room` bytes long, refused as soon as it passes `most` items; cancelling `m` stops it.
 fn tree_plan<'a>(
     entries: &'a [Entry],
     picked: &[PathBuf],

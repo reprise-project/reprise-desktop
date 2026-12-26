@@ -1,10 +1,9 @@
-//! `[[global_shortcuts]]` and `[portal] shortcuts_denied` in config.toml, as the
-//! GlobalShortcuts portal reads and writes them. An app with entries is allowed; a denied
-//! one is never asked again until taken off the list. `[portal] shortcuts_sandboxed` lists the
-//! app ids whose entries a sandboxed app wrote last: a Flatpak shares its app id with a host
-//! program of the same desktop id, and only its own Allow covers it. Keys are keybind text
-//! ("Ctrl+Alt+space"), "" when unassigned. The compositor takes the same entries' chords
-//! (`globalshortcuts`).
+//! `[[global_shortcuts]]` and `[portal] shortcuts_denied` in config.toml, as the GlobalShortcuts
+//! portal reads and writes them. An app with entries is allowed; a denied one is never asked again
+//! until taken off the list. `[portal] shortcuts_sandboxed` lists the app ids whose entries a
+//! sandboxed app wrote last: a Flatpak shares its app id with a host program of the same desktop
+//! id, and only its own Allow covers it. Keys are keybind text ("Ctrl+Alt+space"), "" when
+//! unassigned. The compositor takes the same entries' chords (`globalshortcuts`).
 
 use repriseconf::startmenu::check_list;
 use reprisekit::controls::hotkey::Chord;
@@ -447,8 +446,6 @@ mod tests {
         assert!(d.to_string().starts_with(denied), "{d}");
     }
 
-    /// A bind that asks for what the app already has leaves the text as
-    /// it was, so `update` writes nothing.
     #[test]
     fn a_repeated_bind_leaves_the_text_unchanged() {
         let text = "# mine\n[[global_shortcuts]] # talk\napp = \"t\"\nid = \"talk\"\ndescription = \"talk desc\"\nkeys = \"F8\"\n";

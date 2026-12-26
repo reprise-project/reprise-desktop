@@ -67,7 +67,6 @@ impl Over {
     }
 }
 
-/// How a put replaces a file.
 pub(super) struct Replace<'a> {
     /// The file there: the path it is reached through, the one it is known by, and its id.
     pub dest: &'a Path,
@@ -411,10 +410,9 @@ impl PutError {
     }
 }
 
-/// Whether `src` and `dir` sit on the same file system, which is what
-/// decides a plain left drop: a move inside a drive, a copy between
-/// drives. Anything unreadable answers "the same", the within-a-drive
-/// default.
+/// Whether `src` and `dir` sit on the same file system, which is what decides a plain left drop: a
+/// move inside a drive, a copy between drives. Anything unreadable answers "the same", the
+/// within-a-drive default.
 pub fn same_device(src: &Path, dir: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let of = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
@@ -483,13 +481,12 @@ fn held(e: &io::Error, path: &Path) -> bool {
     e.kind() == io::ErrorKind::AlreadyExists && crate::trash::name_taken(path).unwrap_or(false)
 }
 
-/// Move `src` into `dir` under `name`, or the first free numbering of it
-/// when the name is taken. Each candidate is tried by the move itself, so
-/// a name taken meanwhile (by another job, or by a dangling link) is
-/// passed over rather than retried ([`at_free_name`]). Returns the name it took, and what a move
-/// to another drive left at `src`; that move is stopped by `stop`
-/// ([`crate::trash::move_whole_until`]). `link` is what link `src` says once moved, when that is not
-/// its text now ([`crate::trash::move_link_until`]).
+/// Move `src` into `dir` under `name`, or the first free numbering of it when the name is taken.
+/// Each candidate is tried by the move itself, so a name taken meanwhile (by another job, or by a
+/// dangling link) is passed over rather than retried ([`at_free_name`]). Returns the name it took,
+/// and what a move to another drive left at `src`; that move is stopped by `stop`
+/// ([`crate::trash::move_whole_until`]). `link` is what link `src` says once moved, when that is
+/// not its text now ([`crate::trash::move_link_until`]).
 fn move_numbered(
     src: &Path,
     dir: &Path,
@@ -574,9 +571,8 @@ fn id_at(path: &Path) -> Option<(u64, u64)> {
 pub(super) enum Swap {
     /// It took the other file's place.
     Replaced,
-    /// What held the name was no longer the file it was meant to replace
-    /// (another job put its own there): it landed under this numbered
-    /// name beside it instead.
+    /// What held the name was no longer the file it was meant to replace (another job put its own
+    /// there): it landed under this numbered name beside it instead.
     Numbered(OsString),
     /// The same, found only after the swap (or the job stopped during it), and the swap back
     /// failed: it holds the name, and the file that held it was moved aside to this name (or kept
@@ -589,8 +585,7 @@ pub(super) enum Swap {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: make the swap back fail, as a full disk or a vanished
-    /// folder would.
+    /// Tests: make the swap back fail, as a full disk or a vanished folder would.
     pub(super) static FAIL_SWAP_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: make this many tries of [`keep_aside`] fail, as a server that dropped the call would.
     pub(super) static FAIL_KEEP_ASIDE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
@@ -693,17 +688,15 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
     }
 }
 
-/// Put `new` (a file or link in `dest`'s folder, or with `moved` a moved source on
-/// its drive) over `dest`, but only while `dest` is still the file
-/// `expect` names (device and inode). The two are swapped in one
-/// `RENAME_EXCHANGE`; if what came back is not `expect`, they are
-/// swapped back and `new` lands numbered instead, so a file another job
-/// put there meanwhile is never lost. The replaced file then goes to its `bin`, or for good
-/// ([`Replace::away`]); a bin that refuses it is a reason to swap back like a stop.
+/// Put `new` (a file or link in `dest`'s folder, or with `moved` a moved source on its drive) over
+/// `dest`, but only while `dest` is still the file `expect` names (device and inode). The two are
+/// swapped in one `RENAME_EXCHANGE`; if what came back is not `expect`, they are swapped back and
+/// `new` lands numbered instead, so a file another job put there meanwhile is never lost. The
+/// replaced file then goes to its `bin`, or for good ([`Replace::away`]); a bin that refuses it is
+/// a reason to swap back like a stop.
 ///
-/// Once the first swap has happened, nothing here removes either file:
-/// a failed swap back leaves `new` holding the name and moves the other
-/// job's file aside ([`Swap::Displaced`]).
+/// Once the first swap has happened, nothing here removes either file: a failed swap back leaves
+/// `new` holding the name and moves the other job's file aside ([`Swap::Displaced`]).
 ///
 /// `stop` set while the swap was out (the job gave up on it as not responding and said nothing
 /// changed) swaps back, so `dest` holds what it held, and fails with `Interrupted`. A swap back
@@ -712,12 +705,11 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
 /// removes nothing: the replaced file goes back to `dest` if that name is free (failing as
 /// above), else beside it ([`Swap::Displaced`]), and the job reports its own file landed after all.
 ///
-/// A file system without `RENAME_EXCHANGE` checks `dest` just before a
-/// plain rename: a file landing in the moment between the two is the one
-/// window left. The replaced file keeps a hard link beside it until the rename returns, so a stop
-/// meanwhile can put it back ([`put_back`]), and that link goes to the bin. Without hard links too,
-/// one for the bin goes there first ([`Replace::binned`]). A move whose folder would not let go of
-/// the replaced file ([`would_stick`]) takes the same way.
+/// A file system without `RENAME_EXCHANGE` checks `dest` just before a plain rename: a file landing
+/// in the moment between the two is the one window left. The replaced file keeps a hard link beside
+/// it until the rename returns, so a stop meanwhile can put it back ([`put_back`]), and that link
+/// goes to the bin. Without hard links too, one for the bin goes there first ([`Replace::binned`]).
+/// A move whose folder would not let go of the replaced file ([`would_stick`]) takes the same way.
 fn swap_in(
     new: &Path,
     there: &Replace,
@@ -774,8 +766,7 @@ fn swap_in(
         Ok(()) => match swap_back(new, dest) {
             Ok(()) => nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0)),
             Err(e) => {
-                // `new` now holds another job's file, and ours holds the
-                // name: keep both.
+                // `new` now holds another job's file, and ours holds the name: keep both.
                 log::warn!(
                     "reprisefs: {} changed before it was replaced and cannot be swapped back \
                      ({e}); moving it aside",
@@ -1406,14 +1397,13 @@ pub(crate) fn make_stage(dir: &Path) -> io::Result<Part> {
         .inspect(super::parts::staging)
 }
 
-/// Make the temporary file beside the one being replaced with `make`,
-/// under a short hidden name naming this process (the file's name with more
-/// around it could run past the file system's limit), numbered past one
-/// already there, whether a file or a dangling link, and past the name of another part of this
-/// process ([`Part::making`]). Parts a program that is gone left in `dir` are removed first
-/// ([`super::parts::sweep`]), and each name is recorded before `make` tries it. `make` calls
-/// [`super::parts::Dest::made`] once the top entry exists, before it fills it; one that makes the
-/// entry in one step need not.
+/// Make the temporary file beside the one being replaced with `make`, under a short hidden name
+/// naming this process (the file's name with more around it could run past the file system's
+/// limit), numbered past one already there, whether a file or a dangling link, and past the name of
+/// another part of this process ([`Part::making`]). Parts a program that is gone left in `dir` are
+/// removed first ([`super::parts::sweep`]), and each name is recorded before `make` tries it.
+/// `make` calls [`super::parts::Dest::made`] once the top entry exists, before it fills it; one
+/// that makes the entry in one step need not.
 pub(super) fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> io::Result<Part> {
     super::parts::sweep(dir);
     let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
@@ -1469,9 +1459,8 @@ pub(crate) fn land_part(
     landed
 }
 
-/// The cancelled copy's error.
-/// Checked right before a put changes anything: a job that gave up on a stuck look has said nothing
-/// changed, so the look returning late moves and makes nothing.
+/// The cancelled copy's error. Checked right before a put changes anything: a job that gave up on a
+/// stuck look has said nothing changed, so the look returning late moves and makes nothing.
 pub(crate) fn go_on(stop: &AtomicBool) -> io::Result<()> {
     match stop.load(Ordering::Relaxed) {
         true => Err(io::Error::new(io::ErrorKind::Interrupted, reprisekit::tr!("copy-cancelled"))),
@@ -1947,9 +1936,8 @@ fn merge_held(
             }
         }
     }
-    // Everything not kept is in `dest` by now; a folder that will not go (a
-    // file appeared in it meanwhile) is left behind rather than failing a
-    // merge that happened.
+    // Everything not kept is in `dest` by now; a folder that will not go (a file appeared in it
+    // meanwhile) is left behind rather than failing a merge that happened.
     if moving && !kept {
         let mode = src.fd.try_clone_to_owned().and_then(|fd| {
             let meta = std::fs::File::from(fd).metadata()?;
@@ -2137,8 +2125,7 @@ impl Merging {
         }
     }
 
-    /// Notes for a put's Undo that `src` landed at `to`, as shown and as read
-    /// ([`Over::landed`]).
+    /// Notes for a put's Undo that `src` landed at `to`, as shown and as read ([`Over::landed`]).
     fn came(&mut self, src: &Path, moving: bool, (to, at): (&Path, &Path), left: &LeftOut) {
         if self.put.is_some() {
             self.over.landed((src, moving), to, at, left);
@@ -2273,16 +2260,14 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     }
 }
 
-/// Put file (or link) `src`, whose metadata is `from`, over the file or
-/// link `there`, as long as that is still the one asked about: the old one goes to the bin or for
-/// good ([`Replace::swapped`]), which `over` notes. A
-/// link is written as a link, saying `link` or else what it says now. A file
-/// that is `dest` itself (another link to it, or a link that reaches it) is
-/// refused, since the replacement would remove it.
-/// A move to another drive is refused before the copy when the original could not be removed after
-/// it ([`refuse_stuck_original`]), and flushes the copy to the disk before it removes the original
-/// ([`remove_moved`]), returning what stayed. `stop` set by the time the
-/// copy is written (and flushed) removes the copy and changes nothing.
+/// Put file (or link) `src`, whose metadata is `from`, over the file or link `there`, as long as
+/// that is still the one asked about: the old one goes to the bin or for good
+/// ([`Replace::swapped`]), which `over` notes. A link is written as a link, saying `link` or else
+/// what it says now. A file that is `dest` itself (another link to it, or a link that reaches it)
+/// is refused, since the replacement would remove it. A move to another drive is refused before the
+/// copy when the original could not be removed after it ([`refuse_stuck_original`]), and flushes
+/// the copy to the disk before it removes the original ([`remove_moved`]), returning what stayed.
+/// `stop` set by the time the copy is written (and flushed) removes the copy and changes nothing.
 pub(super) fn replace_file(
     src: &Path,
     there: &Replace,
@@ -2428,12 +2413,11 @@ pub fn put_in(
     put_in_with(src, display_name, is_app, dir, op, existing, shortcut, None)
 }
 
-/// [`put_in`], and with `replace` a copy or move onto a taken name goes over it:
-/// a file takes the other file's place, a folder merges into the other, its files
-/// replacing same-named ones ([`replace_into`]). `replace` is what the prompt saw
-/// at that name ([`Seen`]): anything else there by now is not replaced, nor is a
-/// file by a folder of the same name or the reverse; the put is numbered past it. What it goes over
-/// is gone for good.
+/// [`put_in`], and with `replace` a copy or move onto a taken name goes over it: a file takes the
+/// other file's place, a folder merges into the other, its files replacing same-named ones
+/// ([`replace_into`]). `replace` is what the prompt saw at that name ([`Seen`]): anything else
+/// there by now is not replaced, nor is a file by a folder of the same name or the reverse; the put
+/// is numbered past it. What it goes over is gone for good.
 #[allow(clippy::too_many_arguments)]
 pub fn put_in_with(
     src: &Path,
@@ -2492,8 +2476,7 @@ fn write_program(
 pub(crate) struct Landing {
     /// The file name it landed under, byte for byte.
     pub name: OsString,
-    /// It took the place of what held that name, rather than landing
-    /// beside it.
+    /// It took the place of what held that name, rather than landing beside it.
     pub replaced: bool,
     /// A move another client removed or saved over since it landed ([`Swap::Overtaken`]): there is
     /// nothing to undo.
@@ -2563,11 +2546,10 @@ impl From<io::Error> for Unlanded {
     }
 }
 
-/// [`put_in_with`], with a folder copy stopped by `stop` as
-/// [`copy_dir_until`] stops it, and a program's launcher tagged with `tell`
-/// ([`crate::apps::with_tell`]). `with` is where the target of link `src` landed, from `dir`, when
-/// it went along ([`links::Turn::target`]). A file `replace` goes over goes to `bins`, but for those
-/// it calls gone for good ([`Replacing::gone`]).
+/// [`put_in_with`], with a folder copy stopped by `stop` as [`copy_dir_until`] stops it, and a
+/// program's launcher tagged with `tell` ([`crate::apps::with_tell`]). `with` is where the target
+/// of link `src` landed, from `dir`, when it went along ([`links::Turn::target`]). A file `replace`
+/// goes over goes to `bins`, but for those it calls gone for good ([`Replacing::gone`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn put_in_until(
     src: &Path,
@@ -2661,9 +2643,8 @@ fn put_over(
                     replace_into(src, &dest, link.as_ref(), true, (r, bins), stop, did)?;
                 Landing { elsewhere, ..landing(swap, file_name).leaving(left) }
             } else {
-                // Never `fs::rename` straight over the destination: that
-                // would delete whatever shares the name without a word. A
-                // taken name is numbered past instead.
+                // Never `fs::rename` straight over the destination: that would delete whatever
+                // shares the name without a word. A taken name is numbered past instead.
                 go_on(stop)?;
                 let says = link.as_ref().map(|l| l.says.as_path());
                 let (name, left) = move_numbered(src, dir, &file_name, says, stop)?;
@@ -2676,9 +2657,8 @@ fn put_over(
         DropOp::Move | DropOp::Copy => {
             let name =
                 if is_app || !same_dir { file_name } else { crate::names::copy_name(&file_name) };
-            // Told to replace, a copy takes the place of what holds its
-            // name. Otherwise, and for a program's launcher or a copy
-            // into its own folder, a taken name is numbered past.
+            // Told to replace, a copy takes the place of what holds its name. Otherwise, and for a
+            // program's launcher or a copy into its own folder, a taken name is numbered past.
             if !is_app
                 && !same_dir
                 && let Some(r) = over(&dir.join(&name))

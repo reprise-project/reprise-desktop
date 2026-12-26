@@ -23,8 +23,7 @@ impl OutputConfig {
     }
 
     /// The scale the entry sets: 1 when it arranges its output without naming one, as its
-    /// neighbours' places count on that size. None leaves it to
-    /// [`crate::displays::default_scale`].
+    /// neighbours' places count on that size. None leaves it to [`crate::displays::default_scale`].
     pub fn set_scale(&self) -> Option<f32> {
         self.scale.or(self.arranges().then_some(1.0))
     }

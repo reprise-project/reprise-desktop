@@ -119,8 +119,7 @@ pub fn refuse_call(call: u32, errno: i32) -> [libc::sock_filter; 2] {
     [jump(libc::BPF_JEQ, call, 0, 1), refuse(errno)]
 }
 
-/// Lets `call` through with one of `values` as its first argument, kills the process on any
-/// other.
+/// Lets `call` through with one of `values` as its first argument, kills the process on any other.
 pub fn allow_first_in(call: u32, values: &[u32]) -> Vec<libc::sock_filter> {
     allow_words(call, &[(arg(0), values)])
 }

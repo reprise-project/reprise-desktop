@@ -257,8 +257,7 @@ impl Measured {
     }
 }
 
-/// What a Delete does to one item: erase it, or trash it with the size
-/// measured for it, if any.
+/// What a Delete does to one item: erase it, or trash it with the size measured for it, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     Erase,
@@ -1048,8 +1047,7 @@ mod tests {
 
         let mtime = info_mtime(&root, OsStr::new("My Dir"));
         root.file("directorysizes", format!("999 {mtime} My%20Dir\n7 1 Gone\n"));
-        // Forget this trash's total only: tests running alongside keep
-        // theirs in the same map.
+        // Forget this trash's total only: tests running alongside keep theirs in the same map.
         TOTALS.lock().unwrap().get_or_insert_default().remove(&root);
         assert_eq!(used(&root), 1009);
         assert_eq!(

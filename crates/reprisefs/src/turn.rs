@@ -502,9 +502,9 @@ mod tests {
         assert!(b.exists() && !a.exists());
     }
 
-    /// The renamed file is gone from the name, so its inode is free to come back.
     #[test]
     fn a_foreign_file_turned_onto_a_reused_inode_is_refused_by_the_older_rename() {
+        // The renamed file is gone from the name, so its inode is free to come back.
         let t = tempfile::tempdir().unwrap();
         let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
         std::fs::write(&b, jpeg()).unwrap();

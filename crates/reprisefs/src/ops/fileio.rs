@@ -116,11 +116,10 @@ pub fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Create the temp file for a write-then-rename save of `path`, beside it
-/// as `.{name}.{random}.tmp`. `O_EXCL` means a file or symlink someone
-/// planted at that name is never opened or followed; a clash retries under
-/// a fresh name. `mode` is the replaced file's, set past the umask; `None`
-/// creates it 0666 under the umask like any new file.
+/// Create the temp file for a write-then-rename save of `path`, beside it as
+/// `.{name}.{random}.tmp`. `O_EXCL` means a file or symlink someone planted at that name is never
+/// opened or followed; a clash retries under a fresh name. `mode` is the replaced file's, set past
+/// the umask; `None` creates it 0666 under the umask like any new file.
 pub fn create_temp_beside(
     path: &Path,
     mode: Option<std::fs::Permissions>,
@@ -186,13 +185,12 @@ pub(crate) fn create_temp_ending(
     }
 }
 
-/// Write `bytes` to `path` through a temp file beside it and a rename
-/// over the target, so neither a reader nor a crash sees half a file.
-/// A symlinked target (a dotfiles checkout), dangling or not, is followed and
-/// the real file written, so the link survives; a link into a folder that is not there (an
-/// unmounted share) is an error, no folder made past it. The new file keeps the old one's mode,
-/// and is synced before the rename so a crash cannot leave it empty. The
-/// directory is synced after it, so the rename itself survives a crash.
+/// Write `bytes` to `path` through a temp file beside it and a rename over the target, so neither a
+/// reader nor a crash sees half a file. A symlinked target (a dotfiles checkout), dangling or not,
+/// is followed and the real file written, so the link survives; a link into a folder that is not
+/// there (an unmounted share) is an error, no folder made past it. The new file keeps the old one's
+/// mode, and is synced before the rename so a crash cannot leave it empty. The directory is synced
+/// after it, so the rename itself survives a crash.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, false)
 }
@@ -1472,8 +1470,7 @@ fn copy_xattrs_from(src: XattrSource, to: &std::fs::File, from_file: Option<&std
             false => Some(value),
         };
         let Some(value) = value else { continue };
-        // SAFETY: the fd is open, `name` is NUL-terminated and `value`
-        // is readable for its length.
+        // SAFETY: the fd is open, `name` is NUL-terminated and `value` is readable for its length.
         unsafe {
             libc::fsetxattr(to.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0)
         };

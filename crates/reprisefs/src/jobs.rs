@@ -37,7 +37,6 @@ pub struct PutItem {
 }
 
 impl PutItem {
-    /// The folder it goes into in a put into `dir`.
     pub fn folder(&self, dir: &Path) -> PathBuf {
         self.sub.as_ref().map_or_else(|| dir.into(), |s| dir.join(s))
     }
@@ -754,7 +753,6 @@ fn cause(e: &ops::PutError, src: &Path, dir: &Path, drive: Option<u64>) -> Cause
     }
 }
 
-/// What a put knows of a folder it puts into.
 #[derive(Default)]
 struct Folder {
     /// Its names, listed for the first shortcut put there.
@@ -948,9 +946,9 @@ mod tests {
         assert!(dest.join("b.txt").exists() && !src.join("b.txt").exists());
     }
 
-    /// A long walk is no stall for the watch while each entry moves the step count it reads.
     #[test]
     fn the_walk_of_a_landed_copy_steps_at_each_entry() {
+        // A step count that stands still reads as a stall.
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(src.join("copy")).unwrap();
@@ -1087,12 +1085,9 @@ mod tests {
         assert!(dest.join("ok.txt").exists());
     }
 
-    /// A file that changed after its Yes stays with the one coming in numbered beside it, and the
-    /// put tells of both names: for a file of the put's folder and for one sorted into a folder of
-    /// it. One replaced as answered, if only its inode number is another, or whose name is free by
-    /// then, tells nothing.
     #[test]
     fn a_put_tells_of_the_files_it_numbered_past_since_they_changed() {
+        // A file with only another inode number, or whose name is free by then, tells nothing.
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         for d in [&src, &dest.join("2024")] {
@@ -1165,9 +1160,9 @@ mod tests {
         }
     }
 
-    /// Three refreshes of a file as large as two fifths of the bin's limit.
     #[test]
     fn a_put_makes_room_in_the_bin_but_spares_what_the_history_needs() {
+        // Three refreshes of a file as large as two fifths of the bin's limit.
         for remembered in [false, true] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
@@ -1322,10 +1317,9 @@ mod tests {
         steps
     }
 
-    /// Two windows replace a file each, together past the limit of the bin, where `older` lies that
-    /// nothing needs. Until both are in the history, clearing the bin could erase the other's.
     #[test]
     fn of_two_puts_at_once_the_last_makes_room_and_spares_what_both_replaced() {
+        // Until both are in the history, clearing the bin could erase the other's file.
         for first_ends_first in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
@@ -1386,11 +1380,9 @@ mod tests {
         }
     }
 
-    /// The bin refuses the old file once, so it gets its name back; it is still the one the Yes was
-    /// about.
-    /// A file alone, and the second one that a merge replaces.
     #[test]
     fn a_retry_replaces_the_file_that_its_bin_refused_before() {
+        // The bin refuses the old file once; it is still the one the Yes was about.
         for (name, files) in [("a.txt", &["a.txt"][..]), ("R", &["R/a.txt", "R/last.txt"][..])] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
@@ -1460,9 +1452,9 @@ mod tests {
         }
     }
 
-    /// On a drive without swaps, as the bin refuses the old file or the job is cancelled there.
     #[test]
     fn an_old_file_that_loses_its_name_as_the_bin_refuses_it_is_kept_beside_and_told_of() {
+        // On a drive without swaps, as the bin refuses the file or the job is cancelled there.
         for op in [DropOp::Copy, DropOp::Move] {
             for (name, file, pulled) in
                 [("a.txt", "a.txt", false), ("R", "R/a.txt", false), ("a.txt", "a.txt", true)]
