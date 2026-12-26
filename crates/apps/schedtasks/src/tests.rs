@@ -41,14 +41,6 @@ impl Window {
         self.app.wake();
     }
 
-    fn list(&mut self, tasks: Vec<Task>) {
-        let timers: Vec<String> = tasks.iter().map(|t| t.timer.clone()).collect();
-        self.tell(Update::Tasks(Ok(tasks)));
-        for timer in timers {
-            self.tell(Update::LastRun(timer, None));
-        }
-    }
-
     fn pick(&mut self, timer: &str) {
         let i = self.app.tasks.iter().position(|t| t.timer == timer);
         self.app.list.view.selection.set_only(i);
@@ -146,14 +138,14 @@ fn label(app: &SchedTasks, id: &str) -> String {
 fn the_tasks_fill_the_rows_and_the_status_line() {
     let mut w = window();
     assert_eq!(label(&w.app, STATUS), "", "not listed yet");
-    w.list(vec![]);
+    w.tell(Update::Tasks(Ok(vec![])));
     assert_eq!(label(&w.app, STATUS), "No scheduled tasks.");
-    w.list(vec![backup(), cleanup()]);
+    w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
     assert_eq!(
         w.app.list.view.rows.cells,
         [
-            ["Copy the photos", "Every day at 03:00", "", "Never", "Ready"].map(String::from),
-            ["cleanup", "Every 1 h", "", "Never", "Disabled"].map(String::from),
+            ["Copy the photos", "Every day at 03:00", "", "Unknown", "Ready"].map(String::from),
+            ["cleanup", "Every 1 h", "", "Unknown", "Disabled"].map(String::from),
         ]
     );
     assert_eq!(label(&w.app, STATUS), "2 tasks");
@@ -262,7 +254,7 @@ fn a_button_lights_under_the_pointer_in_blue() {
 
 fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
     let mut w = window();
-    w.list(tasks);
+    w.tell(Update::Tasks(Ok(tasks)));
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     let mut ctx = test_ctx(glass, CLIENT);
     w.app.event(MAIN, Event::Resized, &mut ctx);
@@ -501,75 +493,9 @@ fn the_last_run_seen_stays_once_the_manager_unloads_the_service() {
 }
 
 #[test]
-fn a_run_from_the_journal_fills_its_tasks_row_and_stays() {
-    const S: u64 = 1_000_000;
-    let mut w = window();
-    let other = Task { timer: "other.timer".into(), service: "other.service".into(), ..backup() };
-    let listed = || Update::Tasks(Ok(vec![other.clone(), backup()]));
-    w.tell(listed());
-    w.pick("backup.timer");
-    let read = |w: &Window| {
-        let t = w.app.picked().expect("the pick stays");
-        let cells = &w.app.list.view.rows.cells[1];
-        (cells[3].clone(), cells[4].clone(), t.result_text())
-    };
-    let none = || (String::new(), String::new(), String::new());
-    for _ in 0..2 {
-        assert_eq!(read(&w), none(), "nothing until the journal answers");
-        w.tell(listed());
-    }
-    let run = model::Run {
-        at: 2_000_000_000 * S,
-        result: "exit-code".into(),
-        exit_code: libc::CLD_EXITED,
-        exit_status: 3,
-    };
-    w.tell(Update::LastRun("backup.timer".into(), Some(run.clone())));
-    for _ in 0..2 {
-        let t = w.app.picked().expect("the pick stays");
-        assert_eq!((t.timer.as_str(), t.run()), ("backup.timer", Some(run.clone())));
-        assert_eq!(t.status(), "Failed");
-        assert_eq!(w.app.list.view.rows.cells[1][3], model::when(run.at, false));
-        assert_eq!(w.app.tasks[0].last, other.last);
-        w.tell(listed());
-    }
-    w.tell(Update::Tasks(Err("no answer".into())));
-    w.tell(Update::LastRun("other.timer".into(), Some(run)));
-    assert!(w.app.unanswered.is_some(), "the manager still does not answer");
-}
-
-#[test]
-fn runs_read_by_now_move_their_rows_at_once_and_a_task_with_none_reads_never() {
-    let mut w = window();
-    let tasks = ["a", "b", "c"].map(|name| Task {
-        timer: format!("{name}.timer"),
-        description: name.into(),
-        ..backup()
-    });
-    w.tell(Update::Tasks(Ok(tasks.to_vec())));
-    w.app.sort_by(3);
-    w.pick("b.timer");
-    let names = |w: &Window| -> Vec<String> {
-        let cells = w.app.list.view.rows.cells.iter();
-        cells.map(|c| c[0].clone()).collect()
-    };
-    assert_eq!(names(&w), ["a", "b", "c"]);
-    for (timer, at) in [("a.timer", Some(3)), ("b.timer", Some(2)), ("c.timer", None)] {
-        let run = at.map(|at| model::Run { at, ..Default::default() });
-        let update = Update::LastRun(timer.into(), run);
-        w.updates.send(update).unwrap();
-    }
-    w.app.wake();
-    assert_eq!(names(&w), ["c", "b", "a"]);
-    assert_eq!(w.app.picked().unwrap().timer, "b.timer");
-    let c = &w.app.list.view.rows.cells[0];
-    assert_eq!(c[3..], ["Never", "Ready"]);
-}
-
-#[test]
 fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
     let mut w = window();
-    w.list(vec![backup(), cleanup()]);
+    w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
     w.pick("backup.timer");
     let mut opens = |sym, shift| {
         let Event::Key(mut k) = key(sym, None) else { unreachable!() };
@@ -1043,7 +969,7 @@ fn a_refusal_says_what_was_refused_and_an_edits_whether_the_files_changed() {
 
 fn drawn() -> Vec<(String, Canvas)> {
     let mut w = window();
-    w.list(vec![backup(), cleanup()]);
+    w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
     w.pick("backup.timer");
     w.app.act(Act::Properties);
     w.app.act(Act::Output);

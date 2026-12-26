@@ -2,7 +2,7 @@
 //! commands and reads the timers after each, the other asks for a read when the manager signals a
 //! change. The window never waits on the bus.
 
-use crate::model::{self, Run, Task};
+use crate::model::{self, Task};
 use crate::output::Source;
 use crate::units::{self, NewTask};
 use futures_util::StreamExt;
@@ -66,8 +66,6 @@ pub enum Cmd {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Update {
     Tasks(Result<Vec<Task>, String>),
-    /// By timer; None when there is no trace of a run ([`crate::runs::recall`]).
-    LastRun(String, Option<Run>),
     Refused(Cmd, String),
     /// Edit wrote this timer's files, but the manager did not load them.
     Unloaded(String, String),
@@ -107,7 +105,7 @@ pub fn watch(waker: repriseapp::Waker) -> Bus {
     Bus { cmds, updates, worker }
 }
 
-pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
+fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(name.into())
         .spawn(f)
@@ -119,7 +117,6 @@ pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle
 /// before every read, as the reload in it asks for the next one.
 fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<String>>>) {
     let mut first_read = true;
-    let mut asked_runs = HashSet::new();
     while let Ok(first) = rx.recv() {
         if first == Cmd::Refresh && !first_read {
             std::thread::sleep(SETTLE);
@@ -210,15 +207,12 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
             return;
         }
         match reprisebus::wait(read(&conn, clocks(), dir)) {
-            Ok((tasks, paths)) => {
+            Ok((mut tasks, paths)) => {
                 *lock(&shown) = paths;
-                post.post(Update::Tasks(Ok(tasks.clone())));
-                let post = post.clone();
-                let found = move |timer, run| {
-                    post.post(Update::LastRun(timer, run));
-                };
-                let (folders, read) = (folders.as_ref(), crate::runs::journal);
-                crate::runs::recall(&tasks, &mut asked_runs, folders, read, found);
+                if let Some(runs) = folders.as_ref().and_then(|f| f.runs.as_deref()) {
+                    crate::runs::recall(runs, &mut tasks);
+                }
+                post.post(Update::Tasks(Ok(tasks)));
             }
             Err(e) => {
                 log::info!("systemd user timers: {e}");
@@ -359,7 +353,6 @@ async fn task(
         result: text(&exec, "Result"),
         exit_code: prop(&exec, "ExecMainCode").unwrap_or(0),
         exit_status: prop(&exec, "ExecMainStatus").unwrap_or(0),
-        run_unread: false,
         command: command(&exec),
         once_per_boot: prop::<Vec<ExecCommand>>(&exec, "ExecStartPre")
             .unwrap_or_default()

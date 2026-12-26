@@ -270,11 +270,9 @@ impl SchedTasks {
         self.list.selected().and_then(|i| self.tasks.get(i))
     }
 
-    /// A run the manager forgot is unread until the worker's answer ([`Update::LastRun`]).
     fn show(&mut self, mut tasks: Vec<Task>) {
         for t in &mut tasks {
             let was = self.tasks.iter().find(|w| w.timer == t.timer);
-            t.run_unread = t.run_forgotten() && was.is_none_or(|w| w.run_unread);
             if let Some(run) = was.and_then(Task::run) {
                 t.keep_run(&run);
             }
@@ -575,22 +573,12 @@ impl SchedTasks {
             Some(bus) => bus.updates.try_iter().collect(),
             None => Vec::new(),
         };
-        let mut read_runs = false;
         for u in updates {
             match u {
                 Update::Tasks(Ok(tasks)) => {
                     self.listed = true;
                     self.unanswered = None;
                     self.show(tasks);
-                }
-                Update::LastRun(timer, run) => {
-                    if let Some(t) = self.tasks.iter_mut().find(|t| t.timer == timer) {
-                        t.run_unread = false;
-                        if let Some(run) = &run {
-                            t.keep_run(run);
-                        }
-                        read_runs = true;
-                    }
                 }
                 Update::Tasks(Err(why)) => {
                     self.unanswered = Some(why);
@@ -636,10 +624,6 @@ impl SchedTasks {
                     self.note.show(&tr!("name"), text, icon);
                 }
             }
-        }
-        // Once for all runs read by now, as a list sorted by them moves its rows.
-        if read_runs {
-            self.show(self.tasks.clone());
         }
         Reply::redraw_all()
     }

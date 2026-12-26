@@ -558,15 +558,6 @@ pub fn read(dir: &Path, timer: &str) -> Option<NewTask> {
     parse(&service, &timer)
 }
 
-/// In wall-clock µs: Enable makes the link anew and Edit the service's file, so the older of both.
-pub fn made_at(dir: &Path, timer: &str) -> Option<u64> {
-    let link = dir.join("timers.target.wants").join(timer);
-    let service = dir.join(timer).with_extension("service");
-    let at = |path: PathBuf| std::fs::symlink_metadata(path).ok()?.modified().ok();
-    let made = [link, service].into_iter().filter_map(at).min()?;
-    Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64)
-}
-
 /// Returns once [`LOGON_DELAY_S`] passed since the user manager, this process's parent, started.
 pub fn wait_for_desktop() {
     let manager = std::os::unix::process::parent_id();

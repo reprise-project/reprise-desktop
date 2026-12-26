@@ -81,6 +81,8 @@ span-seconds = { $n } s
 
 ## Runs
 when-never = Never
+# The last run of a task made elsewhere: the service manager forgets it at log off.
+when-unknown = Unknown
 # The next run of such a task: it starts as soon as the desktop is up if its last date was missed.
 when-missed = Shortly if missed
 result-not-run = Not run yet
@@ -95,7 +97,7 @@ result-resources = Could not be started
 result-too-often = Started too often
 result-skipped = Skipped, as it already ran since startup
 result-not-started = Failed before the program started
-# The run has a start and no end, as when the power went.
+# The run has a start and no end, or the service manager has forgotten both.
 result-unknown = No result was recorded
 
 ## What the service manager refused; $unit is a unit name, $why its message
