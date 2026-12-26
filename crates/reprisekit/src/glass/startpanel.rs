@@ -1183,7 +1183,7 @@ mod tests {
         assert!(field(&typed("notepad", Some(shift_home.clone()))), "selected");
         assert!(!field(&typed("notepad", None)), "nothing selected");
         let mut away = typed("notepad", Some(shift_home));
-        away.key(crate::startpanel::Key::Tab);
+        away.key(crate::startpanel::Key::Tab { back: false });
         assert_ne!(away.focus(), Spot::Search);
         assert!(!field(&away), "the keyboard left the field");
     }

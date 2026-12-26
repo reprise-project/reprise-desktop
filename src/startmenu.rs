@@ -171,12 +171,12 @@ fn computer_row() -> MenuEntry {
 /// Control Panel opens Settings on the page it was last left on.
 fn control_panel_row() -> MenuEntry {
     MenuEntry::spawn(&tr!("start-control-panel"), "preferences-system", "reprise-settings")
-        .tipped(crate::config::CONTROL_PANEL_TIP)
+        .tipped(&tr!("start-tip-control-panel"))
 }
 
 fn printers_row(icon: &str) -> MenuEntry {
-    use crate::config::{PRINTERS, PRINTERS_TIP};
-    MenuEntry::spawn(&tr!("start-printers"), icon, PRINTERS).tipped(PRINTERS_TIP)
+    MenuEntry::spawn(&tr!("start-printers"), icon, crate::config::PRINTERS)
+        .tipped(&tr!("start-tip-printers"))
 }
 
 fn run_row() -> MenuEntry {

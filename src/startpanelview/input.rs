@@ -29,7 +29,10 @@ pub(super) fn key_of(k: &DialogKey) -> Option<Key> {
         keys::KEY_Right | keys::KEY_KP_Right if bare => Some(Key::Right),
         keys::KEY_Home | keys::KEY_KP_Home if bare => Some(Key::Home),
         keys::KEY_End | keys::KEY_KP_End if bare => Some(Key::End),
-        keys::KEY_Tab if bare => Some(Key::Tab),
+        keys::KEY_Tab if bare => Some(Key::Tab { back: false }),
+        keys::KEY_Tab | keys::KEY_ISO_Left_Tab if mods == keys::MOD_SHIFT => {
+            Some(Key::Tab { back: true })
+        }
         keys::KEY_Menu => Some(Key::Menu),
         keys::KEY_F10 if mods == keys::MOD_SHIFT => Some(Key::Menu),
         _ => None,
