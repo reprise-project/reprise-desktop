@@ -1,6 +1,12 @@
 //! A unit's journal lines, as Scheduled Tasks' View Output and Task Manager's Open Log show them.
 
+use crate::subprocess;
 use serde_json::Value;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// More than 200 lines of 48 KiB, which journald cuts a line at, as JSON.
+const READ_MOST: u64 = 64 << 20;
 
 /// The `journalctl` options that write what [`lines`] reads: one JSON object an entry, holding its
 /// message and time. Without `--all` the JSON output writes a field over 4096 bytes as null.
@@ -53,6 +59,32 @@ pub fn output(json: &str, scope: Option<&str>) -> String {
     lines.join("\n")
 }
 
+/// The last `cap` bytes of the stdout of `cmd`, a `journalctl`, from the start of a line. An error
+/// is its own words, or empty.
+pub fn read(mut cmd: Command, cap: usize, deadline: Duration) -> Result<String, String> {
+    let cmd = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut ran = subprocess::run_capped(cmd, deadline, READ_MOST).map_err(|e| {
+        log::warn!("journalctl: {e}");
+        reprisekit::ioerr::why(&match e {
+            subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => e,
+            subprocess::Error::Timeout => std::io::ErrorKind::TimedOut.into(),
+            subprocess::Error::TooMuch => std::io::ErrorKind::FileTooLarge.into(),
+        })
+    })?;
+    if !ran.status.success() {
+        let err = ran.stderr.trim();
+        log::warn!("journalctl: {}: {err}", ran.status);
+        return Err(err.to_string());
+    }
+    if let Some(past) = ran.stdout.len().checked_sub(cap + 1) {
+        // One byte before the window stays, to tell whether a line starts right at it.
+        let past = ran.stdout.floor_char_boundary(past);
+        let line = ran.stdout[past..].find('\n').map_or(ran.stdout.len(), |i| past + i + 1);
+        ran.stdout.drain(..line);
+    }
+    Ok(ran.stdout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +121,32 @@ mod tests {
             "starting\n\u{1b}[m\nno display"
         );
         assert!(output(&json, None).contains("theirs"));
+    }
+
+    fn sh(script: &str) -> Command {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        c
+    }
+
+    #[test]
+    fn a_command_s_output_is_capped_and_a_slow_one_killed() {
+        let second = Duration::from_secs(10);
+        assert_eq!(read(sh("printf one"), 1024, second), Ok("one".into()));
+        assert_eq!(
+            read(sh("seq 1 100000"), 20, second),
+            Ok("99998\n99999\n100000\n".into()),
+            "past the cap the newest lines stay, from a line's start"
+        );
+        assert_eq!(read(sh("echo bad >&2; exit 3"), 1024, second), Err("bad".into()));
+        assert_eq!(read(sh("kill -9 $$"), 1024, second), Err(String::new()));
+        assert_eq!(
+            read(sh("sleep 30"), 1024, Duration::from_millis(100)),
+            Err(reprisekit::ioerr::why(&std::io::ErrorKind::TimedOut.into()))
+        );
+        assert_eq!(
+            read(Command::new("/nonexistent/journalctl"), 1024, second),
+            Err(reprisekit::ioerr::why(&std::io::ErrorKind::NotFound.into()))
+        );
     }
 }

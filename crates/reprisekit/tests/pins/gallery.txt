@@ -103,7 +103,7 @@ glass-notify-light 8894ae02f52c6bd0 f0b277533c48435b
 glass-notify-dark 3800a1ef2584f23a ca98a254e6480584
 file-dialog@1 72bca0164bba5bc5
 list-tree@1 73655c0f6bcb556a
-about-system@1 bc8cf400b3ecb0df
+about-system@1 1495348b2e5bcd85
 end-session@1 851d9b007d434962
 monitors@1 f0bbb48a58947c72
 location-prompt@1 304d8d4edccea95d

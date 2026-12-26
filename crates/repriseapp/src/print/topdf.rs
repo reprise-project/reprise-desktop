@@ -198,13 +198,7 @@ pub fn follow_saved(app: &str, name: &str, path: &Path, shown: impl FnOnce()) {
 /// with it selected.
 fn run(key: &str, path: &Path, handoff: &Handoff) {
     let opening = match key {
-        OPEN => {
-            let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-            let globs = reprisefs::apps::mime_globs();
-            let terminal = repriseconf::current().terminal.clone();
-            let found = reprisefs::props::open_in(path, &globs, &apps, &terminal);
-            reprisefs::props::open_command(path, found)
-        }
+        OPEN => crate::opening(path),
         FOLDER => reprisefs::props::shown_in_folder(path),
         _ => return,
     };

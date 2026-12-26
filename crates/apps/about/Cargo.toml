@@ -13,5 +13,11 @@ workspace = true
 [dependencies]
 repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
+reprisefs = { path = "../../reprisefs" }
 log.workspace = true
 reprisebus = { path = "../../reprisebus" }
+rustix.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

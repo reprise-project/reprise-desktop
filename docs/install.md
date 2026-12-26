@@ -23,8 +23,9 @@ Under a login manager, Reprise logs to the user journal under `reprise` with mat
 
     journalctl --user -b -t reprise
     journalctl --user -b -t reprise -p warning
+    journalctl --user -b -t reprise-explorer -p warning
 
-Launched programs log under their desktop entry id (such as `reprise-sound`) or program name. Reprise's programs use the same priorities and default to `warn,reprise=info`.
+Launched programs log under their desktop entry id (such as `reprise-sound`) or program name. Reprise's programs use the same priorities and default to `warn,reprise=info`. A line begins with its place in the code (`reprise::power:812`).
 
 From a terminal, Reprise and its programs log to stderr. Set `REPRISE_LOG_STDERR=1` to log to stderr anywhere, and set `RUST_LOG` to change the level. `RUST_LOG=warn,reprise=debug` logs Reprise's debug lines and keeps the warnings and errors of the libraries it uses.
 
@@ -42,7 +43,7 @@ When clicks or keys stop working, this command logs where input goes now and pri
 
 With `RUST_LOG=warn,reprise=debug`, a press on the taskbar that something else takes also logs what took it.
 
-Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing. They can hold file paths, network and device names, and the names and addresses of remote clients, so read a log before you post it.
+Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing. They can hold file paths, network and device names, and the names and addresses of remote clients, so read a log before you post it. `Save Report` in About Reprise saves one without them ([programs](programs.md)).
 
 ## Install a package
 

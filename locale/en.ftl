@@ -39,7 +39,7 @@ pow-firmware-setup = Firmware Setup
 pow-boot-entry-shared = { $title } ({ $id })
 
 ## After a crash
-pow-crash-notice = Reprise restarted after a crash; the log has the details
+pow-crash-notice = Reprise restarted after a crash. Click here to save a report that you can read and pass on.
 
 # The notice when a login opens none of the last session's programs, and its button.
 pow-not-opened = Programs not opened

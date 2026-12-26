@@ -4,19 +4,16 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use repriseapp::Poster;
 use reprisebus::services::{Failed, Loaded, Manager, Reread, UnitFile, Verb, is_service_name};
-use reprisefs::subprocess;
 use reprisekit::tr;
 
 pub const LOG_LINES: u32 = 200;
 const LOG_BYTES: usize = 1 << 20;
-/// More than [`LOG_LINES`] lines of 48 KiB, which journald cuts a line at, as JSON.
-const READ_MOST: u64 = 64 << 20;
 const LOG_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,32 +404,7 @@ fn journal(m: Manager, name: &str) -> Result<String, String> {
     }
     let mut cmd = Command::new("journalctl");
     cmd.args(journal_args(m, name));
-    capped(cmd, LOG_BYTES, LOG_DEADLINE)
-}
-
-/// The last `cap` bytes of `cmd`'s stdout, from the start of a line.
-fn capped(mut cmd: Command, cap: usize, deadline: Duration) -> Result<String, String> {
-    let cmd = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut ran = subprocess::run_capped(cmd, deadline, READ_MOST).map_err(|e| {
-        log::warn!("journalctl: {e}");
-        reprisekit::ioerr::why(&match e {
-            subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => e,
-            subprocess::Error::Timeout => std::io::ErrorKind::TimedOut.into(),
-            subprocess::Error::TooMuch => std::io::ErrorKind::FileTooLarge.into(),
-        })
-    })?;
-    if !ran.status.success() {
-        let err = ran.stderr.trim();
-        log::warn!("journalctl: {}: {err}", ran.status);
-        return Err(err.to_string());
-    }
-    if let Some(past) = ran.stdout.len().checked_sub(cap + 1) {
-        // One byte before the window stays, to tell whether a line starts right at it.
-        let past = ran.stdout.floor_char_boundary(past);
-        let line = ran.stdout[past..].find('\n').map_or(ran.stdout.len(), |i| past + i + 1);
-        ran.stdout.drain(..line);
-    }
-    Ok(ran.stdout)
+    reprisefs::journal::read(cmd, LOG_BYTES, LOG_DEADLINE)
 }
 
 #[cfg(test)]
