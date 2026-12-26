@@ -252,6 +252,16 @@ mod tests {
     }
 
     #[test]
+    fn a_change_outlasts_the_ones_after_it_in_one_turn() {
+        let app_id = Changes { app_id: true, ..Changes::default() };
+        let mut c = TITLE;
+        for then in [app_id, Changes::ICON, Changes::default()] {
+            c.merge(then);
+        }
+        assert_eq!(c, Changes { title: true, app_id: true, icon: true });
+    }
+
+    #[test]
     fn a_new_title_or_app_id_is_a_change() {
         let mut seen = Seen::default();
         let both = Changes { title: true, app_id: true, icon: false };
