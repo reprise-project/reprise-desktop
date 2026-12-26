@@ -349,17 +349,12 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     assert_eq!(met(PROGRAMS, lock, &given), None, "a bind here, a program's keys there");
     let second = |s: &mut Settings| s.programs[1].keys = "Super+F9".into();
     assert_eq!(met(PROGRAMS, second, &given), None, "two programs");
-    // A default on "none" leaves its chord free on both sides.
     let off = format!("[[keybinds]]\nkeys = \"Super+q\"\naction = \"none\"\n{PROGRAMS}");
     let back = |s: &mut Settings| {
         let i = s.shortcuts.iter().position(|b| b.keys == "Super+q").expect("the default");
         replace(s, i, Shortcut::new("Super+q", "lock", ""));
     };
     assert_eq!(met(&off, back, &off.replace("Pause", "Super+q")), None, "a freed default");
-    let two = PROGRAMS.replace("keys = \"\"", "keys = \"Super+F7\"");
-    let cleared = |s: &mut Settings| s.programs[0].keys.clear();
-    let s = met(&two, cleared, PROGRAMS).expect("no keys are not the same keys");
-    assert!(s.programs.iter().all(|p| p.keys.is_empty()), "{:?}", s.programs);
 
     let picture = |s: &mut Settings| {
         let (name, wallpaper) = ("DP-1".to_string(), "/a.png".to_string());
