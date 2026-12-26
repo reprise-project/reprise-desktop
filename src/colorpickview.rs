@@ -330,6 +330,8 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consent::answering::Portal;
+    use crate::harness::Harness;
     use reprisekit::textedit::keysym;
 
     fn flat(logical: (i32, i32), argb: u32) -> Still {
@@ -352,17 +354,31 @@ mod tests {
         v
     }
 
-    #[test]
-    fn a_portal_s_picker_takes_no_click_or_enter_until_armed() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
+    /// The harness takes no stills, so the picker opens over one made here.
+    fn portals_picker(h: &mut Harness, portal: &mut Portal, asker: &str) {
+        use wayland_client::Proxy;
+        let pick = portal.input.pick_color(&portal.c.qh(), ());
+        pick.asker(asker.into());
+        h.roundtrip(&mut portal.c);
+        let object = (portal.c.server)
+            .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
+            .expect("the portal's object");
         let r = h.state.layout_box(None);
         let still = flat((r.width, r.height), 0xff11_2233);
-        h.state.show_color_pick(vec![(r, still)], Asker::Bind);
-        let opened = |h: &mut crate::harness::Harness, at: Instant| {
-            h.state.panels.colorpick.as_mut().expect("open").opened = Some(at);
-        };
-        opened(&mut h, Instant::now());
+        h.state.show_color_pick(vec![(r, still)], Asker::Portal(object));
+    }
+
+    fn arm(h: &mut Harness) {
+        let opened = &mut h.state.panels.colorpick.as_mut().expect("open").opened;
+        *opened = Some(opened.expect("a portal's picker waits") - CONSENT_ARM);
+    }
+
+    #[test]
+    fn a_portal_s_picker_takes_no_click_or_enter_until_armed() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut portal = Portal::new(&mut h);
+        portals_picker(&mut h, &mut portal, "org.example.Chat");
         h.state.color_pick_button(BTN_LEFT, true);
         h.state.color_pick_button(BTN_LEFT, false);
         h.state.color_pick_key(keysym::RETURN);
@@ -370,7 +386,7 @@ mod tests {
             h.state.panels.colorpick.is_some(),
             "a click and Enter right after it opens pick nothing"
         );
-        opened(&mut h, Instant::now() - CONSENT_ARM);
+        arm(&mut h);
         h.state.color_pick_button(BTN_LEFT, true);
         h.state.color_pick_button(BTN_LEFT, false);
         assert!(h.state.panels.colorpick.is_none(), "an armed click picks");
@@ -378,18 +394,15 @@ mod tests {
 
     #[test]
     fn app_input_does_not_answer_a_portal_colour_pick() {
-        use crate::harness::Harness;
         use crate::inputproto::InputSource;
         use smithay::backend::input::ButtonState;
         let app = |h: &mut Harness, f: &dyn Fn(&mut State)| h.from(InputSource::App, f);
         let now = InputTime::now;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let r = h.state.layout_box(None);
-        let still = flat((r.width, r.height), 0xff11_2233);
-        h.state.show_color_pick(vec![(r, still)], Asker::Bind);
-        h.state.panels.colorpick.as_mut().expect("open").opened =
-            Some(Instant::now() - CONSENT_ARM);
+        let mut portal = Portal::new(&mut h);
+        portals_picker(&mut h, &mut portal, "org.example.Chat");
+        arm(&mut h);
         app(&mut h, &|s| s.pointer_to((50.0, 50.0).into(), now()));
         app(&mut h, &|s| s.handle_button(BTN_LEFT, ButtonState::Pressed, now()));
         app(&mut h, &|s| s.handle_button(BTN_LEFT, ButtonState::Released, now()));
@@ -408,7 +421,7 @@ mod tests {
         use crate::inputproto::InputSource;
         use wayland_client::Proxy;
         const KEY_RIGHT: u32 = 106;
-        let mut h = crate::harness::Harness::new();
+        let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = Portal::new(&mut h);
         let pick = portal.input.pick_color(&portal.c.qh(), ());
@@ -437,26 +450,14 @@ mod tests {
 
     #[test]
     fn a_session_let_to_answer_prompts_picks_a_colour_for_another_app() {
-        use crate::consent::answering::Portal;
-        use wayland_client::Proxy;
         const DESK: &str = "org.example.Desk";
         for (asker, may) in [("org.example.Chat", true), (DESK, false), ("", false)] {
-            let mut h = crate::harness::Harness::new();
+            let mut h = Harness::new();
             h.output("o", 800, 600);
             let mut portal = Portal::new(&mut h);
             let keys = portal.session(&mut h, DESK, true);
-            let pick = portal.input.pick_color(&portal.c.qh(), ());
-            pick.asker(asker.into());
-            h.roundtrip(&mut portal.c);
-            // The harness takes no stills, so the picker opens over one made here.
-            let object = (portal.c.server)
-                .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
-                .expect("the portal's object");
-            let r = h.state.layout_box(None);
-            let still = flat((r.width, r.height), 0xff11_2233);
-            (h.state).show_color_pick(vec![(r, still)], Asker::Portal(object));
-            let v = h.state.panels.colorpick.as_mut().expect("open");
-            v.opened = Some(Instant::now() - CONSENT_ARM);
+            portals_picker(&mut h, &mut portal, asker);
+            arm(&mut h);
             portal.click(&mut h, &keys, (50, 50));
             assert_eq!(h.state.panels.colorpick.is_none(), may, "{asker:?}");
             assert_eq!(crate::promptnotice::is_up(&h.state), !may, "{asker:?}");
@@ -468,7 +469,7 @@ mod tests {
         use crate::harness::LEFT;
         use crate::input::Interaction;
         for (what, picker) in [("the region overlay", false), ("the colour picker", true)] {
-            let mut h = crate::harness::Harness::new();
+            let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -631,7 +632,7 @@ mod tests {
 
     #[test]
     fn the_color_picker_closes_as_lock_mode_begins_and_as_it_ends() {
-        let mut h = crate::harness::Harness::new();
+        let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
         assert_eq!(open_over_flat(&mut h), ["eDP-1"]);
         assert!(h.state.panels.colorpick.is_some());

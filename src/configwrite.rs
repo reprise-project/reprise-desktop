@@ -350,24 +350,14 @@ mod tests {
     }
 
     #[test]
-    fn system_icons_are_written_top_level() {
-        let out = set_system_icons(
-            "terminal = \"foot\"\n\n[idle]\nlock_after = 60\n",
-            &["recycle-bin".into()],
-        )
-        .unwrap();
-        let c = Config::parse(&out).unwrap();
-        assert_eq!(c.system_icons, vec!["recycle-bin".to_string()]);
+    fn system_icons_are_written_top_level_and_keep_their_comment() {
+        let bin = ["recycle-bin".to_string()];
+        let out = set_system_icons("terminal = \"foot\"\n\n[idle]\nlock_after = 60\n", &bin);
+        let c = Config::parse(&out.unwrap()).unwrap();
+        assert_eq!(c.system_icons, bin);
         assert_eq!(c.idle.lock_after, 60);
-    }
-
-    #[test]
-    fn a_trailing_comment_on_system_icons_stays() {
-        let out = set_system_icons(
-            "system_icons = [\"recycle-bin\", \"computer\"] # desktop\n",
-            &["recycle-bin".into()],
-        )
-        .unwrap();
+        let commented = "system_icons = [\"recycle-bin\", \"computer\"] # desktop\n";
+        let out = set_system_icons(commented, &bin).unwrap();
         assert_eq!(out, "system_icons = [\"recycle-bin\"] # desktop\n");
     }
 }

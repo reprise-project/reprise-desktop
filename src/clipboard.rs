@@ -1017,13 +1017,9 @@ mod tests {
         assert!(owner_sandboxed(flatpak, || true));
         assert!(!owner_sandboxed(Some(Ok(None)), || true), "host X11 window");
         assert!(!owner_sandboxed(Some(Ok(None)), || false));
+        assert!(owner_sandboxed(Some(Err(())), || false), "X11 window with no pid");
         assert!(owner_sandboxed(None, || true), "sandboxed Wayland focus");
         assert!(!owner_sandboxed(None, || false), "host Wayland focus");
-    }
-
-    #[test]
-    fn a_gone_source_under_an_x11_window_with_no_pid_counts_as_sandboxed() {
-        assert!(owner_sandboxed(Some(Err(())), || false));
     }
 
     #[test]

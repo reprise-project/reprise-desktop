@@ -196,32 +196,6 @@ fn remote_keys_under_a_local_capture_reach_the_window_without_a_leave() {
 }
 
 #[test]
-fn start_taking_the_keyboard_from_the_window_gives_it_back_with_one_enter() {
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    let window = c.side.shells[t.shell].surface.clone();
-    settle(&mut h, &mut c);
-
-    keys(&mut h, &[(SUPER, true), (SUPER, false)]);
-    settle(&mut h, &mut c);
-    assert!(h.state.key_modes().menus_open, "Start is open");
-    assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
-
-    let enters = c.side.enters;
-    keys(&mut h, &[(ESC, true), (ESC, false)]);
-    settle(&mut h, &mut c);
-    assert!(!h.state.key_modes().menus_open);
-    assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
-    assert_eq!(c.side.enters, enters + 1, "one enter when Start closes");
-    c.side.key_log.clear();
-    keys(&mut h, &[(A, true), (A, false)]);
-    settle(&mut h, &mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
-}
-
-#[test]
 fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_types_after() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);

@@ -182,23 +182,20 @@ mod tests {
     }
 
     #[test]
-    fn a_band_across_the_top_is_glass_that_many_rows_down() {
-        assert_eq!(glass_top(&[Rect::new(0, 0, 400, 78)], 400), 78);
-    }
-
-    #[test]
-    fn a_band_short_of_either_side_or_below_the_top_opens_nothing() {
-        assert_eq!(glass_top(&[Rect::new(1, 0, 399, 78)], 400), 0);
-        assert_eq!(glass_top(&[Rect::new(0, 0, 399, 78)], 400), 0);
-        assert_eq!(glass_top(&[Rect::new(0, 5, 400, 78)], 400), 0);
-        assert_eq!(glass_top(&[], 400), 0);
-    }
-
-    #[test]
-    fn side_by_side_and_stacked_rects_add_up() {
-        let rects =
+    fn the_glass_reaches_as_deep_as_rects_cover_the_whole_top() {
+        let side_by_side =
             [Rect::new(0, 0, 150, 40), Rect::new(150, 0, 250, 20), Rect::new(150, 20, 250, 30)];
-        assert_eq!(glass_top(&rects, 400), 40, "the left one ends first");
+        let rows: [(&str, &[Rect], i32); 6] = [
+            ("a band", &[Rect::new(0, 0, 400, 78)], 78),
+            ("side by side and stacked, the left one ends first", &side_by_side, 40),
+            ("short of the left side", &[Rect::new(1, 0, 399, 78)], 0),
+            ("short of the right side", &[Rect::new(0, 0, 399, 78)], 0),
+            ("below the top", &[Rect::new(0, 5, 400, 78)], 0),
+            ("nothing", &[], 0),
+        ];
+        for (region, rects, depth) in rows {
+            assert_eq!(glass_top(rects, 400), depth, "{region}");
+        }
     }
 
     #[test]
@@ -257,55 +254,48 @@ mod tests {
     }
 
     #[test]
-    fn a_full_width_bar_on_the_outputs_edge_stays_square() {
+    fn a_pane_rounds_the_corners_that_no_output_edge_holds() {
         let bar = Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
-        let pane = layer_pane(&[Rect::new(0, 0, 1920, 40)], (0, 1040), FULL, CORNER, bar).unwrap();
-        assert_eq!(radii(&pane), [0.0; 4]);
-        assert!(pane.holes.is_empty());
-    }
-
-    #[test]
-    fn a_dock_on_the_bottom_edge_rounds_only_its_top_corners() {
-        let dock = [Rect::new(0, 0, 600, 60)];
-        let pane = layer_pane(&dock, (660, 1020), FULL, CORNER, Anchor::BOTTOM).unwrap();
-        let [tl, tr, br, bl] = radii(&pane);
-        assert!(tl > 0.0 && tr > 0.0 && br == 0.0 && bl == 0.0);
-    }
-
-    #[test]
-    fn a_panel_anchored_to_the_right_edge_rounds_only_its_left_corners() {
-        let panel = [Rect::new(0, 0, 428, 465)];
-        let pane = layer_pane(&panel, (1492, 569), FULL, CORNER, Anchor::RIGHT).unwrap();
-        let [tl, tr, br, bl] = radii(&pane);
-        assert!(tl > 0.0 && tr == 0.0 && br == 0.0 && bl > 0.0);
-    }
-
-    #[test]
-    fn a_full_output_surfaces_panel_flush_with_the_right_edge_rounds_every_corner() {
-        let panel = [Rect::new(1492, 569, 428, 465)];
-        let pane = layer_pane(&panel, (0, 0), FULL, CORNER, Anchor::all()).unwrap();
-        assert!(radii(&pane).iter().all(|&r| r > 0.0), "{:?}", radii(&pane));
-    }
-
-    #[test]
-    fn a_full_output_surfaces_region_over_the_whole_output_stays_square() {
-        let pane = layer_pane(&[FULL], (0, 0), FULL, CORNER, Anchor::all()).unwrap();
-        assert_eq!(radii(&pane), [0.0; 4]);
-    }
-
-    #[test]
-    fn a_full_output_surfaces_band_across_the_top_rounds_only_its_bottom_corners() {
-        let band = [Rect::new(0, 0, 1920, 200)];
-        let pane = layer_pane(&band, (0, 0), FULL, CORNER, Anchor::all()).unwrap();
-        let [tl, tr, br, bl] = radii(&pane);
-        assert!(tl == 0.0 && tr == 0.0 && br > 0.0 && bl > 0.0);
-    }
-
-    #[test]
-    fn a_surface_off_the_edge_it_is_anchored_to_rounds_every_corner() {
-        let panel = [Rect::new(0, 0, 428, 465)];
-        let pane = layer_pane(&panel, (1480, 569), FULL, CORNER, Anchor::RIGHT).unwrap();
-        assert!(radii(&pane).iter().all(|&r| r > 0.0), "{:?}", radii(&pane));
+        let panel = Rect::new(0, 0, 428, 465);
+        let band = Rect::new(0, 0, 1920, 200);
+        // Round: top left, top right, bottom right, bottom left.
+        for (surface, rect, at, anchor, round) in [
+            ("a full-width bar", Rect::new(0, 0, 1920, 40), (0, 1040), bar, [false; 4]),
+            (
+                "a dock on the bottom edge",
+                Rect::new(0, 0, 600, 60),
+                (660, 1020),
+                Anchor::BOTTOM,
+                [true, true, false, false],
+            ),
+            (
+                "a panel on the right edge",
+                panel,
+                (1492, 569),
+                Anchor::RIGHT,
+                [true, false, false, true],
+            ),
+            ("a panel off its edge", panel, (1480, 569), Anchor::RIGHT, [true; 4]),
+            (
+                "a full-output surface's panel at the right edge",
+                Rect::new(1492, 569, 428, 465),
+                (0, 0),
+                Anchor::all(),
+                [true; 4],
+            ),
+            ("a full-output surface's whole", FULL, (0, 0), Anchor::all(), [false; 4]),
+            (
+                "a full-output surface's band across the top",
+                band,
+                (0, 0),
+                Anchor::all(),
+                [false, false, true, true],
+            ),
+        ] {
+            let pane = layer_pane(&[rect], at, FULL, CORNER, anchor).unwrap();
+            assert_eq!(radii(&pane).map(|r| r > 0.0), round, "{surface}: {:?}", radii(&pane));
+            assert!(pane.holes.is_empty(), "{surface}");
+        }
     }
 
     #[test]

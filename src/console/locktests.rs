@@ -115,20 +115,23 @@ fn the_remote_idle_lock_covers_the_remote_screens_only() {
 }
 
 #[test]
-fn start_lock_from_the_remote_locks_the_remote_side() {
-    let (mut h, _portal, _lock) = in_lock_mode();
-    h.from(InputSource::Remote, |s| s.start_row(StartRow::Lock));
-    assert_remote_locked(&h);
-}
-
-#[test]
-fn the_remote_lock_key_locks_the_remote_side() {
-    let (mut h, _portal, _lock) = in_lock_mode();
-    h.remote_key(SUPER, true);
-    h.remote_key(L, true);
-    h.remote_key(L, false);
-    h.remote_key(SUPER, false);
-    assert_remote_locked(&h);
+fn a_lock_from_the_remote_locks_the_remote_side() {
+    type Way = fn(&mut Harness);
+    let ways: [(&str, Way); 2] = [
+        ("Start's Lock row", |h| h.from(InputSource::Remote, |s| s.start_row(StartRow::Lock))),
+        ("Super+L", |h| {
+            h.remote_key(SUPER, true);
+            h.remote_key(L, true);
+            h.remote_key(L, false);
+            h.remote_key(SUPER, false);
+        }),
+    ];
+    for (way, lock) in ways {
+        let (mut h, _portal, _lock) = in_lock_mode();
+        lock(&mut h);
+        assert!(h.state.desktop_locked(), "{way}");
+        assert_remote_locked(&h);
+    }
 }
 
 #[test]

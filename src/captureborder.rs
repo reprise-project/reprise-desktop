@@ -389,23 +389,35 @@ mod tests {
     }
 
     #[test]
-    fn an_output_is_bordered_inside_its_edge() {
-        let e = edges(&[Captured::<u8, u8>::Output(1)], output, |_| None);
-        assert_eq!(e, [Edge { rect: rect(1920, 0, 1280, 1024), outside: false }]);
-    }
-
-    #[test]
-    fn a_window_is_bordered_outside_its_frame() {
-        let e = edges(&[Captured::<u8, u8>::Window(7)], output, |_| {
-            Some(view(rect(100, 80, 640, 480)))
-        });
-        assert_eq!(e, [Edge { rect: rect(100, 80, 640, 480), outside: true }]);
-    }
-
-    #[test]
-    fn a_region_is_bordered_outside_it_in_global_pixels() {
-        let e = edges(&[Captured::<u8, u8>::Region(1, rect(10, 20, 300, 200))], output, |_| None);
-        assert_eq!(e, [Edge { rect: rect(1930, 20, 300, 200), outside: true }]);
+    fn each_captured_target_has_one_border() {
+        type Target = Captured<u8, u8>;
+        let frame = rect(100, 80, 640, 480);
+        let region = Target::Region(1, rect(10, 20, 300, 200));
+        let rows: [(&str, &[Target], Edge); 4] = [
+            (
+                "an output, inside its edge",
+                &[Target::Output(1)],
+                Edge { rect: rect(1920, 0, 1280, 1024), outside: false },
+            ),
+            (
+                "an output captured twice",
+                &[Target::Output(0), Target::Output(0)],
+                Edge { rect: rect(0, 0, 1920, 1080), outside: false },
+            ),
+            (
+                "a window, outside its frame",
+                &[Target::Window(7)],
+                Edge { rect: frame, outside: true },
+            ),
+            (
+                "a region, outside it in global pixels",
+                &[region],
+                Edge { rect: rect(1930, 20, 300, 200), outside: true },
+            ),
+        ];
+        for (target, captured, edge) in rows {
+            assert_eq!(edges(captured, output, |_| Some(view(frame))), [edge], "{target}");
+        }
     }
 
     #[test]
@@ -422,12 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_target_twice_is_bordered_once() {
-        let e = edges(&[Captured::<u8, u8>::Output(0), Captured::Output(0)], output, |_| None);
-        assert_eq!(e.len(), 1);
-    }
-
-    #[test]
     fn a_single_wlr_frame_gets_no_border_and_sustained_frames_do() {
         let t0 = Instant::now();
         let mut tracks = Vec::new();
@@ -438,15 +444,9 @@ mod tests {
         assert_eq!(live_wlr(&tracks, &[], at(40)).collect::<Vec<_>>(), [&'a']);
         assert_eq!(live_wlr(&tracks, &[], at(40) + HOLD).count(), 1, "held");
         assert_eq!(live_wlr(&tracks, &[], at(100) + HOLD).count(), 0, "hold over");
-    }
-
-    #[test]
-    fn two_frames_far_apart_are_two_screenshots() {
-        let t0 = Instant::now();
-        let mut tracks = Vec::new();
-        arrive(&mut tracks, 'a', t0);
-        arrive(&mut tracks, 'a', t0 + Duration::from_secs(3));
-        assert_eq!(live_wlr(&tracks, &[], t0 + Duration::from_secs(3)).count(), 0);
+        arrive(&mut tracks, 'b', t0);
+        arrive(&mut tracks, 'b', at(3000));
+        assert_eq!(live_wlr(&tracks, &[], at(3000)).count(), 0, "two screenshots far apart");
     }
 
     #[test]

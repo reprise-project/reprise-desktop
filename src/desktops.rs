@@ -610,67 +610,54 @@ mod tests {
     fn a_dialog_stays_on_its_owner_s_desktop_once_the_owner_closes() {
         let (mut h, mut c) = three_desktops();
         // None: the owner is on every desktop.
-        for owner_on in [Some(0), Some(2), None] {
+        for (owner_on, moved) in [
+            (Some(0), "before"),
+            (Some(2), "before"),
+            (None, "before"),
+            (Some(2), "after"),
+            (None, "after"),
+        ] {
+            let row = format!("{owner_on:?}, moved {moved} the dialog opened");
             let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
-            match owner_on {
+            let go = |h: &mut crate::harness::Harness| match owner_on {
                 Some(n) => h.state.move_to_desktop(&[owner.id], n),
                 None => h.state.set_all_desktops(owner.id, true),
+            };
+            if moved == "before" {
+                go(&mut h);
             }
             let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-            assert_eq!(h.state.desktop_of(d.id), owner_on, "{owner_on:?}: with its owner");
+            if moved == "after" {
+                go(&mut h);
+            }
+            assert_eq!(h.state.desktop_of(d.id), owner_on, "{row}: with its owner");
             c.destroy(owner);
             h.roundtrip(&mut c);
             assert!(h.state.win(owner.id).is_none());
-            assert_eq!(
-                h.state.desktop_of(d.id),
-                owner_on,
-                "{owner_on:?}: still there once its owner is gone"
-            );
+            assert_eq!(h.state.desktop_of(d.id), owner_on, "{row}: its owner is gone");
             c.destroy(d);
             h.roundtrip(&mut c);
         }
     }
 
     #[test]
-    fn a_dialog_whose_owner_moved_after_it_opened_stays_on_the_owner_s_last_desktop() {
-        let (mut h, mut c) = three_desktops();
-        // None: the owner went onto every desktop.
-        for moved_to in [Some(2), None] {
+    fn a_dialog_let_go_by_its_program_stays_on_its_owner_s_desktop() {
+        for owner_moved_first in [true, false] {
+            let (mut h, mut c) = three_desktops();
             let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
-            let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-            match moved_to {
-                Some(n) => h.state.move_to_desktop(&[owner.id], n),
-                None => h.state.set_all_desktops(owner.id, true),
+            if owner_moved_first {
+                h.state.move_to_desktop(&[owner.id], 2);
             }
-            c.destroy(owner);
+            let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
+            if !owner_moved_first {
+                h.state.move_to_desktop(&[owner.id], 2);
+            }
+            c.side.shells[d.shell].toplevel.set_parent(None);
             h.roundtrip(&mut c);
-            assert_eq!(h.state.desktop_of(d.id), moved_to, "{moved_to:?}");
-            c.destroy(d);
-            h.roundtrip(&mut c);
+            assert!(h.state.win(owner.id).is_some(), "the owner lives on");
+            let on = h.state.desktop_of(d.id);
+            assert_eq!(on, Some(2), "owner moved before the dialog opened: {owner_moved_first}");
         }
-    }
-
-    #[test]
-    fn a_dialog_let_go_by_its_program_stays_on_the_desktop_it_opened_on() {
-        let (mut h, mut c) = three_desktops();
-        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
-        h.state.move_to_desktop(&[owner.id], 2);
-        let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-        c.side.shells[d.shell].toplevel.set_parent(None);
-        h.roundtrip(&mut c);
-        assert_eq!(h.state.desktop_of(d.id), Some(2));
-    }
-
-    #[test]
-    fn a_dialog_let_go_after_its_owner_moved_stays_on_the_owner_s_desktop() {
-        let (mut h, mut c) = three_desktops();
-        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
-        let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-        h.state.move_to_desktop(&[owner.id], 2);
-        c.side.shells[d.shell].toplevel.set_parent(None);
-        h.roundtrip(&mut c);
-        assert!(h.state.win(owner.id).is_some(), "the owner lives on");
-        assert_eq!(h.state.desktop_of(d.id), Some(2));
     }
 
     #[test]

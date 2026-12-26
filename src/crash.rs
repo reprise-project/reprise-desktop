@@ -292,23 +292,19 @@ mod tests {
     }
 
     #[test]
-    fn only_a_restart_from_a_locked_session_starts_locked() {
-        assert!(starts_locked(true, true));
-        assert!(!starts_locked(true, false));
-        assert!(!starts_locked(false, true), "a login is never locked by the last session");
-    }
-
-    #[test]
     fn a_restart_from_a_locked_session_is_locked_before_its_first_frame() {
-        let start = |after_crash| {
+        for (start, after_crash, was_locked, passed_locked, locked) in [
+            ("a restart from a locked session", true, true, false, true),
+            ("a restart from an unlocked one", true, false, false, false),
+            ("a restart passed --locked, with no state file", true, false, true, true),
+            ("a login after a locked session", false, true, false, false),
+        ] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
-            h.state.session.was_locked = true;
-            on_start(&mut h.state, after_crash, false, true);
-            h.state.console_locked()
-        };
-        assert!(start(true));
-        assert!(!start(false));
+            h.state.session.was_locked = was_locked;
+            on_start(&mut h.state, after_crash, passed_locked, true);
+            assert_eq!(h.state.console_locked(), locked, "{start}");
+        }
     }
 
     #[test]
@@ -343,14 +339,5 @@ mod tests {
             restart_argv(args(&["reprise", "--locked", "--after-crash", "1"]), 2, false),
             args(&["reprise", "--after-crash", "2"])
         );
-    }
-
-    #[test]
-    fn a_restart_passed_locked_starts_locked_without_the_state_file() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.session.was_locked = false;
-        on_start(&mut h.state, true, true, true);
-        assert!(h.state.console_locked());
     }
 }
