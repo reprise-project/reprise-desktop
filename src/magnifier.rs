@@ -25,6 +25,7 @@ use crate::compositor::State;
 use crate::offscreen::{Target, physical_size};
 use crate::raster::Rect;
 use crate::render::{OutputElement, Parts};
+use reprisekit::anim::{Ease, Tween};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoomStep {
@@ -164,23 +165,8 @@ impl Zoom {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pan {
-    from: (f64, f64),
-    to: (f64, f64),
-    started: Instant,
-}
-
-impl Pan {
-    /// The point at `now`, and whether the pan is done.
-    fn at(&self, now: Instant, takes: Duration) -> ((f64, f64), bool) {
-        let gone = now.saturating_duration_since(self.started);
-        if gone >= takes {
-            return (self.to, true);
-        }
-        let t = gone.as_secs_f64() / takes.as_secs_f64();
-        let e = 1.0 - (1.0 - t).powi(3);
-        let mix = |a: f64, b: f64| a + (b - a) * e;
-        ((mix(self.from.0, self.to.0), mix(self.from.1, self.to.1)), false)
-    }
+    x: Tween,
+    y: Tween,
 }
 
 /// What a zoomed view last saw of the pointer and focus, and the pan under way.
@@ -222,16 +208,17 @@ fn track(
     }
     if let (true, Some(f)) = (refocused, focus) {
         // Held from where a pan under way ends, so typing faster than a pan keeps it going.
-        let (x, y) = t.pan.map_or((zoom.x, zoom.y), |p| p.to);
+        let (x, y) = t.pan.map_or((zoom.x, zoom.y), |p| (p.x.target(), p.y.target()));
         let want = Zoom { x, y, ..zoom }.hold(f, size);
         if (want.x, want.y) != (x, y) {
-            t.pan = Some(Pan { from: (zoom.x, zoom.y), to: (want.x, want.y), started: now });
+            let run = |from, to| Tween::new(from, to, now, pan.as_millis() as u32, Ease::OutCubic);
+            t.pan = Some(Pan { x: run(zoom.x, want.x), y: run(zoom.y, want.y) });
         }
     }
     if let Some(p) = t.pan {
-        let ((x, y), done) = p.at(now, pan);
-        (zoom.x, zoom.y) = (x, y);
-        if done {
+        let at = |v: Tween| if pan.is_zero() { v.target() } else { v.value(now) };
+        (zoom.x, zoom.y) = (at(p.x), at(p.y));
+        if pan.is_zero() || p.x.settled(now) {
             t.pan = None;
         }
     }
@@ -721,16 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pan_eases_out_and_arrives() {
-        let t0 = Instant::now();
-        let pan = Pan { from: (0.0, 0.0), to: (100.0, 50.0), started: t0 };
-        assert_eq!(pan.at(t0, PAN), ((0.0, 0.0), false));
-        let ((x, _), done) = pan.at(t0 + PAN / 2, PAN);
-        assert!(!done && x > 50.0, "past halfway at half time: {x}");
-        assert_eq!(pan.at(t0 + PAN, PAN), ((100.0, 50.0), true));
-    }
-
-    #[test]
     fn under_reduce_motion_the_view_jumps_to_a_moved_caret() {
         let t0 = Instant::now();
         let mut t = Track::new(t0);
@@ -798,8 +775,9 @@ mod tests {
         // One past it.
         track(z, &mut t, ptr, caret(1100.0), SIZE, t1 + PAN / 2, PAN);
         let next = t.pan.unwrap();
-        assert_eq!(next.to.0, 682.0);
-        assert!(next.from.0 > 400.0 && next.from.0 < 532.0, "{:?}", next.from);
+        assert_eq!(next.x.target(), 682.0);
+        let from = next.x.value(t1 + PAN / 2);
+        assert!(from > 400.0 && from < 532.0, "{from}");
     }
 
     #[test]

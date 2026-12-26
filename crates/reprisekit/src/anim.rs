@@ -123,6 +123,15 @@ impl Tween {
         self.ms
     }
 
+    /// None for one that never ran.
+    pub fn end(&self) -> Option<Instant> {
+        Some(self.since? + Duration::from_millis(self.ms.into()))
+    }
+
+    pub fn restart(&mut self, now: Instant) {
+        self.since = Some(now);
+    }
+
     pub fn settled(&self, now: Instant) -> bool {
         self.linear(now) >= 1.0
     }

@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use reprisekit::anim::{Ease, Tween};
 use smithay::{
     backend::renderer::{
         element::{Id, Kind, solid::SolidColorRenderElement},
@@ -25,32 +26,6 @@ const STEP: Duration = Duration::from_millis(50);
 /// Black after a modeset's first frame: the kernel reports that flip done while a monitor relocking
 /// to the new signal may still show nothing.
 const SETTLE: Duration = Duration::from_secs(1);
-
-/// The fade out; its black is linear in alpha.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Ramp {
-    started: Instant,
-    ms: u32,
-}
-
-impl Ramp {
-    fn length(&self) -> Duration {
-        Duration::from_millis(self.ms.into())
-    }
-
-    fn done(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) >= self.length()
-    }
-
-    fn alpha(&self, now: Instant) -> f32 {
-        let t = if self.done(now) {
-            1.0
-        } else {
-            now.saturating_duration_since(self.started).as_secs_f64() * 1000.0 / f64::from(self.ms)
-        };
-        t as f32
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum In {
@@ -92,7 +67,7 @@ pub struct Fade<K, T> {
     /// does not fade.
     opening: Option<u32>,
     ins: Vec<Entry<K>>,
-    out: Option<(Ramp, Option<T>)>,
+    out: Option<(Tween, Option<T>)>,
 }
 
 impl<K: PartialEq + Clone, T> Fade<K, T> {
@@ -144,8 +119,8 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
             }
         }
         if let Some((r, _)) = &self.out {
-            shown = f32::max(shown, r.alpha(now));
-            if !r.done(now) {
+            shown = f32::max(shown, r.value(now) as f32);
+            if !r.settled(now) {
                 next = Next::Frame;
             }
         }
@@ -206,14 +181,14 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         if ms == 0 || self.out.is_some() {
             return Some(then);
         }
-        self.out = Some((Ramp { started: now, ms }, Some(then)));
+        self.out = Some((Tween::new(0.0, 1.0, now, ms, Ease::Linear), Some(then)));
         None
     }
 
     /// The black stays.
     pub fn ended(&mut self, now: Instant) -> Option<T> {
         let (r, then) = self.out.as_mut()?;
-        if now.saturating_duration_since(r.started) < r.length() + LAST_FRAME {
+        if now < r.end()? + LAST_FRAME {
             return None;
         }
         then.take()
@@ -223,7 +198,7 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
     pub fn out_left(&self, now: Instant) -> Option<Duration> {
         let (r, then) = self.out.as_ref()?;
         then.as_ref()?;
-        Some((r.started + r.length() + LAST_FRAME).saturating_duration_since(now))
+        Some((r.end()? + LAST_FRAME).saturating_duration_since(now))
     }
 
     /// Drops the action too: the desktop shows again at once.
