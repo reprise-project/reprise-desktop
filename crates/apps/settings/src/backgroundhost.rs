@@ -1,10 +1,10 @@
 use crate::backgroundpage::{OwnKey, Target};
 use crate::registry::{self, Page};
-use crate::{
-    SettingsApp, appearancepage, backgroundpage, configwatch, displaypage, pages, wallpapers,
-};
+use crate::wake::touching;
+use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
 use repriseapp::thumbs::Thumbs;
+use reprisefs::folderwatch;
 use reprisekit::raster::Rect;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -104,15 +104,8 @@ impl SettingsApp {
             return;
         }
         self.load_wallpaper_icons(ctx);
-        if let Some(waker) = &self.waker {
-            if let Some(path) = &self.compositor_state {
-                let moved = self.slide_moved.clone();
-                configwatch::spawn("reprise-settings-state", path, moved, waker.waking());
-            }
-            match configwatch::FolderWatch::spawn(self.slides_touched.clone(), waker.waking()) {
-                Ok(watch) => self.folder_watch = Some(watch),
-                Err(e) => log::warn!("the slideshow folder is not watched: {e}"),
-            }
+        if let Some(path) = self.compositor_state.clone() {
+            self.follow_file(&path, self.slide_moved.clone());
         }
         let had = self.wallpapers.clone();
         self.scan = self.spawn_outside(move || wallpapers::scan(&had));
@@ -303,8 +296,12 @@ impl SettingsApp {
         if !touched && self.listed.as_ref().is_some_and(|(f, _)| is(f)) {
             return;
         }
-        if let Some(w) = &mut self.folder_watch {
-            w.follow(&folder);
+        if self.folder_watch.as_ref().is_none_or(|(f, _)| !is(f))
+            && let Some(waker) = &self.waker
+        {
+            let (dir, touched) = (folder.clone(), self.slides_touched.clone());
+            let watch = folderwatch::follow(move || vec![(dir, None)], touching(waker, touched));
+            self.folder_watch = watch.map(|w| (folder.clone(), w));
         }
         let dir = folder.clone();
         self.listing = Some((folder, self.spawn(move || reprisefs::pictures::in_folder(&dir))));

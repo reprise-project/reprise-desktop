@@ -22,6 +22,23 @@ fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
 }
 
 #[test]
+fn a_write_through_a_linked_config_shows_on_the_open_sheet() {
+    let dir = tmp("config-linked");
+    let (link, file) = (dir.join("conf/config.toml"), dir.join("dotfiles/config.toml"));
+    std::fs::create_dir(dir.join("conf")).unwrap();
+    std::fs::create_dir(dir.join("dotfiles")).unwrap();
+    std::fs::write(&file, "").unwrap();
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    let mut a = SettingsApp::open(link.clone(), "us".into());
+    a.display.layouts = dir.join("state/displays.toml");
+    a.start(repriseapp::waker());
+    until("the watch in place", || a.config_touched.swap(false, Ordering::AcqRel));
+    repriseconf::write_atomic(&link, "[accessibility]\nmouse_keys = true\n").unwrap();
+    wake_until(&mut a, "the write on the sheet", |a| a.want.mouse_keys);
+    until("a folder not made yet", || dir.join("state").is_dir());
+}
+
+#[test]
 fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
     let path = tmp("config-caret").join("config.toml");
     std::fs::write(&path, "").unwrap();

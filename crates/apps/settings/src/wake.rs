@@ -5,12 +5,15 @@ use crate::{
     PAGE_ACTION, SettingsApp, backgroundpage, pages, permissions::PermissionList, take, wallpapers,
 };
 use reprisebus::instance;
+use reprisefs::configfile;
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use repriseapp::Reply;
 use repriseapp::listjob::thread;
+use repriseapp::{Reply, Waker};
 
 /// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration =
@@ -27,7 +30,27 @@ pub(crate) fn landed<T>(slot: &mut Option<Receiver<T>>, lost: impl FnOnce() -> T
     Some(answer)
 }
 
+/// Sets `touched`, then wakes the loop.
+pub(crate) fn touching(
+    waker: &Waker,
+    touched: Arc<AtomicBool>,
+) -> impl Fn() + Send + Sync + 'static {
+    let waker = waker.clone();
+    move || {
+        touched.store(true, Ordering::Release);
+        waker.wake();
+    }
+}
+
 impl SettingsApp {
+    /// Sets `touched` and wakes the loop once the file at `path` is watched and after each change
+    /// to it.
+    pub(crate) fn follow_file(&mut self, path: &Path, touched: Arc<AtomicBool>) {
+        if let Some(waker) = &self.waker {
+            self.file_watches.extend(configfile::watch(path, touching(waker, touched)));
+        }
+    }
+
     /// Run `job` on a thread; `Event::Wake` fires when its result is in or the thread ended without one.
     pub(crate) fn spawn<T: Send + 'static>(
         &self,

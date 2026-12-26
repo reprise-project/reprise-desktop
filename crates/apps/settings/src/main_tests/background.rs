@@ -145,13 +145,15 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     let path = dir.join("config.toml");
     std::fs::write(&path, format!("[wallpaper]\nslideshow = {:?}\n", trips)).unwrap();
     let mut a = opened(path);
-    let name = |p: &Path| Some(p.to_string_lossy().into_owned());
+    a.waker = Some(repriseapp::waker());
     a.want_preview();
-    assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
+    assert_eq!(settle(&mut a), Some(trips.join("coast.jpg").to_string_lossy().into_owned()));
 
-    std::fs::write(trips.join("bay.jpg"), b"x").unwrap();
-    a.slides_touched.store(true, Ordering::Release);
-    assert_eq!(settle(&mut a), name(&trips.join("bay.jpg")), "bay sorts first");
+    let bay = trips.join("bay.jpg");
+    std::fs::write(&bay, b"x").unwrap();
+    wake_until(&mut a, "bay sorts first", |a| {
+        a.picture.as_ref().is_some_and(|p| Path::new(&p.path) == bay)
+    });
 }
 
 /// A folder picked shows its first picture until the compositor picks from it.

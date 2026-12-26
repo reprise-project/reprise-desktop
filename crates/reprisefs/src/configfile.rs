@@ -1,7 +1,7 @@
 //! Where `config.toml` lies, and the watch a program follows it with. The compositor hands the
 //! file it reads to every program it starts as [`ENV`], so `reprise --config` reaches them too.
 
-use crate::folderwatch::Watch;
+use crate::folderwatch::{self, Watch};
 use reprisebus::mutex::lock;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -31,22 +31,17 @@ fn path_from(env: Option<OsString>, config_home: PathBuf) -> PathBuf {
         .unwrap_or_else(|| config_home.join("reprise").join("config.toml"))
 }
 
-/// The folders are watched off the caller's thread. None when inotify fails.
+/// [`folderwatch::follow`] on the file, whose folder is made when it is missing.
 pub fn watch(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Option<Watch> {
-    let mut w =
-        Watch::new(wake).map_err(|e| log::warn!("the config file is not watched: {e}")).ok()?;
-    let add = w.watch_all_later();
     let path = path.to_path_buf();
-    if !reprisebus::thread::start("config-watch", move || {
-        let entries: Vec<_> = watch_targets(&path)
-            .into_iter()
+    let find = move || {
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let targets = watch_targets(&path).into_iter();
+        targets
             .flat_map(|(dir, names)| names.into_iter().map(move |n| (dir.clone(), Some(n))))
-            .collect();
-        add.run_then_wake(&entries);
-    }) {
-        return None;
-    }
-    Some(w)
+            .collect()
+    };
+    folderwatch::follow(find, wake)
 }
 
 /// The directories to watch, each with the entry names that count: `path`'s own, and for a symlink
