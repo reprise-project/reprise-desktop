@@ -563,7 +563,6 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay::backend::egl::EGLDevice;
     use smithay::utils::DeviceFd;
     use std::os::fd::OwnedFd;
 
@@ -668,10 +667,9 @@ mod tests {
 
     /// None where `renderer` has no render node.
     fn textures(renderer: &mut GlesRenderer) -> Option<ShmTextures> {
-        let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
-        let node = device.try_get_render_node().ok().flatten()?.dev_path()?;
-        let file = std::fs::File::options().read(true).write(true).open(node).ok()?;
-        let gbm = GbmDevice::new(DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file)))).ok()?;
+        let node = crate::harness::render_node(renderer)?;
+        let file = std::fs::File::options().read(true).write(true).open(node).unwrap();
+        let gbm = GbmDevice::new(DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file)))).unwrap();
         Some(ShmTextures::new(gbm, renderer, None, ""))
     }
 
@@ -679,7 +677,6 @@ mod tests {
     fn a_shown_buffer_is_uploaded_and_goes_back_before_the_frame_callbacks() {
         let mut renderer = reprisefx::headless::renderer();
         let Some(mut shm) = textures(&mut renderer) else {
-            eprintln!("skipped: no render node");
             return;
         };
         let mut h = crate::harness::Harness::new();
@@ -710,7 +707,6 @@ mod tests {
         use smithay::backend::renderer::utils::import_surface_tree;
         let mut renderer = reprisefx::headless::renderer();
         let Some(mut shm) = textures(&mut renderer) else {
-            eprintln!("skipped: no render node");
             return;
         };
         let mut h = crate::harness::Harness::new();

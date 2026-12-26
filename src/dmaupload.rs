@@ -385,10 +385,8 @@ fn shrunk(r: &mut GlesRenderer, texture: &GlesTexture, px: (u32, u32)) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay::backend::{
-        egl::EGLDevice,
-        renderer::{Bind, ExportMem, Frame, ImportMem, Offscreen},
-    };
+    use crate::harness::{render_node, skipped};
+    use smithay::backend::renderer::{Bind, ExportMem, Frame, ImportMem, Offscreen};
     use smithay::reexports::calloop::EventLoop;
 
     #[test]
@@ -408,12 +406,7 @@ mod tests {
     #[test]
     fn a_canvas_or_its_bytes_filled_on_another_thread_read_back_through_the_renderer() {
         let mut renderer = reprisefx::headless::renderer();
-        let node = EGLDevice::device_for_display(renderer.egl_context().display())
-            .ok()
-            .and_then(|d| d.try_get_render_node().ok().flatten())
-            .and_then(|n| n.dev_path());
-        let Some(node) = node else {
-            eprintln!("skipped: no render node");
+        let Some(node) = render_node(&renderer) else {
             return;
         };
         // An odd width, so a stride other than the one written shows as sheared rows; at 253
@@ -433,7 +426,7 @@ mod tests {
             let Some(dmabuf) = filled.join().unwrap() else {
                 assert!(gl.is_empty(), "padded rows fill where unpadded ones did");
                 // A virtual GPU may refuse linear buffers: they then show as copies.
-                eprintln!("skipped: no linear dma-buf");
+                skipped("no linear dma-buf");
                 return;
             };
             if !gl.is_empty() {
@@ -478,12 +471,7 @@ mod tests {
     #[test]
     fn the_device_closes_once_idle_and_the_next_picture_opens_another() {
         let renderer = reprisefx::headless::renderer();
-        let node = EGLDevice::device_for_display(renderer.egl_context().display())
-            .ok()
-            .and_then(|d| d.try_get_render_node().ok().flatten())
-            .and_then(|n| n.dev_path());
-        let Some(node) = node else {
-            eprintln!("skipped: no render node");
+        let Some(node) = render_node(&renderer) else {
             return;
         };
         let mut lp = EventLoop::<u32>::try_new().unwrap();
@@ -498,7 +486,7 @@ mod tests {
         uploads.opened = Some(ping);
         let picture = Canvas::new(8, 8);
         if uploads.fill(&picture).is_none() {
-            eprintln!("skipped: no linear dma-buf");
+            skipped("no linear dma-buf");
             return;
         }
         assert_eq!(opens(&mut lp), 1, "the loop hears of the open device");
@@ -518,21 +506,16 @@ mod tests {
     #[test]
     fn a_size_the_driver_refuses_is_copied_and_later_pictures_still_fill() {
         let renderer = reprisefx::headless::renderer();
-        let node = EGLDevice::device_for_display(renderer.egl_context().display())
-            .ok()
-            .and_then(|d| d.try_get_render_node().ok().flatten())
-            .and_then(|n| n.dev_path());
-        let Some(node) = node else {
-            eprintln!("skipped: no render node");
+        let Some(node) = render_node(&renderer) else {
             return;
         };
         let uploads = Uploads::new(node, "");
         if uploads.fill(&Canvas::new(8, 8)).is_none() {
-            eprintln!("skipped: no linear dma-buf");
+            skipped("no linear dma-buf");
             return;
         }
         if uploads.fill(&Canvas::new(1 << 17, 1)).is_some() {
-            eprintln!("skipped: the driver made a buffer 131072 wide");
+            skipped("the driver made a buffer 131072 wide");
             return;
         }
         assert!(!uploads.refused.load(Ordering::Relaxed), "one refused size leaves uploads on");
@@ -584,17 +567,12 @@ mod tests {
             "a copy in pixel memory has no texture to hand back"
         );
         let mut renderer = reprisefx::headless::renderer();
-        let node = EGLDevice::device_for_display(renderer.egl_context().display())
-            .ok()
-            .and_then(|d| d.try_get_render_node().ok().flatten())
-            .and_then(|n| n.dev_path());
-        let Some(node) = node else {
-            eprintln!("skipped: no render node");
+        let Some(node) = render_node(&renderer) else {
             return;
         };
         let staged = Staged::new(Some(&Uploads::new(node, "")), &canvas);
         if !matches!(staged, Staged::Dmabuf(..)) {
-            eprintln!("skipped: no linear dma-buf");
+            skipped("no linear dma-buf");
             return;
         }
         let texture = staged.show(&mut scene, Some(&mut renderer), sb, &canvas, 1, (8, 4));
