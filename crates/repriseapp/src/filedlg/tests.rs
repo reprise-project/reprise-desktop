@@ -2397,11 +2397,7 @@ fn f5_and_ctrl_r_read_the_folder_again_and_a_right_press_opens_the_list_menu() {
         mods: crate::Mods::default(),
     });
     assert!(matches!(send(&mut h, &mut dlg, &right), Step::Redraw));
-    let popped = reprisekit::controls::filedlg::Popped {
-        dlg: &mut dlg,
-        text: std::rc::Rc::new(text),
-        px: 11,
-    };
+    let popped = reprisekit::controls::filedlg::Popped { dlg: &mut dlg };
     use reprisekit::controls::hosted::Hosted;
     assert_eq!(popped.spots().len(), 1, "the background's menu is up");
 }

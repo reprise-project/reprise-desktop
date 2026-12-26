@@ -1,4 +1,5 @@
 use super::*;
+use crate::interface::Interface;
 
 #[test]
 fn the_views_menu_hangs_under_its_pressed_button_and_lights_under_the_pointer() {
@@ -14,14 +15,14 @@ fn the_views_menu_hangs_under_its_pressed_button_and_lights_under_the_pointer() 
     let views = Some(Hit::ToolBar(TOOLBAR_VIEWS));
     assert!(matches!(d.click(R, views, Mods::default()), Event::Redraw));
     let c = d.context.as_ref().expect("the menu opens");
-    assert_eq!((c.at, c.hot[0]), ((button.x, button.bottom()), None));
+    assert_eq!((c.at, c.chain.hovered()), ((button.x, button.bottom()), None));
     assert_ne!(shot(&d).get(button.x, button.y), closed.get(button.x, button.y), "held down");
-    let level = d.context_levels(&text, 11, R, TextUnits::ONE).swap_remove(0);
-    let third = level.layout.rows[2];
-    let (x, y) = (level.rect.x + third.x + 4, level.rect.y + third.y + 4);
+    let (x, y) = row_at(&d, 0, 2);
     assert_eq!(d.hit(&text, 11, R, x, y), menu_hit(2));
-    assert!(matches!(d.hover(menu_hit(2)), Event::Redraw));
-    assert!(matches!(d.hover(menu_hit(2)), Event::None));
+    assert!(matches!(d.motion(&text, 11, R, x, y), Event::Redraw));
+    assert!(matches!(d.motion(&text, 11, R, x, y), Event::None));
+    assert!(matches!(d.motion(&text, 11, R, 0, 0), Event::None));
+    assert_eq!(lit(&d), [Some(2)], "the row that the pointer left stays lit");
     assert!(matches!(d.click(R, menu_hit(5), Mods::default()), Event::Redraw));
     assert_eq!(d.shell.mode, Mode::Details);
     assert!(d.context.is_none());
@@ -29,13 +30,17 @@ fn the_views_menu_hangs_under_its_pressed_button_and_lights_under_the_pointer() 
 
 #[test]
 fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size() {
-    use crate::controls::filedlg::chrome::Menu;
+    use crate::controls::filedlg::context::Menu;
     use crate::controls::menu::{MenuItem, MenuStyle};
     let mut wrong = Vec::new();
-    crate::interfaces::overflows(|i, theme, text| {
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for (i, pct) in looks.iter().flat_map(|i| [100, 125, 150, 175, 200].map(|pct| (i, pct))) {
+        let theme = &crate::interfaces::theme_for(*i).with_form_text(pct);
+        let text = &Rc::new(TextRenderer::load(&theme.fonts));
         let mut d = sample();
         d.set_text(theme.text);
         d.drawn_with(&theme.paint());
+        fit(&mut d, text, theme);
         let px = theme.fonts.size_px;
         // Organize is the chrome's.
         let menus: &[Menu] = match d.has_chrome() {
@@ -44,7 +49,7 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
         };
         for &m in menus {
             d.open_menu(m, Rect::default(), false);
-            for level in d.context_levels(text, px, R, theme.text) {
+            for level in levels(&d) {
                 let l = &level.layout;
                 let own = MenuStyle::context_for(theme, &level.items);
                 if (l.style.text_x, l.style.gutter) != (own.text_x, own.gutter) {
@@ -73,14 +78,12 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
                 }
             }
         }
-        Vec::new()
-    });
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn the_glass_views_menu_is_drawn_as_pinned() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     let mut got = Vec::new();
     for (pct, s) in [(100, 1), (100, 2), (200, 1), (200, 2)] {
@@ -89,6 +92,7 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
         let mut d = sample();
         d.set_text(theme.text);
         d.follow_look(&theme.paint());
+        fit(&mut d, &text, &theme);
         let (w, h) = d.client();
         let r = Rect::new(0, 0, w, h);
         d.shell.mode = Mode::Tiles;
@@ -100,7 +104,7 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
         let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
         assert_eq!(hit, Some(Hit::Commands(crate::controls::commandbar::Hit::ViewsDrop)));
         d.press_with(&text, theme.fonts.size_px, r, hit, press_at(at), false);
-        assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(chrome::Menu::Views));
+        assert_eq!(d.context.as_ref().map(|c| c.of), Some(context::Menu::Views));
         d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
         draw_popup(&mut d, &mut c, &text, &theme);
         got.push((format!("{pct}% @{s}"), crate::pins::fnv(&c)));
@@ -121,12 +125,10 @@ fn an_open_list_or_views_menu_is_hit_where_it_was_put() {
         d.fields.filters = vec!["Text (*.txt)".into(), "All Files (*.*)".into()];
         d.filetype = Combo::new(&["Text (*.txt)", "All Files (*.*)"], 0, 2);
         d.set_listing(folder(1, None, vec![dir("Docs")]));
-        let popped = |d: &mut FileDlg| -> Vec<Spot> {
-            Popped { dlg: d, text: text.clone(), px: 11 }.spots()
-        };
+        let popped = |d: &mut FileDlg| -> Vec<Spot> { Popped { dlg: d }.spots() };
         assert!(popped(&mut d).is_empty(), "{open:?}: nothing while closed");
         d.click(R, Some(open), Mods::default());
-        let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
+        let mut p = Popped { dlg: &mut d };
         let spot = p.spots()[0];
         if let Anchor::Below(under) = spot.anchor {
             assert_eq!((spot.rect.x, spot.rect.y), (under.x, under.bottom()), "{open:?}");
@@ -139,10 +141,8 @@ fn an_open_list_or_views_menu_is_hit_where_it_was_put() {
                 Hit::FileType(combo::Hit::Row(1)),
             ),
             _ => {
-                let level = d.context_levels(&text, 11, R, TextUnits::ONE).swap_remove(0);
-                assert_eq!((level.rect.x, level.rect.y), (900, 700));
-                let row = level.layout.rows[2];
-                ((900 + row.x + 4, 700 + row.y + 4), Hit::Menu { level: 0, row: Some(2) })
+                assert_eq!(levels(&d)[0].origin, (900, 700));
+                (row_at(&d, 0, 2), Hit::Menu { level: 0, row: Some(2) })
             }
         };
         assert_eq!(d.hit(&text, 11, R, at.0, at.1), Some(want), "{open:?}");
@@ -163,8 +163,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
         d.draw(&mut c, &text, &paint, r, 11);
         c
     };
-    let popped =
-        |d: &mut FileDlg| -> Vec<Spot> { Popped { dlg: d, text: text.clone(), px: 11 }.spots() };
+    let popped = |d: &mut FileDlg| -> Vec<Spot> { Popped { dlg: d }.spots() };
     shot(&d);
     assert!(popped(&mut d).is_empty(), "nothing while closed");
     let (ox, oy) = d.extra_origin(r);
@@ -179,7 +178,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     assert_eq!(spot.anchor, Anchor::Below(field), "under the drawn field");
     let a = spot.rect;
     assert_eq!((a.x, a.y), (field.x, field.bottom()));
-    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
+    let mut p = Popped { dlg: &mut d };
     let mut own = Canvas::new(a.width as u32, a.height as u32);
     p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
     for y in 0..a.height {

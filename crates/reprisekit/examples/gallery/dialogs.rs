@@ -755,6 +755,7 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
             let at = (60, filedlg_command_y(&theme));
             let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
             let click = theme.metrics.click(at.0, at.1, 0);
+            d.fit_popups(popup_fit(&theme));
             d.press_with(&text, theme.fonts.size_px, r, hit, click, false);
             d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
             draw_file_dialog_popup(&mut d, &mut dc, &theme);
@@ -764,11 +765,18 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
     c
 }
 
+fn popup_fit(theme: &Theme) -> filedlg::Fit {
+    let text = std::rc::Rc::new(TextRenderer::load(&FontConfig::default()));
+    filedlg::Fit { text, px: theme.fonts.size_px, ..Default::default() }
+}
+
 /// `d`'s open list or menu, over the dialog drawn at (0, 0) of `c`.
 pub fn draw_file_dialog_popup(d: &mut filedlg::FileDlg, c: &mut Canvas, theme: &Theme) {
     use reprisekit::controls::hosted::Hosted;
-    let text = std::rc::Rc::new(TextRenderer::load(&FontConfig::default()));
-    let p = filedlg::Popped { dlg: d, text: text.clone(), px: theme.fonts.size_px };
+    let fit = popup_fit(theme);
+    let text = fit.text.clone();
+    d.fit_popups(fit);
+    let p = filedlg::Popped { dlg: d };
     (0..p.spots().len()).for_each(|level| p.draw_level(level, c, (0, 0), theme, &text));
 }
 

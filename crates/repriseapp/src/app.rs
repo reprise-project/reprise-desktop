@@ -4,6 +4,7 @@ use crate::{Ctx, DropForm, Event, FileDrop, Reader, ReaderForm, Reply, Waker};
 use crate::{keys, oneshot};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
+use reprisekit::controls::filedlg::{self, Fit, Popped};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::frame::Grip;
 use reprisekit::raster::{Canvas, Rect};
@@ -349,13 +350,13 @@ pub fn reader_popup<'a, A: Extended + ?Sized>(
         };
     }
     let FileDrop { dlg, .. } = app.drop_file_dialog(win)?;
-    let room = ctx.menu_within();
-    dlg.set_menu_room((room.width, room.height));
-    Some(Box::new(reprisekit::controls::filedlg::Popped {
-        dlg,
+    dlg.fit_popups(Fit {
         text: ctx.text.clone(),
         px: ctx.form_units().px(ctx.base_px()),
-    }))
+        menu_hover_ms: ctx.theme.metrics.menu_hover_ms,
+        within: ctx.menu_within(),
+    });
+    Some(Box::new(Popped { dlg }))
 }
 
 /// A screen reader's `act` carried out on window `win`'s [`Extended::reader_form`], else its
@@ -375,7 +376,7 @@ pub fn reader_forms<A: Extended + ?Sized>(app: &mut A, win: WinId, act: Reader, 
         Reader::Reveal { at, row, .. } => dlg.reveal(&ctx.text, px, r, at, row),
         Reader::Focus(at) => dlg.focus_at(&ctx.text, px, r, at),
     };
-    !matches!(ev, reprisekit::controls::filedlg::Event::None)
+    !matches!(ev, filedlg::Event::None)
 }
 
 /// What the run loop does once [`App::start`] returns: run, or hang up and end the process with a code.

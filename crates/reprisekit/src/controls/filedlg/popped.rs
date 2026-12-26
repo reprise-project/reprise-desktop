@@ -1,21 +1,20 @@
+use super::context::Context;
 use super::{FileDlg, Layout};
 use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::hosted::{Anchor, Hosted, Spot};
-use crate::controls::menu::submenu_anchor;
+use crate::controls::menu::{draw_menu_at, level_shadow};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
-use std::rc::Rc;
+use std::time::Instant;
 
-/// The dialog's open list or menu, for a host that shows it on a popup: `text` and `px` as the
-/// dialog is drawn with, in a client at `(0, 0)`. Dismissing it closes it.
+/// The dialog's open list or menu, for a host that shows it on a popup, in a client at `(0, 0)`
+/// and laid out as [`FileDlg::fit_popups`] says. Dismissing it closes it.
 pub struct Popped<'a> {
     pub dlg: &'a mut FileDlg,
-    pub text: Rc<TextRenderer>,
-    pub px: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -53,16 +52,10 @@ impl Popped<'_> {
         self.dlg.extra.as_ref().map(|(f, _)| (f, at))
     }
 
-    fn context_levels(&self) -> Vec<super::context::Level> {
-        let (w, h) = self.dlg.size;
-        let u = self.dlg.drawn.controls.get().text;
-        (self.dlg).context_levels(&self.text, self.px, Rect::new(0, 0, w, h), u)
-    }
-
     fn layout(&self) -> Layout {
         let (w, h) = self.dlg.size;
-        let cm = self.dlg.drawn.controls.get();
-        self.dlg.layout(&self.text, self.px, Rect::new(0, 0, w, h), &cm)
+        let (cm, fit) = (self.dlg.drawn.controls.get(), &self.dlg.drawn.fit);
+        self.dlg.layout(&fit.text, fit.px, Rect::new(0, 0, w, h), &cm)
     }
 }
 
@@ -76,24 +69,8 @@ impl Hosted for Popped<'_> {
                 f.spots().into_iter().map(|s| s.moved(x, y)).collect()
             });
         }
-        if let (Open::Context, Some(c)) = (open, &self.dlg.context) {
-            let levels = self.context_levels();
-            return levels
-                .iter()
-                .enumerate()
-                .map(|(i, l)| Spot {
-                    rect: l.rect,
-                    anchor: match i {
-                        0 => Anchor::Point(c.at.0, c.at.1),
-                        _ => {
-                            let row = c.sub.unwrap_or(0);
-                            let (rect, dy) =
-                                submenu_anchor(&levels[i - 1].layout, row).unwrap_or_default();
-                            Anchor::Beside { rect, dy }
-                        }
-                    },
-                })
-                .collect();
+        if let Open::Context = open {
+            return self.dlg.context.spots();
         }
         let lay = self.layout();
         let spot = match open {
@@ -111,11 +88,8 @@ impl Hosted for Popped<'_> {
     }
 
     fn place(&mut self, level: usize, origin: (i32, i32)) {
-        if let (Some(Open::Context), Some(c)) = (self.open(), &mut self.dlg.context) {
-            if let Some(at) = c.placed.get_mut(level) {
-                *at = Some(origin);
-            }
-            return;
+        if let Some(Open::Context) = self.open() {
+            return self.dlg.context.place(level, origin);
         }
         match self.open().filter(|_| level == 0) {
             Some(Open::Complete) => self.dlg.complete.list.list_at = Some(origin),
@@ -133,7 +107,7 @@ impl Hosted for Popped<'_> {
 
     fn shadow(&self, theme: &Theme) -> i32 {
         match self.open() {
-            Some(Open::Context) => crate::controls::menu::level_shadow(theme),
+            Some(Open::Context) => level_shadow(theme),
             Some(Open::Extra) => self.extra().map_or(0, |(f, _)| f.shadow(theme)),
             _ => combo::list_shadow(theme),
         }
@@ -147,25 +121,23 @@ impl Hosted for Popped<'_> {
         theme: &Theme,
         text: &TextRenderer,
     ) {
-        if let Some(Open::Context) = self.open() {
-            self.dlg.drawn.icon_scale.set(c.scale());
-            let levels = self.context_levels();
-            let Some(l) = levels.get(level) else {
-                return;
-            };
-            let keys = self.dlg.context.as_ref().is_some_and(|c| c.keys);
-            let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
-            crate::controls::menu::draw_menu_at(
-                c,
-                (l.rect.x + by.0, l.rect.y + by.1),
-                &Theme::for_draw(&p, self.px),
-                text,
-                &l.layout,
-                &l.items,
-                l.hot,
-                "",
-                theme.access_keys || keys,
-            );
+        // As the dialog's own draw painted it.
+        let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
+        let px = self.dlg.drawn.fit.px;
+        if let Some(menu) = &self.dlg.context {
+            if let Some(l) = menu.chain.levels().get(level) {
+                draw_menu_at(
+                    c,
+                    (l.origin.0 + by.0, l.origin.1 + by.1),
+                    &Theme::for_draw(&p, px),
+                    text,
+                    &l.layout,
+                    &l.items,
+                    l.hovered,
+                    "",
+                    theme.access_keys || menu.chain.keys,
+                );
+            }
             return;
         }
         if let Some(Open::Extra) = self.open() {
@@ -178,17 +150,15 @@ impl Hosted for Popped<'_> {
             return;
         };
         let lay = self.layout();
-        // As the dialog's own draw painted it.
-        let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
         let moved = |r: Rect| Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
         let list = |c: &mut Canvas, combo: &Combo, l: &combo::Layout| {
-            combo::draw_list(c, text, &p, combo, &l.list_moved(by), None, self.px);
+            combo::draw_list(c, text, &p, combo, &l.list_moved(by), None, px);
         };
         match open {
             Open::Complete => {
                 let mut l = self.dlg.completion_layout(&lay);
                 l.list = moved(l.list);
-                droplist::draw(&self.dlg.complete.list, c, text, &p, &l, self.px);
+                droplist::draw(&self.dlg.complete.list, c, text, &p, &l, px);
             }
             Open::LookIn => list(c, &self.dlg.lookin, &lay.lookin),
             Open::FileType => list(c, &self.dlg.filetype, &lay.filetype),
@@ -204,6 +174,26 @@ impl Hosted for Popped<'_> {
 
     fn under_typing(&self) -> bool {
         matches!(self.open(), Some(Open::Complete))
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.dlg.context.due()
+    }
+
+    fn settle(&mut self, now: Instant) -> bool {
+        self.dlg.context.settle(now)
+    }
+
+    fn pointer_left(&mut self) -> bool {
+        self.dlg.context.as_mut().is_some_and(Context::leave)
+    }
+
+    /// Nothing in the menu is lit until the pointer moves again.
+    fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
+        self.dlg.context.wheel(x, y, rows) && {
+            self.dlg.context.pointer_left();
+            true
+        }
     }
 
     fn dismiss(&mut self) {

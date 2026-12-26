@@ -1,6 +1,7 @@
 use super::*;
 use crate::classic::widgets::{self, BarHit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
+use crate::controls::menu::Level;
 use crate::controls::shellview::Field;
 use crate::look::{Paint, classic_paint};
 use crate::pointer::{Click, Shape, WHEEL_ROWS};
@@ -95,9 +96,16 @@ fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
 const CTRL: Mods = Mods { ctrl: true, shift: false };
 const SHIFT: Mods = Mods { ctrl: false, shift: true };
 
+fn fit(d: &mut FileDlg, text: &Rc<TextRenderer>, theme: &Theme) {
+    let within = Rect::new(0, 0, d.client().0, d.client().1);
+    let (text, px) = (text.clone(), theme.fonts.size_px);
+    d.fit_popups(Fit { text, px, within, ..Fit::default() });
+}
+
 /// The open list or menu, over the dialog drawn at (0, 0) of `c`.
 fn draw_popup(d: &mut FileDlg, c: &mut Canvas, text: &Rc<TextRenderer>, theme: &Theme) {
-    let p = Popped { dlg: d, text: text.clone(), px: theme.fonts.size_px };
+    fit(d, text, theme);
+    let p = Popped { dlg: d };
     (0..p.spots().len()).for_each(|level| p.draw_level(level, c, (0, 0), theme, text));
 }
 
@@ -122,6 +130,23 @@ fn press_at(at: (i32, i32)) -> Click {
 
 fn entry_hit(i: usize) -> Option<Hit> {
     Some(Hit::Shell(shellview::Hit::Entry(i)))
+}
+
+/// The open menu's levels, root first.
+fn levels(d: &FileDlg) -> &[Level] {
+    d.context.as_ref().expect("the menu is open").chain.levels()
+}
+
+/// The lit row of each open level.
+fn lit(d: &FileDlg) -> Vec<Option<usize>> {
+    levels(d).iter().map(|l| l.hovered).collect()
+}
+
+/// The middle of row `row` of the open menu's level `level`.
+fn row_at(d: &FileDlg, level: usize, row: usize) -> (i32, i32) {
+    let (l, at) = (&levels(d)[level], levels(d)[level].origin);
+    let r = l.layout.rows[row];
+    (at.0 + r.x + r.width / 2, at.1 + r.y + r.height / 2)
 }
 
 /// Row `row` of the open menu.

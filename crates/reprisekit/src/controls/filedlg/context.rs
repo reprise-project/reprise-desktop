@@ -1,20 +1,29 @@
-//! The dialog's menu: an entry's (Select, Pin to Places, Delete, Rename), the list background's
-//! (View, Refresh, New), a pinned places tile's (Open, Unpin, Move Up/Down) or one of
-//! [`super::chrome::Menu`]. One submenu level. Its keys go by the layout last drawn, for want of a
-//! text renderer.
+//! The dialog's open menu: its rows, and what each one does. One submenu level.
 
-use super::chrome::Menu;
 use super::keys::flat;
 use super::{Event, FileDlg, Focus, FolderId, Hit, views_items};
 use crate::controls::form;
-use crate::controls::menu::{
-    KeyAct, KeyStops, MenuItem, MenuKey, MenuLayout, MenuStyle, key_act, key_act_in, place_submenu,
-    row_has_submenu, step_selection,
-};
+use crate::controls::hosted::Chain;
+use crate::controls::menu::{MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
 use crate::controls::shellview::{self, Mode};
 use crate::raster::Rect;
-use crate::text::TextRenderer;
-use crate::theme::TextUnits;
+
+/// `More` is »'s, `Folded` is «'s, and `Chevron` follows the crumb at its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Menu {
+    /// The selected entries'.
+    Entries,
+    /// The list background's.
+    Background,
+    /// A pinned places tile's.
+    Place(usize),
+    Organize,
+    Views,
+    More,
+    Recent,
+    Chevron(usize),
+    Folded,
+}
 
 /// What a row does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,127 +55,132 @@ pub(super) enum Cmd {
 /// A row: its item, and what it does or the rows of the submenu it opens.
 pub(super) enum Row {
     Cmd(MenuItem, Cmd),
-    Sub(MenuItem, Vec<(MenuItem, Option<Cmd>)>),
+    Sub(MenuItem, Vec<Row>),
     Separator,
 }
 
-impl Row {
-    pub(super) fn item(&self) -> MenuItem {
-        match self {
-            Row::Cmd(item, _) | Row::Sub(item, _) => item.clone(),
-            Row::Separator => MenuItem::Separator,
+/// What the rows of a menu do, by path.
+type Cmds = Vec<(Vec<usize>, Cmd)>;
+
+/// The menu of `rows`, which stand at `at`. Their commands join `cmds`.
+fn tree_of(rows: Vec<Row>, at: &[usize], cmds: &mut Cmds) -> MenuTree {
+    let mut tree = MenuTree::new();
+    for (i, row) in rows.into_iter().enumerate() {
+        let path = [at, &[i]].concat();
+        match row {
+            Row::Cmd(item, cmd) => {
+                tree.push(item);
+                cmds.push((path, cmd));
+            }
+            Row::Sub(item, rows) => tree.push_sub(item, tree_of(rows, &path, cmds)),
+            Row::Separator => tree.push(MenuItem::Separator),
         }
     }
+    tree
 }
 
 /// The open menu.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Context {
-    /// The selected entries' menu, else the background's.
-    on_item: bool,
-    /// A pinned places tile's menu, which wins over `on_item`.
-    pub(super) place: Option<usize>,
-    /// Where it was asked for: its top-left corner, slid inside the client.
+    pub(super) of: Menu,
+    /// Where it was asked for.
     pub(super) at: (i32, i32),
-    /// Where a host showing the levels on popups put each ([`super::Popped`]).
-    pub(super) placed: [Option<(i32, i32)>; 2],
-    /// The root row whose submenu is open.
-    pub(super) sub: Option<usize>,
-    /// The lit row of each level.
-    pub(super) hot: [Option<usize>; 2],
-    /// The top row of each level, 0 in one that does not scroll.
-    pub(super) first: [usize; 2],
-    /// Opened from the keyboard: its access keys underline.
-    pub(super) keys: bool,
-    /// A menu of the shell chrome's, which wins over the others.
-    pub(super) menu: Option<Menu>,
+    tree: MenuTree,
+    cmds: Cmds,
+    pub(super) chain: PopupMenu,
 }
 
 impl Context {
     /// Its rows act on the selected entries.
     pub(super) fn on_selection(&self) -> bool {
-        self.on_item || self.menu == Some(Menu::Organize)
+        matches!(self.of, Menu::Entries | Menu::Organize)
+    }
+
+    /// The pointer is off the menu, where a lit row stays lit.
+    pub(super) fn leave(&mut self) -> bool {
+        self.chain.hovered().is_none() && self.chain.leave()
     }
 }
 
-/// One level as the dialog lays it out: its rect in the client and its rows.
-pub(super) struct Level {
-    pub(super) rect: Rect,
-    pub(super) layout: MenuLayout,
-    pub(super) items: Vec<MenuItem>,
-    pub(super) hot: Option<usize>,
+impl Chain for Context {
+    fn chain(&self) -> &PopupMenu {
+        &self.chain
+    }
+    fn chain_mut(&mut self) -> &mut PopupMenu {
+        &mut self.chain
+    }
 }
 
 impl FileDlg {
-    fn context_rows(&self, c: &Context) -> Vec<Row> {
-        if let Some(m) = c.menu {
-            return self.menu_rows(m);
+    pub(super) fn entry_rows(&self) -> Vec<Row> {
+        let mut rows = vec![
+            Row::Cmd(MenuItem::item(&tr!("filedlg-menu-select")).bold(true), Cmd::Select),
+            Row::Separator,
+        ];
+        if let Some(pinned) = self.pinnable() {
+            let label = match pinned {
+                true => tr!("filedlg-menu-unpin"),
+                false => tr!("filedlg-menu-pin"),
+            };
+            let pin = Row::Cmd(MenuItem::item(&label), Cmd::Pin(!pinned));
+            rows.extend([pin, Row::Separator]);
         }
-        if let Some(i) = c.place {
-            let pinned = |i: usize| self.places.places.get(i).is_some_and(|p| p.pinned);
-            let open = self.places.places.get(i).is_some_and(|p| p.enabled);
-            return vec![
-                Row::Cmd(
-                    MenuItem::item(&tr!("filedlg-menu-open")).bold(true).enabled(open),
-                    Cmd::OpenPlace,
-                ),
-                Row::Separator,
-                Row::Cmd(MenuItem::item(&tr!("filedlg-menu-unpin")), Cmd::Unpin),
-                Row::Separator,
-                Row::Cmd(
-                    MenuItem::item(&tr!("columnpick-move-up")).enabled(i > 0 && pinned(i - 1)),
-                    Cmd::Shift(true),
-                ),
-                Row::Cmd(
-                    MenuItem::item(&tr!("columnpick-move-down")).enabled(pinned(i + 1)),
-                    Cmd::Shift(false),
-                ),
-            ];
-        }
-        if c.on_item {
-            let mut rows = vec![
-                Row::Cmd(MenuItem::item(&tr!("filedlg-menu-select")).bold(true), Cmd::Select),
-                Row::Separator,
-            ];
-            if let Some(pinned) = self.pinnable() {
-                let label = match pinned {
-                    true => tr!("filedlg-menu-unpin"),
-                    false => tr!("filedlg-menu-pin"),
-                };
-                let pin = Row::Cmd(MenuItem::item(&label), Cmd::Pin(!pinned));
-                rows.extend([pin, Row::Separator]);
-            }
-            rows.extend([
-                Row::Cmd(
-                    MenuItem::item(&tr!("edit-delete")).enabled(self.runs(Cmd::Delete)),
-                    Cmd::Delete,
-                ),
-                Row::Cmd(
-                    MenuItem::item(&tr!("filedlg-menu-rename")).enabled(self.runs(Cmd::Rename)),
-                    Cmd::Rename,
-                ),
-            ]);
-            return rows;
-        }
+        rows.extend([
+            Row::Cmd(
+                MenuItem::item(&tr!("edit-delete")).enabled(self.runs(Cmd::Delete)),
+                Cmd::Delete,
+            ),
+            Row::Cmd(
+                MenuItem::item(&tr!("filedlg-menu-rename")).enabled(self.runs(Cmd::Rename)),
+                Cmd::Rename,
+            ),
+        ]);
+        rows
+    }
+
+    pub(super) fn background_rows(&self) -> Vec<Row> {
         let mut views: Vec<_> =
-            self.view_rows().map(|(item, mode)| (item, Some(Cmd::View(mode)))).collect();
+            self.view_rows().map(|(item, mode)| Row::Cmd(item, Cmd::View(mode))).collect();
         views.extend([
-            (MenuItem::Separator, None),
-            (
+            Row::Separator,
+            Row::Cmd(
                 MenuItem::item(&tr!("filedlg-menu-hidden"))
                     .checked(self.show_hidden)
                     .shortcut(Some("Ctrl+H".into())),
-                Some(Cmd::ToggleHidden),
+                Cmd::ToggleHidden,
             ),
         ]);
+        let folder = MenuItem::item(&tr!("filedlg-menu-new-folder"));
         vec![
-            Row::Sub(MenuItem::item(&tr!("filedlg-menu-view")).submenu(true), views),
+            Row::Sub(MenuItem::item(&tr!("filedlg-menu-view")), views),
             Row::Separator,
             Row::Cmd(MenuItem::item(&tr!("filedlg-menu-refresh")), Cmd::Refresh),
             Row::Separator,
             Row::Sub(
-                MenuItem::item(&tr!("filedlg-menu-new")).submenu(true),
-                vec![(MenuItem::item(&tr!("filedlg-menu-new-folder")), Some(Cmd::NewFolder))],
+                MenuItem::item(&tr!("filedlg-menu-new")),
+                vec![Row::Cmd(folder, Cmd::NewFolder)],
+            ),
+        ]
+    }
+
+    pub(super) fn place_rows(&self, i: usize) -> Vec<Row> {
+        let pinned = |i: usize| self.places.places.get(i).is_some_and(|p| p.pinned);
+        let open = self.places.places.get(i).is_some_and(|p| p.enabled);
+        vec![
+            Row::Cmd(
+                MenuItem::item(&tr!("filedlg-menu-open")).bold(true).enabled(open),
+                Cmd::OpenPlace,
+            ),
+            Row::Separator,
+            Row::Cmd(MenuItem::item(&tr!("filedlg-menu-unpin")), Cmd::Unpin),
+            Row::Separator,
+            Row::Cmd(
+                MenuItem::item(&tr!("columnpick-move-up")).enabled(i > 0 && pinned(i - 1)),
+                Cmd::Shift(true),
+            ),
+            Row::Cmd(
+                MenuItem::item(&tr!("columnpick-move-down")).enabled(pinned(i + 1)),
+                Cmd::Shift(false),
             ),
         ]
     }
@@ -189,30 +203,9 @@ impl FileDlg {
         }
     }
 
-    /// Each open level's rows, root first.
-    pub(super) fn context_items(&self, c: &Context) -> Vec<(Vec<MenuItem>, Vec<Option<Cmd>>)> {
-        let rows = self.context_rows(c);
-        let mut levels = vec![(
-            rows.iter().map(Row::item).collect(),
-            rows.iter()
-                .map(|r| match r {
-                    Row::Cmd(_, cmd) => Some(*cmd),
-                    _ => None,
-                })
-                .collect(),
-        )];
-        if let Some(Row::Sub(_, sub)) = c.sub.and_then(|i| rows.get(i)) {
-            levels.push((
-                sub.iter().map(|(item, _)| item.clone()).collect(),
-                sub.iter().map(|(_, cmd)| *cmd).collect(),
-            ));
-        }
-        levels
-    }
-
-    /// What each open level's rows do, root first.
-    pub(super) fn context_cmds(&self, c: &Context) -> Vec<Vec<Option<Cmd>>> {
-        (self.context_items(c).into_iter()).map(|(_, cmds)| cmds).collect()
+    fn menu_tree(&self, of: Menu) -> (MenuTree, Cmds) {
+        let mut cmds = Vec::new();
+        (tree_of(self.menu_rows(of), &[], &mut cmds), cmds)
     }
 
     /// Whether the one selected entry is a folder the menu can pin, and if so whether it is
@@ -226,158 +219,65 @@ impl FileDlg {
         Some(self.pinned_entries.contains(&e.name))
     }
 
-    /// Opens pinned tile `i`'s menu with its corner at `at`.
-    pub(super) fn open_place_context(&mut self, i: usize, at: (i32, i32)) {
-        self.open_context(false, at, false);
-        if let Some(c) = &mut self.context {
-            c.place = Some(i);
-        }
-    }
-
-    /// Opens the entries' menu (`on_item`) or the background's with its corner at `at`.
-    pub(super) fn open_context(&mut self, on_item: bool, at: (i32, i32), keys: bool) {
+    /// Opens menu `of` with its corner at `at`.
+    pub(super) fn open_context(&mut self, of: Menu, at: (i32, i32), keys: bool) {
         self.lookin.open = None;
         self.filetype.open = None;
-        let mut c = Context {
-            on_item,
-            place: None,
-            at,
-            placed: [None; 2],
-            sub: None,
-            hot: [None; 2],
-            first: [0; 2],
-            keys,
-            menu: None,
-        };
-        if keys {
-            let items = &self.context_items(&c)[0].0;
-            c.hot[0] = step_selection(items, None, 1, KeyStops::Enabled);
-        }
-        self.context = Some(c);
+        let (tree, cmds) = self.menu_tree(of);
+        let theme = self.menu_theme(self.drawn.controls.get().text);
+        let chain = PopupMenu::open(&tree, at, &self.drawn.fit.menu_ctx(&theme), keys);
+        self.context = Some(Context { of, at, tree, cmds, chain });
     }
 
-    /// The open levels laid out in client `r` with text grown by `u`, root first. One too tall for
-    /// [`FileDlg::set_menu_room`] wraps into columns or scrolls.
-    pub(super) fn context_levels(
-        &self,
-        text: &TextRenderer,
-        px: u32,
-        r: Rect,
-        u: TextUnits,
-    ) -> Vec<Level> {
-        let Some(c) = &self.context else {
-            return Vec::new();
+    /// The open menu shows its rows as they are now, or closes when one does something else.
+    pub(super) fn refresh_menu(&mut self) {
+        let Some(mut c) = self.context.take() else {
+            return;
         };
-        let theme = self.menu_theme(u);
-        let room = self.menu_room.unwrap_or((r.width, r.height));
-        let mut out: Vec<Level> = Vec::new();
-        for (depth, (items, _)) in self.context_items(c).into_iter().enumerate() {
-            let style = MenuStyle::context_for(&theme, &items);
-            let mut layout = style.layout_within(text, &items, px, room);
-            layout.scroll_to(c.first[depth]);
-            let size = (layout.width, layout.height);
-            let corner = match (c.placed[depth], out.last()) {
-                (Some(at), _) => at,
-                (None, None) => crate::raster::keep_inside(c.at, size, r),
-                (None, Some(parent)) => {
-                    let row = parent.layout.rows[c.sub.unwrap_or(0)];
-                    let p = parent.rect;
-                    let row = Rect::new(p.x + row.x, p.y + row.y, row.width, row.height);
-                    place_submenu(p, row, size, r)
-                }
-            };
-            out.push(Level {
-                rect: Rect::new(corner.0, corner.1, size.0, size.1),
-                layout,
-                items,
-                hot: c.hot[depth],
-            });
+        let (tree, cmds) = self.menu_tree(c.of);
+        if cmds == c.cmds {
+            c.chain.retree(&tree);
+            c.tree = tree;
+            self.context = Some(c);
         }
-        self.drawn.menu.replace(out.iter().map(|l| l.layout.clone()).collect());
-        out
     }
 
-    /// Scrolls open level `level` as last laid out; true when it moved.
-    fn scroll_level(&mut self, level: usize, by: impl FnOnce(&mut MenuLayout) -> bool) -> bool {
-        let mut laid = self.drawn.menu.borrow_mut();
-        let (Some(l), Some(c)) = (laid.get_mut(level), &mut self.context) else {
-            return false;
-        };
-        let moved = by(l);
-        c.first[level] = l.scroll.map_or(0, |s| s.first);
-        moved
-    }
-
-    /// The level under the pointer scrolls; nothing in it is lit until the pointer moves again.
-    pub(super) fn context_wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
-        let Some(Hit::Menu { level, .. }) = hit else {
-            return Event::None;
-        };
-        if !self.scroll_level(level, |l| l.scroll_by(rows)) {
-            return Event::None;
-        }
-        if let Some(c) = &mut self.context {
-            c.hot[level] = None;
-        }
-        Event::Redraw
-    }
-
-    /// The menu's part at (`x`, `y`), deepest level first: `Some(None)` on a level's border or a
-    /// separator.
-    pub(super) fn context_hit(&self, levels: &[Level], x: i32, y: i32) -> Option<Hit> {
-        levels.iter().enumerate().rev().find_map(|(level, l)| {
-            l.rect
-                .contains(x, y)
-                .then(|| Hit::Menu { level, row: l.layout.hit(x - l.rect.x, y - l.rect.y) })
-        })
+    fn on_menu<T>(
+        &mut self,
+        act: impl FnOnce(&mut PopupMenu, &MenuTree, &MenuCtx) -> T,
+    ) -> Option<T> {
+        let theme = self.menu_theme(self.drawn.controls.get().text);
+        let cx = self.drawn.fit.menu_ctx(&theme);
+        self.context.as_mut().map(|c| act(&mut c.chain, &c.tree, &cx))
     }
 
     /// A press while the menu is open: a row picks, its border does nothing, anywhere else closes
-    /// the menu and goes no further.
+    /// the menu and goes no further. Delete with Shift held deletes for good.
     pub(super) fn context_click(&mut self, hit: Option<Hit>, shift: bool) -> Event {
-        match hit {
-            Some(Hit::Menu { level, row: Some(row) }) => self.context_pick(level, row, shift),
-            Some(Hit::Menu { row: None, .. }) => Event::None,
-            _ => {
-                self.context = None;
-                Event::Redraw
+        let act = match hit {
+            Some(Hit::Menu { level, row: Some(row) }) => {
+                self.on_menu(|m, tree, cx| match m.pick(tree, level, row, cx) {
+                    // The submenu that a press opens has its first row lit.
+                    MenuAction::Redraw => m.key(tree, MenuKey::Home, cx),
+                    act => act,
+                })
             }
-        }
-    }
-
-    /// The pointer over the menu lights the row under it; resting on a submenu's row opens it,
-    /// and on another row of the root closes it again.
-    pub(super) fn context_hover(&mut self, hit: Option<Hit>) -> Event {
-        let (Some(Hit::Menu { level, row }), Some(c)) = (hit, &self.context) else {
-            return Event::None;
+            Some(Hit::Menu { row: None, .. }) => None,
+            _ => Some(MenuAction::Close),
         };
-        let root = self.context_items(c).swap_remove(0).0;
-        let mut next = c.clone();
-        next.hot[level] = row;
-        if level == 0 {
-            let opens = row.filter(|&r| row_has_submenu(&root, r));
-            if next.sub != opens {
-                next.sub = opens;
-                next.hot[1] = None;
-                next.first[1] = 0;
-                next.placed[1] = None;
-            }
-        }
-        if self.context.as_ref() == Some(&next) {
-            return Event::None;
-        }
-        self.context = Some(next);
-        Event::Redraw
+        self.menu_did(act, shift)
     }
 
-    /// A key while the menu is open does what [`key_act_in`] says. It takes every key.
+    pub(super) fn context_motion(&mut self, x: i32, y: i32) -> Event {
+        let lit = match &mut self.context {
+            Some(c) if !c.chain.contains(x, y) => c.leave(),
+            _ => self.on_menu(|m, tree, cx| m.motion(tree, x, y, cx)) == Some(true),
+        };
+        if lit { Event::Redraw } else { Event::None }
+    }
+
+    /// The open menu takes every key.
     pub(super) fn context_key(&mut self, key: form::Key) -> Event {
-        let Some(c) = &self.context else {
-            return Event::None;
-        };
-        let mut levels = self.context_items(c);
-        let depth = levels.len() - 1;
-        let items = levels.swap_remove(depth).0;
         let key = match flat(key) {
             form::Key::Up => MenuKey::Up,
             form::Key::Down => MenuKey::Down,
@@ -390,76 +290,33 @@ impl FileDlg {
             form::Key::Char(ch) | form::Key::Access(ch) => MenuKey::Char(ch),
             _ => return Event::None,
         };
-        let act = match self.drawn.menu.borrow().get(depth) {
-            Some(l) => key_act_in(&items, l, c.hot[depth], key, KeyStops::Enabled, depth > 0),
-            None => key_act(&items, c.hot[depth], key, KeyStops::Enabled),
-        };
-        match act {
-            KeyAct::Nothing => return Event::None,
-            KeyAct::Select(row) => {
-                if let Some(c) = &mut self.context {
-                    c.hot[depth] = row;
-                }
-                if let Some(row) = row {
-                    self.scroll_level(depth, |l| l.scroll_to_show(row));
-                }
-            }
-            KeyAct::OpenSubmenu(row) | KeyAct::Activate(row) => {
-                return self.context_pick(depth, row, false);
-            }
-            KeyAct::CloseTopmost if depth == 0 => self.context = None,
-            KeyAct::CloseSubmenu if depth == 0 => return Event::None,
-            KeyAct::CloseTopmost | KeyAct::CloseSubmenu => {
-                if let Some(c) = &mut self.context {
-                    c.sub = None;
-                    c.hot[1] = None;
-                    c.placed[1] = None;
-                }
-            }
-        }
-        Event::Redraw
+        let act = self.on_menu(|m, tree, cx| m.key(tree, key, cx));
+        self.menu_did(act, false)
     }
 
-    /// Row `row` of level `level` picked: a submenu's row opens it, lighting its first row, a
-    /// greyed row or a separator does nothing, and any other closes the menu and does its work.
-    /// Delete clicked with Shift held deletes for good.
-    pub(super) fn context_pick(&mut self, level: usize, row: usize, shift: bool) -> Event {
-        let Some(c) = self.context.clone() else {
-            return Event::None;
-        };
-        let levels = self.context_items(&c);
-        let Some((items, cmds)) = levels.get(level) else {
-            return Event::None;
-        };
-        if !items.get(row).is_some_and(MenuItem::selectable) {
-            return Event::None;
-        }
-        if let Some(cmd) = cmds.get(row).copied().flatten() {
-            self.context = None;
-            if cmd == Cmd::Organize {
-                let under = Rect::new(c.at.0, c.at.1, 0, 0);
-                self.open_menu(Menu::Organize, under, c.keys);
+    fn menu_did(&mut self, act: Option<MenuAction>, shift: bool) -> Event {
+        let path = match act {
+            None | Some(MenuAction::None) => return Event::None,
+            Some(MenuAction::Redraw) => return Event::Redraw,
+            Some(MenuAction::Close) => {
+                self.context = None;
                 return Event::Redraw;
             }
-            if let Some(tile) = c.place {
-                return self.run_place_cmd(tile, cmd);
-            }
-            return self.run_cmd(cmd, shift);
-        }
-        if level != 0 || !row_has_submenu(items, row) {
+            Some(MenuAction::Chosen(path)) => path,
+        };
+        let Some(c) = self.context.take() else {
             return Event::None;
+        };
+        let cmd = c.cmds.iter().find(|(p, _)| *p == path).map(|&(_, cmd)| cmd);
+        match (c.of, cmd) {
+            (_, Some(Cmd::Organize)) => {
+                self.open_context(Menu::Organize, c.at, c.chain.keys);
+                Event::Redraw
+            }
+            (Menu::Place(tile), Some(cmd)) => self.run_place_cmd(tile, cmd),
+            (_, Some(cmd)) => self.run_cmd(cmd, shift),
+            (_, None) => Event::None,
         }
-        let mut next = c;
-        next.hot[0] = Some(row);
-        if next.sub != Some(row) {
-            next.sub = Some(row);
-            next.first[1] = 0;
-            next.placed[1] = None;
-        }
-        let sub = self.context_items(&next).swap_remove(1).0;
-        next.hot[1] = step_selection(&sub, None, 1, KeyStops::Enabled);
-        self.context = Some(next);
-        Event::Redraw
     }
 
     fn run_place_cmd(&mut self, tile: usize, cmd: Cmd) -> Event {
@@ -526,16 +383,16 @@ impl FileDlg {
         let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         let focused = self.shell.selection.focus.filter(|&i| self.shell.selection.is(i));
-        let (on_item, at) = match focused {
+        let (of, at) = match focused {
             Some(i) => {
                 shellview::ensure_visible(&mut self.shell, i, &lay);
                 let lay = self.shell_layout(r, &cm);
                 let cell = lay.cells.get(i).copied().unwrap_or(lay.body);
-                (true, (cell.x + 8, cell.bottom()))
+                (Menu::Entries, (cell.x + 8, cell.bottom()))
             }
-            None => (false, (lay.body.x + 8, lay.body.y + 8)),
+            None => (Menu::Background, (lay.body.x + 8, lay.body.y + 8)),
         };
-        self.open_context(on_item, at, true);
+        self.open_context(of, at, true);
         Event::Redraw
     }
 }

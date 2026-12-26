@@ -120,8 +120,10 @@ fn a_cut_extra_label_under_an_open_list_or_menu_tips_nothing() {
     let mut c = Canvas::new(big.width as u32, big.height as u32);
     d.draw(&mut c, &t, &Theme::default().paint(), big, 11);
     let (x, y) = (FIELD_X + 20, EXTRA_Y + 5);
-    let opens: [fn(&mut FileDlg); 2] =
-        [|d| d.filetype.open = Some(0), |d| d.open_context(false, (0, 0), false)];
+    let opens: [fn(&mut FileDlg); 2] = [
+        |d| d.filetype.open = Some(0),
+        |d| d.open_context(context::Menu::Background, (0, 0), false),
+    ];
     for open in opens {
         open(&mut d);
         d.motion(&t, 11, big, x, y);

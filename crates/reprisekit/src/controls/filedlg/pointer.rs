@@ -1,4 +1,4 @@
-use super::chrome::Menu;
+use super::context::Menu;
 use super::{
     Bar, DlgMode, Event, FileDlg, Focus, Hit, TOOLBAR_BACK, TOOLBAR_NEW_FOLDER, TOOLBAR_UP,
     TOOLBAR_VIEWS, rows,
@@ -36,9 +36,8 @@ impl FileDlg {
 
     pub fn hit(&self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> Option<Hit> {
         let lay_cm = self.drawn.controls.get();
-        let levels = self.context_levels(text, px, r, lay_cm.text);
-        if let Some(h) = self.context_hit(&levels, x, y) {
-            return Some(h);
+        if let Some((level, row)) = self.context.as_ref().and_then(|c| c.chain.hit(x, y)) {
+            return Some(Hit::Menu { level, row });
         }
         let lay = self.layout(text, px, r, &lay_cm);
         let complete = self.completion_layout(&lay);
@@ -531,8 +530,8 @@ impl FileDlg {
         true
     }
 
-    /// `rows` down is positive. An open list scrolls wherever the pointer is; an open menu, and a
-    /// focused closed Look in or Files of type, only under it, the last by a row a notch.
+    /// `rows` down is positive. An open list takes it wherever the pointer is, an open menu on its
+    /// popup ([`super::Popped`]), and a focused closed combo under the pointer, by a row a notch.
     pub fn wheel(
         &mut self,
         text: &TextRenderer,
@@ -590,7 +589,7 @@ impl FileDlg {
     fn wheel_inner(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
         let redraw = |moved: bool| if moved { Event::Redraw } else { Event::None };
         if self.context.is_some() {
-            return self.context_wheel(hit, rows);
+            return Event::None;
         }
         for c in [&mut self.lookin, &mut self.filetype] {
             if c.open.is_some() {
@@ -828,7 +827,11 @@ impl FileDlg {
             },
         );
         let chrome = !listed && self.chrome_motion(text, px, r, x, y);
-        match self.hover(hit) {
+        let over = match self.context.is_some() {
+            true => self.context_motion(x, y),
+            false => self.hover(hit),
+        };
+        match over {
             Event::None if chrome || lit.is_some_and(|e| e != form::Event::None) => Event::Redraw,
             e => e,
         }
@@ -899,18 +902,18 @@ impl FileDlg {
                     self.shell.selection.set_only(Some(i));
                     self.sync_name_field();
                 }
-                self.open_context(true, at, false);
+                self.open_context(Menu::Entries, at, false);
                 Event::Redraw
             }
             Some(Hit::Shell(shellview::Hit::Background)) => {
                 self.focus = Focus::Shell;
                 self.shell.selection.clear();
                 self.sync_name_field();
-                self.open_context(false, at, false);
+                self.open_context(Menu::Background, at, false);
                 Event::Redraw
             }
             Some(Hit::Places(i)) if self.places.places.get(i).is_some_and(|p| p.pinned) => {
-                self.open_place_context(i, at);
+                self.open_context(Menu::Place(i), at, false);
                 Event::Redraw
             }
             Some(Hit::FileName) => {
@@ -949,11 +952,8 @@ impl FileDlg {
         if tip || self.keyboard && self.caret_shows() { Event::Redraw } else { Event::None }
     }
 
-    /// [`FileDlg::motion`] for a host that hit-tested the point already.
+    /// [`FileDlg::motion`] for a host that hit-tested the point already, with no menu open.
     pub fn hover(&mut self, hit: Option<Hit>) -> Event {
-        if self.context.is_some() {
-            return self.context_hover(hit);
-        }
         let followed = match hit {
             Some(Hit::LookIn(combo::Hit::Row(i))) => self.lookin.hover(i),
             Some(Hit::FileType(combo::Hit::Row(i))) => self.filetype.hover(i),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::controls::breadcrumb;
-use crate::controls::filedlg::chrome::Menu;
+use crate::controls::filedlg::context::Menu;
+use crate::controls::menu::MenuItem;
 use crate::controls::navrow;
 use crate::interface::Interface;
 
@@ -71,11 +72,12 @@ fn dialog(mode: DlgMode) -> FileDlg {
 }
 
 /// Drawn once, so that its layout holds the text's.
-fn glass(mode: DlgMode) -> (FileDlg, Theme, TextRenderer) {
+fn glass(mode: DlgMode) -> (FileDlg, Theme, Rc<TextRenderer>) {
     let theme = glass_theme(crate::glass::Mode::Light);
-    let text = TextRenderer::load(&theme.fonts);
+    let text = Rc::new(TextRenderer::load(&theme.fonts));
     let mut d = dialog(mode);
     d.follow_look(&theme.paint());
+    fit(&mut d, &text, &theme);
     shot(&d, &theme, &text, 1);
     (d, theme, text)
 }
@@ -130,12 +132,9 @@ fn typed(d: &mut FileDlg, s: &str) {
 }
 
 fn menu_labels(d: &FileDlg) -> Vec<String> {
-    let c = d.context.as_ref().expect("a menu");
-    d.context_items(c)[0]
-        .0
-        .iter()
+    (levels(d)[0].items.iter())
         .map(|it| match it {
-            crate::controls::menu::MenuItem::Entry { label, .. } => label.clone(),
+            MenuItem::Entry { label, .. } => label.clone(),
             _ => "-".into(),
         })
         .collect()
@@ -204,7 +203,7 @@ fn back_forward_and_the_recent_places_walk_the_history() {
     assert!(d.chrome.nav.buttons.can_forward);
     let recent = parts(&d).nav.buttons.recent;
     click(&mut d, &text, mid(recent));
-    assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(Menu::Recent));
+    assert_eq!(d.context.as_ref().map(|c| c.of), Some(Menu::Recent));
     assert_eq!(menu_labels(&d), ["Folder", "Work", "Documents"]);
     let ev = d.jump(-1);
     assert!(matches!(ev, Event::NeedListing(DOCS)));
@@ -217,10 +216,10 @@ fn back_forward_and_the_recent_places_walk_the_history() {
 
 #[test]
 fn the_last_chevron_lists_the_view_and_another_asks_the_host() {
-    let (mut d, _, text) = glass(DlgMode::Open);
+    let (mut d, theme, text) = glass(DlgMode::Open);
     let last = segment(&d, &text, 1);
     click(&mut d, &text, mid(last.chevron));
-    assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(Menu::Chevron(1)));
+    assert_eq!(d.context.as_ref().map(|c| c.of), Some(Menu::Chevron(1)));
     assert_eq!(menu_labels(&d), ["Letters", "Music"]);
     key(&mut d, form::Key::Escape);
     let first = segment(&d, &text, 0);
@@ -230,13 +229,18 @@ fn the_last_chevron_lists_the_view_and_another_asks_the_host() {
     assert!(!d.set_chevron(DOCS, vec![("x".into(), 99)]), "not the folder asked about");
     assert!(d.set_chevron(HOME, vec![("Desktop".into(), 50), ("Documents".into(), DOCS)]));
     assert_eq!(menu_labels(&d), ["Desktop", "Documents"]);
+    let icon = Canvas::new(16, 16);
+    d.set_folder_icon(Some(icon.clone()));
+    fit(&mut d, &text, &theme);
+    let worn = MenuItem::entry("Desktop").icon(Some(icon));
+    assert_eq!(levels(&d)[0].items[0], worn, "an icon that lands late");
 }
 
 #[test]
 fn a_crumbs_menu_of_many_folders_stays_on_the_output_and_every_row_can_be_reached() {
     let (mut d, _, text) = glass(DlgMode::Open);
-    let (r, output) = (client(&d), (1920, 1080));
-    d.set_menu_room(output);
+    let output = Rect::new(0, 0, 1920, 1080);
+    d.fit_popups(Fit { within: output, ..d.drawn.fit.clone() });
     let long = "A folder whose name leaves no room for a second column ".repeat(6);
     for scrolls in [false, true] {
         let first = segment(&d, &text, 0);
@@ -246,24 +250,23 @@ fn a_crumbs_menu_of_many_folders_stays_on_the_output_and_every_row_can_be_reache
             false => format!("Folder {i}"),
         };
         assert!(d.set_chevron(HOME, (0..200).map(|i| (name(i), 100 + i as u64)).collect()));
-        let menu = |d: &FileDlg| d.context_levels(&text, 12, r, d.text).swap_remove(0);
-        let hot = |d: &FileDlg| d.context.as_ref().unwrap().hot[0];
-        let l = menu(&d);
-        assert!(l.rect.width <= output.0 && l.rect.height <= output.1, "{:?}", l.rect);
+        let menu = |d: &FileDlg| levels(d)[0].layout.clone();
+        let l = levels(&d)[0].clone();
+        assert!(l.layout.width <= output.width && l.layout.height <= output.height, "{l:?}");
+        let (x, y) = row_at(&d, 0, 5);
+        d.motion(&text, 12, output, x, y);
         key(&mut d, form::Key::End);
-        assert_eq!(hot(&d), Some(199));
-        assert!(menu(&d).layout.shown(199), "scrolls {scrolls}");
-        let wheel = |d: &mut FileDlg, rows| {
-            let turned = d.wheel(&text, 12, r, Some(Hit::Menu { level: 0, row: None }), rows);
-            matches!(turned, Event::Redraw)
-        };
+        assert_eq!(lit(&d), [Some(199)]);
+        assert!(menu(&d).shown(199), "scrolls {scrolls}");
+        let wheel = |d: &mut FileDlg, rows| Popped { dlg: d }.wheel(x, y, rows);
         assert_eq!(wheel(&mut d, -3), scrolls);
-        assert_eq!(menu(&d).layout.shown(199), !scrolls);
+        assert_eq!(menu(&d).shown(199), !scrolls);
+        assert_eq!(lit(&d)[0].is_none(), scrolls, "dark until the pointer moves");
         assert_eq!([wheel(&mut d, 3), wheel(&mut d, 3)], [scrolls, false], "to its end");
         key(&mut d, form::Key::Home);
         key(&mut d, form::Key::Right);
         let beside = if scrolls { 0 } else { l.layout.rows_per_column };
-        assert_eq!(hot(&d), Some(beside), "Right goes to the next column");
+        assert_eq!(lit(&d), [Some(beside)], "Right goes to the next column");
         key(&mut d, form::Key::Escape);
     }
 }
@@ -666,7 +669,7 @@ fn a_result_is_picked_by_its_full_path_and_rename_and_delete_leave_it_alone() {
     );
     assert!(matches!(d.begin_rename(), Event::None));
     assert!(matches!(d.delete_selected(false), Event::None));
-    d.open_context(true, (10, 10), false);
+    d.open_context(Menu::Entries, (10, 10), false);
     let rows = menu_labels(&d);
     assert!(!rows.iter().any(|l| l.contains("Pin")), "no Pin: {rows:?}");
     d.context = None;
@@ -674,7 +677,7 @@ fn a_result_is_picked_by_its_full_path_and_rename_and_delete_leave_it_alone() {
     click(&mut d, &text, mid(organize));
     let greyed = |label: &str| {
         let at = menu_labels(&d).iter().position(|l| l == label).expect(label);
-        !d.context_items(d.context.as_ref().unwrap())[0].0[at].selectable()
+        !levels(&d)[0].items[at].selectable()
     };
     assert!(greyed("Delete") && greyed("Rename"), "Organize greys what does nothing there");
 
@@ -706,9 +709,10 @@ fn organize_holds_the_dialogs_verbs_and_hides_the_pane() {
         ["New folder", "-", "Select All", "-", "Layout", "-", "Delete", "Rename"]
     );
     let view_x = parts(&d).frame.view.x;
-    d.context_pick(0, 4, false);
-    assert_eq!(d.context.as_ref().map(|c| c.sub), Some(Some(4)));
-    d.context_pick(1, 0, false);
+    let r = client(&d);
+    d.click(r, menu_hit(4), Mods::default());
+    assert_eq!(lit(&d), [Some(4), Some(0)], "a press on Layout opens it with its first row lit");
+    d.click(r, Some(Hit::Menu { level: 1, row: Some(0) }), Mods::default());
     shot(&d, &d.menu_theme(d.text), &text, 1);
     assert!(!d.chrome.pane);
     assert!(parts(&d).frame.view.x < view_x, "the view takes the pane's room");
@@ -726,8 +730,8 @@ fn views_cycles_on_its_icon_and_picks_from_its_menu() {
     click(&mut d, &text, mid(cycle));
     assert_eq!(d.shell.mode, Mode::Details);
     click(&mut d, &text, mid(drop));
-    assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(Menu::Views));
-    d.context_pick(0, 0, false);
+    assert_eq!(d.context.as_ref().map(|c| c.of), Some(Menu::Views));
+    d.click(client(&d), menu_hit(0), Mods::default());
     assert_eq!(d.shell.mode, Mode::LargeThumbnails);
 }
 
@@ -749,7 +753,7 @@ fn the_pane_lists_places_and_drives_and_opens_them() {
     let at = row(3);
     let hit = d.hit(&text, 12, r, at.0, at.1);
     d.right_click(&text, 12, r, hit, at);
-    assert_eq!(d.context.as_ref().and_then(|c| c.place), Some(3));
+    assert_eq!(d.context.as_ref().map(|c| c.of), Some(Menu::Place(3)));
 }
 
 #[test]
@@ -962,6 +966,7 @@ fn the_chrome_is_drawn_as_pinned() {
                 d.set_text(theme.text);
                 d.follow_look(&theme.paint());
                 d.shell.set_mode(Mode::Details);
+                fit(&mut d, &text, &theme);
                 shot(&d, &theme, &text, 1);
                 setup(&mut d, &text);
                 for s in [1, 2] {
@@ -1067,7 +1072,7 @@ fn every_control_has_a_name_in_each_mode_look_and_view() {
                 (d, text)
             } else {
                 let theme = Theme::default();
-                let text = TextRenderer::load(&theme.fonts);
+                let text = Rc::new(TextRenderer::load(&theme.fonts));
                 let d = dialog(mode);
                 shot(&d, &theme, &text, 1);
                 (d, text)
