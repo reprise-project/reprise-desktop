@@ -130,7 +130,7 @@ impl VpnWin {
 
     /// A WireGuard connection NetworkManager does not have yet.
     fn is_new(&self) -> bool {
-        matches!(self, VpnWin::WireGuard(s) if s.conn_path.is_none())
+        matches!(self, VpnWin::WireGuard(s) if s.uuid.is_none())
     }
 }
 
@@ -515,20 +515,16 @@ impl NetApp {
     }
 
     fn ask_delete(&mut self, conn_path: &str) -> Reply {
-        let name = self
-            .snapshot
-            .vpns
-            .iter()
-            .find(|v| v.conn_path == conn_path)
-            .map(|v| v.name.clone())
-            .unwrap_or_default();
+        let Some(v) = self.snapshot.vpns.iter().find(|v| v.conn_path == conn_path) else {
+            return Reply::none();
+        };
         let b = MsgBox::ask(
             tr!("network-delete-title"),
-            tr!("network-delete-text", name = name.as_str()),
+            tr!("network-delete-text", name = v.name.as_str()),
             Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0);
-        self.notices.ask(b, Notice::Delete(conn_path.to_string()));
+        self.notices.ask(b, Notice::Delete(v.uuid.clone()));
         Reply::redraw_all()
     }
 
@@ -782,10 +778,8 @@ impl NetApp {
                         t.notify(&title, &body);
                     }
                 }
-                nm::NmMsg::WifiSaved { conn_path, why, note } => {
-                    self.wifi_saved(&conn_path, why, note)
-                }
-                nm::NmMsg::Ip4Saved { conn_path, why } => self.ip4_saved(&conn_path, why),
+                nm::NmMsg::WifiSaved { uuid, why, note } => self.wifi_saved(&uuid, why, note),
+                nm::NmMsg::Ip4Saved { uuid, why } => self.ip4_saved(&uuid, why),
                 nm::NmMsg::VpnSaved { sheet, name, why, note } => {
                     self.vpn_saved(sheet, &name, why, note)
                 }
@@ -811,20 +805,20 @@ impl NetApp {
                 }
                 nm::NmMsg::Vpn(edit) => {
                     raise = raise.or(self.show_vpn(match edit {
-                        nm::VpnEdit::WireGuard { conn_path, cfg } => {
-                            VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, Some(conn_path)))
+                        nm::VpnEdit::WireGuard { uuid, cfg } => {
+                            VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, Some(uuid)))
                         }
-                        nm::VpnEdit::Plugin { conn_path, name, kind, data, held }
+                        nm::VpnEdit::Plugin { uuid, name, kind, data, held }
                             if kind == "openvpn" =>
                         {
                             VpnWin::OpenVpn(vpnsheet::OvpnSheet::new(
-                                &conn_path,
+                                &uuid,
                                 &ovpn::Config { held, ..ovpn::from_data(&name, &data) },
                             ))
                         }
-                        nm::VpnEdit::Plugin { conn_path, name, kind, data, .. } => VpnWin::Plugin(
-                            vpnsheet::PluginSheet::new(&conn_path, &name, &kind, &data),
-                        ),
+                        nm::VpnEdit::Plugin { uuid, name, kind, data, .. } => {
+                            VpnWin::Plugin(vpnsheet::PluginSheet::new(&uuid, &name, &kind, &data))
+                        }
                     }));
                     self.hidden = false;
                 }
@@ -1032,8 +1026,8 @@ impl NetApp {
                 Reply::none()
             }
             folder::Outcome::Rename(_) => Reply::redraw(),
-            folder::Outcome::RenameProfile { device, conn_path, name } => {
-                self.send(nm::Cmd::RenameProfile { device, conn_path, name });
+            folder::Outcome::RenameProfile { device, uuid, name } => {
+                self.send(nm::Cmd::RenameProfile { device, uuid, name });
                 Reply::redraw()
             }
         }
@@ -1067,36 +1061,30 @@ impl NetApp {
                 Reply::redraw_all()
             }
             vpnsheet::Outcome::Save(cfg) => {
-                let conn_path = match &self.vpn {
-                    Some(VpnWin::WireGuard(s)) => s.conn_path.clone(),
+                let uuid = match &self.vpn {
+                    Some(VpnWin::WireGuard(s)) => s.uuid.clone(),
                     _ => return Reply::none(),
                 };
                 let sheet = self.vpn_opened;
-                self.save_vpn(nm::Cmd::SaveWireGuard { sheet, conn_path, cfg })
+                self.save_vpn(nm::Cmd::SaveWireGuard { sheet, uuid, cfg })
             }
             vpnsheet::Outcome::SavePlugin { name, data } => {
-                let conn_path = match &self.vpn {
-                    Some(VpnWin::Plugin(s)) => s.conn_path.clone(),
+                let uuid = match &self.vpn {
+                    Some(VpnWin::Plugin(s)) => s.uuid.clone(),
                     _ => return Reply::none(),
                 };
                 let sheet = self.vpn_opened;
-                self.save_vpn(nm::Cmd::SavePluginVpn {
-                    sheet,
-                    conn_path,
-                    name,
-                    data,
-                    secrets: vec![],
-                })
+                self.save_vpn(nm::Cmd::SavePluginVpn { sheet, uuid, name, data, secrets: vec![] })
             }
             vpnsheet::Outcome::SaveOpenVpn(cfg) => {
-                let conn_path = match &self.vpn {
-                    Some(VpnWin::OpenVpn(s)) => s.conn_path.clone(),
+                let uuid = match &self.vpn {
+                    Some(VpnWin::OpenVpn(s)) => s.uuid.clone(),
                     _ => return Reply::none(),
                 };
                 let sheet = self.vpn_opened;
                 self.save_vpn(nm::Cmd::SavePluginVpn {
                     sheet,
-                    conn_path,
+                    uuid,
                     name: cfg.name.clone(),
                     data: ovpn::to_data(&cfg),
                     secrets: ovpn::secrets(&cfg),
@@ -1137,7 +1125,7 @@ impl NetApp {
                 p.set_saving(true);
                 let cmd = nm::Cmd::SaveWifi {
                     device: p.device.clone(),
-                    conn_path: p.conn_path.clone(),
+                    uuid: p.uuid.clone(),
                     autoconnect,
                     remember,
                     key,
@@ -1177,11 +1165,8 @@ impl NetApp {
                 }
                 ipprops::Outcome::Save(ip4) => {
                     p.set_saving(true);
-                    let cmd = nm::Cmd::SaveIp4 {
-                        device: p.device.clone(),
-                        conn_path: p.conn_path.clone(),
-                        ip4,
-                    };
+                    let cmd =
+                        nm::Cmd::SaveIp4 { device: p.device.clone(), uuid: p.uuid.clone(), ip4 };
                     self.send(cmd);
                     Reply::redraw()
                 }
@@ -1214,11 +1199,11 @@ impl NetApp {
 
     /// Refused (`why`), the sheet stays with what was typed; a dismissed password prompt shows no
     /// box. An answer for a sheet closed before it came leaves a reopened one alone.
-    fn ip4_saved(&mut self, conn_path: &str, why: Option<String>) {
+    fn ip4_saved(&mut self, uuid: &str, why: Option<String>) {
         let Some(StatusBox::Ip4(p)) = self.status_box.as_mut() else {
             return;
         };
-        if !p.saving() || p.conn_path != conn_path {
+        if !p.saving() || p.uuid != uuid {
             return;
         }
         match why {
@@ -1233,11 +1218,11 @@ impl NetApp {
     }
 
     /// As [`NetApp::ip4_saved`], with a box over the chooser for a `note`.
-    fn wifi_saved(&mut self, conn_path: &str, why: Option<String>, note: Option<String>) {
+    fn wifi_saved(&mut self, uuid: &str, why: Option<String>, note: Option<String>) {
         let Some(p) = self.props.as_mut() else {
             return;
         };
-        if !p.saving() || p.conn_path != conn_path {
+        if !p.saving() || p.uuid != uuid {
             return;
         }
         match why {
@@ -1364,8 +1349,8 @@ impl NetApp {
 
     fn notice_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
         match self.notices.event(win, &ev, &ctx.text, &ctx.forms()) {
-            Answer::Closed(Notice::Delete(conn), Some(0)) => {
-                self.send(nm::Cmd::DeleteVpn(conn));
+            Answer::Closed(Notice::Delete(uuid), Some(0)) => {
+                self.send(nm::Cmd::DeleteVpn(uuid));
                 Reply::redraw_all()
             }
             Answer::Closed(Notice::Forget { device, ssid }, Some(0)) => {
@@ -1598,7 +1583,7 @@ impl NetApp {
                         Some(StatusBox::Details(details::Details::new(d)))
                     }
                     (_, Some(d)) => status::tcp_ip_profile(d).map(|(p, ip4)| {
-                        StatusBox::Ip4(ipprops::IpProps::new(&device, &p.path, ip4))
+                        StatusBox::Ip4(ipprops::IpProps::new(&device, &p.uuid, ip4))
                     }),
                     (_, None) => None,
                 };
@@ -2109,6 +2094,7 @@ mod tests {
         for (i, p) in paths.iter().enumerate() {
             app.snapshot.vpns.push(nm::Vpn {
                 conn_path: p.to_string(),
+                uuid: p.replace("/conn/", "uuid-"),
                 name: format!("VPN {i}"),
                 ..nm::Vpn::default()
             });
@@ -2140,7 +2126,7 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
-        assert!(matches!(app.notices.up(), Some((_, Notice::Delete(p)))if p == "/conn/a"));
+        assert!(matches!(app.notices.up(), Some((_, Notice::Delete(u)))if u == "uuid-a"));
         let (_, win) = shown(&app).unwrap();
         app.event(win, Event::CloseRequest, &mut ctx);
         assert!(next_cmd(&sent).is_err(), "closing the question deletes nothing");
@@ -2171,7 +2157,7 @@ mod tests {
         app.tell("Import", "unreadable");
         let (_, win) = shown(&app).unwrap();
         app.event(win, enter(), &mut ctx);
-        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::DeleteVpn("/conn/a".into())));
+        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::DeleteVpn("uuid-a".into())));
         let (_, win) = shown(&app).expect("the notice is up after the answer");
         app.event(win, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_err(), "OK on the notice deletes nothing");
@@ -2210,7 +2196,7 @@ mod tests {
     /// NetworkManager's answer to Properties on OpenVPN connection `conn`, read by a wake.
     fn loaded(app: &mut NetApp, tx: &std::sync::mpsc::Sender<nm::NmMsg>, conn: &str) -> Reply {
         let edit = nm::VpnEdit::Plugin {
-            conn_path: conn.into(),
+            uuid: conn.into(),
             name: conn.trim_start_matches("/conn/").into(),
             kind: "openvpn".into(),
             data: vec![],
@@ -2554,7 +2540,7 @@ mod tests {
                 known: true,
                 manual: true,
                 profiles: vec![nm::SavedProfile {
-                    path: "/settings/3".into(),
+                    uuid: "uuid-3".into(),
                     id: "k6ap".into(),
                     key_mgmt: "wpa-psk".into(),
                     remembered: true,
@@ -2593,7 +2579,7 @@ mod tests {
         app.event(PROPS, enter(), &mut ctx);
         let save = || nm::Cmd::SaveWifi {
             device: "/dev/1".into(),
-            conn_path: "/settings/3".into(),
+            uuid: "uuid-3".into(),
             autoconnect: false,
             remember: true,
             key: Some(nm::Key::Psk(nm::Psk::new("hunter22"))),
@@ -2604,7 +2590,7 @@ mod tests {
         typed_in(&mut app, &mut ctx, PROPS, "9");
         assert!(app.drop_form(PROPS).is_none());
         tx.send(nm::NmMsg::WifiSaved {
-            conn_path: "/settings/3".into(),
+            uuid: "uuid-3".into(),
             why: Some("Not authorized.".into()),
             note: None,
         })
@@ -2619,7 +2605,7 @@ mod tests {
         app.event(PROPS, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(save()), "typed while it waited: gone");
         tx.send(nm::NmMsg::WifiSaved {
-            conn_path: "/settings/3".into(),
+            uuid: "uuid-3".into(),
             why: None,
             note: Some("In the keyfile.".into()),
         })
@@ -2636,13 +2622,13 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let (nm, sent) = nm::NmHandle::channel();
         let mut snapshot = radios(&["/dev/1"]);
-        let ap = |ssid: &str, path: &str| nm::AccessPoint {
+        let ap = |ssid: &str, uuid: &str| nm::AccessPoint {
             path: format!("/ap/{ssid}"),
             ssid: ssid.into(),
             security: nm::Security::Psk,
             known: true,
             profiles: vec![nm::SavedProfile {
-                path: path.into(),
+                uuid: uuid.into(),
                 id: ssid.into(),
                 key_mgmt: "wpa-psk".into(),
                 remembered: true,
@@ -2652,7 +2638,7 @@ mod tests {
             ..nm::AccessPoint::default()
         };
         snapshot.devices[0].wifi = Some(nm::Wifi {
-            aps: vec![ap("home", "/settings/1"), ap("cafe", "/settings/2")],
+            aps: vec![ap("home", "uuid-1"), ap("cafe", "uuid-2")],
             ..nm::Wifi::default()
         });
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2667,20 +2653,20 @@ mod tests {
         app.event(PROPS, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_ok(), "the unchecked box is saved");
         app.event(PROPS, Event::CloseRequest, &mut ctx);
-        let reply = |conn_path: &str, why: Option<&str>| nm::NmMsg::WifiSaved {
-            conn_path: conn_path.into(),
+        let reply = |uuid: &str, why: Option<&str>| nm::NmMsg::WifiSaved {
+            uuid: uuid.into(),
             why: why.map(str::to_string),
             note: None,
         };
-        for path in ["/settings/1", "/settings/2"] {
-            let ssid = if path.ends_with('1') { "home" } else { "cafe" };
+        for uuid in ["uuid-1", "uuid-2"] {
+            let ssid = if uuid.ends_with('1') { "home" } else { "cafe" };
             app.chooser_outcome(chooser::Outcome::Properties(ssid.into()));
-            tx.send(reply("/settings/1", None)).unwrap();
-            tx.send(reply("/settings/1", Some("Not authorized."))).unwrap();
+            tx.send(reply("uuid-1", None)).unwrap();
+            tx.send(reply("uuid-1", Some("Not authorized."))).unwrap();
             app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
             assert_eq!(
-                app.props.as_ref().map(|p| p.conn_path.as_str()),
-                Some(path),
+                app.props.as_ref().map(|p| p.uuid.as_str()),
+                Some(uuid),
                 "the reopened sheet stays open"
             );
             assert!(shown(&app).is_none(), "no box over the reopened sheet");
@@ -2706,7 +2692,7 @@ mod tests {
                 lease: None,
             }),
             profile: Some(nm::Profile {
-                path: "/settings/1".into(),
+                uuid: "uuid-1".into(),
                 id: "Wired connection 1".into(),
                 transient: false,
                 ip4: Some(nm::ProfileIp4::default()),
@@ -2728,7 +2714,7 @@ mod tests {
             wifi: Some(nm::Wifi { active_ssid: Some("Home".into()), ..Default::default() }),
             profile: None,
             active_wifi: Some(nm::Profile {
-                path: "/settings/4".into(),
+                uuid: "uuid-4".into(),
                 id: "Home".into(),
                 ip4: Some(nm::ProfileIp4::default()),
                 ..Default::default()
@@ -2763,11 +2749,7 @@ mod tests {
         };
         assert_eq!(
             next_cmd(&sent),
-            Ok(nm::Cmd::SaveIp4 {
-                device: "/dev/2".into(),
-                conn_path: "/settings/4".into(),
-                ip4: want,
-            })
+            Ok(nm::Cmd::SaveIp4 { device: "/dev/2".into(), uuid: "uuid-4".into(), ip4: want })
         );
     }
 
@@ -2820,7 +2802,7 @@ mod tests {
         app.event(STATUS_BOX, enter(), &mut ctx);
         let save = || nm::Cmd::SaveIp4 {
             device: "/dev/1".into(),
-            conn_path: "/settings/1".into(),
+            uuid: "uuid-1".into(),
             ip4: nm::ProfileIp4 {
                 dns: vec!["9.9.9.9".into()],
                 own_dns: true,
@@ -2831,18 +2813,15 @@ mod tests {
         assert!(app.status_box.is_some(), "the sheet waits for NetworkManager");
         typed_in(&mut app, &mut ctx, STATUS_BOX, "9");
         assert!(app.drop_form(STATUS_BOX).is_none());
-        tx.send(nm::NmMsg::Ip4Saved {
-            conn_path: "/settings/1".into(),
-            why: Some("Not allowed.".into()),
-        })
-        .unwrap();
+        tx.send(nm::NmMsg::Ip4Saved { uuid: "uuid-1".into(), why: Some("Not allowed.".into()) })
+            .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_some(), "a refusal keeps what was typed");
         let boxes = app.children(&ctx).into_iter().filter(|c| app.notices.owns(c.id));
         assert_eq!(boxes.count(), 1, "under a box saying why");
         app.event(STATUS_BOX, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(save()), "typed while it waited: gone");
-        tx.send(nm::NmMsg::Ip4Saved { conn_path: "/settings/1".into(), why: None }).unwrap();
+        tx.send(nm::NmMsg::Ip4Saved { uuid: "uuid-1".into(), why: None }).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_none(), "saved closes the sheet");
         app.status_outcome(status::Outcome::Close);
@@ -2873,7 +2852,7 @@ mod tests {
                 "tcp/ip",
                 StatusBox::Ip4(ipprops::IpProps::new(
                     "/dev/1",
-                    "/settings/1",
+                    "uuid-1",
                     &nm::ProfileIp4 {
                         manual: true,
                         addr: "192.168.1.50".into(),
@@ -2920,10 +2899,7 @@ mod tests {
         };
         for (name, b) in [
             ("status-details.png", StatusBox::Details(details::Details::new(&d))),
-            (
-                "status-tcpip.png",
-                StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "/settings/1", &ip4)),
-            ),
+            ("status-tcpip.png", StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "uuid-1", &ip4))),
         ] {
             let size = b.client();
             let mut app = NetApp { status_box: Some(b), ..NetApp::default() };
@@ -3956,7 +3932,7 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
         check(&mut app, &mut found, &[EAP]);
         let saved = nm::SavedProfile {
-            path: "/settings/Lab".into(),
+            uuid: "uuid-Lab".into(),
             id: "Lab".into(),
             key_mgmt: "wpa-psk".into(),
             ..nm::SavedProfile::default()
@@ -3995,8 +3971,8 @@ mod tests {
         let ovpn = ovpn::from_data("Office", &[]);
         for mut vpn in [
             VpnWin::WireGuard(vpnsheet::WgSheet::new(&wg::Config::default(), None)),
-            VpnWin::OpenVpn(vpnsheet::OvpnSheet::new("/Settings/5", &ovpn)),
-            VpnWin::Plugin(vpnsheet::PluginSheet::new("/Settings/3", "Work", "vpnc", &[])),
+            VpnWin::OpenVpn(vpnsheet::OvpnSheet::new("uuid-5", &ovpn)),
+            VpnWin::Plugin(vpnsheet::PluginSheet::new("uuid-3", "Work", "vpnc", &[])),
         ] {
             let title = vpn.title();
             let unnamed = vpn.sheet_mut().unnamed(&ctx.text, px);

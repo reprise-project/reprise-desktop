@@ -163,7 +163,7 @@ pub struct Saved {
 /// `shared`: every user of the computer has it (no `connection.permissions`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedProfile {
-    pub path: String,
+    pub uuid: String,
     pub id: String,
     pub shared: bool,
     /// `connection.autoconnect`, which NetworkManager defaults to true.
@@ -238,7 +238,7 @@ pub struct Device {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
-    pub path: String,
+    pub uuid: String,
     pub id: String,
     /// NetworkManager holds it in memory only; a rename would save it to disk, so Rename is greyed.
     pub transient: bool,
@@ -402,7 +402,10 @@ impl Device {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vpn {
+    /// A NetworkManager that starts again numbers its paths anew, so what waits for an answer
+    /// keeps the `uuid`.
     pub conn_path: String,
+    pub uuid: String,
     pub name: String,
     pub kind: String,
     /// `connection.interface-name`, which a WireGuard connection always has.
@@ -838,7 +841,7 @@ pub enum Cmd {
     /// `remember` off leaves the key to be asked at each connect.
     SaveWifi {
         device: String,
-        conn_path: String,
+        uuid: String,
         autoconnect: bool,
         remember: bool,
         key: Option<Key>,
@@ -846,7 +849,7 @@ pub enum Cmd {
     /// Write `ip4` to the profile, then have `device` take it without dropping the link.
     SaveIp4 {
         device: String,
-        conn_path: String,
+        uuid: String,
         ip4: ProfileIp4,
     },
     Disable(String),
@@ -858,18 +861,19 @@ pub enum Cmd {
     /// `sheet` numbers the window that asked, and comes back in [`NmMsg::VpnSaved`].
     SaveWireGuard {
         sheet: u64,
-        conn_path: Option<String>,
+        uuid: Option<String>,
         cfg: Box<crate::wg::Config>,
     },
     /// `secrets` are new `vpn.secrets` values; the saved ones not named stay. `sheet` as in
     /// [`Cmd::SaveWireGuard`].
     SavePluginVpn {
         sheet: u64,
-        conn_path: String,
+        uuid: String,
         name: String,
         data: Vec<(String, String)>,
         secrets: Vec<(String, Psk)>,
     },
+    /// By its uuid, as the question may stand open for long.
     DeleteVpn(String),
     /// Delete every profile `device` joins `ssid` with, and the keys the agent keeps for them.
     Forget {
@@ -879,7 +883,7 @@ pub enum Cmd {
     /// Set the `connection.id` of the profile `device`'s row shows.
     RenameProfile {
         device: String,
-        conn_path: String,
+        uuid: String,
         name: String,
     },
     Import {
@@ -982,11 +986,11 @@ pub enum Band {
 #[derive(Clone, Debug, PartialEq)]
 pub enum VpnEdit {
     WireGuard {
-        conn_path: String,
+        uuid: String,
         cfg: Box<crate::wg::Config>,
     },
     Plugin {
-        conn_path: String,
+        uuid: String,
         name: String,
         kind: String,
         data: Vec<(String, String)>,
@@ -1013,14 +1017,14 @@ pub enum NmMsg {
     /// [`Cmd::SaveWifi`]'s answer: None once saved, else why not, empty for a dismissed password
     /// prompt. The sheet waits open for it.
     WifiSaved {
-        conn_path: String,
+        uuid: String,
         why: Option<String>,
         /// Saved, with where the key went when that was not where it was asked to go.
         note: Option<String>,
     },
     /// [`Cmd::SaveIp4`]'s answer, `why` as in [`NmMsg::WifiSaved`].
     Ip4Saved {
-        conn_path: String,
+        uuid: String,
         why: Option<String>,
     },
     /// The answer to [`Cmd::SaveWireGuard`] or [`Cmd::SavePluginVpn`], `why` and `note` as in
@@ -1111,7 +1115,7 @@ pub fn known_on(
     me: Option<&str>,
 ) -> HashMap<Ssid, Saved> {
     let mut known: HashMap<Ssid, Saved> = HashMap::new();
-    for (path, s) in saved {
+    for (_, s) in saved {
         let wifi = (s.get("connection")).is_some_and(|c| text(c, "type") == "802-11-wireless");
         let Some(ssid) = client_ssid(s, radio).filter(|_| wifi) else {
             continue;
@@ -1123,7 +1127,7 @@ pub fn known_on(
             == Some(false);
         let security = s.get("802-11-wireless-security");
         let profile = SavedProfile {
-            path: path.clone(),
+            uuid: uuid_of(s),
             autoconnect: !manual,
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
             remembered: security
@@ -1202,6 +1206,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
         };
         vpns.push(Vpn {
             conn_path: path.clone(),
+            uuid: text(&meta, "uuid"),
             name: text(&meta, "id"),
             kind,
             iface: text(&meta, "interface-name"),
@@ -1253,7 +1258,7 @@ pub fn wired_profile(
 pub fn saved_profile(path: &str, saved: &[(String, HashMap<String, Props>)]) -> Option<Profile> {
     let (_, settings) = saved.iter().find(|(p, _)| p == path)?;
     Some(Profile {
-        path: path.to_string(),
+        uuid: uuid_of(settings),
         id: settings.get("connection").map(|c| text(c, "id"))?,
         transient: false,
         ip4: ProfileIp4::read(settings),
@@ -1268,7 +1273,11 @@ pub fn renamed(current: HashMap<String, Props>, name: &str) -> crate::wg::Settin
     out
 }
 
-pub fn plugin_vpn(conn_path: &str, s: &HashMap<String, Props>) -> VpnEdit {
+pub fn uuid_of(settings: &HashMap<String, Props>) -> String {
+    settings.get("connection").map(|c| text(c, "uuid")).unwrap_or_default()
+}
+
+pub fn plugin_vpn(s: &HashMap<String, Props>) -> VpnEdit {
     let empty = Props::new();
     let vpn = s.get("vpn").unwrap_or(&empty);
     let mut data: Vec<(String, String)> = vpn
@@ -1279,7 +1288,7 @@ pub fn plugin_vpn(conn_path: &str, s: &HashMap<String, Props>) -> VpnEdit {
         .collect();
     data.sort();
     VpnEdit::Plugin {
-        conn_path: conn_path.to_string(),
+        uuid: uuid_of(s),
         name: s.get("connection").map(|c| text(c, "id")).unwrap_or_default(),
         kind: text(vpn, "service-type").rsplit('.').next().unwrap_or_default().to_string(),
         data,
@@ -1835,6 +1844,7 @@ mod tests {
                         props(vec![
                             ("type", Variant::from("802-11-wireless")),
                             ("id", Variant::from("Intrepid 5")),
+                            ("uuid", Variant::from("uuid-1")),
                         ]),
                     ),
                     (
@@ -1860,6 +1870,7 @@ mod tests {
                         props(vec![
                             ("type", Variant::from("802-11-wireless")),
                             ("id", Variant::from("Office")),
+                            ("uuid", Variant::from("uuid-6")),
                             ("autoconnect", Variant::from(false)),
                         ]),
                     ),
@@ -1906,6 +1917,7 @@ mod tests {
                     props(vec![
                         ("type", Variant::from("wireguard")),
                         ("id", Variant::from("Away")),
+                        ("uuid", Variant::from("uuid-4")),
                         ("interface-name", Variant::from("wg0")),
                     ]),
                 )]),
@@ -1927,7 +1939,7 @@ mod tests {
                         has_key: true,
                         manual: false,
                         profiles: vec![SavedProfile {
-                            path: "/Settings/1".into(),
+                            uuid: "uuid-1".into(),
                             id: "Intrepid 5".into(),
                             shared: true,
                             autoconnect: true,
@@ -1944,7 +1956,7 @@ mod tests {
                         has_key: false,
                         manual: true,
                         profiles: vec![SavedProfile {
-                            path: "/Settings/6".into(),
+                            uuid: "uuid-6".into(),
                             id: "Office".into(),
                             shared: true,
                             autoconnect: false,
@@ -1963,6 +1975,7 @@ mod tests {
             vec![
                 Vpn {
                     conn_path: "/Settings/4".into(),
+                    uuid: "uuid-4".into(),
                     name: "Away".into(),
                     kind: "wireguard".into(),
                     iface: "wg0".into(),
@@ -1970,6 +1983,7 @@ mod tests {
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
+                    uuid: String::new(),
                     name: "Work".into(),
                     kind: "openvpn".into(),
                     iface: String::new(),
@@ -2237,7 +2251,7 @@ mod tests {
     fn wired_saved(path: &str, id: &str) -> (String, HashMap<String, Props>) {
         let connection = props(vec![
             ("id", Variant::from(id.to_string())),
-            ("uuid", Variant::from("abcd")),
+            ("uuid", Variant::from(path.replace("/S/", "uuid-"))),
             ("type", Variant::from("802-3-ethernet")),
         ]);
         let ipv4 = props(vec![("method", Variant::from("auto"))]);
@@ -2252,17 +2266,17 @@ mod tests {
         let saved = [wired_saved("/S/1", "Wired connection 1"), wired_saved("/S/2", "Office")];
         let id = |running, available: &[&str]| {
             let available: Vec<String> = available.iter().map(|s| s.to_string()).collect();
-            wired_profile(running, &available, &saved).map(|p| (p.path, p.id))
+            wired_profile(running, &available, &saved).map(|p| (p.uuid, p.id))
         };
-        assert_eq!(id(Some("/S/2"), &["/S/1", "/S/2"]), Some(("/S/2".into(), "Office".into())));
-        assert_eq!(id(None, &["/S/1"]), Some(("/S/1".into(), "Wired connection 1".into())));
+        assert_eq!(id(Some("/S/2"), &["/S/1", "/S/2"]), Some(("uuid-2".into(), "Office".into())));
+        assert_eq!(id(None, &["/S/1"]), Some(("uuid-1".into(), "Wired connection 1".into())));
         assert_eq!(id(None, &["/S/1", "/S/2"]), None, "two to pick from, none running");
         assert_eq!(id(None, &[]), None);
         assert_eq!(id(Some("/S/9"), &[]), None, "a profile not saved");
         let mut d = Device { shell_name: "Local Area Connection".into(), ..Device::default() };
         assert_eq!(d.name(), "Local Area Connection");
         d.profile = Some(Profile {
-            path: "/S/2".into(),
+            uuid: "uuid-2".into(),
             id: "Office".into(),
             transient: false,
             ..Default::default()
@@ -2274,17 +2288,17 @@ mod tests {
     fn a_radio_keeps_only_the_profile_it_runs_for_properties() {
         let saved = [wired_saved("/S/1", "Home"), wired_saved("/S/2", "Cafe")];
         let available = ["/S/1".to_string()];
-        let path = |p: Option<Profile>| p.map(|p| p.path);
+        let uuid = |p: Option<Profile>| p.map(|p| p.uuid);
         let (row, running) = device_profiles(true, Some("/S/2"), &available, &saved);
-        assert_eq!((path(row), path(running)), (None, Some("/S/2".into())));
+        assert_eq!((uuid(row), uuid(running)), (None, Some("uuid-2".into())));
         let (row, running) = device_profiles(true, None, &available, &saved);
         assert_eq!(
-            (path(row), path(running)),
+            (uuid(row), uuid(running)),
             (None, None),
             "a profile it could run is not the one it runs"
         );
         let (row, running) = device_profiles(false, None, &available, &saved);
-        assert_eq!((path(row), path(running)), (Some("/S/1".into()), None));
+        assert_eq!((uuid(row), uuid(running)), (Some("uuid-1".into()), None));
     }
 
     #[test]
@@ -2319,7 +2333,7 @@ mod tests {
         let (_, current) = wired_saved("/S/1", "Wired connection 1");
         let s = renamed(current, "  Office  ");
         assert_eq!(s["connection"]["id"], Variant::from("Office"));
-        assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
+        assert_eq!(s["connection"]["uuid"], Variant::from("uuid-1"));
         assert_eq!(s["ipv4"]["method"], Variant::from("auto"));
         assert_eq!(s.len(), 2, "no group is added");
     }
@@ -2389,7 +2403,7 @@ mod tests {
         assert_eq!(g["dns-data"], Variant::from(Vec::<String>::new()));
         assert_eq!(g["ignore-auto-dns"], Variant::from(false));
         assert_eq!(g["route-metric"], Variant::from(100i64), "routes stay");
-        assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
+        assert_eq!(s["connection"]["uuid"], Variant::from("uuid-1"));
     }
 
     #[test]
@@ -2532,9 +2546,9 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            plugin_vpn("/Settings/3", &current),
+            plugin_vpn(&current),
             VpnEdit::Plugin {
-                conn_path: "/Settings/3".into(),
+                uuid: "abcd".into(),
                 name: "Work".into(),
                 kind: "openvpn".into(),
                 data: vec![

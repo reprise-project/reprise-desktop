@@ -62,8 +62,12 @@ fn common_network_manager_errors_read_as_sentences() {
     );
     assert_eq!(
         nm("ConnectionAlreadyActive", "This connection is already active."),
-        "ConnectionAlreadyActive: This connection is already active.",
-        "an unmapped error keeps its text without the bus-name prefix"
+        "This connection is already active.",
+        "an unmapped error keeps its text without its name"
+    );
+    assert_eq!(
+        nm("Settings.InvalidConnection", "failed to update connection: Read-only file system"),
+        reprisekit::tr!("nm-not-written", why = "Read-only file system")
     );
     assert_eq!(
         clean("org.freedesktop.zbus.Error: Not authorized to perform this operation"),
@@ -1258,10 +1262,10 @@ impl FakeSettings {
         vec![zbus::OwnedObjectPath::try_from(HOME).unwrap()]
     }
 
-    fn get_connection_by_uuid(&self, uuid: &str) -> zbus::fdo::Result<zbus::OwnedObjectPath> {
+    fn get_connection_by_uuid(&self, uuid: &str) -> Result<zbus::OwnedObjectPath, Refused> {
         match uuid {
             HOME_UUID => Ok(zbus::OwnedObjectPath::try_from(HOME).unwrap()),
-            _ => Err(zbus::fdo::Error::Failed("No such connection.".into())),
+            _ => Err(Refused::InvalidConnection("No connection with the UUID was found.".into())),
         }
     }
 }
@@ -1294,6 +1298,7 @@ impl FakeProfile {
 #[derive(zbus::DBusError, Debug)]
 #[zbus(prefix = "org.freedesktop.NetworkManager.Settings")]
 enum Refused {
+    InvalidConnection(String),
     VersionIdMismatch(String),
     NoSecrets(String),
 }
@@ -1354,6 +1359,10 @@ impl FakeProfile {
         self.calls.lock().unwrap().push(("Update", may_ask(&hdr)));
         self.record(None, settings);
         self.version += 1;
+    }
+
+    fn delete(&self, #[zbus(header)] hdr: zbus::message::Header<'_>) {
+        self.calls.lock().unwrap().push(("Delete", may_ask(&hdr)));
     }
 
     fn update2(
@@ -1586,7 +1595,7 @@ fn tcp_ip_properties_write_the_typed_address_at_the_profiles_version() {
         dns: vec!["1.1.1.1".into()],
         own_dns: true,
     };
-    let (saved, calls) = on_bus(wired, async |c, _| save_ip4(c, DEV, HOME, &ip4).await);
+    let (saved, calls) = on_bus(wired, async |c, _| save_ip4(c, DEV, HOME_UUID, &ip4).await);
     assert_eq!(saved, Ok(()), "a device that does not reapply still saves");
     let written = calls.written();
     assert_eq!(written.len(), 1);
@@ -1608,7 +1617,7 @@ fn tcp_ip_properties_on_a_wifi_profile_write_no_key_so_the_stored_one_stays() {
     };
     let ip4 =
         crate::nm::ProfileIp4 { dns: vec!["9.9.9.9".into()], own_dns: true, ..Default::default() };
-    let (saved, calls) = on_bus(wifi, async |c, _| save_ip4(c, DEV, HOME, &ip4).await);
+    let (saved, calls) = on_bus(wifi, async |c, _| save_ip4(c, DEV, HOME_UUID, &ip4).await);
     assert_eq!(saved, Ok(()));
     let written = calls.written();
     assert_eq!(written.len(), 1);
@@ -1622,7 +1631,7 @@ fn tcp_ip_properties_on_a_wifi_profile_write_no_key_so_the_stored_one_stays() {
 fn properties_keep_remember_on_a_profile_shared_with_other_users() {
     let save = Cmd::SaveWifi {
         device: DEV.into(),
-        conn_path: HOME.into(),
+        uuid: HOME_UUID.into(),
         autoconnect: true,
         remember: false,
         key: None,
@@ -1961,30 +1970,48 @@ fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
     assert_eq!(told(Err("no agent".into()), Asked::Key), Ok(()), "another agent may ask");
 }
 
+/// Each command that a sheet, a box or an edit held for the profile `uuid` while it was open.
+fn held_for(uuid: &str) -> [Cmd; 6] {
+    let (device, name) = (DEV.to_string(), "Office".to_string());
+    let cfg = Box::new(crate::wg::Config::default());
+    [
+        Cmd::SaveWifi {
+            device: device.clone(),
+            uuid: uuid.into(),
+            autoconnect: true,
+            remember: true,
+            key: None,
+        },
+        Cmd::SaveIp4 { device: device.clone(), uuid: uuid.into(), ip4: ProfileIp4::default() },
+        Cmd::SaveWireGuard { sheet: 1, uuid: Some(uuid.into()), cfg },
+        Cmd::SavePluginVpn {
+            sheet: 1,
+            uuid: uuid.into(),
+            name: name.clone(),
+            data: vec![],
+            secrets: vec![],
+        },
+        Cmd::RenameProfile { device, uuid: uuid.into(), name },
+        Cmd::DeleteVpn(uuid.into()),
+    ]
+}
+
 #[test]
-fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
-    let calls = Calls::default();
-    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-    let recorded = calls.clone();
-    zbus::block_on(async move {
-        let (server, client) = futures_util::future::join(
-            zbus::connection::Builder::unix_stream(a)
-                .server(zbus::Guid::generate())
-                .p2p()
-                .serve_at(HOME, FakeProfile::new(recorded, home))
-                .build(),
-            zbus::connection::Builder::unix_stream(b).p2p().build(),
-        )
-        .await;
-        let (_server, client) = (server.unwrap(), client.unwrap());
-        let rename = Cmd::RenameProfile {
-            device: DEV.into(),
-            conn_path: HOME.into(),
-            name: "Office".into(),
-        };
-        command(&client, &rename, &async_channel::unbounded().0).await.unwrap();
-    });
-    assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
+fn what_was_held_open_changes_its_own_profile_with_the_prompt_allowed_or_says_it_is_gone() {
+    let run = |cmd: Cmd| {
+        let (answer, calls) =
+            on_bus(home, async |c, _| command(c, &cmd, &async_channel::unbounded().0).await);
+        (answer.map(drop), calls.lock().unwrap().clone())
+    };
+    let gone = || Failure::Text(reprisekit::tr!("nm-connection-gone"));
+    let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    for ((own, elsewhere), call) in (held_for(HOME_UUID).into_iter().zip(held_for(other)))
+        .zip(["Update2", "Update2", "Update", "Update", "Update", "Delete"])
+    {
+        let name = own.name();
+        assert_eq!(run(own), (Ok(()), vec![(call, true)]), "{name}");
+        assert_eq!(run(elsewhere), (Err(gone()), vec![]), "{name}");
+    }
 }
 
 type Answer = Result<Option<NmMsg>, Failure>;
@@ -2004,6 +2031,7 @@ fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
             zbus::connection::Builder::unix_stream(a)
                 .server(zbus::Guid::generate())
                 .p2p()
+                .serve_at(SETTINGS_PATH, FakeSettings)
                 .serve_at(HOME, served)
                 .serve_at("/org/freedesktop/login1/user/self", FakeUser)
                 .build(),
@@ -2022,7 +2050,7 @@ fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
 fn wireguard_typed() -> Cmd {
     Cmd::SaveWireGuard {
         sheet: 1,
-        conn_path: Some(HOME.into()),
+        uuid: Some(HOME_UUID.into()),
         cfg: Box::new(crate::wg::Config {
             name: "Away".into(),
             private_key: Psk::new("typed key"),
@@ -2036,7 +2064,7 @@ fn wireguard_typed() -> Cmd {
 fn plugin_typed() -> Cmd {
     Cmd::SavePluginVpn {
         sheet: 1,
-        conn_path: HOME.into(),
+        uuid: HOME_UUID.into(),
         name: "Office".into(),
         data: vec![("password-flags".into(), AGENT_OWNED.to_string())],
         secrets: vec![("password".into(), Psk::new("typed password"))],
@@ -2047,7 +2075,7 @@ fn plugin_typed() -> Cmd {
 fn wifi_typed() -> Cmd {
     Cmd::SaveWifi {
         device: DEV.into(),
-        conn_path: HOME.into(),
+        uuid: HOME_UUID.into(),
         autoconnect: true,
         remember: true,
         key: Some(psk("hunter22")),
@@ -2142,7 +2170,7 @@ fn a_preshared_key_no_agent_can_keep_goes_to_its_own_peer() {
     };
     let cmd = Cmd::SaveWireGuard {
         sheet: 1,
-        conn_path: Some(HOME.into()),
+        uuid: Some(HOME_UUID.into()),
         cfg: Box::new(crate::wg::Config {
             name: "Away".into(),
             stored_key: true,
@@ -2173,7 +2201,7 @@ fn a_vpn_password_is_not_saved_while_the_others_the_profile_keeps_are_unread() {
 fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
     let wireguard = Cmd::SaveWireGuard {
         sheet: 1,
-        conn_path: Some(HOME.into()),
+        uuid: Some(HOME_UUID.into()),
         cfg: Box::new(crate::wg::Config {
             name: "Office".into(),
             private_key: Psk::new("typed key"),
@@ -2182,7 +2210,7 @@ fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
     };
     let plugin = Cmd::SavePluginVpn {
         sheet: 1,
-        conn_path: HOME.into(),
+        uuid: HOME_UUID.into(),
         name: "Office".into(),
         data: vec![("password-flags".into(), "0".into())],
         secrets: vec![("password".into(), Psk::new("typed password"))],
@@ -2198,13 +2226,13 @@ fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
 fn every_save_is_answered_and_its_log_line_names_no_field() {
     let wifi = Cmd::SaveWifi {
         device: DEV.into(),
-        conn_path: HOME.into(),
+        uuid: HOME_UUID.into(),
         autoconnect: true,
         remember: true,
         key: None,
     };
     let ip4 =
-        Cmd::SaveIp4 { device: DEV.into(), conn_path: HOME.into(), ip4: ProfileIp4::default() };
+        Cmd::SaveIp4 { device: DEV.into(), uuid: HOME_UUID.into(), ip4: ProfileIp4::default() };
     for (cmd, name) in [
         (wifi, format!("SaveWifi on {DEV}")),
         (ip4, format!("SaveIp4 on {DEV}")),
@@ -2236,7 +2264,7 @@ fn every_save_is_answered_and_its_log_line_names_no_field() {
 #[test]
 fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
     let rename =
-        Cmd::RenameProfile { device: DEV.into(), conn_path: HOME.into(), name: "Office".into() };
+        Cmd::RenameProfile { device: DEV.into(), uuid: HOME_UUID.into(), name: "Office".into() };
     let Wake::Ran { error, reply, .. } = ran(&rename, Err(Failure::Text("No.".into()))) else {
         panic!("a command's wake");
     };

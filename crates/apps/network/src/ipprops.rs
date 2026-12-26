@@ -43,10 +43,10 @@ pub enum Outcome {
     Cancel,
 }
 
-/// `device`'s Status sheet opened it; `conn_path` is the profile it edits.
+/// `device`'s Status sheet opened it; `uuid` is the profile it edits.
 pub struct IpProps {
     pub device: String,
-    pub conn_path: String,
+    pub uuid: String,
     opened: ProfileIp4,
     /// OK went out and NetworkManager has not answered yet.
     saving: bool,
@@ -55,7 +55,7 @@ pub struct IpProps {
 }
 
 impl IpProps {
-    pub fn new(device: &str, conn_path: &str, ip4: &ProfileIp4) -> IpProps {
+    pub fn new(device: &str, uuid: &str, ip4: &ProfileIp4) -> IpProps {
         let label = |id, y, text: &str| Item::label_at(id, INDENT, y + LABEL_DY, LABEL_W, text);
         let field =
             |id, y, text: &str| Item::edit(id, Rect::new(FIELD_X, y, FIELD_W, FIELD_H), text, true);
@@ -95,7 +95,7 @@ impl IpProps {
         form.band = Some(Rect::new(0, top, W, BTN_Y + BUTTON_H + MARGIN - top));
         let mut p = IpProps {
             device: device.to_string(),
-            conn_path: conn_path.to_string(),
+            uuid: uuid.to_string(),
             opened: ip4.clone(),
             saving: false,
             form,

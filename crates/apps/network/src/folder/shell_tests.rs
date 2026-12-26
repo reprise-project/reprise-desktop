@@ -55,6 +55,7 @@ fn wireless() -> nm::Device {
 fn vpn(name: &str) -> nm::Vpn {
     nm::Vpn {
         conn_path: "/settings/7".into(),
+        uuid: "uuid-7".into(),
         name: name.into(),
         kind: "openvpn".into(),
         iface: String::new(),
@@ -217,7 +218,7 @@ fn organize_properties_on_a_managed_device_opens_its_status() {
 fn organize_renames_a_device_that_has_a_profile() {
     let mut s = snapshot();
     s.devices[0].profile = Some(nm::Profile {
-        path: "/settings/3".into(),
+        uuid: "uuid-3".into(),
         id: "Wired connection 1".into(),
         transient: false,
         ..Default::default()

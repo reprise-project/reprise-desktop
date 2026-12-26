@@ -5,8 +5,8 @@ use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, object_paths, saved};
 use super::wifi::{
     ap_flags, connection_for, connections_for, forgets, key_flags, login_name, new_flags,
-    new_key_mgmt, new_owner, new_uuid, radio_of, rekey, retyped_flags, uuid_of, wifi_settings,
-    with_props, wpa3_gone,
+    new_key_mgmt, new_owner, new_uuid, radio_of, rekey, retyped_flags, wifi_settings, with_props,
+    wpa3_gone,
 };
 use super::*;
 use reprisebus::polkit::PROMPT_TIMEOUT;
@@ -339,9 +339,10 @@ pub(super) async fn once_more<T, F: std::future::Future<Output = Result<T, Write
 }
 
 async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Write> {
-    let Cmd::SaveWifi { conn_path, autoconnect, remember, key, .. } = cmd else {
+    let Cmd::SaveWifi { uuid, autoconnect, remember, key, .. } = cmd else {
         unreachable!("save_wifi takes Cmd::SaveWifi");
     };
+    let conn_path = &by_uuid(conn, uuid).await?;
     let (version, current) = read_versioned(conn, conn_path).await?;
     let mine = own_profile(conn, &current).await;
     let kept = key_flags(&current);
@@ -369,14 +370,13 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         return Err(Write::Failed(tr!("nm-key-not-forgotten").into()));
     }
     log::info!("Properties write the key at flags {flags}");
-    let uuid = uuid_of(&current);
     let offered = match key {
         Some(Key::Sae(_)) => "sae",
         _ => "wpa-psk",
     };
     let settings = with_props(current, *autoconnect, *remember, key.as_ref(), offered, flags);
     let told: Vec<_> = key.as_ref().filter(|_| typed).map(Key::secret_slot).into_iter().collect();
-    typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
+    typed_update(uuid, &told, update_at(conn, conn_path, settings, version)).await?;
     Ok(note)
 }
 
@@ -426,9 +426,10 @@ pub(super) async fn update_at(
 pub(super) async fn save_ip4(
     conn: &Connection,
     device: &str,
-    conn_path: &str,
+    uuid: &str,
     ip4: &crate::nm::ProfileIp4,
 ) -> Result<(), Failure> {
+    let conn_path = &by_uuid(conn, uuid).await?;
     once_more(|| async {
         let (version, current) = read_versioned(conn, conn_path).await?;
         update_at(conn, conn_path, crate::nm::with_ip4(current, ip4), version).await
@@ -451,7 +452,7 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
     let settings = settings_of(conn, conn_path).await?;
     let kind = settings.get("connection").map(|c| text(c, "type")).unwrap_or_default();
     if kind != "wireguard" {
-        let mut edit = plugin_vpn(conn_path, &settings);
+        let mut edit = plugin_vpn(&settings);
         if let VpnEdit::Plugin { kind, held, .. } = &mut edit
             && kind == "openvpn"
         {
@@ -467,7 +468,7 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
     let secrets =
         secrets.inspect_err(|e| log::warn!("the keys of {conn_path} are not readable: {e}")).ok();
     Ok(VpnEdit::WireGuard {
-        conn_path: conn_path.to_string(),
+        uuid: uuid_of(&settings),
         cfg: Box::new(crate::wg::from_settings(&settings, secrets.as_ref())),
     })
 }
@@ -593,7 +594,7 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<Option<Strin
             let _ = tx.send_blocking(match out {
                 Ok(o) if o.status.success() => Ok(added_uuid(&String::from_utf8_lossy(&o.stdout))),
                 Ok(o) => Err(import_error(&String::from_utf8_lossy(&o.stderr))),
-                Err(e) => Err(tr!("nm-nmcli-failed", why = e.to_string())),
+                Err(e) => Err(tr!("nm-nmcli-failed", why = reprisekit::ioerr::why(&e))),
             });
         })
         .map_err(|e| e.to_string())?;
@@ -656,9 +657,17 @@ pub(super) async fn claim_import(
     Err(tr!("nm-import-not-own").into())
 }
 
+/// Where the profile is now, asked before each write for a sheet or box that was open meanwhile.
 async fn by_uuid(conn: &Connection, uuid: &str) -> Result<String, Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
-    let reply = (p.call_method("GetConnectionByUuid", &(uuid,)).await).map_err(clean)?;
+    let gone = |e: &zbus::Error| {
+        reprisebus::error::name(e).is_some_and(|n| n.ends_with(".Settings.InvalidConnection"))
+    };
+    let reply =
+        p.call_method("GetConnectionByUuid", &(uuid,)).await.map_err(|e| match gone(&e) {
+            true => tr!("nm-connection-gone").into(),
+            false => clean(e),
+        })?;
     let path: zbus::OwnedObjectPath = reply.body().deserialize().map_err(clean)?;
     Ok(path.as_str().to_string())
 }
@@ -766,17 +775,17 @@ async fn in_profile_instead(typed: bool, mine: bool) -> Result<bool, Failure> {
 /// A note as in [`save_wifi`].
 pub(super) async fn save_wireguard(
     conn: &Connection,
-    conn_path: Option<&str>,
+    uuid: Option<&str>,
     cfg: &crate::wg::Config,
 ) -> Result<Option<String>, Failure> {
-    let Some(path) = conn_path else {
+    let Some(uuid) = uuid else {
         let owner = new_owner(conn).await?;
         add_connection(conn, crate::wg::settings(cfg, Some(&owner))).await?;
         return Ok(None);
     };
     let keys = crate::wg::agent_keys(cfg);
+    let path = &by_uuid(conn, uuid).await?;
     let current = settings_of(conn, path).await?;
-    let uuid = uuid_of(&current);
     let mine = !keys.is_empty() && own_profile(conn, &current).await;
     let mut cfg = cfg.clone();
     let mut note = None;
@@ -787,7 +796,7 @@ pub(super) async fn save_wireguard(
     let typed = crate::wg::typed_keys(&cfg);
     let sent: Vec<Sent<'_>> = (typed.iter()).map(|(s, k, v)| (*s, k.as_str(), *v)).collect();
     let fresh = crate::wg::merge(current, crate::wg::settings(&cfg, None));
-    typed_update(&uuid, &sent, update(conn, path, fresh)).await?;
+    typed_update(uuid, &sent, update(conn, path, fresh)).await?;
     Ok(note)
 }
 
@@ -797,11 +806,11 @@ pub(super) async fn save_plugin_vpn(
     conn: &Connection,
     cmd: &Cmd,
 ) -> Result<Option<String>, Failure> {
-    let Cmd::SavePluginVpn { conn_path, name, data, secrets, .. } = cmd else {
+    let Cmd::SavePluginVpn { uuid, name, data, secrets, .. } = cmd else {
         unreachable!("save_plugin_vpn takes Cmd::SavePluginVpn");
     };
+    let conn_path = &by_uuid(conn, uuid).await?;
     let current = settings_of(conn, conn_path).await?;
-    let uuid = uuid_of(&current);
     let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
     let keys = crate::nm::vpn_agent_keys(data, &typed);
     let mine = !keys.is_empty() && own_profile(conn, &current).await;
@@ -820,7 +829,7 @@ pub(super) async fn save_plugin_vpn(
         all
     };
     let fresh = plugin_update(current, name, &data, &typed, all);
-    typed_update(&uuid, &sent, update(conn, conn_path, fresh)).await?;
+    typed_update(uuid, &sent, update(conn, conn_path, fresh)).await?;
     Ok(note)
 }
 
@@ -887,8 +896,8 @@ pub(super) async fn command(
             let note = save_wifi(conn, cmd).await?;
             return Ok(save_answer(cmd, None, note));
         }
-        Cmd::SaveWireGuard { conn_path, cfg, .. } => {
-            let note = save_wireguard(conn, conn_path.as_deref(), cfg).await?;
+        Cmd::SaveWireGuard { uuid, cfg, .. } => {
+            let note = save_wireguard(conn, uuid.as_deref(), cfg).await?;
             return Ok(save_answer(cmd, None, note));
         }
         Cmd::SavePluginVpn { .. } => {
@@ -953,12 +962,13 @@ pub(super) async fn command(
                 None => Err(tr!("nm-hotspot-not-running").into()),
             }
         }
-        Cmd::SaveIp4 { device, conn_path, ip4 } => save_ip4(conn, device, conn_path, ip4).await,
-        Cmd::RenameProfile { conn_path, name, .. } => {
+        Cmd::SaveIp4 { device, uuid, ip4 } => save_ip4(conn, device, uuid, ip4).await,
+        Cmd::RenameProfile { uuid, name, .. } => {
+            let conn_path = &by_uuid(conn, uuid).await?;
             let current = settings_of(conn, conn_path).await?;
             update(conn, conn_path, renamed(current, name)).await
         }
-        Cmd::DeleteVpn(conn_path) => delete(conn, conn_path).await,
+        Cmd::DeleteVpn(uuid) => delete(conn, &by_uuid(conn, uuid).await?).await,
         Cmd::Forget { device, ssid } => {
             let paths = connections_for(conn, device, ssid).await;
             delete_each(paths, |path| async move { delete(conn, &path).await }).await
