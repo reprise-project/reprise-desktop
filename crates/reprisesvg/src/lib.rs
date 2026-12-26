@@ -2,6 +2,7 @@
 //! text; embedded pictures come only from `data:` URLs, each decoded once.
 
 use resvg::tiny_skia::{self, Rect, Transform};
+use resvg::usvg::tiny_skia_path::PathVerb;
 use resvg::usvg::{self, Group, ImageKind, Node, Paint, Size, roxmltree};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -77,6 +78,28 @@ pub(crate) const SVG_MAX_WORK: f64 = 78e6;
 /// path vertex.
 const WORK_ELEMENT: f64 = 4_000.0;
 const WORK_VERTEX: f64 = 300.0;
+/// Per attribute, and per byte of a path or link and of any other value, which an element reads
+/// again from each ancestor it may inherit it from: a dash list costs the most.
+const WORK_ATTRIBUTE: f64 = 30.0;
+const WORK_PLAIN_TEXT: f64 = 1.0;
+const WORK_TEXT: f64 = 15.0;
+/// Per comment or text in an element, which usvg looks through for each copy, and per byte of a
+/// `<text>` for each text in it: usvg copies them and can look through all of them for each.
+const WORK_PART: f64 = 100.0;
+const WORK_PART_TEXT: f64 = 2.0;
+/// Per byte of a style sheet or `style` and each [`stumbles`] in it.
+const WORK_STUMBLE: f64 = 0.7;
+/// Per declaration of a sheet and each selector, all of one rule in the worst case: simplecss
+/// copies a rule's declarations for each of its selectors, 40 bytes each.
+const WORK_RULE_COPY: f64 = 80.0;
+/// Per element: a part of a selector tried on it, a byte or node that part looks through, and a
+/// declaration set on it.
+const WORK_SELECTOR: f64 = 15.0;
+const WORK_SELECTOR_SCAN: f64 = 3.0;
+const WORK_DECLARATION: f64 = 100.0;
+/// Per pair of attributes in one tag, and per byte of the file and namespace declared in it.
+const WORK_ATTRIBUTE_PAIR: f64 = 2.0;
+const WORK_NAMESPACE: f64 = 0.3;
 /// One node drawn, besides its pixels.
 const WORK_NODE: f64 = 6_000.0;
 /// Per pixel: a solid fill, a gradient plus each stop, and a pattern or picture drawn bicubic.
@@ -143,6 +166,11 @@ const WORK_MASK_LINEAR_RGB: f64 = 27.0;
 /// them, on every draw of a path it paints.
 const LINEAR_RGB_STOPS: usize = 255;
 const WORK_LINEAR_RGB_PAIR: f64 = 12_000.0;
+/// Per curve the stroker outlines, times its reach past [`STROKE_NEAR`]: it halves curves until they
+/// fit within a quarter pixel, and past [`STROKE_FAR`] an f32 no longer tells when.
+const WORK_STROKED_CURVE: f64 = 6_000.0;
+const STROKE_NEAR: f32 = 1e4;
+const STROKE_FAR: f32 = 1e6;
 /// Per pixel row a path edge spans, and per pair of edges the rasterizer sorts.
 const WORK_EDGE_ROW: f64 = 50.0;
 const WORK_EDGE_PAIR: f64 = 0.35;
@@ -170,6 +198,8 @@ const SVG_MAX_LEVELS: u32 = 96;
 const LINK_LEVELS: u32 = 4;
 /// Nesting and links the pricing walk follows, a few times what an accepted SVG takes.
 const WALK_MAX_DEPTH: usize = 4 * SVG_MAX_LEVELS as usize;
+/// Elements holding one id that is referred to: each reference is priced for all of them.
+const SVG_MAX_SAME_ID: usize = 16;
 /// Each use of a picture counts.
 pub(crate) const SVG_MAX_IMAGES: usize = 4;
 /// Summed over the embedded PNGs and JPEGs; each is decoded again per use.
@@ -214,6 +244,8 @@ pub(crate) fn svg_over_budget(
     cost.over
 }
 
+/// Refused before usvg builds it.
+const PAST_BUILD: &str = "past the build budget once uses and references expand";
 /// The refusals for what does not shrink with the canvas.
 const PAST_BUDGET: &str = "past the render budget";
 const PAST_PIXMAPS: &str = "pixmaps past the size limit";
@@ -234,6 +266,44 @@ pub(crate) fn svg_side(
             Some(why) => return Err(why),
         }
     }
+}
+
+/// The work to outline `p`'s stroke at `scale`, infinite where it may never end.
+fn stroker(p: &usvg::Path, scale: f32) -> f64 {
+    let Some(stroke) = p.stroke() else {
+        return 0.0;
+    };
+    let b = p.data().bounds();
+    let reach = [b.left(), b.top(), b.right(), b.bottom(), stroke.width().get()]
+        .map(|v| v.abs() * scale)
+        .into_iter()
+        .fold(0.0, f32::max);
+    if reach > STROKE_FAR {
+        return f64::INFINITY;
+    }
+    let verbs = p.data().verbs();
+    let curved = |v: &&PathVerb| matches!(v, PathVerb::Quad | PathVerb::Cubic);
+    let curves = verbs.iter().filter(curved).count() as f64 / verbs.len() as f64 * segments(p);
+    curves * WORK_STROKED_CURVE * f64::from((reach / STROKE_NEAR).max(1.0))
+}
+
+/// The work of the strokes usvg outlines once each, unscaled, to know a layer's bounds.
+fn stroke_bounds(g: &Group) -> f64 {
+    let mut work = 0.0;
+    for n in g.children() {
+        match n {
+            Node::Path(p) => work += stroker(p, 1.0),
+            Node::Group(g) => {
+                work += stroke_bounds(g);
+                // `subroots` gives a mask and the mask on it, and no further one.
+                let masks = std::iter::successors(g.mask(), |m| m.mask()).skip(2);
+                work += masks.map(|m| stroke_bounds(m.root())).sum::<f64>();
+            }
+            _ => {}
+        }
+        n.subroots(|root| work += stroke_bounds(root));
+    }
+    work
 }
 
 /// What drawing a tree asks of resvg, mirroring its walk: each node with its device transform, its
@@ -282,10 +352,15 @@ fn stretched(bound: (f32, f32), t: Transform) -> (f32, f32) {
     (side(t.sx, t.kx), side(t.ky, t.sy))
 }
 
+/// False for a NaN too, which infinity times nothing makes of an endless tile without a height.
+fn within(spent: f64, budget: f64) -> bool {
+    spent <= budget
+}
+
 impl Cost {
     fn add(&mut self, work: f64) {
         self.work += work;
-        if self.work > self.budget && self.over.is_none() {
+        if !within(self.work, self.budget) && self.over.is_none() {
             self.over = Some(PAST_BUDGET);
         }
     }
@@ -299,7 +374,7 @@ impl Cost {
 
     fn alloc(&mut self, bytes: f64) {
         self.bytes += bytes;
-        if self.bytes > SVG_MAX_PIXMAP_BYTES as f64 && self.over.is_none() {
+        if !within(self.bytes, SVG_MAX_PIXMAP_BYTES as f64) && self.over.is_none() {
             self.over = Some(PAST_PIXMAPS);
         }
     }
@@ -571,13 +646,14 @@ impl Cost {
             self.edges(p, ts, target);
         }
         if let Some(stroke) = p.stroke() {
+            let (sx, sy) = ts.get_scale();
+            self.add(stroker(p, sx.max(sy)));
             let rows = rows(p, ts, target.1);
             let stroked = p.stroke_bounding_box().and_then(|b| b.transform(ts));
             let covered = area(stroked, target);
             self.paint(stroke.paint(), ts, covered, bound);
             // The stroker outlines each side of every segment, a dash a closed outline of its own.
             let n = segments(p);
-            let (sx, sy) = ts.get_scale();
             let width = (stroke.width().get() * sx.max(sy)).min(target.1) as f64;
             let rows = 2.0 * rows + n * 2.0 * (width + 1.0);
             self.add(rows * WORK_EDGE_ROW + 4.0 * n * n * WORK_EDGE_PAIR);
@@ -739,8 +815,8 @@ struct Hoisted {
     pictures: Vec<Picture>,
 }
 
-/// Parses `text` as usvg does, with the work usvg will do to build it. [`entities_over_budget`]
-/// goes first: roxmltree expands every reference, with no limit.
+/// Parses `text` as usvg does, with the work usvg will do to build it. [`entities_over_budget`] and
+/// [`xml_work`] go first: roxmltree itself has no limits.
 pub(crate) fn parse_xml(
     text: &str,
     budget: f64,
@@ -748,22 +824,117 @@ pub(crate) fn parse_xml(
     if let Some(why) = entities_over_budget(text) {
         return Err(why);
     }
+    let read = xml_work(text);
+    if !within(read, budget) {
+        return Err("too many attributes or namespaces");
+    }
     let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, options).map_err(|_| "bad xml")?;
     // usvg copies a `<tref>`'s target text once per `<tref>`, and draws no text.
     if doc.descendants().any(|n| n.has_tag_name("tref")) {
         return Err("a text reference");
     }
-    // A reference too deep to price counts as infinite, and NaN once multiplied by no vertices.
     let (built, levels) = built_elements(&doc);
-    let work = built * WORK_ELEMENT;
-    if work.is_nan() || work > budget {
-        return Err("too many elements once uses and references expand");
+    let work = read + built * WORK_ELEMENT;
+    if !within(work, budget) {
+        return Err(PAST_BUILD);
     }
     if levels > SVG_MAX_LEVELS {
         return Err("elements or references nested too deep");
     }
     Ok((doc, work))
+}
+
+/// roxmltree compares each attribute with the ones before it in its tag, and searches and copies
+/// the namespaces in scope. A tag holds no `<`, so it lies between two.
+fn xml_work(text: &str) -> f64 {
+    let attributes = |tag: &str| tag.matches('=').count() as f64;
+    let pairs: f64 = text.split('<').map(|tag| attributes(tag).powi(2)).sum();
+    let namespaces = text.matches("xmlns").count() as f64;
+    pairs * WORK_ATTRIBUTE_PAIR + namespaces * text.len() as f64 * WORK_NAMESPACE
+}
+
+/// Places in CSS where simplecss may fail to read a name, at most: it then counts the lines and
+/// columns from the start.
+fn stumbles(css: &str) -> f64 {
+    let mut before = b' ';
+    let places = css.bytes().filter(|&b| {
+        let last = std::mem::replace(&mut before, b);
+        match b {
+            b'#' | b'.' | b'+' | b':' | b'{' => true,
+            b'-' => !last.is_ascii_alphabetic(),
+            _ => b.is_ascii_digit() && !last.is_ascii_digit(),
+        }
+    });
+    places.count() as f64
+}
+
+/// Filter functions in a value: usvg makes each a filter of its own.
+fn functions(value: &str) -> f64 {
+    value.matches('(').count().saturating_sub(value.matches("url(").count()) as f64
+}
+
+/// The work to parse the style sheets, here and in usvg; infinite past [`SVG_MAX_WORK`].
+fn sheet_parse_work(sheets: &[String]) -> f64 {
+    let work = |sheet: &String| {
+        let count = |c: &[char]| sheet.matches(c).count() as f64;
+        stumbles(sheet) * sheet.len() as f64 * WORK_STUMBLE
+            + count(&[',', '{']) * count(&[':']) * WORK_RULE_COPY
+    };
+    let work = 2.0 * sheets.iter().map(work).sum::<f64>();
+    if work > SVG_MAX_WORK { f64::INFINITY } else { work }
+}
+
+/// What parsed style sheets add to each element usvg builds, as if every rule matched it.
+#[derive(Default)]
+struct Styled {
+    /// Parts of the selectors without a combinator: tried on the element alone.
+    parts: f64,
+    /// The work of the other selectors, and of the declarations.
+    work: f64,
+    /// Bytes of value the declarations leave the element with.
+    values: usize,
+    /// Whether a selector may look through any attribute, not only `class`.
+    brackets: bool,
+}
+
+/// `depth` and `scan` are the document's nesting and the most [`scanned`] of one of its elements.
+fn styled(sheets: &[String], depth: u32, scan: f64) -> Styled {
+    let mut styled = Styled::default();
+    let mut values = std::collections::HashMap::<&str, usize>::new();
+    for rule in sheets.iter().flat_map(|s| simplecss::StyleSheet::parse(s).rules) {
+        let selector = rule.selector.to_string();
+        let words: Vec<&str> = selector.split(' ').collect();
+        let parts = (words.len() + selector.matches(['[', ':']).count()) as f64;
+        let joins = |word: &str| matches!(word, ">" | "+");
+        // A space in an attribute's value counts as one more.
+        let descendants = words.array_windows().filter(|[a, b]| !joins(a) && !joins(b)).count();
+        if words.len() == 1 {
+            styled.parts += parts;
+        } else {
+            // simplecss tries every choice of ancestors.
+            let tries = f64::from(depth).powi(descendants as i32);
+            styled.work += tries * parts * (WORK_SELECTOR + scan * WORK_SELECTOR_SCAN);
+        }
+        for d in rule.declarations {
+            // `font` sets a dozen attributes.
+            let sets = if d.name == "font" { 4.0 } else { 1.0 };
+            styled.work += sets * WORK_DECLARATION;
+            let longest = values.entry(d.name).or_default();
+            *longest = d.value.len().max(*longest);
+        }
+    }
+    styled.values = values.values().sum();
+    styled
+}
+
+/// Bytes and nodes one part of a selector looks through on `n`: its attributes, its classes or with
+/// `brackets` any value, and what stands before it up to an element.
+fn scanned(n: roxmltree::Node, brackets: bool) -> f64 {
+    let values = n.attributes().filter(|a| brackets || a.name() == "class");
+    let text: usize = values.map(|a| a.value().len()).sum();
+    let gap = n.prev_siblings().skip(1).take_while(|s| !s.is_element()).count();
+    (n.attributes().len() + text + gap) as f64
 }
 
 /// Elements usvg builds from `doc`, over-estimated, and a bound on the levels usvg and resvg
@@ -780,12 +951,14 @@ pub(crate) fn parse_xml(
 fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     use std::collections::HashMap;
     type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
-    /// Elements under a node, what usvg builds from them, the vertices a marker can be drawn at,
-    /// its levels of nesting (`main` skips the definitions), and whether an element under it may
-    /// name a reference (`names`) or a clip path (`clips`) or is an `<feImage>`.
+    /// Elements under a node, the work to split their styles and match the sheets once, and to
+    /// build them (both in elements), the vertices a marker can be drawn at, its levels of nesting
+    /// (`main` skips the definitions), and whether an element under it may name a reference
+    /// (`names`) or a clip path (`clips`) or is an `<feImage>`.
     #[derive(Clone, Copy, Default)]
     struct Built {
         elements: f64,
+        read: f64,
         built: f64,
         vertices: f64,
         levels: u32,
@@ -799,6 +972,15 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         /// None while a walk of the node is under way.
         seen: HashMap<roxmltree::NodeId, Option<Built>>,
         current: Option<roxmltree::NodeId>,
+        /// The work of the elements walked so far, each once.
+        walked: f64,
+        styled: Styled,
+        /// Bytes of value an element may inherit, its own included.
+        inherited: HashMap<roxmltree::NodeId, usize>,
+        /// Whether a child may take its parent's clip path, mask or filter by `inherit`.
+        inherits: bool,
+        /// Digits of the sides a radius in `%` can be a share of, summed: each can be a share too.
+        view: f64,
         /// Elements an `<feImage>` names.
         pictured: std::collections::HashSet<roxmltree::NodeId>,
         /// Attributes that may name a target the document holds.
@@ -864,13 +1046,77 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             (!id.is_empty()).then_some(id)
         })
     }
+    /// `.1.1` holds two.
     fn numbers(v: &str) -> f64 {
-        let tokens = v.split(|c: char| !(c.is_ascii_digit() || c == '.'));
-        tokens.filter(|t| !t.is_empty()).count() as f64
+        let tokens = v.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|t| !t.is_empty());
+        tokens.map(|t| t.matches('.').count().max(1)).sum::<usize>() as f64
+    }
+    /// The digits before the point of the largest number in `v`, or a few more.
+    fn digits(v: &str) -> f64 {
+        let run = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+        let whole = v.split(|c: char| !(c.is_ascii_digit() || c == '.')).map(run).max();
+        let exponents = v.split(['e', 'E']).skip(1).map(|e| {
+            let e = e.trim_start_matches('+');
+            e[..run(e)].parse().unwrap_or(0.0)
+        });
+        whole.unwrap_or(0) as f64 + exponents.fold(0.0, f64::max)
+    }
+    /// Infinite in `em`: each font's size can be a multiple of the one outside.
+    fn length(v: &str) -> f64 {
+        if v.contains("em") || v.contains("ex") { f64::INFINITY } else { digits(v) }
+    }
+    /// The curves usvg makes of an ellipse, its radius of so many digits: the sixth root of 11
+    /// radii.
+    fn curves(digits: f64) -> f64 {
+        10f64.powf((digits + 1.05) / 6.0).max(4.0)
     }
     impl<'a, 'i> Walk<'a, 'i> {
-        fn targets(&self, id: &str) -> Vec<Node<'a, 'i>> {
-            self.ids.get(id).cloned().unwrap_or_default()
+        fn targets(&mut self, id: &str) -> Vec<Node<'a, 'i>> {
+            let held = self.ids.get(id).cloned().unwrap_or_default();
+            if held.len() > SVG_MAX_SAME_ID {
+                self.walked = f64::INFINITY;
+                return Vec::new();
+            }
+            held
+        }
+        /// Whether the elements walked alone pass the budget: no value is read after that.
+        fn spent(&self) -> bool {
+            !within(self.walked * WORK_ELEMENT, SVG_MAX_WORK)
+        }
+        /// Points of the path usvg makes of `n`.
+        fn vertices(&self, n: Node) -> f64 {
+            let shape = matches!(n.tag_name().name(), "line" | "rect" | "circle" | "ellipse");
+            let points = |a: roxmltree::Attribute| match (a.name(), a.value()) {
+                ("d", v) if v.contains(['a', 'A']) => numbers(v) / 8.0 * curves(digits(v)) + 1.0,
+                ("d" | "points", v) => numbers(v) / 2.0 + 1.0,
+                ("r" | "rx" | "ry", v) if shape => {
+                    curves(length(v) + if v.contains('%') { self.view } else { 0.0 })
+                }
+                _ => 0.0,
+            };
+            n.attributes().map(points).sum::<f64>() + if shape { 6.0 } else { 0.0 }
+        }
+        /// The `read` and `built` work of `n` alone, which has so many vertices.
+        fn own(&self, n: Node, vertices: f64) -> (f64, f64) {
+            let part = WORK_SELECTOR + scanned(n, self.styled.brackets) * WORK_SELECTOR_SCAN;
+            let mut read = self.styled.parts * part + self.styled.work;
+            read += n.children().filter(|c| !c.is_element()).count() as f64 * WORK_PART;
+            if n.has_tag_name("text") {
+                let texts = n.descendants().filter(|c| c.is_text()).filter_map(|c| c.text());
+                let (parts, bytes) = texts.fold((0, 0), |(n, len), t| (n + 1, len + t.len()));
+                read += parts as f64 * bytes as f64 * WORK_PART_TEXT;
+            }
+            let mut built = WORK_ELEMENT + vertices * WORK_VERTEX;
+            for a in n.attributes() {
+                let len = a.value().len() as f64;
+                read += WORK_ATTRIBUTE;
+                match a.name() {
+                    "d" | "points" | "href" => built += len * WORK_PLAIN_TEXT,
+                    "style" => read += stumbles(a.value()) * len * WORK_STUMBLE,
+                    _ => {}
+                }
+            }
+            (read / WORK_ELEMENT, built / WORK_ELEMENT)
         }
         fn walk(&mut self, n: Node<'a, 'i>, depth: usize) -> Built {
             match self.seen.get(&n.id()) {
@@ -882,17 +1128,26 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                 Some(None) => {
                     return Built { built: f64::INFINITY, ..Built::default() };
                 }
-                None if depth > WALK_MAX_DEPTH => {
+                None if depth > WALK_MAX_DEPTH || self.spent() => {
                     return Built { built: f64::INFINITY, ..Built::default() };
                 }
                 None => {}
             }
+            let vertices = self.vertices(n);
+            let (read, built) = self.own(n, vertices);
+            self.walked += read + built;
+            if self.spent() {
+                return Built { built: f64::INFINITY, ..Built::default() };
+            }
+            let inherited = self.inherited.get(&n.id()).map_or(0, |i| i + self.styled.values);
+            let inherited = inherited as f64 * WORK_TEXT / WORK_ELEMENT;
             self.seen.insert(n.id(), None);
             let outer = self.current.replace(n.id());
             let mut b = Built {
                 elements: 1.0,
-                built: 1.0,
-                vertices: 0.0,
+                read,
+                built: built + inherited,
+                vertices,
                 levels: 1,
                 main: 1,
                 names: (n.attributes()).any(|a| may_name(a.name(), a.value(), &self.kinds)),
@@ -902,6 +1157,7 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             for c in n.children().filter(|c| c.is_element()) {
                 let built = self.walk(c, depth + 1);
                 b.elements += built.elements;
+                b.read += built.read;
                 b.vertices += built.vertices;
                 b.levels = b.levels.max(built.levels.saturating_add(1));
                 b.names |= built.names;
@@ -919,11 +1175,6 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             }
             let (mut once, mut refs, mut marked) = (0.0, 0.0, 0.0);
             for a in n.attributes() {
-                if matches!(a.name(), "d" | "points") {
-                    let vertices = numbers(a.value()) / 2.0 + 1.0;
-                    b.vertices += vertices;
-                    b.built += vertices * WORK_VERTEX / WORK_ELEMENT;
-                }
                 let copy = a.name() == "href" && n.has_tag_name("use");
                 // Each declaration of a `style` on its own, as usvg reads them, so `marker:none`
                 // names no marker.
@@ -939,6 +1190,9 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                     } else {
                         urls(value).collect()
                     };
+                    if name == "filter" {
+                        once += functions(value);
+                    }
                     let targets: Vec<Node> =
                         ids.into_iter().flat_map(|id| self.targets(id)).collect();
                     for t in targets {
@@ -948,7 +1202,8 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                         let t = self.walk(t, depth + 1);
                         if copy {
                             b.elements += t.elements;
-                            b.built += t.built;
+                            b.read += t.read;
+                            b.built += t.built + t.elements * inherited;
                             b.vertices += t.vertices;
                             let levels = t.levels.saturating_add(LINK_LEVELS);
                             b.levels = b.levels.max(levels);
@@ -966,7 +1221,8 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                     }
                 }
             }
-            b.built += once + refs * b.elements + marked * b.vertices;
+            let takers = if self.inherits { b.elements } else { 1.0 };
+            b.built += once * takers + refs * b.elements + marked * b.vertices;
             self.current = outer;
             self.seen.insert(n.id(), Some(b));
             b
@@ -991,6 +1247,31 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             texts.filter_map(|c| c.text()).collect()
         })
         .collect();
+    let parsed = sheet_parse_work(&sheets) / WORK_ELEMENT;
+    if parsed.is_infinite() {
+        return (parsed, 0);
+    }
+    let brackets = sheets.iter().any(|s| s.contains('['));
+    let mut inherited: HashMap<roxmltree::NodeId, usize> = HashMap::new();
+    let (mut depth, mut scan, mut inherits, mut view) = (1, 0.0, false, 0.0);
+    for n in doc.descendants().filter(|n| n.is_element()) {
+        let above = n.parent_element().and_then(|p| inherited.get(&p.id())).copied();
+        let values = n.attributes().filter(|a| !matches!(a.name(), "d" | "points" | "href"));
+        let own: usize = values.map(|a| a.value().len()).sum();
+        inherited.insert(n.id(), above.unwrap_or_default() + own);
+        inherits |= n.attributes().any(|a| a.value().contains("inherit"));
+        if matches!(n.tag_name().name(), "svg" | "symbol" | "use") {
+            let side =
+                |a: &roxmltree::Attribute| matches!(a.name(), "width" | "height" | "viewBox");
+            view += n.attributes().filter(side).map(|a| length(a.value())).sum::<f64>();
+        }
+        if !sheets.is_empty() {
+            let levels = n.ancestors().take(SVG_MAX_DEPTH as usize + 1).count();
+            depth = depth.max(levels as u32);
+            scan = scanned(n, brackets).max(scan);
+        }
+    }
+    inherits |= sheets.iter().any(|s| s.contains("inherit"));
     let lower: Vec<String> = sheets.iter().map(|s| s.to_ascii_lowercase()).collect();
     // A kind of target no attribute or style sheet may name is never reached, and an attribute
     // continues a chain only through a kind the document holds, a filter through an `<feImage>`.
@@ -1020,6 +1301,11 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         ids,
         seen: HashMap::new(),
         current: None,
+        walked: 0.0,
+        styled: Styled { brackets, ..styled(&sheets, depth, scan) },
+        inherited,
+        inherits,
+        view,
         pictured: Default::default(),
         kinds,
         clip_kinds,
@@ -1030,15 +1316,20 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         .filter_map(|id| w.seen.get(id).copied().flatten())
         .map(|b| b.elements)
         .sum();
-    let mut built = root.built + searched;
+    let mut built = parsed + root.read + root.built + searched;
+    let vertices = if w.kinds.contains(&"marker") { root.vertices } else { 0.0 };
     for sheet in &sheets {
         let targets: Vec<Node> = urls(sheet).flat_map(|id| w.targets(id)).collect();
         for t in targets {
-            built += w.walk(t, 0).built * (root.elements + root.vertices);
+            built += w.walk(t, 0).built * (root.elements + vertices);
+        }
+        if sheet.contains("filter") {
+            built += functions(sheet) * root.elements;
         }
     }
-    if !built.is_finite() {
-        return (built, 0);
+    // Unused definitions count by their elements alone, so a walk cut short in one shows only here.
+    if !within(built * WORK_ELEMENT, SVG_MAX_WORK) || w.spent() {
+        return (f64::INFINITY, 0);
     }
     // Whether an ancestor of each element may name a reference, or a clip path.
     let mut above: HashMap<roxmltree::NodeId, (bool, bool)> = HashMap::new();
@@ -1199,6 +1490,11 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
         let tree = usvg::Tree::from_xmltree(&doc, &options, &no_pictures).ok()?;
         d.work = work;
         d.size = Some(tree.size());
+        let work = work + stroke_bounds(tree.root());
+        if !within(work, budget) {
+            return None;
+        }
+        d.work = work;
         // At 1 px only its nodes count: the icon's own walk prices its pixels where it is drawn.
         return svg_over_budget(&tree, true, 1, budget - work)
             .is_none()
@@ -1296,5 +1592,10 @@ fn tree_with(
     let tree = usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|e| e.to_string())?;
     drop(resolvers);
     let work = spent.into_inner().unwrap_or_else(PoisonError::into_inner).work;
+    // Before anything asks the tree for a layer's bounds.
+    let work = work + stroke_bounds(tree.root());
+    if !within(work, SVG_MAX_WORK) {
+        return Err(PAST_BUILD.into());
+    }
     Ok((tree, work))
 }
