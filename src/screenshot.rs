@@ -812,7 +812,7 @@ mod tests {
         assert!(h.state.shots.waiting.is_some(), "the third waits again");
         assert!(shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shots.taken, [], "nothing is taken before the delay");
-        h.until("the delay ends", |s| !s.shots.taken.is_empty());
+        h.run_for(1100);
         assert_eq!(h.state.shots.taken, [Take::Content], "only the third is taken");
         assert!(!shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shot_countdown(), None);
@@ -830,7 +830,8 @@ mod tests {
         assert!(h.state.shots.waiting.is_none(), "the lock cancels it");
         h.state.shoot(Take::Screen);
         assert!(h.state.shots.waiting.is_some(), "a shot armed under the lock waits");
-        h.until("the delay ends", |s| s.shots.waiting.is_none());
+        h.run_for(1100);
+        assert!(h.state.shots.waiting.is_none());
         assert_eq!(h.state.shots.taken, [], "nothing is taken under the lock");
     }
 

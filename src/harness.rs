@@ -5,7 +5,11 @@ use reprisebus::mutex::lock;
 use std::{os::fd::AsFd, os::unix::net::UnixStream, sync::Arc, time::Duration};
 
 use smithay::{
-    backend::input::{ButtonState, InputTime},
+    backend::{
+        egl::EGLDevice,
+        input::{ButtonState, InputTime},
+        renderer::gles::GlesRenderer,
+    },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::calloop::EventLoop,
     utils::{Point, Transform},
@@ -254,13 +258,31 @@ fn stand_for(d: &mut ClientState, pid: i32) {
     d.sandbox.pidfd = crate::hang::process_pidfd(pid).ok();
 }
 
-/// Reports that test `name` could not run here: fails it where [`REQUIRE_MOUNTS`] is set.
-fn skipped(name: &str, why: &str) {
+/// Reports that the calling test could not run here.
+pub fn skipped(why: &str) {
     use std::io::Write;
-    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
-    assert!(!required, "{name}: {why}, and {REQUIRE_MOUNTS} is set");
     // Written past libtest's capture, so a passing run's log shows it.
-    let _ = writeln!(std::io::stderr(), "{name} skipped: {why}");
+    let thread = std::thread::current();
+    let _ = writeln!(std::io::stderr(), "{} skipped: {why}", thread.name().unwrap_or_default());
+}
+
+/// [`skipped`], but fails the test where [`REQUIRE_MOUNTS`] is set.
+fn no_mounts(why: &str) {
+    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
+    assert!(!required, "{why}, and {REQUIRE_MOUNTS} is set");
+    skipped(why);
+}
+
+/// The render node `renderer` draws on; None, reported as [`skipped`], without one.
+pub fn render_node(renderer: &GlesRenderer) -> Option<std::path::PathBuf> {
+    let node = EGLDevice::device_for_display(renderer.egl_context().display())
+        .ok()
+        .and_then(|d| d.try_get_render_node().ok().flatten())
+        .and_then(|n| n.dev_path());
+    if node.is_none() {
+        skipped("no render node");
+    }
+    node
 }
 
 /// In the child, true. In the parent, reruns test `name` in a child process, whose test session
@@ -277,7 +299,7 @@ pub fn in_child_with_mounts(name: &str) -> bool {
     if std::env::var_os(CHILD).is_none() {
         let probe = std::process::Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
         if !probe.is_ok_and(|s| s.success()) {
-            skipped(name, "no user and mount namespace here");
+            no_mounts("no user and mount namespace here");
             return false;
         }
     }
@@ -318,7 +340,7 @@ fn rerun(name: &str, wrap: &[&str]) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if status.code() == Some(SKIPPED) {
-        skipped(name, "no FUSE mount here");
+        no_mounts("no FUSE mount here");
         return false;
     }
     let printed = std::fs::read_to_string(&out).unwrap_or_default();

@@ -572,7 +572,7 @@ fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
         }
         let form = h.state.dialogs.views[0].dialog.form();
         if form.is_some_and(|f| f.open_page().is_consent()) {
-            std::thread::sleep(reprisekit::controls::form::CONSENT_ARM);
+            crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
             h.state.focus_window(app.id);
             h.state.pressed_into(None);
             h.click_dialog_close(0);

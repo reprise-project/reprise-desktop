@@ -1143,13 +1143,9 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
         h.output("TEST-1", 1024, 768);
         setup(&mut h.state, greeting);
         h.state.apply_wallpaper_config();
-        for _ in 0..100 {
-            if !model(&h).over_picture {
-                break;
-            }
-            h.run_for(20);
-        }
-        assert!(!model(&h).over_picture, "{interface:?}");
+        h.until("the login screen without the picture", |s| {
+            s.greeter.login.as_ref().is_some_and(|g| !g.view.model.over_picture)
+        });
         let default = crate::greeter::default_wallpaper(crate::greeter::interface(interface));
         assert_eq!(h.state.config.wallpaper.image, default, "{interface:?}");
         let g = h.state.greeter.login.as_ref().unwrap();
