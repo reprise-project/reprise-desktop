@@ -1035,7 +1035,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     std::fs::write(dir.path().join("c.txt"), "").expect("write");
     ex.search_run = |q, _| {
         let found = ["a.png", "week 1/b.png", "c.txt"];
-        Some(found.map(|n| q.root.join(n)).to_vec())
+        Some(found.map(|n| q.root.join(n)).to_vec().into())
     };
     ex.search_focus();
     let typed = |sym: u32, text: Option<&str>| {

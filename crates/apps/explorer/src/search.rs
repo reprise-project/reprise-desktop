@@ -123,6 +123,8 @@ pub(crate) enum Reach {
     All,
     /// It stopped at [`Query::limit`].
     Limit,
+    /// It stopped after [`Query::budget`], of these seconds.
+    Time(u64),
     NoTool,
 }
 
@@ -261,6 +263,7 @@ impl Search {
         match self.reach {
             Reach::All => None,
             Reach::Limit => Some(tr!("search-only-first", objects = objects)),
+            Reach::Time(seconds) => Some(tr!("search-out-of-time", seconds = seconds)),
             Reach::NoTool => Some(reprisefs::search::no_tool()),
         }
     }
@@ -355,7 +358,7 @@ pub(crate) struct Found {
 }
 
 /// The tool behind a search: its paths, or None when no tool searches the folder.
-pub(crate) type Runner = fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>>;
+pub(crate) type Runner = fn(&Query, &AtomicBool) -> Option<reprisefs::search::Found>;
 
 impl Explorer {
     /// Follows the field's text after an event at `now`: a change narrows the folder
@@ -491,18 +494,16 @@ impl Explorer {
         let read = move || {
             let Started { serial, query, cancel } = started;
             let at = Instant::now() + query.budget;
-            let paths = run(&query, &cancel);
-            let reach = match &paths {
+            let found = run(&query, &cancel);
+            let reach = match &found {
                 None => Reach::NoTool,
-                Some(paths) if paths.len() >= query.limit => Reach::Limit,
+                Some(found) if found.paths.len() >= query.limit => Reach::Limit,
+                Some(found) if found.cut => Reach::Time(query.budget.as_secs()),
                 Some(_) => Reach::All,
             };
             let halt = reprisefs::listing::Halt { at, cancel: &cancel };
-            let items = reprisefs::listing::items_at(
-                paths.as_deref().unwrap_or_default(),
-                &globs,
-                Some(halt),
-            );
+            let items =
+                reprisefs::listing::items_at(&found.unwrap_or_default().paths, &globs, Some(halt));
             let icons = ReadIcons::read(&items, sizes, scale);
             Found {
                 serial,

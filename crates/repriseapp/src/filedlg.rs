@@ -2299,7 +2299,7 @@ impl Host {
         let job = Job::spawn(self.wake.as_ref(), move || {
             let paths = match run {
                 Some(run) => run(&query, &stop),
-                None => reprisefs::search::try_run(&query, &stop),
+                None => reprisefs::search::try_run(&query, &stop).map(|found| found.paths),
             };
             let globs = reprisefs::apps::mime_globs();
             let live = (paths.iter().flatten())

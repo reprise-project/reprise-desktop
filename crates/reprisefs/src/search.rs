@@ -549,19 +549,33 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
         && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
 }
 
+/// What a search found.
+#[derive(Debug, Default, PartialEq)]
+pub struct Found {
+    pub paths: Vec<PathBuf>,
+    /// [`Query::budget`] ended a tool before it had looked everywhere.
+    pub cut: bool,
+}
+
+impl From<Vec<PathBuf>> for Found {
+    fn from(paths: Vec<PathBuf>) -> Found {
+        Found { paths, cut: false }
+    }
+}
+
 /// Runs the search and returns the paths that pass [`keep`] and the filter,
 /// in the tool's order, less those a `.hidden` lists unless the filter wants
 /// hidden entries. Stops at `q.limit`, `q.budget` or `cancel`, killing the
 /// tool. Each tool [`detect`] lists adds what those before it did not find.
 /// Empty text with nothing to narrow it finds nothing.
 pub fn run(q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
-    try_run(q, cancel).unwrap_or_default()
+    try_run(q, cancel).unwrap_or_default().paths
 }
 
 /// [`run`], or None when [`detect`] finds no tool that searches `q.root`.
-pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Vec<PathBuf>> {
+pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Found> {
     if q.text.trim().is_empty() && !q.filter.narrows() {
-        return Some(Vec::new());
+        return Some(Found::default());
     }
     let engines = detect(&q.root);
     if engines.is_empty() {
@@ -582,9 +596,9 @@ fn run_engines(
     cancel: &AtomicBool,
     admit: Admit,
     mounts: &[u8],
-) -> Vec<PathBuf> {
+) -> Found {
     let started = Instant::now();
-    let mut found = Vec::new();
+    let (mut found, mut cut) = (Vec::new(), false);
     let mut spare = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let away: Vec<PathBuf> =
@@ -606,6 +620,7 @@ fn run_engines(
         let ends = if is_fd && scans { q.budget / 2 } else { q.budget };
         for argv in passes {
             let budget = ends.saturating_sub(started.elapsed());
+            cut |= budget.is_zero();
             if budget.is_zero() || cancel.load(Ordering::Relaxed) {
                 break;
             }
@@ -624,7 +639,8 @@ fn run_engines(
                 }
             };
             let hits = collect_where(cmd, &part, cancel, fresh, stale.clone());
-            found.extend(hits.into_iter().filter(|p| seen.insert(p.clone())));
+            cut |= hits.cut;
+            found.extend(hits.paths.into_iter().filter(|p| seen.insert(p.clone())));
         }
         walked = is_fd && started.elapsed() < ends;
         if matches!(engines.get(i + 1), Some(Engine::Fd(_))) && found.len() > q.limit / 2 {
@@ -637,7 +653,7 @@ fn run_engines(
     let hits = network_hits(q, &admit, mounts, cancel);
     found.extend(hits.chain(spare).filter(|p| seen.insert(p.clone())));
     found.truncate(q.limit);
-    found
+    Found { paths: found, cut }
 }
 
 /// The network mounts below the root whose own names match, which the walks leave out. One inside
@@ -665,7 +681,7 @@ fn network_hits<'a>(
 
 /// [`run`]'s reading half, for any command printing paths that each end in a NUL.
 pub fn collect(cmd: Command, q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
-    collect_where(cmd, q, cancel, Arc::new(|_| true), None)
+    collect_where(cmd, q, cancel, Arc::new(|_| true), None).paths
 }
 
 type Admit = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -678,7 +694,7 @@ fn collect_where(
     cancel: &AtomicBool,
     admit: Admit,
     stale: Option<Vec<PathBuf>>,
-) -> Vec<PathBuf> {
+) -> Found {
     let (filter, root) = (q.filter.clone(), q.root.clone());
     let mut lists = std::collections::HashMap::new();
     collect_with(cmd, q, cancel, move |path| {
@@ -697,7 +713,7 @@ fn collect_with(
     q: &Query,
     cancel: &AtomicBool,
     mut check: impl FnMut(&Path) -> bool + Send + 'static,
-) -> Vec<PathBuf> {
+) -> Found {
     let started = Instant::now();
     // Only a live search reaps and kills the tool; a dialog process that exits mid-search takes
     // fd with it. plocate is setgid, which drops the signal, and ends at its next write.
@@ -707,11 +723,11 @@ fn collect_with(
         Ok(c) => c,
         Err(e) => {
             log::warn!("search: cannot start {:?}: {e}", cmd.get_program());
-            return Vec::new();
+            return Found::default();
         }
     };
     let Some(out) = child.stdout.take() else {
-        return Vec::new();
+        return Found::default();
     };
     let over = Arc::new(AtomicBool::new(false));
     let (hit, hits) = mpsc::channel::<PathBuf>();
@@ -733,9 +749,9 @@ fn collect_with(
     }) {
         let _ = child.kill();
         let _ = child.wait();
-        return Vec::new();
+        return Found::default();
     }
-    let mut found = Vec::new();
+    let (mut found, mut cut) = (Vec::new(), false);
     loop {
         // Read the end conditions before draining, so a hit sent before the
         // cancel or the budget's end is kept.
@@ -743,6 +759,7 @@ fn collect_with(
         let left = q.budget.saturating_sub(started.elapsed());
         found.extend(hits.try_iter().take(q.limit - found.len()));
         if cancelled || left.is_zero() || found.len() >= q.limit {
+            cut = !cancelled && found.len() < q.limit;
             break;
         }
         match hits.recv_timeout(left.min(SLICE)) {
@@ -753,7 +770,7 @@ fn collect_with(
     }
     over.store(true, Ordering::Relaxed);
     abandon(child);
-    found
+    Found { paths: found, cut }
 }
 
 /// `fd` ends a folder's path with a `/`, which would stay in the path's text.
@@ -853,7 +870,7 @@ mod tests {
             // The launcher's own budget is short for a tool this test starts as a shell.
             let query = Query { budget: Duration::from_secs(5), ..query };
             let none = AtomicBool::new(false);
-            let found = run_engines(&engines, &query, &none, Arc::new(|_| true), b"");
+            let found = run_engines(&engines, &query, &none, Arc::new(|_| true), b"").paths;
             assert_eq!(found, [hit.as_path()]);
             let asked = std::fs::read_to_string(&args).unwrap();
             let alone = fd_argv(Path::new("fd"), &query, b"");
@@ -962,6 +979,7 @@ u@h:/ /home/u nfs rw 0 0
                 Arc::new(|_| true),
                 mounts.as_bytes(),
             )
+            .paths
         };
         let query = q(&root.to_string_lossy(), None);
         assert_eq!(run(&query), [local.clone(), root.join("Notes-nas")]);
@@ -986,6 +1004,7 @@ u@h:/ /home/u nfs rw 0 0
                 Arc::new(|_| true),
                 mounts.as_bytes(),
             )
+            .paths
         };
         assert_eq!(run(false), [root.join("Notes-nas")]);
         assert_eq!(run(true), Vec::<PathBuf>::new());
@@ -1023,7 +1042,8 @@ u@h:/ /home/u nfs rw 0 0
             &AtomicBool::new(false),
             Arc::new(|_| true),
             mounts.as_bytes(),
-        );
+        )
+        .paths;
         assert_eq!(found, [local]);
     }
 
@@ -1040,7 +1060,7 @@ u@h:/ /home/u nfs rw 0 0
         let plocate = Engine::Plocate(tool(root, "plocate", &body));
         let query = q(&root.to_string_lossy(), None);
         let found =
-            run_engines(&[plocate], &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
+            run_engines(&[plocate], &query, &AtomicBool::new(false), Arc::new(|_| true), b"").paths;
         assert_eq!(found, [root.join("note-kept")]);
     }
 
@@ -1061,7 +1081,8 @@ u@h:/ /home/u nfs rw 0 0
         let engines =
             [Engine::Plocate(tool(root, "plocate", &plocate)), Engine::Fd(tool(root, "fd", &fd))];
         let query = q(&root.to_string_lossy(), None);
-        let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
+        let found =
+            run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"").paths;
         assert_eq!(found, [indexed, old], "each once");
     }
 
@@ -1089,7 +1110,7 @@ u@h:/ /home/u nfs rw 0 0
         let query = Query { limit: 10, home: Some(home), ..q(&root.to_string_lossy(), None) };
         let run = |engines: &[Engine]| {
             let cancel = AtomicBool::new(false);
-            run_engines(engines, &query, &cancel, Arc::new(|_| true), b"")
+            run_engines(engines, &query, &cancel, Arc::new(|_| true), b"").paths
         };
         let found = run(&engines);
         assert!(found.contains(&own), "{found:?}");
@@ -1314,7 +1335,7 @@ u@h:/ /home/u nfs rw 0 0
         assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")));
         assert!(!keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 3.txt")));
         let blank = Query { text: "   ".into(), ..q("/home/u", None) };
-        assert_eq!(try_run(&blank, &AtomicBool::new(false)), Some(Vec::new()));
+        assert_eq!(try_run(&blank, &AtomicBool::new(false)), Some(Found::default()));
     }
 
     #[test]
@@ -1346,7 +1367,7 @@ u@h:/ /home/u nfs rw 0 0
             let [index, scan] = plocate.map(Some);
             let engines: Vec<_> = [index, fd, scan].into_iter().flatten().collect();
             let cancel = AtomicBool::new(false);
-            run_engines(&engines, query, &cancel, Arc::new(|_| true), b"")
+            run_engines(&engines, query, &cancel, Arc::new(|_| true), b"").paths
         };
         let both = [plain.clone(), accented];
         assert_eq!(run(None, &query), both, "the index's hits first, once");
@@ -1375,7 +1396,8 @@ u@h:/ /home/u nfs rw 0 0
         let plocate = tool(root, "plocate", &script);
         let engines = [Engine::Plocate(plocate.clone()), Engine::Scan(plocate)];
         let query = Query { text: "odegaard".into(), limit: 2, ..q(&root.to_string_lossy(), None) };
-        let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
+        let found =
+            run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"").paths;
         assert_eq!(found, [plain, accented]);
     }
 
@@ -1497,6 +1519,21 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
+    fn a_search_says_when_its_time_ran_out_before_a_tool_was_done() {
+        let t = tempfile::tempdir().unwrap();
+        let slow = Engine::Fd(tool(t.path(), "slow", "printf '/r/note-a\\0'; sleep 60"));
+        let fast = Engine::Fd(tool(t.path(), "fast", "printf '/r/note-a\\0'"));
+        let all = |engine, budget, limit| {
+            let query = Query { budget: Duration::from_secs(budget), limit, ..q("/r", None) };
+            run_engines(&[engine], &query, &AtomicBool::new(false), Arc::new(|_| true), b"")
+        };
+        let paths = vec![PathBuf::from("/r/note-a")];
+        assert_eq!(all(slow.clone(), 2, 5), Found { paths: paths.clone(), cut: true });
+        assert_eq!(all(slow, 60, 1), Found { paths: paths.clone(), cut: false });
+        assert_eq!(all(fast, 60, 5), Found { paths, cut: false });
+    }
+
+    #[test]
     fn collect_gives_up_at_the_budget_with_what_arrived() {
         let mut query = q("/r", None);
         query.budget = Duration::from_secs(2);
@@ -1599,7 +1636,7 @@ u@h:/ /home/u nfs rw 0 0
                 check,
             )
         });
-        assert_eq!(found, [PathBuf::from("/r/note-a")]);
+        assert_eq!(found.paths, [PathBuf::from("/r/note-a")]);
     }
 
     #[test]
