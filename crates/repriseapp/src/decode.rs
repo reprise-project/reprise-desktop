@@ -81,6 +81,11 @@ impl Decoders {
         self.list.push(d);
     }
 
+    /// Whether one of them tries a file that starts with `head` ([`head_of`]).
+    pub fn claim(&self, head: &[u8]) -> bool {
+        self.list.iter().any(|d| d.probe(head))
+    }
+
     /// [`Unread::TooLarge`] when any decoder that read the header found it past `budget`.
     pub fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread> {
         let mut why = Unread::Unreadable;
@@ -156,6 +161,16 @@ pub const VIEWER_MAX_BYTES: u64 = 512 << 20;
 
 fn read_capped(path: &Path, cap: u64) -> std::io::Result<Vec<u8>> {
     read_capped_from(std::fs::File::open(path)?, cap)
+}
+
+/// The first bytes of `f`, enough for [`Decoders::claim`] and [`helper_format`]; reads on `f` start
+/// at its beginning again.
+pub fn head_of(f: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek};
+    let mut head = Vec::new();
+    f.by_ref().take(4096).read_to_end(&mut head)?;
+    f.rewind()?;
+    Ok(head)
 }
 
 /// `FileTooLarge` when `f` holds more than `cap`.
