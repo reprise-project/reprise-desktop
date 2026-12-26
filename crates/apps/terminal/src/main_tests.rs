@@ -2616,7 +2616,7 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     assert_eq!(t.tip(), None, "not before the rest");
     t.w.mouse.tips.age(std::time::Duration::from_millis(600));
     assert!(t.event(MAIN, Event::Tick, &mut ctx).redraw);
-    assert_eq!(t.tip(), Some(("https://example.org/a".into(), (x, y))));
+    assert_eq!(t.tip(), Some(("example.org\nhttps://example.org/a".into(), (x, y))));
     t.event(MAIN, key(keysym::LEFT, false, false), &mut ctx);
     assert_eq!(t.tip(), None);
     pointer(&mut t, &mut ctx, PointerInput::Motion { x: x + 1, y });
@@ -2633,6 +2633,40 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     assert_eq!(t.tip(), None);
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(underlined(&t), [false; 12]);
+}
+
+#[test]
+fn a_links_tip_names_its_host_within_the_window_and_goes_when_another_link_comes_under_it() {
+    let mut ctx = test_ctx();
+    let hidden = format!("https://bank.example/{}", "a".repeat(300));
+    let first = format!("https://bank.example:{}@evil.test/", "a".repeat(300));
+    let script = format!(
+        "printf '\\033]8;;{first}\\033\\\\here\\033]8;;\\033\\\\'; read x; \
+         printf '\\033[H\\033]8;;{hidden}\\033\\\\here\\033]8;;\\033\\\\'; sleep 600"
+    );
+    let mut t = terminal(&["sh", "-c", &script]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    let on = |t: &Terminal| t.w.tabs.current().unwrap().link_at((1, 0));
+    until("the link shows", || on(&t).is_some_and(|l| l.uri() == first));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    let (x, y) = cell_point(&mut t, &ctx, 1, 0, false);
+    pointer(&mut t, &mut ctx, PointerInput::Motion { x, y });
+    t.w.mouse.tips.age(std::time::Duration::from_millis(600));
+    t.event(MAIN, Event::Tick, &mut ctx);
+    let (text, _) = t.tip().expect("the tip");
+    assert_eq!(text.lines().next(), Some("evil.test"), "where a click leads");
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    let r = t.draw_tip(&mut c, &ctx).unwrap();
+    assert!(r.x >= 0 && r.right() <= ctx.size.0, "{r:?}");
+
+    t.w.tabs.current().unwrap().write(b"\n".as_slice().into());
+    until("another link lies there", || on(&t).is_some_and(|l| l.uri() == hidden));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(t.tip(), None);
+    t.w.mouse.tips.age(std::time::Duration::from_millis(600));
+    t.event(MAIN, Event::Tick, &mut ctx);
+    let (text, _) = t.tip().expect("the new link's tip");
+    assert_eq!(text.lines().next(), Some("bank.example"));
 }
 
 #[test]

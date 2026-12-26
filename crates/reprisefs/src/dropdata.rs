@@ -416,6 +416,26 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
     }
 }
 
+const WEB_SCHEMES: [&str; 5] = ["http", "https", "ws", "wss", "ftp"];
+
+/// The host the web address `uri` leads to, as a browser reads it: past a user name and its `@`,
+/// before a port, with `\` for `/` and any number of slashes, tabs and line breaks dropped. None for
+/// another scheme's link, whose first part is no host (`steam://run/440`).
+pub fn uri_host(uri: &str) -> Option<String> {
+    let uri = uri.replace(['\t', '\n', '\r'], "");
+    let (scheme, rest) = uri.trim().split_once(':')?;
+    (WEB_SCHEMES.iter()).find(|s| scheme.eq_ignore_ascii_case(s))?;
+    let rest = rest.trim_start_matches(['/', '\\']);
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    let port = host.rfind(':').filter(|&i| {
+        let digits = host[i + 1..].bytes().all(|b| b.is_ascii_digit());
+        digits && !host[i..].contains(']')
+    });
+    let host = &host[..port.unwrap_or(host.len())];
+    (!host.is_empty()).then(|| host.to_string())
+}
+
 /// From a `file:///p`, `file://localhost/p` or `file:/p` URI; None for another scheme or host.
 pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
     let (host, path) = file_uri_parts(uri)?;
@@ -906,6 +926,28 @@ pub(crate) mod tests {
         let cjk = link_name("https://x.test/", Some(&"漢".repeat(100)));
         assert_eq!((cjk.len(), cjk.chars().count()), (198, 66));
         assert!(format!("{cjk} (99).desktop").len() <= 255);
+    }
+
+    #[test]
+    fn the_host_of_a_link_is_the_one_a_browser_goes_to() {
+        let host = |uri: &str| uri_host(uri).unwrap_or_default();
+        for (uri, shown) in [
+            ("https://example.org/a?b=@c.example", "example.org"),
+            ("https://bank.example:pass@evil.example:8443/", "evil.example"),
+            ("https://evil.example\\@bank.example/", "evil.example"),
+            ("https:evil.example/x", "evil.example"),
+            ("https:///evil.example", "evil.example"),
+            ("ht\ntps://evil\t.example", "evil.example"),
+            ("http://[::1]:80/", "[::1]"),
+            ("http://[::1]/", "[::1]"),
+            ("FTP://files.example/pub", "files.example"),
+            ("snap://openscad?channel=edge", ""),
+            ("steam://run/440", ""),
+            ("vscode://file/srv/a.rs", ""),
+            ("mailto:someone@example.org", ""),
+        ] {
+            assert_eq!(host(uri), shown, "{uri}");
+        }
     }
 
     #[test]
