@@ -1049,16 +1049,7 @@ fn a_landed_folder_refills_its_destination_and_each_folder_a_move_left_once() {
 
 #[test]
 fn a_skipped_item_takes_its_folder_flag_with_it() {
-    let item = |name: &str| PutItem {
-        src: PathBuf::from("/srv").join(name),
-        display_name: name.into(),
-        is_app: false,
-        tell: None,
-        op: DropOp::Copy,
-        shortcut: Box::new(|_| None),
-        replace: None,
-        sub: None,
-    };
+    let item = |name: &str| PutItem::new(PathBuf::from("/srv").join(name), name, DropOp::Copy);
     let mut pending = PendingPut {
         select_landed: false,
         ..PendingPut::new(
@@ -1084,16 +1075,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         select_landed: false,
         ..PendingPut::new(
             DropOp::Copy,
-            vec![PutItem {
-                src: t.path().join("a.txt"),
-                display_name: "a.txt".into(),
-                is_app: false,
-                tell: None,
-                op: DropOp::Copy,
-                shortcut: Box::new(|_| None),
-                replace: None,
-                sub: None,
-            }],
+            vec![PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Copy)],
             vec![false],
             dest.clone(),
             None,
@@ -1226,16 +1208,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
         select_landed: false,
         ..PendingPut::new(
             DropOp::Copy,
-            vec![PutItem {
-                src: t.path().join("a.txt"),
-                display_name: "a.txt".into(),
-                is_app: false,
-                tell: None,
-                op: DropOp::Copy,
-                shortcut: Box::new(|_| None),
-                replace: None,
-                sub: None,
-            }],
+            vec![PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Copy)],
             vec![false],
             dest,
             None,

@@ -167,11 +167,8 @@ pub(crate) fn space_drive(mount: &str, device: &str, removable: bool) -> reprise
         mount: PathBuf::from(mount),
         device: device.into(),
         fs: "ext4".into(),
-        label: None,
         removable,
-        optical: false,
-        space: Default::default(),
-        twin: false,
+        ..reprisefs::places::Drive::default()
     }
 }
 

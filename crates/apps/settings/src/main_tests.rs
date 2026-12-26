@@ -83,15 +83,8 @@ fn sample_startup(app: &mut SettingsApp) {
         name: name.into(),
         exec: exec.into(),
         exec_line: exec.into(),
-        hidden: false,
-        only_show_in: Vec::new(),
-        not_show_in: Vec::new(),
-        try_exec: None,
-        path: None,
-        terminal: false,
-        under_systemd: false,
         user: true,
-        stand_in: false,
+        ..reprisefs::autostart::Entry::default()
     };
     app.entries = vec![
         entry("notes.desktop", "Notes", "reprise-notes"),

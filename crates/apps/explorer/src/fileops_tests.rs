@@ -49,21 +49,12 @@ fn key_event_escape() -> repriseapp::Event {
 
 fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
     AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: format!("/usr/bin/{id} %f"),
-        terminal: false,
-        id: format!("{id}.desktop").parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
         mime_types: mimes.iter().map(|m| (*m).to_string()).collect(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..AppEntry::new(
+            format!("{id}.desktop").parse().unwrap(),
+            name,
+            &format!("/usr/bin/{id} %f"),
+        )
     }
 }
 

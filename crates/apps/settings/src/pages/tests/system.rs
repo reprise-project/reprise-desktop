@@ -530,15 +530,8 @@ fn a_startup_list_that_scrolls_draws_only_the_vertical_bar() {
             name: format!("Item {i}"),
             exec: format!("/usr/bin/item{i} --tray"),
             exec_line: format!("/usr/bin/item{i} --tray"),
-            hidden: false,
-            only_show_in: Vec::new(),
-            not_show_in: Vec::new(),
-            try_exec: None,
-            path: None,
-            terminal: false,
-            under_systemd: false,
             user: true,
-            stand_in: false,
+            ..Entry::default()
         })
         .collect();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

@@ -811,21 +811,9 @@ pub(crate) mod tests {
         categories: &[&str],
     ) -> AppEntry {
         AppEntry {
-            plain_name: None,
-            name: name.into(),
-            exec_line: exec.into(),
-            terminal: false,
-            id: id.parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
             categories: categories.iter().map(|c| c.to_string()).collect(),
             mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..AppEntry::new(id.parse().unwrap(), name, exec)
         }
     }
 

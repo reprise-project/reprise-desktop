@@ -912,15 +912,8 @@ fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_noth
         name: "App".into(),
         exec: "app".into(),
         exec_line: "app".into(),
-        hidden: false,
-        only_show_in: Vec::new(),
-        not_show_in: Vec::new(),
-        try_exec: None,
-        path: None,
-        terminal: false,
-        under_systemd: false,
         user: true,
-        stand_in: false,
+        ..reprisefs::autostart::Entry::default()
     };
     let writes = Writes {
         autostart: Some(Autostart {

@@ -80,17 +80,11 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
         ..PendingPut::new(
             DropOp::Shortcut,
             vec![PutItem {
-                src: t.path().join("a.txt"),
-                display_name: "a.txt".into(),
-                is_app: false,
-                tell: None,
-                op: DropOp::Shortcut,
                 shortcut: Box::new(move |_| {
                     let _ = gate.lock().expect("gate").recv();
                     Some(String::new())
                 }),
-                replace: None,
-                sub: None,
+                ..PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Shortcut)
             }],
             vec![false],
             dest.clone(),
