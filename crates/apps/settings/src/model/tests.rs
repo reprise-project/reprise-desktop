@@ -248,7 +248,7 @@ fn rebase_takes_the_files_values_and_keeps_the_ones_the_sheet_moved() {
     want.sticky_keys = true;
     let edited = "[accessibility]\nmouse_keys = true\nsticky_keys = false\n";
     let fresh = load(edited);
-    rebase(&mut want, &base, &fresh);
+    assert!(rebase(&mut want, &base, &fresh));
     assert!(want.mouse_keys, "an untouched value follows the file");
     assert!(want.sticky_keys, "a moved value stays pending");
     let out = save(edited, &want, &fresh).expect("parses");
@@ -258,13 +258,79 @@ fn rebase_takes_the_files_values_and_keeps_the_ones_the_sheet_moved() {
     );
 }
 
+/// What `file` holds once `mine`, made on `text`, is applied to it. None where the two do not go
+/// together.
+fn met(text: &str, mine: impl Fn(&mut Settings), file: &str) -> Option<Settings> {
+    let (base, fresh) = (load(text), load(file));
+    let mut want = base.clone();
+    mine(&mut want);
+    let unseen = save(file, &want, &base).ok().map(|text| load(&text));
+    let fits = rebase(&mut want, &base, &fresh);
+    let seen = load(&save(file, &want, &fresh).expect("saves"));
+    if !fits {
+        assert_eq!((unseen, want), (None, fresh), "nothing is written and the file's shows");
+        return None;
+    }
+    assert_eq!(unseen.as_ref(), Some(&seen), "whether the sheet saw the file change or not");
+    Some(seen)
+}
+
+#[test]
+fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
+    use crate::startmenu::{Entry, put, rename, take};
+    let menu = "[[startmenu]]\nlabel = \"A\"\ncommand = \"xterm\"\n\
+        [[startmenu]]\nlabel = \"F\"\n\
+        [[startmenu.items]]\nlabel = \"See\"\ncommand = \"xterm\"\n";
+    let named = |at: &'static [usize], to: &'static str| {
+        move |s: &mut Settings| assert!(rename(&mut s.startmenu, at, to))
+    };
+    let out = |s: &mut Settings| {
+        let row = take(&mut s.startmenu, &[1, 0]).expect("the row");
+        put(&mut s.startmenu, &[0], row).expect("a place");
+    };
+    let see = menu.replace("See", "See2");
+    let renamed = load(&menu.replace("\"A\"", "\"A2\"").replace("See", "See2"));
+    let both = met(menu, named(&[0], "A2"), &see).expect("two rows");
+    assert_eq!(both.startmenu, renamed.startmenu);
+    assert_eq!(met(menu, out, &see), None, "moved here, renamed there");
+    let mine = |s: &mut Settings| s.startmenu.push(Entry::program("Mine", "", "mine".into()));
+    let own = "[[startmenu_changes]]\nlabel = \"Own\"\ncommand = \"own\"\n";
+    let both = met("", mine, own).expect("two new rows").startmenu;
+    assert_eq!(both.len(), 2 + load("").startmenu.len(), "{both:?}");
+
+    let bind = "[[keybinds]]\nkeys = \"Super+F10\"\naction = \"lock\"\n";
+    let lock = |s: &mut Settings| s.shortcuts.push(Shortcut::new("Super+F9", "lock", ""));
+    let both = met("", lock, bind).expect("two binds").shortcuts;
+    let locks = both.iter().filter(|b| b.action == "lock");
+    let keys: Vec<&str> = locks.map(|b| b.keys.as_str()).collect();
+    assert_eq!(keys, ["Super+l", "Super+F10", "Super+F9"]);
+
+    let asked =
+        PROGRAMS.replace("[portal]", "[[global_shortcuts]]\napp = \"new\"\nid = \"x\"\n[portal]");
+    let forgot = |s: &mut Settings| {
+        s.programs.remove(1);
+        s.denied.clear();
+    };
+    let s = met(PROGRAMS, forgot, &asked.replace("\"n\"", "\"n\", \"o\"")).expect("programs");
+    let ids: Vec<&str> = s.programs.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!((ids, s.denied), (vec!["talk", "x"], vec!["o".to_string()]));
+
+    let picture = |s: &mut Settings| {
+        let (name, wallpaper) = ("DP-1".to_string(), "/a.png".to_string());
+        s.output_wallpapers.push(OutputWallpaper { name, wallpaper, position: String::new() })
+    };
+    let other = "[[outputs]]\nname = \"DP-2\"\nwallpaper = \"/b.png\"\n";
+    let both = met("", picture, other).expect("two monitors").output_wallpapers;
+    assert_eq!(both.len(), 2, "{both:?}");
+}
+
 #[test]
 fn rebase_takes_the_colours_the_sheet_only_shows() {
     let base = load("[appearance]\ninterface = \"glass\"\n");
     let mut want = base.clone();
     let fresh = load("[appearance]\ninterface = \"glass\"\n[colors]\nactive_title = \"#102030\"\n");
     assert_ne!(base, fresh);
-    rebase(&mut want, &base, &fresh);
+    assert!(rebase(&mut want, &base, &fresh));
     assert_eq!(want, fresh, "nothing is left to apply");
 }
 

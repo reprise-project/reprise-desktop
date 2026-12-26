@@ -1,7 +1,7 @@
 use super::fields::{FIELDS, GLASS_STYLE, INTERFACE};
 use super::shortcuts::{
-    DENIED, GLOBALS, KEYBINDS, merge_denied, merge_programs, place_moved, read_programs,
-    read_shortcuts, write_programs, write_shortcuts,
+    DENIED, GLOBALS, KEYBINDS, drop_void, merge_denied, merge_programs, merge_shortcuts,
+    place_moved, read_programs, read_shortcuts, write_programs, write_shortcuts,
 };
 use super::{
     ACTIONS, ProgramShortcut, Settings, Shortcut, check_program_keys, chord_text, default_chord,
@@ -9,6 +9,7 @@ use super::{
 };
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
+use repriseconf::startmenu::{merged, mine_first};
 use repriseconf::{Key, get, key as k, remove, set};
 use reprisekit::interface::Interface;
 use reprisekit::tr;
@@ -51,7 +52,7 @@ pub fn load(text: &str) -> Settings {
         s.wallpaper.clear();
     }
     if let Some(list) = get(&doc, &KEYBINDS).and_then(read_shortcuts) {
-        use repriseconf::keybind::{NONE, layered, same};
+        use repriseconf::keybind::{NONE, layered};
         // A default's "none" stays a row, shown and re-enabled from the list:
         // `layered` drops entries it reads as "none", so it sees them as "".
         let mut binds = layered(
@@ -59,11 +60,7 @@ pub fn load(text: &str) -> Settings {
             |b| (&b.keys, if b.action == NONE { "" } else { &b.action }),
             |k, a| Shortcut::new(k, a, ""),
         );
-        let bound: Vec<String> =
-            (binds.iter()).filter(|b| b.action != NONE).map(|b| b.keys.clone()).collect();
-        binds.retain(|b| {
-            b.action != NONE || default_chord(&b.keys) && !bound.iter().any(|k| same(k, &b.keys))
-        });
+        drop_void(&mut binds);
         place_moved(&mut binds);
         s.shortcuts = binds;
     }
@@ -100,7 +97,13 @@ pub fn load(text: &str) -> Settings {
 /// Writes what differs between `want` and `base` into `text`; a key back at its default goes. Err
 /// when `text` does not parse or holds something else where a list goes.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    repriseconf::change(text, |doc| save_in(doc, &load(text), want, base))
+    repriseconf::change(text, |doc| {
+        let (have, mut met) = (load(text), want.clone());
+        if !merge_lists(&mut met, want, base, &have) {
+            return Err(tr!("model-startmenu-changed"));
+        }
+        save_in(doc, &have, &met, base)
+    })
 }
 
 fn save_in(
@@ -135,53 +138,64 @@ fn save_in(
         remove(doc, &HIGH_CONTRAST_RESTORE);
         remove(doc, &HIGH_CONTRAST_RESTORE_SCHEME);
     }
-    if want.shortcuts != base.shortcuts && want.shortcuts != have.shortcuts {
+    if want.shortcuts != have.shortcuts {
         write_shortcuts(doc, &want.shortcuts, &have.shortcuts)?;
     }
-    // Merged per entry: the portal writes these too.
-    if want.programs != base.programs {
-        let list = merge_programs(&want.programs, &base.programs, &have.programs);
-        write_programs(doc, &list)?;
+    if want.programs != have.programs {
+        write_programs(doc, &want.programs)?;
     }
-    if want.denied != base.denied {
-        let list = merge_denied(&want.denied, &base.denied, &have.denied);
-        if list.is_empty() {
+    if want.denied != have.denied {
+        if want.denied.is_empty() {
             remove(doc, &DENIED);
         } else {
-            let arr: Array = list.iter().map(String::as_str).collect();
+            let arr: Array = want.denied.iter().map(String::as_str).collect();
             set(doc, &DENIED, Value::Array(arr))?;
         }
     }
-    crate::startmenu::write(doc, &want.startmenu, &base.startmenu, &have.startmenu)?;
+    crate::startmenu::write(doc, &want.startmenu, &have.startmenu)?;
     crate::tabletpage::write(doc, &want.tablet_pads, &base.tablet_pads)?;
-    crate::windowrules::write(doc, &want.window_rules, &base.window_rules, &have.window_rules)?;
-    crate::outputwrite::write_wallpapers(doc, &want.output_wallpapers, &base.output_wallpapers)
+    crate::windowrules::write(doc, &want.window_rules, &have.window_rules)?;
+    crate::outputwrite::write_wallpapers(doc, &want.output_wallpapers, &have.output_wallpapers)
+}
+
+/// `out`'s lists become `want`'s edits since `base` made on `have`, the file now: the desktop and
+/// the portal write them too. False when that takes a guess for the Start menu, left as in `have`.
+fn merge_lists(out: &mut Settings, want: &Settings, base: &Settings, have: &Settings) -> bool {
+    out.shortcuts = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
+    out.programs = merge_programs(&want.programs, &base.programs, &have.programs);
+    out.denied = merge_denied(&want.denied, &base.denied, &have.denied);
+    out.window_rules =
+        crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
+    let papers = [&base.output_wallpapers, &want.output_wallpapers, &have.output_wallpapers];
+    out.output_wallpapers =
+        merged(papers.map(Vec::as_slice), |_, a, b| a.name == b.name, mine_first);
+    let menus = [&base.startmenu, &want.startmenu, &have.startmenu];
+    let menu = crate::startmenu::merge(menus.map(Vec::as_slice));
+    let fits = menu.is_some();
+    out.startmenu = menu.unwrap_or_else(|| have.startmenu.clone());
+    fits
 }
 
 /// Takes `fresh`, the file as it reads now, for every value `want` still holds as in `base`; a
-/// value the user moved stays pending. The window rules merge.
-pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
+/// value the user moved stays pending. False when the edits of the Start menu had to go.
+#[must_use]
+pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) -> bool {
     fn keep<T: PartialEq + Clone>(out: &mut T, want: &T, base: &T) {
         if want != base {
             *out = want.clone();
         }
     }
     let mut out = fresh.clone();
+    let fits = merge_lists(&mut out, want, base, fresh);
     for f in FIELDS {
         if !f.same(want, base) {
             f.copy(want, &mut out);
         }
     }
     keep(&mut out.glass_custom, &want.glass_custom, &base.glass_custom);
-    keep(&mut out.shortcuts, &want.shortcuts, &base.shortcuts);
-    keep(&mut out.programs, &want.programs, &base.programs);
-    keep(&mut out.denied, &want.denied, &base.denied);
-    keep(&mut out.startmenu, &want.startmenu, &base.startmenu);
     keep(&mut out.tablet_pads, &want.tablet_pads, &base.tablet_pads);
-    keep(&mut out.output_wallpapers, &want.output_wallpapers, &base.output_wallpapers);
-    out.window_rules =
-        crate::windowrules::merge(&want.window_rules, &base.window_rules, &fresh.window_rules);
     *want = out;
+    fits
 }
 
 pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {

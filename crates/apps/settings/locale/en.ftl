@@ -1030,6 +1030,8 @@ model-shortcuts-kept-by-desktop = { $shown } is kept by the desktop.
 model-shortcuts-types-text = { $shown } types text; add { $ctrl }, { $alt } or { $super_key }.
 model-shortcuts-run = Run { $command }
 model-shortcuts-program-text = { $name }: { $what }
+# A box. The page is a tab of Settings; the menu itself can be changed from its own rows.
+model-startmenu-changed = The Start menu was changed elsewhere meanwhile, and both changes touch a row that was moved. The changes made on the Start Menu page were dropped, and it shows the menu as it is now. Make them again.
 
 lib-reprise-settings = Reprise Settings
 lib-add-layout = Add Layout

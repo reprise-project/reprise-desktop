@@ -1,7 +1,7 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
 //! came from, so its comments stay.
 
-use crate::startmenu::{paired, tables, write_list};
+use crate::startmenu::{merged, mine_first, tables, write_list};
 pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
 use toml_edit::{DocumentMut, Item, TableLike};
@@ -40,57 +40,9 @@ fn read_rule(t: &dyn TableLike) -> Rule {
     }
 }
 
-/// `want`, edited from `base`, over what the file reads now (`have`): a rule added or removed
-/// outside the sheet is added or removed, and the edits stay. An added rule goes where the fewest
-/// of the file's rules around it change sides, the latest such place on a tie, so the later-wins
-/// order stays as the file has it.
+/// `want`, edited from `base`, over what the file reads now (`have`).
 pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
-    if want == base {
-        return have.to_vec();
-    }
-    let edit = paired(base, want, 3, alike);
-    let kept = paired(base, have, 1, |_, b, h| b == h);
-    let mut on_file = vec![false; base.len()];
-    kept.iter().flatten().for_each(|&j| on_file[j] = true);
-    let mut rules = Vec::new();
-    let mut at = vec![None; want.len()];
-    for (k, w) in want.iter().enumerate() {
-        if !edit[k].is_some_and(|j| base[j] == *w && !on_file[j]) {
-            at[k] = Some(rules.len());
-            rules.push(w.clone());
-        }
-    }
-    // Where each of `have`'s rules sits in `rules`.
-    let mut claimed = vec![false; want.len()];
-    let mut pos: Vec<Option<usize>> = (have.iter().zip(&kept))
-        .map(|(h, b)| match b {
-            Some(j) => edit.iter().position(|e| *e == Some(*j)).and_then(|k| at[k]),
-            None => {
-                let k = (0..want.len()).find(|&k| {
-                    !claimed[k] && edit[k].is_none_or(|j| base[j] != want[k]) && want[k] == *h
-                })?;
-                claimed[k] = true;
-                at[k]
-            }
-        })
-        .collect();
-    for (i, h) in have.iter().enumerate() {
-        if kept[i].is_some() || pos[i].is_some() {
-            continue;
-        }
-        let flips = |slot: usize| {
-            (pos.iter().enumerate())
-                .filter(|(n, p)| p.is_some_and(|p| if *n < i { p >= slot } else { p < slot }))
-                .count()
-        };
-        let slot = (0..=rules.len()).rev().min_by_key(|&s| flips(s)).unwrap_or(0);
-        for p in pos.iter_mut().flatten().filter(|p| **p >= slot) {
-            *p += 1;
-        }
-        pos[i] = Some(slot);
-        rules.insert(slot, h.clone());
-    }
-    rules
+    merged([base, want, have], alike, mine_first)
 }
 
 /// Looser with each `pass` of `paired`: 0 is equal, 1 the same app and title, 2 the same app.
@@ -104,17 +56,11 @@ fn alike(pass: usize, r: &Rule, w: &Rule) -> bool {
 
 /// None left drops the key. An inline list goes into `[[window_rules]]` blocks. Err when the file
 /// holds something else there.
-pub fn write(
-    doc: &mut DocumentMut,
-    want: &[Rule],
-    base: &[Rule],
-    have: &[Rule],
-) -> Result<(), String> {
-    if want == base || want == have {
+pub fn write(doc: &mut DocumentMut, want: &[Rule], have: &[Rule]) -> Result<(), String> {
+    if want == have {
         return Ok(());
     }
-    let rules = merge(want, base, have);
-    write_list(doc, &KEY, &rules, |t| Some(read_rule(t)), alike, Rule::table)
+    write_list(doc, &KEY, want, |t| Some(read_rule(t)), alike, Rule::table)
 }
 
 #[cfg(test)]
@@ -123,7 +69,7 @@ mod tests {
 
     fn saved(text: &str, want: &[Rule]) -> String {
         let have = read(&text.parse().unwrap());
-        repriseconf::change(text, |doc| write(doc, want, &have, &have)).unwrap()
+        repriseconf::change(text, |doc| write(doc, want, &have)).unwrap()
     }
 
     fn rule(app_id: &str) -> Rule {
@@ -266,14 +212,14 @@ restore = false   # keep
         let mut doc: DocumentMut = FILE.parse().unwrap();
         doc["window_rules"].as_array_of_tables_mut().unwrap().push(menu.table());
         let have = read(&doc);
-        write(&mut doc, &want, &base, &have).unwrap();
+        write(&mut doc, &merge(&want, &base, &have), &have).unwrap();
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "reprise.notepad", "kitty", "firefox"]);
 
         let mut doc: DocumentMut = FILE.parse().unwrap();
         doc["window_rules"].as_array_of_tables_mut().unwrap().remove(1);
         let have = read(&doc);
-        write(&mut doc, &want, &base, &have).unwrap();
+        write(&mut doc, &merge(&want, &base, &have), &have).unwrap();
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "kitty"], "a rule removed meanwhile stays removed");
     }
@@ -384,8 +330,18 @@ desktop = 2
         let n = rule("n");
         assert_eq!(
             merge(&[a.clone(), n.clone()], std::slice::from_ref(&a), &[a.clone(), a.clone()]),
-            [a.clone(), n, a.clone()],
-            "a second copy of an unedited rule goes in as added, last"
+            [a.clone(), a.clone(), n.clone()],
+            "a new rule stays below both copies of the one it was added below, so it wins"
+        );
+        let more = rule("more");
+        assert_eq!(
+            merge(
+                &[a.clone(), n.clone(), more.clone()],
+                std::slice::from_ref(&a),
+                &[a.clone(), n.clone()]
+            ),
+            [a.clone(), n, more],
+            "a new rule that the file has by then is there once"
         );
         let base = [a.clone(), b.clone()];
         let want = [a.clone(), edited(&b)];

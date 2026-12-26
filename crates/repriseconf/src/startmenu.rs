@@ -102,6 +102,18 @@ impl Entry {
         }
     }
 
+    /// The rows below it that can change: a folder's, or the pages a Control Panel shows.
+    fn below(&self) -> Option<&Vec<Entry>> {
+        self.items().or(self.fixed())
+    }
+
+    fn below_mut(&mut self) -> Option<&mut Vec<Entry>> {
+        match self.items().is_some() {
+            true => self.items_mut(),
+            false => self.fixed_mut(),
+        }
+    }
+
     /// Whether the row opens a submenu, one the compositor fills included.
     pub fn is_folder(&self) -> bool {
         matches!(self, Entry::Item { target: Target::Folder(_) | Target::Special(..), .. })
@@ -420,15 +432,10 @@ fn table(e: &Entry, was: Option<&Table>) -> Table {
     t
 }
 
-/// Writes `want` into `doc` unless it equals `base`, what the sheet loaded, or `have`, the file. A
-/// whole `[[startmenu]]` list goes only when all its rows read and make the default menu.
-pub fn write(
-    doc: &mut DocumentMut,
-    want: &[Entry],
-    base: &[Entry],
-    have: &[Entry],
-) -> Result<(), String> {
-    if want == base || want == have {
+/// Writes `want` into `doc` unless it equals `have`, the file. A whole `[[startmenu]]` list goes
+/// only when all its rows read and make the default menu.
+pub fn write(doc: &mut DocumentMut, want: &[Entry], have: &[Entry]) -> Result<(), String> {
+    if want == have {
         return Ok(());
     }
     let whole = crate::get(doc, &STARTMENU).is_some();
@@ -567,6 +574,147 @@ pub fn paired<O, W>(
         }
     }
     from
+}
+
+/// `mine` and `theirs`, two edits of the list `base`, in one. Rows pair as in [`paired`], and
+/// `both` makes the one row of a pair.
+pub fn merged<T: PartialEq + Clone>(
+    [base, mine, theirs]: [&[T]; 3],
+    same: fn(usize, &T, &T) -> bool,
+    both: fn([&T; 3]) -> T,
+) -> Vec<T> {
+    if mine == base || mine == theirs {
+        return theirs.to_vec();
+    }
+    let from = [mine, theirs].map(|side| paired(base, side, 3, same));
+    // Each row with its place in `mine` and in `theirs`.
+    let mut rows: Vec<(T, [Option<usize>; 2])> = Vec::new();
+    for (j, b) in base.iter().enumerate() {
+        let at = [0, 1].map(|side: usize| from[side].iter().position(|f| *f == Some(j)));
+        let row = match [at[0].map(|i| &mine[i]), at[1].map(|i| &theirs[i])] {
+            [Some(m), Some(t)] => both([b, m, t]),
+            // One side took it out, which counts only for a row that the other left alone.
+            [Some(one), None] | [None, Some(one)] if one != b => one.clone(),
+            _ => continue,
+        };
+        rows.push((row, at));
+    }
+    let new = |from: &[Option<usize>]| -> Vec<usize> {
+        (0..from.len()).filter(|&i| from[i].is_none()).collect()
+    };
+    let mut new_theirs = new(&from[1]);
+    for i in new(&from[0]) {
+        // One that both added is one row.
+        let twin = new_theirs.iter().position(|&n| theirs[n] == mine[i]);
+        rows.push((mine[i].clone(), [Some(i), twin.map(|n| new_theirs.remove(n))]));
+    }
+    rows.extend(new_theirs.into_iter().map(|i| (theirs[i].clone(), [None, Some(i)])));
+
+    // The order is `mine`'s, unless only `theirs` has the old rows in another one.
+    let turned = from.map(|from| !from.iter().flatten().is_sorted());
+    let lead = usize::from(turned == [false, true]);
+    let (mut out, mut rest): (Vec<_>, Vec<_>) =
+        rows.into_iter().partition(|(_, at)| at[lead].is_some());
+    out.sort_by_key(|(_, at)| at[lead]);
+    rest.sort_by_key(|(_, at)| at[1 - lead]);
+    for row in rest {
+        // Where the fewest rows of its own side change sides, the latest such place on a tie.
+        let flips = |slot: usize| {
+            let flips = |(n, (_, at)): (usize, &(T, [Option<usize>; 2]))| {
+                at[1 - lead].is_some() && (at[1 - lead] < row.1[1 - lead]) != (n < slot)
+            };
+            out.iter().enumerate().filter(|r| flips(*r)).count()
+        };
+        let slot = (0..=out.len()).rev().min_by_key(|&slot| flips(slot)).unwrap_or(0);
+        out.insert(slot, row);
+    }
+    out.into_iter().map(|(row, _)| row).collect()
+}
+
+/// For [`merged`]: a row changed in both is `mine`'s.
+pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> T {
+    if mine != base { mine.clone() } else { theirs.clone() }
+}
+
+/// [`merged`] for the menu, folder by folder. None where one side moved a row to another folder
+/// that the other changed, moved or took out: where it belongs then would be a guess.
+pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
+    let [base, mine, theirs] = menus;
+    let sides = [Edits::of(base, mine), Edits::of(base, theirs)];
+    let clash = |a: &Edits, b: &Edits| {
+        let touched = |row: &Entry| b.changed.iter().chain(&b.gone).any(|o| std::ptr::eq(*o, row));
+        a.moved().any(touched)
+    };
+    if mine != theirs && (clash(&sides[0], &sides[1]) || clash(&sides[1], &sides[0])) {
+        return None;
+    }
+    Some(merge_rows(menus))
+}
+
+fn merge_rows(menus: [&[Entry]; 3]) -> Vec<Entry> {
+    merged(menus, alike, |rows| {
+        let bare = rows.map(|e| {
+            let mut e = e.clone();
+            e.below_mut().into_iter().for_each(Vec::clear);
+            e
+        });
+        let mut row = mine_first(bare.each_ref());
+        if let ([Some(b), Some(m), Some(t)], Some(below)) =
+            (rows.map(Entry::below), row.below_mut())
+        {
+            *below = merge_rows([b, m, t]);
+        }
+        row
+    })
+}
+
+/// The rows of the menu and of its folders that one edit changed and took out, as they were, and
+/// those that it put in.
+#[derive(Default)]
+struct Edits<'a> {
+    changed: Vec<&'a Entry>,
+    gone: Vec<&'a Entry>,
+    new: Vec<&'a Entry>,
+}
+
+impl<'a> Edits<'a> {
+    fn of(base: &'a [Entry], side: &'a [Entry]) -> Edits<'a> {
+        let mut out = Edits::default();
+        out.add(base, side);
+        out
+    }
+
+    fn add(&mut self, base: &'a [Entry], side: &'a [Entry]) {
+        let from = paired(base, side, 3, alike);
+        for (row, was) in side.iter().zip(&from) {
+            let Some(was) = was.map(|j| &base[j]) else {
+                self.new.extend(with_below(row));
+                continue;
+            };
+            if row != was {
+                self.changed.push(was);
+            }
+            if let (Some(was), Some(row)) = (was.below(), row.below()) {
+                self.add(was, row);
+            }
+        }
+        for (j, was) in base.iter().enumerate() {
+            if !from.contains(&Some(j)) {
+                self.gone.extend(with_below(was));
+            }
+        }
+    }
+
+    /// The rows that went to another folder.
+    fn moved(&self) -> impl Iterator<Item = &'a Entry> {
+        let came = |row: &Entry| self.new.iter().any(|n| (0..3).any(|pass| alike(pass, row, n)));
+        self.gone.iter().copied().filter(move |row| came(row))
+    }
+}
+
+fn with_below(e: &Entry) -> Vec<&Entry> {
+    let below = e.below().into_iter().flatten().flat_map(with_below);
+    std::iter::once(e).chain(below).collect()
 }
 
 /// Whether `r` is `w`'s row in `pass`: 0 reads as it, 1 has its label and is a folder as it is,
@@ -918,7 +1066,7 @@ pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
         let have = read(doc).unwrap_or_else(default_menu);
         let mut want = have.clone();
         edit.apply(&mut want)?;
-        write(doc, &want, &have, &have)
+        write(doc, &want, &have)
     })
 }
 
@@ -934,13 +1082,13 @@ mod tests {
     /// `menu` written into a file that lists the whole menu.
     fn whole(menu: &[Entry]) -> String {
         let mut doc: DocumentMut = "[[startmenu]]\nlabel = \"x\"\n".parse().unwrap();
-        write(&mut doc, menu, &[], &[]).unwrap();
+        write(&mut doc, menu, &[]).unwrap();
         doc.to_string()
     }
 
     fn saved(text: &str, want: &[Entry]) -> String {
         let have = load(text);
-        crate::change(text, |doc| write(doc, want, &have, &have)).unwrap()
+        crate::change(text, |doc| write(doc, want, &have)).unwrap()
     }
 
     fn tree(entries: &[Entry]) -> String {
@@ -1768,6 +1916,121 @@ items = []
         }
     }
 
+    #[test]
+    fn two_edits_of_one_row_meet_in_the_merge_and_a_guess_is_refused() {
+        let item = |label: &str| Entry::program(label, "", label.into());
+        let folder = Entry::item("F", "", Target::Folder(vec![item("x"), item("y")]));
+        let base = vec![item("A"), folder, item("B"), item("C")];
+        let at =
+            |path: &[(usize, &str)]| -> RowPath { path.iter().map(|(i, l)| step(*i, l)).collect() };
+        let named =
+            |path: &[(usize, &str)], to: &str| RowEdit::Rename { at: at(path), to: to.into() };
+        let gone = |path: &[(usize, &str)]| RowEdit::Delete { at: at(path) };
+        let moved = |from: &[(usize, &str)], into: &[(usize, &str)], slot| RowEdit::Move {
+            from: at(from),
+            into: at(into),
+            slot,
+        };
+        let (x, f, b) = ([(1, "F"), (0, "x")], [(1, "F")], [(2, "B")]);
+        for (mine, theirs, met) in [
+            (named(&b, "B1"), named(&b, "B2"), Some("A F{x y} B1 C")),
+            (named(&b, "B1"), gone(&b), Some("A F{x y} B1 C")),
+            (gone(&b), named(&b, "B2"), Some("A F{x y} B2 C")),
+            (gone(&f), named(&x, "x2"), Some("A F{x2 y} B C")),
+            (named(&x, "x1"), named(&f, "F2"), Some("A F2{x1 y} B C")),
+            (moved(&x, &[], 0), named(&f, "F2"), Some("x A F2{y} B C")),
+            (named(&b, "B1"), moved(&b, &[], 0), Some("B1 A F{x y} C")),
+            (moved(&b, &[], 0), named(&b, "B2"), Some("B2 A F{x y} C")),
+            (named(&f, "F1"), moved(&b, &f, 1), Some("A F1{x B y} C")),
+            (moved(&b, &f, 1), moved(&b, &f, 1), Some("A F{x B y} C")),
+            (moved(&x, &[], 0), named(&x, "x2"), None),
+            (named(&x, "x1"), moved(&x, &[], 0), None),
+            (moved(&b, &f, 0), gone(&b), None),
+            (moved(&b, &f, 0), gone(&f), Some("A F{B x y} C")),
+        ] {
+            let sides = [&mine, &theirs].map(|edit| {
+                let mut side = base.clone();
+                edit.apply(&mut side).unwrap();
+                side
+            });
+            let merged = merge([&base, &sides[0], &sides[1]]);
+            assert_eq!(merged.as_deref().map(tree).as_deref(), met, "{mine:?} and {theirs:?}");
+        }
+        let hides = |n: usize| {
+            let mut side = default_menu();
+            let id = all_pages()[n].id().unwrap().to_string();
+            assert!(show_page(&mut side, &id, false));
+            side
+        };
+        let mut both = hides(1);
+        assert!(show_page(&mut both, all_pages()[4].id().unwrap(), false));
+        assert_eq!(merge([&default_menu(), &hides(1), &hides(4)]), Some(both));
+    }
+
+    /// The rows of a menu as (label, folder).
+    fn placed(entries: &[Entry], folder: &str) -> Vec<(String, String)> {
+        let rows = entries.iter().flat_map(|e| {
+            let label = e.label().unwrap_or("-");
+            let below = placed(e.items().map_or(&[][..], Vec::as_slice), label);
+            [vec![(label.to_string(), folder.to_string())], below].concat()
+        });
+        rows.collect()
+    }
+
+    #[test]
+    fn two_runs_of_edits_on_rows_of_their_own_are_both_in_the_merge() {
+        let mut seed = 3u32;
+        let mut roll = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n.max(1)
+        };
+        let row = |n: usize| Entry::program(&format!("p{n}"), "", format!("run {n}"));
+        let mut base: Vec<Entry> = (12..15).map(row).collect();
+        for f in 0..3 {
+            let rows = (0..4).map(|n| row(f * 4 + n)).collect();
+            base.push(Entry::item(&format!("F{f}"), "", Target::Folder(rows)));
+        }
+        for run in 0..2_000 {
+            let mut sides = [base.clone(), base.clone()];
+            // Of each row, where the side whose row it is has it in the end.
+            let mut want = Vec::new();
+            for n in 0..15 {
+                let side = &mut sides[roll(2)];
+                let label = format!("p{n}");
+                let own = |(l, _): &(String, String)| l.split(' ').next() == Some(&label);
+                let lists = |side: &[Entry]| {
+                    let mut all = vec![vec![]];
+                    folders(side, &mut Vec::new(), &mut all);
+                    all
+                };
+                let at = lists(side).into_iter().find_map(|f| {
+                    let i = level(side, &f)?.iter().position(|e| e.label() == Some(&label))?;
+                    Some([f, vec![i]].concat())
+                });
+                let at = at.expect("only its own side edits it");
+                match roll(6) {
+                    0 => drop(take(side, &at)),
+                    1 => drop(rename(side, &at, &format!("{label} new"))),
+                    2 | 3 => {
+                        let row = take(side, &at).unwrap();
+                        let mut to = lists(side).swap_remove(roll(4));
+                        let len = level(side, &to).unwrap().len();
+                        to.push(roll(len + 1));
+                        put(side, &to, row).unwrap();
+                    }
+                    _ => {}
+                }
+                want.extend(placed(side, "").into_iter().find(own));
+            }
+            let met = merge([&base, &sides[0], &sides[1]]).expect("no row is edited twice");
+            let mut met = placed(&met, "");
+            met.retain(|(label, _)| label.starts_with('p'));
+            met.sort();
+            want.sort();
+            assert_eq!(met, want, "run {run}: {} and {}", tree(&sides[0]), tree(&sides[1]));
+        }
+    }
+
     /// `text` with a numbered comment beside every value and above every table that has none.
     fn commented(text: &str, n: &mut usize) -> String {
         let mut out = String::new();
@@ -2089,7 +2352,7 @@ command = "mine" # my tool
         ] {
             let mut doc: DocumentMut = text.parse().unwrap();
             let have = load(text);
-            assert!(write(&mut doc, &want, &have, &have).is_err(), "{text}");
+            assert!(write(&mut doc, &want, &have).is_err(), "{text}");
             assert_eq!(doc.to_string(), text);
         }
     }

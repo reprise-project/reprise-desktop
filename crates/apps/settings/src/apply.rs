@@ -585,7 +585,9 @@ impl SettingsApp {
             return keys_moved || display;
         }
         let was = self.want.clone();
-        model::rebase(&mut self.want, &self.loaded, &fresh);
+        if !model::rebase(&mut self.want, &self.loaded, &fresh) {
+            self.fail(&tr!("model-startmenu-changed"));
+        }
         self.loaded = fresh;
         self.follow_picks(&was);
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);

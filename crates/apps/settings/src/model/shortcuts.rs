@@ -1,5 +1,5 @@
 use super::Settings;
-use repriseconf::startmenu::{paired, tables, write_list};
+use repriseconf::startmenu::{merged, mine_first, paired, tables, write_list};
 use repriseconf::{Key, key as k};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::keycap::shown_chord;
@@ -83,6 +83,16 @@ fn overridden(b: &Shortcut) -> Option<(&'static str, &'static str)> {
     use repriseconf::keybind::DEFAULTS;
     let stood = |&&(k, _): &&(&str, &str)| b.stands_for == Some(k);
     default_on(&b.keys).or_else(|| DEFAULTS.iter().find(stood).copied())
+}
+
+/// A [`NONE`](repriseconf::keybind::NONE) is a row only on a default's chord that no bind holds.
+pub(super) fn drop_void(binds: &mut Vec<Shortcut>) {
+    use repriseconf::keybind::{NONE, same};
+    let bound: Vec<String> =
+        (binds.iter()).filter(|b| b.action != NONE).map(|b| b.keys.clone()).collect();
+    binds.retain(|b| {
+        b.action != NONE || default_chord(&b.keys) && !bound.iter().any(|k| same(k, &b.keys))
+    });
 }
 
 /// The file does not say which moved bind was which default, so binds pair with unbound default
@@ -256,15 +266,11 @@ pub(super) fn write_shortcuts(
         .chain(back)
         .chain(want.iter().filter(|b| !stays(b)).cloned())
         .collect();
-    let same = |pass, r: &Shortcut, w: &Shortcut| match pass {
-        0 => r == w,
-        1 => keybind::same(&r.keys, &w.keys),
-        _ => r.action == w.action && r.command == w.command,
-    };
-    let mut placed: Vec<_> = paired(&rows, &entries, 3, same).into_iter().zip(entries).collect();
+    let mut placed: Vec<_> =
+        paired(&rows, &entries, 3, one_bind).into_iter().zip(entries).collect();
     placed.sort_by_key(|(at, _)| at.unwrap_or(usize::MAX));
     let entries: Vec<Shortcut> = placed.into_iter().map(|(_, b)| b).collect();
-    write_list(doc, &KEYBINDS, &entries, read_shortcut, same, |sc| {
+    write_list(doc, &KEYBINDS, &entries, read_shortcut, one_bind, |sc| {
         let mut t = Table::new();
         t["keys"] = toml_edit::value(&sc.keys);
         t["action"] = toml_edit::value(&sc.action);
@@ -273,6 +279,26 @@ pub(super) fn write_shortcuts(
         }
         t
     })
+}
+
+/// As [`paired`] asks: the chord tells a bind before what it does.
+fn one_bind(pass: usize, r: &Shortcut, w: &Shortcut) -> bool {
+    match pass {
+        0 => r == w,
+        1 => repriseconf::keybind::same(&r.keys, &w.keys),
+        _ => r.action == w.action && r.command == w.command,
+    }
+}
+
+/// `want`'s edits since `base` over `have`, what the file holds now.
+pub(super) fn merge_shortcuts(
+    want: &[Shortcut],
+    base: &[Shortcut],
+    have: &[Shortcut],
+) -> Vec<Shortcut> {
+    let mut binds = merged([base, want, have], one_bind, mine_first);
+    drop_void(&mut binds);
+    binds
 }
 
 /// Whether a comment is above `t`'s header, beside it or among its keys.
