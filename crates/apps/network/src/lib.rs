@@ -943,6 +943,9 @@ impl NetApp {
             self.refit = true;
         }
         if let Event::Pointer(p) = &ev {
+            if let Some(out) = self.folder.rename_pointer(p, ctx) {
+                return self.folder_outcome(out, ctx);
+            }
             let (out, lit) = self.folder.shell_pointer(p, &self.snapshot, ctx);
             if let Some(out) = out {
                 return self.folder_outcome(out, ctx);
@@ -986,9 +989,7 @@ impl NetApp {
                 self.folder.press(at, button, &self.snapshot, ctx)
             }
             Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
-            Event::Pointer(PointerInput::Release { button, .. }) => {
-                self.folder.release(button, ctx)
-            }
+            Event::Pointer(PointerInput::Release { .. }) => self.folder.release(ctx),
             Event::Pointer(PointerInput::Leave) => self.folder.leave(ctx),
             Event::Pointer(PointerInput::Scroll { rows, .. }) => self.folder.wheel(rows, ctx),
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {

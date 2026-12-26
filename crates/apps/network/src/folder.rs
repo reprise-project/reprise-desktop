@@ -3,7 +3,7 @@
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
-use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
@@ -508,15 +508,7 @@ impl Folder {
             return self.popup_step(step, s);
         }
         let (pane_r, list_r) = self.layout(ctx);
-        if let Some((i, _)) = &self.list.view.edit {
-            let lay = self.list.layout(list_r, ctx);
-            let r = (self.list.view).edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
-            if r.contains(x, y) {
-                return match button {
-                    BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
-                    _ => Outcome::None,
-                };
-            }
+        if self.editing() {
             let out = self.commit_rename();
             if out != Outcome::Redraw {
                 return out;
@@ -613,12 +605,17 @@ impl Folder {
         redraw(moved || lit)
     }
 
+    /// Ahead of the window's other parts: what the open name box takes.
+    pub fn rename_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> Option<Outcome> {
+        let (_, list_r) = self.layout(ctx);
+        self.list.rename_pointer(p, list_r, ctx).map(redraw)
+    }
+
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
         redraw(self.list.leave(ctx) | self.pane.leave())
     }
 
-    pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
-        self.list.rename_release(button);
+    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
         redraw(self.list.release(ctx).redraw | self.pane.release())
     }
 
@@ -863,7 +860,7 @@ fn redraw(changed: bool) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseapp::BTN_LEFT;
+    use repriseapp::BTN_MIDDLE;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::controls::hosted::Chain;
     use reprisekit::textedit::TextEdit;
@@ -988,7 +985,7 @@ mod tests {
         let end = f.list.view.top;
         assert!(end > lay.rows, "the drag reaches the end");
         assert_eq!(f.wheel(1, &ctx), Outcome::None, "nothing lies past the end");
-        f.release(BTN_LEFT, &ctx);
+        f.release(&ctx);
         assert_eq!(f.motion(x, sb.y, &ctx), Outcome::None, "the release lets go");
         assert_eq!(f.list.view.top, end);
 
@@ -999,7 +996,7 @@ mod tests {
         assert_eq!(f.list.view.top, end - page, "the track pages back");
         f.press(one(x, back), BTN_RIGHT, &s, &ctx);
         assert_eq!(f.list.view.top, end - page, "only the left button works the bar");
-        f.release(BTN_LEFT, &ctx);
+        f.release(&ctx);
         ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
         f.motion(sb.x + 8, sb.y + 3, &ctx);
         assert!(f.list.view.bars.lit().is_some());
@@ -1515,7 +1512,7 @@ mod tests {
         assert_eq!(f.motion(0, 900, &ctx), Outcome::Redraw);
         let end = f.pane.top;
         assert!(end > 0);
-        f.release(BTN_LEFT, &ctx);
+        f.release(&ctx);
         f.motion(0, 0, &ctx);
         assert_eq!(f.pane.top, end, "let go");
         let first = f.pane_layout(&ctx).sections[TASKS].links[0].target;
@@ -1675,7 +1672,7 @@ mod tests {
         let (x, y) = (DIVIDERS[0], lay.header.y + 4);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.motion(x + 30, y, &ctx), Outcome::Redraw);
-        f.release(BTN_LEFT, &ctx);
+        f.release(&ctx);
         let widths: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
         assert_eq!(widths, [NAME_W + 30, TYPE_W, STATUS_W, DEVICE_W - 30]);
         let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
@@ -1769,6 +1766,24 @@ mod tests {
     }
 
     #[test]
+    fn the_window_hands_a_press_in_the_name_box_to_the_box() {
+        use repriseapp::{App, Event, MAIN};
+        let (folder, snapshot, mut ctx) = renaming();
+        let mut app = crate::NetApp { folder, snapshot, ..Default::default() };
+        app.folder.list.begin_rename(0, "Name");
+        let (_, list_r) = app.folder.layout(&ctx);
+        let lay = app.folder.list.layout(list_r, &ctx);
+        let view = &app.folder.list.view;
+        let b = view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let (x, y) = (b.x + 2, b.y + b.height / 2);
+        let mods = Default::default();
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
+        assert!(app.event(MAIN, Event::Pointer(press), &mut ctx).redraw);
+        let ed = app.folder.list.view.edit.as_ref().map(|(_, ed)| ed.selection());
+        assert_eq!(ed, Some(0..0));
+    }
+
+    #[test]
     fn the_name_edit_takes_ctrl_c_x_v_offers_a_pick_and_pastes_a_middle_press_at_the_press() {
         use reprisekit::textedit::EditKey;
         let (mut f, s, ctx) = renaming();
@@ -1814,13 +1829,19 @@ mod tests {
         let (_, list_r) = f.layout(&ctx);
         let lay = f.list.layout(list_r, &ctx);
         let box_r = f.list.view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
-        let at = (box_r.x + 2, box_r.y + box_r.height / 2);
-        assert_eq!(f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx), Outcome::Redraw);
+        let middle = PointerInput::Press {
+            x: box_r.x + 2,
+            y: box_r.y + box_r.height / 2,
+            button: BTN_MIDDLE,
+            time: 0,
+            mods: Default::default(),
+        };
+        assert_eq!(f.rename_pointer(&middle, &ctx), Some(Outcome::Redraw));
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("Big ", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Big Office connection 1");
 
-        f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
+        f.rename_pointer(&middle, &ctx);
         f.commit_rename();
         assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
     }

@@ -1,7 +1,7 @@
 //! Printers: a task pane beside a Details list of the CUPS printers, or under Glass the shell
 //! layout ([`shell`]), in client coordinates.
 
-use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::controls::hosted::Hosted;
@@ -555,15 +555,7 @@ impl Folder {
             return self.popup_step(step);
         }
         let (pane_r, list_r) = self.layout(ctx);
-        if let Some((i, _)) = &self.list.view.edit {
-            let lay = self.list.layout(list_r, ctx);
-            let r = self.list.view.edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
-            if r.contains(x, y) {
-                return match button {
-                    BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
-                    _ => Outcome::None,
-                };
-            }
+        if self.editing() {
             let out = self.commit_rename(s);
             if out != Outcome::Redraw {
                 return out;
@@ -692,9 +684,14 @@ impl Folder {
         redraw(self.list.motion(x, y, list_r, ctx) || lit)
     }
 
-    pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
-        self.list.rename_release(button);
+    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
         redraw(self.list.release(ctx).redraw | self.pane.release())
+    }
+
+    /// Ahead of the window's other parts: what the open name box takes.
+    pub fn rename_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> Option<Outcome> {
+        let (_, list_r) = self.layout(ctx);
+        self.list.rename_pointer(p, list_r, ctx).map(redraw)
     }
 
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
@@ -901,6 +898,7 @@ fn redraw(changed: bool) -> Outcome {
 mod tests {
     use super::*;
     use crate::cups::{Job, JobState};
+    use repriseapp::BTN_MIDDLE;
     use reprisekit::textedit::TextEdit;
 
     /// A press that never completes a double click.
@@ -1110,7 +1108,7 @@ mod tests {
         assert_eq!(f.motion(0, 900, &ctx), Outcome::Redraw);
         let end = f.pane.top;
         assert!(end > 0);
-        f.release(BTN_LEFT, &ctx);
+        f.release(&ctx);
         f.motion(0, 0, &ctx);
         assert_eq!(f.pane.top, end, "let go");
         let first = f.pane_layout(&ctx).sections[TASKS].links[0].target;
@@ -1210,6 +1208,25 @@ mod tests {
     }
 
     #[test]
+    fn the_window_hands_a_press_in_the_name_box_to_the_box() {
+        use repriseapp::{App, Event, MAIN};
+        let (mut ctx, snapshot) = (ctx(), snap());
+        let mut app = crate::PrintersApp { folder: folder(None), snapshot, ..Default::default() };
+        app.event(MAIN, Event::Blink, &mut ctx);
+        app.folder.list.begin_rename(0, "Name");
+        let (_, list_r) = app.folder.layout(&ctx);
+        let lay = app.folder.list.layout(list_r, &ctx);
+        let view = &app.folder.list.view;
+        let b = view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let (x, y) = (b.x + 2, b.y + b.height / 2);
+        let mods = Default::default();
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
+        assert!(app.event(MAIN, Event::Pointer(press), &mut ctx).redraw);
+        let ed = app.folder.list.view.edit.as_ref().map(|(_, ed)| ed.selection());
+        assert_eq!(ed, Some(0..0));
+    }
+
+    #[test]
     fn the_name_edit_takes_ctrl_c_x_v_offers_a_pick_and_pastes_a_middle_press_at_the_press() {
         use reprisekit::textedit::EditKey;
         let (ctx, s) = (ctx(), snap());
@@ -1253,13 +1270,19 @@ mod tests {
         let (_, list_r) = f.layout(&ctx);
         let lay = f.list.layout(list_r, &ctx);
         let box_r = f.list.view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
-        let at = (box_r.x + 2, box_r.y + box_r.height / 2);
-        assert_eq!(f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx), Outcome::Redraw);
+        let middle = PointerInput::Press {
+            x: box_r.x + 2,
+            y: box_r.y + box_r.height / 2,
+            button: BTN_MIDDLE,
+            time: 0,
+            mods: Default::default(),
+        };
+        assert_eq!(f.rename_pointer(&middle, &ctx), Some(Outcome::Redraw));
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("My ", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "My Laserjet");
 
-        f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
+        f.rename_pointer(&middle, &ctx);
         f.key(&key(keysym::ESCAPE), &s, &ctx);
         assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
     }

@@ -5,10 +5,10 @@ use crate::dialogs::{Dialog, dialog_key};
 use crate::foldertree::{self, Fill, Inputs, Kids, NodeRef};
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
-use repriseapp::BTN_MIDDLE;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
+use repriseapp::{BTN_MIDDLE, BTN_RIGHT};
 use repriseapp::{Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::names::Verdict;
 use reprisefs::ops::DropOp;
@@ -291,11 +291,19 @@ impl Explorer {
                 Some(key) => b.bf.key(&lay, key),
                 None => browsefolder::Event::None,
             },
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. })
-                if b.bf.tree.edit.is_some() =>
+            Event::Pointer(PointerInput::Press { x, y, button, time, mods })
+                if b.bf.tree.edit.is_some() && button != BTN_MIDDLE =>
             {
-                let hit = b.bf.hit(&lay, x, y);
-                b.bf.click(&lay, hit)
+                let (px, right) = (self.forms.fonts.size_px, button == BTN_RIGHT);
+                let click = ctx.theme.metrics.click(x, y, time);
+                match b.bf.edit_press(&lay, &self.dialog_text, px, click, mods.shift, right) {
+                    true => browsefolder::Event::Redraw,
+                    false if button == BTN_LEFT => {
+                        let hit = b.bf.hit(&lay, x, y);
+                        b.bf.click(&lay, hit)
+                    }
+                    false => browsefolder::Event::None,
+                }
             }
             Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 let hit = b.bf.hit(&lay, x, y);

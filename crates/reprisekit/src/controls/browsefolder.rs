@@ -10,10 +10,10 @@ use crate::controls::{fit, form};
 use crate::cues::Cues;
 use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_dialog_band, draw_size_grip, item};
-use crate::pointer::Pointer;
+use crate::pointer::{Click, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{self, Align, TextRenderer};
-use crate::textedit::{EditKey, TextEdit};
+use crate::textedit::{EditKey, FieldPress, TextEdit};
 use crate::theme::ColorScheme;
 
 pub const CLIENT: (i32, i32) = (318, 351);
@@ -104,6 +104,7 @@ pub struct BrowseFolder {
     buttons: Pointer<Focus>,
     /// Rename boxes opened so far, and the one the last paste ask was made in.
     renames: u32,
+    edit_press: FieldPress,
     paste_to: Option<u32>,
 }
 
@@ -133,6 +134,7 @@ impl BrowseFolder {
             thumb: None,
             buttons: Pointer::new(),
             renames: 0,
+            edit_press: FieldPress::default(),
             paste_to: None,
         };
         d.set_focus(Focus::Accept);
@@ -203,9 +205,6 @@ impl BrowseFolder {
         x: i32,
         y: i32,
     ) -> bool {
-        if self.hit(lay, x, y) != Some(Hit::Edit) {
-            return false;
-        }
         let at = self.tree.edit_index_at(&lay.tree, (x, y), text, px);
         let (Some(at), Some((_, ed))) = (at, self.tree.edit.as_mut()) else {
             return false;
@@ -214,6 +213,28 @@ impl BrowseFolder {
             return false;
         }
         self.ask_paste();
+        true
+    }
+
+    /// A left press on the rename box, which a drag follows, or a right one, which leaves the caret
+    /// for the edit menu; false anywhere else.
+    pub fn edit_press(
+        &mut self,
+        lay: &Layout,
+        text: &TextRenderer,
+        px: u32,
+        click: Click,
+        shift: bool,
+        right: bool,
+    ) -> bool {
+        let at = self.tree.edit_index_at(&lay.tree, (click.x, click.y), text, px);
+        let (Some(at), Some((_, ed))) = (at, self.tree.edit.as_mut()) else {
+            return false;
+        };
+        match right {
+            true => _ = ed.press_for_menu(at),
+            false => self.edit_press.press(ed, at, click, shift),
+        }
         true
     }
 
@@ -405,6 +426,15 @@ impl BrowseFolder {
 
     pub fn motion(&mut self, lay: &Layout, text: &TextRenderer, px: u32, x: i32, y: i32) -> Event {
         let tl = &lay.tree;
+        if let (true, Some(b)) = (self.edit_press.holding(), lay.edit) {
+            let on = (x.clamp(b.x, b.right() - 1), b.y);
+            let at = self.tree.edit_index_at(tl, on, text, px);
+            let moved = match (at, self.tree.edit.as_mut()) {
+                (Some(at), Some((_, ed))) => self.edit_press.motion(ed, at),
+                _ => false,
+            };
+            return if moved { Event::Redraw } else { Event::None };
+        }
         let over = self.hit(lay, x, y).and_then(button_of).filter(|_| self.thumb.is_none());
         let lit = self.buttons.motion(over);
         let free = self.thumb.is_none() && !self.buttons.holding();
@@ -425,6 +455,7 @@ impl BrowseFolder {
 
     pub fn release(&mut self) -> Event {
         self.thumb = None;
+        self.edit_press.release();
         let held = self.buttons.holding();
         match self.buttons.release() {
             Some(b) => self.press(b),
@@ -1042,6 +1073,26 @@ mod tests {
         assert!(d.middle_press(&lay, &t, 11, r.x + 2, r.y + 8));
         assert!(d.paste("a/b"));
         assert_eq!(d.tree.edit.as_ref().map(|(_, e)| e.text()), Some("abPix"));
+    }
+
+    #[test]
+    fn a_press_in_the_rename_box_moves_its_caret_and_a_drag_from_it_selects() {
+        let t = text();
+        let mut d = sample();
+        d.reopen_edit(vec![0, 1], "Pix");
+        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
+        let r = lay.edit.expect("the box");
+        let at = |x| Click { x, y: r.y + 8, time: 0, double_ms: 0 };
+        let picked = |d: &BrowseFolder| d.tree.edit.as_ref().unwrap().1.selection();
+        assert!(!d.edit_press(&lay, &t, 11, at(r.right() + 5), false, false));
+        assert!(d.edit_press(&lay, &t, 11, at(r.x + 1), false, false));
+        assert_eq!(picked(&d), 0..0);
+        assert_eq!(d.motion(&lay, &t, 11, r.right() + 90, 0), Event::Redraw);
+        assert_eq!(picked(&d), 0..3, "off the box it still sweeps");
+        d.release();
+        d.motion(&lay, &t, 11, r.x + 1, r.y + 8);
+        assert!(d.edit_press(&lay, &t, 11, at(r.x + 1), false, true));
+        assert_eq!(picked(&d), 0..3, "the edit menu gets the pick");
     }
 
     #[test]
