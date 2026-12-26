@@ -258,8 +258,8 @@ pub(crate) fn renamed<'a>(dirs: impl IntoIterator<Item = &'a Path>) {
     }
 }
 
-/// Flushes the renames of this thread's job. Under the mount option `flush` the bin does so before
-/// it writes a file: closing one puts the names of all on the disk, without their data.
+/// Flushes the renames of this thread's job, before it writes or removes anything: under the mount
+/// option `flush` either puts the names of all on the disk, without their data.
 pub(crate) fn flush_renames() {
     if let Some(m) = progress::current() {
         lock(&m.renames).flush();
@@ -2421,9 +2421,19 @@ mod tests {
         let record = || drop(bins.trash_only(&p("a"), None));
         let sizes = || drop(crate::trash::restore(&dir));
         let ask = || drop(progress::entry_failed(&p("a"), std::io::ErrorKind::Other.into()));
+        let made = |n: &str| {
+            std::fs::create_dir(p(n)).unwrap();
+            let step = crate::undo::Undoable::New(p(n), crate::undo::item_id(&p(n)));
+            drop(crate::undo::Step::alone(step).reverse(None, &mut Default::default()));
+        };
+        let undo = || made("made");
         // The folder that comes back writes the sizes itself.
-        let ways: [(&str, bool, &dyn Fn()); 3] =
-            [("a record", true, &record), ("the sizes", false, &sizes), ("a question", true, &ask)];
+        let ways: [(&str, bool, &dyn Fn()); 4] = [
+            ("a record", true, &record),
+            ("the sizes", false, &sizes),
+            ("a question", true, &ask),
+            ("a removal", true, &undo),
+        ];
         for (before, earlier, run) in ways {
             let m = Arc::<Meter>::default();
             crate::testfs::unflushable(0x4d44, || {

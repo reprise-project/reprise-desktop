@@ -538,6 +538,7 @@ impl Undoable {
             // so nothing the user put there since is lost.
             Undoable::New(path, id) => {
                 let meta = same_item(path, *id)?;
+                crate::jobs::flush_renames();
                 if meta.is_dir() {
                     if std::fs::read_dir(path)?.next().is_some() {
                         return Err(io::Error::new(
@@ -556,6 +557,7 @@ impl Undoable {
                 if same_item(path, Some((*id).into())).is_err() {
                     return Ok(());
                 }
+                crate::jobs::flush_renames();
                 match std::fs::remove_dir(path) {
                     Ok(()) => out.lost = true,
                     Err(e) => log::info!("reprisefs: {} stays: {e}", path.display()),
