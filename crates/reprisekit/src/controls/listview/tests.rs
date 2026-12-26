@@ -1412,7 +1412,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("Network Connections", (300, 120));
     lv.access(&lay, &mut tree, access::ROOT, "list", "List");
-    let said = tree.nodes().any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
+    let said = tree.nodes().any(|(_, n)| n.value() == Some(msg) && n.live().is_some());
     assert!(said, "a reader hears the note");
 }
 

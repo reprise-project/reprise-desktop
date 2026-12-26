@@ -691,7 +691,7 @@ pub fn access(
     }
     if m.is_empty() && !m.edit.text().is_empty() {
         let r = Rect::new(lay.cells.x, lay.cells.y, lay.cells.width, 17);
-        tree.push(parent, "empty", access::label(r, &no_match(), false));
+        tree.push(parent, "empty", access::live_text(r, &no_match()));
     }
     on_tab.unwrap_or(focus)
 }
@@ -932,7 +932,7 @@ mod tests {
         let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().role(), Role::TextInput);
-        assert!(t.nodes().any(|(_, n)| n.value() == Some(&no_match())));
+        assert!(t.nodes().any(|(_, n)| n.value() == Some(&no_match()) && n.live().is_some()));
         let theme = Theme::default();
         let c = draw(&theme, &text, None, &m, false, None);
         let grey = theme.colors.gray_text.argb();

@@ -2187,7 +2187,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let id = tree.push(parent, key, n);
         if let Some(msg) = self.shown_note() {
             let line = note::band(lay.body, lay.text);
-            tree.push(id, "note", access::static_text(line, msg, true));
+            tree.push(id, "note", access::live_text(line, msg));
         }
         let sel = self.selection.borrow();
         let cols = self.columns.as_ref();

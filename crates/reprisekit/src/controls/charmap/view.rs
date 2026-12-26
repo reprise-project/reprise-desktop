@@ -117,6 +117,10 @@ pub fn follow(f: &mut Form, map: &CharMap) {
         None => (String::new(), String::new()),
     };
     f.set_text(NAME, &n);
+    if let Some(name) = f.item_mut(NAME) {
+        // The picked cell has the focus and is spoken by itself.
+        name.live = map.picked().is_none();
+    }
     f.set_text(CODE, &k);
 }
 

@@ -3,8 +3,8 @@
 
 use super::layout::Layout;
 use super::{
-    Mode, Shape, Spot, StartPanel, TreeRow, all_programs, back, clear, lock, log_off, search_cue,
-    see_more, shut_down_options, turn_off, user_accounts,
+    Mode, Shape, Spot, StartPanel, TreeRow, all_programs, back, clear, lock, log_off, no_results,
+    search_cue, see_more, shut_down_options, turn_off, user_accounts,
 };
 use crate::access::accesskit::{HasPopup, Node, NodeId, Role};
 use crate::access::{self, Tree};
@@ -47,6 +47,9 @@ pub fn access(p: &StartPanel, l: &Layout, tree: &mut Tree, parent: NodeId) -> No
         if s == focus {
             focused = id;
         }
+    }
+    if p.no_match() {
+        tree.push(menu, "no match", access::live_text(l.pane, &no_results()));
     }
     focused
 }
@@ -228,11 +231,18 @@ mod tests {
     fn results_hang_in_groups_named_by_their_headers() {
         let mut p = StartPanel::new();
         p.key(Key::Char(EditKey::Insert("no".into())));
+        let said = |t: &Tree| {
+            t.nodes().any(|(_, n)| n.value() == Some(no_results().as_str()) && n.live().is_some())
+        };
+        let (t, focus) = build(&p);
+        assert!(said(&t), "no result yet");
+        assert_eq!(t.get(focus).unwrap().role(), Role::SearchInput);
         p.set_results(vec![ResultGroup {
             title: "Programs (1)".into(),
             rows: vec![row("Notepad")],
         }]);
         let (t, focus) = build(&p);
+        assert!(!said(&t));
         let group = t.find(Role::Group, "Programs (1)").expect("the group");
         let notepad = t.find(Role::MenuItem, "Notepad").unwrap();
         assert_eq!(t.get(group).unwrap().children(), [notepad]);

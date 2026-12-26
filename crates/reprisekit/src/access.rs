@@ -818,6 +818,13 @@ pub fn heading(r: Rect, text: &str) -> Node {
     titled(Role::Heading, r, text)
 }
 
+/// A [`static_text`] that a reader speaks when it comes or changes, wherever the focus is.
+pub fn live_text(r: Rect, text: &str) -> Node {
+    let mut n = static_text(r, text, true);
+    n.set_live(accesskit::Live::Polite);
+    n
+}
+
 /// A static label reading `text` as drawn, `&` and all.
 pub fn static_text(r: Rect, text: &str, enabled: bool) -> Node {
     let mut n = node(Role::Label, r);

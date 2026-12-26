@@ -568,7 +568,7 @@ fn draw_contents(
             _ => {}
         }
     }
-    if mode == Mode::Search && !p.results.iter().any(|g| !g.rows.is_empty()) {
+    if p.no_match() {
         let w = text.measure(&no_results(), false, size);
         let pane = at(l.pane);
         let x = pane.x + (pane.width - w) / 2;

@@ -2266,6 +2266,8 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
         let mut tree = Tree::window("", (400, 200));
         access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         assert!(tree.find(Role::Button, "Enter Password...").is_some(), "{mode:?}");
+        let note = sv.note.as_ref().map(|n| n.text.as_str());
+        assert!(tree.nodes().any(|(_, n)| n.value() == note && n.live().is_some()), "{mode:?}");
     }
     let lay = layout(&view(0), r, &ControlMetrics::CLASSIC);
     assert_eq!(note_rects(&view(0), &lay, &text, px), None, "no note, no rects");

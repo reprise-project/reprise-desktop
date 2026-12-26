@@ -628,6 +628,10 @@ impl StartPanel {
         }
     }
 
+    pub(crate) fn no_match(&self) -> bool {
+        self.mode == Mode::Search && self.first_result().is_none()
+    }
+
     fn first_result(&self) -> Option<Spot> {
         self.results.iter().position(|g| !g.rows.is_empty()).map(|g| Spot::Result(g, 0))
     }

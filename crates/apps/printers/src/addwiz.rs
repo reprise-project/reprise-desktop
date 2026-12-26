@@ -472,7 +472,7 @@ impl AddWizard {
                 Control::ListBox { list, icons: Vec::new() },
             )
             .named(tr!("wizard-driver-list")),
-            Item::label_at(STATUS, B.x, B.y + 188, B.width - 106, &file),
+            Item::label_at(STATUS, B.x, B.y + 188, B.width - 106, &file).live(),
             Item::button_at(DISK, B.right() - 96, B.y + 184, 96, &tr!("wizard-have-disk"), true),
         ];
         let mut w = self.interior(
@@ -1266,6 +1266,7 @@ mod tests {
 
         type_into(&mut w, SEARCH, "laserjet", &s);
         assert_eq!(w.ppd, None, "a driver the search hides is not picked");
+        assert!(w.page.form.item(STATUS).unwrap().live, "a search without a match is spoken");
         assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::None);
 
         type_into(&mut w, SEARCH, "brother", &s);
