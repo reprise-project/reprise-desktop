@@ -295,9 +295,7 @@ impl BinDir {
             return Ok(bin);
         }
         // NTFS shows a new folder whose own record is not on the disk as one that cannot be read.
-        if crate::ops::unjournalled(root) {
-            sync_each(&["files", "info"].map(|name| root.join(name)))?;
-        }
+        sync_each(&["files", "info"].map(|name| root.join(name)))?;
         BinDir::open(root)
     }
 
@@ -349,8 +347,6 @@ impl BinDir {
         }
         #[cfg(test)]
         before_move();
-        // Else a drive pulled out in between has the item in the bin without its record.
-        let record_first = crate::ops::unjournalled(root);
         for stem in stems {
             let record_name = crate::trash::info_name(OsStr::new(&stem));
             let record = c_name(&record_name)?;
@@ -363,8 +359,9 @@ impl BinDir {
             let moved = write_record(claim.into(), body)
                 .and_then(|()| {
                     let info = root.join("info");
-                    // exFAT writes the size of a folder that grew with that folder alone.
-                    if record_first { sync_each(&[info.join(&record_name), info]) } else { Ok(()) }
+                    // First, so that no item in the bin lacks its record. exFAT writes a grown
+                    // folder's size with that folder alone.
+                    sync_each(&[info.join(&record_name), info])
                 })
                 .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
             match moved {
@@ -718,7 +715,6 @@ fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi:
 
 /// A new file `name` (0600) in `dir`, opened to write; `AlreadyExists` when the name is taken.
 fn create_new(dir: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
-    crate::jobs::flush_renames();
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600) };

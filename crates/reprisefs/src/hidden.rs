@@ -71,12 +71,6 @@ pub fn unlist(path: &Path) -> std::io::Result<()> {
 /// Every user rename and move goes through here, so a listed item stays hidden under its new name.
 /// A list that cannot be written is only logged: the item moved.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    rename_unflushed(from, to)?;
-    crate::ops::sync_renamed(from, to)
-}
-
-/// [`rename`] as one of many, for [`crate::jobs::Renames`] to flush.
-pub(crate) fn rename_unflushed(from: &Path, to: &Path) -> std::io::Result<()> {
     crate::trash::move_to_free(from, to).map_err(|e| match (to.file_name(), to.parent()) {
         (Some(name), Some(dir)) => crate::ops::unfit::met(e, name, dir),
         _ => e,
@@ -244,7 +238,8 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
         if unsafe { libc::renameat(dfd, tmp.as_ptr(), dfd, FILE_C.as_ptr()) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        Ok(())
+        let list = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(dir)).join(FILE);
+        crate::ops::sync_renamed(&list, &list)
     })();
     if written.is_err() {
         // SAFETY: as above.

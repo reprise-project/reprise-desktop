@@ -5579,17 +5579,22 @@ fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() 
 
 #[test]
 fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original() {
-    for (fs, goes) in [(0x4d44, false), (0xef53, true)] {
+    for (fs, far, goes) in
+        [(0x4d44, true, false), (0x4d44, false, false), (0xef53, true, true), (0xef53, false, true)]
+    {
         let b = Binned::new();
         b.write("src/a.txt", "new");
         b.write("dest/a.txt", "old");
-        crate::trash::CROSS_MOUNTS.set(true);
-        let put = || b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
+        let before = b.tree();
+        // Gone for good: no flush of a file in the bin comes before that of the new name.
+        let over = b.yes("a.txt", DropOp::Move).for_good();
+        crate::trash::CROSS_MOUNTS.set(far);
+        let put = || b.put_over("a.txt", DropOp::Move, &over, &AtomicBool::new(false));
         let landing = crate::testfs::unflushable(fs, put);
         crate::trash::CROSS_MOUNTS.set(false);
-        assert_eq!(landing.unwrap().left.is_empty(), goes, "{fs:x}");
-        assert_eq!(b.p("src/a.txt").exists(), !goes, "{fs:x}");
-        assert_eq!(b.read("dest/a.txt"), "new", "{fs:x}");
+        assert_eq!((landing.is_ok(), b.tree() == before), (goes, !goes), "{fs:x} far: {far}");
+        let now = (b.read("src/a.txt"), b.read("dest/a.txt"));
+        assert!(!goes || now == ("".into(), "new".into()), "{fs:x} far: {far}");
     }
 }
 
@@ -5623,15 +5628,20 @@ fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_i
         "Trash/files",
         "Trash",
         "",
+        "dest",
         "dest/a.txt",
         "dest",
         "",
     ][..];
+    let within = &[replaced, &["src"]].concat()[..];
     let beside = &["dest/a (2).txt", "dest", ""][..];
     for (fs, op, far, saved, order) in [
         (0x2011_bab0, DropOp::Move, true, false, replaced),
         (0x4d44, DropOp::Move, true, true, beside),
-        (0x4d44, DropOp::Move, false, false, &[replaced, &["src"]].concat()),
+        (0x4d44, DropOp::Move, false, false, within),
+        (0x2011_bab0, DropOp::Move, false, false, within),
+        (0x7366_746e, DropOp::Move, false, false, within),
+        (0xef53, DropOp::Move, false, false, &[]),
         (0x7366_746e, DropOp::Copy, false, false, replaced),
     ] {
         let b = Binned::new();
@@ -5651,6 +5661,30 @@ fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_i
         });
         crate::trash::CROSS_MOUNTS.set(false);
         assert_eq!(synced, order, "{op:?} far: {far} saved: {saved}");
+    }
+}
+
+#[test]
+fn a_move_over_a_file_that_goes_for_good_has_the_new_name_on_the_disk_before_the_old_file_goes() {
+    let landed = &["dest/a.txt", "dest", "", "src"][..];
+    for (fs, swaps, order) in [
+        (0x4d44, true, &[landed, landed].concat()[..]),
+        (0x7366_746e, false, landed),
+        (0xef53, true, &[]),
+    ] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let over = b.yes("a.txt", DropOp::Move).for_good();
+        NO_EXCHANGE.set(!swaps);
+        let synced = crate::testfs::synced(fs, b.t.path(), || {
+            let put = b.put_over("a.txt", DropOp::Move, &over, &AtomicBool::new(false));
+            assert!(put.is_ok_and(|landing| landing.over.gone), "{fs:x}");
+        });
+        NO_EXCHANGE.set(false);
+        assert_eq!(synced, order, "{fs:x}");
+        assert_eq!(b.tree().len(), 3, "{fs:x}: src, dest and the new file");
+        assert_eq!(b.read("dest/a.txt"), "new", "{fs:x}");
     }
 }
 
@@ -5725,24 +5759,40 @@ fn a_merge_waits_for_the_disk_only_where_the_old_file_goes_for_good() {
 }
 
 #[test]
-fn a_merge_within_a_fat_drive_leaves_its_renames_to_the_flush_of_its_job() {
-    crate::jobs::ONTO_A_DRIVE.set(Some(true));
-    for (op, far, waits) in
-        [(DropOp::Move, false, true), (DropOp::Move, true, false), (DropOp::Copy, false, false)]
-    {
+fn a_merge_within_a_drive_flushes_each_entry_before_the_next_and_so_does_its_undo() {
+    let up = |dir: &str| -> Vec<String> {
+        Path::new(dir).ancestors().map(|at| at.display().to_string()).collect()
+    };
+    // Each folder that is empty by then goes, and the one it was in is flushed.
+    let put = [
+        up("dest/R/a.txt"),
+        vec!["src/R".into()],
+        up("dest/R/in/b.txt"),
+        ["src/R/in", "src/R", "src"].map(Into::into).into(),
+    ];
+    let undone = [
+        up("src/R"),
+        up("src/R/in"),
+        up("src/R/in/b.txt"),
+        vec!["dest/R/in".into()],
+        up("src/R/a.txt"),
+        vec!["dest/R".into()],
+    ];
+    for (fs, waits) in [(0x4d44, true), (0x2011_bab0, true), (0x7366_746e, true), (0xef53, false)] {
         let b = Binned::new();
-        b.write("src/R/new.txt", "new");
-        b.write("dest/R/there.txt", "there");
-        let m = std::sync::Arc::<crate::progress::Meter>::default();
-        crate::trash::CROSS_MOUNTS.set(far);
-        let flushed = crate::testfs::unflushable(0x4d44, || {
-            crate::progress::metered(&m, || {
-                assert!(b.put("R", op, &AtomicBool::new(false)).is_ok());
-                reprisebus::mutex::lock(&m.renames).end()
-            })
+        b.write("src/R/a.txt", "new");
+        b.write("src/R/in/b.txt", "new");
+        b.write("dest/R/in/there.txt", "there");
+        let mut landing = None;
+        let synced = crate::testfs::synced(fs, b.t.path(), || {
+            landing = b.put("R", DropOp::Move, &AtomicBool::new(false)).ok();
         });
-        crate::trash::CROSS_MOUNTS.set(false);
-        assert_eq!(flushed.is_err(), waits, "{op:?} far: {far}");
+        assert_eq!(synced, if waits { put.concat() } else { vec![] }, "{fs:x}");
+        let mut u = b.history("R", DropOp::Move, landing.unwrap());
+        let synced = crate::testfs::synced(fs, b.t.path(), || {
+            u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+        });
+        assert_eq!(synced, if waits { undone.concat() } else { vec![] }, "Undo {fs:x}");
     }
 }
 

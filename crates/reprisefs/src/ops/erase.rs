@@ -137,12 +137,18 @@ fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
 }
 
 pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
-    crate::jobs::flush_renames();
     // SAFETY: `name` is NUL-terminated and outlives the call; `dir` is an open folder.
     if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) } != 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// Removes an empty folder. On NTFS the names beside it can be out of reach until its own folder is
+/// flushed.
+pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
+    std::fs::remove_dir(path)?;
+    super::sync_each(&[path.parent().unwrap_or(path).to_path_buf()])
 }
 
 /// Counted on `meter` (an item, a pause and cancel between two) or only stepping this thread's job.

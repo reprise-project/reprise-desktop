@@ -127,9 +127,7 @@ impl Replace<'_> {
         over: &mut Over,
     ) -> io::Result<()> {
         if self.gone {
-            // The removal writes every new name to a FAT drive, so their data goes there first.
-            let synced = sync_renamed(now, self.dest);
-            if let Err(e) = synced.and_then(|()| std::fs::remove_file(now)) {
+            if let Err(e) = std::fs::remove_file(now) {
                 log::warn!(
                     "reprisefs: replaced {}, but the old file stays at {}: {e}",
                     self.dest.display(),
@@ -154,24 +152,17 @@ impl Replace<'_> {
         Ok(())
     }
 
-    /// Flushes what `swap` renamed from `from` ([`sync_renamed`]). The files it sent to the bin, in
-    /// `steps`, go first: until the new file is on the disk its name still leads to the old one.
-    fn sync(&self, from: &Path, swap: &Swap, steps: &[Undoable]) -> io::Result<()> {
-        let put = match swap {
-            Swap::Numbered(name) => self.dest.with_file_name(name),
-            _ => self.dest.to_path_buf(),
-        };
-        (steps.iter().filter_map(Undoable::replaced))
-            .try_for_each(|old| sync_renamed(&old.files, &old.files))
-            .and_then(|()| sync_renamed(from, &put))
-            .inspect_err(|e| log::warn!("reprisefs: flushing {}: {e}", put.display()))
+    /// Flushes what `swap` renamed from `from` ([`sync_renamed`]), a numbered one having been moved
+    /// with its flush.
+    fn sync(&self, from: &Path, swap: &Swap) -> io::Result<()> {
+        match swap {
+            Swap::Numbered(_) => Ok(()),
+            _ => sync_renamed(from, self.dest),
+        }
     }
 
-    /// For a file system that can neither swap two files nor hold one by a second name: sends the
-    /// file to its bin, while it is still the one asked about, then has `new` take the name, with
-    /// nothing between the two renames. When another file held the name, or takes it in between,
-    /// `new` lands beside that. A failure or a stop in between puts the old one back; one that
-    /// cannot go back stays in the bin, which the error says, with its step in `over`.
+    /// Where files can neither be swapped nor linked, or there is no journal: the file goes to its
+    /// bin first, and `new` lands beside another that takes the name before it does.
     fn binned(
         &self,
         new: &Path,
@@ -192,7 +183,9 @@ impl Replace<'_> {
             if let Some(then) = AFTER_BINNING.get() {
                 then(self.shown, stop);
             }
-            let Err(e) = go_on(stop).and_then(|()| crate::trash::rename_free(new, self.dest))
+            let Err(e) = go_on(stop)
+                .and_then(|()| sync_renamed(self.dest, &old.files))
+                .and_then(|()| crate::trash::rename_free(new, self.dest))
             else {
                 return Ok(true);
             };
@@ -729,15 +722,17 @@ fn swap_in(
             Err(io::Error::from_raw_os_error(libc::EXDEV))
         }
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        false => exchange(new, dest, moved),
+        false => exchange(new, there, moved),
     };
     #[cfg(not(test))]
-    let swapped = exchange(new, dest, moved);
+    let swapped = exchange(new, there, moved);
     #[cfg(test)]
     crate::testfs::dead::at("exchange", dest);
     match swapped {
         Ok(()) if id_at(new) == Some(expect) => {
-            if let Err(stopped) = go_on(stop).and_then(|()| there.away(new, bin, over)) {
+            // FAT writes a removed name as its file goes, and a new one only in this flush.
+            let flushed = go_on(stop).and_then(|()| sync_renamed(new, dest));
+            if let Err(stopped) = flushed.and_then(|()| there.away(new, bin, over)) {
                 match swap_back(new, dest) {
                     Ok(()) if own.is_some() && id_at(new) == own => return Err(stopped.into()),
                     Ok(()) => {
@@ -852,9 +847,12 @@ fn swap_in(
     }
 }
 
-/// Swaps `new` and `dest`, unless a `moved` file's folder would keep the other one.
-fn exchange(new: &Path, dest: &Path, moved: bool) -> io::Result<()> {
-    match moved && would_stick(new, dest) {
+/// Swaps `new` and the file `there`, unless a `moved` file's folder would keep that one, or it goes
+/// to the bin of a drive without a journal: there each of the two waits for the one before it.
+fn exchange(new: &Path, there: &Replace, moved: bool) -> io::Result<()> {
+    let dest = there.dest;
+    let one_by_one = |dir: &Path| !there.gone && unjournalled(dir) && same_device(new, dir);
+    match moved && would_stick(new, dest) || dest.parent().is_some_and(one_by_one) {
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
         false => rename2(new, dest, libc::RENAME_EXCHANGE),
     }
@@ -875,8 +873,11 @@ fn would_stick(new: &Path, dest: &Path) -> bool {
 }
 
 /// A hard link to `dest` under a part name in `dir`, keeping the file a plain rename is about to
-/// replace; None where the file system has no hard links.
+/// replace; None where the file system has no hard links or no journal.
 fn link_aside(dest: &Path, dir: &Path) -> Option<Part> {
+    if unjournalled(dir) {
+        return None;
+    }
     #[cfg(test)]
     if NO_LINK.with(|f| f.get()) {
         return None;
@@ -1102,10 +1103,9 @@ fn born_at(path: &Path) -> Option<SystemTime> {
 /// `RENAME_EXCHANGE`) are listed. FUSE (sshfs), CIFS without `serverino`, and a file system
 /// `statfs` cannot read may keep a name's number across another client's save.
 fn inodes_follow_files(dir: &Path) -> bool {
-    const FOLLOW: [u64; 4] = [
+    const FOLLOW: [u64; 3] = [
         0x6969,      // NFS
         0x0102_1997, // 9p
-        0x7366_746e, // ntfs3
         0xef53,      // ext2, ext3 and ext4
     ];
     fs_type(dir).is_some_and(|t| FOLLOW.contains(&t))
@@ -1215,7 +1215,6 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     if let Some(hook) = IN_FLUSH.take() {
         hook();
     }
-    crate::jobs::flush_renames();
     if std::fs::symlink_metadata(path)?.is_dir() && crate::jobs::flushes_at_end(dir) {
         count_flush();
         return crate::progress::flushing(|| crate::progress::sync_fs(dir));
@@ -1223,13 +1222,12 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     sync_tree(path, stop)
 }
 
-/// Flushes a rename where there is no journal ([`unjournalled`]): the item, the folders above it,
-/// then those it left. In another order it is nowhere on the disk for a while.
+/// Flushes a rename where there is no journal, before the next one: the item, the folders above it,
+/// then the one it left. In another order it is nowhere on the disk for a while.
 pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     let Some(new) = to.parent().filter(|dir| unjournalled(dir)) else {
         return Ok(());
     };
-    crate::jobs::flush_renames();
     count_flush();
     #[cfg(test)]
     if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
@@ -1242,21 +1240,26 @@ pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
         order.push(to.to_path_buf());
     }
     let drive = crate::progress::drive_of(new);
-    for dir in [Some(new), from.parent()].into_iter().flatten() {
-        let dir = std::fs::canonicalize(dir)?;
-        for at in dir.ancestors().take_while(|at| crate::progress::drive_of(at) == drive) {
-            if !order.iter().any(|known| known == at) {
-                order.push(at.to_path_buf());
-            }
-        }
+    let above = std::fs::canonicalize(new)?;
+    // One that nothing changed in costs no write.
+    let above = above.ancestors().take_while(|at| crate::progress::drive_of(at) == drive);
+    order.extend(above.map(Path::to_path_buf));
+    if let Some(left) = from.parent().map(std::fs::canonicalize).transpose()?
+        && !order.contains(&left)
+    {
+        order.push(left);
     }
     sync_each(&order)
 }
 
+/// Flushes `paths`, all of one drive, in their order, where there is no journal.
 pub(crate) fn sync_each(paths: &[PathBuf]) -> io::Result<()> {
+    if !paths.first().is_some_and(|path| unjournalled(path)) {
+        return Ok(());
+    }
     paths.iter().try_for_each(|path| {
         #[cfg(test)]
-        SYNCED.with_borrow_mut(|synced| synced.push(path.clone()));
+        SYNCED.with_borrow_mut(|synced| synced.push(std::fs::canonicalize(path).unwrap()));
         sync_one(path)
     })
 }
@@ -1664,7 +1667,7 @@ fn remove_gone((dir, entry, id): Gone) -> io::Result<()> {
     if (st.st_dev, st.st_ino) != id {
         return Err(io::Error::other("another item holds its name"));
     }
-    super::unlink_at(dir, entry, libc::AT_REMOVEDIR)
+    super::remove_dir(&super::at::proc_path(dir).join(OsStr::from_bytes(entry.to_bytes())))
 }
 
 /// How a merge opens a destination folder, which it never lists: one it may write but not read
@@ -1880,9 +1883,6 @@ fn merge_held(
         };
         match merge_entry(run, stop, &shown_from, &name, one) {
             Entry::Merged(out, stays) => {
-                if run.within {
-                    crate::jobs::renamed([&*dest.at(OsStr::new(""))]);
-                }
                 left.absorb(&name, out);
                 kept |= stays;
             }
@@ -1931,8 +1931,6 @@ struct Merging {
     merged: bool,
     /// The host answered Cancel about an entry that failed ([`crate::progress::entry_failed`]).
     declined: bool,
-    /// A move within one drive: its renames wait for the job's flush.
-    within: bool,
     /// The mount it does not leave, when a drive's bin holds the folder that merges.
     drive: Option<Mount>,
     /// Files sent to the bin and taken back after the one coming in failed, as they are
@@ -1975,7 +1973,6 @@ fn merge_over(
     let mut run = Merging {
         beside: over.beside.clone(),
         skipped: over.skipped.clone(),
-        within: moving && !crossing,
         put: Some((bins.cloned(), over.gone.clone())),
         ..Merging::default()
     };
@@ -2251,7 +2248,6 @@ pub(super) fn replace_file(
         return Err(PutError::SameFile);
     }
     let rewritten = link.is_some_and(Link::rewritten);
-    let steps = over.steps.len();
     if moving && rewritten {
         refuse_stuck_original(src)?;
     } else if moving {
@@ -2260,9 +2256,9 @@ pub(super) fn replace_file(
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {
                 refuse_stuck_original(src)?;
             }
-            // The flush of the drive at the job's end tells of a failure.
             done => {
-                return done.inspect(|(swap, _)| drop(there.sync(src, swap, &over.steps[steps..])));
+                let (swap, left) = done?;
+                return there.sync(src, &swap).map(|()| (swap, left)).map_err(PutError::from);
             }
         }
     }
@@ -2312,8 +2308,9 @@ pub(super) fn replace_file(
             return Err(e);
         }
     };
-    let synced = there.sync(dest, &swap, &over.steps[steps..]);
+    let synced = there.sync(dest, &swap);
     let Some(held) = held else {
+        // The flush of the drive at the job's end tells of a failure.
         return Ok((swap, LeftOut::default()));
     };
     // The new name is on the disk before the original goes.

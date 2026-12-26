@@ -559,21 +559,6 @@ impl Explorer {
                         ask = Some(failure);
                     }
                 }
-                RemoveEvent::Unflushed { error } => {
-                    let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
-                    let title = match r.purpose {
-                        Purpose::Restore => {
-                            tr!("removing-poll-removal-error-restoring-file-or-folder")
-                        }
-                        Purpose::Undo if redoing => tr!("redo-failed-title"),
-                        Purpose::Undo => tr!("undo-failed-title"),
-                        _ => reprisekit::kit_tr!("error-deleting"),
-                    };
-                    // An Undo that failed says why itself.
-                    if r.undo.as_ref().is_none_or(|u| u.error.is_none()) {
-                        r.failed.get_or_insert((title, DropOp::Move.unflushed(&error).1));
-                    }
-                }
                 RemoveEvent::Finished => finished = true,
             }
         }

@@ -32,13 +32,14 @@ pub(crate) fn list_again(t: &Trashed, mode: u32) -> io::Result<()> {
     let body = super::trashinfo(stored, super::now());
     let (bin, name) = (BinDir::open_made(root)?, item_name(&t.files)?);
     let there = std::fs::symlink_metadata(&t.files).is_ok_and(|m| m.is_dir());
-    if there && super::check_listed(&t.files, Some(t)).is_ok() {
-        return bin.write_info(&info_name(name), &body);
+    match there && super::check_listed(&t.files, Some(t)).is_ok() {
+        true => bin.write_info(&info_name(name), &body)?,
+        false => bin.make_entry(name, &body, mode).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), tr!("undo-restore-bin-taken")),
+            _ => e,
+        })?,
     }
-    bin.make_entry(name, &body, mode).map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), tr!("undo-restore-bin-taken")),
-        _ => e,
-    })
+    [&t.info, &t.files].into_iter().try_for_each(|made| crate::ops::sync_renamed(made, made))
 }
 
 impl Bins {
@@ -103,7 +104,7 @@ pub(crate) fn move_by_entry(
             rename_free(into.as_fd(), &leaf, from.as_fd(), &name)?;
             return Err(bindir::changed());
         }
-        Ok(LeftOut::default())
+        crate::ops::sync_renamed(at, to).map(|()| LeftOut::default())
     })
     .inspect(|_| bincap::gone(files))
 }
@@ -123,12 +124,7 @@ pub(super) fn put_back(h: &Trashed, folder: BorrowedFd, leaf: &CStr) -> io::Resu
     let name = item_name(&h.files)?;
     bin_rename((bin.files_fd()?, &c_name(name)?), (folder, leaf))?;
     let to = proc_path(folder).join(OsStr::from_bytes(leaf.to_bytes()));
-    crate::ops::sync_renamed(&h.files, &to)?;
-    if let Err(e) = bin.unlink_info(&info_name(name)) {
-        log::warn!("trash: left the record of {} behind: {e}", h.files.display());
-    }
-    bincap::gone(&h.files);
-    Ok(())
+    super::restored_from_drive(&bin, h, &to)
 }
 
 /// [`rename_free`] that tests fail with [`super::CROSS_MOUNTS`].
