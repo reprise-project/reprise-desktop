@@ -77,8 +77,8 @@ pub fn size(sample: &TextRenderer) -> (i32, i32) {
     ((2 * PAD + SIZE_COL + widest).min(MAX_W), bottom)
 }
 
-/// Clipped to `r`: `sample`'s rows in `ink`, the size numbers in `ui` at `ui_px`, at `s` device px
-/// per unit of `r`.
+/// Clipped to `r`, a pangram `r` is too short for left out: `sample`'s rows in `ink`, the size
+/// numbers in `ui` at `ui_px`, at `s` device px per unit of `r`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_rows(
     c: &mut Canvas,
@@ -102,7 +102,8 @@ pub fn draw_rows(
         line(c, x, row, t, CHARSET_PX * s as u32);
     }
     c.fill_rect(Rect::new(x, rule_y, (r.width - 2 * PAD * s).max(0), s).intersect(&r), rule);
-    for (&px, (y, h)) in SIZES.iter().zip(sizes) {
+    let whole = sizes.into_iter().take_while(|(y, h)| y + h <= r.bottom());
+    for (&px, (y, h)) in SIZES.iter().zip(whole) {
         let px = px * s as u32;
         if let Some(base) = sample.baseline(Rect::new(x, y, 0, h), false, px) {
             ui.draw_run(c, x, base, r, &(px / s as u32).to_string(), false, ink, ui_px);
@@ -184,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_fits_inside_its_bound_at_scale_2() {
+    fn the_picture_fits_inside_its_bound_at_scale_2_and_cuts_no_line_there() {
         let t = tahoma();
         let ui = TextRenderer::load(&Theme::default().fonts);
         let cs = Theme::default().colors;
@@ -192,6 +193,10 @@ mod tests {
             picture(&ui, 11, &t, (cs.window_text, cs.window, cs.button_shadow), (400, 300), 2);
         assert_eq!((pic.width, pic.height), (200, 150));
         assert_eq!(pic.device_size(), (400, 300));
-        assert!(pic.pixels.iter().any(|&p| p != cs.window.argb()), "the sample inks");
+        let ends = rows(&t, 0, 1).sizes.into_iter().map(|(y, h)| y + h);
+        let end = ends.take_while(|&end| end <= 150).last().expect("a line fits") + INK_OVER;
+        let (above, below) = pic.pixels.split_at(2 * end as usize * 400);
+        assert!(above.iter().any(|&p| p != cs.window.argb()), "the sample inks");
+        assert!(below.iter().all(|&p| p == cs.window.argb()), "no line is cut below");
     }
 }
