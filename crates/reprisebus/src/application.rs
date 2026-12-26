@@ -72,7 +72,7 @@ async fn activate_under(
     proc: &Path,
     timeout: Duration,
 ) -> Outcome {
-    let Some(owner) = crate::peer::owner(conn, name).await else {
+    let Some(owner) = crate::name_owner(conn, name).await else {
         return Outcome::NotThere;
     };
     match crate::peer::granted_identity_under(conn, &owner, proc).await {
@@ -121,7 +121,7 @@ pub(crate) fn nothing_took(e: &zbus::Error) -> bool {
 /// gone.
 async fn left_unanswered(conn: &Connection, owner: &str, e: &zbus::Error) -> bool {
     let no_reply = crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply");
-    no_reply && crate::peer::owner(conn, owner).await.is_none()
+    no_reply && crate::name_owner(conn, owner).await.is_none()
 }
 
 /// [`activate`] on the program's session connection. No bus is [`Outcome::NotThere`].

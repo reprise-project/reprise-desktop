@@ -274,11 +274,17 @@ pub fn broadcast_by(sender: Option<&str>, destination: Option<&str>, owner: Opti
     destination.is_none() && sent_by(sender, owner)
 }
 
+/// None also when the bus gave no answer; [`owner_of`] tells the two apart.
 pub async fn name_owner(conn: &Connection, name: &str) -> Option<String> {
-    conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", &(name,))
-        .await
-        .and_then(|m| m.body().deserialize::<String>())
-        .ok()
+    owner_of(conn, name).await.ok().flatten()
+}
+
+/// The unique name that owns `name`; None when nobody does.
+pub async fn owner_of(conn: &Connection, name: &str) -> zbus::Result<Option<String>> {
+    match conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", &(name,)).await {
+        Err(e) if error::no_service(&e) => Ok(None),
+        reply => reply?.body().deserialize().map(Some),
+    }
 }
 
 /// Whether `name` is on the bus; None when the bus cannot say.
@@ -571,8 +577,22 @@ async fn owner_stream(
     // The streams held keep draining while the owner is read and each rule is added; what
     // arrives meanwhile is settled against the owner read and leads the stream.
     let mut announced = Vec::new();
-    let read = draining(&mut items, name_owner(conn, name), |item| announced.push(item));
-    let (mut owner, mut early) = settle(read.await, announced, name, addressed);
+    let read = async {
+        match owner_of(conn, name).await {
+            Err(e) => {
+                log::warn!("asking for the owner of {name} again: {e}");
+                owner_of(conn, name).await
+            }
+            read => read,
+        }
+    };
+    let read = draining(&mut items, read, |item| announced.push(item)).await;
+    let read = read.unwrap_or_else(|e| {
+        log::warn!("no signal of {name} is heard until its owner changes: {e}");
+        failed.get_or_insert(e);
+        None
+    });
+    let (mut owner, mut early) = settle(read, announced, name, addressed);
     for on in rules {
         let added = draining(&mut items, follow(on, name), |item| {
             early.extend(accept(&mut owner, item, name, addressed));
@@ -763,6 +783,41 @@ mod tests {
         });
         let client = connect(zbus::connection::Builder::unix_stream(b).p2p()).unwrap();
         (client, server.join().unwrap().unwrap())
+    }
+
+    #[test]
+    fn an_owner_the_bus_did_not_tell_at_first_is_asked_for_once_more() {
+        for (failing, signalled) in [(0, true), (1, true), (2, false)] {
+            let (client, bus) = pair();
+            wait(async {
+                let mut calls = MessageStream::from(&bus);
+                let answers = async {
+                    let mut asked = 0;
+                    while let Some(Ok(call)) = calls.next().await {
+                        let to = call.header();
+                        if asked < failing {
+                            bus.reply_error(&to, "org.example.Busy", &"").await.unwrap();
+                        } else {
+                            bus.reply(&to, &":1.5").await.unwrap();
+                        }
+                        asked += 1;
+                    }
+                    panic!("the client hung up");
+                };
+                let heard = async {
+                    let on = [On::signal("/a", "b.C", "D")];
+                    let signals = required_signals(&client, "org.example", &on).await;
+                    assert_eq!(signals.is_ok(), signalled, "{failing} failed");
+                    if let Ok(mut signals) = signals {
+                        let signal = Message::signal("/a", "b.C", "D").sender(":1.5");
+                        bus.send(&signal.build(&()).unwrap()).await.unwrap();
+                        let next = or_late(testbus::CEILING, signals.next()).await.flatten();
+                        assert!(matches!(next, Some(Signal::Message(_))));
+                    }
+                };
+                futures_lite::future::or(heard, answers).await;
+            });
+        }
     }
 
     #[test]

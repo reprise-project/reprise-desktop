@@ -6,6 +6,7 @@
 //! withdraws its own open prompts ([`reprisebus::polkit::withdraw`]).
 
 use reprisebus::mutex::lock;
+use reprisebus::peer::HostOnly;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -569,7 +570,7 @@ async fn single_instance(served: &Served, iface: DismissalsIface) {
     match owned {
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {}
         Ok(zbus::fdo::RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => {
-            if reprisebus::polkit::host_owner(&conn, name).await.is_some() {
+            if let Ok(Some(_)) = HostOnly::default().owner_of(&conn, name).await {
                 log::info!("another reprise-polkit owns {name}; exiting");
                 std::process::exit(0);
             }

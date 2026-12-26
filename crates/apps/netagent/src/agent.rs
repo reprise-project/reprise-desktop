@@ -2100,7 +2100,7 @@ impl Agent {
         };
         // A sandboxed program may hold names of the form.
         let owners = (names.iter().map(|n| n.as_str()).filter(agent_name)).map(|name| async move {
-            let owner = reprisebus::netagent::host_owner_judged(bus, name, &self.host_only);
+            let owner = self.host_only.owner_of(bus, name);
             let owner = reprisebus::within(ASK_OTHERS, owner);
             owner.await.ok().flatten().map(|o| (name, o))
         });
@@ -2386,7 +2386,7 @@ fn take_name(bus: &zbus::Connection, name: &str, judge: &HostOnly) -> bool {
             return false;
         }
     }
-    let host = reprisebus::netagent::host_owner_judged(bus, name, judge);
+    let host = judge.owner_of(bus, name);
     if let Ok(Some(_)) = reprisebus::wait(host) {
         log::info!("another reprise-netagent owns {name}; exiting");
         return false;
