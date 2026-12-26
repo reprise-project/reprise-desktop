@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::search_cue;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
-use crate::text::{CaretBar, TextRenderer, highlight_by};
+use crate::text::{CaretBar, TextRenderer, highlight, highlight_by};
 use crate::textedit::{TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{Color, FontConfig, TextUnits};
 
@@ -231,34 +231,25 @@ pub fn field(
         let pen = pen + field_pen(text, query, first, size);
         let local = |r: Range<usize>| r.start.max(from) - from..r.end.max(from) - from;
         let x_of = |i: usize| pen + text.pen_at(shown, i.max(from) - from, false, size);
-        let runs = |r: Range<usize>, y: i32, h: i32| -> Vec<(Range<usize>, Rect)> {
-            let r = local(r);
+        let runs = |r: Range<usize>, y: i32, h: i32| -> Vec<Rect> {
             if r.is_empty() {
                 return Vec::new();
             }
             let boxes = text.selection_boxes(shown, r, false, size).into_iter();
             boxes
-                .map(|(part, x0, x1)| {
+                .map(|(_, x0, x1)| {
                     let (x0, x1) = (pen + x0, (pen + x1).min(clip.right()));
-                    (part, Rect::new(x0, y, x1 - x0, h).intersect(&clip))
+                    Rect::new(x0, y, x1 - x0, h).intersect(&clip)
                 })
                 .collect()
         };
         let scale = canvas.scale();
-        let hls: Vec<_> = match focused {
-            true => runs(edit.selection(), row.y, row.height),
-            false => Vec::new(),
-        };
-        let hls: Vec<_> = (hls.into_iter())
-            .map(|(sel, run)| {
-                text.highlight_on(run, shown, sel, pen, Some(y), clip, false, size, scale)
-                    .clear_of_ink(clip)
-            })
+        let sel = if focused { local(edit.selection()) } else { 0..0 };
+        let hls: Vec<_> = (runs(sel.clone(), row.y, row.height).into_iter())
+            .map(|run| highlight(run, sel.end == shown.len(), s, clip))
             .collect();
-        let cs = &style.colors;
-        // Filled under the text too, so the caret's bar reads it as ground, not ink.
-        for hl in &hls {
-            hl.fill(canvas, clip, cs.hilight);
+        for &hl in &hls {
+            canvas.fill_rect(hl, style.colors.hilight);
         }
         let ci = edit.caret().min(query.len()).max(from);
         let shift = g.len(cx) - g.len(at::TYPED_PEN);
@@ -270,15 +261,9 @@ pub fn field(
             CaretBar::ground_at(canvas, bar, dx, highlight_by(&hls, bar), clip)
         });
         let strong = style.pane_inks.strong;
-        text.draw_run(canvas, pen, y, clip, shown, false, strong, size);
-        for hl in &hls {
-            canvas.fill_rect(hl.rect, cs.hilight);
-            canvas.with_clip(hl.rect, |canvas| {
-                text.draw_run(canvas, pen, y, clip, shown, false, cs.hilight_text, size);
-            });
-            text.draw_overhang(canvas, hl, clip, cs.hilight_text);
-        }
-        for (_, ul) in composing.map_or(Vec::new(), |run| runs(run, y + s, s)) {
+        let at = (pen, Some(y));
+        text.draw_selected(canvas, at, clip, clip, shown, sel, false, (strong, lit), size);
+        for ul in composing.map_or(Vec::new(), |run| runs(local(run), y + s, s)) {
             canvas.fill_rect(ul, strong);
         }
         if let Some(placed) = placed {

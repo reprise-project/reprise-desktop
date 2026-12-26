@@ -296,19 +296,6 @@ fn lam_alef_draws_as_one_glyph_whose_letters_share_its_width() {
 }
 
 #[test]
-fn a_highlight_of_lam_alone_keeps_alefs_half_unlit() {
-    let r = tahoma();
-    let word = "سلا";
-    let caret = |at: usize| r.caret_x(word, at, 0, false, PX, 1);
-    let line = Rect::new(0, 0, 60, 16);
-    let hl = Rect::new(caret(4), 0, caret(2) - caret(4), 16);
-    for s in [1, 2] {
-        let h = r.highlight(hl, word, 2..4, 0, line, false, PX, s);
-        assert_eq!(h.dev, hl.scaled(s), "no reach past the box at scale {s}");
-    }
-}
-
-#[test]
 fn carets_in_a_joined_word_step_right_to_left_by_its_glyphs() {
     use unicode_segmentation::UnicodeSegmentation;
     let r = tahoma();

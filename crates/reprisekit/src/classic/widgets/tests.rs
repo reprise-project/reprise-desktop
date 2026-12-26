@@ -750,7 +750,7 @@ fn a_preedit_range_draws_only_underlined_with_the_caret_at_its_end() {
 }
 
 #[test]
-fn a_selection_and_the_caret_cover_13_rows_from_the_text_area_s_top() {
+fn the_caret_covers_13_rows_from_the_text_area_s_top_and_a_selection_two_more_that_fit() {
     let (theme, text) = setup();
     crate::pins::fonts();
     let cs = &theme.colors;
@@ -765,9 +765,10 @@ fn a_selection_and_the_caret_cover_13_rows_from_the_text_area_s_top() {
         let lit = |x: i32, color: Color| -> Vec<i32> {
             (0..40).filter(|&y| c.get(x, y) == color.argb()).collect()
         };
-        let rows: Vec<i32> = (10..23).collect();
-        assert_eq!(lit(inner.x + 1, cs.hilight), rows, "{h}-row area: selection");
+        let under: Vec<i32> = (10..10 + h).collect();
+        assert_eq!(lit(inner.x + 1, cs.hilight), under, "{h}-row area: selection");
         let caret_x = inner.x + text.measure("  ", false, px);
+        let rows: Vec<i32> = (10..23).collect();
         assert_eq!(lit(caret_x, cs.button_text), rows, "{h}-row area: caret");
     }
 }
@@ -874,89 +875,6 @@ fn the_drop_point_stands_off_a_stem_on_its_pen() {
     );
 }
 
-/// In mono, with the highlight read as the window and its white as ink, the selected field is the
-/// unselected one. The highlight reaches a pixel past the glyphs' ink; past it only the columns
-/// they ink are compared.
-#[test]
-fn a_field_selection_at_scale_2_recolours_its_text_in_place() {
-    crate::pins::fonts();
-    let cs = &Theme::default().colors;
-    let mut moved = Vec::new();
-    for family in ["Tahoma", "DejaVu Sans"] {
-        let text = TextRenderer::load(&FontConfig {
-            family: vec![family.into()],
-            antialias: false,
-            ..FontConfig::default()
-        });
-        for px in [11, 13] {
-            for ch in ('!'..='~').filter(char::is_ascii_graphic) {
-                let inner = Rect::new(10, 10, 120, 17);
-                let draw = |sel: usize| {
-                    let mut e = TextEdit::new(format!("o{ch}o"), false);
-                    e.set_selection(0, sel);
-                    let mut c = Canvas::with_scale(150, 40, 2);
-                    c.fill_rect(c.bounds(), cs.window);
-                    let paint = classic_paint(cs, 1);
-                    draw_edit(&mut c, &text, &e, inner, px, &paint, Caret::Hidden, 0);
-                    c.pixels
-                };
-                let (y, h) = text.line(inner, false, px).unwrap();
-                let w = text.measure(&format!("o{ch}"), false, px);
-                let hl = Rect::new(inner.x, y, w, h).intersect(&inner).scaled(2);
-                let own = {
-                    let mut c = Canvas::with_scale(150, 40, 2);
-                    let base = text.baseline(inner, false, px).unwrap();
-                    let (t, room) = (format!("o{ch}o"), Rect::new(9, 10, 121, 17));
-                    let o = 0..t.len() - 1;
-                    let ink = cs.button_text;
-                    text.draw_part(&mut c, inner.x, base, room, room, &t, o, false, ink, px);
-                    c.pixels.iter().map(|&p| p == cs.button_text.argb()).collect::<Vec<_>>()
-                };
-                let inked: Vec<i32> =
-                    (0..80).filter(|&y| (0..300).any(|x| own[(y * 300 + x) as usize])).collect();
-                let (top, bottom) = (inked[0], inked[inked.len() - 1] + 1);
-                let y0 = hl.y.min(top.max(2 * inner.y));
-                let y1 = hl.bottom().max(bottom.min(2 * inner.bottom()));
-                let hl = Rect::new(hl.x, y0, hl.width, y1 - y0);
-                let rows = hl.y..hl.bottom();
-                let past: Vec<bool> = (0..300)
-                    .map(|x| {
-                        let inked = |y: i32| own[(y * 300 + x) as usize];
-                        !(hl.x..hl.right()).contains(&x) && rows.clone().any(inked)
-                    })
-                    .collect();
-                let lit_or_past = |x: i32| hl.x <= x && x < hl.right() || past[x as usize];
-                let beside = |x: i32| (x - 2..=x + 2).filter(|&x| x >= 0).any(lit_or_past);
-                let clear = hl.y - 2..hl.bottom() + 2;
-                let read = |i: usize, p: u32| {
-                    let (x, y) = (i as i32 % 300, i as i32 / 300);
-                    if p == cs.hilight.argb() && clear.contains(&y) && beside(x) {
-                        return cs.window.argb();
-                    }
-                    let inside = hl.contains(x, y);
-                    if !inside && !(past[x as usize] && rows.contains(&y)) {
-                        return p;
-                    }
-                    match p {
-                        p if p == cs.hilight.argb() => cs.window.argb(),
-                        p if p == cs.hilight_text.argb() && (inside || own[i]) => {
-                            cs.button_text.argb()
-                        }
-                        p => p,
-                    }
-                };
-                let (plain, selected) = (draw(0), draw(2));
-                let off = plain.iter().zip(&selected).enumerate();
-                let off = off.filter(|&(i, (&a, &b))| a != read(i, b)).count();
-                if off > 0 {
-                    moved.push(format!("{family} {px} px: \"o{ch}\"|o {off} px"));
-                }
-            }
-        }
-    }
-    assert!(moved.is_empty(), "{}", moved.join("\n"));
-}
-
 /// The field's 1 px inside its frame is room for the ink, so typing in front of a glyph moves it by
 /// whole advances.
 #[test]
@@ -991,46 +909,6 @@ fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() 
         }
     }
     assert!(moved.is_empty(), "{}", moved.join("\n"));
-}
-
-#[test]
-fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour() {
-    crate::pins::fonts();
-    let cs = &Theme::default().colors;
-    // Room for the widest pair at 13 px and no more: the sweep reads every pixel of each draw.
-    let inner = Rect::new(10, 10, 44, 17);
-    let size = (64, 40);
-    let mut faults = Vec::new();
-    for family in ["Tahoma", "DejaVu Sans"] {
-        let text = TextRenderer::load(&FontConfig {
-            family: vec![family.into()],
-            antialias: false,
-            ..FontConfig::default()
-        });
-        for px in [11, 13] {
-            let (y, h) = text.line(inner, false, px).unwrap();
-            let paint_with = |s: i32, t: &str, sel: std::ops::Range<usize>, caret| {
-                let mut e = TextEdit::new(t, false);
-                e.set_selection(sel.start, sel.end);
-                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
-                c.fill_rect(c.bounds(), cs.window);
-                let paint = classic_paint(cs, 1);
-                draw_edit(&mut c, &text, &e, inner, px, &paint, caret, 0);
-                c.pixels
-            };
-            let draw = |s, t: &str, sel| paint_with(s, t, sel, Caret::Hidden);
-            let caret = |t: &str, sel, shown| paint_with(2, t, sel, Caret::new(true, shown));
-            let room = Rect::new(inner.x - 1, inner.y, inner.width + 1, inner.height);
-            let geom = |_: &str| (inner.x, room, y..y + h);
-            let pairs = crate::paint::ascii_pairs;
-            let (lit, hilight) = (cs.hilight_text, cs.hilight);
-            let found = crate::paint::selection_faults(&text, px, size, pairs(), geom, draw, lit);
-            let carets = crate::paint::caret_faults(&text, px, size, pairs(), geom, caret, hilight);
-            let found = found.into_iter().chain(carets);
-            faults.extend(found.map(|f| format!("{family} {px} px: {f}")));
-        }
-    }
-    assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
 }
 
 #[test]

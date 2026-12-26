@@ -1284,9 +1284,9 @@ fn a_mnemonic_underline_at_scale_2_moves_with_its_glyph() {
 #[test]
 fn a_smooth_glyphs_fringe_under_an_eighth_of_coverage_is_not_drawn_ink() {
     let glyph = |bitmap: Vec<u8>, smooth| Glyph {
-        width: bitmap.len(),
+        height: bitmap.len(),
         bitmap,
-        height: 1,
+        width: 1,
         left: 2,
         top: 0,
         advance: 4,
@@ -1294,8 +1294,8 @@ fn a_smooth_glyphs_fringe_under_an_eighth_of_coverage_is_not_drawn_ink() {
         colour: None,
         source: None,
     };
-    assert_eq!(glyph(vec![0x1f, 0xff, 0x20], true).drawn_span(), Some((3, 5)));
-    assert_eq!(glyph(vec![0x1f, 0xff, 0x5f], false).drawn_span(), Some((3, 4)));
+    assert_eq!(glyph(vec![0x1f, 0xff, 0x20], true).drawn_rows(), Some((1, 3)));
+    assert_eq!(glyph(vec![0x1f, 0xff, 0x5f], false).drawn_rows(), Some((1, 2)));
 }
 
 /// DejaVu Sans' hinted "s" is 7 px wide at 11 px but 11 px at 22, so glyphs drawn from doubled

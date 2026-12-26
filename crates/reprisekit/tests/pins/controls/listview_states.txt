@@ -6,7 +6,7 @@ Classic right column sorted down 79bcbbafe8d859d7 a9b39d62af41dfad
 Classic picked 21c94938d7894dff ea185e5e5692fd29
 Classic picked whole, no keyboard ddf362b822be01ef d9a4b5e560de5545
 Classic drop row, no keyboard d8ab5291af14c103 17447eab5fb8c155
-Classic rename b99100e35e50d48e d11eb80e7d50ccf1
+Classic rename ea41cbf918ffe4c7 3ba904a2ef6191a4
 Classic rename, inactive window 1f9e8bcdad464187 c88c05e57b352474
 Classic grouped 8dbed14616912a72 9095a6155a0d397d
 Classic scrolled sideways 5a00ee28a47c0732 73fff834455a8430
@@ -18,7 +18,7 @@ Classic dark right column sorted down 035be5247fedb652 33857f03a09b1a1d
 Classic dark picked 6232a6749c5c091a f27e16d61580deca
 Classic dark picked whole, no keyboard 6e0777c1f33fe3e6 65d14215ed28c54d
 Classic dark drop row, no keyboard 9c5b488d052787e5 1e728b4e0717265d
-Classic dark rename 1a1f39955cbec2e0 8716813c1bcb141f
+Classic dark rename 60ace11a1a64ad9d 9b4683f58eae90fe
 Classic dark rename, inactive window 2f1cbc57bcc138da a2c587ac9b1622f6
 Classic dark grouped 2aec45140bd5d6b9 9d06173ed6d1036d
 Classic dark scrolled sideways 04e1251a613c1e70 fc5c269e38af7fc8
@@ -30,7 +30,7 @@ Blue right column sorted down 615f9336a9a8c28a fa80293422d9cf9d
 Blue picked 6bf5fbc7327abb36 abfec531954b8f9f
 Blue picked whole, no keyboard 6cdf36338d724fba f344229c1e0421c5
 Blue drop row, no keyboard b2ac6b44e801dc80 659fe001985bc531
-Blue rename 2930b4175f2600b5 a0bcd9eabd091577
+Blue rename 6edef1bcc479a3fe c5c12da20b8255e0
 Blue rename, inactive window 4de8e9b9cf4731ca 4878e249e1b965bc
 Blue grouped bb802cbe16ad85af 4461909a11df55bd
 Blue scrolled sideways 6a1897d1d10e8a89 dc58f8ee2f717c7c
@@ -42,7 +42,7 @@ Glass right column sorted down c1b70c9e85df5a07 2f6660ff628241cd
 Glass picked abca23af19885da0 1bfd0dfcab464974
 Glass picked whole, no keyboard 82e2e594aae7abc2 4356a43f45426480
 Glass drop row, no keyboard 0918af3f599ad6b0 7fd44d51f98f7730
-Glass rename 29eaa9a2a7034b10 f9e94dd8d75771f7
+Glass rename 1050a95876c668c9 fb51903951bbda47
 Glass rename, inactive window 266f4c86aba3553b 798323de8102260b
 Glass grouped f94a8388395b9f14 978c4c9b43efb79a
 Glass scrolled sideways 5c7c9656cfc3f2b8 2e327e46fb39924a

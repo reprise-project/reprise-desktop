@@ -1,8 +1,8 @@
-Classic Regular 10 66d86d27ec015329 b91ecc94fb418704
-Classic Bold 24 fd20a5d1ebb1d288 780aad2a9a9eaeb0
-Blue Regular 10 78e67b03c49f1c44 23dcf657ec0ca287
-Blue Bold 24 5046dd08b3134929 3508abdc59e58459
-Glass Light Regular 10 96aedd1721f8a39e ac355848f792c975
-Glass Light Bold 24 9584885d1d18df29 635a0d2799eeca08
-Glass Dark Regular 10 cba5e15550fb8471 e8693cbe5c1a3381
-Glass Dark Bold 24 0a64784a02448bc0 89a84f824ad458f6
+Classic Regular 10 a40acf5a7ae9d084 dd918bdaa4414464
+Classic Bold 24 4f26fab1f69a2c55 76d5cc15370f0ad0
+Blue Regular 10 2b5386987c572d5b 40b27c9c222d78f7
+Blue Bold 24 f9f83d8ac3ee9ab6 d3b82abb7d64ccc9
+Glass Light Regular 10 96aedd1721f8a39e 39b0d4cbb1cf65d5
+Glass Light Bold 24 9584885d1d18df29 ff11a2c793daa304
+Glass Dark Regular 10 cba5e15550fb8471 527c886845cb8fcd
+Glass Dark Bold 24 0a64784a02448bc0 40f3768b101ae01e
