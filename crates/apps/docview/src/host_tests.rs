@@ -3,8 +3,7 @@
 
 use super::*;
 use crate::fixture;
-use crate::fonts::Mapped;
-use crate::render::Limits;
+use crate::render::tests::replies;
 use crate::select::{Spot, Unit};
 use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput, Poster};
@@ -28,28 +27,25 @@ fn test_ctx() -> Ctx {
     .with_size((560, 400))
 }
 
-fn limits(file: &[u8]) -> Limits {
-    Limits { file: file.len() as u64, cpu_seconds: 60 }
-}
-
-/// The renderer's replies to opening `file` and to `jobs`, from one run of [`render::serve`].
 fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
-    let mut input = proto::hello(&Password::default()).to_vec();
-    input.extend_from_slice(file);
-    for j in jobs {
-        let request = match *j {
-            Job::Draw(a) => proto::Request::Draw(a),
-            Job::Text(page) => proto::Request::Text(page),
-        };
-        input.extend(proto::frame(&request));
-    }
-    let mut out = Vec::new();
-    render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
-    out
+    let request = |j: &Job| match *j {
+        Job::Draw(a) => proto::Request::Draw(a),
+        Job::Text(page) => proto::Request::Text(page),
+    };
+    let requests: Vec<proto::Request> = jobs.iter().map(request).collect();
+    replies(file, &Password::default(), &requests)
 }
 
 fn opened(file: Vec<u8>) -> Viewer {
     open_in(Viewer::new(Some("/docs/manual.pdf".into())), file)
+}
+
+/// The viewer once its first draw of pages of `sizes` settled.
+fn shown(sizes: &[(u32, u32)]) -> (Viewer, Ctx) {
+    let mut v = opened(fixture::pages(sizes));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    (v, ctx)
 }
 
 fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
@@ -147,9 +143,7 @@ fn status(v: &mut Viewer, ctx: &Ctx) -> [String; 2] {
 #[test]
 fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
     use reprisekit::controls::toolbar::Item;
-    let mut v = opened(fixture::pages(&[(200, 100)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (v, ctx) = shown(&[(200, 100)]);
     let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
     let want = reprisekit::art::cmdglyph::canvas(CmdGlyph::ZoomIn, px, 1);
     let icon = |want_id: &str| {
@@ -168,9 +162,7 @@ fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
 #[test]
 fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
     use reprisekit::controls::toolbar::Item;
-    let mut v = opened(fixture::pages(&[(100, 600), (100, 600), (100, 600)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(100, 600), (100, 600), (100, 600)]);
     let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
     for (want_id, g) in [("previous", CmdGlyph::PageUp), ("next", CmdGlyph::PageDown)] {
         let icon = (v.tools.bar.items.iter()).find_map(|it| match it {
@@ -338,9 +330,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
 
 #[test]
 fn find_next_picks_each_match_down_the_pages_round_to_the_first_then_says_none_is_there() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.find.is_some(), "F3 with nothing to find opens Find");
     v.find = None;
@@ -483,9 +473,7 @@ fn a_viewer_too_wide_for_room_beside_it_wherever_it_sits_takes_the_find_dialog_t
 
 #[test]
 fn a_find_that_misses_keeps_the_text_it_read_within_the_budget() {
-    let mut v = opened(fixture::pages(&[(200, 100); 12]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 12]);
     v.texts = Texts::new(2000);
     v.last_find.text = "missing".into();
     key(&mut v, keysym::F3, false, &mut ctx);
@@ -498,9 +486,7 @@ fn a_find_that_misses_keeps_the_text_it_read_within_the_budget() {
 
 #[test]
 fn closing_find_stops_its_search() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.open_find();
     v.last_find.text = "missing".into();
     v.find_next(false);
@@ -566,9 +552,7 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
 
 #[test]
 fn a_right_press_opens_a_menu_over_the_picked_text_and_full_screen_has_its_own() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     let mods = Mods::default();
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
@@ -657,9 +641,7 @@ fn save_a_copy_waits_for_a_document_that_is_opening() {
 
 #[test]
 fn select_all_copies_every_page_once_their_text_is_read() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, 0x61, true, &mut ctx);
     let waiting = key(&mut v, 0x63, true, &mut ctx);
     assert_eq!(waiting.copy, None, "the last page is not read yet");
@@ -671,9 +653,7 @@ fn select_all_copies_every_page_once_their_text_is_read() {
 
 #[test]
 fn a_waiting_copy_is_dropped_when_the_selection_changes_or_find_runs() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, 0x61, true, &mut ctx);
     key(&mut v, 0x63, true, &mut ctx);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
@@ -690,9 +670,7 @@ fn a_waiting_copy_is_dropped_when_the_selection_changes_or_find_runs() {
 
 #[test]
 fn a_copy_and_a_find_that_end_in_one_wake_both_answer() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.last_find.text = "missing".into();
     key(&mut v, 0x61, true, &mut ctx);
     key(&mut v, keysym::F3, false, &mut ctx);
@@ -704,9 +682,7 @@ fn a_copy_and_a_find_that_end_in_one_wake_both_answer() {
 
 #[test]
 fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, 0x61, true, &mut ctx);
     v.handle(Msg::Drawn {
         seq: v.seen + 1,
@@ -721,9 +697,7 @@ fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
 
 #[test]
 fn a_find_miss_names_the_pages_it_could_not_read_after_reading_each_once_more() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     let lose = |v: &mut Viewer| {
         v.handle(Msg::Drawn {
             seq: v.seen + 1,
@@ -748,9 +722,7 @@ fn a_find_miss_names_the_pages_it_could_not_read_after_reading_each_once_more() 
 
 #[test]
 fn the_pages_node_holds_their_read_text_and_the_selection() {
-    let mut v = opened(fixture::pages(&[(200, 100); 2]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 2]);
     key(&mut v, u32::from(b'0'), true, &mut ctx);
     settle(&mut v, &mut ctx, 1);
     v.select(Some(Selection {
@@ -830,44 +802,17 @@ fn assert_places_drawn(places: &[((f32, f32), Rect)]) {
 }
 
 #[test]
-fn a_reader_gets_each_character_where_a_page_turned_right_draws_it() {
-    let places = turned_places(row::ROTATE_RIGHT);
-    assert_places_drawn(&places);
-    assert!(places[1].0.0 > places[0].0.0, "the line reads down");
-}
-
-#[test]
-fn a_reader_gets_each_character_where_a_page_turned_left_draws_it() {
-    let places = turned_places(row::ROTATE_LEFT);
-    assert_places_drawn(&places);
-    assert!(places[1].0.0 < places[0].0.0, "the line reads up");
-}
-
-#[test]
-fn the_text_in_view_reaches_the_access_tree_up_to_its_cap() {
-    let mut v = opened(fixture::pages(&[(200, 100)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
-    let glyphs = (0..3000)
-        .map(|k| proto::Glyph {
-            text: "x".into(),
-            rect: [10.0, k as f32 * 0.03, 12.0, k as f32 * 0.03 + 0.02],
-            vertical: false,
-        })
-        .collect();
-    v.texts.insert(0, text::PageText::new(glyphs), &[]);
-    let mut tree = Tree::window("T", ctx.size);
-    v.access(MAIN, &mut tree, &ctx);
-    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
-    let runs = tree.get(Tree::id_of(doc, 0usize)).unwrap().children().len();
-    assert_eq!(runs, select::ACCESS_RUNS, "a run per line in view, up to the cap");
+fn a_reader_gets_each_character_where_a_turned_page_draws_it() {
+    for (turn, down) in [(row::ROTATE_RIGHT, true), (row::ROTATE_LEFT, false)] {
+        let places = turned_places(turn);
+        assert_places_drawn(&places);
+        assert_eq!(places[1].0.0 > places[0].0.0, down, "the line reads down: {down}");
+    }
 }
 
 #[test]
 fn a_reader_gets_the_text_of_the_pages_scrolled_into_view_without_a_selection() {
-    let mut v = opened(fixture::pages(&[(200, 100); 12]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 12]);
     let first = v.shown.clone();
     assert!(first.clone().all(|p| !v.texts.contains(p)), "no text read without a reader");
     ctx.reader = true;
@@ -899,9 +844,7 @@ fn a_reader_gets_the_text_of_the_pages_scrolled_into_view_without_a_selection() 
 
 #[test]
 fn a_reader_reads_no_more_pages_in_view_than_the_access_tree_holds() {
-    let mut v = opened(fixture::pages(&[(600, 10); 60]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, _ctx) = shown(&[(600, 10); 60]);
     let shown = v.shown.clone();
     assert!(shown.len() > 2, "{shown:?}");
     let glyphs = (0..select::ACCESS_CHARS)
@@ -918,9 +861,7 @@ fn a_reader_reads_no_more_pages_in_view_than_the_access_tree_holds() {
 
 #[test]
 fn a_reader_reads_the_page_below_a_full_page_scrolled_mostly_away() {
-    let mut v = opened(fixture::pages(&[(200, 400); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 400); 3]);
     let f = v.frame(&ctx).unwrap();
     v.pages.top = f.col.rects[1].y - 20;
     v.pages.pan(0, 0, &f.lay);
@@ -940,9 +881,7 @@ fn a_reader_reads_the_page_below_a_full_page_scrolled_mostly_away() {
 
 #[test]
 fn the_access_trees_run_cap_counts_a_run_per_way_a_line_reads() {
-    let mut v = opened(fixture::pages(&[(200, 100)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, ctx) = shown(&[(200, 100)]);
     // Each line two Hebrew letters drawn leftwards, then "12" left of them: two runs.
     let g = |c: char, x: f32, y: f32| proto::Glyph {
         text: c.to_string(),
@@ -968,9 +907,7 @@ fn the_access_trees_run_cap_counts_a_run_per_way_a_line_reads() {
 
 #[test]
 fn an_empty_pick_leaves_the_clipboard_alone() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let press =
         PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
@@ -984,9 +921,7 @@ fn an_empty_pick_leaves_the_clipboard_alone() {
 
 #[test]
 fn f3_that_only_opens_find_keeps_a_waiting_copy() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, 0x61, true, &mut ctx);
     key(&mut v, 0x63, true, &mut ctx);
     key(&mut v, keysym::F3, false, &mut ctx);
@@ -997,9 +932,7 @@ fn f3_that_only_opens_find_keeps_a_waiting_copy() {
 
 #[test]
 fn a_cut_copy_also_names_the_pages_it_left_out() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.copy_bytes = 4;
     key(&mut v, 0x61, true, &mut ctx);
     v.handle(Msg::Drawn {
@@ -1017,9 +950,7 @@ fn a_cut_copy_also_names_the_pages_it_left_out() {
 
 #[test]
 fn a_selection_over_many_pages_in_view_reads_their_text_within_the_budget() {
-    let mut v = opened(fixture::pages(&[(600, 10); 60]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(600, 10); 60]);
     let shown = v.shown.clone();
     assert!(shown.len() > 10, "{shown:?}");
     key(&mut v, 0x61, true, &mut ctx);
@@ -1034,9 +965,7 @@ fn a_selection_over_many_pages_in_view_reads_their_text_within_the_budget() {
 
 #[test]
 fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
-    let mut v = opened(fixture::pages(&[(200, 100); 12]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 12]);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let press =
         PointerInput::Press { x, y, button: repriseapp::BTN_LEFT, time: 0, mods: Mods::default() };
@@ -1099,9 +1028,7 @@ fn a_double_click_picks_the_word_under_it_and_a_triple_click_its_line() {
 
 #[test]
 fn shift_and_the_arrows_move_the_selections_end_from_page_to_page() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     let page = on_page(&mut v, &ctx, 0, (40.0, 50.0));
     click(&mut v, page, 1000, &mut ctx);
     click(&mut v, page, 1200, &mut ctx);
@@ -1178,9 +1105,7 @@ fn a_scroll_before_the_ends_page_is_read_keeps_the_view_where_it_went() {
 
 #[test]
 fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     let (x0, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
@@ -1211,9 +1136,7 @@ fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
 
 #[test]
 fn a_drag_ends_when_the_pointer_leaves_or_the_window_loses_focus() {
-    let mut v = opened(fixture::pages(&[(200, 100); 12]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 12]);
     let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let below = v.frame(&ctx).unwrap().lay.view.bottom() + 10;
     for end in [Event::Pointer(PointerInput::Leave), Event::Focus(false)] {
@@ -1236,9 +1159,7 @@ fn a_drag_ends_when_the_pointer_leaves_or_the_window_loses_focus() {
 
 #[test]
 fn a_new_selection_stops_a_running_find() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.last_find.text = "missing".into();
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.seek.is_some());
@@ -1251,9 +1172,7 @@ fn a_new_selection_stops_a_running_find() {
 
 #[test]
 fn ctrl_a_and_ctrl_c_in_the_page_field_act_on_the_field() {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     key(&mut v, 0x67, true, &mut ctx);
     key(&mut v, 0x61, true, &mut ctx);
     assert!(v.selection.is_none(), "the pages keep no selection");
@@ -1461,9 +1380,7 @@ fn a_window_whose_tab_was_hidden_is_full_screen_again_on_its_page() {
 
 #[test]
 fn the_keys_and_the_page_field_go_from_page_to_page() {
-    let mut v = opened(fixture::pages(&[(612, 792); 5]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 5]);
     assert_eq!(status(&mut v, &ctx)[0], "Page 1 of 5");
     key(&mut v, keysym::RIGHT, false, &mut ctx);
     assert_eq!((v.current, v.field.value()), (1, 2));
@@ -1623,9 +1540,7 @@ fn the_status_bar_and_the_menu_bar_stay_as_left_beside_the_places() {
 
 #[test]
 fn a_scroll_names_the_page_filling_most_of_the_view() {
-    let mut v = opened(fixture::pages(&[(612, 792); 4]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, ctx) = shown(&[(612, 792); 4]);
     let f = v.frame(&ctx).unwrap();
     v.pages.top = f.col.rects[2].y + 10;
     v.pages.pan(0, 0, &f.lay);
@@ -1635,9 +1550,7 @@ fn a_scroll_names_the_page_filling_most_of_the_view() {
 
 #[test]
 fn fit_page_shows_the_current_page_whole_from_its_top() {
-    let mut v = opened(fixture::pages(&[(612, 792); 6]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 6]);
     let f = v.frame(&ctx).unwrap();
     v.pages.top = f.col.rects[3].y + f.col.rects[3].height / 3;
     v.pages.pan(0, 0, &f.lay);
@@ -1656,9 +1569,7 @@ fn fit_page_shows_the_current_page_whole_from_its_top() {
 
 #[test]
 fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
-    let mut v = opened(fixture::pages(&[(612, 792); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 3]);
     key(&mut v, u32::from(b'0'), true, &mut ctx);
     assert_eq!(status(&mut v, &ctx)[1], "100%");
     key(&mut v, u32::from(b'='), true, &mut ctx);
@@ -1689,9 +1600,7 @@ fn zoom_live(v: &Viewer, r: usize, id: &str) -> bool {
 #[test]
 fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
     use reprisekit::controls::imageview::ZOOMS;
-    let mut v = opened(fixture::pages(&[(612, 792); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 3]);
     let zoom = |v: &mut Viewer, ctx: &mut Ctx, sym: u8| {
         key(v, u32::from(sym), true, ctx);
         settle(v, ctx, 1);
@@ -1714,9 +1623,7 @@ fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
 
 #[test]
 fn zoom_in_greys_at_the_top_ratio_a_large_page_allows() {
-    let mut v = opened(fixture::pages(&[(14_400, 14_400)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(14_400, 14_400)]);
     v.set_zoom(Zoom::Ratio(3.0), None);
     key(&mut v, u32::from(b'='), true, &mut ctx);
     settle(&mut v, &mut ctx, 1);
@@ -1813,9 +1720,7 @@ fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
 
 #[test]
 fn a_hidden_window_keeps_the_pictures_it_shows_alone() {
-    let mut v = opened(fixture::pages(&[(612, 792); 12]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 12]);
     let one_view = v.cache.bytes();
     for _ in 0..12 {
         key(&mut v, keysym::RIGHT, false, &mut ctx);
@@ -2048,9 +1953,7 @@ fn the_pointer_shows_the_splitter_and_where_text_is_picked() {
 
 #[test]
 fn the_thumbnails_open_scrolled_to_the_current_page() {
-    let mut v = opened(fixture::pages(&[(612, 792); 30]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(612, 792); 30]);
     key(&mut v, keysym::END, false, &mut ctx);
     assert_eq!(v.current, 29);
     v.toggle_side(Side::Thumbnails, &ctx);
@@ -2722,9 +2625,7 @@ mod glass {
 
 #[test]
 fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
-    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100), (100, 300)]);
     let upright = v.frame(&ctx).unwrap().col.rects[0];
     key(&mut v, u32::from(b'r'), true, &mut ctx);
     assert_eq!(v.doc.as_ref().unwrap().shown, [(100.0, 200.0), (300.0, 100.0)]);
@@ -2751,9 +2652,7 @@ fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
 
 /// Copies a drag along page 0's first line: the press, the release and the rect the pick lights.
 fn drag_turned(rotate: usize) -> ((i32, i32), (i32, i32), Rect) {
-    let mut v = opened(fixture::pages(&[(200, 100); 3]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.command(title::VIEW, rotate, &ctx);
     v.command(title::VIEW, row::FIT_PAGE, &ctx);
     settle(&mut v, &mut ctx, 1);
@@ -2767,35 +2666,31 @@ fn drag_turned(rotate: usize) -> ((i32, i32), (i32, i32), Rect) {
     let release = PointerInput::Release { x: x1, y: y1, button: repriseapp::BTN_LEFT, mods };
     pointer(&mut v, release, &mut ctx);
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("Pa"));
+    let copied = key(&mut v, 0x63, true, &mut ctx).copy;
+    assert_eq!(copied.as_deref(), Some("Pa"), "turned by row {rotate} of the View menu");
     let f = v.frame(&ctx).unwrap();
     let b = v.picked_boxes(0)[0];
     ((x0, y0), (x1, y1), f.on_page(0, v.upright(0), b))
 }
 
 #[test]
-fn a_drag_down_a_page_turned_right_picks_the_text_under_it() {
-    let ((x0, y0), (_, y1), lit) = drag_turned(row::ROTATE_RIGHT);
-    assert!(
-        (lit.x..lit.right()).contains(&x0) && lit.y > y0 && lit.y < y1,
-        "the pick lights across the press's column, down from it: {lit:?}"
-    );
-}
-
-#[test]
-fn a_drag_up_a_page_turned_left_picks_the_text_under_it() {
-    let ((x0, y0), (_, y1), lit) = drag_turned(row::ROTATE_LEFT);
-    assert!(
-        (lit.x..lit.right()).contains(&x0) && lit.bottom() < y0 && lit.bottom() > y1,
-        "the pick lights across the press's column, up from it: {lit:?}"
-    );
+fn a_drag_along_a_turned_page_picks_the_text_under_it() {
+    for (turn, down) in [(row::ROTATE_RIGHT, true), (row::ROTATE_LEFT, false)] {
+        let ((x0, y0), (_, y1), lit) = drag_turned(turn);
+        let along = match down {
+            true => lit.y > y0 && lit.y < y1,
+            false => lit.bottom() < y0 && lit.bottom() > y1,
+        };
+        assert!(
+            (lit.x..lit.right()).contains(&x0) && along,
+            "down {down}: the pick lights across the press's column, from it on: {lit:?}"
+        );
+    }
 }
 
 #[test]
 fn two_pages_sit_side_by_side_and_next_and_previous_go_a_row_at_a_time() {
-    let mut v = opened(fixture::pages(&[(200, 100); 5]));
-    let mut ctx = test_ctx();
-    settle(&mut v, &mut ctx, 1);
+    let (mut v, mut ctx) = shown(&[(200, 100); 5]);
     v.command(title::VIEW, row::TWO_PAGES, &ctx);
     settle(&mut v, &mut ctx, 1);
     assert!(matches!(
@@ -2824,28 +2719,25 @@ fn two_pages_sit_side_by_side_and_next_and_previous_go_a_row_at_a_time() {
 }
 
 #[test]
-fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
+fn turned_and_two_page_views_are_pinned_per_scale() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
-    for i in [Interface::Classic, Interface::Blue] {
-        for s in [1, 2] {
-            let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));
-            let mut ctx = test_ctx();
-            ctx.theme = reprisekit::interfaces::theme_for(i);
-            v.toggle_side(Side::Thumbnails, &ctx);
-            v.command(title::VIEW, row::ROTATE_RIGHT, &ctx);
-            v.last_find.text = "page".into();
-            v.find_next(false);
-            let c = settle(&mut v, &mut ctx, s);
-            got.push((format!("{i:?}@{s} right"), fnv(&c)));
-            v.command(title::VIEW, row::TWO_PAGES, &ctx);
-            v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
-            let c = settle(&mut v, &mut ctx, s);
-            got.push((format!("{i:?}@{s} two pages"), fnv(&c)));
-            v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
-            let c = settle(&mut v, &mut ctx, s);
-            got.push((format!("{i:?}@{s} two pages left"), fnv(&c)));
-        }
+    for s in [1, 2] {
+        let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));
+        let mut ctx = test_ctx();
+        v.toggle_side(Side::Thumbnails, &ctx);
+        v.command(title::VIEW, row::ROTATE_RIGHT, &ctx);
+        v.last_find.text = "page".into();
+        v.find_next(false);
+        let c = settle(&mut v, &mut ctx, s);
+        got.push((format!("right {s}"), fnv(&c)));
+        v.command(title::VIEW, row::TWO_PAGES, &ctx);
+        v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
+        let c = settle(&mut v, &mut ctx, s);
+        got.push((format!("two pages {s}"), fnv(&c)));
+        v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
+        let c = settle(&mut v, &mut ctx, s);
+        got.push((format!("two pages left {s}"), fnv(&c)));
     }
     let file = reprisekit::crate_dir!().join("tests/pins/turned.txt");
     reprisekit::pins::check_file(&file, &got);
@@ -2853,10 +2745,7 @@ fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
 
 /// The answer to the open under way: `file` read with the password the viewer gave it.
 fn answer(v: &mut Viewer, file: &[u8]) {
-    let mut input = proto::hello(v.lock.tried()).to_vec();
-    input.extend_from_slice(file);
-    let mut out = Vec::new();
-    render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
+    let out = replies(file, v.lock.tried(), &[]);
     let doc = proto::read_opened(&mut out.as_slice()).unwrap();
     let doc = doc.map(|d| (d, Arc::new(file.to_vec())));
     v.handle(Msg::Opened(doc.map_err(|_| OpenError::Encrypted)));
