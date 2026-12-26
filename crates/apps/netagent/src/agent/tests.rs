@@ -2333,6 +2333,97 @@ fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
     drop(held);
 }
 
+/// NetworkManager's settings, whose first read by uuid is answered once `go` closes.
+struct Slow {
+    go: async_channel::Receiver<()>,
+    reads: Arc<AtomicU32>,
+}
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
+impl Slow {
+    fn list_connections(&self) -> Vec<OwnedObjectPath> {
+        Vec::new()
+    }
+
+    async fn get_connection_by_uuid(&self, _uuid: &str) -> Result<OwnedObjectPath, SettingsError> {
+        let _ = self.go.recv().await;
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(OwnedObjectPath::try_from(CONNECTION).unwrap())
+    }
+}
+
+#[test]
+fn many_profiles_added_or_removed_at_once_are_read_without_a_stall_and_pruned_together() {
+    const MANY: u32 = 200;
+    let w = world_with(Some(State::default()));
+    let profile = |i: u32| format!("{SETTINGS_PATH}/{i}");
+    for i in 0..MANY {
+        let shared = with_uuid(owned(None), &format!("u-{i}"));
+        zbus::block_on(serve(&w.nm, profile(i), Plain(Arc::new(Mutex::new(shared)))));
+    }
+    let (go, held) = async_channel::bounded::<()>(1);
+    let reads = Arc::new(AtomicU32::new(0));
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, Slow { go: held, reads: reads.clone() }));
+    let (conn, shared) = (w._agent.clone(), w.expected.clone());
+    let (scanned, first_scan) = async_channel::bounded::<()>(1);
+    std::thread::spawn(move || {
+        zbus::block_on(follow_shared(&conn, (&shared, None), "ann", scanned));
+    });
+    let _ = first_scan.recv_blocking();
+    let say = |member, of: std::ops::Range<u32>| {
+        for i in of {
+            let path = OwnedObjectPath::try_from(profile(i)).unwrap();
+            let sent = w.nm.emit_signal(None::<()>, SETTINGS_PATH, SETTINGS_MANAGER, member, &path);
+            zbus::block_on(sent).unwrap();
+        }
+    };
+    let marked = |n: u32| {
+        reprisebus::testbus::until("every profile is marked", || {
+            lock(&w.expected).shared_marks().len() == n as usize
+        });
+    };
+    say("NewConnection", 0..MANY - 1);
+    marked(MANY - 1);
+    say("ConnectionRemoved", 0..MANY - 1);
+    // Its mark comes after every removal is handled, but for the last prune.
+    say("NewConnection", MANY - 1..MANY);
+    drop(go);
+    marked(MANY);
+    let reads = reads.load(Ordering::Relaxed);
+    assert!(reads < 10 * MANY, "{reads} reads for {MANY} removals");
+}
+
+#[test]
+fn a_restarted_networkmanagers_hidden_profile_is_marked_once_it_is_given_to_this_user() {
+    let w = world_with(Some(State::default()));
+    let hiding = |nm: &zbus::Connection| {
+        zbus::block_on(serve(nm, SETTINGS_PATH, ByUuid));
+        zbus::block_on(serve(nm, CONNECTION, HiddenProfile));
+    };
+    hiding(&w.nm);
+    let (conn, shared) = (w._agent.clone(), w.expected.clone());
+    let (scanned, first_scan) = async_channel::bounded::<()>(1);
+    std::thread::spawn(move || {
+        zbus::block_on(follow_shared(&conn, (&shared, None), "ann", scanned));
+    });
+    let _ = first_scan.recv_blocking();
+    zbus::block_on(w.nm.release_name(NM)).unwrap();
+    let nm = zbus::block_on(connect(&w._bus.1));
+    hiding(&nm);
+    zbus::block_on(nm.request_name(NM)).unwrap();
+    let name = nm.unique_name().unwrap().to_string();
+    reprisebus::testbus::until("the hidden profile is noted", || {
+        lock(&w.expected).was_hidden(&name, CONNECTION)
+    });
+    let removed = nm.object_server().remove::<HiddenProfile, _>(CONNECTION);
+    assert!(zbus::block_on(removed).unwrap());
+    let _saved = saved_on(&nm, anns(owned(None)), Fake::default());
+    zbus::block_on(nm.emit_signal(None::<()>, CONNECTION, SETTINGS_IFACE, "Updated", &())).unwrap();
+    reprisebus::testbus::until("the profile is marked", || {
+        lock(&w.expected).shared_marks() == ["u-1"]
+    });
+}
+
 #[test]
 fn a_profile_seen_shared_in_a_request_keeps_no_merged_key_once_it_is_this_users() {
     let w = world_with(Some(State::default()));
