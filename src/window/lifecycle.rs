@@ -66,6 +66,10 @@ impl State {
         scene.set_input(dim, Input::Passthrough);
         scene.set_in_pictures(dim, false);
         scene.set_enabled(dim, false);
+        let sandbox_app = match &kind {
+            Kind::Xdg(_) => crate::sandbox::client_sandbox_app(&wl),
+            Kind::X11(_) => None,
+        };
         self.windows.push(Window {
             id,
             seq: crate::taskbar::next_seq(),
@@ -183,7 +187,7 @@ impl State {
             tab_leader: None,
             x11_pid: None,
             x11_pidfd: None,
-            x11_sandbox: None,
+            sandbox_app,
             x11_startup: None,
             x11_startup_refused: false,
             client_shadow: Default::default(),

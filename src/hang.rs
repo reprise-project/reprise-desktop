@@ -493,11 +493,10 @@ impl State {
 
     /// Only a window asked to close gets End Program, once per close.
     fn offer_end(&mut self, w: WindowId) {
-        let Some((title, app_id)) =
-            self.win(w).filter(|x| x.mapped).map(|x| (x.title(), x.app_id()))
-        else {
+        let Some(win) = self.win(w).filter(|x| x.mapped) else {
             return;
         };
+        let (title, app_id) = (win.title(), win.entry_app(&self.app_index));
         let h = self.window_hang(w);
         if !h.close_asked {
             return;
@@ -620,7 +619,7 @@ impl State {
                     .and_then(|p| u32::try_from(p).ok());
                 reprisebus::tray::AppWindow {
                     id: w.id.raw(),
-                    app_id: w.app_id(),
+                    app_id: w.entry_app(&self.app_index),
                     pid: pid.unwrap_or(0),
                     title: w.title(),
                     button: self.has_task_button(w),

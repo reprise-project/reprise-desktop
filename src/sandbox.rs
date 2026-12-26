@@ -3,6 +3,7 @@
 
 use reprisebus::peer::{Placement, placement};
 use reprisebus::pidfd;
+use reprisefs::apps::AppId;
 use reprisefs::dropdata::Mark;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -163,6 +164,11 @@ impl ClientSandbox {
             .or_else(|| self.app_id.clone().filter(|_| self.process == Process::Flatpak))
     }
 
+    /// Its Flatpak app id or snap `<snap>_<app>`.
+    fn own_app(&self) -> Option<String> {
+        self.context_flatpak_app().or_else(|| self.app_id.clone())
+    }
+
     /// The app id the document portal lends it documents under: a snap's is `snap.<instance name>`.
     pub fn portal_app(&self) -> Option<String> {
         if let Some(app) = self.flatpak_app() {
@@ -275,8 +281,23 @@ pub fn x11_sandbox_app(
     pidfd: std::os::fd::BorrowedFd<'_>,
     pid: i32,
     proc: &std::path::Path,
-) -> Option<reprisefs::apps::AppId> {
-    reprisefs::apps::AppId::new(&reprisebus::peer::unit_app(pidfd, pid, proc)?)
+) -> Option<AppId> {
+    AppId::new(&reprisebus::peer::unit_app(pidfd, pid, proc)?)
+}
+
+/// [`x11_sandbox_app`] for the Wayland client that made `resource`.
+pub fn client_sandbox_app(resource: &impl Resource) -> Option<AppId> {
+    AppId::new(&resource.client()?.get_data::<ClientState>()?.sandbox.own_app()?)
+}
+
+/// Whether sandbox app `app` installed `entry`: Flatpak takes only files that start with the app
+/// id, snapd names them `<snap>_*`. It grants nothing; [`may_claim`] is stricter.
+pub fn brought(app: &AppId, entry: &reprisefs::apps::DesktopId) -> bool {
+    // A Flatpak id holds dots and may hold a `_`; a snap's holds no dot.
+    let snap = app.as_str().rsplit_once('_').filter(|_| !app.as_str().contains('.'));
+    let (own, sep) = snap.map_or((app.as_str(), '.'), |(snap, _)| (snap, '_'));
+    let rest = entry.stem().strip_prefix(own);
+    rest.is_some_and(|r| r.starts_with(sep) || (r.is_empty() && sep == '.'))
 }
 
 /// A fresh `proc` under the harness scratch where this process runs in the user manager's unit
@@ -455,9 +476,7 @@ pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) 
     if !sandbox.sandboxed() {
         return true;
     }
-    (sandbox.context_flatpak_app())
-        .or_else(|| sandbox.app_id.clone())
-        .is_some_and(|id| names(&id, app))
+    sandbox.own_app().is_some_and(|id| names(&id, app))
 }
 
 /// [`may_claim`] without the pass it gives a window from outside a sandbox.
@@ -491,7 +510,7 @@ fn x11_claims(pid: Option<i32>, app: &reprisefs::apps::DesktopId, proc: &std::pa
 }
 
 fn names(id: &str, app: &reprisefs::apps::DesktopId) -> bool {
-    reprisefs::apps::AppId::new(id).is_some_and(|id| app.matches_app_id(&id))
+    AppId::new(id).is_some_and(|id| app.matches_app_id(&id))
 }
 
 pub fn resource_sandboxed(resource: &impl Resource) -> bool {
@@ -526,6 +545,22 @@ mod tests {
             pid: None,
             pidfd: None,
             comm: None,
+        }
+    }
+
+    #[test]
+    fn a_sandbox_brought_the_entries_named_after_it() {
+        for (app, entry, ours) in [
+            ("org.example.Office", "org.example.Office.desktop", true),
+            ("org.example.Office", "org.example.Office.writer.desktop", true),
+            ("org.example.Office", "org.example.Officer.desktop", false),
+            ("org.example.My_App", "org.example.My_App.desktop", true),
+            ("org.example.My_App", "org.example.My_Other.desktop", false),
+            ("giraffe_giraffe", "giraffe_tools.desktop", true),
+            ("giraffe_giraffe", "giraffe.desktop", false),
+        ] {
+            let named = brought(&AppId::new(app).unwrap(), &entry.parse().unwrap());
+            assert_eq!(named, ours, "{app}: {entry}");
         }
     }
 

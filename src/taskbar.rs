@@ -127,9 +127,8 @@ pub fn group_below(shape: &TaskbarShape) -> i32 {
     shape.text.len(GROUP_BELOW)
 }
 
-/// The window indices behind each button. `apps[i]` is window `i`'s group key (its app id); a group
-/// takes its first window's place. `single_min` is the least width a button may get in `avail`
-/// before `WhenFull` groups.
+/// The window indices behind each button. `apps[i]` is window `i`'s `Window::entry_app`; below
+/// `single_min` for a button in `avail`, `WhenFull` groups.
 pub fn plan_buttons(
     apps: &[String],
     avail: i32,
@@ -1002,22 +1001,6 @@ pub fn task_title(index: &[reprisefs::apps::AppEntry], win: &crate::window::Wind
         true => group_name(index, &win.entry_app(index)),
         false => title,
     })
-}
-
-/// The entry `windows`, all of one class, share ([`crate::window::Window::entry_app`]), else the
-/// class, as for two sandboxed games of one engine.
-pub fn group_app<'a>(
-    index: &[reprisefs::apps::AppEntry],
-    mut windows: impl Iterator<Item = &'a crate::window::Window>,
-) -> String {
-    let Some(first) = windows.next() else {
-        return String::new();
-    };
-    let app = first.entry_app(index);
-    match windows.all(|w| w.entry_app(index) == app) {
-        true => app,
-        false => first.app_id(),
-    }
 }
 
 /// The Name of its desktop entry, else the id's last dotted segment, else `Window`.

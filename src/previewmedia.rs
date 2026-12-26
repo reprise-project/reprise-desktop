@@ -106,7 +106,7 @@ fn picked<'a>(state: &'a State, windows: &[WindowId]) -> Vec<Option<(&'a str, &'
     let pid = |w| state.client_pid(w).and_then(|p| u32::try_from(p).ok());
     let shown: Vec<u32> = state.windows.iter().filter_map(|w| pid(w.id)).collect();
     let player = |w: WindowId| {
-        let app = state.win(w)?.app_id();
+        let app = state.win(w)?.entry_app(&state.app_index);
         let keys = crate::launcherentry::app_keys(&app, None, &state.app_index);
         pick(players, pid(w), &keys, |p| shown.contains(&p))
     };

@@ -167,10 +167,8 @@ impl State {
                 let commands = (pins.iter()).map(|p| p.entry.action.program_command(terminal));
                 let runs = (self.bar_shared.pin_apps)
                     .of(commands, |c| crate::spawn::command_app(c, index));
-                let pin_of = (windows.iter())
-                    .map(|&id| {
-                        let win = self.windows.iter().find(|w| w.id == id);
-                        let a = &win.map(|w| w.entry_app(index)).unwrap_or_default();
+                let pin_of = (apps.iter())
+                    .map(|a| {
                         let id = reprisefs::apps::entry_named(index, a);
                         let file = id.map(|e| e.id.as_str());
                         crate::taskbar::pin_for(pins, a, file)
@@ -290,9 +288,7 @@ impl State {
                     let title = win(group[0]).map(|w| crate::taskbar::task_title(index, w));
                     (title.unwrap_or_default(), 0)
                 } else {
-                    let windows = group.iter().filter_map(|&i| win(i));
-                    let app = crate::taskbar::group_app(index, windows);
-                    let name = crate::taskbar::group_name(index, &app);
+                    let name = crate::taskbar::group_name(index, &apps[group[0]]);
                     crate::taskbar::group_title(&name, group.len())
                 };
                 TaskEntry {
@@ -374,8 +370,8 @@ impl State {
                 s.windows.iter().find_map(|id| {
                     let w = self.windows.iter().find(|w| w.id == *id)?;
                     let entries = &self.launcher_entries;
-                    entries
-                        .progress(pid(w.id), &w.app_id(), &self.app_index, |p| owners.contains(&p))
+                    let app = w.entry_app(&self.app_index);
+                    entries.progress(pid(w.id), &app, &self.app_index, |p| owners.contains(&p))
                 })
             })
             .collect();

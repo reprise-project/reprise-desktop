@@ -27,8 +27,8 @@ impl State {
                 self.quicklaunch.get(k).map(|q| (q.name(&self.app_index), false))
             }
             [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
-            many => {
-                let app = crate::taskbar::group_app(&self.app_index, many.iter().copied());
+            many @ [first, ..] => {
+                let app = first.entry_app(&self.app_index);
                 let name = crate::taskbar::group_name(&self.app_index, &app);
                 let active = many.iter().any(|w| live(w));
                 Some((crate::taskbar::group_title(&name, many.len()).0, active))
@@ -49,7 +49,7 @@ impl State {
         }
         let app = (bar.slots.get(i)?.windows.first())
             .and_then(|&w| self.win(w))
-            .map_or_else(String::new, |w| w.app_id());
+            .map_or_else(String::new, |w| w.entry_app(&self.app_index));
         self.task_badge(&app, bar.slots.get(i).and_then(|s| s.pin))
     }
 

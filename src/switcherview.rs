@@ -250,12 +250,11 @@ impl State {
 
     /// The focused window first; empty when its app id is empty.
     pub fn app_switch_entries(&self) -> Vec<Entry> {
-        let Some(app) =
-            (self.focused.and_then(|w| self.win(w))).map(|w| w.app_id()).filter(|a| !a.is_empty())
-        else {
+        let app = |w| self.win(w).map(|x| x.entry_app(&self.app_index));
+        let Some(focused) = self.focused.and_then(app).filter(|a| !a.is_empty()) else {
             return Vec::new();
         };
-        let same = |w| self.win(w).is_some_and(|x| x.app_id() == app);
+        let same = |w| app(w).as_ref() == Some(&focused);
         (self.switch_entries().into_iter())
             .filter(|e| matches!(*e, Entry::Window(w) if same(w)))
             .collect()

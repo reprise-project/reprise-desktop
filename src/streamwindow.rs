@@ -69,7 +69,7 @@ mod tests {
         let text =
             format!("[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\nIcon={icon}\n");
         h.state.app_index = vec![reprisefs::apps::parse_desktop(&text, &id).unwrap()];
-        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        h.state.win_mut(w).unwrap().sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
         let got = window_icon(&mut h.state, &[], "Level 3");
         assert!(matches!(got, Some(WindowIcon::Named(n)) if n == icon));
     }

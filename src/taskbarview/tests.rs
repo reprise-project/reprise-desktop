@@ -1372,7 +1372,7 @@ fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
         |h: &crate::harness::Harness| h.state.task_button_name(&h.state.bars[0], i).unwrap().0;
     assert_eq!(name(&h), "app (2)");
     for w in [a.id, b.id] {
-        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        h.state.win_mut(w).unwrap().sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
     }
     assert_eq!(name(&h), "Giraffe (2)");
     let (target, button) = h.state.jump_target_of(a.id).unwrap();
@@ -1383,10 +1383,12 @@ fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
     let hippo = "hippo_hippo.desktop".parse().unwrap();
     let text = "[Desktop Entry]\nType=Application\nName=Hippo\nExec=hippo\n";
     (h.state.app_index).push(reprisefs::apps::parse_desktop(text, &hippo).unwrap());
-    h.state.win_mut(b.id).unwrap().x11_sandbox = reprisefs::apps::AppId::new("hippo_hippo");
-    assert_eq!(name(&h), "app (2)", "two programs of one class");
-    let (target, _) = h.state.jump_target_of(a.id).unwrap();
-    assert_eq!((target.name.as_str(), target.entry), ("app", None));
+    h.state.win_mut(b.id).unwrap().sandbox_app = reprisefs::apps::AppId::new("hippo_hippo");
+    h.state.redraw_taskbars();
+    for (w, name) in [(a.id, "Giraffe"), (b.id, "Hippo")] {
+        let (target, _) = h.state.jump_target_of(w).unwrap();
+        assert_eq!((target.name.as_str(), target.windows), (name, vec![w]), "one class, two apps");
+    }
 }
 
 #[test]
@@ -1413,7 +1415,6 @@ fn a_sandboxed_x11_program_runs_on_its_pins_button() {
     let app = reprisefs::apps::parse_desktop(text, &id).unwrap();
     h.state.app_index = vec![app];
     h.state.quicklaunch = vec![crate::harness::pinned("giraffe_giraffe.desktop", text)];
-    // One class, so they share a button; only the second is Giraffe's.
     let other = h.map_toplevel(&mut c, "love", 300, 200).id;
     let game = h.map_toplevel(&mut c, "love", 300, 200).id;
     h.state.finish_window_anims();
@@ -1426,10 +1427,37 @@ fn a_sandboxed_x11_program_runs_on_its_pins_button() {
     };
     let idle: Vec<WindowId> = Vec::new();
     assert_eq!(pinned(&mut h), [idle], "the class alone names no pin");
-    h.state.win_mut(game).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
-    assert_eq!(pinned(&mut h), [vec![other, game]], "no idle button beside");
-    h.state.win_mut(other).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+    h.state.win_mut(game).unwrap().sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
+    assert_eq!(pinned(&mut h), [vec![game]], "no idle button beside");
+    h.state.win_mut(other).unwrap().sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
     assert_eq!(pinned(&mut h), [vec![other, game]]);
+}
+
+#[test]
+fn a_sandboxed_window_takes_no_other_programs_name_pin_or_button() {
+    let (mut h, _c, _one, _two) = pager_desk("glass", true);
+    let app = |id: &str, name: &str| crate::harness::app(id, name, "x");
+    let vault = "[Desktop Entry]\nType=Application\nName=Vault\nExec=vault\n";
+    h.state.app_index = vec![
+        app("vault.desktop", "Vault"),
+        app("org.example.Office.desktop", "Office"),
+        app("org.example.Office.writer.desktop", "Writer"),
+    ];
+    h.state.quicklaunch = vec![crate::harness::pinned("vault.desktop", vault)];
+    let mut flatpak = h.connect_in_flatpak("org.example.Office");
+    let mut host = h.connect();
+    let shown = |h: &mut crate::harness::Harness, c: &mut _, app_id: &str| {
+        let w = h.map_titled(c, app_id, "", (300, 200)).id;
+        h.state.finish_window_anims();
+        h.state.redraw_taskbars();
+        let bar = &h.state.bars[0];
+        let i = bar.slots.iter().position(|s| s.windows.contains(&w)).expect("its button");
+        (h.state.task_button_name(bar, i).unwrap().0, bar.slots[i].pin)
+    };
+    assert_eq!(shown(&mut h, &mut flatpak, "org.example.Office.writer"), ("Writer".into(), None));
+    assert_eq!(shown(&mut h, &mut flatpak, "vault"), ("Office".into(), None), "another's app id");
+    assert_eq!(shown(&mut h, &mut host, "vault"), ("Vault".into(), Some(0)));
+    assert_eq!(shown(&mut h, &mut flatpak, "soffice").0, "Office (2)", "an app id with no entry");
 }
 
 #[test]
