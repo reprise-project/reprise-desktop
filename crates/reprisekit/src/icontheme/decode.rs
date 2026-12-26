@@ -1,6 +1,7 @@
 use crate::icon::{centred, premultiply};
 use crate::raster::{Canvas, grown_size};
 use std::borrow::Cow;
+use std::io::{BufRead, Seek};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,9 +34,7 @@ pub fn png_to_canvas_resampled(
     max_side: u32,
     size: impl FnOnce(u32, u32) -> (u32, u32),
 ) -> Result<Canvas, String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| format!("bad png header: {e}"))?;
+    let reader = png_reader(std::io::Cursor::new(bytes))?;
     let (sw, sh) = (reader.info().width, reader.info().height);
     if sw == 0 || sh == 0 || sw > max_side || sh > max_side {
         return Err(format!("refusing a {sw}x{sh} png"));
@@ -46,6 +45,25 @@ pub fn png_to_canvas_resampled(
         drop(reader);
         return Ok(png_to_canvas(bytes, max_side.min(MAX_ICON_DIMENSION))?.resample_box(w, h));
     }
+    shrunk(reader, (w, h))
+}
+
+/// The same of a file read as it decodes, for one that is not interlaced; `size` is within its own.
+pub fn png_file_resampled(file: impl BufRead + Seek, size: (u32, u32)) -> Result<Canvas, String> {
+    shrunk(png_reader(file)?, size)
+}
+
+fn png_reader<R: BufRead + Seek>(file: R) -> Result<png::Reader<R>, String> {
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    decoder.read_info().map_err(|e| format!("bad png header: {e}"))
+}
+
+fn shrunk(
+    mut reader: png::Reader<impl BufRead + Seek>,
+    (w, h): (u32, u32),
+) -> Result<Canvas, String> {
+    let (sw, sh) = (reader.info().width, reader.info().height);
     let (color, _) = reader.output_color_type();
     let mut out = Canvas::new(w, h);
     // Row `y` averages source rows as `resample_box` splits them; `h <= sh` keeps each band at
