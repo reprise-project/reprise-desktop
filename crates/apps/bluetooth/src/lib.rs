@@ -28,11 +28,13 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
+use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, dialog_key, sheet_dialog_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, Caption, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Caption, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply,
+    WinId,
 };
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
@@ -40,7 +42,8 @@ use reprisefs::program::{Asked, Confirm, Question, RunButton};
 use reprisefs::props::Opening;
 use reprisekit::access::Tree;
 
-use reprisekit::controls::{form, propsheet, wizard};
+use reprisekit::controls::hosted::Hosted;
+use reprisekit::controls::{editmenu, form, propsheet, wizard};
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -79,6 +82,7 @@ struct BtApp {
     pair: Option<pairdlg::PairDialog>,
     pair_queue: VecDeque<bz::AgentRequest>,
     asking: Asks<Ask>,
+    menu: Option<Popup<devices::Outcome>>,
     error: NoticeBox,
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
@@ -121,6 +125,7 @@ impl BtApp {
             pair: None,
             pair_queue: VecDeque::new(),
             asking: Asks::default(),
+            menu: None,
             error: NoticeBox::default(),
             offer: None,
             offer_queue: VecDeque::new(),
@@ -608,6 +613,14 @@ impl BtApp {
                 self.devices.list_focus = false;
                 None
             }
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. })
+                if on_list(*x, *y) =>
+            {
+                Some(match self.devices.list_pick(*x, *y, cm) {
+                    true => self.open_row_menu((*x, *y), ctx, false),
+                    false => devices::Outcome::None,
+                })
+            }
             Event::Pointer(PointerInput::Motion { y, .. }) => {
                 self.devices.list.drag(list, *y, cm).then_some(devices::Outcome::Redraw)
             }
@@ -627,6 +640,10 @@ impl BtApp {
                 if !self.devices.list_focus {
                     return None;
                 }
+                if editmenu::opens(k.sym, k.mods.shift) {
+                    let at = self.devices.list.menu_anchor(list, cm);
+                    return Some(self.open_row_menu(at, ctx, true));
+                }
                 match dialog_key(k)? {
                     form::Key::Tab { .. } => {
                         self.devices.list_focus = false;
@@ -637,6 +654,16 @@ impl BtApp {
             }
             _ => None,
         }
+    }
+
+    fn open_row_menu(
+        &mut self,
+        (x, y): (i32, i32),
+        ctx: &Ctx,
+        by_keyboard: bool,
+    ) -> devices::Outcome {
+        self.menu = Popup::open(self.devices.row_menu(), x, y, ctx, by_keyboard);
+        devices::Outcome::Redraw
     }
 
     fn devices_list_light(&mut self, ev: &Event, ctx: &Ctx) -> bool {
@@ -666,6 +693,12 @@ impl BtApp {
     }
 
     fn main_event_inner(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        match ctxmenu::event(&mut self.menu, &ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return *reply,
+            Menu::Closed => return Reply::redraw(),
+            Menu::Chosen(out) => return self.outcome(out),
+        }
         let out = match ev {
             Event::CloseRequest => self.devices.event(propsheet::Event::Cancel),
             Event::Blink => {
@@ -684,6 +717,10 @@ impl BtApp {
                 }
             },
         };
+        self.outcome(out)
+    }
+
+    fn outcome(&mut self, out: devices::Outcome) -> Reply {
         match out {
             devices::Outcome::None => Reply::none(),
             devices::Outcome::Redraw => Reply::redraw(),
@@ -1172,6 +1209,13 @@ impl repriseapp::Extended for BtApp {
         self.leave();
     }
 
+    fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        if win == repriseapp::MAIN && self.menu.is_some() {
+            return Some(Box::new(&mut self.menu));
+        }
+        repriseapp::reader_popup(self, win, ctx)
+    }
+
     fn hidden(&self) -> bool {
         self.hidden
     }
@@ -1203,7 +1247,13 @@ impl repriseapp::Extended for BtApp {
                     b.access(tree, &ctx.text, &forms);
                 }
             }
-            _ => self.devices.access(tree, ctx),
+            _ => {
+                self.devices.access(tree, ctx);
+                if let Some(m) = &self.menu {
+                    let menu = m.access(tree, reprisekit::access::ROOT);
+                    tree.set_focus(menu);
+                }
+            }
         }
     }
 
@@ -1245,6 +1295,7 @@ mod tests {
     use crate::bz::{Adapter, Ask, Device, Kind};
     use repriseapp::Extended;
     use repriseapp::{KeyInput, MAIN};
+    use reprisekit::controls::tilelist;
     use reprisekit::textedit::EditKey;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::FontConfig;
@@ -1817,6 +1868,27 @@ mod tests {
     }
 
     #[test]
+    fn a_device_s_menu_connects_it_and_opens_its_properties() {
+        let (mut a, rx) = wired();
+        let mut ctx = test_ctx();
+        let lay = tilelist::layout(&a.devices.list, a.devices.list_rect(), &ctx.theme.controls());
+        let row = lay.slots.last().unwrap().rect;
+        let mods = repriseapp::Mods::default();
+        let press =
+            PointerInput::Press { x: row.x + 9, y: row.y + 9, button: BTN_RIGHT, time: 0, mods };
+        a.event(repriseapp::MAIN, Event::Pointer(press), &mut ctx);
+        assert!(a.menu.is_some());
+        a.event(repriseapp::MAIN, key(keysym::DOWN, false), &mut ctx);
+        a.event(repriseapp::MAIN, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!(connects(&rx), 1);
+
+        a.event(repriseapp::MAIN, key(keysym::MENU, false), &mut ctx);
+        a.event(repriseapp::MAIN, key(keysym::END, false), &mut ctx);
+        a.event(repriseapp::MAIN, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"), "the last row");
+    }
+
+    #[test]
     fn a_vanished_device_closes_its_remove_box() {
         let mut a = app();
         a.snapshot_in(snap(true));
@@ -1887,7 +1959,6 @@ mod tests {
 
     #[test]
     fn the_devices_lists_arrow_goes_cold_after_press_release_and_leave() {
-        use reprisekit::controls::tilelist;
         use reprisekit::pointer::Interaction;
         let mut a = app();
         let mut ctx = test_ctx();
@@ -1931,7 +2002,6 @@ mod tests {
 
     #[test]
     fn the_wizards_list_arrow_goes_cold_after_press_release_and_leave() {
-        use reprisekit::controls::tilelist;
         let mut a = app();
         let mut ctx = test_ctx();
         ctx.size = wizard::CLIENT;
@@ -2091,7 +2161,6 @@ mod tests {
 
     #[test]
     fn at_200_percent_the_device_tiles_grow_with_the_page() {
-        use reprisekit::controls::tilelist;
         let mut a = app();
         let mut ctx = test_ctx();
         ctx.text_size = 200;

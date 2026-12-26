@@ -282,6 +282,26 @@ impl TileList {
         }
     }
 
+    /// A right click's row, selected; false over none.
+    pub fn pick(&mut self, rect: Rect, x: i32, y: i32, cm: &ControlMetrics) -> bool {
+        match hit(self, &layout(self, rect, cm), x, y) {
+            Some(Hit::Row(entry)) => {
+                self.selected = Some(entry);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, or at the list's top
+    /// while that is out of view.
+    pub fn menu_anchor(&self, rect: Rect, cm: &ControlMetrics) -> (i32, i32) {
+        let lay = layout(self, rect, cm);
+        let row = lay.slots.iter().find(|s| Some(s.entry) == self.selected);
+        let y = row.map_or(lay.inner.y, |s| s.rect.bottom().min(lay.inner.bottom()));
+        (lay.inner.x + 20, y)
+    }
+
     fn at(&self, lay: &Layout) -> RowScroll {
         RowScroll { top: self.top, visible: lay.page, total: self.entries.len() }
     }

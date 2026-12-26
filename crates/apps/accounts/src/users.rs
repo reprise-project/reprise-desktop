@@ -3,11 +3,13 @@
 //! ([`Users::set_row`]) the nav row tops it.
 
 use repriseapp::Ctx;
+use repriseapp::ctxmenu::item;
 use repriseapp::navrow::Nav;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CLOSE, Form, Item};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::look::Paint;
@@ -21,6 +23,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
 use crate::acct::{PasswordMode, User};
+use crate::navhost::Pick;
 
 pub const CLIENT: (i32, i32) = (380, 384);
 
@@ -364,6 +367,34 @@ impl Users {
                 }
             }
         }
+    }
+
+    /// A right click: false over no account.
+    pub fn list_pick(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
+        if self.blank_text().is_some() || !self.list.pick(self.list_rect(), x, y, cm) {
+            return false;
+        }
+        self.list_focus = true;
+        self.form.set_focus(None);
+        self.write();
+        true
+    }
+
+    /// The picked account's, greyed as the buttons are.
+    pub fn row_menu(&self) -> Vec<(MenuItem, Option<Pick>)> {
+        let Some(u) = self.selected() else {
+            return Vec::new();
+        };
+        let remove = self.delete_key();
+        let removable = remove != Outcome::None;
+        let properties = item(&tr!("accounts-properties"), true).bold(true);
+        vec![
+            (properties, Some(Pick::Account(Outcome::Properties(u.uid)))),
+            (
+                item(&tr!("accounts-remove"), removable).shield(self.shield),
+                Some(Pick::Account(remove)),
+            ),
+        ]
     }
 
     /// None leaves the key to the form.

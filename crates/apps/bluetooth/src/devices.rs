@@ -2,10 +2,12 @@
 //! [`Outcome`]s.
 
 use repriseapp::Ctx;
+use repriseapp::ctxmenu::item;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
@@ -145,6 +147,10 @@ fn options_page() -> Form {
     ])
 }
 
+fn toggle_label(connected: bool) -> String {
+    if connected { tr!("devices-disconnect") } else { tr!("devices-connect") }
+}
+
 impl Devices {
     pub fn new(battery_warning: u8, receive: bool) -> Devices {
         let options = Options { battery_warning, receive, ..Options::default() };
@@ -277,11 +283,7 @@ impl Devices {
             if let Some(Item { control: Control::Button { label, .. }, .. }) =
                 page.item_mut(CONNECT)
             {
-                *label = if picked == Some(true) {
-                    tr!("devices-disconnect")
-                } else {
-                    tr!("devices-connect")
-                };
+                *label = toggle_label(picked == Some(true));
             }
         }
         let page = &mut self.sheet.pages[TAB_OPTIONS];
@@ -379,6 +381,30 @@ impl Devices {
                 }
             }
         }
+    }
+
+    /// A right click: false over no device.
+    pub fn list_pick(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
+        if self.blank_text().is_some() || !self.list.pick(self.list_rect(), x, y, cm) {
+            return false;
+        }
+        self.list_focus = true;
+        self.sheet.open_mut().set_focus(None);
+        self.write();
+        true
+    }
+
+    pub fn row_menu(&self) -> Vec<(MenuItem, Option<Outcome>)> {
+        let Some(d) = self.selected().filter(|_| self.blank_text().is_none()) else {
+            return Vec::new();
+        };
+        let path = || d.path.clone();
+        vec![
+            (item(&toggle_label(d.connected), true).bold(true), Some(Outcome::Toggle(path()))),
+            (item(&tr!("devices-remove"), true), Some(Outcome::Remove(path()))),
+            (MenuItem::Separator, None),
+            (item(&tr!("devices-properties"), true), Some(Outcome::Properties(path()))),
+        ]
     }
 
     /// `None` leaves the key to the sheet, always while the page is blanked.

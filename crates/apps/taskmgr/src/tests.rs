@@ -193,7 +193,7 @@ pub(crate) fn centre(r: reprisekit::raster::Rect) -> (i32, i32) {
 }
 
 /// The middle of row `i`'s height, 20 px into the body, past any group heading above it.
-fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
+pub(crate) fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     let r = pages::layout(t, ctx).list.unwrap();
     let hit = |x: i32, y: i32| match t.page() {
         Page::Applications => t.apps.view.hit(&t.apps.layout(r, ctx), x, y),
@@ -2952,7 +2952,7 @@ fn render_pages() {
     }
 }
 
-fn right_click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
+pub(crate) fn right_click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
     t.event(
         MAIN,
         Event::Pointer(PointerInput::Press {

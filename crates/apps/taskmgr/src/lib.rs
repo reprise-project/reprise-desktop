@@ -326,6 +326,7 @@ enum Act {
     Details,
     Properties,
     Service(Verb),
+    Session(users::Verb),
     OpenLog,
     Header(HeaderAct<usize>),
     AllDetails(bool),
@@ -619,7 +620,7 @@ impl TaskMgr {
             }
             Page::Services => self.service_menu(),
             Page::Networking => self.net_menu(),
-            Page::Users => None,
+            Page::Users => self.session_menu(),
         }
     }
 
@@ -775,6 +776,7 @@ impl TaskMgr {
             Act::Maximize => return self.on_app_window(WindowAct::Maximize),
             Act::EndTask => return self.end_task(),
             Act::GoToProcess => return self.go_to_process(ctx),
+            Act::Session(verb) => return self.session_verb(verb),
             Act::Service(verb) => return self.service_verb(verb),
             Act::OpenLog => return self.open_log(),
             Act::Header(h) => return self.header_act(h, ctx),

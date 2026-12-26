@@ -4,16 +4,18 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender};
 
+use repriseapp::ctxmenu::item;
 use repriseapp::detailslist::List;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Poster, Reply};
 use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::menu::MenuItem;
 
 use reprisekit::tr;
 
 use crate::columns::turned;
 use crate::users::{self, Job, May, Msg, Route, Row, Verb};
-use crate::{Ask, Page, Reach, TaskMgr};
+use crate::{Act, Ask, Page, Reach, TaskMgr};
 
 /// The Users columns by their names in the state file, in table order.
 pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"];
@@ -126,6 +128,19 @@ impl TaskMgr {
         let keep = self.selected_session().map(|r| r.session.id.clone());
         self.show_users(keep);
         self.persist();
+    }
+
+    pub(crate) fn session_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
+        let uid = self.selected_session()?.session.uid;
+        let asks_admin = self.asks_admin(Reach::Session { uid });
+        let row = |label: String, verb: Verb| {
+            let live = self.session_route(verb).is_some();
+            (item(&label, live).shield(asks_admin), Some(Act::Session(verb)))
+        };
+        Some(vec![
+            row(tr!("users-disconnect"), Verb::Disconnect),
+            row(tr!("users-log-off"), Verb::LogOff),
+        ])
     }
 
     pub(crate) fn session_verb(&mut self, verb: Verb) -> Reply {

@@ -1,7 +1,8 @@
 use repriseapp::{App as _, Event, MAIN};
 use reprisekit::controls::form;
+use reprisekit::textedit::keysym;
 
-use crate::tests::{ctx, loaded, open};
+use crate::tests::{ctx, key, loaded, open, right_click, row_point};
 use crate::users::tests::{full_name, sessions};
 use crate::users::{self, Job, May, Route, Verb};
 use crate::{Ask, Page, TaskMgr, pages};
@@ -109,6 +110,29 @@ fn log_off_asks_first_and_disconnect_runs_at_once() {
         JOBS.take(),
         [job(Verb::Disconnect, "2", "Sam User (user)", Route::Compositor)],
         "the own session goes to the login screen through the compositor"
+    );
+}
+
+#[test]
+fn a_right_click_on_a_session_offers_what_the_buttons_do() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    let row = |t: &TaskMgr, id| t.users.rows.iter().position(|r| r.session.id == id).unwrap();
+    let at = row_point(&t, &ctx, row(&t, "5"));
+    right_click(&mut t, &mut ctx, at);
+    assert!(t.popup.is_some());
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    t.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert!(matches!(t.asks.up(), Some((_, Ask::LogOff(j))) if j.id == "5"), "locked already");
+    t.asks.close();
+
+    select(&mut t, &ctx, "2");
+    t.event(MAIN, key(keysym::MENU), &mut ctx);
+    t.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert_eq!(
+        JOBS.take(),
+        [job(Verb::Disconnect, "2", "Sam User (user)", Route::Compositor)],
+        "by the keyboard, the first row"
     );
 }
 
