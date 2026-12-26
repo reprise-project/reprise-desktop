@@ -1643,56 +1643,24 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
 /// A whole zip may be the only copy of its changes, so it gets a free name anyone sees, and stays
 /// where that or reading it fails; one cut short is removed.
 fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let own = (zip.file_name())
         .map(|n| crate::ops::temp_part(&n.to_string_lossy(), TEMP_SUFFIX).to_owned());
-    let Ok(kids) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let me = rustix::process::geteuid().as_raw();
-    for kid in kids.flatten() {
-        let file = kid.file_name();
-        let Some(of) = file.to_str().and_then(temp_of) else {
-            continue;
-        };
-        let zip = match Some(of) == own.as_deref() {
+    let own = own.as_deref();
+    let wants = |of: &str| Some(of) == own || of.to_ascii_lowercase().ends_with(".zip");
+    for left in crate::ops::left_temps(dir, TEMP_SUFFIX, wants, stale) {
+        let zip = match Some(left.of.as_str()) == own {
             true => zip.to_path_buf(),
-            false if of.to_ascii_lowercase().ends_with(".zip") => dir.join(of),
-            false => continue,
+            false => dir.join(&left.of),
         };
-        let path = kid.path();
-        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        let whole = archive::zip_whole(&left.file);
+        if !left.is_there() {
             continue;
         }
-        // NFS gives an exclusive lock only on a file open for writing.
-        let Ok(f) = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(&path)
-        else {
-            continue;
-        };
-        let Ok(meta) = f.metadata() else {
-            continue;
-        };
-        let idle = (meta.modified().ok()).and_then(|t| t.elapsed().ok());
-        if !meta.is_file() || meta.uid() != me || idle.is_none_or(|t| t < stale) {
-            continue;
-        }
-        let Ok(f) = Locked::try_new(f, libc::LOCK_EX) else {
-            continue;
-        };
-        let whole = archive::zip_whole(&f);
-        let same = std::fs::symlink_metadata(&path)
-            .is_ok_and(|now| (now.dev(), now.ino()) == (meta.dev(), meta.ino()));
-        if !same {
-            continue;
-        }
+        let path = &left.path;
         let shown = path.display();
         let done = whole.and_then(|whole| match whole {
-            true => rename_beside(&path, &zip).map(Some),
-            false => std::fs::remove_file(&path).map(|()| None),
+            true => rename_beside(path, &zip).map(Some),
+            false => std::fs::remove_file(path).map(|()| None),
         });
         match done {
             Ok(Some(free)) => {
@@ -1702,14 +1670,6 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
             Err(e) => log::warn!("reprisefs: {shown} left by a rewrite stays: {e}"),
         }
     }
-}
-
-/// The name of the file whose rewrite's temp file `name` is (`.<name>.<16 hex digits>.zipwrite`).
-fn temp_of(name: &str) -> Option<&str> {
-    let inner = name.strip_prefix('.')?.strip_suffix(TEMP_SUFFIX)?.strip_suffix('.')?;
-    let (of, tag) = inner.rsplit_once('.')?;
-    let tagged = tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit());
-    (tagged && !of.is_empty()).then_some(of)
 }
 
 /// The zip at `zip` opened to read, never through a link, with its metadata: refused unless it
@@ -3150,9 +3110,9 @@ mod tests {
         let tmp = t.file(".a.zip.0123456789abcdef.zipwrite", "theirs");
         let why = kept_apart(Temp(tmp.clone()), &zip);
         assert!(why.ends_with("was kept as a (2).zip."), "{why}");
-        assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"theirs");
         assert!(!tmp.exists());
-        assert_eq!(temp_of("a (2).zip"), None);
+        sweep_temps(t.path(), &zip, Duration::ZERO);
+        assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"theirs");
     }
 
     #[test]

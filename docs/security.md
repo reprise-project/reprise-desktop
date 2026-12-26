@@ -644,6 +644,7 @@ Reprise writes only into a zip, never into a tar or 7z. It must be a regular fil
 - No name from the zip or from a drop reaches `bsdtar` as an option, a pattern or an archive to read. A zip in which two names would become one is refused.
 - Two writes into one zip take turns, but a save is refused once another write has replaced the zip its file came from. On a share without locks, a zip that changed meanwhile is still refused. There a job that was paused on another computer can fail, but it leaves the zip as it was.
 - After a crash the next write removes a new zip that was cut short. One that is whole may hold the only copy of its changes, so it gets a free name beside the zip instead.
+- A zip made from files that a crash cut short stays as a hidden file. The next zip made in that folder deletes it for good once nothing has written to it for a day.
 - Hard links to the zip, extra fields and the comments of its entries do not carry over.
 
 **Adding and saving.** Added files are walked without following links, at most 1,000,000 entries and 90% of the free space. Pipes, sockets and devices stay out. A file never replaces a folder, nor a folder a file, and nothing goes in below a file or link the zip holds. If a file from a sandboxed program cannot be copied first, nothing goes in. A save is at most 256 MiB.
