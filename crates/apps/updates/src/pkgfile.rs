@@ -319,7 +319,7 @@ const READ_MOST: u64 = 1 << 20;
 fn opened(program: &str, args: &[&OsStr], within: Duration) -> Result<String, String> {
     let mut cmd = tool(program, args);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    match subprocess::run_until(&mut cmd, within, READ_MOST, &|| false) {
+    match subprocess::run_until(&mut cmd, within, READ_MOST, &|| false, Duration::ZERO) {
         Ok(out) => printed(&out),
         Err(subprocess::Error::Spawn(_)) => Err(tr!("pkgfile-no-tool", program = program)),
         Err(e) => {

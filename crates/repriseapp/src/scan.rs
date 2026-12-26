@@ -14,6 +14,8 @@ pub const PROGRAM: &str = "scanimage";
 const ASK_WITHIN: Duration = Duration::from_secs(45);
 /// A scan: a slow scanner at a high resolution takes minutes.
 const SCAN_WITHIN: Duration = Duration::from_secs(10 * 60);
+/// For `scanimage` to stop the scanner, as it does on SIGTERM and not when killed.
+const STOP_WITHIN: Duration = Duration::from_secs(10);
 const MAX_DEVICES: usize = 64;
 /// Fits a dialog's note.
 pub const MAX_ERROR_CHARS: usize = 120;
@@ -312,7 +314,7 @@ fn run_capped(
 ) -> Result<Vec<u8>, Error> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let cancelled = || cancel.load(Ordering::Relaxed);
-    let ran = match subprocess::run_until(&mut cmd, within, cap as u64, &cancelled) {
+    let ran = match subprocess::run_until(&mut cmd, within, cap as u64, &cancelled, STOP_WITHIN) {
         Err(subprocess::Error::Timeout) if cancelled() => return Err(Error::Cancelled),
         ran => ran?,
     };
@@ -491,5 +493,23 @@ mod tests {
         let out = run_capped(sh("sleep 30"), 16, Duration::from_millis(200), &never);
         assert_eq!(out, Err(Error::Timeout));
         assert!(started.elapsed() < Duration::from_secs(10), "neither waits it out");
+
+        let dir = tempfile::tempdir().unwrap();
+        let (up, stopped) = (dir.path().join("up"), dir.path().join("stopped"));
+        let script = format!(
+            "trap 'touch {}; exit 1' TERM; touch {}; while :; do sleep 0.1; done",
+            stopped.display(),
+            up.display()
+        );
+        cancel.store(false, Ordering::Relaxed);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                reprisebus::testbus::until("the scan runs", || up.exists());
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let out = run_capped(sh(&script), 16, SCAN_WITHIN, &cancel);
+            assert_eq!(out, Err(Error::Cancelled));
+        });
+        assert!(stopped.exists(), "the scan program is asked before it is killed");
     }
 }

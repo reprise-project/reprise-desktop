@@ -491,7 +491,8 @@ fn metadata(args: &[&str], stop: &dyn Fn() -> bool) -> Option<String> {
     }
     let mut cmd = command(args);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    match reprisefs::subprocess::run_until(&mut cmd, METADATA_WAIT, METADATA_MOST, stop) {
+    let (within, most) = (METADATA_WAIT, METADATA_MOST);
+    match reprisefs::subprocess::run_until(&mut cmd, within, most, stop, Duration::ZERO) {
         Ok(ran) if ran.status.success() => String::from_utf8(ran.stdout).ok(),
         Ok(ran) => {
             let why = complaint(&String::from_utf8_lossy(&ran.stderr));
