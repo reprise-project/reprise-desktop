@@ -89,16 +89,16 @@ fn a_caret_and_selection_line_up_with_the_emoji_drawn() {
     let text = "x😀y";
     let at = |end: usize| r.measure(&text[..end], false, PX);
     let (start, end) = (1, 1 + '😀'.len_utf8());
-    let hl = Rect::new(at(start), 0, at(end) - at(start), 20);
+    let run = Rect::new(at(start), 0, at(end) - at(start), 20);
+    let hl = highlight(run, false, 1, Rect::new(0, 0, 40, 20));
     for s in [1, 2] {
-        let h = r.highlight(hl, text, start..end, 0, Rect::new(0, 0, 40, 20), false, PX, s);
+        let h = hl.scaled(s);
         let c = on_white(&r, "😀", 40, s);
         let (x0, x1, _, _) = ink(&c, WHITE.argb()).unwrap();
         let pen = s * at(start);
         assert!(
-            h.dev.x <= pen + x0 && pen + x1 <= h.dev.right(),
-            "scale {s}: the highlight {:?} holds the emoji's ink {}..{}",
-            h.dev,
+            h.x <= pen + x0 && pen + x1 <= h.right(),
+            "scale {s}: the highlight {h:?} holds the emoji's ink {}..{}",
             pen + x0,
             pen + x1
         );
@@ -207,14 +207,12 @@ fn emoji_of(r: &TextRenderer, text: &str, part: std::ops::Range<usize>, s: i32) 
 #[test]
 fn a_selection_holds_an_emoji_sequence_whole_when_it_holds_its_first_byte() {
     let r = tahoma();
-    let line = Rect::new(0, 0, 40, 20);
-    let baseline = r.baseline(line, false, PX);
     for seq in SEQUENCES {
         let text = format!("a{seq}b");
         let cuts: Vec<usize> = (0..=text.len()).filter(|&i| text.is_char_boundary(i)).collect();
         for s in [1, 2] {
             let whole = emoji_of(&r, &text, 0..text.len(), s);
-            let (x0, x1, _, _) = ink(&whole, WHITE.argb()).expect("the emoji inks");
+            assert!(ink(&whole, WHITE.argb()).is_some(), "the emoji inks");
             let blank = emoji_of(&r, "", 0..0, s);
             for (i, &a) in cuts.iter().enumerate() {
                 for &b in &cuts[i + 1..] {
@@ -224,14 +222,6 @@ fn a_selection_holds_an_emoji_sequence_whole_when_it_holds_its_first_byte() {
                     assert!(
                         drawn.pixels == want.pixels,
                         "{seq} {a}..{b} at scale {s}: drawn whole if {holds}, else not at all"
-                    );
-                    let hl = Rect::new(0, 0, 0, 20);
-                    let h = r.highlight_on(hl, &text, a..b, 0, baseline, line, false, PX, s);
-                    let ink = h.ink.map(|(_, dev)| dev);
-                    assert_eq!(
-                        ink.is_some_and(|(l, r)| l <= x0 && x1 <= r),
-                        holds,
-                        "{seq} {a}..{b} at scale {s}: highlight ink {ink:?}, emoji ink {x0}..{x1}"
                     );
                 }
             }

@@ -252,7 +252,8 @@ impl Glyph {
         self.rows(0x60)
     }
 
-    /// Rows below the bitmap's top, as [`Glyph::drawn_span`] does columns.
+    /// Rows below the bitmap's top that a blit visibly sets: a smooth glyph's fringes from 1/8
+    /// coverage too.
     fn drawn_rows(&self) -> Option<(i32, i32)> {
         self.rows(if self.smooth { 0x20 } else { 0x60 })
     }
@@ -272,18 +273,8 @@ impl Glyph {
     /// Columns right of the pen, faint fringes left out as in [`Glyph::ink_cut`]; `None` for a
     /// blank glyph.
     fn ink_span(&self) -> Option<(i32, i32)> {
-        self.span(0x60)
-    }
-
-    /// Columns right of the pen that a blit visibly sets: a smooth glyph's fringes from 1/8
-    /// coverage too.
-    fn drawn_span(&self) -> Option<(i32, i32)> {
-        self.span(if self.smooth { 0x20 } else { 0x60 })
-    }
-
-    fn span(&self, min: u8) -> Option<(i32, i32)> {
         let rows = || self.bitmap.chunks(self.width.max(1)).take(self.height);
-        let inked = |x: usize| rows().any(|row| row.get(x).is_some_and(|&cov| cov >= min));
+        let inked = |x: usize| rows().any(|row| row.get(x).is_some_and(|&cov| cov >= 0x60));
         let l = (0..self.width).find(|&x| inked(x))?;
         let r = (l..self.width).rev().find(|&x| inked(x))?;
         Some((self.left + l as i32, self.left + r as i32 + 1))
@@ -614,75 +605,21 @@ impl Carets {
 
 type LineMetrics = (i32, i32, i32);
 
-/// A selection's highlight at a canvas scale, from [`TextRenderer::highlight`].
-pub struct Highlight<'a> {
-    /// As given, in logical pixels.
-    pub rect: Rect,
-    /// Its device pixels, out to the selected glyphs' ink.
-    pub dev: Rect,
-    s: i32,
-    /// The logical pen of the whole line `text`, of which `sel` is selected.
-    pen: i32,
-    baseline: Option<i32>,
-    line: Rect,
-    text: &'a str,
-    sel: std::ops::Range<usize>,
-    bold: bool,
-    size_px: u32,
-    /// The selected glyphs' ink columns: logical at scale 1, then device at `s`.
-    ink: Option<((i32, i32), (i32, i32))>,
-    /// The device rows the selected glyphs ink.
-    ink_rows: Option<(i32, i32)>,
-    /// Device columns: past the ink of the glyph before the selection, and the first ink of the one
-    /// after.
-    beside: (Option<i32>, Option<i32>),
+/// The box behind the selected `run` within `room`: a pixel wider where digits ink their first
+/// column and where it `ends` the text, and taller for accents (a row) and descenders (two).
+pub fn highlight(run: Rect, ends: bool, s: i32, room: Rect) -> Rect {
+    let width = run.width + if ends { 2 * s } else { s };
+    Rect::new(run.x - s, run.y - s, width, run.height + 3 * s).intersect(&room)
 }
 
 /// Of a selection's highlights, the one `bar` stands at an edge of, or the only one.
-pub fn highlight_by<'h, 'a>(hls: &'h [Highlight<'a>], bar: Rect) -> Option<&'h Highlight<'a>> {
+pub fn highlight_by(hls: &[Rect], bar: Rect) -> Option<Rect> {
     if let [only] = hls {
-        return Some(only);
+        return Some(*only);
     }
-    hls.iter().find(|h| bar.x == h.rect.x || bar.x == h.rect.right())
-}
-
-impl Highlight<'_> {
-    /// Widened to a pixel (`s` device pixels) of highlight on each side of the selected ink that
-    /// fits `rect` at scale 1, up to the next glyph's ink and within `room`, so that ink never
-    /// meets the pixels past the highlight.
-    pub fn clear_of_ink(mut self, room: Rect) -> Self {
-        let Some(((l1, r1), (l, r))) = self.ink else {
-            return self;
-        };
-        let (before, after) = self.beside;
-        let (mut x0, mut x1) = (self.dev.x, self.dev.right());
-        let (mut y0, mut y1) = (self.dev.y, self.dev.bottom());
-        let s = self.s;
-        if l1 >= self.rect.x {
-            x0 = x0.min((l - s).max(s * room.x).max(before.unwrap_or(l - s)));
-        }
-        if r1 <= self.rect.right() {
-            x1 = x1.max((r + s).min(s * room.right()).min(after.unwrap_or(r + s)));
-        }
-        if let Some((t, b)) = self.ink_rows {
-            y0 = y0.min((t - s).max(s * room.y));
-            y1 = y1.max((b + s).min(s * room.bottom()));
-        }
-        self.dev = Rect::new(x0, y0, x1 - x0, y1 - y0);
-        self
-    }
-
-    /// So rows selected from their start share one left edge.
-    pub fn starting_by(mut self, x: i32) -> Self {
-        let x0 = self.dev.x.min(self.s * x);
-        self.dev = Rect::new(x0, self.dev.y, self.dev.right() - x0, self.dev.height);
-        self
-    }
-
-    pub fn fill(&self, c: &mut Canvas, clip: Rect, color: Color) {
-        let r = self.dev.intersect(&clip.scaled(self.s));
-        c.in_device_px(|c| c.fill_rect(r, color));
-    }
+    let at_edge =
+        |h: &Rect| bar.x == h.x + bar.width || (h.right() - bar.width..=h.right()).contains(&bar.x);
+    hls.iter().copied().find(at_edge)
 }
 
 /// [`CaretBar::ground`] reads the canvas before the text is drawn, so [`CaretBar::draw`] can tell
@@ -704,25 +641,19 @@ pub struct CaretBar {
 
 impl CaretBar {
     /// `bar` is logical, on its pen's column; `hl` is the highlight at whose end it sits.
-    pub fn ground(c: &Canvas, bar: Rect, hl: Option<&Highlight>, clip: Rect) -> CaretBar {
+    pub fn ground(c: &Canvas, bar: Rect, hl: Option<Rect>, clip: Rect) -> CaretBar {
         CaretBar::ground_at(c, bar, bar.x * c.scale(), hl, clip)
     }
 
     /// For a bar whose pen's column is device x `x`, from [`TextRenderer::caret_x`].
-    pub fn ground_at(
-        c: &Canvas,
-        bar: Rect,
-        x: i32,
-        hl: Option<&Highlight>,
-        clip: Rect,
-    ) -> CaretBar {
+    pub fn ground_at(c: &Canvas, bar: Rect, x: i32, hl: Option<Rect>, clip: Rect) -> CaretBar {
         let s = c.scale();
         let b = Rect { x, ..bar.scaled(s) };
         let w = b.width;
         let (want, lo, hi) = match hl {
-            Some(h) if bar.x == h.rect.x => (h.dev.x - w, h.dev.x - 2 * w, b.x),
-            Some(h) if bar.x >= h.rect.right() => {
-                let end = h.dev.right();
+            Some(h) if bar.x <= h.x + bar.width => (s * h.x - w, s * h.x - 2 * w, b.x),
+            Some(h) if bar.x >= h.right() - bar.width => {
+                let end = s * h.right();
                 (end, b.x - w, end.max(b.x) + w)
             }
             _ => (b.x, b.x - w, b.x),
@@ -732,7 +663,7 @@ impl CaretBar {
         let area = Rect::new(lo, b.y, (hi + w - lo).max(0), b.height)
             .intersect(&Rect::new(0, 0, dw as i32, dh as i32));
         let ground = rows(area).map(|(x, y)| pixel(c, x, y)).collect();
-        let hl = hl.map_or_else(Rect::default, |h| h.dev);
+        let hl = hl.unwrap_or_default().scaled(s);
         CaretBar { bar, x, s, want, area, ground, hl }
     }
 
@@ -2327,30 +2258,6 @@ impl TextRenderer {
         }
     }
 
-    /// Draws from `rect`'s x on its baseline, clipped to `clip` and `line`, the glyphs kept inside
-    /// `line`. A row passes the room left of its pen in `line`, so at scale 2 its first glyph moves
-    /// only at the room's edge. Draws that share `line` place every glyph alike.
-    #[expect(clippy::too_many_arguments)]
-    pub fn draw_in(
-        &self,
-        canvas: &mut Canvas,
-        rect: Rect,
-        line: Rect,
-        clip: Rect,
-        text: &str,
-        bold: bool,
-        color: Color,
-        size_px: u32,
-    ) {
-        let Some(baseline) = self.baseline(rect, bold, size_px) else {
-            return;
-        };
-        let clip = line.intersect(&clip);
-        if !clip.is_empty() {
-            self.draw_line(canvas, rect.x, baseline, clip, line, text, bold, color, size_px);
-        }
-    }
-
     /// Draws `label` with its access key underlined (`&File` underlines F), `s` px thick and `s` px
     /// under the baseline, or below a descender's ink that reaches there. Nothing is drawn outside
     /// `r`.
@@ -2599,146 +2506,26 @@ impl TextRenderer {
         boxes
     }
 
-    /// The highlight `hl` of bytes `sel`, its device pixels widened to the selected glyphs' ink: up
-    /// and down within `line`'s rows, and at scale 2 sideways where that ink fits `hl` at scale 1.
+    /// Bytes `sel` in `lit`, the others in `ink`; each glyph is drawn once, so ink over a neighbour
+    /// keeps its colour.
     #[expect(clippy::too_many_arguments)]
-    pub fn highlight<'a>(
+    pub fn draw_selected(
         &self,
-        hl: Rect,
-        text: &'a str,
-        sel: std::ops::Range<usize>,
-        pen: i32,
+        canvas: &mut Canvas,
+        (pen, baseline): (i32, Option<i32>),
         line: Rect,
-        bold: bool,
-        size_px: u32,
-        s: i32,
-    ) -> Highlight<'a> {
-        let baseline = self.baseline(line, bold, size_px);
-        self.highlight_on(hl, text, sel, pen, baseline, line, bold, size_px, s)
-    }
-
-    /// [`TextRenderer::highlight`] for text drawn on `baseline` rather than centred in `line`.
-    #[expect(clippy::too_many_arguments)]
-    pub fn highlight_on<'a>(
-        &self,
-        hl: Rect,
-        text: &'a str,
+        clip: Rect,
+        text: &str,
         sel: std::ops::Range<usize>,
-        pen: i32,
-        baseline: Option<i32>,
-        line: Rect,
         bold: bool,
+        (ink, lit): (Color, Color),
         size_px: u32,
-        s: i32,
-    ) -> Highlight<'a> {
-        let (a, b) = (sel.start, sel.end);
-        let mut h = Highlight {
-            rect: hl,
-            dev: hl.scaled(s),
-            s,
-            pen,
-            baseline,
-            line,
-            text,
-            sel: sel.clone(),
-            bold,
-            size_px,
-            ink: None,
-            ink_rows: None,
-            beside: (None, None),
-        };
-        let join = |a: Option<(i32, i32)>, (l, r): (i32, i32)| {
-            Some(a.map_or((l, r), |(al, ar)| (al.min(l), ar.max(r))))
-        };
-        let placed = self.pens(text, bold, size_px, s, pen);
-        let shift = |g: &Placed| {
-            if s > 1 { self.nudge(g.piece, bold, size_px, s, g.pen, g.dx, line) } else { 0 }
-        };
-        let (mut one, mut ink, mut rows) = (None, None, None);
-        // A ligature whose letters are selected in part keeps its ink to the highlight's box.
-        let part_of = |g: &Placed| {
-            let drawn = &text[g.at..g.at + g.len];
-            drawn.grapheme_indices(true).skip(1).any(|(i, _)| g.at + i == b)
-        };
-        for g in placed.iter().filter(|g| (a..b).contains(&g.at) && !part_of(g)) {
-            let (p, at) = (g.piece, g.pen);
-            if let Some((l, r)) = self.with_piece(p, bold, size_px, 1, |g| g.ink_span()).flatten() {
-                one = join(one, (at + l, at + r));
-            }
-            let dx = g.dx + shift(g);
-            let drawn = self.with_piece(p, bold, size_px, s as u32, |g| {
-                let top = |(t, b): (i32, i32)| (t - g.top, b - g.top);
-                (g.drawn_span(), g.drawn_rows().map(top))
-            });
-            if let Some((span, drawn_rows)) = drawn {
-                if let Some((l, r)) = span {
-                    ink = join(ink, (dx + l, dx + r));
-                }
-                if let Some(r) = drawn_rows {
-                    rows = join(rows, r);
-                }
-            }
-        }
-        let drawn = |g: &Placed| {
-            let dx = g.dx + shift(g);
-            self.with_piece(g.piece, bold, size_px, s as u32, |g| g.drawn_span())
-                .flatten()
-                .map(|(l, r)| (dx + l, dx + r))
-        };
-        let first = placed.iter().position(|g| (a..b).contains(&g.at));
-        let last = placed.iter().rposition(|g| (a..b).contains(&g.at));
-        let (before, after) = match (first, last) {
-            (Some(i), Some(j)) => (i.checked_sub(1).map(|k| &placed[k]), placed.get(j + 1)),
-            _ => (placed.iter().rev().find(|g| g.at < a), placed.iter().find(|g| g.at >= b)),
-        };
-        h.beside = (before.and_then(drawn).map(|(_, r)| r), after.and_then(drawn).map(|(l, _)| l));
-        if let (Some(base), Some((t, b))) = (h.baseline, rows) {
-            h.ink_rows = Some((s * base + t, s * base + b));
-            let y0 = h.dev.y.min((s * base + t).max(s * line.y));
-            let y1 = h.dev.bottom().max((s * base + b).min(s * line.bottom()));
-            h.dev = Rect::new(h.dev.x, y0, h.dev.width, y1 - y0);
-        }
-        let (Some((l1, r1)), Some((l, r))) = (one, ink) else {
-            return h;
-        };
-        h.ink = Some(((l1, r1), (l, r)));
-        if s == 1 {
-            return h;
-        }
-        let (mut x0, mut x1) = (h.dev.x, h.dev.right());
-        if l1 >= hl.x {
-            x0 = x0.min(l.max(s * line.x));
-        }
-        if r1 <= hl.right() {
-            x1 = x1.max(r.min(s * line.right()));
-        }
-        h.dev = Rect::new(x0, h.dev.y, x1 - x0, h.dev.height);
-        h
-    }
-
-    /// Draws `h`'s selected glyphs in `color` where their ink passes `h.rect` into `h.dev`. Only
-    /// they draw there, so a neighbour's ink keeps the text colour.
-    pub fn draw_overhang(&self, c: &mut Canvas, h: &Highlight, clip: Rect, color: Color) {
-        let (s, r, d) = (h.s, h.rect, h.dev);
-        let Some(baseline) = h.baseline.filter(|_| d != r.scaled(s)) else {
-            return;
-        };
-        // The pixels Highlight::clear_of_ink adds beside the ink hold none to draw.
-        let (l, r_ink) = h.ink.map_or((d.x, d.right()), |(_, ink)| ink);
-        let (x0, y0) = (d.x.max(l).div_euclid(s), d.y.div_euclid(s));
-        let x1 = (d.right().min(r_ink) + s - 1).div_euclid(s);
-        let y1 = (d.bottom() + s - 1).div_euclid(s);
-        let ring = [
-            Rect::new(x0, y0, r.x - x0, y1 - y0),
-            Rect::new(r.right(), y0, x1 - r.right(), y1 - y0),
-            Rect::new(r.x, y0, r.width, r.y - y0),
-            Rect::new(r.x, r.bottom(), r.width, y1 - r.bottom()),
-        ];
-        for strip in ring.map(|strip| strip.intersect(&clip)) {
-            if !strip.is_empty() {
-                let (bold, px) = (h.bold, h.size_px);
-                let (line, text, sel) = (h.line, h.text, h.sel.clone());
-                self.draw_part(c, h.pen, baseline, strip, line, text, sel, bold, color, px);
+    ) {
+        let Some(baseline) = baseline else { return };
+        let clip = line.intersect(&clip);
+        for (part, color) in [(0..sel.start, ink), (sel.end..text.len(), ink), (sel, lit)] {
+            if !clip.is_empty() && !part.is_empty() {
+                self.draw_part(canvas, pen, baseline, clip, line, text, part, bold, color, size_px);
             }
         }
     }

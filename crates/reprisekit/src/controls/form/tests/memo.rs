@@ -125,8 +125,8 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     let row = 4 + 2 + 6;
     let lit: Vec<i32> = (0..240).filter(|&x| c.get(x, row) == cs.hilight.argb()).collect();
     let w = t.measure("abc", false, 2 * PX);
-    assert_eq!(lit.first(), Some(&(x0 - 1)), "from the inset left of the text");
-    assert_eq!(lit.last(), Some(&(x0 + w - 1)), "the run is {w} px wide");
+    assert_eq!(lit.first(), Some(&(x0 - 2)), "from the inset left of the text");
+    assert_eq!(lit.last(), Some(&(x0 + w + 1)), "the run is {w} px wide");
 
     // The view scrolls the long line left to its caret, so a click at the box's left lands far from
     // its start.

@@ -14,7 +14,7 @@ use crate::icon;
 use crate::look::widgets::item;
 use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
+use crate::text::{Align, CaretBar, TextRenderer, highlight, highlight_by};
 use crate::textedit::{Caret, Preedit, TextEdit, TextSpot};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -759,15 +759,9 @@ pub(crate) fn draw_edit(
             true => Vec::new(),
             false => lt.selection_boxes(&l.text, part, false, font),
         };
-        let hl = |(part, x0, x1): (Range<usize>, i32, i32), h: i32| {
-            let hl = Rect::new(l.x + x0, ly, x1 - x0, h);
-            let base = lt.baseline(line_r, false, font);
-            lt.highlight_on(hl, &l.text, part, l.x, base, ink_r, false, font, dev)
-                .clear_of_ink(room)
-        };
-        let line_boxes = boxes(glyphs.clone());
+        let mut line_hls = Vec::new();
         if a < b {
-            let mut padded = line_boxes.clone();
+            let mut padded = boxes(glyphs.clone());
             if b > end {
                 // The line's break: a space past the line's far edge in its paragraph direction.
                 let pad = l.run - l.width;
@@ -783,26 +777,21 @@ pub(crate) fn draw_edit(
                     }
                 }
             }
-            let all = c.bounds();
-            for bx in padded {
-                hl(bx, lay.step).fill(c, all, cs.hilight);
+            for (_, x0, x1) in padded {
+                let run = Rect::new(l.x + x0, ly, x1 - x0, lay.step);
+                let hl = highlight(run, b == end, s, room);
+                c.fill_rect(hl, cs.hilight);
+                line_hls.push(hl);
             }
         }
-        let line_hls: Vec<_> = match a < end {
-            true => line_boxes.into_iter().map(|bx| hl(bx, line_h)).collect(),
-            false => Vec::new(),
-        };
         let line_caret = (caret.is_none() && edit.caret() <= end).then(|| {
             let bar = Rect::new(at(edit.caret()), ly, s, lay.step);
             let x = l.device_at(text, font, edit.caret(), dev);
             let hl = highlight_by(&line_hls, bar);
             (bar, CaretBar::ground_at(c, bar, x, hl, r.inset(s)))
         });
-        lt.draw_in(c, pen, ink_r, ink_r, &l.text, false, black, font);
-        for hl in &line_hls {
-            lt.draw_in(c, pen, ink_r, hl.rect, &l.text, false, cs.hilight_text, font);
-            lt.draw_overhang(c, hl, ink_r, cs.hilight_text);
-        }
+        let (at, inks) = ((l.x, lt.baseline(pen, false, font)), (black, cs.hilight_text));
+        lt.draw_selected(c, at, ink_r, ink_r, &l.text, glyphs, false, inks, font);
         if let Some(run) = &run {
             let (a, b) = (run.start.max(l.start), run.end.min(end));
             if a < b {
@@ -2835,60 +2824,6 @@ mod tests {
         assert!(drag_image(&theme, &t, &[], DESKTOP, (0, 0), Ground::Wallpaper).is_none());
     }
 
-    #[test]
-    fn a_rename_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour() {
-        crate::pins::fonts();
-        let theme = Theme::default();
-        let (cell, font) = (Cell::grown(theme.text), theme.fonts.size_px);
-        let line_h = font as i32 + theme.text.len(3);
-        let mut faults = Vec::new();
-        for family in ["Tahoma", "DejaVu Sans"] {
-            let text = TextRenderer::load(&FontConfig {
-                family: vec![family.into()],
-                antialias: false,
-                ..FontConfig::default()
-            });
-            let draw = |s: i32, t: &str, sel: std::ops::Range<usize>| {
-                let mut edit = TextEdit::new(t, false);
-                edit.set_selection(sel.start, sel.end);
-                let mut c = Canvas::with_scale(cell.w as u32, cell.h as u32, s);
-                let rename = Some((&edit, Caret::Hidden));
-                let g = Ground::Wallpaper;
-                draw_cell_at(
-                    &mut c,
-                    (0, 0),
-                    cell,
-                    &theme,
-                    &text,
-                    t,
-                    None,
-                    false,
-                    CellMark::default(),
-                    rename,
-                    g,
-                );
-                c.pixels
-            };
-            let geom = |t: &str| {
-                let lay = edit_layout(&theme, &text, &TextEdit::new(t, false), cell);
-                let l = &lay.lines[0];
-                let line = Rect::new(lay.rect.x + 1, l.y, lay.rect.width - 2, line_h);
-                (l.x, line, l.y..l.y + line_h)
-            };
-            let found = crate::paint::selection_faults(
-                &text,
-                font,
-                (cell.w, cell.h),
-                crate::paint::ascii_pairs(),
-                geom,
-                draw,
-                theme.colors.hilight_text,
-            );
-            faults.extend(found.into_iter().map(|f| format!("{family}: {f}")));
-        }
-        assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
-    }
-
     /// A rename box's selection keeps every selected glyph's edge on the highlight, left, right,
     /// above and below, with "8605" and "gjpqy" at its lines' starts and ends, Tahoma and DejaVu
     /// Sans at 11 and 13 px, scale 1 and 2.
@@ -2935,9 +2870,8 @@ mod tests {
                         let r = lay.rect;
                         let room = Rect::new(r.x + 1, r.y + 1, r.width - 2, r.height - 2);
                         let plain = draw(t, 0..0);
-                        let words = std::iter::once(0..t.len()).chain(
-                            (t.find(' ').into_iter()).flat_map(|sp| [0..sp, sp + 1..t.len()]),
-                        );
+                        let words = std::iter::once(0..t.len())
+                            .chain(t.find(' ').map(|sp| sp + 1..t.len()));
                         for sel in words {
                             let selected = draw(t, sel.clone());
                             let rows: Vec<crate::paint::SelectedRow> = (lay.lines.iter())

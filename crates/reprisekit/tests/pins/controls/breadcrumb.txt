@@ -6,7 +6,7 @@ Light chevron hot 92855680b34cf1f9 031a73bb85af0812
 Light chevron open 363db83c1ffaf326 3ba232edb097ab9f
 Light refresh hot 05f54873947d2156 9f70711abf71ef60
 Light history hot e7292e02120d07d6 fa0f9c26b202ca5f
-Light editing 811752d5c9c1a3c9 e907409e3d9e0667
+Light editing 9e3834b746385141 6d1dcf00fd031973
 Light leaf hot 1842b85e683c00fe 441c14f048212bbc
 Light overflow 8e52b847b0c37123 e7c9ea2caa729ab5
 Dark rest 1bda91a069ae8b9a 405df96e3b6e292e
@@ -17,6 +17,6 @@ Dark chevron hot 4dbe5f52a290c2b0 f491cdd3b98f2231
 Dark chevron open 47ff4b2f08102ff3 361007b3ac2eefdf
 Dark refresh hot 0e78803f2d963e41 cd5fed7d88b0ef85
 Dark history hot 1364512b2fac6749 5248281c7e649dbf
-Dark editing 6ceda180ed3b8fe9 af62a8e040d84d4d
+Dark editing 7d0420a0a025aef1 9bc21166bc19ae51
 Dark leaf hot 0668391a859dad19 17d75050d453d063
 Dark overflow 4be90a4409fb4b5d 2e0bb8c408dc4045

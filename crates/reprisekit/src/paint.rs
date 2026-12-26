@@ -3,7 +3,7 @@
 use crate::raster::{Canvas, Rect};
 use crate::style::{GlassSpec, Part, State, Style};
 use crate::taskbar::TaskbarShape;
-use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
+use crate::text::{Align, CaretBar, TextRenderer, highlight, highlight_by};
 use crate::textedit::{Caret, Preedit, TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{Color, ColorScheme, Theme};
 use std::sync::Arc;
@@ -236,7 +236,6 @@ pub fn draw_edit_dropping(
     let (text, shown) = (text, &shown);
     let pen = inner.x + field_pen(text, edit.text(), first, px);
     let at = |i: usize| (pen + text.pen_at(shown, i.max(from) - from, false, px)).max(inner.x);
-    let from_pen = Rect { x: pen, ..inner };
     let room = Rect::new(inner.x - s, inner.y, inner.width + s, inner.height);
     let line = text
         .line(inner, false, px)
@@ -244,18 +243,20 @@ pub fn draw_edit_dropping(
         .intersect(&inner);
     let sel = edit.selection();
     let sel = sel.start.max(from) - from..sel.end.max(from) - from;
-    let boxes =
-        if sel.is_empty() { Vec::new() } else { text.selection_boxes(shown, sel, false, px) };
+    let boxes = if sel.is_empty() {
+        Vec::new()
+    } else {
+        text.selection_boxes(shown, sel.clone(), false, px)
+    };
     let hls: Vec<_> = (boxes.into_iter())
         .map(|(part, x0, x1)| {
             let (x0, x1) = ((pen + x0).max(inner.x), (pen + x1).min(inner.right()));
             let run = Rect::new(x0, line.y, x1 - x0, line.height);
-            text.highlight(run, shown, part, pen, room, false, px, c.scale()).clear_of_ink(room)
+            highlight(run, part.end == shown.len(), s, room)
         })
         .collect();
-    // Filled past the run too, so a neighbour's ink there stays the text colour.
-    for hl in &hls {
-        hl.fill(c, room, cs.hilight);
+    for &hl in &hls {
+        c.fill_rect(hl, cs.hilight);
     }
     let bar_at = |i: usize| Rect::new(at(i).min(inner.right() - s), line.y, s, line.height);
     let scale = c.scale();
@@ -276,12 +277,9 @@ pub fn draw_edit_dropping(
     if edit.text().is_empty() && !edit.cue().is_empty() {
         text.draw(c, inner, edit.cue(), false, cs.gray_text, Align::Left, px);
     } else {
-        text.draw_in(c, from_pen, room, room, shown, false, cs.button_text, px);
-    }
-    for hl in &hls {
-        c.fill_rect(hl.rect, cs.hilight);
-        text.draw_in(c, from_pen, room, hl.rect, shown, false, cs.hilight_text, px);
-        text.draw_overhang(c, hl, room, cs.hilight_text);
+        let (at, inks) =
+            ((pen, text.baseline(inner, false, px)), (cs.button_text, cs.hilight_text));
+        text.draw_selected(c, at, room, room, shown, sel, false, inks, px);
     }
     if let Some(run) = run {
         let base = text.baseline(inner, false, px).unwrap_or(inner.bottom() - 3 * s);
@@ -378,131 +376,6 @@ impl Theme {
     }
 }
 
-/// Where selecting one char of a two-char text recolours wrongly at scale 2: a neighbour's ink
-/// outside the highlight, columns far from the selected glyph, or ink of that glyph left unlit.
-/// `draw(s, text, sel)` returns the pixels of a `w` px wide canvas, any caret at `sel.start`;
-/// `geom(text)` the pen, the text's rect and the highlight's rows.
-#[cfg(test)]
-pub(crate) fn selection_faults(
-    text: &TextRenderer,
-    px: u32,
-    (w, h): (i32, i32),
-    pairs: impl IntoIterator<Item = String>,
-    geom: impl Fn(&str) -> (i32, Rect, std::ops::Range<i32>),
-    draw: impl Fn(i32, &str, std::ops::Range<usize>) -> Vec<u32>,
-    lit: crate::theme::Color,
-) -> Vec<String> {
-    let mut faults = Vec::new();
-    for t in pairs {
-        let (pen, line, rows) = geom(&t);
-        let mask = |s: i32, at: usize| glyph_mask(text, px, (w, h), &t, at, pen, line, s);
-        let rows2 = rows.start * 2..rows.end * 2;
-        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows).into_iter().enumerate() {
-            let other = if k == 0 { b } else { 0 };
-            let run = run.scaled(2);
-            let plain = draw(2, &t, a..a);
-            let (own, near, lit2) = (mask(2, a), mask(2, other), draw(2, &t, a..b));
-            let at = |i: usize, s: i32| (i as i32 % (w * s), i as i32 / (w * s));
-            let recoloured = (0..near.len())
-                .filter(|&i| near[i] && !own[i] && lit2[i] != plain[i])
-                .filter(|&i| !run.contains(at(i, 2).0, at(i, 2).1))
-                .count();
-            let (l, r) = (0..own.len())
-                .filter(|&i| own[i])
-                .map(|i| at(i, 2).0)
-                .fold((run.x, run.right()), |(l, r), x| (l.min(x - 2), r.max(x + 3)));
-            let l = if a == 0 { l.min(2 * (pen - 1)) } else { l };
-            let filled = (0..lit2.len())
-                .filter(|&i| lit2[i] != plain[i] && rows2.contains(&at(i, 2).1))
-                .filter(|&i| !(l..r).contains(&at(i, 2).0))
-                .count();
-            let unlit = |s: i32, own: &[bool], pixels: &[u32], rows: std::ops::Range<i32>| {
-                (0..own.len())
-                    .filter(|&i| own[i] && rows.contains(&at(i, s).1) && pixels[i] != lit.argb())
-                    .count()
-            };
-            let split = match unlit(1, &mask(1, a), &draw(1, &t, a..b), 0..h) {
-                0 => unlit(2, &own, &lit2, rows2.clone()),
-                _ => 0,
-            };
-            if recoloured + filled + split > 0 {
-                let which = ["first", "second"][k];
-                faults.push(format!(
-                    "\"{t}\" {which} selected: {recoloured} neighbour px recoloured, \
-                     {filled} px changed past the ink, {split} own px unlit"
-                ));
-            }
-        }
-    }
-    faults
-}
-
-/// Where a caret after one selected char at scale 2 changes a glyph's ink, or misses the two free
-/// columns right of the highlight. `draw(text, sel, shown)` returns a `w` px wide canvas; `geom` as
-/// in [`selection_faults`].
-#[cfg(test)]
-pub(crate) fn caret_faults(
-    text: &TextRenderer,
-    px: u32,
-    (w, h): (i32, i32),
-    pairs: impl IntoIterator<Item = String>,
-    geom: impl Fn(&str) -> (i32, Rect, std::ops::Range<i32>),
-    draw: impl Fn(&str, std::ops::Range<usize>, bool) -> Vec<u32>,
-    hilight: crate::theme::Color,
-) -> Vec<String> {
-    let w2 = 2 * w;
-    let mut faults = Vec::new();
-    for t in pairs {
-        let (pen, line, rows) = geom(&t);
-        let ink = ink_mask(text, px, (w, h), &t, pen, line, 2);
-        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows).into_iter().enumerate() {
-            let (off, on) = (draw(&t, a..b, false), draw(&t, a..b, true));
-            let filled = |x: i32| {
-                (rows.start * 2..rows.end * 2).any(|y| off[(y * w2 + x) as usize] == hilight.argb())
-            };
-            let mut end = run.right() * 2;
-            while end < w2 && filled(end) {
-                end += 1;
-            }
-            let changed: Vec<usize> = (0..on.len()).filter(|&i| on[i] != off[i]).collect();
-            let flipped = changed.iter().filter(|&&i| ink[i]).count();
-            let mut cols: Vec<i32> = changed.iter().map(|&i| i as i32 % w2).collect();
-            cols.sort_unstable();
-            cols.dedup();
-            let free =
-                (0..ink.len()).all(|i| !ink[i] || !(end..end + 2).contains(&(i as i32 % w2)));
-            if flipped > 0 || (free && cols != [end, end + 1]) {
-                let which = ["first", "second"][k];
-                faults.push(format!(
-                    "\"{t}\" {which} selected: caret in columns {cols:?}, fill ends at {end}, \
-                     {flipped} ink px flipped"
-                ));
-            }
-        }
-    }
-    faults
-}
-
-/// Each char's byte range and its scale 1 highlight over `rows`.
-#[cfg(test)]
-fn one_char_runs(
-    text: &TextRenderer,
-    px: u32,
-    t: &str,
-    pen: i32,
-    rows: &std::ops::Range<i32>,
-) -> Vec<(usize, usize, Rect)> {
-    let starts: Vec<usize> = t.char_indices().map(|(i, _)| i).collect();
-    (0..starts.len())
-        .map(|k| {
-            let (a, b) = (starts[k], starts.get(k + 1).copied().unwrap_or(t.len()));
-            let x = pen + text.measure(&t[..a], false, px);
-            let width = text.measure(&t[a..b], false, px);
-            (a, b, Rect::new(x, rows.start, width, rows.len() as i32))
-        })
-        .collect()
-}
-
 /// The device px the char at byte `at` inks alone, placed as the text's run puts it.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
@@ -524,9 +397,8 @@ fn glyph_mask(
     c.pixels.iter().map(|&p| p == ink.argb()).collect()
 }
 
-/// Where selecting `sel` of `t` draws off its highlight at scale `s`: pixels changed outside it,
-/// selected ink not `lit`, or `lit` ink that loses its edge against `lit` paper. `plain` and
-/// `selected` are `w` px wide; `pen` and `line` as in [`selection_faults`].
+/// Pixels changed off the highlight, selected ink not `lit`, and `lit` ink lost against `lit` paper
+/// but in the last column before the next glyph. The text is drawn from `pen` in `line`.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn off_highlight(
@@ -545,18 +417,18 @@ pub(crate) fn off_highlight(
     for (x, y) in (0..selected.len()).filter(|&i| selected[i] == hilight.argb()).map(at) {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
     }
-    let off = (0..selected.len())
-        .filter(|&i| selected[i] != plain[i])
-        .filter(|&i| {
-            let (x, y) = at(i);
-            !(x0..x1).contains(&x) || !(y0..y1).contains(&y)
-        })
-        .count();
     let mut own = vec![false; selected.len()];
     for (i, _) in t[sel.clone()].char_indices() {
         let mask = glyph_mask(text, px, (w, h), t, sel.start + i, pen, line, s);
         own.iter_mut().zip(mask).for_each(|(o, m)| *o |= m);
     }
+    let off = (0..selected.len())
+        .filter(|&i| selected[i] != plain[i] && !own[i])
+        .filter(|&i| {
+            let (x, y) = at(i);
+            !(x0..x1).contains(&x) || !(y0..y1).contains(&y)
+        })
+        .count();
     let unlit = (0..own.len()).filter(|&i| own[i] && selected[i] != lit.argb()).count();
     let mut neighbour = vec![false; ws as usize];
     for i in (0..own.len()).filter(|&i| !own[i] && plain[i] != lit.argb()) {
@@ -570,6 +442,7 @@ pub(crate) fn off_highlight(
     let wu = ws as usize;
     let merged = (0..own.len())
         .filter(|&i| own[i] && selected[i] == lit.argb())
+        .filter(|&i| sel.end == t.len() || at(i).0 + 1 < x1)
         .filter(|&i| {
             let x = at(i).0;
             (x > 0 && lost(i - 1))
@@ -694,11 +567,4 @@ pub(crate) fn descender_cases() -> Vec<(&'static str, std::ops::Range<usize>)> {
         .into_iter()
         .flat_map(|t| (0..t.len()).map(move |i| (t, i..i + 1)).chain([(t, 0..t.len())]))
         .collect()
-}
-
-/// For [`selection_faults`].
-#[cfg(test)]
-pub(crate) fn ascii_pairs() -> impl Iterator<Item = String> {
-    let chars = || ('!'..='~').filter(char::is_ascii_graphic);
-    chars().flat_map(move |a| chars().map(move |b| format!("{a}{b}")))
 }

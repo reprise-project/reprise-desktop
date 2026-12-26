@@ -8,7 +8,7 @@ use crate::look::widgets::{draw_edit_frame, draw_hscrollbar, draw_scroll_corner,
 use crate::pointer::{Pointer, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
-use crate::text::{CaretBar, FaceStamp, TextRenderer, highlight_by};
+use crate::text::{CaretBar, FaceStamp, TextRenderer, highlight, highlight_by};
 use crate::textedit::{
     Caret, Doc, Edit, EditKey, Op, Preedit, Spot, Surrounding, TextSpot, Undo, index_at_weight,
     words,
@@ -2163,33 +2163,22 @@ pub fn draw(
         };
         let xt = x0 + pen;
         let shown = expand(line, m.tab_cols);
-        let mut row_hl = Vec::new();
+        let (mut row_hl, mut lit) = (Vec::new(), 0..0);
         let width = match cut {
             Some(_) => edit.line_px(text, m, li),
             None => rt.measure(&shown, m.bold, m.font_px),
         };
         let r = Rect::new(x0, y, width.max(inner.right() - x0).max(1), line_h);
-        let text_r = Rect { x: xt, ..r };
-        // From the inset to the box's edge: fitted to its advances, a row's end glyphs would move
-        // at scale 2.
-        let line_r = Rect::new(x0 - s, y, r.width + s, line_h);
         if let Some((selected, breaks)) = shown::selected_in(&row, off, line.len(), (a, b)) {
-            let sa = expanded_col(line, selected.start, m.tab_cols);
-            let sb = expanded_col(line, selected.end, m.tab_cols);
-            let (bold, px) = (m.bold, m.font_px);
-            let boxes = selected_boxes(rt, &shown, sa..sb, breaks, bold, px);
+            lit = expanded_col(line, selected.start, m.tab_cols)
+                ..expanded_col(line, selected.end, m.tab_cols);
+            let boxes = selected_boxes(rt, &shown, lit.clone(), breaks, m.bold, m.font_px);
             // A pixel below the row clears a descender; the next row's text draws over it.
             let room = Rect::new(ink_clip.x, y, ink_clip.width, line_h + 1).intersect(&ink_clip);
-            for (part, xa, xb) in boxes {
+            for (_, xa, xb) in boxes {
                 let run = Rect::new(xt + xa, y, (xb - xa).max(0), line_h);
-                let hl = rt.highlight(run, &shown, part, xt, line_r, bold, px, c.scale());
-                let hl = hl.clear_of_ink(room);
-                let hl = if off == row.start && sa == 0 && xa == 0 {
-                    hl.starting_by(x0 - 1)
-                } else {
-                    hl
-                };
-                hl.fill(c, ink_clip, cs.hilight);
+                let hl = highlight(run, !breaks && lit.end == shown.len(), s, room);
+                c.fill_rect(hl, cs.hilight);
                 row_hl.push(hl);
             }
         }
@@ -2226,29 +2215,19 @@ pub fn draw(
             })
             .filter(|(bar, _)| bar.x >= clip.x && bar.x < clip.right())
             .map(|(bar, x)| CaretBar::ground_at(c, bar, x, highlight_by(&row_hl, bar), ink_clip));
-        rt.draw_in(
+        rt.draw_selected(
             c,
-            text_r,
-            Rect::new(line_r.x, inner.y, line_r.width, inner.height),
+            (xt, rt.baseline(r, m.bold, m.font_px)),
+            // From the inset to the box's edge: fitted to its advances, a row's end glyphs would
+            // move at scale 2.
+            Rect::new(x0 - s, inner.y, r.width + s, inner.height),
             glyph_clip,
             &shown,
+            lit,
             m.bold,
-            cs.button_text,
+            (cs.button_text, cs.hilight_text),
             m.font_px,
         );
-        for hl in &row_hl {
-            rt.draw_in(
-                c,
-                text_r,
-                line_r,
-                hl.rect.intersect(&clip),
-                &shown,
-                m.bold,
-                cs.hilight_text,
-                m.font_px,
-            );
-            rt.draw_overhang(c, hl, line_r.intersect(&ink_clip), cs.hilight_text);
-        }
         if let Some(composed) = of
             && let Some((run, _)) = shown::selected_in(&row, off, line.len(), composed.run)
         {

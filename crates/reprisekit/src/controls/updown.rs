@@ -16,7 +16,7 @@ use crate::metrics::ControlMetrics;
 use crate::paint::Paint;
 use crate::pointer::Lit;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
+use crate::text::{Align, CaretBar, TextRenderer, highlight};
 use crate::textedit::{Caret, EditKey, TextEdit, TextSpot};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
@@ -380,39 +380,30 @@ fn draw_with(
     if ud.enabled {
         let edit = ud.edit.as_ref().filter(|_| caret.focused());
         let x0 = text_x(text, &shown, tr, align, edit.map(TextEdit::caret), px);
-        let pen = Rect::new(x0, tr.y, tr.width, tr.height);
         let at = |i: usize| x0 + text.pen_at(&shown, i, false, px);
-        let sel = edit.map(TextEdit::selection).filter(|sel| !sel.is_empty());
-        let boxes = sel.map_or(Vec::new(), |sel| text.selection_boxes(&shown, sel, false, px));
-        let hls: Vec<_> = (boxes.into_iter())
-            .map(|(sel, a, b)| {
-                // One text line tall, as the time field's current part.
-                let lh = p.text.len(LINE_H) * s;
-                let hl = Rect::new(x0 + a, tr.y + (tr.height - lh) / 2, b - a, lh);
-                text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale()).clear_of_ink(room)
-            })
-            .collect();
-        // Filled under the text too, so a neighbour's ink past the highlight keeps its colour.
-        for hl in &hls {
-            hl.fill(c, room, cs.hilight);
+        let sel = edit.map_or(0..0, TextEdit::selection);
+        let hl = (!sel.is_empty()).then(|| {
+            // One text line tall, as the time field's current part.
+            let lh = p.text.len(LINE_H) * s;
+            let (x0, x1) = (at(sel.start), at(sel.end));
+            let run = Rect::new(x0, tr.y + (tr.height - lh) / 2, x1 - x0, lh);
+            let rows = Rect::new(room.x, room.y + s, room.width, room.height - 2 * s);
+            highlight(run, sel.end == shown.len(), s, rows)
+        });
+        if let Some(hl) = hl {
+            c.fill_rect(hl, cs.hilight);
         }
         let ci = ud.edit.as_ref().map_or(shown.len(), TextEdit::caret);
         let bar = Rect::new(at(ci), tr.y + 2 * s, s, tr.height - 4 * s);
         let x = text.caret_x(&shown, ci, x0, false, px, c.scale());
-        let shown_bar =
-            caret.shown().then(|| CaretBar::ground_at(c, bar, x, highlight_by(&hls, bar), room));
-        text.draw_in(c, pen, tr, tr, &shown, false, cs.button_text, px);
+        let shown_bar = caret.shown().then(|| CaretBar::ground_at(c, bar, x, hl, room));
+        let (at, inks) = ((x0, text.baseline(tr, false, px)), (cs.button_text, cs.hilight_text));
+        text.draw_selected(c, at, tr, tr, &shown, sel, false, inks, px);
         if caret.focused() {
-            for hl in &hls {
-                c.fill_rect(hl.rect, cs.hilight);
-                text.draw_in(c, pen, tr, hl.rect, &shown, false, cs.hilight_text, px);
-                text.draw_overhang(c, hl, tr, cs.hilight_text);
-            }
             if let Some(bar) = shown_bar {
                 bar.draw(c, cs.hilight_text);
             }
             if let Some(e) = &ud.edit {
-                let hl = highlight_by(&hls, bar);
                 c.report_caret(CaretBar::ground_at(c, bar, x, hl, room).reach());
                 c.report_spot(TextSpot { digits: true, ..e.spot(lay.edit.scaled(s), bar) });
             }
@@ -644,17 +635,17 @@ mod tests {
             c
         };
         let render = |ud: &UpDown| render_with(ud, true);
-        // "10" ends 2 px inside the white part's right edge; the highlight is 13 px tall from row
-        // 285.
+        // "10" ends 2 px inside the white part's right edge; its highlight is a pixel wider on each
+        // side.
         let w = text.measure("10", false, 11);
         let c = render(&ud);
         let x0 = 92 - w;
-        assert_eq!(c.get(x0, 285), cs.hilight.argb());
-        assert_eq!(c.get(91, 297), cs.hilight.argb());
+        assert_eq!(c.get(x0 - 1, 285), cs.hilight.argb());
+        assert_eq!(c.get(92, 298), cs.hilight.argb());
         assert_eq!(c.get(x0, 284), cs.window.argb(), "white above it");
-        assert_eq!(c.get(x0, 298), cs.window.argb(), "white under it");
-        assert_eq!(c.get(x0 - 1, 290), cs.window.argb(), "white before the number");
-        assert_eq!(c.get(92, 290), cs.button_text.argb(), "caret after it");
+        assert_eq!(c.get(x0, 299), cs.window.argb(), "white under it");
+        assert_eq!(c.get(x0 - 2, 290), cs.window.argb(), "white before the highlight");
+        assert_eq!(c.get(93, 290), cs.button_text.argb(), "caret after it");
         let ink = (x0..92).any(|x| (284..300).any(|y| c.get(x, y) == cs.hilight_text.argb()));
         assert!(ink, "the digits are drawn in the highlight text colour");
         // A click drops the selection.
@@ -664,7 +655,7 @@ mod tests {
         let cx = x0 + text.measure("1", false, 11);
         let (bar, _) = crate::paint::inverted_bar(&render_with(&ud, false), &c, cs.window.argb());
         assert!((cx - 1..=cx).contains(&bar.x), "caret after the 1 at {bar:?}");
-        assert_eq!(c.get(92, 290), cs.window.argb(), "no caret at the end");
+        assert_eq!(c.get(93, 290), cs.window.argb(), "no caret at the end");
     }
 
     #[test]
@@ -961,8 +952,9 @@ mod tests {
                     let c = render(Caret::Hidden);
                     let mut alone = Canvas::with_scale(w as u32, h as u32, s);
                     let at = Rect::new(pen, tr.y, tr.width, tr.height);
-                    text.draw_in(&mut alone, at, tr, tr, digit, false, cs.button_text, 11);
-                    let ink = cs.button_text.argb();
+                    let (pen, ink) = ((pen, text.baseline(at, false, 11)), cs.button_text);
+                    text.draw_selected(&mut alone, pen, tr, tr, digit, 0..0, false, (ink, ink), 11);
+                    let ink = ink.argb();
                     let (dw, dh) = (w * s, h * s);
                     let cut = (0..dh)
                         .flat_map(|y| (0..dw).map(move |x| (x, y)))

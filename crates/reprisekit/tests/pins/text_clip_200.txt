@@ -393,7 +393,7 @@ page-column.png "This page could..." x2
 reprisekit-gallery.png "#0A246A" x1
 reprisekit-gallery.png "00" x1
 reprisekit-gallery.png "1 KB" x1
-reprisekit-gallery.png "10" x4
+reprisekit-gallery.png "10" x3
 reprisekit-gallery.png "11" x2
 reprisekit-gallery.png "14/09/20..." x11
 reprisekit-gallery.png "2026" x3
@@ -490,7 +490,7 @@ reprisekit-gallery.png "notepad readme.txt" x2
 reprisekit-gallery.png "notes.txt" x3
 reprisekit-gallery.png "report" x1
 reprisekit-gallery.png "report.odt" x2
-reprisekit-gallery.png "say nihao to all" x1
+reprisekit-gallery.png "say nihao to all" x2
 reprisekit-gallery.png "setup.exe" x3
 reprisekit-gallery.png "shown. Reprise reads the" x1
 reprisekit-gallery.png "user@repris..." x1
