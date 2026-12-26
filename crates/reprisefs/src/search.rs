@@ -2,9 +2,10 @@
 //! `fd`, which walks it. fd adds what plocate did not name, as `updatedb` skips its pruned paths and
 //! what it takes for a bind mount, which a btrfs `/home` subvolume is.
 //!
-//! plocate answers the literal words from its index; a [`Query::scan`] then goes over its whole
-//! database with regexes for the accented names the index misses ([`pattern`]). No tool enters a
-//! network mount below the folder, which may not answer; a search from inside one walks it.
+//! plocate answers the literal words from its index. For the accented names that the index misses
+//! ([`pattern`]) a [`Query::scan`] goes over its whole database with regexes, last and only where
+//! fd did not get through the folder. No tool enters a network mount below the folder, which may
+//! not answer; a search from inside one walks it.
 //!
 //! [`run`] blocks, so call it on a worker thread.
 
@@ -32,6 +33,8 @@ pub enum Engine {
     Plocate(PathBuf),
     /// Named `fdfind` on some distributions.
     Fd(PathBuf),
+    /// plocate's [`Query::scan`].
+    Scan(PathBuf),
 }
 
 /// Never entered from a folder above them. /run holds gvfs's mounts, which may not answer.
@@ -295,27 +298,14 @@ fn covered(root: &Path, pruned: &[PathBuf]) -> bool {
 
 /// The tools to try for `root`, in order.
 pub fn detect(root: &Path) -> Vec<Engine> {
-    let mut engines = Vec::new();
-    if let Some(p) = which("plocate")
-        && Path::new(PLOCATE_DB).exists()
-    {
+    let plocate = which("plocate").filter(|_| Path::new(PLOCATE_DB).exists()).filter(|_| {
         let conf = std::fs::read_to_string(UPDATEDB_CONF).unwrap_or_default();
-        if covered(root, &prune_paths(&conf)) {
-            engines.push(Engine::Plocate(p));
-        }
-    }
-    engines.extend(which("fd").or_else(|| which("fdfind")).map(Engine::Fd));
-    engines
-}
-
-/// The literal words go through plocate's index. [`Query::scan`] adds a pass of regexes over the
-/// whole database.
-fn plocate_passes(bin: &Path, q: &Query) -> Vec<Vec<OsString>> {
-    let mut passes = vec![plocate_argv(bin, q, false)];
-    if q.scan && matches!(pattern(q), Pattern::Regexes(_)) {
-        passes.push(plocate_argv(bin, q, true));
-    }
-    passes
+        covered(root, &prune_paths(&conf))
+    });
+    let fd = which("fd").or_else(|| which("fdfind"));
+    let engines =
+        [plocate.clone().map(Engine::Plocate), fd.map(Engine::Fd), plocate.map(Engine::Scan)];
+    engines.into_iter().flatten().collect()
 }
 
 /// plocate's arguments; `scan` takes [`pattern`]'s regexes, else the words go literally. plocate
@@ -584,10 +574,8 @@ pub fn no_tool() -> String {
     tr!("search-no-tool")
 }
 
-/// [`try_run`] over `engines` in order. Each runs on what is left of the budget and the limit and
-/// adds what is not found yet. One that others follow fills at most half of the limit; the rest of
-/// its hits take what the others leave. None answers from the network mounts of `mounts` below the
-/// root.
+/// Each engine runs on what is left of the budget and the limit. plocate fills at most half of the
+/// limit where fd follows, and the rest of its hits take what fd leaves.
 fn run_engines(
     engines: &[Engine],
     q: &Query,
@@ -599,19 +587,27 @@ fn run_engines(
     let mut found = Vec::new();
     let mut spare = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    'engines: for (i, engine) in engines.iter().enumerate() {
+    let away: Vec<PathBuf> =
+        network_below(&q.root, mounts).into_iter().map(|rel| q.root.join(rel)).collect();
+    let scans = q.scan
+        && matches!(pattern(q), Pattern::Regexes(_))
+        && engines.iter().any(|e| matches!(e, Engine::Scan(_)));
+    let mut walked = false;
+    for (i, engine) in engines.iter().enumerate() {
         let (passes, stale) = match engine {
-            Engine::Plocate(bin) => {
-                let away = network_below(&q.root, mounts);
-                let away: Vec<PathBuf> = away.into_iter().map(|rel| q.root.join(rel)).collect();
-                (plocate_passes(bin, q), Some(away))
-            }
+            Engine::Plocate(bin) => (vec![plocate_argv(bin, q, false)], Some(away.clone())),
             Engine::Fd(bin) => (fd_passes(bin, q, mounts), None),
+            Engine::Scan(bin) if scans && !walked => {
+                (vec![plocate_argv(bin, q, true)], Some(away.clone()))
+            }
+            Engine::Scan(_) => continue,
         };
+        let is_fd = matches!(engine, Engine::Fd(_));
+        let ends = if is_fd && scans { q.budget / 2 } else { q.budget };
         for argv in passes {
-            let budget = q.budget.saturating_sub(started.elapsed());
+            let budget = ends.saturating_sub(started.elapsed());
             if budget.is_zero() || cancel.load(Ordering::Relaxed) {
-                break 'engines;
+                break;
             }
             if found.len() >= q.limit {
                 break;
@@ -630,7 +626,8 @@ fn run_engines(
             let hits = collect_where(cmd, &part, cancel, fresh, stale.clone());
             found.extend(hits.into_iter().filter(|p| seen.insert(p.clone())));
         }
-        if i + 1 < engines.len() && found.len() > q.limit / 2 {
+        walked = is_fd && started.elapsed() < ends;
+        if matches!(engines.get(i + 1), Some(Engine::Fd(_))) && found.len() > q.limit / 2 {
             spare = found.split_off(q.limit / 2);
             for path in &spare {
                 seen.remove(path);
@@ -1323,13 +1320,13 @@ u@h:/ /home/u nfs rw 0 0
     #[test]
     fn a_launcher_search_asks_only_plocate_s_index_with_literal_words() {
         let launcher = Query::launcher("odegaard", Path::new("/home/u"));
-        let passes = plocate_passes(Path::new("plocate"), &launcher);
+        let asked = plocate_argv(Path::new("plocate"), &launcher, launcher.scan);
         let literal = ["plocate", "--null", "--ignore-case", "--", "/home/u/", "odegaard"];
-        assert_eq!(passes, [literal.map(OsString::from).to_vec()]);
+        assert_eq!(asked, literal.map(OsString::from));
     }
 
     #[test]
-    fn plocate_answers_from_its_index_first_then_a_scan_adds_accented_names() {
+    fn a_scan_adds_accented_names_last_and_only_where_fd_did_not_get_through() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
         let (plain, accented) = (root.join("odegaard 1"), root.join("Ödegaard 2"));
@@ -1341,15 +1338,26 @@ u@h:/ /home/u nfs rw 0 0
             plain.display(),
             plain.display()
         );
-        let engines = [Engine::Plocate(tool(root, "plocate", &script))];
+        let plocate = tool(root, "plocate", &script);
+        let fd = |name, body| Some(Engine::Fd(tool(root, name, body)));
         let mut query = Query { text: "odegaard".into(), ..q(&root.to_string_lossy(), None) };
-        let run = |query: &Query| {
+        let run = |fd: Option<Engine>, query: &Query| {
+            let plocate = [Engine::Plocate(plocate.clone()), Engine::Scan(plocate.clone())];
+            let [index, scan] = plocate.map(Some);
+            let engines: Vec<_> = [index, fd, scan].into_iter().flatten().collect();
             let cancel = AtomicBool::new(false);
             run_engines(&engines, query, &cancel, Arc::new(|_| true), b"")
         };
-        assert_eq!(run(&query), [plain.clone(), accented], "the index's hits first, once");
+        let both = [plain.clone(), accented];
+        assert_eq!(run(None, &query), both, "the index's hits first, once");
+        assert_eq!(run(fd("slow", "exec sleep 60"), &query), both);
+        assert_eq!(
+            run(fd("fd", "true"), &query),
+            std::slice::from_ref(&plain),
+            "fd named every file"
+        );
         query.scan = false;
-        assert_eq!(run(&query), [plain], "without a scan, the index alone");
+        assert_eq!(run(None, &query), [plain], "without a scan, the index alone");
     }
 
     #[test]
@@ -1364,7 +1372,8 @@ u@h:/ /home/u nfs rw 0 0
             plain.display(),
             accented.display(),
         );
-        let engines = [Engine::Plocate(tool(root, "plocate", &script))];
+        let plocate = tool(root, "plocate", &script);
+        let engines = [Engine::Plocate(plocate.clone()), Engine::Scan(plocate)];
         let query = Query { text: "odegaard".into(), limit: 2, ..q(&root.to_string_lossy(), None) };
         let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
         assert_eq!(found, [plain, accented]);
