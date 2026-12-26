@@ -20,7 +20,7 @@ mod upower;
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
-use repriseapp::listjob::thread;
+use repriseapp::listjob::{landed, thread};
 use repriseapp::navrow::PlaceIcon;
 use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::oneshot::NoticeBox;
@@ -39,7 +39,7 @@ use reprisekit::trayart::{Source, TrayArt};
 use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 use settings::Settings;
 use upower::{Power, State};
@@ -506,10 +506,9 @@ impl PowerApp {
     }
 
     fn take_sleeps(&mut self) {
-        let Some(sleeps) = self.asked_sleeps.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+        let Some(sleeps) = landed(&mut self.asked_sleeps, || self.sleeps) else {
             return;
         };
-        self.asked_sleeps = None;
         self.sleeps = sleeps;
         if let Some(s) = &mut self.sheet {
             s.set_sleeps(sleeps, self.commands.own_hibernate());
@@ -517,14 +516,10 @@ impl PowerApp {
     }
 
     fn charged(&mut self) {
-        let done = match self.charging.as_ref().map(Receiver::try_recv) {
-            None | Some(Err(TryRecvError::Empty)) => return,
-            Some(Ok(c)) => c,
-            Some(Err(TryRecvError::Disconnected)) => {
-                Charged { limit: self.power.limit.clone(), failed: None }
-            }
+        let lost = || Charged { limit: self.power.limit.clone(), failed: None };
+        let Some(done) = landed(&mut self.charging, lost) else {
+            return;
         };
-        self.charging = None;
         self.power.limit = done.limit;
         if let Some(s) = &mut self.sheet {
             s.charge_done(self.power.limit.clone());

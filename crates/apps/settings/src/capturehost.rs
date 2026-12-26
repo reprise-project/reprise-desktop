@@ -3,7 +3,7 @@
 use crate::SettingsApp;
 use crate::capturepage::{self, ProbeState};
 use crate::registry::{self, Page};
-use crate::wake::landed;
+use repriseapp::listjob::landed;
 use repriseconf::recording::Probed;
 use std::ffi::OsStr;
 use std::process::{Command, Stdio};

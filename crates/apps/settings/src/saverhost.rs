@@ -1,8 +1,8 @@
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, saverdlg, saverpage, take, wallpapers};
 use repriseapp::decode::Decoders;
 use repriseapp::keys::dialog_input;
+use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;

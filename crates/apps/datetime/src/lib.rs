@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use repriseapp::keys::sheet_input;
-use repriseapp::listjob::{StopOnDrop, thread};
+use repriseapp::listjob::{StopOnDrop, landed, thread};
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
@@ -27,14 +27,10 @@ use sheet::{Local, Outcome, Sheet, System};
 /// The settings read back after an Apply; a failed one may leave them half changed, or unread.
 type Applied = Result<System, (Option<Told>, Option<System>)>;
 
-struct Applying {
-    result: Receiver<Applied>,
-    then: Then,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Then {
     /// Stays up: Apply started it.
+    #[default]
     Stay,
     /// OK: closes when the Apply succeeds, stays with the error when it fails.
     Close,
@@ -47,7 +43,9 @@ struct DateTimeApp {
     sheet: Option<Sheet>,
     system: System,
     zones: Vec<String>,
-    applying: Option<Applying>,
+    applying: Option<Receiver<Applied>>,
+    /// Once the Apply under way lands.
+    then: Then,
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
     /// Each zone's offset from UTC, from a worker thread; None until the Time Zone page opens.
@@ -172,29 +170,27 @@ impl DateTimeApp {
 
     /// Starts `change`, or while an Apply is under way, has an OK or Cancel wait for it.
     fn apply(&mut self, change: sheet::Change, then: Then) -> Reply {
-        if let Some(a) = &mut self.applying {
+        if self.applying.is_some() {
             if then != Then::Stay {
-                a.then = then;
+                self.then = then;
             }
             return Reply::redraw();
         }
-        let result = thread("datetime-apply", self.waker.as_ref(), move || {
+        self.then = then;
+        self.applying = Some(thread("datetime-apply", self.waker.as_ref(), move || {
             let left = || timedate::read().ok().map(|(system, _)| system);
             timedate::apply(&change).map_err(|e| (e, left()))
-        });
-        self.applying = Some(Applying { result, then });
+        }));
         Reply::redraw()
     }
 
     /// Quits, after the Apply under way lands.
     fn close(&mut self) -> Reply {
-        match &mut self.applying {
-            Some(a) => {
-                a.then = Then::Leave;
-                Reply::none()
-            }
-            None => Reply::quit(),
+        if self.applying.is_none() {
+            return Reply::quit();
         }
+        self.then = Then::Leave;
+        Reply::none()
     }
 
     fn wake(&mut self) -> Reply {
@@ -203,11 +199,8 @@ impl DateTimeApp {
         {
             s.offsets_landed(offsets);
         }
-        if let Some(a) = &self.applying
-            && let Ok(result) = a.result.try_recv()
-        {
-            let then = a.then;
-            self.applying = None;
+        if let Some(result) = landed(&mut self.applying, || Err((None, None))) {
+            let then = self.then;
             match result {
                 Ok(system) => {
                     self.system = system;
@@ -414,7 +407,7 @@ mod tests {
     ) -> (DateTimeApp, Sender<Applied>) {
         pick(app.ensure());
         let (tx, rx) = channel();
-        app.applying = Some(Applying { result: rx, then: Then::Stay });
+        app.applying = Some(rx);
         (app, tx)
     }
 
@@ -611,5 +604,10 @@ mod tests {
         let _ = app.answer(Outcome::Close);
         tx.send(Ok(System::default())).unwrap();
         assert!(app.wake().quit);
+
+        let (mut app, tx) = applying();
+        let _ = app.answer(Outcome::Close);
+        drop(tx);
+        assert!(app.wake().quit, "its job ended without a result");
     }
 }

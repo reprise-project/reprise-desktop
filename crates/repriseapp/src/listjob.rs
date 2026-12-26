@@ -60,6 +60,18 @@ pub fn thread<T: Send + 'static>(
     rx
 }
 
+/// What the [`thread`] in `slot` answered, or `lost` when it ended without an answer; empties the
+/// slot. None while it runs.
+pub fn landed<T>(slot: &mut Option<Receiver<T>>, lost: impl FnOnce() -> T) -> Option<T> {
+    let answer = match slot.as_ref()?.try_recv() {
+        Ok(answer) => answer,
+        Err(TryRecvError::Empty) => return None,
+        Err(TryRecvError::Disconnected) => lost(),
+    };
+    *slot = None;
+    Some(answer)
+}
+
 fn answering<T: Send + 'static>(
     wake: Option<&Waker>,
     work: impl FnOnce() -> T + Send + 'static,

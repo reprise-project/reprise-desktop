@@ -2,9 +2,9 @@
 //! Authorize and Forget act at once.
 
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{SettingsApp, pages, take};
 use repriseapp::Reply;
+use repriseapp::listjob::landed;
 use reprisebus::bolt::{self, Change, Found};
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;

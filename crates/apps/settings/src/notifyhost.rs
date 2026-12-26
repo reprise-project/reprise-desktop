@@ -1,7 +1,7 @@
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, notifypage, registry};
 use repriseapp::Reply;
+use repriseapp::listjob::landed;
 use repriseconf::config::same_program;
 
 impl SettingsApp {

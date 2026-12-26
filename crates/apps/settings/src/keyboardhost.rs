@@ -1,9 +1,9 @@
 //! The Shortcuts page's list and the Keyboard page's layouts, and their dialogs.
 
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
 use repriseapp::keys::dialog_input;
+use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::locale::Keyboard;
 use reprisekit::controls::listview;

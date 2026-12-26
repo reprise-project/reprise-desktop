@@ -2,8 +2,8 @@
 //! systemd user manager, so programs started afterwards use them.
 
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, pages};
+use repriseapp::listjob::landed;
 use reprisefs::proxy;
 use reprisekit::tr;
 use std::path::PathBuf;

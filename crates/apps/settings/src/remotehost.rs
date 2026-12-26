@@ -2,8 +2,8 @@
 //! switch, New Certificate and Disconnect act at once.
 
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{Reply, SettingsApp, loginhost, pages};
+use repriseapp::listjob::landed;
 use reprisebus::remote::{self, Status, Stopped};
 use reprisekit::controls::form::Form;
 use reprisekit::tr;

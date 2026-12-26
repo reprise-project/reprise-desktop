@@ -6,11 +6,11 @@ use crate::backgroundpage::{self, OwnKey};
 use crate::backuphost::Then;
 use crate::homeread::{self, GONE_WAIT};
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{
     SettingsApp, autostart, config_text, defaultspage, displaypage, menupage, model, pages,
     quickpage, rulespage, startmenu,
 };
+use repriseapp::listjob::landed;
 use repriseconf::Key;
 use reprisekit::controls::form::Control;
 use reprisekit::controls::msgbox::Message;
