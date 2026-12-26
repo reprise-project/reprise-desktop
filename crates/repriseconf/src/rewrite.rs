@@ -315,7 +315,8 @@ impl<'a> Patch<'a> {
         kept: impl Fn(&mut Patch, usize, usize),
         made: impl Fn(usize, usize, Option<String>) -> String,
     ) {
-        let stays = increasing(from, |_| 1);
+        // The first one if it can, so that the comment above the list stays right above it.
+        let stays = increasing(from, |i| 2 * from.len() + usize::from(from[i] == Some(0)));
         let stay = |j| from.iter().zip(&stays).any(|(from, stays)| *stays && *from == Some(j));
         for j in (0..cells.len()).filter(|&j| !stay(j)) {
             let pieces = gone(self, j);
@@ -647,6 +648,14 @@ system_icons = [ # shown
                 &[("app_id = \"b\"\nstate = \"full\"\n", "app_id = \"d\"\n")],
             ),
             (
+                "# mine\n[[window_rules]]\nx = 1\n\n[[window_rules]]\nx = 2\n\n[[window_rules]]\nx = 3\n",
+                |d| order(d, &[1, 0, 2]),
+                &[
+                    ("\n[[window_rules]]\nx = 2\n", ""),
+                    ("# mine\n", "# mine\n[[window_rules]]\nx = 2\n\n"),
+                ],
+            ),
+            (
                 "[[r]]\nx = 1\n# y = 2\n",
                 |d| push(d, &key("", "r"), Table::from_iter([("x", toml_edit::value(2))])),
                 &[("# y = 2\n", "# y = 2\n\n[[r]]\nx = 2\n")],
@@ -719,8 +728,11 @@ system_icons = [ # shown
                 ICONS,
                 |d| icons(d, &["computer", "documents", "home", "bin", "new"]),
                 &[
-                    ("  \"documents\", # mine\n", ""),
-                    ("  \"computer\",\n", "  \"computer\",\n  \"documents\", # mine\n"),
+                    ("  # my machine\n  \"computer\",\n", ""),
+                    (
+                        "  \"documents\", # mine\n",
+                        "  # my machine\n  \"computer\",\n  \"documents\", # mine\n",
+                    ),
                     ("\"bin\" # both", "\"bin\", \"new\", # both"),
                 ],
             ),
