@@ -180,6 +180,16 @@ pub fn people(passwd: &str) -> Vec<String> {
         .collect()
 }
 
+fn names_in_use() -> Vec<String> {
+    let of =
+        |file| first_fields(&String::from_utf8_lossy(&std::fs::read(file).unwrap_or_default()));
+    ["/etc/passwd", "/etc/group"].into_iter().flat_map(of).collect()
+}
+
+pub fn first_fields(text: &str) -> Vec<String> {
+    text.lines().filter_map(|l| Some(l.split_once(':')?.0.to_string())).collect()
+}
+
 fn text(m: &HashMap<String, OwnedVariant>, k: &str) -> String {
     m.get(k).and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default().to_string()
 }
@@ -399,6 +409,8 @@ fn names(m: &zbus::Message, property: &str) -> bool {
 #[derive(Clone, Copy)]
 pub struct Sources {
     pub read: fn() -> zbus::Result<Vec<User>>,
+    /// Every account's and every group's, as a new account gets a group of its own name.
+    pub names: fn() -> Vec<String>,
     pub password_mode: fn(&str, bool) -> zbus::Result<PasswordMode>,
     pub apply: fn(&[Op]) -> Result<(), Failure>,
     /// What in the folders is not the account's with that user ID.
@@ -410,12 +422,19 @@ impl Default for Sources {
         if cfg!(test) {
             Sources {
                 read: || Err(zbus::Error::Failure("no accounts under test".into())),
+                names: Vec::new,
                 password_mode: |_, _| Err(zbus::Error::Failure("no accounts under test".into())),
                 apply: |_| Err(Failure::Text("no accounts under test".into())),
                 others: |_, _| Others::default(),
             }
         } else {
-            Sources { read, password_mode, apply, others: reprisefs::owners::others_than }
+            Sources {
+                read,
+                names: names_in_use,
+                password_mode,
+                apply,
+                others: reprisefs::owners::others_than,
+            }
         }
     }
 }

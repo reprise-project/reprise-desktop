@@ -91,8 +91,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
 /// A user name made from a full name.
 pub fn suggest(full: &str) -> String {
     let word = full.split_whitespace().next().unwrap_or("");
-    let s: String = word
-        .to_lowercase()
+    let s: String = reprisekit::names::fold(word)
         .chars()
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-' || *c == '_')
         .collect();
@@ -450,8 +449,10 @@ mod tests {
     #[test]
     fn a_user_name_is_suggested_from_the_full_name() {
         assert_eq!(suggest("Jo Doe"), "jo");
-        assert_eq!(suggest("  Ádám Kovács"), "dm");
+        assert_eq!(suggest("  Ádám Kovács"), "adam");
+        assert_eq!(suggest("Łukasz"), "lukasz");
         assert_eq!(suggest("42nd Street"), "nd");
+        assert_eq!(suggest("Иван Петров"), "");
         assert_eq!(suggest(""), "");
     }
 

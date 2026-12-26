@@ -12,6 +12,7 @@ use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::{draw_dialog_band, page};
+use reprisekit::names::fold;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::room;
@@ -80,13 +81,14 @@ pub struct Users {
     narrow: i32,
 }
 
-/// Names holding `query`, in any case: your account under one heading, the rest under another.
+/// The accounts whose full name or user name holds `query`, in any case and with or without
+/// accents: yours under one heading, the rest under another.
 pub fn entries(rows: &[User], query: &str) -> Vec<Entry> {
-    let query = query.trim().to_lowercase();
+    let query = fold(query.trim());
     let mut out = Vec::new();
     let mut others = false;
     for (i, u) in rows.iter().enumerate() {
-        if !u.shown_name().to_lowercase().contains(&query) {
+        if ![u.shown_name(), &u.login].iter().any(|n| fold(n).contains(&query)) {
             continue;
         }
         if u.you {
@@ -794,12 +796,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_search_shows_the_accounts_whose_names_hold_it() {
-        let rows = three();
-        let name = rows[2].shown_name().to_uppercase();
-        assert_eq!(
-            entries(&rows, &name),
-            vec![Entry::Header(tr!("accounts-other-accounts")), Entry::Row(2)]
-        );
+        let mut rows = three();
+        rows[2].real_name = "Ádám Kovács".into();
+        for query in ["SAM", "kovacs", " ádám "] {
+            assert_eq!(
+                entries(&rows, query),
+                vec![Entry::Header(tr!("accounts-other-accounts")), Entry::Row(2)],
+                "{query}"
+            );
+        }
         assert_eq!(entries(&rows, "zzz"), vec![]);
     }
 

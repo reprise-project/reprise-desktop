@@ -49,7 +49,6 @@ use reprisekit::tr;
 const WIZARD: WinId = WinId::named("wizard");
 const PROPS: WinId = WinId::named("props");
 const PAIR: WinId = WinId::named("pair");
-const REMOVE: WinId = WinId::named("remove");
 const RUN: WinId = WinId::named("run");
 
 const OFFER: WinId = WinId::named("offer");
@@ -59,6 +58,13 @@ struct Received {
     path: PathBuf,
     open: Opening,
     question: Question,
+}
+
+/// Each with the device's path.
+enum Ask {
+    Remove(String),
+    /// Leave the changes in the open sheet for the Properties of this device?
+    Properties(String),
 }
 
 struct BtApp {
@@ -72,8 +78,7 @@ struct BtApp {
     props: Option<props::PropsSheet>,
     pair: Option<pairdlg::PairDialog>,
     pair_queue: VecDeque<bz::AgentRequest>,
-    /// Confirm Device Removal, with the device's path.
-    remove: Asks<String>,
+    asking: Asks<Ask>,
     error: NoticeBox,
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
@@ -115,7 +120,7 @@ impl BtApp {
             props: None,
             pair: None,
             pair_queue: VecDeque::new(),
-            remove: Asks::new(REMOVE),
+            asking: Asks::default(),
             error: NoticeBox::default(),
             offer: None,
             offer_queue: VecDeque::new(),
@@ -206,7 +211,9 @@ impl BtApp {
         }
         let devs = &self.snapshot.devices;
         let lost = self.snapshot.adapter.is_none();
-        self.remove.withdraw(|p| lost || !devs.iter().any(|d| d.path == *p));
+        self.asking.withdraw(|(Ask::Remove(p) | Ask::Properties(p))| {
+            lost || !devs.iter().any(|d| d.path == *p)
+        });
         self.connecting.retain(|p| devs.iter().any(|d| d.path == *p && !d.connected));
         self.disconnected.retain(|p| devs.iter().any(|d| d.path == *p));
         self.push_state();
@@ -320,6 +327,7 @@ impl BtApp {
     fn withdraw_orphans(&mut self) {
         let (props, wizard) = (self.props.is_some(), self.wizard.is_some());
         self.error.withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
+        self.asking.withdraw(|a| !props && matches!(a, Ask::Properties(_)));
     }
 
     /// Quits only on the tray's Exit.
@@ -490,6 +498,10 @@ impl BtApp {
         if self.props.as_ref().is_some_and(|p| p.path == path) {
             return;
         }
+        if let Some(p) = self.props.as_ref().filter(|p| p.dirty()) {
+            let b = MsgBox::discard_changes(tr!("app-title"), p.alias());
+            return self.asking.ask(b, Ask::Properties(path.into()));
+        }
         let Some(d) = self.device(path) else {
             return;
         };
@@ -573,7 +585,7 @@ impl BtApp {
             Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0);
-        self.remove.ask(b, path);
+        self.asking.ask(b, Ask::Remove(path));
         Reply::redraw_all()
     }
 
@@ -895,15 +907,13 @@ impl BtApp {
         }
     }
 
-    fn remove_event(&mut self, win: WinId, ev: Event) -> Reply {
+    fn question_event(&mut self, win: WinId, ev: Event) -> Reply {
         let (text, forms) = self.text_forms();
-        match self.remove.event(win, &ev, &text, &forms) {
+        match self.asking.event(win, &ev, &text, &forms) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
-            Answer::Closed(path, button) => {
-                if button == Some(0)
-                    && let Some(adapter) = self.adapter()
-                {
+            Answer::Closed(Ask::Remove(path), Some(0)) => {
+                if let Some(adapter) = self.adapter() {
                     if self.props.as_ref().is_some_and(|p| p.path == path) {
                         self.props = None;
                     }
@@ -911,6 +921,12 @@ impl BtApp {
                 }
                 Reply::redraw_all()
             }
+            Answer::Closed(Ask::Properties(path), Some(0)) => {
+                self.props = None;
+                self.open_props(&path);
+                Reply::redraw_all()
+            }
+            Answer::Closed(..) => Reply::redraw_all(),
         }
     }
 
@@ -1064,7 +1080,7 @@ impl App for BtApp {
         if self.pair.is_some() {
             out.push(Child::modal(PAIR, tr!("pair-title"), u.size(pairdlg::CLIENT)));
         }
-        out.extend(self.remove.child(ctx));
+        out.extend(self.asking.child(ctx));
         out.extend(self.run.child(ctx));
         out.extend(self.error.child(ctx));
         if let Some((_, b)) = &self.offer {
@@ -1101,7 +1117,7 @@ impl App for BtApp {
             WIZARD => self.wizard_event(ev, ctx),
             PROPS => self.props_event(ev, ctx),
             PAIR => self.pair_event(ev, ctx),
-            w if self.remove.owns(w) => self.remove_event(w, ev),
+            w if self.asking.owns(w) => self.question_event(w, ev),
             w if self.run.owns(w) => self.run_event(w, ev),
             w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &self.forms),
             OFFER => self.offer_event(ev),
@@ -1127,7 +1143,7 @@ impl App for BtApp {
                 }
             }
             PAIR => repriseapp::draw_form_of(self, win, c, ctx),
-            w if self.remove.owns(w) => self.remove.draw(c, &forms, &ctx.text),
+            w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.run.owns(w) => self.run.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             OFFER => {
@@ -1179,7 +1195,7 @@ impl repriseapp::Extended for BtApp {
                 }
             }
             PAIR => repriseapp::access_form_of(self, win, tree, ctx),
-            w if self.remove.owns(w) => self.remove.access(tree, &ctx.text, &forms),
+            w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
             w if self.run.owns(w) => self.run.access(tree, &ctx.text, &forms),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
             OFFER => {
@@ -1585,6 +1601,30 @@ mod tests {
         bz::Cmd::SetAlias { device: "/a/cans".into(), alias: "Mine".into() }
     }
 
+    #[test]
+    fn a_sheet_with_changes_asks_before_another_device_s_takes_its_place() {
+        let mut a = app();
+        let mut s = snap(true);
+        s.devices.push(Device { path: "/a/mouse".into(), alias: "Mouse".into(), ..cans(false) });
+        a.snapshot_in(s);
+        let mut ctx = test_ctx();
+        a.open_props("/a/mouse");
+        a.open_props("/a/cans");
+        assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"));
+        rename_to_mine(&mut a, &mut ctx);
+        for (answer, title) in [
+            (key(keysym::RETURN, false), "Cans Properties"),
+            (key(u32::from(b'd'), true), "Mouse Properties"),
+        ] {
+            a.open_props("/a/mouse");
+            assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"));
+            let win = a.asking.win().expect("a question is up");
+            a.event(win, answer, &mut ctx);
+            assert_eq!(props_title(&a).as_deref(), Some(title));
+            assert!(a.asking.is_empty());
+        }
+    }
+
     fn sheet_button_enabled(a: &BtApp, id: &str) -> bool {
         match a.props.as_ref().and_then(|p| p.sheet.open().item(id)).map(|i| &i.control) {
             Some(form::Control::Button { enabled, .. }) => *enabled,
@@ -1769,11 +1809,11 @@ mod tests {
                     edit: None,
                 });
                 a.event(repriseapp::MAIN, k, &mut ctx);
-                assert!(a.remove.is_empty(), "{ctrl} {shift} {alt}");
+                assert!(a.asking.is_empty(), "{ctrl} {shift} {alt}");
             }
         }
         a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
-        assert!(!a.remove.is_empty(), "a bare Delete asks to remove the device");
+        assert!(!a.asking.is_empty(), "a bare Delete asks to remove the device");
     }
 
     #[test]
@@ -1781,11 +1821,11 @@ mod tests {
         let mut a = app();
         a.snapshot_in(snap(true));
         a.ask_remove("/a/cans".into());
-        assert!(!a.remove.is_empty());
+        assert!(!a.asking.is_empty());
         let mut s = snap(true);
         s.devices.clear();
         a.snapshot_in(s);
-        assert!(a.remove.is_empty());
+        assert!(a.asking.is_empty());
     }
 
     /// `trust` ticks the trust box first when there is one.

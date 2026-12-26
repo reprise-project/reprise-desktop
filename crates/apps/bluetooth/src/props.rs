@@ -102,7 +102,11 @@ impl PropsSheet {
     }
 
     pub fn window_title(&self) -> String {
-        tr!("props-title", name = self.device.alias.as_str())
+        tr!("props-title", name = self.alias())
+    }
+
+    pub fn alias(&self) -> &str {
+        &self.device.alias
     }
 
     /// The name an unedited field holds: the one sent, else the device's.
@@ -123,7 +127,7 @@ impl PropsSheet {
         self.pending.trusted != self.base_trusted()
     }
 
-    fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.name_dirty() || self.trusted_dirty()
     }
 
