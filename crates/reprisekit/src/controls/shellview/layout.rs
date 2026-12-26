@@ -15,13 +15,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Each column's widest name for a number of rows and [`run_starts`].
-type Widest<'a> = &'a dyn Fn(usize, &[usize]) -> Rc<[i32]>;
-
-/// What List's columns are fitted to: [`Widest`], and each group title's width in bold.
+/// What List's columns are fitted to: each name's width, and each group title's in bold.
 #[derive(Clone, Copy)]
 struct Fitted<'a> {
-    widest: Widest<'a>,
+    names: &'a [i32],
     titles: &'a [i32],
 }
 
@@ -38,7 +35,7 @@ fn runs(starts: &[usize], n: usize) -> impl Iterator<Item = std::ops::Range<usiz
 }
 
 /// The widest of `widths` in each column of `rows`; each run of `starts` starts a new column.
-fn column_widest(widths: &[i32], rows: usize, starts: &[usize]) -> Rc<[i32]> {
+fn column_widest(widths: &[i32], rows: usize, starts: &[usize]) -> Vec<i32> {
     (runs(starts, widths.len()))
         .flat_map(|run| widths[run].chunks(rows))
         .map(|col| col.iter().copied().max().unwrap_or(0))
@@ -69,12 +66,12 @@ fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -
     }
     let fixed = u.len(COL_W);
     let widths = match fitted {
-        Some(Fitted { widest, titles }) => {
+        Some(Fitted { names, titles }) => {
             let cap = (body.width / 2).max(fixed);
             let gap = u.len(LIST_COL_GAP);
             let lead = u.len(ICON_PX) + listview::NAME_GAP + gap;
             let mut widths: Vec<i32> =
-                (widest(rows, &starts).iter()).map(|w| (lead + w).min(cap)).collect();
+                (column_widest(names, rows, &starts).iter()).map(|w| (lead + w).min(cap)).collect();
             for (g, title) in titles.iter().enumerate() {
                 let cols = first_cols[g + 1]..first_cols[g + 2];
                 let need = (listview::GROUP_TEXT_X + title + gap).min(cap);
@@ -194,8 +191,7 @@ pub(crate) fn layout_titled(
     names: &[i32],
     titles: &[i32],
 ) -> Layout {
-    let widest = |rows, starts: &[usize]| column_widest(names, rows, starts);
-    layout_in(sv, r, cm, Some(Fitted { widest: &widest, titles }))
+    layout_in(sv, r, cm, Some(Fitted { names, titles }))
 }
 
 /// Measures nothing: `label_rect` does, on demand. A List group's header is cut at `body`'s left
@@ -348,16 +344,7 @@ struct Fit {
     order: Vec<i32>,
     /// Moves on with `order`, for the layout key.
     serial: u64,
-    /// [`column_widest`] of `order` for the last two keys: a layout asks for the field's rows and,
-    /// under a scrollbar, one fewer.
-    widest: RefCell<Vec<(WidestKey, Rc<[i32]>)>>,
-    titled: RefCell<Option<Titled>>,
 }
-
-/// Rows per column and run starts.
-type WidestKey = (usize, Vec<usize>);
-/// Group titles and their widths in bold.
-type Titled = (Vec<String>, Rc<[i32]>);
 
 #[derive(Clone)]
 struct Measurer(Rc<TextRenderer>);
@@ -398,7 +385,6 @@ impl Fit {
         self.order = order;
         self.round = Some(sv.names);
         self.serial += 1;
-        self.widest.get_mut().clear();
     }
 
     /// Whether `order` still holds the widths of the names `sv` shows, in its order.
@@ -406,34 +392,14 @@ impl Fit {
         (sv.entries.iter().zip(&self.order)).all(|(e, w)| self.known.get(&e.name) == Some(w))
     }
 
-    fn widest(&self, rows: usize, starts: &[usize]) -> Rc<[i32]> {
-        let mut held = self.widest.borrow_mut();
-        if let Some((_, w)) = (held.iter()).find(|((r, st), _)| *r == rows && st == starts) {
-            return Rc::clone(w);
-        }
-        let w = column_widest(&self.order, rows, starts);
-        if held.len() == 2 {
-            held.remove(0);
-        }
-        held.push(((rows, starts.to_vec()), Rc::clone(&w)));
-        w
-    }
-
     /// None before a face is set.
-    fn titles(&self, groups: &[Group]) -> Rc<[i32]> {
-        let (Some((_, px)), Some(Measurer(text))) = (&self.face, &self.measurer) else {
-            return Rc::from([]);
-        };
-        let mut held = self.titled.borrow_mut();
-        if let Some((titles, w)) = held.as_ref()
-            && titles.iter().eq(groups.iter().map(|g| &g.title))
-        {
-            return Rc::clone(w);
+    fn titles(&self, groups: &[Group]) -> Vec<i32> {
+        match (&self.face, &self.measurer) {
+            (Some((_, px)), Some(Measurer(text))) => {
+                groups.iter().map(|g| text.measure(&g.title, true, *px)).collect()
+            }
+            _ => Vec::new(),
         }
-        let w: Rc<[i32]> = (groups.iter()).map(|g| text.measure(&g.title, true, *px)).collect();
-        let titles = groups.iter().map(|g| g.title.clone()).collect();
-        *held = Some((titles, Rc::clone(&w)));
-        w
     }
 }
 
@@ -523,12 +489,8 @@ impl LayoutCache {
         {
             return Rc::clone(lay);
         }
-        let widest = |rows, starts: &[usize]| fit.widest(rows, starts);
-        let titles = match fitted {
-            true => fit.titles(&sv.groups),
-            false => Rc::from([]),
-        };
-        let fitted = fitted.then_some(Fitted { widest: &widest, titles: &titles });
+        let titles = if fitted { fit.titles(&sv.groups) } else { Vec::new() };
+        let fitted = fitted.then_some(Fitted { names: &fit.order, titles: &titles });
         let lay = Rc::new(layout_in(sv, r, cm, fitted));
         *slot = Some((LayoutKey::of(sv, r, cm, serial), Rc::clone(&lay)));
         lay
