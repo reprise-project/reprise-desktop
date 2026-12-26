@@ -976,11 +976,11 @@ fn hung_until(open: &'static std::sync::atomic::AtomicBool, link: &Path) {
         }
         Linked::read(Path::new("/nowhere"), String::new(), 0, Seen::new())
     };
-    assert!(linked::list(link, job).is_none());
+    assert!(linked::list(link, true, job).is_none());
 }
 
 #[test]
-fn a_link_below_a_link_is_listed_on_its_own_and_shown_in_the_first_scan() {
+fn a_link_below_a_link_is_shown_in_the_first_scan() {
     let base = tempfile::tempdir().unwrap();
     let [apps, store, deep] = ["applications", "store", "deep"].map(|n| base.path().join(n));
     write_entry(&store.join("app.desktop"), "app");
@@ -988,17 +988,11 @@ fn a_link_below_a_link_is_listed_on_its_own_and_shown_in_the_first_scan() {
     std::fs::create_dir_all(&apps).unwrap();
     std::os::unix::fs::symlink(&store, apps.join("remote")).unwrap();
     std::os::unix::fs::symlink(&deep, store.join("inner")).unwrap();
-    let inner = apps.join("remote/inner");
     let ids = |list: Vec<AppEntry>| list.into_iter().map(|a| a.id.to_string()).collect::<Vec<_>>();
 
     assert_eq!(
         ids(scan(std::slice::from_ref(&apps))),
         ["remote-app.desktop", "remote-inner-deep.desktop"]
-    );
-    assert_eq!(
-        linked::listed(&inner),
-        Some(true),
-        "the inner link is listed on its own and polled"
     );
 }
 
@@ -1083,12 +1077,12 @@ fn a_linked_listing_in_another_order_and_numbering_runs_no_hooks() {
         }
     };
     let end = Instant::now() + Duration::from_secs(10);
-    assert!(linked::list(&key, slow(a)).is_none());
+    assert!(linked::list(&key, true, slow(a)).is_none());
     while hooks.load(Ordering::SeqCst) == 0 && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(hooks.load(Ordering::SeqCst), 1, "the first answer rescans");
-    assert!(linked::list(&key, slow(b)).is_some(), "the last answer");
+    assert!(linked::list(&key, true, slow(b)).is_some(), "the last answer");
     linked::settled(&key);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(

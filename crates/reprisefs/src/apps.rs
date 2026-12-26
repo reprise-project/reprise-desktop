@@ -2232,7 +2232,7 @@ fn walk(dir: &Path) -> Vec<Folder> {
 enum Walking<'a> {
     /// An applications directory, whose `.desktop` texts the scan reads.
     Top,
-    /// A link's own listing, which reads them.
+    /// A link's own listing, which reads them and follows the links and mount points below it.
     BelowLink,
     /// To the first file of this id, as [`Walking::Top`].
     Find(&'a str),
@@ -2264,7 +2264,7 @@ fn walk_from(
             break;
         }
         if link {
-            out.extend(linked_folders(&path, &prefix, depth, seen, reached));
+            out.extend(linked_folders(&path, &prefix, depth, seen));
             reached.push(path);
             continue;
         }
@@ -2283,12 +2283,12 @@ fn walk_from(
             if let Some(id) = DesktopId::from_file_name(&named) {
                 match below {
                     _ if !wanted(&named) => {}
-                    Below::Link => links.push((id, name)),
                     Below::Folder => {}
-                    Below::Other if below_link => {
+                    _ if below_link => {
                         let text = Text::Read(read_desktop_file(&child).ok());
                         files.push((id, child, text));
                     }
+                    Below::Link => links.push((id, name)),
                     Below::Other => files.push((id, child, Text::Unread)),
                 }
             } else if depth < MAX_DEPTH
@@ -2296,7 +2296,7 @@ fn walk_from(
                 && wanted_below(&format!("{named}-"))
             {
                 let real = real.join(&name);
-                let link = below == Below::Link || mounts.contains(&real);
+                let link = !below_link && (below == Below::Link || mounts.contains(&real));
                 subs.push((child, real, format!("{named}-"), depth + 1, link));
             }
         }
@@ -2316,8 +2316,6 @@ struct Linked {
     folders: Vec<(Vec<String>, Vec<NamedText>)>,
     /// The walk's [`Seen`] with the folders this listing read.
     seen: Seen,
-    /// The links and mount points below the link, each listed on a thread of its own.
-    reached: Vec<PathBuf>,
 }
 
 /// Compares what a scan shows, as a mount may number its folders anew on each listing.
@@ -2329,10 +2327,8 @@ impl PartialEq for Linked {
 
 impl Linked {
     fn read(link: &Path, prefix: String, depth: usize, mut seen: Seen) -> Linked {
-        let mut reached = Vec::new();
-        let mounts = crate::ops::mount_points();
-        let folders =
-            walk_from(link, prefix, depth, &mut seen, &mut reached, Walking::BelowLink, &mounts);
+        let none = &mut Vec::new();
+        let folders = walk_from(link, prefix, depth, &mut seen, none, Walking::BelowLink, &[]);
         let folders = (folders.into_iter())
             .map(|f| {
                 let below = f.path.strip_prefix(link).unwrap_or(Path::new(""));
@@ -2348,12 +2344,12 @@ impl Linked {
                 (rel, files)
             })
             .collect();
-        Linked { folders, seen, reached }
+        Linked { folders, seen }
     }
 }
 
 /// The `.desktop` files of `folder` named in `links`, each a link that may point onto a mount that
-/// stopped answering, each `read` on a thread of its own ([`linked::read_file`]).
+/// stopped answering, each `read` on a thread of its own ([`linked::list`]).
 fn linked_files<R>(
     folder: &Path,
     links: Vec<(DesktopId, String)>,
@@ -2366,27 +2362,20 @@ where
         .map(|(id, name)| {
             let path = folder.join(name);
             let (at, read) = (path.clone(), read.clone());
-            let text = linked::read_file(&path, move || read(&at)).flatten();
+            let text = linked::list(&path, false, move || read(&at)).flatten();
             (id, path, Text::Read(text))
         })
         .collect()
 }
 
 /// Listed on a thread of its own ([`linked::list`]).
-fn linked_folders(
-    link: &Path,
-    prefix: &str,
-    depth: usize,
-    seen: &mut Seen,
-    reached: &mut Vec<PathBuf>,
-) -> Vec<Folder> {
+fn linked_folders(link: &Path, prefix: &str, depth: usize, seen: &mut Seen) -> Vec<Folder> {
     let (owned, held, start) = (link.to_path_buf(), seen.clone(), prefix.to_string());
     let read = move || Linked::read(&owned, start.clone(), depth, held.clone());
-    let Some(found) = linked::list(link, read) else {
+    let Some(found) = linked::list(link, true, read) else {
         return Vec::new();
     };
     seen.extend(found.seen);
-    reached.extend(found.reached);
     (found.folders.into_iter())
         .map(|(rel, files)| {
             let path = rel.iter().fold(link.to_path_buf(), |p, n| p.join(n));
