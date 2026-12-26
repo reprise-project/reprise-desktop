@@ -2912,7 +2912,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
     assert_eq!(
         r.spawn,
         [reprisefs::apps::open_location_argv("/usr/bin/ark".as_ref())],
-        "Open File Location is the first row"
+        "Show in Folder is the first row"
     );
     assert_eq!(
         t.act(Act::Properties, &mut ctx).spawn,
