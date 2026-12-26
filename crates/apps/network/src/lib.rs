@@ -1657,7 +1657,7 @@ impl NetApp {
     /// Runs on the first event with a [`Ctx`], which `Event::Wake` does not carry, and before each
     /// draw: the icons follow the text size and the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
-        self.follow_interface(&ctx.theme);
+        self.follow_look(ctx);
         self.folder.shell.nav.follow(&[folder::PLACE_ICON], ctx);
         let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
         if self.icons_at == at {
@@ -1674,17 +1674,16 @@ impl NetApp {
     }
 
     /// A look change reaches the program only as a draw.
-    fn follow_interface(&mut self, theme: &reprisekit::theme::Theme) {
-        let i = reprisekit::interfaces::interface_of(theme);
-        if self.folder.interface == i {
-            return;
+    fn follow_look(&mut self, ctx: &Ctx) {
+        let i = reprisekit::interfaces::interface_of(&ctx.theme);
+        if self.folder.interface != i {
+            self.folder.interface = i;
+            self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         }
-        self.folder.interface = i;
-        self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         if let Some(s) = &mut self.status
             && let Some(d) = (self.snapshot.devices.iter()).find(|d| d.path == s.device_path)
         {
-            s.follow_interface(i, d);
+            s.follow_look(i, ctx.form_units(), d);
         }
     }
 }
@@ -1795,7 +1794,7 @@ impl App for NetApp {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.follow_interface(&ctx.theme);
+        self.follow_look(ctx);
         match win {
             CHOOSER => {
                 if let Some(ch) = &mut self.chooser {
@@ -2078,17 +2077,21 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_wear_art_at_the_text_size() {
+    fn the_rows_art_and_the_signal_bars_grow_with_the_text() {
         use repriseapp::Extended as _;
+        use reprisekit::art::signalbars;
+        let device = |path: &str, kind| nm::Device {
+            path: path.into(),
+            kind,
+            state: nm::State::Connected,
+            managed: true,
+            ..Default::default()
+        };
+        let mut wifi = device("/dev/2", nm::Kind::Wifi);
+        wifi.wifi = Some(nm::Wifi { strength: 60, ..Default::default() });
         let mut app = NetApp {
             snapshot: nm::Snapshot {
-                devices: vec![nm::Device {
-                    path: "/dev/1".into(),
-                    kind: nm::Kind::Wired,
-                    state: nm::State::Connected,
-                    managed: true,
-                    ..Default::default()
-                }],
+                devices: vec![device("/dev/1", nm::Kind::Wired), wifi],
                 nm_running: true,
                 ..Default::default()
             },
@@ -2101,6 +2104,18 @@ mod tests {
         ctx.theme = ctx.theme.with_text_size(200);
         app.follow_scale(repriseapp::MAIN, 1, &mut ctx);
         assert_eq!(worn(&app), Some(32), "the 32 px art at 200%");
+
+        app.open_status("/dev/2");
+        ctx.text_size = 200;
+        app.draw(STATUS, &mut Canvas::new(1, 1), &ctx);
+        let mut twice = Canvas::new(2 * signalbars::WIDTH as u32, 2 * signalbars::HEIGHT as u32);
+        signalbars::draw_grown(&mut twice, 0, 0, 3, true, 2);
+        let page = app.status.as_ref().expect("the status window").sheet.open();
+        let Some(form::Control::Picture { canvas, .. }) = page.item("signal").map(|i| &i.control)
+        else {
+            panic!("no signal bars");
+        };
+        assert_eq!(canvas.as_ref(), Some(&twice));
     }
 
     fn shown(app: &NetApp) -> Option<(String, WinId)> {

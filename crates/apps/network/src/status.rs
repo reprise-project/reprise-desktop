@@ -10,6 +10,7 @@ use reprisekit::interface::Interface;
 use reprisekit::interfaces;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
+use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::trayart::NetIcon;
 use reprisekit::trayart::TrayArt;
@@ -70,6 +71,8 @@ pub struct Status {
     /// When the device connected, from its last snapshot: each counter tick counts Duration on.
     since: Option<Instant>,
     interface: Interface,
+    /// What the signal bars grow with.
+    text: TextUnits,
 }
 
 impl Status {
@@ -83,6 +86,7 @@ impl Status {
             meter: Meter::default(),
             since: None,
             interface,
+            text: TextUnits::ONE,
         };
         for page in &mut s.sheet.pages {
             page.focus_id(form::OK);
@@ -91,9 +95,9 @@ impl Status {
         s
     }
 
-    pub fn follow_interface(&mut self, interface: Interface, d: &nm::Device) {
-        if self.interface != interface {
-            self.interface = interface;
+    pub fn follow_look(&mut self, interface: Interface, text: TextUnits, d: &nm::Device) {
+        if (self.interface, self.text) != (interface, text) {
+            (self.interface, self.text) = (interface, text);
             self.refresh(d);
         }
     }
@@ -124,7 +128,7 @@ impl Status {
                     let strength = d.wifi.as_ref().map(|w| w.strength).unwrap_or(0);
                     g.set_text("signal_l", &tr!("status-signal"));
                     g.set_text("hotspot", "");
-                    g.set_picture("signal", bars(strength));
+                    g.set_picture("signal", bars(strength, self.text));
                 }
             }
         }
@@ -261,9 +265,12 @@ fn note(d: &nm::Device) -> Vec<String> {
     }
 }
 
-fn bars(strength: u8) -> Canvas {
-    let mut c = Canvas::new(signalbars::WIDTH as u32, signalbars::HEIGHT as u32);
-    signalbars::draw(&mut c, 0, 0, signalbars::five(strength), true);
+/// As large as its item at `u`, the bars at the right end, where the values end.
+fn bars(strength: u8, u: TextUnits) -> Canvas {
+    let (w, h, k) = (u.len(signalbars::WIDTH), u.len(signalbars::HEIGHT), u.small());
+    let mut c = Canvas::new(w as u32, h as u32);
+    let (x, y) = (w - k * signalbars::WIDTH, (h - k * signalbars::HEIGHT) / 2);
+    signalbars::draw_grown(&mut c, x, y, signalbars::five(strength), true, k);
     c
 }
 
@@ -282,16 +289,19 @@ fn general_page(wifi: bool) -> Form {
     items.extend(row(2, "speed_l", "speed", &tr!("status-speed")));
     if wifi {
         items.push(Item::label_at("signal_l", ROW_X, ROWS[3], LABEL_W, &tr!("status-signal")));
-        items.push(Item::picture(
-            "signal",
-            Rect::new(
-                VALUE_RIGHT - signalbars::WIDTH,
-                ROWS[3] - 2,
-                signalbars::WIDTH,
-                signalbars::HEIGHT,
-            ),
-            Some(bars(0)),
-        ));
+        items.push(
+            Item::picture(
+                "signal",
+                Rect::new(
+                    VALUE_RIGHT - signalbars::WIDTH,
+                    ROWS[3] - 2,
+                    signalbars::WIDTH,
+                    signalbars::HEIGHT,
+                ),
+                None,
+            )
+            .grows(),
+        );
         items.push(Item::value_at("hotspot", VALUE_X, ROWS[3], VALUE_W, ""));
     }
     items.extend([
@@ -615,7 +625,7 @@ mod tests {
         let classic = sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
         let mut off = wired();
         off.carrier = false;
-        s.follow_interface(Interface::Glass, &off);
+        s.follow_look(Interface::Glass, TextUnits::ONE, &off);
         assert_ne!(sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"), classic);
         assert_eq!(
             sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"),
@@ -623,7 +633,7 @@ mod tests {
             "the device's state at 32 px and for scale 2"
         );
         assert_eq!(sharp(&s.sheet.pages[TAB_GENERAL], "activity_icon"), glass(NetIcon::Wired));
-        s.follow_interface(Interface::Classic, &wired());
+        s.follow_look(Interface::Classic, TextUnits::ONE, &wired());
         assert_eq!(sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"), classic);
     }
 
