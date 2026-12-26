@@ -400,8 +400,8 @@ fn icon(px: u32) -> Drawn {
 }
 
 fn drawn(svg: &[u8], px: u32, images: bool) -> Drawn {
-    let want = reprisesvg::draw(svg, px, images).unwrap();
-    Drawn::Picture { side: px, pixels: want.pixels }
+    let pixels = reprisesvg::Svg::parse(svg, images).unwrap().draw(px).unwrap();
+    Drawn::Picture { side: px, pixels }
 }
 
 /// 300 floods merged over a region five times the icon's size: pixmaps near the decoder's cap.

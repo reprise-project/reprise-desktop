@@ -238,9 +238,10 @@ pub(super) fn held_misses_over(seen: u64) -> Option<u64> {
 fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Option<Canvas>> {
     let drawn = match SVG_DECODER.get() {
         Some(decoder) => decoder(bytes, sizes, images),
-        None => Ok((sizes.iter())
-            .map(|&px| reprisesvg::draw(bytes, px, images).map(|image| image.pixels))
-            .collect()),
+        None => Ok(match reprisesvg::Svg::parse(bytes, images) {
+            Ok(svg) => sizes.iter().map(|&px| svg.draw(px)).collect(),
+            Err(why) => vec![Err(why); sizes.len()],
+        }),
     };
     let drawn = match drawn {
         Ok(drawn) => drawn,

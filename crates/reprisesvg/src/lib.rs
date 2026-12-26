@@ -11,54 +11,61 @@ mod tests;
 /// Side of the largest drawing, and of an embedded PNG or JPEG.
 pub const MAX_SIDE: u32 = 1024;
 
-/// Row-major premultiplied ARGB.
-pub struct Image {
-    pub side: u32,
-    /// Less than `side` when a drawing past the work budget was scaled up.
-    pub drawn_side: u32,
-    pub pixels: Vec<u32>,
+/// An SVG within the limits that do not depend on the size it is drawn at.
+pub struct Svg {
+    tree: usvg::Tree,
+    /// Of [`SVG_MAX_WORK`], what building `tree` took.
+    built: f64,
+    images: bool,
 }
 
-/// Refused past [`MAX_SIDE`], and with an embedded picture unless `images`. The work, the pixmaps
-/// and the time are bounded at the drawn size. usvg and resvg recurse per level of nesting and
-/// link; an accepted SVG draws within a 512 KiB stack.
-pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
-    if px == 0 || px > MAX_SIDE {
-        return Err(format!("refusing to draw an svg at {px} px"));
+impl Svg {
+    /// Refused with an embedded picture unless `images`. usvg and resvg recurse per level of
+    /// nesting and link; an accepted SVG draws within a 512 KiB stack.
+    pub fn parse(bytes: &[u8], images: bool) -> Result<Svg, String> {
+        if bytes.len() > SVG_MAX_BYTES {
+            return Err("svg larger than an icon".into());
+        }
+        let (tree, built) = std::str::from_utf8(bytes)
+            .map_err(|_| "not utf-8".to_string())
+            .and_then(|text| svg_tree(text, images))
+            .map_err(|why| format!("svg refused: {why}"))?;
+        Ok(Svg { tree, built, images })
     }
-    if bytes.len() > SVG_MAX_BYTES {
-        return Err("svg larger than an icon".into());
+
+    /// `px` square, row-major premultiplied ARGB. Refused past [`MAX_SIDE`]; the work, the pixmaps
+    /// and the time are bounded at the drawn size, which is smaller for a costly SVG.
+    pub fn draw(&self, px: u32) -> Result<Vec<u32>, String> {
+        if px == 0 || px > MAX_SIDE {
+            return Err(format!("refusing to draw an svg at {px} px"));
+        }
+        let size = self.tree.size();
+        let side = svg_side(&self.tree, self.images, px, SVG_MAX_WORK - self.built)
+            .map_err(|why| format!("svg refused at {px} px: {why}"))?;
+        let no_pixmap = || format!("no {px} px pixmap");
+        let mut pixmap = tiny_skia::Pixmap::new(side, side).ok_or_else(no_pixmap)?;
+        let sx = side as f32 / size.width();
+        let sy = side as f32 / size.height();
+        resvg::render(&self.tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
+        if side < px {
+            let mut full = tiny_skia::Pixmap::new(px, px).ok_or_else(no_pixmap)?;
+            let paint = tiny_skia::PixmapPaint {
+                quality: tiny_skia::FilterQuality::Bilinear,
+                ..Default::default()
+            };
+            let grow = px as f32 / side as f32;
+            let grow = tiny_skia::Transform::from_scale(grow, grow);
+            full.draw_pixmap(0, 0, pixmap.as_ref(), &paint, grow, None);
+            pixmap = full;
+        }
+        let pixels = pixmap.pixels().iter().map(|p| {
+            (p.alpha() as u32) << 24
+                | (p.red() as u32) << 16
+                | (p.green() as u32) << 8
+                | p.blue() as u32
+        });
+        Ok(pixels.collect())
     }
-    let (tree, built) = std::str::from_utf8(bytes)
-        .map_err(|_| "not utf-8".to_string())
-        .and_then(|text| svg_tree(text, images))
-        .map_err(|why| format!("svg refused: {why}"))?;
-    let size = tree.size();
-    let side = svg_side(&tree, images, px, SVG_MAX_WORK - built)
-        .map_err(|why| format!("svg refused at {px} px: {why}"))?;
-    let no_pixmap = || format!("no {px} px pixmap");
-    let mut pixmap = tiny_skia::Pixmap::new(side, side).ok_or_else(no_pixmap)?;
-    let sx = side as f32 / size.width();
-    let sy = side as f32 / size.height();
-    resvg::render(&tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
-    if side < px {
-        let mut full = tiny_skia::Pixmap::new(px, px).ok_or_else(no_pixmap)?;
-        let paint = tiny_skia::PixmapPaint {
-            quality: tiny_skia::FilterQuality::Bilinear,
-            ..Default::default()
-        };
-        let grow = px as f32 / side as f32;
-        let grow = tiny_skia::Transform::from_scale(grow, grow);
-        full.draw_pixmap(0, 0, pixmap.as_ref(), &paint, grow, None);
-        pixmap = full;
-    }
-    let pixels = pixmap.pixels().iter().map(|p| {
-        (p.alpha() as u32) << 24
-            | (p.red() as u32) << 16
-            | (p.green() as u32) << 8
-            | p.blue() as u32
-    });
-    Ok(Image { side: px, drawn_side: side, pixels: pixels.collect() })
 }
 
 /// usvg and resvg have no cost limits: a few hundred bytes can ask for seconds of work.
