@@ -8,14 +8,8 @@ fn computer_lists_the_cached_drives() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let stick = PathBuf::from("/run/media/u/STICK");
     ex.drives = vec![reprisefs::places::Drive {
-        mount: stick.clone(),
-        device: "/dev/sdz1".into(),
-        fs: "vfat".into(),
         label: Some("STICK".into()),
-        removable: true,
-        optical: false,
-        space: Default::default(),
-        twin: false,
+        ..space_drive("/run/media/u/STICK", "/dev/sdz1", true)
     }];
 
     ex.go(Place::Computer, &mut ctx);
@@ -81,14 +75,8 @@ fn computer_sorts_within_its_groups() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let drive = |mount: &str, label: &str, removable: bool| reprisefs::places::Drive {
-        mount: PathBuf::from(mount),
-        device: "/dev/sdz1".into(),
-        fs: "ext4".into(),
         label: Some(label.into()),
-        removable,
-        optical: false,
-        space: Default::default(),
-        twin: false,
+        ..space_drive(mount, "/dev/sdz1", removable)
     };
     ex.drives = vec![drive("/run/media/u/STICK", "AAA", true), drive("/", "AAB", false)];
     ex.sv.sort = Some((0, true));
@@ -149,16 +137,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.drives = vec![reprisefs::places::Drive {
-        mount: "/run/media/u/STICK".into(),
-        device: "/dev/sdz1".into(),
-        fs: "vfat".into(),
-        label: Some("STICK".into()),
-        removable: false,
-        optical: false,
-        space: Default::default(),
-        twin: false,
-    }];
+    ex.drives = vec![space_drive("/run/media/u/STICK", "/dev/sdz1", false)];
     let snap = Snapshot {
         filesystems: Vec::new(),
         disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
@@ -221,9 +200,24 @@ fn computer_lists_while_udisks_does_not_answer() {
     assert!(took < UNANSWERED / 2, "Computer lists without waiting out the call, took {took:?}");
 }
 
+fn loop_image(label: &str, mount: &Path) -> reprisefs::udisks::Snapshot {
+    use reprisefs::udisks::{Image, Snapshot, Volume};
+    let image = Image { file: "/home/u/disk.iso".into(), loop_path: "/block/loop0".into() };
+    let volume = Volume {
+        path: "/block/loop0".into(),
+        device: "/dev/loop0".into(),
+        label: Some(label.into()),
+        fs_type: "iso9660".into(),
+        filesystem: true,
+        mounts: vec![mount.to_path_buf()],
+        image: Some(image),
+        ..Default::default()
+    };
+    Snapshot { volumes: vec![volume], ..Default::default() }
+}
+
 #[test]
 fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
-    use reprisefs::udisks::{Image, Snapshot, Volume};
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let drives: Vec<Place> = std::iter::once(Place::Home)
@@ -231,32 +225,15 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
         .collect();
     assert_eq!(computer_nodes(&ex), drives);
     let mount = PathBuf::from("/run/media/u/DEBIAN_13");
-    let mounted = Snapshot {
-        filesystems: Vec::new(),
-        disks: vec![],
-        volumes: vec![Volume {
-            path: "/block/loop0".into(),
-            device: "/dev/loop0".into(),
-            label: Some("DEBIAN_13".into()),
-            fs_type: "iso9660".into(),
-            filesystem: true,
-            mounts: vec![mount.clone()],
-            image: Some(Image {
-                file: "/home/u/debian.iso".into(),
-                loop_path: "/block/loop0".into(),
-            }),
-            ..Default::default()
-        }],
-    };
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == mount && it.drive.is_some());
 
-    ex.volumes_changed(mounted, &mut ctx);
+    ex.volumes_changed(loop_image("DEBIAN_13", &mount), &mut ctx);
     assert!(listed(&ex), "the image is a drive row in Computer");
     let with_image: Vec<Place> =
         drives.iter().cloned().chain([Place::Folder(mount.clone())]).collect();
     assert_eq!(computer_nodes(&ex), with_image, "and under Computer in the tree");
 
-    ex.volumes_changed(Snapshot::default(), &mut ctx);
+    ex.volumes_changed(Default::default(), &mut ctx);
     assert!(!listed(&ex), "ejected, its row goes");
     assert_eq!(computer_nodes(&ex), drives, "Home and the drives stay");
 }
@@ -611,36 +588,6 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
 }
 
 #[test]
-fn computer_in_the_folders_tree_holds_home_and_the_drives_across_a_stick_mount_and_removal() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
-    let before = ex.drives.clone();
-    let stick = PathBuf::from("/run/media/u/STICK");
-    let mut plugged = before.clone();
-    plugged.push(reprisefs::places::Drive {
-        mount: stick,
-        device: "/dev/sdb1".into(),
-        fs: "vfat".into(),
-        label: Some("STICK".into()),
-        removable: true,
-        optical: false,
-        space: Default::default(),
-        twin: false,
-    });
-    let places = |ds: &[reprisefs::places::Drive]| -> Vec<Place> {
-        std::iter::once(Place::Home)
-            .chain(ds.iter().map(|d| Place::Folder(d.mount.clone())))
-            .collect()
-    };
-
-    ex.drives_read(plugged.clone(), &mut ctx);
-    assert_eq!(computer_nodes(&ex), places(&plugged));
-
-    ex.drives_read(before.clone(), &mut ctx);
-    assert_eq!(computer_nodes(&ex), places(&before), "removed, Home and the drives stay");
-}
-
-#[test]
 fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
@@ -841,26 +788,46 @@ fn a_plugged_phone_lists_in_computer_and_its_mount_takes_its_name_and_eject() {
 }
 
 #[test]
-fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_computers_node() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let (tx, rx) = std::sync::mpsc::channel();
-    ex.portable_changes = Some(rx);
-    let node = Place::Device {
+fn a_stick_a_cd_and_a_phone_come_and_go_under_computers_node_while_a_folder_shows() {
+    type Event = fn(&mut Explorer, &mut Ctx, bool);
+    let stick: Event = |ex, ctx, plugged| {
+        let at = "/run/media/u/STICK";
+        ex.drives.retain(|d| d.mount != Path::new(at));
+        let new = plugged.then(|| space_drive(at, "/dev/sdb1", true));
+        ex.drives_read(ex.drives.iter().cloned().chain(new).collect(), ctx);
+    };
+    let cd: Event = |ex, ctx, plugged| {
+        let snap = if plugged { unmounted_cd() } else { Default::default() };
+        assert!(ex.volumes_changed(snap, ctx).redraw, "the tree is drawn again");
+    };
+    let phone: Event = |ex, ctx, plugged| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        ex.portable_changes = Some(rx);
+        tx.send(plugged.then(test_phone).into_iter().collect()).unwrap();
+        assert!(ex.poll_portable(ctx).expect("a change").redraw, "the tree is drawn again");
+    };
+    let phones_node = Place::Device {
         uri: "mtp://Reprise_Test_Phone/".into(),
         name: DeviceName("Test Phone".into()),
     };
-    assert!(!computer_nodes(&ex).contains(&node));
-
-    for (plugged, devices) in [(true, vec![test_phone()]), (false, Vec::new())] {
-        tx.send(devices).unwrap();
-        let reply = ex.poll_portable(&mut ctx).expect("a change");
-        assert!(reply.redraw, "the tree is drawn again");
-        wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-        assert_eq!(computer_nodes(&ex).contains(&node), plugged);
+    for (event, node) in [
+        (stick, Place::Folder("/run/media/u/STICK".into())),
+        (cd, Place::Folder("/dev/sr0".into())),
+        (phone, phones_node),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let here = Place::Folder(dir.path().to_path_buf());
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(here.clone(), &mut ctx);
+        let before = computer_nodes(&ex);
+        for plugged in [true, false] {
+            event(&mut ex, &mut ctx, plugged);
+            wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+            let want: Vec<_> = before.iter().chain(plugged.then_some(&node)).cloned().collect();
+            assert_eq!(computer_nodes(&ex), want, "{node:?}, plugged in: {plugged}");
+        }
+        assert_eq!(ex.place, here, "the view stays");
     }
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "the view stays");
 }
 
 #[test]
@@ -892,24 +859,6 @@ fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
         matches!(&ex.tree_places[n.id as usize], Place::Device { name, .. } if name.0 == "Work Phone"),
         "the node's place carries the new name"
     );
-}
-
-#[test]
-fn a_drive_plugged_and_pulled_while_a_folder_shows_redraws_computers_tree_node() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
-    assert!(!computer_nodes(&ex).contains(&sr0));
-
-    let pulled = reprisefs::udisks::Snapshot::default();
-    for (plugged, snap) in [(true, unmounted_cd()), (false, pulled)] {
-        let reply = ex.volumes_changed(snap, &mut ctx);
-        assert!(reply.redraw, "the tree is drawn again");
-        wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-        assert_eq!(computer_nodes(&ex).contains(&sr0), plugged);
-    }
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "the view stays");
 }
 
 /// gvfs's folder is its own FUSE mount, which no folder watch sees change; nothing wakes here, so
@@ -971,6 +920,17 @@ fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount()
     assert_eq!(ex.place, Place::Computer);
 }
 
+/// Waits until the tree has picked the open folder, `levels` under Computer.
+#[track_caller]
+fn picked_under_computer(ex: &mut Explorer, ctx: &mut Ctx, levels: usize) {
+    wake_until(ex, ctx, |ex| {
+        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
+    });
+    let computer = ex.tree_path_of(&Place::Computer).unwrap();
+    let depth = ex.tree.selected.as_ref().map(|p| p.len());
+    assert_eq!(depth, Some(computer.len() + levels), "{:?}", ex.place);
+}
+
 #[test]
 fn a_mount_landing_at_or_above_the_open_folder_moves_the_tree_under_computer() {
     for (open, below) in [("", 1), ("Internal shared storage/DCIM", 3)] {
@@ -985,12 +945,7 @@ fn a_mount_landing_at_or_above_the_open_folder_moves_the_tree_under_computer() {
             "before the mount, the folder hangs off a drive"
         );
         ex.shares_changed(phone_mount(at.clone()), &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| {
-            ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
-        });
-        let computer = ex.tree_path_of(&Place::Computer).unwrap();
-        let depth = ex.tree.selected.as_ref().map(|p| p.len());
-        assert_eq!(depth, Some(computer.len() + below), "{open:?} in the phone");
+        picked_under_computer(&mut ex, &mut ctx, below);
     }
 }
 
@@ -1007,26 +962,9 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
     assert!(ex.tree.node(&parent).is_some_and(|n| n.expanded));
 
     let mut plugged = ex.drives.clone();
-    plugged.push(reprisefs::places::Drive {
-        mount: stick.clone(),
-        device: "/dev/sdb1".into(),
-        fs: "vfat".into(),
-        label: Some("STICK".into()),
-        removable: true,
-        optical: false,
-        space: Default::default(),
-        twin: false,
-    });
+    plugged.push(space_drive(&stick.to_string_lossy(), "/dev/sdb1", true));
     ex.drives_read(plugged, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
-    });
-    let computer = ex.tree_path_of(&Place::Computer).unwrap();
-    assert_eq!(
-        ex.tree.selected.as_ref().map(|p| p.len()),
-        Some(computer.len() + 1),
-        "the stick is selected as Computer's child"
-    );
+    picked_under_computer(&mut ex, &mut ctx, 1);
     assert!(
         ex.tree.node(&parent).is_some_and(|n| !n.expanded),
         "the drive walked through folds up"
@@ -1035,30 +973,12 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
 
 #[test]
 fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_and_redraws() {
-    use reprisefs::udisks::{Image, Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
     let stick = dir.path().join("N14BSTICK");
     std::fs::create_dir(&stick).expect("the image's folder");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(stick.clone()), &mut ctx);
-    let mounted = Snapshot {
-        filesystems: Vec::new(),
-        disks: vec![],
-        volumes: vec![Volume {
-            path: "/block/loop0".into(),
-            device: "/dev/loop0".into(),
-            label: Some("N14BSTICK".into()),
-            fs_type: "vfat".into(),
-            filesystem: true,
-            mounts: vec![stick.clone()],
-            image: Some(Image {
-                file: "/home/u/stick.iso".into(),
-                loop_path: "/block/loop0".into(),
-            }),
-            ..Default::default()
-        }],
-    };
-    let reply = ex.volumes_changed(mounted, &mut ctx);
+    let reply = ex.volumes_changed(loop_image("N14BSTICK", &stick), &mut ctx);
     assert!(reply.redraw, "the tree moved");
     assert_eq!(
         ex.crumb_places,
@@ -1069,15 +989,7 @@ fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_a
         ex.navrow.crumbs.crumbs[1].label.starts_with("N14BSTICK"),
         "the drive's crumb is its label"
     );
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
-    });
-    let computer = ex.tree_path_of(&Place::Computer).unwrap();
-    assert_eq!(
-        ex.tree.selected.as_ref().map(|p| p.len()),
-        Some(computer.len() + 1),
-        "the image's volume is selected as Computer's child"
-    );
+    picked_under_computer(&mut ex, &mut ctx, 1);
 }
 
 #[test]
