@@ -15,7 +15,7 @@ pub const SWITCH: &str = "--switch";
 
 const USERMOD: &str = "/usr/sbin/usermod";
 
-/// Which of them administer the computer is the distribution's choice.
+/// Arch's `wheel`, and `sudo` and the older `admin` of Ubuntu, whose polkit rules name both.
 pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -3,16 +3,13 @@
 
 use std::time::Instant;
 
+use reprise_accounts_helper::switch::ADMIN_GROUPS;
 use repriselogin::greeter::{ErrorKind, GreeterReply, PowerAction};
 
 use super::{
     Conversation, Daemon, Effect, LookUpKey, Phase, Purpose, REFUSE_DELAY, Timer, WorkerId,
 };
 use crate::worker::AUTH_FAILED;
-
-/// The groups whose members are administrators: `wheel` on Arch, `sudo` and the legacy
-/// `admin` on Ubuntu (its polkit rules name both).
-pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 
 impl Daemon {
     pub(super) fn admin_authenticated(

@@ -81,7 +81,7 @@ pub fn member_of_any(user: &str, groups: &[String]) -> io::Result<Option<(u32, b
     };
     let mut gids = Vec::new();
     for g in groups {
-        gids.extend(group_id(g)?);
+        gids.extend(reprise_accounts_helper::remote::group(g)?.map(|g| g.gid));
     }
     if gids.is_empty() {
         return Ok(Some((account.uid, false)));
@@ -89,36 +89,6 @@ pub fn member_of_any(user: &str, groups: &[String]) -> io::Result<Option<(u32, b
     let cuser = CString::new(user).map_err(|_| io::ErrorKind::InvalidInput)?;
     let theirs = group_list(&cuser, account.gid)?;
     Ok(Some((account.uid, gids.iter().any(|g| theirs.contains(g)))))
-}
-
-fn group_id(name: &str) -> io::Result<Option<u32>> {
-    let Ok(cname) = CString::new(name) else {
-        return Ok(None);
-    };
-    let mut buf = vec![0u8; 1024];
-    loop {
-        // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
-        let mut grp: libc::group = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::group = std::ptr::null_mut();
-        // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals.
-        let rc = unsafe {
-            libc::getgrnam_r(
-                cname.as_ptr(),
-                &mut grp,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == libc::ERANGE && buf.len() < 1 << 20 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc));
-        }
-        return Ok((!result.is_null()).then_some(grp.gr_gid));
-    }
 }
 
 pub(crate) fn group_list(user: &CStr, gid: u32) -> io::Result<Vec<u32>> {

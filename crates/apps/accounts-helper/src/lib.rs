@@ -339,49 +339,28 @@ pub enum Db {
 }
 
 pub fn free(db: Db, id: u32) -> io::Result<bool> {
-    let mut buf = vec![0u8; 1024];
-    loop {
-        let mut result: *mut libc::c_void = std::ptr::null_mut();
-        let rc = match db {
-            Db::Passwd => {
-                // SAFETY: `libc::passwd` is a plain C struct; all zeroes is a valid value.
-                let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-                // SAFETY: getpwuid_r writes only through the pointers passed, which point at
-                // live locals and `buf`, `buf.len()` bytes long.
-                unsafe {
-                    libc::getpwuid_r(
-                        id,
-                        &mut pwd,
-                        buf.as_mut_ptr().cast(),
-                        buf.len(),
-                        (&raw mut result).cast(),
-                    )
-                }
-            }
-            Db::Group => {
-                // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
-                let mut grp: libc::group = unsafe { std::mem::zeroed() };
-                // SAFETY: as for getpwuid_r above.
-                unsafe {
-                    libc::getgrgid_r(
-                        id,
-                        &mut grp,
-                        buf.as_mut_ptr().cast(),
-                        buf.len(),
-                        (&raw mut result).cast(),
-                    )
-                }
-            }
-        };
-        if rc == libc::ERANGE && buf.len() < 1 << 20 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc));
-        }
-        return Ok(result.is_null());
-    }
+    let found = match db {
+        Db::Passwd => remote::look_up(
+            // SAFETY: `libc::passwd` is a plain C struct; all zeroes is a valid value.
+            unsafe { std::mem::zeroed::<libc::passwd>() },
+            // SAFETY: getpwuid_r writes only through the pointers passed, which point at live
+            // locals and `buf`, `buf.len()` bytes long.
+            |pwd, buf, result| unsafe {
+                libc::getpwuid_r(id, pwd, buf.as_mut_ptr().cast(), buf.len(), result)
+            },
+            |_| (),
+        )?,
+        Db::Group => remote::look_up(
+            // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
+            unsafe { std::mem::zeroed::<libc::group>() },
+            // SAFETY: as for getpwuid_r above.
+            |grp, buf, result| unsafe {
+                libc::getgrgid_r(id, grp, buf.as_mut_ptr().cast(), buf.len(), result)
+            },
+            |_| (),
+        )?,
+    };
+    Ok(found.is_none())
 }
 
 /// Why a walk stopped before its end: passwd or group gave an id out, or could not be read.

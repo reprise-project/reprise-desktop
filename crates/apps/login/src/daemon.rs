@@ -27,7 +27,6 @@ mod power;
 mod remote;
 mod switching;
 
-pub use power::ADMIN_GROUPS;
 pub use remote::{
     FrontUnit, GONE_CHECK, HANDOVER_DEADLINE, Inhibit, LookUpKey, MAX_LOGINS, MAX_REMOTE_CHECKS,
     REFUSE_DELAY, StoredPassword,
