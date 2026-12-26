@@ -582,9 +582,15 @@ impl Props {
             || self.new_label().is_some()
     }
 
-    /// Its attributes went to a job: they count as its own from here on, so that only what is
-    /// picked after them is unsaved.
+    /// What was asked for is written, but for what went to a job: it counts as the sheet's own, so
+    /// that only what is picked from here on is unsaved.
     pub(crate) fn sent(&mut self) {
+        if let Some(icon) = self.icon_chosen.take() {
+            self.own_icon = icon;
+        }
+        if let Some(picture) = self.picture_chosen.take() {
+            self.info.own_picture = picture;
+        }
         self.opened_read_only = filesheet::read_only(self.general());
         let hidden = filesheet::hidden_state(self.general());
         let on = |state: CheckState| (state != CheckState::Mixed).then(|| state.is_on());
@@ -692,11 +698,20 @@ impl Props {
     }
 }
 
-pub struct AttrConfirm {
-    pub set: Option<Vec<PathBuf>>,
+/// What OK or Apply writes once it is known how far it reaches. A folder's icon and picture are as
+/// [`reprisefs::meta::FolderLook`] has them.
+#[derive(Clone, Default, PartialEq)]
+pub struct Moves {
+    pub icon: Option<Option<String>>,
+    pub picture: Option<Option<PathBuf>>,
     pub new_name: Option<std::ffi::OsString>,
     pub attrs: AttrMoves,
     pub hidden: Option<bool>,
+}
+
+pub struct AttrConfirm {
+    pub set: Option<Vec<PathBuf>>,
+    pub moves: Moves,
     pub close: bool,
     pub form: Form,
 }
