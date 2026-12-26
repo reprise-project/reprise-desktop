@@ -98,6 +98,10 @@ pub struct Recording {
 /// though it looks idle, as it does in a sync on a FUSE folder.
 pub const CLOSING: &str = "closing the file";
 
+/// Begins the line on `reprise-record`'s stderr that the person is shown: why it failed or ended
+/// early, or what a saved recording lacks. Its threads may log after that line.
+pub const REASON: &str = "for the person: ";
+
 /// The quality that codes H.264 at x264's CRF 23 and the hardware encoders' QP 24.
 pub const DEFAULT_QUALITY: u8 = 55;
 
