@@ -12,6 +12,7 @@ mod helper;
 pub mod menus;
 mod scale;
 mod sockets;
+mod stack;
 mod startup;
 mod xsettings;
 
@@ -132,6 +133,8 @@ pub struct Xwayland {
     told_desktops: Option<desktops::Told>,
     /// What the running window manager last wrote of the frames and the work area.
     told_frames: frames::Told,
+    /// The stacking order the running window manager was last given.
+    told_stack: stack::Told,
     /// Where the X clients' processes are read: `/proc` outside tests.
     proc: std::path::PathBuf,
 }
@@ -193,6 +196,7 @@ impl Xwayland {
             kept_wait: None,
             told_desktops: None,
             told_frames: frames::Told::default(),
+            told_stack: stack::Told::default(),
             proc: "/proc".into(),
         }
     }
@@ -841,9 +845,8 @@ impl State {
         bridge::verdict(event, selection, &self.bridge_focus(), x11_holds, owner_app)
     }
 
-    /// Give X11 window `x` the X input focus and the top of the X
-    /// stacking order, or take the focus back. X keeps menus and tooltips
-    /// above the managed windows itself.
+    /// Give X11 window `x` the X input focus and the top of the X stacking order until
+    /// [`State::refresh_x11_stack`] puts it under the windows kept on top, or take the focus back.
     pub fn activate_x11(&mut self, x: &X11Surface, on: bool) {
         tell("activate", x.set_activated(on));
         if !on {
@@ -854,7 +857,9 @@ impl State {
         if !x.is_override_redirect()
             && let Some(wm) = self.xwayland.wm.as_mut()
         {
+            // Over the menus and tooltips it was raised above too, which the order leaves alone.
             tell("raise", wm.raise_window(x));
+            self.xwayland.told_stack.raised(x.window_id());
         }
         if let Some(focus) = self.x11_focus(x) {
             self.xwayland.send(helper::Req::Focus(focus));
@@ -1956,7 +1961,7 @@ mod tests {
 
     /// A desk with a Wayland program's window holding the keyboard, and an X11 program that no
     /// start of Reprise's leads to.
-    fn typing_beside_x11() -> (
+    pub(super) fn typing_beside_x11() -> (
         crate::harness::Harness,
         crate::harness::x11::X11Client,
         (crate::harness::TestClient, WindowId),

@@ -901,7 +901,7 @@ fn rings(last: &mut Option<Instant>, now: Instant) -> bool {
 
 /// The child of `root` that holds `window`: the window manager's frame around a toplevel, or
 /// `window` itself when it is gone or already at the top.
-fn top_of(conn: &RustConnection, root: u32, window: u32) -> u32 {
+pub(super) fn top_of(conn: &RustConnection, root: u32, window: u32) -> u32 {
     let mut w = window;
     // The bound stops at a tree deeper than any program builds.
     for _ in 0..16 {
