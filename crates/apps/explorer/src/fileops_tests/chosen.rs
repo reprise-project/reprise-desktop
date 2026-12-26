@@ -145,8 +145,10 @@ fn delete_takes_what_was_picked_while_a_job_ran_and_not_what_the_job_made() {
     let typed: Pick = |ex, ctx| type_key(ex, 'k', ctx);
     let rested: Pick = |ex, ctx| {
         ex.folders.single_click = true;
-        let (x, y) = centre(ex, "keep.txt", ctx);
-        ex.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx);
+        for name in ["old.txt", "keep.txt"] {
+            let (x, y) = centre(ex, name, ctx);
+            ex.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx);
+        }
         let since = ex.hover.expect("the pointer rests on it").since;
         ex.tip_tick(since + std::time::Duration::from_secs(1), ctx);
     };
@@ -174,12 +176,13 @@ fn delete_takes_what_was_picked_while_a_job_ran_and_not_what_the_job_made() {
     };
     let first_node: Start = |ex, ctx| name_node(ex, "made", ctx);
     let last_node: Start = |ex, ctx| name_node(ex, "with", ctx);
-    let rows: [(&str, bool, Start, Pick); 21] = [
+    let rows: [(&str, bool, Start, Pick); 22] = [
         ("a paste, clicked", false, paste, click),
         ("a paste, its menu open", false, paste, menu),
         ("a paste, its name typed", false, paste, typed),
         ("a paste, rested on", false, paste, rested),
         ("a paste, selected before and clicked again", false, kept_and_paste, click),
+        ("a paste, selected before and rested on again", false, kept_and_paste, rested),
         ("a pasted picture", false, paste_picture, click),
         ("New", false, new, click),
         ("a dropped link", false, drop_link, click),

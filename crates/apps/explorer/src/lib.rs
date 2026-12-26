@@ -856,6 +856,8 @@ pub struct Explorer {
     /// Told of another person's home folder that answers after Computer was listed.
     late_homes: Arc<reprisefs::opened::Late>,
     pub hover: Option<Hover>,
+    /// The start of the rest that [`Explorer::tip_tick`] last counted as a pick.
+    pointed: Option<std::time::Instant>,
     pub tip: Option<Tip>,
     pub folder_tip: Option<(PathBuf, Vec<String>)>,
     pub tip_walk: Option<live::TipWalk>,
@@ -1236,6 +1238,7 @@ impl Explorer {
             relist: reprisefs::listing::Relist::new(ctx.wake.waking()),
             late_homes: reprisefs::opened::Late::new(ctx.wake.waking()),
             hover: None,
+            pointed: None,
             tip: None,
             folder_tip: None,
             tip_walk: None,
