@@ -287,6 +287,8 @@ impl State {
         for b in std::mem::take(&mut self.inputproto.capture.local_buttons) {
             self.handle_button(b, ButtonState::Released, time);
         }
+        // What the way to the border left owed would come back to a window here.
+        self.settle_pointer();
         self.clear_pointer_focus();
         self.tools_leave(time);
         let st = &mut self.inputproto.capture;
@@ -573,18 +575,20 @@ mod tests {
         h.state.move_to(t.id, 600, 100);
         let _kept = neighbour(&mut h);
         h.pointer_to(799.0, 200.0);
-        let mut tap = |h: &mut Harness, code| {
+        let on_window = |h: &Harness| h.state.pointers.focus.is_some();
+        let tap = |h: &mut Harness, code| {
             h.key(code, true);
             h.key(code, false);
-            h.roundtrip(&mut c);
-            c.side.pointer_enters
+            h.run_for(50);
         };
-        let entered = tap(&mut h, KP_6);
+        assert!(on_window(&h));
+        tap(&mut h, KP_6);
         assert!(h.state.inputproto.captured());
-        assert_eq!(tap(&mut h, KP_4), entered, "the keypad");
+        assert!(!on_window(&h), "over the border");
+        tap(&mut h, KP_4);
+        assert!(!on_window(&h), "the keypad");
         crate::tablet::tests::pen_to(&mut h, (700.0, 200.0));
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.pointer_enters, entered, "a pen");
+        assert!(!on_window(&h), "a pen");
     }
 
     #[test]
