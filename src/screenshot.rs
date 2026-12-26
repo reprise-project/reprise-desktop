@@ -27,7 +27,7 @@ use crate::raster::{Canvas, Rect};
 use crate::shotfile::{Failed, Plan};
 use crate::window::WindowId;
 use reprisefs::dropdata::Mark;
-use reprisefs::stillfile::write_into;
+use reprisefs::ops::write_numbered;
 use reprisekit::ioerr::why;
 
 pub struct Shot {
@@ -597,7 +597,7 @@ fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     (std::fs::create_dir_all(&dir))
         .map_err(|e| tr!("screenshot-cannot-make", path = path.as_str(), error = why(&e)))?;
     let name = file_name(&reprisefs::locale::localtime(secs), ext);
-    write_into(&dir.join(name), |f| f.write_all(bytes))
+    write_numbered(&dir.join(name), |f| f.write_all(bytes))
         .map_err(|e| tr!("capture-cannot-write", path = path, error = why(&e)))
 }
 
@@ -752,14 +752,14 @@ mod tests {
         let dir = crate::harness::scratch().join("shot-write");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Shot.jxl");
-        let failed = write_into(&path, |f| {
+        let failed = write_numbered(&path, |f| {
             f.write_all(b"half")?;
             Err(std::io::Error::other("disk gone"))
         });
         assert_eq!(failed.unwrap_err().to_string(), "disk gone");
         assert!(names_in(&dir).is_empty(), "no file under any name");
         for _ in 0..2 {
-            write_into(&path, |f| f.write_all(b"whole")).unwrap();
+            write_numbered(&path, |f| f.write_all(b"whole")).unwrap();
         }
         assert_eq!(names_in(&dir), ["Shot (2).jxl", "Shot.jxl"]);
         assert_eq!(std::fs::read(&path).unwrap(), b"whole");
