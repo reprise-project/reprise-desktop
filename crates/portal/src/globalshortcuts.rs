@@ -8,6 +8,7 @@ use crate::permit::Answer;
 use crate::shortcutconf::{self, Entry, Wanted};
 use crate::{RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionKind, Sessions};
 use reprisebus::inputlimits::SHORTCUTS;
+use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use zbus::object_server::SignalEmitter;
@@ -128,12 +129,13 @@ fn granted(had: &[Entry], wanted: &[Wanted], answer: Answer) -> Vec<Wanted> {
     }
 }
 
-/// `keys` when the compositor gives them to the program: never a modifier-only or a mouse chord.
-fn trigger(keys: &str) -> &str {
+/// `keys` as a person reads them, when the compositor gives them to the program: never a
+/// modifier-only or a mouse chord.
+fn trigger(keys: &str) -> String {
     let live = repriseconf::keybind::check(keys).is_ok()
         && !repriseconf::keybind::modifier_only(keys)
         && repriseconf::keybind::mouse(keys).is_none();
-    if live { keys } else { "" }
+    Chord::parse(keys).filter(|_| live).map(|c| c.shown()).unwrap_or_default()
 }
 
 fn described(entries: &[Entry]) -> Shortcuts {
@@ -641,6 +643,7 @@ mod tests {
     fn a_shortcut_names_its_trigger_unless_the_compositor_leaves_it_unassigned() {
         for (keys, trigger) in [
             ("Pause", "Pause"),
+            ("Ctrl+Prior", "Ctrl+Page Up"),
             ("Ctrl+Shift_L", ""),
             ("Super+Nope", ""),
             ("", ""),
