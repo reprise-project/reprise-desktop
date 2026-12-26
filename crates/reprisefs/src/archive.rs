@@ -687,9 +687,8 @@ fn zip_directory(file: &Path) -> Option<Vec<u8>> {
 /// The most central directory bytes [`zip_flags_encryption`] reads.
 const FLAGS_DIRECTORY: u64 = 64 << 10;
 
-/// Whether the zip `file` flags an encrypted entry among the records of the first
-/// [`FLAGS_DIRECTORY`] bytes of its central directory: [`zip_encrypted`] for a folder listing,
-/// which reads it of every zip shown. An encrypted zip flags its first file in practice.
+/// [`zip_encrypted`] for a menu, by the first [`FLAGS_DIRECTORY`] bytes of the central directory:
+/// an encrypted zip flags its first file in practice.
 pub fn zip_flags_encryption(file: &Path) -> bool {
     let dir = zip_directory_upto(file, Some(FLAGS_DIRECTORY));
     dir.and_then(|d| directory_locked(&d, 0)).is_some_and(|(any, _)| any)
