@@ -853,12 +853,18 @@ pub(crate) struct Writeback {
 }
 
 impl Writeback {
-    /// `file` holds `len` bytes so far.
-    pub(crate) fn advance(&mut self, file: &std::fs::File, len: u64, meter: &Meter) {
+    /// `file` holds `len` bytes so far. An error is told only here: the kernel counts it as seen, so
+    /// a later fsync of the file, opened anew, says that all is on the disk.
+    pub(crate) fn advance(
+        &mut self,
+        file: &std::fs::File,
+        len: u64,
+        meter: &Meter,
+    ) -> std::io::Result<()> {
         use std::os::fd::AsRawFd;
         let full = len - len % WINDOW;
         if full <= self.sent {
-            return;
+            return Ok(());
         }
         let sync = |from: u64, to: u64, flags| {
             // SAFETY: `file` is open; sync_file_range reads no memory.
@@ -866,14 +872,15 @@ impl Writeback {
                 libc::sync_file_range(file.as_raw_fd(), from as i64, (to - from) as i64, flags)
             })
         };
-        meter.flushed(sync(self.sent, full, libc::SYNC_FILE_RANGE_WRITE));
+        sync(self.sent, full, libc::SYNC_FILE_RANGE_WRITE)?;
         if self.waited < self.sent {
             let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE
                 | libc::SYNC_FILE_RANGE_WRITE
                 | libc::SYNC_FILE_RANGE_WAIT_AFTER;
-            meter.flushed(meter.flush_wait(|| sync(self.waited, self.sent, flags)));
+            meter.flush_wait(|| sync(self.waited, self.sent, flags))?;
         }
         (self.waited, self.sent) = (self.sent, full);
+        Ok(())
     }
 
     /// Whether any window was sent: the file was large enough to be flushed as it went.
@@ -1259,13 +1266,16 @@ mod tests {
         let file = tempfile::tempfile().unwrap();
         let (m, mut back) = (Meter::default(), Writeback::default());
         let mut waits = |len: u64| {
-            back.advance(&file, len, &m);
+            back.advance(&file, len, &m).unwrap();
             m.stirring().0
         };
         let past = 1 << 40;
         let lens = [WINDOW - 1, WINDOW, 2 * WINDOW, past, past + WINDOW];
         assert_eq!(lens.map(&mut waits), [0, 0, 1, 2, 3]);
-        assert!(m.flush_error().is_none());
+        // A pipe has no windows to flush.
+        let (_end, pipe) = std::io::pipe().unwrap();
+        let pipe = std::fs::File::from(std::os::fd::OwnedFd::from(pipe));
+        assert!(Writeback::default().advance(&pipe, WINDOW, &m).is_err());
     }
 
     #[test]
