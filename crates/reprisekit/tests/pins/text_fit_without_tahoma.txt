@@ -37,10 +37,8 @@ label-ellipsis ellipsized "HP LaserJet 4250 PostScript Printer Driver" x2  # the
 list-sheet cut "Advanced..." x1
 list-sheet-links cut "Advanced..." x1
 list-sheet-no-match cut "Advanced..." x1
-list-sheet-no-match cut "qzx" x1
 list-sheet-scrolled cut "Advanced..." x1
 list-sheet-search cut "Advanced..." x1
-list-sheet-search cut "power" x1
 parts-blue-blue cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-blue cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-blue cut "Unchecked Pressed" x2  # the gallery's own caption

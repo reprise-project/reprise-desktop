@@ -194,9 +194,8 @@ pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
     }
 }
 
-/// Draws `edit` in `inner` from byte `first` (`edit_first_visible`); only a focused field shows its
-/// selection, caret and the canvas' preedit, which a secret one never shows. `inner` sits at least
-/// 1 px inside its frame: the first glyph's ink and a caret before it may draw there.
+/// From byte `first` (`edit_first_visible`); unfocused, without selection, caret and preedit. The
+/// 1 px that `inner` keeps to its frame takes the first glyph's ink, its caret and cut-off tails.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_edit(
     c: &mut Canvas,
@@ -250,7 +249,10 @@ pub fn draw_edit_dropping(
     let (text, shown) = (text, &shown);
     let pen = inner.x + field_pen(text, edit.text(), first, px);
     let at = |i: usize| (pen + text.pen_at(shown, i.max(from) - from, false, px)).max(inner.x);
-    let room = Rect::new(inner.x - s, inner.y, inner.width + s, inner.height);
+    let whole = if edit.text().is_empty() { edit.cue() } else { shown };
+    let tails_cut = text.ink_past(inner, whole, false, px, c.scale()).1 > 0;
+    let lent = if tails_cut { s } else { 0 };
+    let room = Rect::new(inner.x - s, inner.y - lent, inner.width + s, inner.height + 2 * lent);
     let line = text
         .line(inner, false, px)
         .map_or(inner, |(y, h)| Rect::new(inner.x, y, inner.width, h))
@@ -289,7 +291,7 @@ pub fn draw_edit_dropping(
         CaretBar::ground_at(c, bar, x_at(i), highlight_by(&hls, bar), room)
     });
     if edit.text().is_empty() && !edit.cue().is_empty() {
-        text.draw(c, inner, edit.cue(), false, cs.gray_text, Align::Left, px);
+        text.draw_tall(c, inner, room, edit.cue(), false, cs.gray_text, Align::Left, px);
     } else {
         let (at, inks) =
             ((pen, text.baseline(inner, false, px)), (cs.button_text, cs.hilight_text));
