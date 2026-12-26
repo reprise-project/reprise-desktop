@@ -804,11 +804,7 @@ impl BtApp {
             Event::Pointer(PointerInput::Scroll { x, y, rows })
                 if searching && (w.on_list(x, y) || !w.page.fit.scrolls(&w.page.form)) =>
             {
-                return if w.list.scroll(rows, list, ctx.theme.text) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                };
+                return Reply::redraw_if(w.list.scroll(rows, list, ctx.theme.text));
             }
             ev => {
                 if let Event::Key(k) = &ev

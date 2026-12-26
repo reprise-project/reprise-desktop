@@ -304,7 +304,7 @@ impl Explorer {
                 return Reply::redraw();
             }
         }
-        if pasted.edited { Reply::redraw() } else { Reply::none() }
+        Reply::redraw_if(pasted.edited)
     }
 
     /// Puts the place's own text back in the Address field, ending the edit a paste may wait for.

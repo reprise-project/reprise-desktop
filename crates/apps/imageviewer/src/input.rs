@@ -109,10 +109,7 @@ impl Viewer {
             _ => None,
         };
         if let Some((dx, dy)) = pan {
-            return match self.view.pan(dx, dy, &lay) {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            };
+            return Reply::redraw_if(self.view.pan(dx, dy, &lay));
         }
         match accel(k.sym, k.mods) {
             Some((t, r)) => self.command(t, r, ctx),
@@ -149,7 +146,7 @@ impl Viewer {
     }
 
     pub(crate) fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
-        if changed && ctx.styled() { Reply::redraw() } else { Reply::none() }
+        Reply::redraw_if(changed && ctx.styled())
     }
 
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
@@ -198,10 +195,7 @@ impl Viewer {
                     self.view.release();
                     return self.full_screen(!self.full);
                 }
-                match self.view.press(x, y, &lay) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                }
+                Reply::redraw_if(self.view.press(x, y, &lay))
             }
             PointerInput::Press { x, y, button: BTN_RIGHT, .. }
                 if lay.view.contains(x, y) && self.view.bar_at(&lay, x, y).is_none() =>
@@ -294,10 +288,7 @@ impl Viewer {
         }
         if self.crop.is_some() {
             let lay = self.view_layout(ctx);
-            return match self.view.pan(0, notches.saturating_mul(LINE), &lay) {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            };
+            return Reply::redraw_if(self.view.pan(0, notches.saturating_mul(LINE), &lay));
         }
         let step = if back { Step::Previous } else { Step::Next };
         (0..notches.abs()).fold(Reply::none(), |reply, _| reply.and(self.go(step)))
@@ -352,10 +343,7 @@ impl Viewer {
             }
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
-            Event::Wake => match self.drain() {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            },
+            Event::Wake => Reply::redraw_if(self.drain()),
             Event::CloseRequest => self.leave(save::Leave::Quit),
             Event::Focus(true) => {
                 self.recent.reread();

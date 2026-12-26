@@ -318,22 +318,12 @@ impl Notes {
                     n.dragging = Some((x, y));
                     return self.select_drag(win, false, ctx);
                 }
-                if lit { Reply::redraw() } else { Reply::none() }
+                Reply::redraw_if(lit)
             }
             PointerInput::Scroll { rows, .. } => {
-                if n.view.scroll_lines(rows as i64, &el) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
+                Reply::redraw_if(n.view.scroll_lines(rows as i64, &el))
             }
-            PointerInput::Leave => {
-                if n.strip.leave() {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
-            }
+            PointerInput::Leave => Reply::redraw_if(n.strip.leave()),
             _ => Reply::none(),
         }
     }

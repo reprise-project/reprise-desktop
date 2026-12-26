@@ -801,7 +801,7 @@ impl DiskUsage {
     /// None for what the form sees too.
     fn list_pointer(&mut self, ev: &PointerInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
-        let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };
+        let redraw = Reply::redraw_if;
         Some(match *ev {
             PointerInput::Press { x, y, button, time, .. } if r.contains(x, y) => {
                 let at = Click { x, y, time, double_ms: ctx.theme.metrics.double_click_ms };

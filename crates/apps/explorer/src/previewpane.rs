@@ -204,7 +204,7 @@ impl Explorer {
             .pane
             .as_mut()
             .is_some_and(|p| p.qv.press((x, y), extend, &p.mono, &p.metrics, body));
-        Some(if moved { Reply::redraw() } else { Reply::none() })
+        Some(Reply::redraw_if(moved))
     }
 
     /// The narrowest client that keeps the shown panes whole and the view [`VIEW_MIN_W`] wide.
@@ -264,7 +264,7 @@ impl Explorer {
         let (_, body) = split(frame);
         let moved = (self.pane.as_mut())
             .is_some_and(|p| p.qv.scroll(rows as i64, &p.mono, &p.metrics, body));
-        Some(if moved { Reply::redraw() } else { Reply::none() })
+        Some(Reply::redraw_if(moved))
     }
 
     pub(crate) fn on_pane_divider(&self, x: i32, y: i32, ctx: &Ctx) -> bool {

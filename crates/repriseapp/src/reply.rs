@@ -309,6 +309,9 @@ impl Reply {
     pub fn redraw() -> Reply {
         Reply { redraw: true, ..Default::default() }
     }
+    pub fn redraw_if(changed: bool) -> Reply {
+        Reply { redraw: changed, ..Default::default() }
+    }
     pub fn none() -> Reply {
         Reply::default()
     }

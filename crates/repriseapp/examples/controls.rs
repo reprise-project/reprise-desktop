@@ -47,7 +47,7 @@ fn build_bar() -> StatusBar {
 }
 
 fn reply_for(out: form::Event) -> Reply {
-    if out == form::Event::None { Reply::none() } else { Reply::redraw() }
+    Reply::redraw_if(out != form::Event::None)
 }
 
 impl App for Controls {

@@ -2262,7 +2262,7 @@ pub(crate) fn own_session() -> Option<String> {
 }
 
 fn redraw(changed: bool) -> Reply {
-    if changed { Reply::redraw() } else { Reply::none() }
+    Reply::redraw_if(changed)
 }
 
 impl App for TaskMgr {

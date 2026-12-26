@@ -61,7 +61,7 @@ impl Tools {
     /// Held until its release; `tip_was_up` is what `tips.pressed()` said first.
     pub fn press(&mut self, hit: Option<usize>, tip_was_up: bool) -> Reply {
         if hit.is_none() {
-            return if tip_was_up { Reply::redraw() } else { Reply::none() };
+            return Reply::redraw_if(tip_was_up);
         }
         self.held = hit;
         self.bar.pressed = hit;
