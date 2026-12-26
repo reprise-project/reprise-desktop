@@ -442,10 +442,9 @@ impl FileDlg {
         }
     }
 
-    /// Selects the name without its extension, a name whose extension is hidden whole; does nothing
-    /// on a search result.
+    /// Selects the name without its extension, a name whose extension is hidden whole.
     pub(super) fn begin_rename(&mut self) -> Event {
-        if self.found_shown() {
+        if !self.edits_entries() {
             return Event::None;
         }
         let Some(i) = self.shell.selection.single() else {
@@ -496,7 +495,7 @@ impl FileDlg {
 
     pub(super) fn delete_selected(&self, erase: bool) -> Event {
         let names: Vec<String> = self.selected().iter().map(|e| e.name.clone()).collect();
-        if names.is_empty() || self.found_shown() {
+        if names.is_empty() || !self.edits_entries() {
             Event::None
         } else {
             Event::Delete { names, erase }

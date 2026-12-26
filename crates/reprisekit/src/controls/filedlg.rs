@@ -557,7 +557,8 @@ pub struct FileDlg {
     left_exts: Vec<String>,
     /// [`FileDlg::set_type_patterns`].
     type_patterns: Vec<String>,
-    /// The sort a listing by last use set aside ([`FileDlg::set_listing_by_use`]).
+    /// The sort a listing by last use set aside ([`FileDlg::set_listing_by_use`]); None in any
+    /// other.
     used_aside: Option<(usize, bool)>,
     /// The client size the host's window has now, no narrower than
     /// `min_client`; see `set_size`.
@@ -1463,6 +1464,11 @@ impl FileDlg {
         if let toolbar::Item::Button { enabled, .. } = &mut self.toolbar.items[TOOLBAR_UP] {
             *enabled = self.parent.is_some();
         }
+        let makes = self.runs(context::Cmd::NewFolder);
+        if let toolbar::Item::Button { enabled, .. } = &mut self.toolbar.items[TOOLBAR_NEW_FOLDER] {
+            *enabled = makes;
+        }
+        self.chrome.can_make_folders(makes);
     }
 
     fn visited(&self, steps: isize) -> Option<FolderId> {

@@ -9,6 +9,7 @@ use repriseapp::filedlg::{Driven, Host, Resolved, Routed, save_file, taken};
 use repriseapp::keys::armed;
 use repriseapp::oneshot::{MsgBox, Outcome};
 use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
+use reprisefs::dialogops;
 use reprisefs::listing::Item;
 use reprisefs::mimetree::MimeTree;
 use reprisekit::access::Tree;
@@ -54,8 +55,12 @@ fn decide(
                 paths.push(p);
             }
             Ok((Resolved::File(p), found)) => {
-                if folder_mode || (kind == Kind::Open && found == Some(false)) {
-                    return Decision::Error(reprisefs::dialogops::not_found_text(&p));
+                if folder_mode {
+                    let there = found == Some(true);
+                    return Decision::Error(dialogops::not_a_folder_text(&p, there));
+                }
+                if kind == Kind::Open && found == Some(false) {
+                    return Decision::Error(dialogops::not_found_text(&p));
                 }
                 paths.push(match kind {
                     Kind::Save => match save_file(dlg, p) {

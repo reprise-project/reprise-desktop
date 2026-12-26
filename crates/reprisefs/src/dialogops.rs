@@ -186,6 +186,18 @@ pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
     tr!("folder-unreadable", path = shown_path(path), why = reprisekit::ioerr::why(e).as_str())
 }
 
+pub fn no_new_folder_text(e: &io::Error) -> String {
+    tr!("new-folder-failed", why = reprisekit::ioerr::why(e))
+}
+
+/// Why a folder dialog does not take `path`; `there` when something is at it.
+pub fn not_a_folder_text(path: &Path, there: bool) -> String {
+    match there {
+        true => tr!("not-a-folder", path = shown_path(path)),
+        false => not_found_text(path),
+    }
+}
+
 pub fn not_responding_text(path: &Path) -> String {
     tr!("path-not-responding", path = shown_path(path))
 }
