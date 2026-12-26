@@ -1,4 +1,4 @@
-use super::chrome::Menu;
+use super::context::Menu;
 use super::{CLIENT, FileDlg, Focus, MARGIN, TOOLBAR_VIEWS, cancel_label, lookin_icon};
 use crate::classic::widgets::edit_first_visible;
 use crate::controls::combo;
@@ -73,7 +73,7 @@ impl FileDlg {
             );
         }
 
-        let open = self.context.as_ref().is_some_and(|c| c.menu == Some(Menu::Views));
+        let open = self.context.as_ref().is_some_and(|c| c.of == Menu::Views);
         let bar = ToolBar { pressed: open.then_some(TOOLBAR_VIEWS), ..self.toolbar.clone() };
         toolbar::draw(c, text, p, &bar, lay.toolbar, &lay.toolbar_rects, px);
         if self.focus == Focus::ToolBar

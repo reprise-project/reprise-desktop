@@ -7,7 +7,7 @@
 //! ([`Event::NeedChevron`]) and shows "(Empty)" until [`FileDlg::set_chevron`] answers. The search
 //! narrows the listing shown; Enter in it searches below the folder ([`super::found`]).
 
-use super::context::{Cmd, Row};
+use super::context::{Cmd, Menu, Row};
 use super::{
     BUTTON_W, Bar, Crumb, DlgMode, Event, FIELD_X, FILENAME_H, FILETYPE_H, FileDlg, Focus,
     FolderId, Hit, LABEL_DY, Layout as DlgLayout, ROW_LABEL_X, SHELL_LEAST, cancel_label,
@@ -67,17 +67,6 @@ pub struct NavDrive {
     pub label: String,
     pub icon: Option<Canvas>,
     pub id: FolderId,
-}
-
-/// `More` is »'s, `Folded` is «'s, and `Chevron` follows the crumb at its index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Menu {
-    Organize,
-    Views,
-    More,
-    Recent,
-    Chevron(usize),
-    Folded,
 }
 
 /// Kept but not shown under a look without the chrome.
@@ -472,7 +461,8 @@ impl FileDlg {
     pub(super) fn menu_theme(&self, u: crate::theme::TextUnits) -> Theme {
         let mut theme =
             Theme { look: self.drawn.look.borrow().clone(), text: u, ..Theme::default() };
-        theme.fonts.size_px = u.px(theme.fonts.size_px);
+        theme.fonts.size_px = self.drawn.fit.px;
+        theme.metrics.menu_hover_ms = self.drawn.fit.menu_hover_ms;
         theme
     }
 
@@ -488,6 +478,9 @@ impl FileDlg {
             false => item,
         };
         match m {
+            Menu::Entries => self.entry_rows(),
+            Menu::Background => self.background_rows(),
+            Menu::Place(i) => self.place_rows(i),
             Menu::Organize => {
                 let mut rows = vec![
                     Row::Cmd(
@@ -511,11 +504,8 @@ impl FileDlg {
                     MenuItem::item(&tr!("filedlg-menu-navigation-pane")).checked(self.chrome.pane);
                 rows.extend([
                     Row::Sub(
-                        worn(
-                            MenuItem::item(&tr!("filedlg-menu-layout")).submenu(true),
-                            CmdGlyph::Layout,
-                        ),
-                        vec![(worn(pane, CmdGlyph::NavPane), Some(Cmd::TogglePane))],
+                        worn(MenuItem::item(&tr!("filedlg-menu-layout")), CmdGlyph::Layout),
+                        vec![Row::Cmd(worn(pane, CmdGlyph::NavPane), Cmd::TogglePane)],
                     ),
                     Row::Separator,
                     Row::Cmd(
@@ -881,35 +871,19 @@ impl FileDlg {
     /// The subfolders of `id`, taken only while the chevron that asked for them is still open. True
     /// when it took them.
     pub fn set_chevron(&mut self, id: FolderId, rows: Vec<(String, FolderId)>) -> bool {
-        let open = match self.context.as_ref().and_then(|c| c.menu) {
-            Some(Menu::Chevron(i)) => self.chrome.trail.get(i).copied(),
-            _ => None,
+        let Some((of @ Menu::Chevron(i), at)) = self.context.as_ref().map(|c| (c.of, c.at)) else {
+            return false;
         };
-        if open != Some(id) {
+        if self.chrome.trail.get(i) != Some(&id) {
             return false;
         }
         self.chrome.chevron = Some((id, rows));
-        if let Some(c) = &mut self.context {
-            c.placed = [None; 2];
-            c.hot = [None; 2];
-            c.first = [0; 2];
-        }
+        self.open_context(of, at, false);
         true
     }
 
     pub(super) fn open_menu(&mut self, m: Menu, under: Rect, keys: bool) {
-        self.open_context(false, (under.x, under.bottom()), keys);
-        let items: Vec<MenuItem> = self.menu_rows(m).iter().map(Row::item).collect();
-        let first = crate::controls::menu::step_selection(
-            &items,
-            None,
-            1,
-            crate::controls::menu::KeyStops::Enabled,
-        );
-        if let Some(c) = &mut self.context {
-            c.menu = Some(m);
-            c.hot[0] = if keys { first } else { None };
-        }
+        self.open_context(m, (under.x, under.bottom()), keys);
     }
 
     /// The last crumb's lists the folders the view holds, any other asks the host.
@@ -1239,7 +1213,7 @@ impl FileDlg {
         match id.map(pane_row) {
             Some(PaneRow::Place(p)) if self.places.places.get(p).is_some_and(|p| p.pinned) => {
                 self.focus = Focus::NavPane;
-                self.open_place_context(p, at);
+                self.open_context(Menu::Place(p), at, false);
                 Event::Redraw
             }
             _ => Event::None,
@@ -1546,7 +1520,7 @@ impl FileDlg {
             treeview::draw(c, text, &pane, tree, tl, tree.bars.lit(), px);
             c.report_across(tl.hscroll);
         }
-        let menu = self.context.as_ref().and_then(|c| c.menu);
+        let menu = self.context.as_ref().map(|c| c.of);
         let mut bar = self.chrome.bar.clone();
         bar.pressed = match menu {
             Some(Menu::Organize) => Some(commandbar::Hit::Item(0)),

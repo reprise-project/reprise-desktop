@@ -2,10 +2,7 @@ use super::*;
 use crate::textedit::keysym;
 
 fn labels(d: &FileDlg, level: usize) -> Vec<String> {
-    let c = d.context.as_ref().expect("the menu is open");
-    d.context_items(c)[level]
-        .0
-        .iter()
+    (levels(d)[level].items.iter())
         .map(|it| match it {
             crate::controls::menu::MenuItem::Entry { label, enabled, .. } => {
                 format!("{label}{}", ["", " (greyed)"][usize::from(!enabled)])
@@ -144,16 +141,12 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
     d.right_click(&text, 11, R, Some(Hit::Shell(shellview::Hit::Background)), (200, 100));
     assert!(d.selected().is_empty(), "the background press clears the selection");
     assert_eq!(labels(&d, 0), ["View", "-", "Refresh", "-", "New"]);
-    let levels = d.context_levels(&text, 11, R, TextUnits::ONE);
-    let root = &levels[0];
-    let row = |l: &context::Level, i: usize| {
-        let r = l.layout.rows[i];
-        (l.rect.x + r.x + r.width / 2, l.rect.y + r.y + r.height / 2)
-    };
-    let (x, y) = row(root, 0);
-    let over = d.hit(&text, 11, R, x, y);
-    assert_eq!(over, Some(Hit::Menu { level: 0, row: Some(0) }));
-    assert!(matches!(d.hover(over), Event::Redraw), "resting on View opens it");
+    let (x, y) = row_at(&d, 0, 0);
+    assert_eq!(d.hit(&text, 11, R, x, y), Some(Hit::Menu { level: 0, row: Some(0) }));
+    assert!(matches!(d.motion(&text, 11, R, x, y), Event::Redraw));
+    let mut p = Popped { dlg: &mut d };
+    let due = p.due().expect("View waits for the pointer to rest");
+    assert!(p.settle(due), "resting on View opens it");
     assert_eq!(
         labels(&d, 1),
         [
@@ -167,9 +160,9 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
             "Hidden Items"
         ]
     );
-    let levels = d.context_levels(&text, 11, R, TextUnits::ONE);
-    assert!(levels[1].rect.x >= root.rect.right() - 6, "the submenu opens beside its row");
-    let (x, y) = row(&levels[1], 5);
+    let [root, sub] = levels(&d) else { panic!("two levels") };
+    assert!(sub.rect().x >= root.rect().right() - 6, "the submenu opens beside its row");
+    let (x, y) = row_at(&d, 1, 5);
     let details = d.hit(&text, 11, R, x, y);
     assert!(matches!(d.click(R, details, Mods::default()), Event::Redraw));
     assert_eq!(d.shell.mode, Mode::Details);
@@ -196,12 +189,12 @@ fn a_letter_two_rows_share_lights_the_next_and_enter_picks_it() {
     let was = d.shell.mode;
     d.right_click(&text(), 11, R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
     assert!(matches!(menu_key(&mut d, form::Key::Char('v')), Event::Redraw));
-    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(0), "Large Thumbnails lit");
+    assert_eq!(lit(&d)[1], Some(0), "Large Thumbnails lit");
     menu_key(&mut d, form::Key::Char('t'));
-    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(1), "Thumbnails lit");
+    assert_eq!(lit(&d)[1], Some(1), "Thumbnails lit");
     assert!(matches!(menu_key(&mut d, form::Key::Char('t')), Event::Redraw));
     assert_eq!(d.shell.mode, was, "T alone picks nothing");
-    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(2), "Tiles lit");
+    assert_eq!(lit(&d)[1], Some(2), "Tiles lit");
     menu_key(&mut d, form::Key::Enter);
     assert_eq!(d.shell.mode, Mode::Tiles);
     assert!(d.context.is_none());
@@ -212,9 +205,8 @@ fn hidden_items_and_ctrl_h_toggle_hidden_entries_and_ask_for_a_relist() {
     let mut d = multi(DlgMode::Open, false);
     assert!(!d.show_hidden());
     let checked = |d: &FileDlg| {
-        let c = d.context.as_ref().expect("the menu is open");
         matches!(
-            d.context_items(c)[1].0.last(),
+            levels(d)[1].items.last(),
             Some(crate::controls::menu::MenuItem::Entry { checked: true, .. })
         )
     };
@@ -245,11 +237,11 @@ fn shift_f10_opens_the_menu_from_the_keyboard_and_the_arrows_walk_it() {
     let cm = d.drawn.controls.get();
     let cell = d.shell_layout(R, &cm).cells[2];
     assert_eq!(c.at, (cell.x + 8, cell.bottom()), "under the focused entry");
-    assert!(c.keys);
-    assert_eq!(c.hot[0], Some(0), "Select is lit");
+    assert!(c.chain.keys);
+    assert_eq!(lit(&d), [Some(0)], "Select is lit");
     menu_key(&mut d, form::Key::Down);
     menu_key(&mut d, form::Key::Down);
-    assert_eq!(d.context.as_ref().unwrap().hot[0], Some(3), "past the separator to Rename");
+    assert_eq!(lit(&d), [Some(3)], "past the separator to Rename");
     assert!(matches!(menu_key(&mut d, form::Key::Escape), Event::Redraw));
     assert!(d.context.is_none());
 
@@ -258,9 +250,9 @@ fn shift_f10_opens_the_menu_from_the_keyboard_and_the_arrows_walk_it() {
     let lay = d.shell_layout(R, &cm);
     assert_eq!(d.context.as_ref().unwrap().at, (lay.body.x + 8, lay.body.y + 8));
     menu_key(&mut d, form::Key::Right);
-    assert_eq!(d.context.as_ref().unwrap().sub, Some(0), "Right opens View");
+    assert_eq!(lit(&d), [Some(0), Some(0)], "Right opens View");
     menu_key(&mut d, form::Key::Escape);
-    assert_eq!(d.context.as_ref().unwrap().sub, None, "Escape closes the submenu first");
+    assert_eq!(lit(&d), [Some(0)], "Escape closes the submenu first");
     menu_key(&mut d, form::Key::Escape);
     assert!(d.context.is_none());
 
@@ -278,19 +270,15 @@ fn a_hosted_menu_and_its_submenu_open_where_the_dialog_shows_them() {
     d.right_click(&text, 11, R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
     d.key(R, form::Key::Down, None, Mods::default());
     d.key(R, form::Key::Right, None, Mods::default());
-    let levels = d.context_levels(&text, 11, R, TextUnits::ONE);
-    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
+    let mut p = Popped { dlg: &mut d };
     let spots = p.spots();
     assert_eq!(spots.len(), 2);
-    assert_eq!(spots[0].rect, levels[0].rect);
     assert_eq!(spots[0].anchor, Anchor::Point(400, 300));
     assert!(matches!(spots[1].anchor, Anchor::Beside { .. }));
     p.host();
     p.place(0, (10, 20));
     p.place(1, (200, 20));
-    let levels = d.context_levels(&text, 11, R, TextUnits::ONE);
-    assert_eq!((levels[0].rect.x, levels[1].rect.x), (10, 200));
-    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
+    assert_eq!([0, 1].map(|i| p.spots()[i].rect.x), [10, 200]);
     p.dismiss();
     assert!(d.context.is_none());
 }
@@ -443,7 +431,7 @@ fn a_relist_keeps_the_menu_open_while_its_rows_do_the_same() {
     d.right_click(&text(), 11, R, BACKGROUND, (300, 200));
     menu_key(&mut d, form::Key::Down);
     menu_key(&mut d, form::Key::Right);
-    assert!(d.context.as_ref().is_some_and(|c| c.sub.is_some()));
+    assert_eq!(levels(&d).len(), 2);
     let open = d.context.clone();
     relist(&mut d, vec![file("a.txt")]);
     assert_eq!(d.context, open, "the background's menu and its submenu");

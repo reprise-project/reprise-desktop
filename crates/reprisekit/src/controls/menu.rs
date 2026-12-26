@@ -14,15 +14,13 @@ mod shadow;
 
 pub use access::{access_menu, access_row, access_row_rename};
 pub use draw::{draw_drop_mark, draw_menu, draw_menu_at, draw_row_rename};
-pub use keys::{KeyAct, MenuKey, key_act, key_act_in, row_has_submenu};
+pub use keys::{KeyAct, MenuKey, key_act, key_act_in};
 pub use layout::{
     ARROW_RIGHT_INSET, BULLET_X, CHECK_X, ContextBitmaps, MenuLayout, MenuScroll, MenuStyle,
     RowDrop, ScrollArrow, place_popup, place_submenu, place_submenu_beside, place_submenu_inset,
     relist,
 };
-pub use popup::{
-    Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, cascade_leads, submenu_anchor,
-};
+pub use popup::{Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, cascade_leads};
 pub use shadow::{draw_menu_shadow, draw_shadow, level_shadow, shadow_reach};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

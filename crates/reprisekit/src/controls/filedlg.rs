@@ -21,7 +21,7 @@ use crate::classic::widgets::{BUTTON_W, BarHit};
 use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
 use crate::controls::form;
-use crate::controls::menu::MenuLayout;
+use crate::controls::menu::MenuCtx;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::pathcomplete::{PathComplete, Scope};
 use crate::controls::placesbar::{self, Place, PlacesBar};
@@ -32,9 +32,9 @@ use crate::history::History;
 use crate::pointer::{Nav, PartCarry};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Mods;
-use crate::text::{access_key, split_mnemonic};
+use crate::text::{TextRenderer, access_key, split_mnemonic};
 use crate::textedit::{FieldPress, TextEdit};
-use crate::theme::TextUnits;
+use crate::theme::{TextUnits, Theme};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -544,8 +544,6 @@ pub struct FileDlg {
     /// The background menu's View > Hidden Items, or Ctrl+H: the host lists dot names and those
     /// a folder's `.hidden` lists.
     show_hidden: bool,
-    /// [`FileDlg::set_menu_room`]; the client while None.
-    menu_room: Option<(i32, i32)>,
     extra: Option<(form::Form, i32)>,
     /// The extra items' widths as the host set them: a narrow client shortens the items.
     extra_widths: Vec<i32>,
@@ -635,6 +633,34 @@ struct KeptThumb {
     detail: Vec<String>,
 }
 
+/// What the open lists and menus are laid out with.
+#[derive(Clone)]
+pub struct Fit {
+    pub text: Rc<TextRenderer>,
+    pub px: u32,
+    pub menu_hover_ms: i32,
+    /// The room of a menu on popups: the output.
+    pub within: Rect,
+}
+
+impl Default for Fit {
+    fn default() -> Fit {
+        let Theme { fonts, metrics, .. } = Theme::default();
+        Fit {
+            text: Rc::new(TextRenderer::deferred(&fonts)),
+            px: fonts.size_px,
+            menu_hover_ms: metrics.menu_hover_ms,
+            within: Rect::new(0, 0, CLIENT.0, CLIENT.1),
+        }
+    }
+}
+
+impl Fit {
+    fn menu_ctx<'a>(&'a self, theme: &'a Theme) -> MenuCtx<'a> {
+        MenuCtx { text: &self.text, theme, within: self.within }
+    }
+}
+
 /// What the last draw left for `hit`, `access`, the keys and the clicks, which lay the dialog out
 /// without a theme, and some without text. Not dialog state: it compares equal.
 #[derive(Clone, Default)]
@@ -649,8 +675,7 @@ struct Drawn {
     chrome_layout: RefCell<Option<chrome::Layout>>,
     /// The toolbar's Views button, for the menu under it.
     views: Cell<Rect>,
-    /// Each open level of the menu, for the keys and the wheel.
-    menu: RefCell<Vec<MenuLayout>>,
+    fit: Fit,
     /// In device px per logical px, for the menus' icons.
     icon_scale: Cell<i32>,
     /// The crumbs « held when it last opened.
@@ -690,9 +715,11 @@ impl FileDlg {
 }
 
 impl FileDlg {
-    /// The size of the output, which a menu on popups stays inside.
-    pub fn set_menu_room(&mut self, room: (i32, i32)) {
-        self.menu_room = Some(room);
+    /// For a host that shows the popups, each time before it does: an open menu takes the icons and
+    /// the greying its rows have now.
+    pub fn fit_popups(&mut self, fit: Fit) {
+        self.drawn.fit = fit;
+        self.refresh_menu();
     }
 
     /// The host calls `set_listing` before the first draw.
@@ -767,7 +794,6 @@ impl FileDlg {
             keyboard: true,
             toolbar_at: TOOLBAR_UP,
             show_hidden: false,
-            menu_room: None,
             extra: None,
             extra_widths: Vec::new(),
             extra_types: None,
@@ -817,10 +843,8 @@ impl FileDlg {
             return;
         }
         let kept = (same && !self.shell.entries.is_empty()).then(|| self.kept_view());
-        let menu = (self.context.take().filter(|_| same)).map(|c| {
-            let cmds = self.context_cmds(&c);
-            (c, cmds, self.shell.selection.len())
-        });
+        let menu = self.context.take().filter(|_| same);
+        let chosen = self.shell.selection.len();
         if !same {
             self.expected = None;
             self.end_found();
@@ -882,10 +906,8 @@ impl FileDlg {
         }
         self.chrome_listed(same);
         // A press aimed at a row must not land on the files under it, nor on another row.
-        self.context = menu.and_then(|(c, cmds, chosen)| {
-            let holds = !c.on_selection() || self.shell.selection.len() == chosen;
-            (holds && self.context_cmds(&c) == cmds).then_some(c)
-        });
+        self.context = menu.filter(|c| !c.on_selection() || self.shell.selection.len() == chosen);
+        self.refresh_menu();
         if let Some((name, rename)) = self.expected.take()
             && !self.take_expected(&name, rename)
         {
@@ -1336,7 +1358,10 @@ impl FileDlg {
     /// Replaces the tiles (the pinned folders changed) and names their folders as
     /// [`FileDlg::set_place_folders`] does.
     pub fn set_places(&mut self, places: Vec<Place>, folders: Vec<Option<FolderId>>) {
-        let menu = self.context.as_ref().and_then(|c| c.place);
+        let menu = self.context.as_ref().and_then(|c| match c.of {
+            context::Menu::Place(i) => Some(i),
+            _ => None,
+        });
         let was = menu.and_then(|i| self.pinned_folder(i));
         let pb = &mut self.places;
         if pb.top >= places.len() {
@@ -1349,6 +1374,7 @@ impl FileDlg {
         if menu.is_some_and(|i| was.is_none() || self.pinned_folder(i) != was) {
             self.context = None;
         }
+        self.refresh_menu();
         self.refit();
     }
 

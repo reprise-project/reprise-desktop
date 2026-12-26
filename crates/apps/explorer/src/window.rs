@@ -751,7 +751,7 @@ impl Popup {
         });
         self.waits = waits;
         self.tree = self.menu.tree();
-        self.chain.wear_icons(&self.tree);
+        self.chain.retree(&self.tree);
         true
     }
 

@@ -575,7 +575,7 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
         tree.find(Role::ListBoxOption, "notes/").is_some(),
         "File name's matches read as a list"
     );
-    let mut p = filedlg::Popped { dlg: &mut d, text: std::rc::Rc::new(text), px };
+    let mut p = filedlg::Popped { dlg: &mut d };
     p.host();
     let spots = p.spots();
     assert_eq!(spots.len(), 1, "the list goes on a popup");

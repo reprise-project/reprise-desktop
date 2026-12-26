@@ -199,18 +199,11 @@ impl PopupMenu {
         &self.levels
     }
 
-    /// `tree` is the one the chain opened from with other icons; the layout stays.
-    pub fn wear_icons(&mut self, tree: &MenuTree) {
+    /// `tree` is the one the chain opened from with other icons or greying; the layout stays.
+    pub fn retree(&mut self, tree: &MenuTree) {
         for level in &mut self.levels {
-            let Some(from) = tree.at(&level.path) else {
-                continue;
-            };
-            for (item, new) in level.items.iter_mut().zip(from.items()) {
-                if let (MenuItem::Entry { icon, .. }, MenuItem::Entry { icon: worn, .. }) =
-                    (item, new)
-                {
-                    *icon = worn.clone();
-                }
+            if let Some(now) = tree.at(&level.path) {
+                level.items.clone_from(&now.items);
             }
         }
     }
@@ -467,14 +460,18 @@ impl PopupMenu {
                 self.levels.truncate(level + 1);
                 MenuAction::Redraw
             }
-            Some((level, Some(row))) => {
-                self.levels[level].hovered = Some(row);
-                self.pick(tree, level, row, cx)
-            }
+            Some((level, Some(row))) => self.pick(tree, level, row, cx),
         }
     }
 
-    fn pick(&mut self, tree: &MenuTree, level: usize, row: usize, cx: &MenuCtx) -> MenuAction {
+    pub(crate) fn pick(
+        &mut self,
+        tree: &MenuTree,
+        level: usize,
+        row: usize,
+        cx: &MenuCtx,
+    ) -> MenuAction {
+        self.levels[level].hovered = Some(row);
         if !self.levels[level].items.get(row).is_some_and(MenuItem::selectable) {
             return MenuAction::None;
         }
@@ -569,16 +566,12 @@ impl PopupMenu {
     /// right end or, flipped, its right edge on the left end, as [`place_submenu`] puts it.
     pub fn submenu_anchor(&self, i: usize) -> Option<(Rect, i32)> {
         let child = self.levels.get(i).filter(|_| i > 0)?;
-        submenu_anchor(&self.levels[i - 1].layout, *child.path.last()?)
+        let parent = &self.levels[i - 1].layout;
+        let row = parent.rows.get(*child.path.last()?)?;
+        let overlap = BORDER + INSET.left;
+        let w = (parent.width - 2 * overlap).max(1);
+        Some((Rect::new(overlap, row.y, w, row.height), -INSET.top))
     }
-}
-
-/// [`PopupMenu::submenu_anchor`] for the submenu of row `row` of a level laid out as `parent`.
-pub fn submenu_anchor(parent: &MenuLayout, row: usize) -> Option<(Rect, i32)> {
-    let row = parent.rows.get(row)?;
-    let overlap = BORDER + INSET.left;
-    let w = (parent.width - 2 * overlap).max(1);
-    Some((Rect::new(overlap, row.y, w, row.height), -INSET.top))
 }
 
 /// The rows a cascade keeps lit while the pointer is on menu `at`. `leads[i]` is the row of menu

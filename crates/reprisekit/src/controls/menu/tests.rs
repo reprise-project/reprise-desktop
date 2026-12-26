@@ -1131,7 +1131,7 @@ fn an_open_chain_wears_the_icons_its_tree_swapped_in_and_keeps_its_layout() {
     };
     let mut p = opened_nested(&tree(0), &cx);
     let layouts: Vec<_> = p.levels().iter().map(|l| l.layout.clone()).collect();
-    p.wear_icons(&tree(0xff20_40c0));
+    p.retree(&tree(0xff20_40c0));
     let worn = |level: usize, row: usize| match &p.levels()[level].items[row] {
         MenuItem::Entry { icon, .. } => icon.as_ref().map(|c| c.get(8, 8)),
         MenuItem::Separator | MenuItem::Heading(_) => None,
@@ -1550,7 +1550,7 @@ fn left_and_right_cross_the_columns_level_with_the_highlight() {
             assert_eq!(act(per + 2, MenuKey::Left), KeyAct::Select(Some(2)), "{at}");
             assert_eq!(act(2, MenuKey::Left), KeyAct::CloseSubmenu, "{at}");
             let last = items.len() - 1;
-            if l.column_of(last) == l.columns - 1 && !row_has_submenu(&items, last) {
+            if l.column_of(last) == l.columns - 1 && !keys::row_has_submenu(&items, last) {
                 assert_eq!(act(last, MenuKey::Right), KeyAct::Nothing, "{at}");
             }
             let grey = act(per + 1, MenuKey::Left);

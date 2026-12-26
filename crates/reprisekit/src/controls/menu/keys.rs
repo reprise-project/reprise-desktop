@@ -51,7 +51,7 @@ fn is_enter_only(items: &[MenuItem], row: usize) -> bool {
     matches!(items.get(row), Some(MenuItem::Entry { enter_only: true, .. }))
 }
 
-pub fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
+pub(super) fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
     matches!(items.get(row), Some(MenuItem::Entry { submenu: true, enabled: true, .. }))
 }
 

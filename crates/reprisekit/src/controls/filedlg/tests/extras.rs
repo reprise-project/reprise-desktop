@@ -9,14 +9,14 @@ fn an_extra_combos_list_shows_every_row_past_the_client() {
     d.set_extra(form::Form::new(vec![combo]), 29);
     assert_eq!(d.client(), (CLIENT.0, CLIENT.1 + 29), "grown by the row alone");
     let big = Rect::new(0, 0, d.client().0, d.client().1);
-    let t = Rc::new(text());
+    let t = text();
     let hit = d.hit(&t, 11, big, FIELD_X + w - 5, EXTRA_Y + 5);
     d.click(big, hit, Mods::default());
     let row_h = match &d.extra().unwrap().item("c").unwrap().control {
         form::Control::Combo(c) => c.row_h(&ControlMetrics::CLASSIC),
         _ => panic!("combo"),
     };
-    let p = Popped { dlg: &mut d, text: t.clone(), px: 11 };
+    let p = Popped { dlg: &mut d };
     let list = p.spots()[0].rect;
     assert_eq!(list.height, 5 * row_h + 2, "all five rows");
     assert!(list.bottom() > big.bottom(), "{list:?} drops past {big:?}");
