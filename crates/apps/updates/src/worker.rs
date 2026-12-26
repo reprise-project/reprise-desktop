@@ -302,17 +302,9 @@ async fn ask_metered(conn: &Connection) -> bool {
     if reprisebus::name_owner(conn, NM).await.is_none() {
         return false;
     }
-    let reply = conn
-        .call_method(
-            Some(NM),
-            "/org/freedesktop/NetworkManager",
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(NM, "Metered"),
-        )
-        .await;
-    let value = reply.and_then(|r| r.body().deserialize::<zbus::OwnedVariant>());
-    value.ok().and_then(|v| u32::try_from(v).ok()).is_some_and(is_metered)
+    reprisebus::property(conn, NM, "/org/freedesktop/NetworkManager", NM, "Metered")
+        .await
+        .is_ok_and(is_metered)
 }
 
 /// The polkit actions that let an account install each source's updates without a password,

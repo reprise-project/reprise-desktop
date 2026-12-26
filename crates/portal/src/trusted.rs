@@ -1,6 +1,7 @@
 //! RemoteDesktop sessions skip the dialog when the request comes from Reprise's installed remote
 //! desktop server: its enabled user unit (enabling it is the consent) or reprise-login's hand-over.
 
+use reprisebus::services;
 use reprisefs::multicall::{is_installed_exe, runs_installed};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -159,20 +160,8 @@ pub async fn unit_facts(conn: &zbus::Connection, unit: &str) -> Option<UnitFacts
     }
 }
 
-const DEST: &str = "org.freedesktop.systemd1";
-
 async fn read_unit(conn: &zbus::Connection, unit: &str) -> zbus::Result<UnitFacts> {
-    let path: zbus::OwnedObjectPath = conn
-        .call_method(
-            Some(DEST),
-            "/org/freedesktop/systemd1",
-            Some("org.freedesktop.systemd1.Manager"),
-            "GetUnit",
-            &(unit,),
-        )
-        .await?
-        .body()
-        .deserialize()?;
+    let path = services::unit(conn, "GetUnit", unit).await?;
     let unit = proxy(conn, &path, "org.freedesktop.systemd1.Unit").await?;
     let service = proxy(conn, &path, "org.freedesktop.systemd1.Service").await?;
     let pid: u32 = service.get_property("MainPID").await?;
@@ -190,7 +179,7 @@ async fn proxy<'a>(
     interface: &'a str,
 ) -> zbus::Result<zbus::Proxy<'a>> {
     zbus::proxy::Builder::new(conn)
-        .destination(DEST)
+        .destination(services::DEST)
         .path(path)
         .interface(interface)
         .cache_properties(zbus::proxy::CacheProperties::No)

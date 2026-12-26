@@ -32,16 +32,7 @@ pub struct FileTransfer {
 
 impl FileTransfer {
     pub fn on(conn: Connection) -> zbus::Result<FileTransfer> {
-        let version: u32 = crate::wait(conn.call_method(
-            Some(NAME),
-            PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(INTERFACE, "version"),
-        ))?
-        .body()
-        .deserialize::<zbus::OwnedVariant>()
-        .and_then(u32::try_from)?;
+        let version: u32 = crate::wait(crate::property(&conn, NAME, PATH, INTERFACE, "version"))?;
         log::debug!("file transfer portal version {version}");
         Ok(FileTransfer { conn })
     }

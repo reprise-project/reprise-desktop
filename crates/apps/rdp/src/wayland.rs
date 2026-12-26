@@ -1,6 +1,7 @@
 //! The session's Wayland display, and whether the portal serves it. A server the user manager
 //! starts before the compositor is up finds the display once the session offers it.
 
+use reprisebus::services;
 use std::collections::HashSet;
 use std::io;
 use std::os::fd::AsRawFd;
@@ -245,18 +246,9 @@ async fn backend_serves(bus: &zbus::Connection, display: &str, opened: u64) -> R
 
 /// When [`BACKEND_TARGET`] last became active, in µs of `CLOCK_MONOTONIC`; None while it is not.
 async fn target_entered(bus: &zbus::Connection) -> zbus::Result<Option<u64>> {
-    let path: zbus::OwnedObjectPath = (bus.call_method(
-        Some("org.freedesktop.systemd1"),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.systemd1.Manager"),
-        "GetUnit",
-        &(BACKEND_TARGET,),
-    ))
-    .await?
-    .body()
-    .deserialize()?;
-    let (dest, iface) = ("org.freedesktop.systemd1", "org.freedesktop.systemd1.Unit");
-    let unit = reprisebus::props(bus, dest, path.as_str(), iface).await?;
+    let path = services::unit(bus, "GetUnit", BACKEND_TARGET).await?;
+    let iface = "org.freedesktop.systemd1.Unit";
+    let unit = reprisebus::props(bus, services::DEST, path.as_str(), iface).await?;
     let active = reprisebus::prop::<String>(&unit, "ActiveState").is_some_and(|s| s == "active");
     Ok(reprisebus::prop(&unit, "ActiveEnterTimestampMonotonic").filter(|_| active))
 }

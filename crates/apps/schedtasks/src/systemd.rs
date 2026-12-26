@@ -8,7 +8,8 @@ use crate::units::{self, NewTask};
 use futures_util::StreamExt;
 use repriseapp::Poster;
 use reprisebus::mutex::lock;
-use reprisebus::services::Listed;
+pub use reprisebus::services::{DEST, PATH, call};
+use reprisebus::services::{Listed, MANAGER, unit as path_of};
 use reprisebus::units::ExecCommand;
 use reprisebus::{Changed, On, PROPERTIES, Props, Signal, prop, props};
 use reprisekit::{ioerr, tr};
@@ -19,12 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use zbus::OwnedObjectPath;
-use zbus::zvariant::DynamicType;
 use zbus::{Connection, Message};
 
-pub const DEST: &str = "org.freedesktop.systemd1";
-pub const PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const TIMER: &str = "org.freedesktop.systemd1.Timer";
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
@@ -251,26 +248,17 @@ pub fn clock(id: libc::clockid_t) -> u64 {
     ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
 }
 
-pub async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<Message>
-where
-    B: serde::Serialize + DynamicType,
-{
-    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
-}
-
 async fn load(conn: &Connection, name: &str) -> zbus::Result<OwnedObjectPath> {
-    call(conn, "LoadUnit", &(name,)).await?.body().deserialize()
+    path_of(conn, "LoadUnit", name).await
 }
 
 /// From the manager's own search path, which can differ from this program's `$XDG_CONFIG_HOME`.
 async fn unit_dir(conn: &Connection) -> Option<units::Folders> {
-    let reply = conn
-        .call_method(Some(DEST), PATH, Some(PROPERTIES), "Get", &(MANAGER, "UnitPath"))
+    let search: Vec<String> = reprisebus::property(conn, DEST, PATH, MANAGER, "UnitPath")
         .await
         .inspect_err(|e| log::info!("systemd UnitPath: {e}"))
         .ok()?;
-    let search: zbus::OwnedVariant = reply.body().deserialize().ok()?;
-    units::Folders::of(&Vec::<String>::try_from(search).ok()?)
+    units::Folders::of(&search)
 }
 
 /// Loaded timers and those with a unit file, templates left out.

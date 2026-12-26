@@ -10,7 +10,6 @@ use reprisefs::udisks::{self, Error, Snapshot, Udisks};
 use zeroize::Zeroizing;
 
 use crate::model::Target;
-use reprisebus::PROPERTIES;
 
 const LOGIN: &str = "org.freedesktop.login1";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
@@ -176,19 +175,9 @@ fn not_run(e: &std::io::Error) -> Error {
 }
 
 fn session_locked(u: &Udisks) -> bool {
-    let conn = u.connection();
-    let reply = reprisebus::wait(conn.call_method(
-        Some(LOGIN),
-        "/org/freedesktop/login1/session/auto",
-        Some(PROPERTIES),
-        "Get",
-        &(SESSION_IFACE, "LockedHint"),
-    ));
-    reply
-        .and_then(|m| m.body().deserialize::<zbus::OwnedVariant>())
-        .ok()
-        .and_then(|v| bool::try_from(v).ok())
-        .unwrap_or(false)
+    let own = "/org/freedesktop/login1/session/auto";
+    let hint = reprisebus::property(u.connection(), LOGIN, own, SESSION_IFACE, "LockedHint");
+    reprisebus::wait(hint).unwrap_or(false)
 }
 
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<Msg>, Calls) {

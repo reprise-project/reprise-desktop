@@ -591,7 +591,7 @@ fn signal(
     path: &str,
     iface: &str,
     member: &str,
-    body: &(impl serde::Serialize + DynamicType),
+    body: &(impl serde::Serialize + zbus::zvariant::DynamicType),
 ) -> Message {
     Message::signal(path, iface, member).build(body).unwrap()
 }

@@ -1,11 +1,12 @@
 //! Whether reprise-login runs this machine's logins.
 
+use crate::services;
+
 /// Who reprise-login's logind inhibitors name; the compositor looks for it to tell that a remote
 /// client works in another session.
 pub const LOGIN_MANAGER_WHO: &str = "Reprise login manager";
 
 const UNIT: &str = "reprise-login.service";
-const SYSTEMD: &str = "org.freedesktop.systemd1";
 
 /// Whether the system manager has [`UNIT`] active, blocking; false when the bus fails.
 pub fn manager_runs() -> bool {
@@ -23,19 +24,9 @@ pub enum Manager {
 pub fn manager() -> Manager {
     let read = async {
         let system = crate::system()?;
-        let path: zbus::OwnedObjectPath = system
-            .call_method(
-                Some(SYSTEMD),
-                "/org/freedesktop/systemd1",
-                Some("org.freedesktop.systemd1.Manager"),
-                "LoadUnit",
-                &(UNIT,),
-            )
-            .await?
-            .body()
-            .deserialize()?;
-        let unit = crate::props(&system, SYSTEMD, path.as_str(), "org.freedesktop.systemd1.Unit");
-        let unit = unit.await?;
+        let path = services::unit(&system, "LoadUnit", UNIT).await?;
+        let iface = "org.freedesktop.systemd1.Unit";
+        let unit = crate::props(&system, services::DEST, path.as_str(), iface).await?;
         let text = |k| crate::prop::<String>(&unit, k).ok_or(zbus::Error::MissingField);
         zbus::Result::Ok(manager_of(&text("LoadState")?, &text("ActiveState")?))
     };

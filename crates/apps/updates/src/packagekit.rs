@@ -550,12 +550,7 @@ pub async fn install_file(
 
 /// From the `MimeTypes` property.
 pub async fn file_types(conn: &Connection) -> Result<Vec<String>, Error> {
-    let reply = conn
-        .call_method(Some(NAME), PATH, Some(PROPERTIES), "Get", &(IFACE, "MimeTypes"))
-        .await
-        .map_err(failed)?;
-    let v: OwnedVariant = reply.body().deserialize().map_err(|e| Error::Failed(e.to_string()))?;
-    Vec::<String>::try_from(v).map_err(|e| Error::Failed(e.to_string()))
+    reprisebus::property(conn, NAME, PATH, IFACE, "MimeTypes").await.map_err(failed)
 }
 
 /// It then finishes as cancelled.

@@ -548,14 +548,7 @@ async fn register(conn: &zbus::Connection) {
 
 /// geoclue's `InUse`, false when it cannot be read.
 async fn in_use(conn: &zbus::Connection) -> bool {
-    let reply = conn
-        .call_method(Some(GEOCLUE), MANAGER_PATH, Some(PROPERTIES), "Get", &(MANAGER, "InUse"))
-        .await;
-    reply
-        .ok()
-        .and_then(|m| m.body().deserialize::<OwnedVariant>().ok())
-        .and_then(|v| bool::try_from(v).ok())
-        .unwrap_or(false)
+    reprisebus::property(conn, GEOCLUE, MANAGER_PATH, MANAGER, "InUse").await.unwrap_or(false)
 }
 
 /// What the property changes have told about geoclue: `InUse`, and each

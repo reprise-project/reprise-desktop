@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
 use zbus::Connection;
-use zbus::{OwnedObjectPath, OwnedVariant};
+use zbus::OwnedObjectPath;
 
 const LOGIN1: &str = "org.freedesktop.login1";
 
@@ -101,18 +101,9 @@ async fn display_session(conn: &Connection) -> zbus::Result<OwnedObjectPath> {
         .await?
         .body()
         .deserialize()?;
-    let display: OwnedVariant = conn
-        .call_method(
-            Some(LOGIN1),
-            &user,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &("org.freedesktop.login1.User", "Display"),
-        )
-        .await?
-        .body()
-        .deserialize()?;
-    let (id, session) = <(String, OwnedObjectPath)>::try_from(display)?;
+    let iface = "org.freedesktop.login1.User";
+    let (id, session): (String, OwnedObjectPath) =
+        reprisebus::property(conn, LOGIN1, user.as_str(), iface, "Display").await?;
     if id.is_empty() {
         return Err(zbus::Error::Failure("the user has no display session".into()));
     }
@@ -125,18 +116,10 @@ async fn hint_unlocked(conn: &Connection, compositors: Option<&str>) -> zbus::Re
     let session = served_session(conn, compositors).await?;
     let until = std::time::Instant::now() + HINT_WAIT;
     loop {
-        let hint: OwnedVariant = conn
-            .call_method(
-                Some(LOGIN1),
-                &session,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &("org.freedesktop.login1.Session", "LockedHint"),
-            )
-            .await?
-            .body()
-            .deserialize()?;
-        if !bool::try_from(hint)? {
+        let iface = "org.freedesktop.login1.Session";
+        let locked: bool =
+            reprisebus::property(conn, LOGIN1, session.as_str(), iface, "LockedHint").await?;
+        if !locked {
             return Ok(true);
         }
         if std::time::Instant::now() >= until {
