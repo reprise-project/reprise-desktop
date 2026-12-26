@@ -329,6 +329,46 @@ fn a_dialog_left_open_goes_where_the_remote_client_sees_it_and_comes_back() {
     assert_eq!(h.state.dialogs.views[0].output.name(), "eDP-1");
 }
 
+#[test]
+fn a_log_off_or_turn_off_box_left_open_goes_to_the_remote_client_and_comes_back() {
+    use reprisekit::powerpanel::Choice::{Disconnect, StandBy, SwitchUser};
+    for (open, at_home) in [(Action::LogOff, SwitchUser), (Action::TurnOff, StandBy)] {
+        let mut h = computer();
+        h.state.run_action(&open, 0);
+        let v = &h.state.dialogs.views[0];
+        let (id, home) = (v.id, (v.x, v.y));
+        h.state.grey_the_screens_under(id, |s, _, node| {
+            s.scene.buffer_set_canvas(node, &[0xff80_8080], 1, 1);
+            true
+        });
+        let still = h.state.scene.children(h.state.dialogs.views[0].tree())[0];
+        let place = |h: &Harness| h.state.scene.coords(still).unwrap().0;
+        let first = |h: &Harness| match &h.state.dialogs.views[0].dialog.style {
+            crate::dialog::Style::Welcome(w) => w.panel.bigs[0].choice,
+            other => panic!("{other:?}"),
+        };
+        let at = place(&h);
+        assert_eq!(first(&h), at_home);
+        let (mut portal, lock) = begin(&mut h);
+        for size in [(1280, 720), (800, 600)] {
+            lock.set_layout(&[(0, 0, size.0, size.1, 100)]);
+            h.roundtrip(&mut portal);
+            let v = &h.state.dialogs.views[0];
+            let screen = h.state.layout_box(Some(&v.output));
+            assert!(crate::console::on_desk(&h.state, &v.output), "{open:?}");
+            assert_eq!(screen.width, size.0);
+            assert_eq!(v.x + v.layout.size.0 / 2, screen.x + size.0 / 2, "{open:?} at {size:?}");
+            assert_eq!(place(&h), at, "the still stays on the computer's screen");
+            assert_eq!(first(&h), Disconnect);
+        }
+        client_leaves(&mut h, &mut portal, lock);
+        let v = &h.state.dialogs.views[0];
+        assert_eq!((v.id, (v.x, v.y)), (id, home), "{open:?}");
+        assert_eq!(place(&h), at);
+        assert_eq!(first(&h), at_home);
+    }
+}
+
 fn client_leaves(h: &mut Harness, portal: &mut TestClient, lock: LockScreen) {
     lock.object.destroy();
     h.roundtrip(portal);
