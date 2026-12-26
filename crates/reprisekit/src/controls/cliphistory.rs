@@ -420,12 +420,17 @@ mod tests {
     #[test]
     fn the_highlight_has_the_focus_and_an_empty_history_says_so() {
         let text = TextRenderer::load(&FontConfig::default());
-        let m = ClipHistory::new(rows(&["newest", "older"]));
+        let mut m = ClipHistory::new(rows(&["newest", "older"]));
         let mut t = crate::access::Tree::window("", (W, 200));
         let focus = access(&m, &text, 11, &mut t, crate::access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().label(), Some("newest"));
         let list = t.find(crate::access::accesskit::Role::ListBox, "Clipboard items");
         assert!(list.is_some(), "a reader hears the list's name");
+        m.remove_selected();
+        let mut t = crate::access::Tree::window("", (W, 200));
+        let next = access(&m, &text, 11, &mut t, crate::access::ROOT, &ControlMetrics::CLASSIC);
+        assert_eq!(t.get(next).unwrap().label(), Some("older"));
+        assert_ne!(next, focus, "the row that moved up takes the focus");
         let empty = ClipHistory::new(Vec::new());
         let mut t = crate::access::Tree::window("", (W, 200));
         let focus =

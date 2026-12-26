@@ -193,6 +193,10 @@ fn an_open_name_edit_is_a_text_input_under_its_row_and_takes_the_focus() {
     let mut plain = Tree::window("", (200, 120));
     let focus = lv.access(&lay, &mut plain, ROOT, "list", "List");
     assert_eq!(plain.get(focus).unwrap().role(), Role::ListBoxOption);
+    lv.rows.remove(0);
+    let mut plain = Tree::window("", (200, 120));
+    let next = lv.access(&lay, &mut plain, ROOT, "list", "List");
+    assert_ne!(next, focus, "the row that moved up takes the focus");
 }
 
 fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {

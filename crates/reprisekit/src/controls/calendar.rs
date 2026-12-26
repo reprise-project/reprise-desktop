@@ -755,11 +755,12 @@ pub fn access(
     let mut n = access::node(Role::DateInput, lay.frame);
     access::focusable(&mut n, cal.enabled);
     n.set_read_only();
-    let id = tree.push(parent, key, n);
     let value = match cal.day {
         Some(d) => cal.date_text(d),
         None => cal.title(),
     };
+    // A node for each day: of a text that changes a reader says only the digits that do.
+    let id = tree.push(parent, (key, &value), n);
     access::value_run(tree, id, lay.band, &value, 0..0, text, px);
     id
 }
@@ -944,18 +945,22 @@ mod tests {
     #[test]
     fn the_popup_reads_today_in_its_own_month_only() {
         let text = TextRenderer::load(&FontConfig::default());
-        let value = |cal: &Calendar| {
+        let read = |cal: &Calendar| {
             let cm = ControlMetrics::CLASSIC;
             let mut t = Tree::window("", popup_size(&cm, false));
             let grid = popup_access(cal, &cm, &text, 11, &mut t, access::ROOT);
             let run = t.get(grid).unwrap().children()[0];
-            t.get(run).unwrap().value().map(str::to_owned)
+            (grid, t.get(run).unwrap().value().map(str::to_owned))
         };
         let mut cal = Calendar::new(2026, 9, None, 0);
         cal.today = Some((2026, 9, 25));
-        assert_eq!(value(&cal).as_deref(), Some("September 25, 2026"));
+        let (today, value) = read(&cal);
+        assert_eq!(value.as_deref(), Some("September 25, 2026"));
         cal.step_month(1);
-        assert_eq!(value(&cal).as_deref(), Some(cal.title().as_str()));
+        assert_eq!(read(&cal).1.as_deref(), Some(cal.title().as_str()));
+        cal.step_month(-1);
+        cal.popup_key(Key::Right);
+        assert_ne!(read(&cal).0, today, "the next day takes the focus");
     }
 
     #[test]

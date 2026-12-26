@@ -671,7 +671,7 @@ pub fn access(
         o.set_position_in_set(i);
         o.set_bounds(access::row_bounds(shown, cell_place(m, &lay, i)));
         o.set_selected(m.selected == Some(i));
-        let id = tree.push(list, i, o);
+        let id = tree.push(list, m.shown[i], o);
         if m.selected == Some(i) {
             focus = id;
         }
@@ -915,6 +915,10 @@ mod tests {
         let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().label(), Some("Grinning face"));
+        typed(&mut m, "camel");
+        let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
+        let found = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
+        assert_ne!(found, focus, "the first match takes the focus");
         typed(&mut m, "zzzz");
         let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
