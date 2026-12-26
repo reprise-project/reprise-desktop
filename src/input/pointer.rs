@@ -604,6 +604,7 @@ impl State {
                 | Hit::Desktop { index: Some(_) }
                 | Hit::Frame { hit: FrameHit::Button(_), .. }
                 | Hit::StartPanel { spot: Some(_) }
+                | Hit::TrayFlyout { cell: Some(_) }
         ) {
             crate::tooltip::hide(self);
         }

@@ -1302,16 +1302,16 @@ fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_read
     assert!((tree.nodes()).any(|(_, n)| n.description() == Some(why.as_str())));
 
     h.pointer_to(f64::from(x), f64::from(y));
-    assert_eq!(h.state.tooltip.info_shown(), None, "the pointer just came");
+    assert_eq!(h.state.tooltip.text_shown(), None, "the pointer just came");
     h.run_for(1000);
-    assert_eq!(h.state.tooltip.info_shown(), Some(why.as_str()));
+    assert_eq!(h.state.tooltip.text_shown(), Some(why.as_str()));
 
     h.pointer_to(f64::from(x), f64::from(first));
-    assert_eq!(h.state.tooltip.info_shown(), None);
+    assert_eq!(h.state.tooltip.text_shown(), None);
     h.pointer_to(f64::from(x), f64::from(y));
     h.button(crate::input::BTN_LEFT, true);
     h.button(crate::input::BTN_LEFT, false);
-    assert_eq!(h.state.tooltip.info_shown(), Some(why.as_str()), "at once");
+    assert_eq!(h.state.tooltip.text_shown(), Some(why.as_str()), "at once");
     assert_eq!(h.state.menus.len(), 4, "the menu stays");
 }
 
