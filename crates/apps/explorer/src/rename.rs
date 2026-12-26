@@ -1236,12 +1236,7 @@ pub(crate) mod tests {
         let said = "Name too long. This drive's name can be at most 11 characters long.";
         let role = reprisekit::access::accesskit::Role::Alert;
         assert!(tree.find(role, said).is_some(), "a reader hears the balloon");
-        let left = KeyInput {
-            sym: keysym::LEFT,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for(keysym::LEFT, false, false, None),
-        };
+        let left = crate::tests::key_in(keysym::LEFT);
         ex.rename_key(&left, &mut ctx);
         assert_eq!(ex.rename_balloon, None, "the next key drops it");
     }

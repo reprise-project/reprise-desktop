@@ -286,7 +286,7 @@ fn browse_opens_the_program_picker_over_the_chooser() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
-    ex.chooser_event(key_event_alt('b'), &mut ctx);
+    ex.chooser_event(alt('b'), &mut ctx);
     let kids = ex.children();
     assert!(
         kids.iter().any(|k| k.id == crate::dialogs::PROGRAM_BROWSE && k.modal),

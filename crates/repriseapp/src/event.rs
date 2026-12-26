@@ -14,6 +14,12 @@ pub struct KeyInput {
 }
 
 impl KeyInput {
+    /// A key as the seat sends it, with the editing command it stands for.
+    pub fn pressed(sym: u32, utf8: Option<&str>, mods: Mods) -> Self {
+        let edit = reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8);
+        KeyInput { sym, utf8: utf8.map(str::to_string), mods, edit }
+    }
+
     /// Delete or keypad Delete without Ctrl or Alt (Shift may be held).
     pub fn is_delete(&self) -> bool {
         use reprisekit::textedit::keysym;

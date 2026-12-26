@@ -547,15 +547,7 @@ fn escape_disarms_a_drag_before_it_starts() {
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
 
-    ex.key(
-        repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::ESCAPE,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        },
-        &mut ctx,
-    );
+    ex.key(crate::tests::key_in(reprisekit::textedit::keysym::ESCAPE), &mut ctx);
     assert!(ex.drag.is_none());
     release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
     assert_eq!(selected(&ex).len(), 2, "the held-back click is dropped");
@@ -613,12 +605,7 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     ex.drag_enter(onto.0, onto.1, FILES, true, &ctx);
     let paths = vec![dir.path().join("b.txt")];
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
-    let enter = repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::RETURN,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    };
+    let enter = crate::tests::key_in(reprisekit::textedit::keysym::RETURN);
     ex.event(crate::MAIN, repriseapp::Event::Key(enter), &mut ctx);
     ex.drag_ended();
     ex.finish_puts(&mut ctx);
@@ -687,15 +674,7 @@ fn enter_on_the_drop_menu_runs_the_bold_row() {
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
     assert!(ex.popup.is_some(), "the drop menu is up");
 
-    let r = ex.key(
-        repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        },
-        &mut ctx,
-    );
+    let r = ex.key(crate::tests::key_in(reprisekit::textedit::keysym::RETURN), &mut ctx);
     assert_eq!(r.answer_drop, Some(Some(DragAction::Move)));
     assert!(ex.popup.is_none());
     ex.finish_puts(&mut ctx);
@@ -1999,15 +1978,7 @@ fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_se
             "{mode:?}: a double click selects the word, short of the dot"
         );
         release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
-        ex.key(
-            repriseapp::KeyInput {
-                sym: reprisekit::textedit::keysym::ESCAPE,
-                utf8: None,
-                mods: SeatMods::default(),
-                edit: None,
-            },
-            &mut ctx,
-        );
+        ex.key(crate::tests::key_in(reprisekit::textedit::keysym::ESCAPE), &mut ctx);
         assert!(ex.sv.edit.is_none(), "{mode:?}: Escape closes the box");
     }
 }
@@ -2016,11 +1987,12 @@ fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_se
 fn the_address_field_and_the_rename_box_copy_and_paste_text() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
-    let ctrl = |ch: u8| repriseapp::KeyInput {
-        sym: u32::from(ch),
-        utf8: None,
-        mods: SeatMods { ctrl: true, ..SeatMods::default() },
-        edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
+    let ctrl = |ch: u8| {
+        repriseapp::KeyInput::pressed(
+            u32::from(ch),
+            None,
+            SeatMods { ctrl: true, ..SeatMods::default() },
+        )
     };
     ex.focus = crate::Focus::Address;
     ex.address.set_place("/srv/data", None);
@@ -2042,16 +2014,11 @@ fn the_address_field_and_the_rename_box_copy_and_paste_text() {
 }
 
 fn ctrl_v() -> repriseapp::KeyInput {
-    repriseapp::KeyInput {
-        sym: u32::from(b'v'),
-        utf8: None,
-        mods: ctrl(),
-        edit: reprisekit::textedit::key_for(u32::from(b'v'), true, false, None),
-    }
+    repriseapp::KeyInput::pressed(u32::from(b'v'), None, ctrl())
 }
 
 fn bare(sym: u32) -> repriseapp::KeyInput {
-    repriseapp::KeyInput { sym, utf8: None, mods: SeatMods::default(), edit: None }
+    crate::tests::key_in(sym)
 }
 
 fn f2() -> repriseapp::KeyInput {
@@ -2085,12 +2052,7 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
     ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
     ex.key(f2(), &mut ctx);
     let shift = SeatMods { shift: true, ..SeatMods::default() };
-    let end = repriseapp::KeyInput {
-        sym: keysym::END,
-        utf8: None,
-        mods: shift,
-        edit: reprisekit::textedit::key_for(keysym::END, false, true, None),
-    };
+    let end = repriseapp::KeyInput::pressed(keysym::END, None, shift);
     ex.key(end, &mut ctx);
     let up = repriseapp::Event::KeyUp(bare(keysym::SHIFT_L));
     let r = ex.event(repriseapp::MAIN, up, &mut ctx);

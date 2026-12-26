@@ -5,12 +5,11 @@ use reprisekit::controls::shellview::Mode;
 use reprisekit::textedit::keysym;
 
 fn key(sym: u32) -> Event {
-    Event::Key(repriseapp::KeyInput {
+    Event::Key(repriseapp::KeyInput::pressed(
         sym,
-        utf8: (sym == keysym::SPACE).then(|| " ".to_string()),
-        mods: repriseapp::Mods::default(),
-        edit: reprisekit::textedit::key_for(sym, false, false, None),
-    })
+        (sym == keysym::SPACE).then_some(" "),
+        repriseapp::Mods::default(),
+    ))
 }
 
 fn png(w: u32, h: u32) -> Vec<u8> {

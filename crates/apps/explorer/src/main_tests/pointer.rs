@@ -8,12 +8,7 @@ fn escape_abandons_a_marquee_and_a_divider_drag() {
     }
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let escape = || repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::ESCAPE,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    };
+    let escape = || key_in(reprisekit::textedit::keysym::ESCAPE);
 
     let base: std::collections::BTreeSet<usize> = [0].into_iter().collect();
     ex.sv.selection.set = base.clone();
@@ -124,12 +119,7 @@ fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     assert!(sel.set.is_empty(), "a band touching nothing selects nothing");
     assert_eq!((sel.focus, sel.anchor), (Some(1), None), "the keyboard stays on b");
 
-    let escape = repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::ESCAPE,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    };
+    let escape = key_in(reprisekit::textedit::keysym::ESCAPE);
     ex.pointer(
         repriseapp::PointerInput::Press {
             x: bare.0,
@@ -918,12 +908,7 @@ fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothin
     let to = repriseapp::PointerInput::Motion { x: edge.0, y: edge.1 };
     assert!(ex.pointer(to, &mut ctx).redraw, "the title follows");
     assert!(ex.sv.moving.is_some_and(|m| m.live));
-    let escape = repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::ESCAPE,
-        utf8: None,
-        mods,
-        edit: None,
-    };
+    let escape = repriseapp::KeyInput::pressed(reprisekit::textedit::keysym::ESCAPE, None, mods);
     ex.key(escape, &mut ctx);
     assert_eq!(ex.sv.moving, None, "Esc drops it");
     let release =

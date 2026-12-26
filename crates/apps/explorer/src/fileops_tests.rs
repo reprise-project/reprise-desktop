@@ -2,7 +2,7 @@ use super::*;
 use crate::commands::Command;
 use crate::dialogs::Dialog;
 use crate::place::Place;
-use crate::tests::{TRASH_ENV, test_ctx};
+use crate::tests::{TRASH_ENV, alt, test_ctx};
 use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisefs::sendto::SendToRow;
@@ -40,24 +40,7 @@ mod send_to;
 mod turns;
 
 fn key_event_escape() -> repriseapp::Event {
-    repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::ESCAPE,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: false, shift: false, alt: false },
-        edit: None,
-    })
-}
-
-/// Alt+`c` as the seat delivers it: the access key `chooser_event` reads off `KeyInput`.
-fn key_event_alt(c: char) -> repriseapp::Event {
-    let utf8 = c.to_string();
-    let edit = reprisekit::textedit::key_for(c as u32, false, false, Some(&utf8));
-    repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: c as u32,
-        utf8: Some(utf8),
-        mods: repriseapp::Mods { ctrl: false, shift: false, alt: true },
-        edit,
-    })
+    key_event(reprisekit::textedit::keysym::ESCAPE)
 }
 
 fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
@@ -131,24 +114,16 @@ impl Drop for Mode0700 {
     }
 }
 
-fn key_event_plain(sym: u32, edit: Option<reprisekit::textedit::EditKey>) -> repriseapp::Event {
-    repriseapp::Event::Key(repriseapp::KeyInput {
-        sym,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit,
-    })
+fn key_event(sym: u32) -> repriseapp::Event {
+    repriseapp::Event::Key(crate::tests::key_in(sym))
 }
 
 fn right() -> repriseapp::Event {
-    key_event_plain(
-        reprisekit::textedit::keysym::RIGHT,
-        Some(reprisekit::textedit::EditKey::Right { select: false, word: false }),
-    )
+    key_event(reprisekit::textedit::keysym::RIGHT)
 }
 
 fn enter() -> repriseapp::Event {
-    key_event_plain(reprisekit::textedit::keysym::RETURN, None)
+    key_event(reprisekit::textedit::keysym::RETURN)
 }
 
 fn pointer_press((x, y): (i32, i32)) -> repriseapp::Event {

@@ -664,7 +664,7 @@ fn the_bin_acts_only_on_the_item_it_listed() {
 
     reprisefs::trash::restore_free(&listed).expect("put back");
     reprisefs::trash::trash(&two.join("a.txt")).expect("trash two");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(listed.files.exists(), "the new item stays");
     assert!(
@@ -834,7 +834,7 @@ fn emptied_after(
     ex.finish_puts(ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.text.contains("'a.txt'")));
     meanwhile(&mut ex, ctx);
-    ex.dialog_event(key_event_alt('y'), ctx);
+    ex.dialog_event(alt('y'), ctx);
     ex.finish_puts(ctx);
     let left = ["files", "info"].map(|of| {
         let mut names: Vec<String> = std::fs::read_dir(home.join("Trash").join(of))
@@ -909,7 +909,7 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
     ex.run(Command::Delete { erase: false }, &mut ctx);
     ex.finish_puts(&mut ctx);
     back();
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "Delete on the picked item");
     assert!(a.exists());
@@ -934,7 +934,7 @@ fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
             std::fs::write(home.path().join("two"), "two").expect("write");
             std::fs::rename(home.path().join("two"), files.join("x")).expect("rename");
         }
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(files.join("x").exists(), other);
         assert_eq!(ex.dialog().is_some(), other, "the box says that it changed");
@@ -1067,7 +1067,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     };
     let asked = c.text.replace('\n', " ");
     assert_eq!(asked, format!("{left_out} Are you sure you want to permanently delete 'a.txt'?"));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the question said it already");
     assert!(!home.path().join("Trash/files/a.txt").exists());
@@ -1293,7 +1293,7 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
         };
         let named = crate::place::shown(&dir);
         assert_eq!(ask.fields.folder, Some(named), "the window shows the bin");
-        ex.dialog_event(key_event_alt(key), &mut ctx);
+        ex.dialog_event(alt(key), &mut ctx);
     }
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
@@ -1378,7 +1378,7 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
     let win = ex.dialog_win();
     assert_eq!(app.caption(win), Caption::Fixed, "with a task button");
 
-    quit_after(&mut app, win, key_event_alt('y'), &mut ctx);
+    quit_after(&mut app, win, alt('y'), &mut ctx);
     assert_eq!(read(&dir.join("a.txt")), "old a");
     assert_eq!(bin_bodies(home.path()), ["new a"]);
 }
@@ -1440,7 +1440,7 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
 
     ex.run(Command::Restore, &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "D".to_string())));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.folder.as_deref() == Some("D")),
@@ -1450,7 +1450,7 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.keep_both),
         "a file inside a restore's merge offers no Keep both"
     );
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
 
@@ -1476,7 +1476,7 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     ex.run(Command::Restore, &mut ctx);
     for (name, key) in [("D", 'y'), ("r.txt", 'y'), ("s.txt", 's')] {
         assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some(name));
-        ex.dialog_event(key_event_alt(key), &mut ctx);
+        ex.dialog_event(alt(key), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&dir.join("D/r.txt")), "old r");
@@ -1511,7 +1511,7 @@ fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
     let bin_d = ex.items[0].path.clone();
     ex.run(Command::Restore, &mut ctx);
     for _ in ["D", "r.txt"] {
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     assert!(!bin_d.exists(), "the merge took all of it");
@@ -1539,7 +1539,7 @@ fn undoing_a_restore_merge_takes_an_edited_file_back_with_its_change_and_names_o
     }
     ex.run(Command::Restore, &mut ctx);
     for _ in ["D", "r.txt"] {
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     std::fs::write(dir.join("D/r.txt"), "old r, edited").expect("write");
@@ -1572,14 +1572,14 @@ fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on(
     data_home.recycle_bin("remove_immediately = true\n");
 
     ex.run(Command::Restore, &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some("r.txt"));
     let told = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_good);
     assert!(told(&ex), "the file inside the folder");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some("a.txt"));
     assert!(told(&ex));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(ex.dialog().is_none(), "nothing failed");
@@ -1602,7 +1602,7 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
     ex.run(Command::Restore, &mut ctx);
     assert!(asked(&ex).is_some());
     std::fs::write(dir.join("a.txt"), "saved again since").expect("write");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert_eq!(read(&dir.join("a.txt")), "saved again since");
@@ -1624,7 +1624,7 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     ex.run(Command::Restore, &mut ctx);
     assert!(asked(&ex).is_some());
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
     std::fs::write(dir.join("a.txt"), "old a, edited since").expect("write");
@@ -1664,7 +1664,7 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
     ex.run(Command::Restore, &mut ctx);
     for _ in &dirs {
         assert!(asked(&ex).is_some());
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     for dir in &dirs {

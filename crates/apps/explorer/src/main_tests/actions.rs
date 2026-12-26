@@ -671,12 +671,7 @@ fn about_opens_the_shared_box_with_the_explorer_name() {
         Some(reprisekit::controls::form::OK)
     );
 
-    let esc = repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::ESCAPE,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    };
+    let esc = key_in(reprisekit::textedit::keysym::ESCAPE);
     ex.dialog_event(Event::Key(esc), &mut ctx);
     assert!(ex.dialog().is_none());
     assert!(ex.children().iter().all(|c| c.id != DIALOG));

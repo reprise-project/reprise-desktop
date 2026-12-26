@@ -141,7 +141,7 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
         },
         _ => panic!("the replace prompt is up"),
     }
-    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
+    ex.event(crate::DIALOG, alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into()), ("b.txt".into(), "b".into())]);
 }
@@ -180,7 +180,7 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     add_meanwhile(&zip, (&other, "b.txt"), "");
     let held = zip_holds(&zip);
 
-    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
+    ex.event(crate::DIALOG, alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a message box");
@@ -239,7 +239,7 @@ fn a_file_left_out_of_a_zip_for_its_name_is_named_though_the_first_is_skipped() 
     let [one, two] = namesakes(&zip, "a.txt");
     ex.drop_into(&[one, two.clone()], &zip, DropOp::Copy, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a box names the file left out");
     };
@@ -269,7 +269,7 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     let before = std::fs::read(&zip).expect("read");
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert!(ex.extracting.is_none(), "no job starts");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 }
@@ -327,13 +327,13 @@ fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
             crate::tests::wake_until(&mut ex, &mut ctx, asked);
             for keys in keys {
                 for key in keys.chars() {
-                    ex.event(ex.dialog_win(), key_event_alt(key), &mut ctx);
+                    ex.event(ex.dialog_win(), alt(key), &mut ctx);
                 }
                 crate::tests::wake_until(&mut ex, &mut ctx, asked);
             }
             let at = format!("{what}, dropped: {dropped}");
             assert_eq!(folder_box(&ex), Some((says, "Reports")), "{at}");
-            ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
+            ex.event(ex.dialog_win(), alt('y'), &mut ctx);
             assert!(ex.dialog().is_none(), "{at}: no question follows");
             ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
 
@@ -574,7 +574,7 @@ fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach
     with_earlier(&mut ex, &mut ctx, &earlier);
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
+    ex.event(crate::DIALOG, alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into())]);
@@ -640,7 +640,7 @@ fn select_in(ex: &mut Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
 }
 
 fn answer_yes(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
-    ex.event(ex.dialog_win(), key_event_alt('y'), ctx);
+    ex.event(ex.dialog_win(), alt('y'), ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);
     crate::tests::wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
 }

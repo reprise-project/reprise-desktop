@@ -284,12 +284,7 @@ mod tests {
 
     fn key(sym: u32) -> Event {
         let text = (sym == keysym::SPACE).then(|| " ".to_string());
-        Event::Key(repriseapp::KeyInput {
-            sym,
-            edit: text.clone().map(reprisekit::textedit::EditKey::Insert),
-            utf8: text,
-            mods: repriseapp::Mods::default(),
-        })
+        Event::Key(repriseapp::KeyInput::pressed(sym, text.as_deref(), repriseapp::Mods::default()))
     }
 
     /// An Explorer in the Recycle Bin with its Properties up, writing to `config`.

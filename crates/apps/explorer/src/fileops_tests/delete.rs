@@ -55,12 +55,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
 
     let press = |ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool, alt: bool| {
         let mods = repriseapp::Mods { ctrl, shift, alt };
-        let k = repriseapp::KeyInput {
-            sym,
-            utf8: None,
-            mods,
-            edit: reprisekit::textedit::key_for(sym, ctrl, shift, None),
-        };
+        let k = repriseapp::KeyInput::pressed(sym, None, mods);
         ex.key(k, ctx)
     };
     let asked = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -136,12 +131,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
 }
 
 fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool) {
-    let k = repriseapp::KeyInput {
-        sym,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl, shift, alt: false },
-        edit: reprisekit::textedit::key_for(sym, ctrl, shift, None),
-    };
+    let k = repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods { ctrl, shift, alt: false });
     ex.key(k, ctx);
 }
 
@@ -303,12 +293,11 @@ fn properties_on_homes_node_opens_homes_sheet() {
     ex.focus = crate::Focus::Tree;
     let node = ex.bar_menu_state().node.expect("the node's rows");
     assert_eq!((node.folder, node.sheet), (false, true));
-    let k = repriseapp::KeyInput {
-        sym: keysym::RETURN,
-        utf8: None,
-        mods: repriseapp::Mods { alt: true, ..Default::default() },
-        edit: None,
-    };
+    let k = repriseapp::KeyInput::pressed(
+        keysym::RETURN,
+        None,
+        repriseapp::Mods { alt: true, ..Default::default() },
+    );
     ex.key(k, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let home = Place::Home.path().and_then(|p| p.canonicalize().ok());
@@ -817,7 +806,7 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
         ex.finish_puts(&mut ctx);
         let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
         assert_eq!(c.text, asks);
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!((shortcuts(), ex.redo), (0, Some(Label::Shortcut)));
         assert!(bills.iter().all(|b| b.exists()));
@@ -1227,7 +1216,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
     ex.delete_now(&all, &[true; 4], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.holds_a_job(), "the first failure asks");
-    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(paths.iter().all(|p| p.exists()) && !free.exists());
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {

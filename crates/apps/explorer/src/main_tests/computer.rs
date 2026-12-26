@@ -659,12 +659,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     for ch in "/srv".chars() {
         let utf8 = ch.to_string();
         ex.key(
-            repriseapp::KeyInput {
-                sym: ch as u32,
-                edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
-                utf8: Some(utf8),
-                mods: repriseapp::Mods::default(),
-            },
+            repriseapp::KeyInput::pressed(ch as u32, Some(&utf8), repriseapp::Mods::default()),
             &mut ctx,
         );
     }

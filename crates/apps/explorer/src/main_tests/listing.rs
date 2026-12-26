@@ -721,11 +721,12 @@ fn ctrl_h_lists_hidden_entries_faded_and_a_second_press_drops_them() {
     let names = |ex: &Explorer| ex.items.iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&ex), ["a.txt"]);
     let sym = u32::from(b'h');
-    let ctrl_h = || repriseapp::KeyInput {
-        sym,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-        edit: reprisekit::textedit::key_for(sym, true, false, None),
+    let ctrl_h = || {
+        repriseapp::KeyInput::pressed(
+            sym,
+            None,
+            repriseapp::Mods { ctrl: true, ..Default::default() },
+        )
     };
 
     ex.key(ctrl_h(), &mut ctx);
@@ -1394,12 +1395,11 @@ fn escape_after_a_search_dropped_a_relist_relists() {
 pub(super) fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     let sym = c as u32;
     let utf8 = (!ctrl).then(|| c.to_string());
-    repriseapp::KeyInput {
+    repriseapp::KeyInput::pressed(
         sym,
-        utf8: utf8.clone(),
-        mods: repriseapp::Mods { ctrl, ..Default::default() },
-        edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
-    }
+        utf8.as_deref(),
+        repriseapp::Mods { ctrl, ..Default::default() },
+    )
 }
 
 /// An Enter pressed right after the last letter, before the folder narrows to the text, still
@@ -1416,12 +1416,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
     for c in "lecture-0".chars() {
         ex.event(MAIN, Event::Key(typed(c, false)), &mut ctx);
     }
-    let enter = repriseapp::KeyInput {
-        sym: keysym::RETURN,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: reprisekit::textedit::key_for(keysym::RETURN, false, false, None),
-    };
+    let enter = key_in(keysym::RETURN);
     ex.event(MAIN, Event::Key(enter), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     drop(ex.follow_search_text(std::time::Instant::now() + search::NARROW_AFTER * 2, &mut ctx));

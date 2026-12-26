@@ -249,12 +249,7 @@ mod tests {
         let (_dir, mut ctx, mut ex) = picked(2);
         ex.folders.new_window = false;
         ex.sv.selection.set = (0..2).collect();
-        let enter = || repriseapp::KeyInput {
-            sym: keysym::RETURN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        };
+        let enter = || crate::tests::key_in(keysym::RETURN);
         let mut send = |ev| ex.event(repriseapp::MAIN, ev, &mut ctx);
         send(repriseapp::Event::Key(enter()));
         send(repriseapp::Event::Key(enter()));

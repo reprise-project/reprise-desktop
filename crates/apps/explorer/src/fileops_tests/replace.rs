@@ -82,7 +82,7 @@ fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
     ex.held = None;
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
 }
@@ -155,7 +155,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
         },
         _ => panic!("the replace prompt is up"),
     }
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
 }
 
@@ -188,7 +188,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     ex.held = None;
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert!(ex.holds_a_job(), "the failure is up after the prompt");
 }
 
@@ -389,11 +389,11 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(alt('s'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_all.is_none()),
@@ -403,7 +403,7 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.folder.as_deref() == Some("Reports")),
         "a file inside a merge names the folder 'Reports'"
     );
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
 
@@ -439,7 +439,7 @@ fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     let earlier = copied_earlier(&dest, &mut ex);
     for answer in ['y', 's', 'y', 'y'] {
         assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.for_good));
-        ex.dialog_event(key_event_alt(answer), &mut ctx);
+        ex.dialog_event(alt(answer), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
@@ -449,7 +449,7 @@ fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "asks");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "nothing stayed");
     assert_eq!(read("a.txt"), "old");
@@ -466,7 +466,7 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
     let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
     for _ in 0..4 {
-        ex.dialog_event(key_event_alt('s'), &mut ctx);
+        ex.dialog_event(alt('s'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     t._home.recycle_bin("max_percent = 1\n");
@@ -485,7 +485,7 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
     let paths = vec![t.path().join("src/a.txt")];
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: true, paths }, &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(t.names(), ["a.txt"]);
     ex.run(Command::Undo, &mut ctx);
@@ -502,7 +502,7 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
     let mut ctx = test_ctx();
     let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     for _ in 0..4 {
-        ex.dialog_event(key_event_alt('s'), &mut ctx);
+        ex.dialog_event(alt('s'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     t._home.recycle_bin("remove_immediately = true\n");
@@ -511,7 +511,7 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths }, &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_good));
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     let now = std::fs::read_to_string(dest.join("a.txt")).expect("read");
     assert_eq!(now, "new a");
@@ -587,14 +587,14 @@ fn skip_and_keep_both_leave_the_file_inside_a_merge_as_it_was() {
         let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
         std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
         for key in ['s', 's', 'y'] {
-            ex.dialog_event(key_event_alt(key), &mut ctx);
+            ex.dialog_event(alt(key), &mut ctx);
         }
         assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
         assert!(
             matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
             "a file inside a merge offers Keep both"
         );
-        ex.dialog_event(key_event_alt(answer), &mut ctx);
+        ex.dialog_event(alt(answer), &mut ctx);
         assert!(ex.dialog().is_none(), "Alt+{answer}");
         ex.finish_puts(&mut ctx);
         let read = |n: &str| std::fs::read_to_string(dest.join(n)).ok();
@@ -609,14 +609,14 @@ fn skip_and_keep_both_leave_the_file_inside_a_merge_as_it_was() {
 fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(alt('s'), &mut ctx);
+    ex.dialog_event(alt('s'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
         "a folder offers Keep both"
     );
-    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    ex.dialog_event(alt('k'), &mut ctx);
     assert!(ex.dialog().is_none(), "nothing inside it is asked about");
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
@@ -749,9 +749,9 @@ fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
                     click_box(&mut ex, id, &mut ctx);
                 }
             } else {
-                ex.dialog_event(key_event_alt('a'), &mut ctx);
+                ex.dialog_event(alt('a'), &mut ctx);
                 assert_eq!(ticked(&ex), Some(true), "Alt+A ticks it");
-                ex.dialog_event(key_event_alt(key), &mut ctx);
+                ex.dialog_event(alt(key), &mut ctx);
             }
             assert_eq!(
                 asked(&ex),
@@ -760,7 +760,7 @@ fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
             );
             assert_eq!(ticked(&ex), None, "{key}: no later folder");
             assert!(files_answered(&ex), "{key}: r.txt gets the answer given");
-            ex.dialog_event(key_event_alt('y'), &mut ctx);
+            ex.dialog_event(alt('y'), &mut ctx);
             assert!(ex.dialog().is_none(), "{key}: r.txt is a file");
             ex.finish_puts(&mut ctx);
             let read = |n: &str| {
@@ -787,14 +787,14 @@ fn do_this_for_all_ends_with_its_paste() {
         FileClip { cut: false, paths: ["a.txt", "b.txt"].map(|n| other.path().join(n)).into() },
         &mut ctx,
     );
-    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
     assert_eq!(ticked(&ex), Some(false), "Space takes the tick off");
     ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
     ex.event(ex.dialog_win(), right(), &mut ctx);
     assert_eq!(ticked(&ex), Some(true), "an arrow keeps the tick");
-    ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
-    ex.event(ex.dialog_win(), key_event_alt('s'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('y'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('s'), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "a.txt".to_string())),
@@ -840,8 +840,8 @@ fn the_prompt_names_the_work_cancel_stops() {
 fn cancel_puts_nothing() {
     let mut ctx = test_ctx();
     let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(key_event_alt('a'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('a'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.dialog_event(key_event_escape(), &mut ctx);
     assert!(ex.dialog().is_none() && ex.put.is_none());
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "old");
@@ -849,7 +849,7 @@ fn cancel_puts_nothing() {
     drop(t);
 
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    ex.dialog_event(alt('k'), &mut ctx);
     for _ in 0..3 {
         ex.dialog_event(right(), &mut ctx);
     }
@@ -876,7 +876,7 @@ fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
         &mut ctx,
     );
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
-    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    ex.dialog_event(alt('k'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
@@ -909,7 +909,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
         "the second batch asks next"
     );
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_all.is_none()));
-    ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('y'), &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(text, "Cannot copy x"),
         _ => panic!("the waiting box comes last"),
@@ -924,9 +924,9 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     std::fs::remove_file(dest.join("a.txt")).expect("remove");
     std::fs::write(dest.join("a.txt"), "another batch's").expect("write");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
+    ex.dialog_event(alt('s'), &mut ctx);
+    ex.dialog_event(alt('s'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "another batch's");
     assert_eq!(std::fs::read_to_string(dest.join("a (2).txt")).expect("read"), "new a");
@@ -948,10 +948,10 @@ fn a_file_changed_after_the_prompt_asked_is_named_when_its_yes_is_too_late() {
     let (_t, [src, dest], mut ex) = merging_albums(&names, false, &mut ctx);
     std::fs::write(src.join("b.txt"), "two").expect("write");
     for key in ['a', 'l'] {
-        ex.dialog_event(key_event_alt(key), &mut ctx);
+        ex.dialog_event(alt(key), &mut ctx);
     }
     std::fs::write(dest.join("b.txt"), "synced").expect("write");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     assert_eq!(there(&dest), ["a.txt: new", "b.txt: synced", "c.txt: one"]);
@@ -986,7 +986,7 @@ fn merging_albums(
     ex.run(Command::Paste, ctx);
     let paths = [albums[0].clone()].into();
     ex.pasted(FileClip { cut, paths }, ctx);
-    ex.dialog_event(key_event_alt('y'), ctx);
+    ex.dialog_event(alt('y'), ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), names[0].to_string())));
     (t, albums, ex)
 }
@@ -1024,7 +1024,7 @@ fn keep_both_for_all_makes_no_double_of_the_same_files() {
             }
         } else {
             for key in ['a', 'l', 'k'] {
-                ex.dialog_event(key_event_alt(key), &mut ctx);
+                ex.dialog_event(alt(key), &mut ctx);
             }
         }
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
@@ -1042,12 +1042,12 @@ fn the_same_files_are_skipped_and_the_others_asked_about() {
     let (_t, [src, dest], mut ex) = merging_albums(&names, true, &mut ctx);
     std::fs::write(src.join("c.txt"), "two").expect("write");
     assert_eq!(skip_same(&ex), Some((false, true)), "it moves");
-    ex.dialog_event(key_event_alt('l'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('l'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
     assert_eq!(skip_same(&ex), None, "they are skipped already");
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(there(&src), ["b.txt: one", "d.txt: one"], "they stay");
     assert_eq!(there(&dest), ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]);
@@ -1062,14 +1062,14 @@ fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
         let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
         let reading = gate.write().expect("lock");
         ex.held = Some(gate.clone());
-        ex.dialog_event(key_event_alt('l'), &mut ctx);
-        ex.dialog_event(key_event_alt('k'), &mut ctx);
+        ex.dialog_event(alt('l'), &mut ctx);
+        ex.dialog_event(alt('k'), &mut ctx);
         let comparing = |ex: &Explorer| match ex.dialog() {
             Some(Dialog::Replace(r)) => r.fields.comparing,
             _ => None,
         };
         assert_eq!(comparing(&ex), Some((0, 1)));
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(alt('y'), &mut ctx);
         ex.dialog_event(enter(), &mut ctx);
         assert_eq!(comparing(&ex), Some((0, 1)), "only Cancel is live");
         if cancel {
@@ -1097,8 +1097,8 @@ fn the_question_after_the_comparison_has_the_focus_on_cancel() {
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let reading = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    ex.dialog_event(key_event_alt('l'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(alt('l'), &mut ctx);
+    ex.dialog_event(alt('y'), &mut ctx);
     drop(reading);
     ex.held = None;
     let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
@@ -1122,7 +1122,7 @@ fn skip_for_all_ends_the_prompt_without_a_comparison() {
     let _reading = gate.write().expect("lock");
     ex.held = Some(gate.clone());
     for key in ['a', 'l', 's'] {
-        ex.dialog_event(key_event_alt(key), &mut ctx);
+        ex.dialog_event(alt(key), &mut ctx);
     }
     assert!(ex.dialog().is_none());
     ex.held = None;
