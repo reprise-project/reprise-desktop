@@ -182,7 +182,9 @@ pub fn draw_taskbar(
             Some((f, a)) if f == i => layout.placed_along(slot, a * s),
             _ => layout.moved_along(slot, state.task_shift.get(i).copied().unwrap_or(0) * s),
         };
-        fade.next(canvas, state, layout, (i, at), s);
+        if !fade.next(canvas, state, layout, (i, at), s) {
+            continue;
+        }
         let (r, behind) = stacked(at, layout.stacks.get(i).copied().unwrap_or(1), s);
         let r = &r;
         if let Some(b) = behind {

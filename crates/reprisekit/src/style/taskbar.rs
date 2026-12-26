@@ -243,7 +243,9 @@ pub fn draw_taskbar(
     for i in order {
         let (r, edges) = &fronts[i];
         let whole = edges.iter().fold(*r, |u, e| u.union(e));
-        fade.next(canvas, state, layout, (i, whole), s);
+        if !fade.next(canvas, state, layout, (i, whole), s) {
+            continue;
+        }
         let task = &state.tasks[i];
         let held = state.task_pressed == Some(i);
         let badge =
