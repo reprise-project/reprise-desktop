@@ -3,6 +3,7 @@ members = [
     "crates/reprisekit",
     "crates/reprisekit-pins",
     "crates/reprisesvg",
+    "crates/reprisepictures",
     "crates/repriseapp-pins",
     "crates/repriseapp",
     "crates/reprisefs",
@@ -258,8 +259,12 @@ opt-level = 3
 debug-assertions = false
 overflow-checks = false
 
-# rav1e's encoder is generic over the pixel type, so reprise-decode's tests compile most of it
-# into their own binary: unoptimised, a 12-bit 2048x2048 picture encodes in 21 s, not 4.5 s.
+# rav1e's encoder is generic over the pixel type, so most of it is compiled into this library:
+# unoptimised, a 12-bit 2048x2048 picture encodes in 21 s, not 4.5 s.
+[profile.dev.package.reprisepictures]
+opt-level = 3
+
+# Its tests decode pictures of that size: unoptimised they run half as long again.
 [profile.dev.package.reprise-decode]
 opt-level = 3
 

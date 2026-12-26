@@ -1,10 +1,11 @@
-//! Test AVIFs, shared by the unit tests and the tests that run the binary.
-#![allow(dead_code)]
+//! AVIFs for tests, by rav1e and ravif, and the boxes to build odd ones from. A library of its own,
+//! so that the encoder is compiled once for both of reprise-decode's test programs.
 
 use rav1e::config::GrainTableSegment;
+pub use rav1e::prelude::ChromaSampling;
 use rav1e::prelude::{
-    ChromaSampling, ColorDescription, ColorPrimaries, Config, Context, EncoderConfig,
-    EncoderStatus, MatrixCoefficients, PixelRange, SpeedSettings, TransferCharacteristics,
+    ColorDescription, ColorPrimaries, Config, Context, EncoderConfig, EncoderStatus,
+    MatrixCoefficients, PixelRange, SpeedSettings, TransferCharacteristics,
 };
 
 #[derive(Clone, Copy)]

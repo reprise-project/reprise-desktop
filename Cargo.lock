@@ -5179,10 +5179,9 @@ dependencies = [
  "libc",
  "moxcms",
  "rav1d",
- "rav1e",
- "ravif",
  "reprise-decode-protocol",
  "repriseconfine",
+ "reprisepictures",
  "reprisesvg",
 ]
 
@@ -6096,6 +6095,14 @@ dependencies = [
  "libc",
  "repriselogin",
  "zeroize",
+]
+
+[[package]]
+name = "reprisepictures"
+version = "0.1.0"
+dependencies = [
+ "rav1e",
+ "ravif",
 ]
 
 [[package]]

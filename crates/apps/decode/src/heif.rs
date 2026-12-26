@@ -574,7 +574,7 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avif_pictures::{Item, full, grid, ispe, replaced_in_meta, single};
+    use reprisepictures::{Item, full, grid, ispe, replaced_in_meta, single};
 
     fn picture() -> Vec<u8> {
         single(vec![0x12, 0, 0x0a, 0x0a], vec![ispe(16, 16)])
@@ -625,7 +625,7 @@ mod tests {
             data: grid(255, 255, 255, 255),
             props: vec![ispe(255, 255)],
         });
-        let file = crate::avif_pictures::still(&items, 1, &[(b"dimg", 1, &tiles)]);
+        let file = reprisepictures::still(&items, 1, &[(b"dimg", 1, &tiles)]);
         let started = std::time::Instant::now();
         let shown = parse(&file, Codec::Av1).expect("the grid");
         let took = started.elapsed();
