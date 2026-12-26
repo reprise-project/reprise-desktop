@@ -8,7 +8,7 @@ use reprisekit::wallpaper::Position;
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, value};
 
-const IMAGE: Key = key("wallpaper", "image");
+pub const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
 const POSITION: Key = key("wallpaper", "position");
 
@@ -108,7 +108,8 @@ fn change(
     .map(drop)
 }
 
-fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> Result<(), String> {
+/// [`set_background`] in a config already read, with `image` as it is.
+pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> Result<(), String> {
     let names = match (on, &*seen.screens) {
         (Screens::One(name), _) => {
             check_outputs(doc)?;
