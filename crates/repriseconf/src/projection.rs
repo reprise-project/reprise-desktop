@@ -195,19 +195,8 @@ fn overlap(screens: &[Screen], wants: &[Want]) -> bool {
     })
 }
 
-/// What each of `screens` runs for `p`, in their order; None when `p` is not available for them
-/// (`Projection::available`). Picking what they show already keeps every display as it is.
-///
-/// A display that is off or copying goes back to its `home`: its mode and scale (its preferred
-/// mode without one).
-///
-/// - Extend: a display on its own keeps what it runs. Each display goes at its home place when
-///   every display going home has one, the primary is still the one they were saved with, and no
-///   two overlap; else the primary display at its place and the others to its right in order.
-/// - Duplicate: every display at the primary's place and scale (the first display on's while the
-///   primary is off), in `common_mode`; with none in common each keeps its usual mode and the
-///   compositor fits the copied display into the others.
-/// - Only: that display, the others off.
+/// What each of `screens` runs for `p`, in their order; None when `p` is not available for them.
+/// A display that is off or copying goes back to its `home`.
 pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<Vec<Want>> {
     if !p.available(screens.len()) {
         return None;
@@ -235,6 +224,7 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
                 .unwrap_or(src);
             let s = &screens[src];
             let at = if s.enabled { s.position } else { (0, 0) };
+            // With none in common the compositor fits the copied display into the others.
             let common = common_mode(screens);
             Some(
                 (screens.iter().enumerate())
@@ -249,6 +239,7 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
         }
         Projection::Extend => {
             let mut wants: Vec<Want> = screens.iter().map(|o| own(o, copying)).collect();
+            // A place saved under another primary, or that overlaps, is stale: all line up anew.
             let going_home = |o: &&Screen| !o.enabled || copying;
             let at_home = (screens.iter().filter(going_home)).all(|o| o.home.position.is_some())
                 && (screens.iter().position(|o| o.home.primary)).is_none_or(|i| i == src)
@@ -270,22 +261,14 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
     }
 }
 
-/// `o` turned on as it runs on its own: what it runs, or its home when it is off or `copying`.
+/// `o` turned on at its home place, in the mode and scale it runs, or its home's when it is off or
+/// `copying`.
 fn own(o: &Screen, copying: bool) -> Want {
-    match o.enabled && !copying {
-        true => Want {
-            enabled: true,
-            mode: o.current.or_else(|| o.usual_mode()),
-            position: o.position,
-            scale: o.scale,
-        },
-        false => Want {
-            enabled: true,
-            mode: o.home_mode(),
-            position: o.home.position.unwrap_or(o.position),
-            scale: o.home.scale.unwrap_or(o.scale),
-        },
-    }
+    let (mode, scale) = match o.enabled && !copying {
+        true => (o.current.or_else(|| o.usual_mode()), o.scale),
+        false => (o.home_mode(), o.home.scale.unwrap_or(o.scale)),
+    };
+    Want { enabled: true, mode, position: o.home.position.unwrap_or(o.position), scale }
 }
 
 #[cfg(test)]
@@ -553,17 +536,24 @@ mod tests {
     }
 
     #[test]
-    fn extend_after_only_brings_the_off_display_back_at_its_saved_place() {
+    fn extend_after_only_brings_every_display_back_at_its_saved_place() {
+        use Projection::{Duplicate, Extend, Only};
         let mut s = pair();
         s[1].position = (0, 1280);
         let before = picked(&s);
-        let ours = saved(&s, 0);
-        set_homes(&mut s, &ours, &[]);
-        let only = plan(&s, None, Projection::Only(0)).unwrap();
-        run(&mut s, &only);
-        let back = plan(&s, None, Projection::Extend).unwrap();
-        run(&mut s, &back);
-        assert_eq!(picked(&s), before);
+        for primary in [0, 1] {
+            for picks in [&[Only(0)][..], &[Only(0), Only(1)], &[Duplicate, Only(0)]] {
+                let mut s = s.clone();
+                let ours = saved(&s, primary);
+                set_homes(&mut s, &ours, &[]);
+                let name = s[primary].name.clone();
+                for &p in picks.iter().chain([&Extend]) {
+                    let wants = plan(&s, Some(&name), p).unwrap();
+                    run(&mut s, &wants);
+                }
+                assert_eq!(picked(&s), before, "{name} after {picks:?}");
+            }
+        }
     }
 
     #[test]
