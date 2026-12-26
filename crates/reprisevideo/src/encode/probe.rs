@@ -564,7 +564,7 @@ fn mappable(candidates: &[u64], mut maps: impl FnMut(u32, u64) -> bool) -> Vec<u
     found
 }
 
-fn gbm_device(device: &Path) -> Result<gbm::Device<File>, EncodeError> {
+pub(super) fn gbm_device(device: &Path) -> Result<gbm::Device<File>, EncodeError> {
     let err = |e: std::io::Error| EncodeError(format!("{}: {e}", device.display()));
     let file = File::options().read(true).write(true).open(device).map_err(err)?;
     gbm::Device::new(file).map_err(err)

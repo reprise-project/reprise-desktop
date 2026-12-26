@@ -619,16 +619,7 @@ pub(crate) mod tests {
     }
 
     fn frame(size: (u32, u32), t: u32, damage: Vec<Rect>) -> Frame {
-        let (w, h) = size;
-        let data = (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let (r, g, b) = rgb(x, y, t);
-                [b, g, r, 0]
-            })
-            .collect::<Vec<u8>>();
-        let buffer = FrameBuffer::Shm { data: data.into(), fourcc: XRGB8888, stride: w * 4 };
-        let mut frame = Frame::unleased(buffer, size);
+        let (mut frame, _) = picture(size, |x, y| rgb(x, y, t));
         frame.damage = damage;
         frame
     }
@@ -1210,21 +1201,8 @@ pub(crate) mod tests {
         if lacks(Need::VaapiH264) {
             return;
         }
-        silence();
-        let backend =
-            (crate::encode::probe::probe(None, &[Codec::H264], crate::encode::probe::live_test)
-                .1
-                .into_iter())
-            .map(|(_, b, _)| b)
-            .find(|b| matches!(b, Backend::Vaapi { .. }))
-            .expect("VA-API H.264 on this machine");
-        let mut encoder =
-            Ffmpeg::new(backend, Path::new(RENDER_NODE), 60, Quality::Balanced).unwrap();
-        encoder.set_avc444(true);
-        let gbm = gbm::Device::new(
-            std::fs::File::options().read(true).write(true).open(RENDER_NODE).unwrap(),
-        )
-        .unwrap();
+        let mut encoder = vaapi();
+        let gbm = render_node();
         let size = (256, 128);
         let pixel = |x: u32, y: u32| [x as u8, (y * 2) as u8, 200];
         let (dmabuf, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
@@ -1312,8 +1290,7 @@ pub(crate) mod tests {
     }
 
     fn render_node() -> gbm::Device<std::fs::File> {
-        let file = std::fs::File::options().read(true).write(true).open(RENDER_NODE);
-        gbm::Device::new(file.unwrap()).unwrap()
+        crate::encode::probe::gbm_device(Path::new(RENDER_NODE)).unwrap()
     }
 
     /// A window of text that moves except in frames 13-34, a pane of 1-px coloured text that
@@ -2233,17 +2210,9 @@ pub(crate) mod tests {
         if lacks(Need::VaapiH264) {
             return;
         }
-        silence();
-        let backend =
-            (crate::encode::probe::probe(None, &[Codec::H264], crate::encode::probe::live_test)
-                .1
-                .into_iter())
-            .map(|(_, b, _)| b)
-            .find(|b| matches!(b, Backend::Vaapi { .. }))
-            .expect("VA-API H.264 on this machine");
-        codes_a_half_size_target(
-            Ffmpeg::new(backend, Path::new(RENDER_NODE), 60, Quality::Balanced).unwrap(),
-        );
+        let mut encoder = vaapi();
+        encoder.set_avc444(false);
+        codes_a_half_size_target(encoder);
     }
 
     #[test]
