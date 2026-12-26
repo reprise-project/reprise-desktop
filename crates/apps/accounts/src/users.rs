@@ -711,13 +711,7 @@ pub(crate) mod tests {
     }
 
     fn enabled(u: &Users, id: &str) -> bool {
-        matches!(
-            u.form.item(id).map(|i| &i.control),
-            Some(
-                form::Control::Button { enabled: true, .. }
-                    | form::Control::Link { enabled: true, .. }
-            )
-        )
+        u.form.enabled(id) == Some(true)
     }
 
     #[test]
@@ -728,8 +722,8 @@ pub(crate) mod tests {
         assert_eq!(u.client(), PANE_CLIENT);
         assert!(u.list_rect().x >= PANE_W, "{:?}", u.list_rect());
         for id in [ADD, PROPS, REMOVE] {
-            let control = &u.form.item(id).unwrap().control;
-            assert!(matches!(control, form::Control::Link { task: true, .. }), "{id}");
+            let control = u.form.control(id);
+            assert!(matches!(control, Some(form::Control::Link { task: true, .. })), "{id}");
         }
         assert!(enabled(&u, ADD) && enabled(&u, PROPS) && !enabled(&u, REMOVE));
         u.list_focus = true;
@@ -738,8 +732,8 @@ pub(crate) mod tests {
         assert_eq!(u.event(form::Event::Pressed(REMOVE)), Outcome::Remove(1001));
         u.restyle(false);
         assert_eq!(u.client(), CLIENT);
-        let control = &u.form.item(REMOVE).unwrap().control;
-        assert!(matches!(control, form::Control::Button { enabled: true, .. }));
+        let control = u.form.control(REMOVE);
+        assert!(matches!(control, Some(form::Control::Button { enabled: true, .. })));
     }
 
     #[test]

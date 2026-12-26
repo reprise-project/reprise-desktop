@@ -81,25 +81,18 @@ impl Props {
         if self.form.checked(RECORDING) == Some(true) { View::Recording } else { View::Playback }
     }
 
-    fn list(&mut self) -> Option<&mut ListBox> {
-        match &mut self.form.item_mut(SHOWN)?.control {
-            Control::ListBox { list, .. } => Some(list),
-            _ => None,
-        }
-    }
-
     fn fill(&mut self, snap: &Snapshot, view: View) {
         let lines = view::all_lines(snap, &Options { view, ..Options::new(view) });
         self.keys = lines.iter().map(|l| l.key.clone()).collect();
         let checks = self.keys.iter().map(|k| !self.hidden.contains(k)).collect();
-        if let Some(list) = self.list() {
+        if let Some(list) = self.form.list_mut(SHOWN) {
             *list = ListBox::new(lines.into_iter().map(|l| l.title).collect(), None);
             list.checks = checks;
         }
     }
 
     fn read_list(&mut self) {
-        let checks = self.list().map(|l| l.checks.clone()).unwrap_or_default();
+        let checks = self.form.list(SHOWN).map(|l| l.checks.clone()).unwrap_or_default();
         for (k, on) in self.keys.iter().zip(checks) {
             if on {
                 self.hidden.remove(k);
@@ -131,7 +124,7 @@ impl Props {
     pub fn options(&mut self, o: &Options) -> Options {
         self.read_list();
         let device = match self.form.combo_selected(DEVICE) {
-            Some(i) if i != self.opened_on && self.form.item(DEVICE).is_some_and(enabled) => {
+            Some(i) if i != self.opened_on && self.form.enabled(DEVICE) == Some(true) => {
                 self.devices.get(i).cloned()
             }
             _ => o.device.clone(),
@@ -144,10 +137,6 @@ impl Props {
             boost: o.boost,
         }
     }
-}
-
-fn enabled(it: &Item) -> bool {
-    matches!(&it.control, Control::Combo(c) if c.enabled)
 }
 
 pub const ADVANCED: (i32, i32) = (383, 345);
@@ -215,10 +204,8 @@ mod tests {
     }
 
     fn rows(p: &Props) -> (Vec<String>, Vec<bool>) {
-        match &p.form.item(SHOWN).unwrap().control {
-            Control::ListBox { list, .. } => (list.items.clone(), list.checks.clone()),
-            _ => unreachable!(),
-        }
+        let list = p.form.list(SHOWN).unwrap();
+        (list.items.clone(), list.checks.clone())
     }
 
     #[test]
@@ -238,15 +225,8 @@ mod tests {
         assert_eq!(p.form.checked(PLAYBACK), Some(true));
         assert_eq!(p.form.combo_selected(DEVICE), Some(1), "the default output");
         assert_eq!(rows(&p), (vec!["Volume Control".into(), "Firefox".into()], vec![true, true]));
-        assert!(matches!(
-            &p.form.item(SHOWN).unwrap().control,
-            Control::ListBox { list, .. } if list.selected.is_none()
-        ));
-        assert!(
-            !p.form
-                .item(OTHER)
-                .is_some_and(|i| matches!(i.control, Control::Radio { enabled: true, .. }))
-        );
+        assert_eq!(p.form.list(SHOWN).unwrap().selected, None);
+        assert_eq!(p.form.enabled(OTHER), Some(false));
     }
 
     #[test]
@@ -262,7 +242,7 @@ mod tests {
         );
         p.changed(RECORDING, &snap());
         assert_eq!(rows(&p), (vec!["MIC".into()], vec![true]));
-        assert!(!p.form.item(DEVICE).is_some_and(enabled));
+        assert_eq!(p.form.enabled(DEVICE), Some(false));
         let out = p.options(&o);
         assert_eq!(out.view, View::Recording);
         assert!(out.hidden.contains("app:firefox"), "the other view's picks stay");
@@ -274,7 +254,7 @@ mod tests {
         let mut p = Props::new(&snap(), &o);
         assert_eq!(p.options(&o).device, None, "untouched, it follows the default");
         p.form.set_combo(DEVICE, 0);
-        if let Some(l) = p.list() {
+        if let Some(l) = p.form.list_mut(SHOWN) {
             l.checks[1] = false;
         }
         p.changed(SHOWN, &snap());

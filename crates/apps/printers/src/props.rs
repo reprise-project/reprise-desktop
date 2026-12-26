@@ -117,7 +117,7 @@ fn undo_fields(now: &mut Fields, before: &Fields, after: &Fields) {
 }
 
 fn set_edit(form: &mut Form, id: &str, s: &str) {
-    if let Some(Control::Edit { edit, .. }) = form.item_mut(id).map(|i| &mut i.control) {
+    if let Some(edit) = form.edit_mut(id) {
         *edit = TextEdit::new(s, false);
     }
 }
@@ -602,10 +602,7 @@ mod tests {
         let mut p = PropsSheet::new(&laser(), None);
         p.set_options(options(), &laser());
         for (page, id) in [(SHARING, "about"), (SHARING, "note"), (DEVICE, "about")] {
-            let Some(Control::Lines(lines)) = p.sheet.pages[page].item(id).map(|i| &i.control)
-            else {
-                panic!("page {page} has a note {id}");
-            };
+            let lines = p.sheet.pages[page].lines(id).unwrap();
             assert_eq!(lines.len(), 1, "page {page} {id}: {lines:?}");
             assert!(!lines[0].contains('\n'), "page {page} {id}: {lines:?}");
         }
@@ -719,7 +716,7 @@ mod tests {
         assert_eq!(page.combo_selected(MEDIA), Some(0));
         assert_eq!(page.combo_selected(QUALITY), Some(1));
         assert!(
-            matches!(page.item(COLOR).map(|i| &i.control), Some(Control::Label { .. })),
+            matches!(page.control(COLOR), Some(Control::Label { .. })),
             "no colour choices: a greyed line"
         );
         assert!(!p.dirty());
@@ -790,10 +787,7 @@ mod tests {
         p.modified(&change, true);
         pick(&mut p, SIDES, 1);
         p.set_options(reading("na_letter_8.5x11in", "4"), &laser());
-        let Some(Control::Lines(lines)) = p.sheet.pages[GENERAL].item(FEATURES).map(|i| &i.control)
-        else {
-            panic!("General lists the features");
-        };
+        let lines = p.sheet.pages[GENERAL].lines(FEATURES).unwrap();
         assert!(lines.iter().any(|l| l.starts_with("Paper: Letter")), "{lines:?}");
         assert_eq!(shown(&p, MEDIA), Some(1));
         assert_eq!(shown(&p, QUALITY), Some(1), "Normal, which it settled on");

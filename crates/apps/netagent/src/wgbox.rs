@@ -61,7 +61,7 @@ mod tests {
     use crate::remember::{Greyed, Row, note};
     use crate::secretbox::tests::pin_in_every_look;
     use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
-    use reprisekit::controls::form::{self, Control};
+    use reprisekit::controls::form;
     use reprisekit::kit_tr;
 
     const KEY: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
@@ -111,39 +111,19 @@ mod tests {
         b.form.item(id).unwrap().rect
     }
 
-    fn text_of(b: &SecretBox, id: &str) -> String {
-        match &b.form.item(id).unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("a label"),
-        }
-    }
-
     fn status(b: &SecretBox) -> Vec<String> {
-        match b.form.item("status").map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        }
-    }
-
-    fn connect_enabled(b: &SecretBox) -> bool {
-        matches!(
-            b.form.item("connect").map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        b.form.lines("status").unwrap().to_vec()
     }
 
     #[test]
     fn each_key_has_a_labelled_field_and_a_peer_is_named_by_its_public_key() {
         let b = wg_box(&all());
-        assert_eq!(text_of(&b, "key0_l"), "&Private key:");
-        assert_eq!(text_of(&b, "key1_l"), "Preshared key for peer xTIBA5rb…:");
-        assert_eq!(text_of(&b, "key2_l"), "Preshared key for peer HIgo9xNz…:");
+        assert_eq!(b.form.label("key0_l"), Some("&Private key:"));
+        assert_eq!(b.form.label("key1_l"), Some("Preshared key for peer xTIBA5rb…:"));
+        assert_eq!(b.form.label("key2_l"), Some("Preshared key for peer HIgo9xNz…:"));
         assert!(b.form.item("key3").is_none(), "three keys, three fields");
         for id in ["key0", "key1", "key2"] {
-            assert!(matches!(
-                &b.form.item(id).unwrap().control,
-                Control::Edit { edit, .. } if edit.is_secret()
-            ));
+            assert!(b.form.edit(id).unwrap().is_secret());
         }
     }
 
@@ -173,11 +153,11 @@ mod tests {
     #[test]
     fn connect_waits_for_every_key_and_sends_them_in_order() {
         let mut b = wg_box(&[Field::Private, psk(PEER_A)]);
-        assert!(!connect_enabled(&b), "greyed while empty");
+        assert_eq!(b.form.enabled("connect"), Some(false), "greyed while empty");
         type_into(&mut b, "key0", KEY);
-        assert!(!connect_enabled(&b), "the preshared key is missing");
+        assert_eq!(b.form.enabled("connect"), Some(false), "the preshared key is missing");
         type_into(&mut b, "key1", &format!("{PEER_A} "));
-        assert!(connect_enabled(&b));
+        assert_eq!(b.form.enabled("connect"), Some(true));
         let Outcome::Connect(keys, true) = b.event(form::Event::Default) else {
             panic!("Enter connects, remembering");
         };

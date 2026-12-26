@@ -1439,9 +1439,7 @@ mod tests {
         let (req, _wait) = bz::AgentRequest::waiting("/a/cans", Ask::Authorize);
         a.agent(req);
         let f = &a.pair.as_ref().unwrap().form;
-        let form::Control::Lines(lines) = &f.item("sentence").unwrap().control else {
-            panic!("the sentence is lines of text");
-        };
+        let lines = f.lines("sentence").unwrap();
         assert!(lines[0].starts_with("Cans 999999 (AA:BB:CC:DD:EE:FF)"), "{lines:?}");
     }
 
@@ -1637,10 +1635,7 @@ mod tests {
     }
 
     fn sheet_button_enabled(a: &BtApp, id: &str) -> bool {
-        match a.props.as_ref().and_then(|p| p.sheet.open().item(id)).map(|i| &i.control) {
-            Some(form::Control::Button { enabled, .. }) => *enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        a.props.as_ref().unwrap().sheet.open().enabled(id).unwrap()
     }
 
     #[test]
@@ -1853,9 +1848,7 @@ mod tests {
     fn accept(a: &mut BtApp, trust: bool) {
         let d = a.pair.as_mut().unwrap();
         for (id, on) in [(passkey::YES, true), (passkey::NO, false)] {
-            if let Some(form::Control::Radio { checked, .. }) =
-                d.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(form::Control::Radio { checked, .. }) = d.form.control_mut(id) {
                 *checked = on;
             }
         }

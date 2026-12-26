@@ -53,10 +53,7 @@ fn select(t: &mut TaskMgr, ctx: &repriseapp::Ctx, id: &str) {
 }
 
 fn enabled(t: &TaskMgr, id: &str) -> bool {
-    match &t.form.item(id).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("{id} is a button, not {c:?}"),
-    }
+    t.form.enabled(id).unwrap()
 }
 
 fn job(verb: Verb, id: &str, user: &str, route: Route) -> Job {

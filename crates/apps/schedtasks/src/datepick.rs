@@ -72,7 +72,7 @@ impl DatePick {
     }
 
     fn grid(&mut self) -> Option<&mut Calendar> {
-        match self.form.item_mut(GRID).map(|i| &mut i.control) {
+        match self.form.control_mut(GRID) {
             Some(Control::Calendar(c)) => Some(c),
             _ => None,
         }
@@ -93,11 +93,10 @@ impl DatePick {
                 }
             }
             form::Event::Changed(YEAR) => {
-                if let Some(Control::UpDown(u)) = self.form.item(YEAR).map(|i| &i.control) {
-                    let year = u.value();
-                    if let Some(c) = self.grid() {
-                        c.set_year(year);
-                    }
+                if let Some(year) = self.form.spin(YEAR).map(|u| u.value())
+                    && let Some(c) = self.grid()
+                {
+                    c.set_year(year);
                 }
             }
             _ => {}
@@ -133,7 +132,7 @@ mod tests {
             Outcome::Picked((2027, 2, 28)),
             "the month's last day"
         );
-        if let Some(Control::UpDown(u)) = b.form.item_mut(YEAR).map(|i| &mut i.control) {
+        if let Some(u) = b.form.spin_mut(YEAR) {
             u.set(2028);
         }
         b.event(form::Event::Changed(YEAR));

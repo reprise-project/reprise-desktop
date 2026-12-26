@@ -167,10 +167,7 @@ fn para(id: &'static str, y: i32, s: &str) -> Item {
 }
 
 fn list_selected(form: &Form, id: &str) -> Option<usize> {
-    match form.item(id).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    form.list(id).and_then(|list| list.selected)
 }
 
 /// What address `uri` calls the printer: its host, or the end of its path where that is a share or
@@ -642,9 +639,7 @@ impl AddWizard {
         }
         let labels: Vec<String> = self.devices.iter().map(Device::label).collect();
         let selected = self.picked_row();
-        if let Some(Control::ListBox { list, .. }) =
-            self.page.form.item_mut(DEVICES).map(|i| &mut i.control)
-        {
+        if let Some(list) = self.page.form.list_mut(DEVICES) {
             list.top = list.top.min(labels.len().saturating_sub(1));
             list.items = labels;
             list.selected = selected;
@@ -700,9 +695,7 @@ impl AddWizard {
         self.page.form.set_check(FOUND, !typed);
         self.page.form.set_check(TYPED, typed);
         let row = self.picked_row();
-        if let Some(Control::ListBox { list, .. }) =
-            self.page.form.item_mut(DEVICES).map(|i| &mut i.control)
-        {
+        if let Some(list) = self.page.form.list_mut(DEVICES) {
             list.selected = row;
         }
     }
@@ -731,9 +724,7 @@ impl AddWizard {
                 self.search = f.edit_text(SEARCH).to_string();
                 self.filter();
                 let rows = self.driver_list();
-                if let Some(Control::ListBox { list, .. }) =
-                    self.page.form.item_mut(DRIVERS).map(|i| &mut i.control)
-                {
+                if let Some(list) = self.page.form.list_mut(DRIVERS) {
                     *list = rows;
                 }
                 let status = self.driver_status();
@@ -856,7 +847,7 @@ mod tests {
     use reprisekit::textedit::TextEdit;
 
     fn type_into(w: &mut AddWizard, id: &'static str, s: &str, snap: &Snapshot) -> Outcome {
-        if let Some(Control::Edit { edit, .. }) = w.page.form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = w.page.form.edit_mut(id) {
             *edit = TextEdit::new(s, false);
         }
         w.event(form::Event::Changed(id), snap)
@@ -909,9 +900,7 @@ mod tests {
     }
 
     fn pick_device(w: &mut AddWizard, i: usize, s: &Snapshot) {
-        if let Some(Control::ListBox { list, .. }) =
-            w.page.form.item_mut(DEVICES).map(|it| &mut it.control)
-        {
+        if let Some(list) = w.page.form.list_mut(DEVICES) {
             list.selected = Some(i);
         }
         w.event(form::Event::Changed(DEVICES), s);
@@ -1027,18 +1016,14 @@ mod tests {
             "the found printer's driver is picked"
         );
         assert!(w.can_next());
-        if let Some(Control::ListBox { list, .. }) =
-            w.page.form.item_mut(DRIVERS).map(|it| &mut it.control)
-        {
+        if let Some(list) = w.page.form.list_mut(DRIVERS) {
             list.selected = Some(0);
         }
         w.event(form::Event::Changed(DRIVERS), &s);
         assert_eq!(w.ppd.as_deref(), Some("drv:///brlaser.drv/br1110.ppd"));
         type_into(&mut w, SEARCH, "laserjet", &s);
         assert_eq!(w.shown, [1]);
-        if let Some(Control::ListBox { list, .. }) =
-            w.page.form.item_mut(DRIVERS).map(|it| &mut it.control)
-        {
+        if let Some(list) = w.page.form.list_mut(DRIVERS) {
             list.selected = Some(0);
         }
         w.event(form::Event::Changed(DRIVERS), &s);
@@ -1243,9 +1228,7 @@ mod tests {
         pick_device(&mut w, 1, &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
         w.ppds_in(Ok(ppds()), &s);
-        if let Some(Control::ListBox { list, .. }) =
-            w.page.form.item_mut(DRIVERS).map(|it| &mut it.control)
-        {
+        if let Some(list) = w.page.form.list_mut(DRIVERS) {
             list.selected = Some(0);
         }
         w.event(form::Event::Changed(DRIVERS), &s);
@@ -1287,10 +1270,7 @@ mod tests {
     }
 
     fn status(w: &AddWizard) -> String {
-        match w.page.form.item(STATUS).map(|i| &i.control) {
-            Some(Control::Lines(lines)) => lines.join(" "),
-            other => panic!("{other:?}"),
-        }
+        w.page.form.lines(STATUS).unwrap().join(" ")
     }
 
     #[test]
@@ -1327,16 +1307,8 @@ mod tests {
         w.network_in(Some(vec![network("Lab")]));
         assert_eq!(w.devices_in(Err(cups::Error::NeedsHelper)), Outcome::Redraw);
         assert_eq!(w.step, Step::Denied);
-        match w.page.form.item(ERROR).map(|i| &i.control) {
-            Some(Control::Lines(l)) => assert_eq!(l, &[cups::Error::NeedsHelper.text()]),
-            other => panic!("{other:?}"),
-        }
-        let enabled = |w: &AddWizard, id| {
-            matches!(
-                w.page.form.item(id).map(|i| &i.control),
-                Some(Control::Button { enabled: true, .. })
-            )
-        };
+        assert_eq!(w.page.form.lines(ERROR).unwrap(), [cups::Error::NeedsHelper.text()]);
+        let enabled = |w: &AddWizard, id| w.page.form.enabled(id) == Some(true);
         assert!(!enabled(&w, wizard::NEXT) && !enabled(&w, wizard::BACK));
         assert!(enabled(&w, form::CANCEL));
         assert_eq!(w.page.form.focus(), w.page.form.index_of(form::CANCEL));

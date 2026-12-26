@@ -2232,10 +2232,8 @@ mod tests {
     fn the_window_says_that_an_account_is_deleted_until_the_delete_lands() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
-        let intro = |app: &AccountsApp| match app.users.form.item("intro").map(|i| &i.control) {
-            Some(form::Control::Label { text, .. }) => text.clone(),
-            _ => String::new(),
-        };
+        let intro =
+            |app: &AccountsApp| app.users.form.label("intro").unwrap_or_default().to_string();
         let left = acct::Gone { uid: 1001, gid: None, login: "al".into(), home: None, to: None };
         for (op, says) in [
             (Op::Delete { uid: 1001, files: acct::Files::Keep }, "Deleting the account..."),
@@ -2547,9 +2545,8 @@ mod tests {
     }
 
     fn apply_lit(app: &AccountsApp) -> bool {
-        app.props.as_ref().unwrap().sheet.pages[props::TAB_PASSWORD]
-            .item(propsheet::APPLY)
-            .is_some_and(|i| matches!(i.control, form::Control::Button { enabled: true, .. }))
+        app.props.as_ref().unwrap().sheet.pages[props::TAB_PASSWORD].enabled(propsheet::APPLY)
+            == Some(true)
     }
 
     fn you_with(mode: acct::PasswordMode) -> User {

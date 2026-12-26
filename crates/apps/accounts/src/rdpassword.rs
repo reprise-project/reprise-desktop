@@ -1,7 +1,7 @@
 //! The dialogs that create, change and remove your Remote Desktop password.
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 use reprisekit::controls::remotepassword::Action;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
@@ -139,8 +139,7 @@ impl RdPasswordDialog {
             _ => &[],
         };
         for id in wrong {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = self.form.edit_mut(id) {
                 edit.wipe();
             }
         }
@@ -152,10 +151,7 @@ impl RdPasswordDialog {
 
     #[cfg(test)]
     pub fn why(&self) -> &str {
-        match self.form.item(WHY).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text,
-            _ => "",
-        }
+        self.form.label(WHY).unwrap_or_default()
     }
 
     fn follow(&mut self) {
@@ -215,23 +211,19 @@ pub(crate) fn type_into(d: &mut RdPasswordDialog, id: &'static str, text: &str) 
 mod tests {
     use super::*;
 
-    fn ok_lit(d: &RdPasswordDialog) -> bool {
-        matches!(d.form.item(OK).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
-    }
-
     #[test]
     fn the_dialog_needs_matching_new_passwords_of_12_or_more() {
         let mut d = RdPasswordDialog::new(Action::Create, 1);
-        assert!(!ok_lit(&d), "greyed when empty");
+        assert_eq!(d.form.enabled(OK), Some(false), "greyed when empty");
         type_into(&mut d, LOGIN, "hunter2");
         type_into(&mut d, NEW, "swordfish12");
         type_into(&mut d, CONFIRM, "swordfish12");
-        assert!(!ok_lit(&d), "11 characters");
+        assert_eq!(d.form.enabled(OK), Some(false), "11 characters");
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
         type_into(&mut d, NEW, "é");
-        assert!(!ok_lit(&d), "the two differ");
+        assert_eq!(d.form.enabled(OK), Some(false), "the two differ");
         type_into(&mut d, CONFIRM, "é");
-        assert!(ok_lit(&d), "12 characters, the same twice");
+        assert_eq!(d.form.enabled(OK), Some(true), "12 characters, the same twice");
         match d.event(form::Event::Pressed(OK)) {
             Outcome::Send(req) => assert_eq!(
                 req,
@@ -242,7 +234,7 @@ mod tests {
             ),
             _ => panic!("OK sends the request"),
         }
-        assert!(!ok_lit(&d), "greyed while the request is out");
+        assert_eq!(d.form.enabled(OK), Some(false), "greyed while the request is out");
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
         d.refused(AccountRefusal::TooCommon);
         assert_eq!(d.why(), "That password is too common. Use another.");
@@ -255,7 +247,7 @@ mod tests {
         assert_eq!(d.form.edit_text(NEW), "");
         assert_eq!(d.form.edit_text(CONFIRM), "");
         assert_eq!(d.form.edit_text(LOGIN), "hunter2");
-        assert!(!ok_lit(&d));
+        assert_eq!(d.form.enabled(OK), Some(false));
     }
 
     #[test]
@@ -273,7 +265,7 @@ mod tests {
         assert_eq!(d.why(), DIFFER);
         type_into(&mut d, CONFIRM, "3");
         assert_eq!(d.why(), "");
-        assert!(ok_lit(&d));
+        assert_eq!(d.form.enabled(OK), Some(true));
         d.refused(AccountRefusal::WrongPassword);
         assert_eq!(d.why(), "The password is incorrect.");
         type_into(&mut d, LOGIN, "h");
@@ -284,9 +276,9 @@ mod tests {
     fn clear_asks_only_for_the_login_password() {
         let mut d = RdPasswordDialog::new(Action::Remove, 1);
         assert!(d.form.item(NEW).is_none() && d.form.item(CONFIRM).is_none());
-        assert!(!ok_lit(&d));
+        assert_eq!(d.form.enabled(OK), Some(false));
         type_into(&mut d, LOGIN, "hunter2");
-        assert!(ok_lit(&d));
+        assert_eq!(d.form.enabled(OK), Some(true));
         match d.event(form::Event::Default) {
             Outcome::Send(req) => assert_eq!(
                 req,

@@ -1088,10 +1088,7 @@ mod tests {
         app.asked_sleeps = Some(rx);
         let rows = |app: &PowerApp| {
             let s = app.sheet.as_ref().unwrap();
-            match &s.sheet.pages.last().unwrap().item("lid").unwrap().control {
-                form::Control::Combo(c) => c.items.len(),
-                c => panic!("{c:?}"),
-            }
+            s.sheet.pages.last().unwrap().combo("lid").unwrap().items.len()
         };
         assert_eq!(rows(&app), sheet::ACTIONS.len());
         app.wake();
@@ -1212,14 +1209,9 @@ mod tests {
 
     /// The charge limit check as (checked, enabled).
     fn check(app: &PowerApp) -> (bool, bool) {
-        match &app.sheet.as_ref().unwrap().sheet.pages[sheet::TAB_METER]
-            .item(sheet::CHARGE_LIMIT)
-            .unwrap()
-            .control
-        {
-            form::Control::Check { checked, enabled, .. } => (*checked, *enabled),
-            c => panic!("a check box, not {c:?}"),
-        }
+        let page = &app.sheet.as_ref().unwrap().sheet.pages[sheet::TAB_METER];
+        let id = sheet::CHARGE_LIMIT;
+        (page.checked(id).unwrap(), page.enabled(id).unwrap())
     }
 
     #[test]

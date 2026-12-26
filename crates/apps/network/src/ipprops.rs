@@ -256,12 +256,7 @@ mod tests {
     }
 
     fn enabled(p: &IpProps, id: &str) -> bool {
-        match &p.form.item(id).unwrap().control {
-            form::Control::Edit { enabled, .. }
-            | form::Control::Radio { enabled, .. }
-            | form::Control::Button { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        p.form.enabled(id).unwrap()
     }
 
     #[test]

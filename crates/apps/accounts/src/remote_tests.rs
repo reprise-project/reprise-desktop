@@ -75,14 +75,11 @@ fn page(a: &AccountsApp) -> &Form {
 }
 
 fn lit(a: &AccountsApp, id: &str) -> bool {
-    matches!(page(a).item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+    page(a).enabled(id) == Some(true)
 }
 
 fn status(a: &AccountsApp) -> Vec<String> {
-    match page(a).item(remotepassword::STATUS).map(|i| &i.control) {
-        Some(Control::Lines(l)) => l.clone(),
-        _ => Vec::new(),
-    }
+    page(a).lines(remotepassword::STATUS).unwrap_or_default().to_vec()
 }
 
 fn press(a: &mut AccountsApp, id: &'static str) {
@@ -206,7 +203,7 @@ fn a_stopped_login_manager_is_not_asked_and_says_it_is_not_running() {
     let a = app_with(Sources { manager: || login::Manager::Stopped, ..running(socket) }, true);
     assert!(seen.try_recv().is_err());
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::no_manager()])));
 }
 
@@ -231,7 +228,7 @@ fn a_password_set_under_a_lower_minimum_warns_and_offers_change() {
     };
     let (socket, _seen) = account_daemon(&dir, vec![short]);
     let a = app_with(running(socket), true);
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::too_short()])));
     assert!(lit(&a, remotepassword::CHANGE));
 }
@@ -241,7 +238,7 @@ fn another_accounts_page_says_only_that_each_user_sets_their_own() {
     let dir = tmp("rd-another");
     let (socket, _seen) = account_daemon(&dir, vec![status_is(true)]);
     let a = app_with(running(socket), false);
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::GreyedLines(vec![remotepassword::not_yours()])));
     for id in [remotepassword::CREATE, remotepassword::CHANGE, remotepassword::REMOVE] {
         assert!(page(&a).item(id).is_none(), "{id}");
@@ -271,7 +268,7 @@ fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::silent()])));
     assert!(a.remote.reading.is_some());
     a.wake();
@@ -295,7 +292,7 @@ fn outside_the_group_change_greys_and_remove_stays_lit() {
     let a = app_with(running(socket), true);
     assert!(!lit(&a, remotepassword::CHANGE));
     assert!(lit(&a, remotepassword::REMOVE));
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     let Some(Control::Lines(l)) = note else {
         panic!("a note says why: {note:?}");
     };
@@ -309,7 +306,7 @@ fn roots_own_page_greys_create_and_says_root_never_logs_on_remotely() {
     let (socket, _seen) = account_daemon(&dir, vec![answering(false, RemoteAccess::Root)]);
     let a = app_with(running(socket), true);
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::root()])));
 }
 

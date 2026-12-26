@@ -118,7 +118,7 @@ mod tests {
     /// `Form::set_check` only writes `Control::Check`; tests set a radio's `checked` field
     /// directly.
     fn pick_radio(f: &mut Form, id: &str, on: bool) {
-        if let Some(Control::Radio { checked, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+        if let Some(Control::Radio { checked, .. }) = f.control_mut(id) {
             *checked = on;
         }
     }

@@ -409,13 +409,6 @@ mod tests {
         }
     }
 
-    fn note_lines(page: &Form) -> Vec<String> {
-        match &page.item("note").unwrap().control {
-            Control::Lines(l) => l.clone(),
-            other => panic!("note is {other:?}"),
-        }
-    }
-
     fn picture_of(page: &Form, id: &str) -> Canvas {
         match &page.item(id).unwrap().control {
             Control::Picture { canvas, .. } => canvas.clone().unwrap(),
@@ -505,10 +498,7 @@ mod tests {
             assert_eq!(p.item("signal").is_some(), radio);
         }
         let s = Status::new(&wired(), Interface::Classic);
-        assert!(matches!(
-            s.sheet.pages[TAB_GENERAL].item("properties").unwrap().control,
-            Control::Button { enabled: false, .. }
-        ));
+        assert_eq!(s.sheet.pages[TAB_GENERAL].enabled("properties"), Some(false));
     }
 
     #[test]
@@ -583,7 +573,7 @@ mod tests {
         assert_eq!(text(p, "ip"), "192.168.1.241");
         assert_eq!(text(p, "mask"), "255.255.255.0");
         assert_eq!(text(p, "gateway"), "192.168.1.1");
-        assert_eq!(note_lines(p)[0], "Reprise did not detect problems with this");
+        assert_eq!(p.lines("note").unwrap()[0], "Reprise did not detect problems with this");
 
         let mut d = wired();
         d.ip4.as_mut().unwrap().dhcp = false;
@@ -603,7 +593,7 @@ mod tests {
         assert_eq!(text(p, "ip"), "");
         assert_eq!(text(p, "mask"), "");
         assert_eq!(text(p, "gateway"), "");
-        assert_eq!(note_lines(p)[0], "Not connected");
+        assert_eq!(p.lines("note").unwrap()[0], "Not connected");
     }
 
     #[test]
@@ -689,21 +679,14 @@ mod tests {
         assert_eq!(picture_of(g, "signal").width as i32, signalbars::WIDTH);
     }
 
-    fn live(page: &Form, id: &str) -> bool {
-        match &page.item(id).unwrap().control {
-            Control::Button { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}"),
-        }
-    }
-
     #[test]
     fn details_is_live_while_the_device_is_connected() {
         let mut d = wired();
         let mut s = Status::new(&d, Interface::Classic);
-        assert!(live(&s.sheet.pages[TAB_SUPPORT], "details"));
+        assert_eq!(s.sheet.pages[TAB_SUPPORT].enabled("details"), Some(true));
         d.state = nm::State::Disconnected;
         s.refresh(&d);
-        assert!(!live(&s.sheet.pages[TAB_SUPPORT], "details"));
+        assert_eq!(s.sheet.pages[TAB_SUPPORT].enabled("details"), Some(false));
     }
 
     #[test]
@@ -750,7 +733,7 @@ mod tests {
             ),
         ] {
             let s = Status::new(&d, Interface::Classic);
-            assert_eq!(live(&s.sheet.pages[TAB_GENERAL], "properties"), want, "{why}");
+            assert_eq!(s.sheet.pages[TAB_GENERAL].enabled("properties"), Some(want), "{why}");
         }
     }
 
