@@ -248,7 +248,7 @@ fn rebase_takes_the_files_values_and_keeps_the_ones_the_sheet_moved() {
     want.sticky_keys = true;
     let edited = "[accessibility]\nmouse_keys = true\nsticky_keys = false\n";
     let fresh = load(edited);
-    assert!(rebase(&mut want, &base, &fresh));
+    assert!(rebase(&mut want, &base, &fresh).is_empty());
     assert!(want.mouse_keys, "an untouched value follows the file");
     assert!(want.sticky_keys, "a moved value stays pending");
     let out = save(edited, &want, &fresh).expect("parses");
@@ -265,7 +265,7 @@ fn met(text: &str, mine: impl Fn(&mut Settings), file: &str) -> Option<Settings>
     let mut want = base.clone();
     mine(&mut want);
     let unseen = save(file, &want, &base).ok().map(|text| load(&text));
-    let fits = rebase(&mut want, &base, &fresh);
+    let fits = rebase(&mut want, &base, &fresh).is_empty();
     let seen = load(&save(file, &want, &fresh).expect("saves"));
     if !fits {
         assert_eq!((unseen, want), (None, fresh), "nothing is written and the file's shows");
@@ -297,6 +297,11 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     let own = "[[startmenu_changes]]\nlabel = \"Own\"\ncommand = \"own\"\n";
     let both = met("", mine, own).expect("two new rows").startmenu;
     assert_eq!(both.len(), 2 + load("").startmenu.len(), "{both:?}");
+
+    let rules =
+        |ids: [&str; 3]| ids.map(|id| format!("[[window_rules]]\napp_id = \"{id}\"\n")).concat();
+    let down = |s: &mut Settings| s.window_rules.swap(0, 1);
+    assert_eq!(met(&rules(["a", "b", "c"]), down, &rules(["c", "a", "b"])), None, "two orders");
 
     let bind = "[[keybinds]]\nkeys = \"Super+F10\"\naction = \"lock\"\n";
     let lock = |s: &mut Settings| s.shortcuts.push(Shortcut::new("Super+F9", "lock", ""));
@@ -330,7 +335,7 @@ fn rebase_takes_the_colours_the_sheet_only_shows() {
     let mut want = base.clone();
     let fresh = load("[appearance]\ninterface = \"glass\"\n[colors]\nactive_title = \"#102030\"\n");
     assert_ne!(base, fresh);
-    assert!(rebase(&mut want, &base, &fresh));
+    assert!(rebase(&mut want, &base, &fresh).is_empty());
     assert_eq!(want, fresh, "nothing is left to apply");
 }
 

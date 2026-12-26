@@ -585,8 +585,8 @@ impl SettingsApp {
             return keys_moved || display;
         }
         let was = self.want.clone();
-        if !model::rebase(&mut self.want, &self.loaded, &fresh) {
-            self.fail(&tr!("model-startmenu-changed"));
+        for why in model::rebase(&mut self.want, &self.loaded, &fresh) {
+            self.fail(&why);
         }
         self.loaded = fresh;
         self.follow_picks(&was);

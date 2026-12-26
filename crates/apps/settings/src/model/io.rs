@@ -99,8 +99,8 @@ pub fn load(text: &str) -> Settings {
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
     repriseconf::change(text, |doc| {
         let (have, mut met) = (load(text), want.clone());
-        if !merge_lists(&mut met, want, base, &have) {
-            return Err(tr!("model-startmenu-changed"));
+        if let Some(why) = merge_lists(&mut met, want, base, &have).pop() {
+            return Err(why);
         }
         save_in(doc, &have, &met, base)
     })
@@ -159,34 +159,55 @@ fn save_in(
 }
 
 /// `out`'s lists become `want`'s edits since `base` made on `have`, the file now: the desktop and
-/// the portal write them too. False when that takes a guess for the Start menu, left as in `have`.
-fn merge_lists(out: &mut Settings, want: &Settings, base: &Settings, have: &Settings) -> bool {
-    out.shortcuts = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
+/// the portal write them too. A list where that takes a guess is left as in `have`, and a text for
+/// a box comes back for it.
+fn merge_lists(
+    out: &mut Settings,
+    want: &Settings,
+    base: &Settings,
+    have: &Settings,
+) -> Vec<String> {
+    fn take<T: Clone>(out: &mut Vec<T>, met: Option<Vec<T>>, have: &[T]) -> bool {
+        let fits = met.is_some();
+        *out = met.unwrap_or_else(|| have.to_vec());
+        fits
+    }
+    let mut told = Vec::new();
     out.programs = merge_programs(&want.programs, &base.programs, &have.programs);
     out.denied = merge_denied(&want.denied, &base.denied, &have.denied);
-    out.window_rules =
+    let binds = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
+    let rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
     let papers = [&base.output_wallpapers, &want.output_wallpapers, &have.output_wallpapers];
-    out.output_wallpapers =
-        merged(papers.map(Vec::as_slice), |_, a, b| a.name == b.name, mine_first);
+    let papers = merged(papers.map(Vec::as_slice), |_, a, b| a.name == b.name, mine_first);
+    for (fits, list) in [
+        (take(&mut out.shortcuts, binds, &have.shortcuts), KEYBINDS.name),
+        (take(&mut out.window_rules, rules, &have.window_rules), crate::windowrules::KEY.name),
+        (take(&mut out.output_wallpapers, papers, &have.output_wallpapers), "outputs"),
+    ] {
+        if !fits {
+            told.push(tr!("model-list-changed", list = list));
+        }
+    }
     let menus = [&base.startmenu, &want.startmenu, &have.startmenu];
     let menu = crate::startmenu::merge(menus.map(Vec::as_slice));
-    let fits = menu.is_some();
-    out.startmenu = menu.unwrap_or_else(|| have.startmenu.clone());
-    fits
+    if !take(&mut out.startmenu, menu, &have.startmenu) {
+        told.push(tr!("model-startmenu-changed"));
+    }
+    told
 }
 
 /// Takes `fresh`, the file as it reads now, for every value `want` still holds as in `base`; a
-/// value the user moved stays pending. False when the edits of the Start menu had to go.
+/// value the user moved stays pending. A text for a box for each list whose edits had to go.
 #[must_use]
-pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) -> bool {
+pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) -> Vec<String> {
     fn keep<T: PartialEq + Clone>(out: &mut T, want: &T, base: &T) {
         if want != base {
             *out = want.clone();
         }
     }
     let mut out = fresh.clone();
-    let fits = merge_lists(&mut out, want, base, fresh);
+    let told = merge_lists(&mut out, want, base, fresh);
     for f in FIELDS {
         if !f.same(want, base) {
             f.copy(want, &mut out);
@@ -195,7 +216,7 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) -> bool {
     keep(&mut out.glass_custom, &want.glass_custom, &base.glass_custom);
     keep(&mut out.tablet_pads, &want.tablet_pads, &base.tablet_pads);
     *want = out;
-    fits
+    told
 }
 
 pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {

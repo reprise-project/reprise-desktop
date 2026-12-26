@@ -577,14 +577,14 @@ pub fn paired<O, W>(
 }
 
 /// `mine` and `theirs`, two edits of the list `base`, in one. Rows pair as in [`paired`], and
-/// `both` makes the one row of a pair.
+/// `both` makes the one row of a pair. None when it makes none, or both put the rows in new orders.
 pub fn merged<T: PartialEq + Clone>(
     [base, mine, theirs]: [&[T]; 3],
     same: fn(usize, &T, &T) -> bool,
-    both: fn([&T; 3]) -> T,
-) -> Vec<T> {
+    both: fn([&T; 3]) -> Option<T>,
+) -> Option<Vec<T>> {
     if mine == base || mine == theirs {
-        return theirs.to_vec();
+        return Some(theirs.to_vec());
     }
     let from = [mine, theirs].map(|side| paired(base, side, 3, same));
     // Each row with its place in `mine` and in `theirs`.
@@ -592,13 +592,22 @@ pub fn merged<T: PartialEq + Clone>(
     for (j, b) in base.iter().enumerate() {
         let at = [0, 1].map(|side: usize| from[side].iter().position(|f| *f == Some(j)));
         let row = match [at[0].map(|i| &mine[i]), at[1].map(|i| &theirs[i])] {
-            [Some(m), Some(t)] => both([b, m, t]),
+            [Some(m), Some(t)] => both([b, m, t])?,
             // One side took it out, which counts only for a row that the other left alone.
             [Some(one), None] | [None, Some(one)] if one != b => one.clone(),
             _ => continue,
         };
         rows.push((row, at));
     }
+    // The order is `mine`'s, unless only `theirs` has the old rows in another one. A row that one
+    // side took out has no say.
+    let mut old: Vec<_> = rows.iter().filter_map(|(_, at)| Some([at[0]?, at[1]?])).collect();
+    let turned = [0, 1].map(|side: usize| !old.is_sorted_by_key(|at| at[side]));
+    old.sort_unstable();
+    if turned == [true, true] && !old.is_sorted_by_key(|at| at[1]) {
+        return None;
+    }
+    let lead = usize::from(turned == [false, true]);
     let new = |from: &[Option<usize>]| -> Vec<usize> {
         (0..from.len()).filter(|&i| from[i].is_none()).collect()
     };
@@ -610,9 +619,6 @@ pub fn merged<T: PartialEq + Clone>(
     }
     rows.extend(new_theirs.into_iter().map(|i| (theirs[i].clone(), [None, Some(i)])));
 
-    // The order is `mine`'s, unless only `theirs` has the old rows in another one.
-    let turned = from.map(|from| !from.iter().flatten().is_sorted());
-    let lead = usize::from(turned == [false, true]);
     let (mut out, mut rest): (Vec<_>, Vec<_>) =
         rows.into_iter().partition(|(_, at)| at[lead].is_some());
     out.sort_by_key(|(_, at)| at[lead]);
@@ -628,17 +634,16 @@ pub fn merged<T: PartialEq + Clone>(
         let slot = (0..=out.len()).rev().min_by_key(|&slot| flips(slot)).unwrap_or(0);
         out.insert(slot, row);
     }
-    out.into_iter().map(|(row, _)| row).collect()
+    Some(out.into_iter().map(|(row, _)| row).collect())
 }
 
 /// For [`merged`]: a row changed in both is `mine`'s.
-pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> T {
-    if mine != base { mine.clone() } else { theirs.clone() }
+pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
+    Some(if mine != base { mine.clone() } else { theirs.clone() })
 }
 
-/// [`merged`] for the menu, folder by folder. None where one side moved a row to another folder
-/// that the other changed, moved or took out, or out of one that stays as the other changed it:
-/// where it belongs then would be a guess.
+/// [`merged`] for the menu, folder by folder. None too where a row went to another folder and the
+/// other side changed, moved or deleted it, or keeps the folder it left: its place would be a guess.
 pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     let [base, mine, theirs] = menus;
     let sides = [Edits::of(base, mine), Edits::of(base, theirs)];
@@ -652,23 +657,23 @@ pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     if mine != theirs && (clash(&sides[0], &sides[1]) || clash(&sides[1], &sides[0])) {
         return None;
     }
-    Some(merge_rows(menus))
+    merge_rows(menus)
 }
 
-fn merge_rows(menus: [&[Entry]; 3]) -> Vec<Entry> {
+fn merge_rows(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     merged(menus, alike, |rows| {
         let bare = rows.map(|e| {
             let mut e = e.clone();
             e.below_mut().into_iter().for_each(Vec::clear);
             e
         });
-        let mut row = mine_first(bare.each_ref());
+        let mut row = mine_first(bare.each_ref())?;
         if let ([Some(b), Some(m), Some(t)], Some(below)) =
             (rows.map(Entry::below), row.below_mut())
         {
-            *below = merge_rows([b, m, t]);
+            *below = merge_rows([b, m, t])?;
         }
-        row
+        Some(row)
     })
 }
 
@@ -1934,6 +1939,7 @@ items = []
         let moved = |from: &[(usize, &str)], into: &[(usize, &str)], slot| {
             vec![RowEdit::Move { from: at(from), into: at(into), slot }]
         };
+        let without_b = [gone(&[(2, "B")]), moved(&[(2, "C")], &[], 0)].concat();
         let emptied = [moved(&[(1, "F"), (0, "x")], &[], 0), gone(&[(2, "F")])].concat();
         let (x, f, b) = ([(1, "F"), (0, "x")], [(1, "F")], [(2, "B")]);
         for (mine, theirs, met) in [
@@ -1952,6 +1958,8 @@ items = []
             (moved(&b, &f, 0), gone(&b), None),
             (moved(&b, &f, 0), gone(&f), Some("A F{B x y} C")),
             (moved(&b, &f, 0), emptied, None),
+            (moved(&b, &[], 0), moved(&[(3, "C")], &[], 0), None),
+            (moved(&b, &[], 0), without_b, Some("C A F{x y}")),
         ] {
             let sides = [&mine, &theirs].map(|edits| {
                 let mut side = base.clone();
@@ -2018,7 +2026,10 @@ items = []
                     1 => drop(rename(side, &at, &format!("{label} new"))),
                     2 | 3 => {
                         let row = take(side, &at).unwrap();
-                        let mut to = lists(side).swap_remove(roll(4));
+                        // Within its folder, the other side may have put that in another order.
+                        let mut others = lists(side);
+                        others.retain(|folder| *folder != at[..at.len() - 1]);
+                        let mut to = others.swap_remove(roll(3));
                         let len = level(side, &to).unwrap().len();
                         to.push(roll(len + 1));
                         put(side, &to, row).unwrap();

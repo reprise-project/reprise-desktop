@@ -1036,6 +1036,12 @@ model-shortcuts-run = Run { $command }
 model-shortcuts-program-text = { $name }: { $what }
 # A box. The page is a tab of Settings; the menu itself can be changed from its own rows.
 model-startmenu-changed = The Start menu was changed elsewhere meanwhile, and both changes touch a row that was moved. The changes made on the Start Menu page were dropped, and it shows the menu as it is now. Make them again.
+# A box. "In Settings" is what was not applied yet.
+model-list-changed =
+    { $list ->
+        [window_rules] The list of window rules was changed elsewhere meanwhile, and both changes put it in another order.
+       *[other] A list on a page of Settings was changed elsewhere meanwhile, and both changes touch the same place in it.
+    } The changes made to it in Settings were dropped, and its page shows it as it is now. Make them again.
 
 lib-reprise-settings = Reprise Settings
 lib-add-layout = Add Layout
