@@ -27,7 +27,7 @@ const TARGET_AREA: u32 = 4;
 const TARGET_ACTIVE_WINDOW: u32 = 8;
 const AVAILABLE_TARGETS: u32 = TARGET_SCREEN | TARGET_WINDOW | TARGET_AREA | TARGET_ACTIVE_WINDOW;
 
-/// The most pixels a desktop picture may have: 256 MiB of ARGB, two 8K outputs side by side.
+/// The most pixels a [`picture`] may have: 256 MiB of ARGB, two 8K outputs side by side.
 const MAX_PIXELS: u64 = 1 << 26;
 
 pub struct Screenshot {
@@ -162,7 +162,7 @@ impl Screenshot {
         }
         match blocking::unblock(move || take(shot, desk.as_deref())).await {
             Ok(path) => {
-                let uri = format!("file://{}", path.display());
+                let uri = crate::filechooser::uri(&path);
                 let r = HashMap::from([("uri".into(), crate::owned(uri))]);
                 (crate::RESPONSE_OK, r)
             }
@@ -409,8 +409,10 @@ fn take(shot: Shot, desk: Option<&[String]>) -> Result<PathBuf, String> {
     let shot = match shot {
         Shot::Of(t) => grab(&mut Wayland::connect()?, &t, true)?,
         Shot::Framed(id) => grab_framed(&mut Wayland::connect()?, &id)?,
-        Shot::Desktop => desktop(&crate::stills::capture(true, desk)?)?,
-        Shot::Area(r) => area_of(&crate::stills::capture(false, desk)?, r)?,
+        Shot::Desktop => picture(&crate::stills::capture(true, desk, None)?, None, MAX_PIXELS)?,
+        Shot::Area(r) => {
+            picture(&crate::stills::capture(false, desk, Some(r))?, Some(r), MAX_PIXELS)?
+        }
     };
     let dir = shot_dir()?;
     let now = SystemTime::now();
@@ -480,86 +482,39 @@ fn doomed(
     out
 }
 
-/// The desktop picture's size and each output's place in it: the layout's
-/// bounding box at the scale of the output with the most pixels per
-/// logical pixel, each place's edges rounded so neighbours meet.
-fn arrange(outputs: &[(Rect, (u32, u32))]) -> ((u32, u32), Vec<Rect>) {
-    let (scale, (left, top)) = frame(outputs);
-    let right = outputs.iter().map(|(r, _)| r.right()).max().unwrap_or(0);
-    let bottom = outputs.iter().map(|(r, _)| r.bottom()).max().unwrap_or(0);
-    let at = |v: i32, origin: i32| at_scale(v - origin, scale);
-    let places = outputs
-        .iter()
-        .map(|(r, _)| {
-            let (x, y) = (at(r.x, left), at(r.y, top));
-            Rect::new(x, y, at(r.right(), left) - x, at(r.bottom(), top) - y)
-        })
-        .collect();
-    let size = (at(right, left).max(0) as u32, at(bottom, top).max(0) as u32);
-    (size, places)
+/// `r` in device pixels at `scale`, its edges rounded so that neighbours meet.
+fn scaled(r: Rect, scale: f64) -> Rect {
+    let at = |v: i32| (f64::from(v) * scale).round() as i32;
+    let (x, y) = (at(r.x), at(r.y));
+    Rect::new(x, y, at(r.right()) - x, at(r.bottom()) - y)
 }
 
-/// The desktop picture's pixels per logical pixel, the finest any output has, and the layout's
-/// top-left, where it starts.
-fn frame(outputs: &[(Rect, (u32, u32))]) -> (f64, (i32, i32)) {
-    let scale = outputs
-        .iter()
-        .filter(|(r, _)| r.width > 0)
-        .map(|(r, (w, _))| f64::from(*w) / f64::from(r.width))
+/// `area` (layout coordinates, None for the box around all) at the scale of the finest output, or
+/// at 1 when that makes more than `cap` pixels; black where no output is.
+fn picture(outputs: &[Output], area: Option<Rect>, cap: u64) -> Result<Canvas, String> {
+    let all = outputs.iter().map(|o| o.layout).reduce(|a, b| a.union(&b));
+    let area = area.or(all).filter(|_| all.is_some()).ok_or("no screen to take")?;
+    let finest = (outputs.iter().filter(|o| o.layout.width > 0))
+        .map(|o| f64::from(o.still.device_size().0) / f64::from(o.layout.width))
         .fold(1.0f64, f64::max);
-    let left = outputs.iter().map(|(r, _)| r.x).min().unwrap_or(0);
-    let top = outputs.iter().map(|(r, _)| r.y).min().unwrap_or(0);
-    (scale, (left, top))
-}
-
-fn at_scale(v: i32, scale: f64) -> i32 {
-    (f64::from(v) * scale).round() as i32
-}
-
-fn geometry(outputs: &[Output]) -> Vec<(Rect, (u32, u32))> {
-    (outputs.iter()).map(|o| (o.layout, o.still.device_size())).collect()
-}
-
-/// The part of the desktop picture under `area` (layout coordinates), at its scale; Err for an
-/// area on no output's place.
-fn area_of(outputs: &[Output], area: Rect) -> Result<Canvas, String> {
-    let whole = desktop(outputs)?;
-    let (scale, (left, top)) = frame(&geometry(outputs));
-    let (x, y) = (at_scale(area.x - left, scale), at_scale(area.y - top, scale));
-    let r = Rect::new(
-        x,
-        y,
-        at_scale(area.right() - left, scale) - x,
-        at_scale(area.bottom() - top, scale) - y,
-    )
-    .intersect(&whole.area());
-    if r.is_empty() {
-        return Err(format!("the area {area:?} is on no screen"));
-    }
-    let mut part = Canvas::new(r.width as u32, r.height as u32);
-    part.blit_canvas(-r.x, -r.y, &whole);
-    Ok(part)
-}
-
-/// Every output's still drawn at its place in one picture, black between
-/// them; a still of another size than its place is resampled to it.
-fn desktop(outputs: &[Output]) -> Result<Canvas, String> {
-    let ((w, h), places) = arrange(&geometry(outputs));
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
-        return Err(format!("no desktop picture {w}x{h}"));
-    }
-    let black = vec![0xff00_0000; w as usize * h as usize];
-    let mut whole = Canvas::from_pixels(w, h, black);
-    for (Output { still, .. }, to) in outputs.iter().zip(places) {
+    let fits = |r: &Rect| (1..=cap as i64).contains(&(i64::from(r.width) * i64::from(r.height)));
+    let (scale, frame) = ([finest, 1.0].map(|s| (s, scaled(area, s))).into_iter())
+        .find(|(_, r)| fits(r))
+        .ok_or_else(|| format!("no picture of {area:?}"))?;
+    let (w, h) = (frame.width as u32, frame.height as u32);
+    let mut shot = Canvas::from_pixels(w, h, vec![0xff00_0000; w as usize * h as usize]);
+    for Output { layout, still } in outputs {
+        let to = scaled(*layout, scale);
+        let to = Rect::new(to.x - frame.x, to.y - frame.y, to.width, to.height);
         let (sw, sh) = still.device_size();
-        whole.compose_device(to, |x, y| {
+        shot.compose_device(to, |x, y| {
             let at = |v: i32, from: u32, len: i32| {
                 (i64::from(v) * i64::from(from) / i64::from(len)) as usize
             };
             still.pixels[at(y - to.y, sh, to.height) * sw as usize + at(x - to.x, sw, to.width)]
         });
     }
-    Ok(whole)
+    Ok(shot)
 }
 
 #[cfg(test)]
@@ -585,28 +540,41 @@ mod tests {
         Canvas::from_pixels(w, h, vec![colour; (w * h) as usize])
     }
 
+    fn output(layout: Rect, scale: u32, colour: u32) -> Output {
+        let still = still(layout.width as u32 * scale, layout.height as u32 * scale, colour);
+        Output { layout, still }
+    }
+
     #[test]
-    fn the_picture_takes_the_finest_scale_and_starts_at_the_layouts_corner() {
-        let (size, places) = arrange(&[
-            (Rect::new(0, 0, 1920, 1080), (1920, 1080)),
-            (Rect::new(1920, 200, 1280, 1024), (1280, 1024)),
-        ]);
-        assert_eq!(size, (3200, 1224));
-        assert_eq!(places, [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 200, 1280, 1024)]);
-        // A 4K panel at scale 2 left of a 1080p screen at scale 1.
-        let (size, places) = arrange(&[
-            (Rect::new(-1920, 0, 1920, 1080), (3840, 2160)),
-            (Rect::new(0, 0, 1920, 1080), (1920, 1080)),
-        ]);
-        assert_eq!(size, (7680, 2160));
-        assert_eq!(places, [Rect::new(0, 0, 3840, 2160), Rect::new(3840, 0, 3840, 2160)]);
-        // At 1.5 the rounded edges of neighbours still meet.
-        let (size, places) = arrange(&[
-            (Rect::new(0, 0, 1281, 721), (1922, 1082)),
-            (Rect::new(1281, 0, 1281, 721), (1922, 1082)),
-        ]);
-        assert_eq!(places[0].right(), places[1].x);
-        assert_eq!(size.0 as i32, places[1].right());
+    fn a_picture_has_the_finest_scale_that_fits_the_cap() {
+        let two_4k_and_a_laptop = || {
+            [
+                output(Rect::new(0, 0, 38, 21), 1, 0xffff_0000),
+                output(Rect::new(38, 0, 38, 21), 1, 0xff00_ff00),
+                output(Rect::new(76, 0, 14, 9), 2, 0xff00_00ff),
+            ]
+        };
+        let left_of_the_origin = || {
+            [
+                output(Rect::new(-19, 0, 19, 10), 2, 0xffff_0000),
+                output(Rect::new(0, 2, 12, 10), 1, 0xff00_ff00),
+                output(Rect::new(12, 0, 1, 1), 1, 0xff00_00ff),
+            ]
+        };
+        for (outputs, area, cap, size) in [
+            (two_4k_and_a_laptop(), None, 180 * 42, Ok((180, 42))),
+            (two_4k_and_a_laptop(), None, 180 * 42 - 1, Ok((90, 21))),
+            (two_4k_and_a_laptop(), None, 90 * 21 - 1, Err(())),
+            (two_4k_and_a_laptop(), Some(Rect::new(80, 1, 5, 3)), 1000, Ok((10, 6))),
+            (left_of_the_origin(), None, 10_000, Ok((64, 24))),
+        ] {
+            let shot = picture(&outputs, area, cap);
+            assert_eq!(shot.map(|s| s.device_size()).map_err(drop), size, "{area:?} within {cap}");
+        }
+        assert!(picture(&[], Some(Rect::new(0, 0, 3, 1)), 1000).is_err(), "on no screen");
+        // At a broken scale the edges of neighbours still meet.
+        let (left, right) = (Rect::new(23, 0, 10, 1), Rect::new(33, 0, 5, 1));
+        assert_eq!(scaled(left, 20.0 / 13.0).right(), scaled(right, 20.0 / 13.0).x);
     }
 
     #[test]
@@ -615,7 +583,7 @@ mod tests {
             Output { layout: Rect::new(0, 0, 4, 2), still: still(8, 4, 0xffff_0000) },
             Output { layout: Rect::new(4, 1, 2, 2), still: still(2, 2, 0xff00_00ff) },
         ];
-        let shot = desktop(&outputs).unwrap();
+        let shot = picture(&outputs, None, MAX_PIXELS).unwrap();
         assert_eq!(shot.device_size(), (12, 6));
         let at = |x: usize, y: usize| shot.pixels[y * 12 + x];
         assert_eq!(at(0, 0), 0xffff_0000);
@@ -630,8 +598,8 @@ mod tests {
     fn outputs_far_apart_in_the_layout_make_no_desktop_picture() {
         let one =
             |x: i32| Output { layout: Rect::new(x, 0, 1, 1), still: still(1, 1, 0xffff_ffff) };
-        assert!(desktop(&[one(0), one(4095)]).is_ok());
-        let far = desktop(&[one(0), one(1 << 26)]);
+        assert!(picture(&[one(0), one(4095)], None, MAX_PIXELS).is_ok());
+        let far = picture(&[one(0), one(1 << 26)], None, MAX_PIXELS);
         assert!(far.is_err(), "a picture past MAX_PIXELS is refused");
     }
 
@@ -713,19 +681,16 @@ mod tests {
     }
 
     #[test]
-    fn an_area_is_cut_from_the_desktop_picture_at_its_finest_scale() {
+    fn an_area_holds_its_part_of_each_screen_at_the_finest_scale() {
         // A 4x2 screen at scale 2 with a 2x2 one at scale 1 right of it, one lower.
         let outputs = [
             Output { layout: Rect::new(0, 0, 4, 2), still: still(8, 4, 0xffff_0000) },
             Output { layout: Rect::new(4, 1, 2, 2), still: still(2, 2, 0xff00_00ff) },
         ];
         let (red, blue) = (0xffff_0000, 0xff00_00ff);
-        let shot = area_of(&outputs, Rect::new(3, 1, 2, 1)).unwrap();
+        let shot = picture(&outputs, Some(Rect::new(3, 1, 2, 1)), MAX_PIXELS).unwrap();
         assert_eq!(shot.device_size(), (4, 2));
         assert_eq!(shot.pixels, [red, red, blue, blue, red, red, blue, blue]);
-        let shot = area_of(&outputs, Rect::new(-2, 0, 3, 1)).unwrap();
-        assert_eq!(shot.device_size(), (2, 2), "clipped to the picture");
-        assert!(area_of(&outputs, Rect::new(-9, 0, 3, 1)).is_err());
     }
 
     /// The Screenshot answers to each of `calls` from a portal served on `bus` with `link`.

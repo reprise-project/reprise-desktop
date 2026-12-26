@@ -10,15 +10,23 @@ pub(crate) struct Output {
     pub(crate) still: Canvas,
 }
 
-/// A still of every output [`crate::on_desk`] for `desk` with its place in the layout; `cursor`
-/// paints the pointer into them.
-pub(crate) fn capture(cursor: bool, desk: Option<&[String]>) -> Result<Vec<Output>, String> {
+/// A still of every output [`crate::on_desk`] for `desk` that `area` touches, of all for None, with
+/// its place in the layout; `cursor` paints the pointer into them.
+pub(crate) fn capture(
+    cursor: bool,
+    desk: Option<&[String]>,
+    area: Option<Rect>,
+) -> Result<Vec<Output>, String> {
     let mut wl = Wayland::connect()?;
     let mut stills = Vec::new();
     for out in crate::on_desk(wl.outputs(), desk) {
+        let layout = Rect::new(out.x, out.y, out.width, out.height);
+        if area.is_some_and(|a| !a.intersects(layout)) {
+            continue;
+        }
         let still = grab(&mut wl, &Target::Output(out.name.clone()), cursor)
             .map_err(|e| format!("{}: {e}", out.name))?;
-        stills.push(Output { layout: Rect::new(out.x, out.y, out.width, out.height), still });
+        stills.push(Output { layout, still });
     }
     Ok(stills)
 }
