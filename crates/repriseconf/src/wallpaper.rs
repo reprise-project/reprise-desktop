@@ -128,9 +128,11 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
     {
         *own = "".into();
     }
-    if !names.is_empty() && doc.get("outputs").is_some() {
+    if !names.is_empty() {
         check_outputs(doc)?;
-        let outputs = outputs_mut(doc);
+        let Some(outputs) = outputs_mut(doc) else {
+            return Ok(());
+        };
         let mut emptied = Vec::new();
         for (i, t) in outputs.iter_mut().enumerate() {
             let Some(name) = t.get("name").and_then(Item::as_str) else {

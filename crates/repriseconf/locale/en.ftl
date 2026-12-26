@@ -235,6 +235,6 @@ display-built-in = Built-in display
 # A monitor name two monitors share, with each one's connector.
 display-name-connector = { $name } ({ $connector })
 
-# config.toml's [[outputs]] list, edited by Reprise Settings or Set as Desktop Background
-outputs-holds-something-that-is-not = `outputs` holds something that is not a table
-outputs-is-not-an-array-of = `outputs` is not an array of tables
+# An error box: a change to a list of config.toml, such as [[outputs]] or [[keybinds]], was not saved
+# because the file holds something else there. key is the list's name.
+config-not-a-list = { $key } in config.toml is not a list of [[{ $key }]] tables. Correct it, then try again.

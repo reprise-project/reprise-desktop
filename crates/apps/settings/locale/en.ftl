@@ -824,8 +824,8 @@ monitordlg-reverting = Reverting in { $left } { $left ->
     }
 
 outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
-outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path
-outputwrite-not-saved-why = The display setting was not saved: { $why }.
+outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path.
+outputwrite-not-saved-why = The display setting was not saved: { $why }
 
 permissions-location = Location
 permissions-run-in-background = Run in background
@@ -957,7 +957,8 @@ model-io-snap-layout-bad = { $fault ->
    *[bands] Layout { $n } ({ $spec }) has more than { $max } bands.
 }
 model-io-window-rule-needs-app-id = Window rule { $n } needs an app ID.
-model-io-program-keys-refused = { $name }: { $why }
+# name is a shortcut's keys (Super+F9), or what a program calls its own shortcut.
+model-io-keys-refused = { $name }: { $why }
 
 keyboardhost-high-contrast = High Contrast on and off, set on { $page }
 keyboardhost-mouse-keys = MouseKeys on and off, set on { $page }
