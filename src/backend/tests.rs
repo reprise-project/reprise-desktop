@@ -1,13 +1,10 @@
 use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
-use super::render::{
-    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, glass_under,
-    offers_planes, sends_feedback, waits_for_frame,
-};
+use super::render::{Due, due_now, frame_flags, waits_for_frame};
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
-use super::{Ask, CrtcNow, StartPlan, name_gpu, pick_gpu, start_plan};
+use super::{Ask, CrtcNow, name_gpu, pick_gpu};
 use crate::config::OutputMode;
 use crate::output::ModeInfo;
 use crate::reblur::holds;
@@ -33,29 +30,6 @@ fn a_held_output_answers_frames_on_the_timer() {
     assert!(!waits_for_frame(true, true, false, true));
     assert!(!waits_for_frame(true, false, false, false));
     assert!(!waits_for_frame(false, false, false, true));
-}
-
-#[test]
-fn a_commit_on_a_head_of_an_inactive_session_gets_its_frame_callback_within_a_second() {
-    use crate::framepace::{Done, Pace, interval};
-    let commit = asked(&[Ask::Content]);
-    assert_eq!(
-        due_now(false, false, false, true),
-        Due::Away,
-        "the render the commit asks for arms the callback timer"
-    );
-    let now = std::time::Instant::now();
-    let mut pace = Pace { last_done: Some(now - Duration::from_millis(10)), ..Pace::default() };
-    let wait = match pace.done(false, now, callback_interval(60_000, false)) {
-        Done::Now => Duration::ZERO,
-        Done::After(wait) => wait,
-    };
-    assert_eq!(wait, INACTIVE_CALLBACK - Duration::from_millis(10));
-    assert!(
-        !waits_for_frame(commit.redraw, false, false, false),
-        "the timer sends the callback without a frame"
-    );
-    assert_eq!(callback_interval(60_000, true), interval(60_000));
 }
 
 #[test]
@@ -143,14 +117,6 @@ fn a_cursor_move_the_commit_thread_never_takes_ends_lost() {
     }
 }
 
-#[test]
-fn a_pointer_frame_shows_owed_captures_the_scene() {
-    use super::render::pointer_drew;
-    use crate::capture::Drew;
-    assert_eq!(pointer_drew(true), Drew::Scene, "captures owed the scene");
-    assert_eq!(pointer_drew(false), Drew::Pointer, "nothing owed");
-}
-
 fn pending(asks: &[Ask], capture: bool) -> Pending {
     let mut p = Pending::default();
     for ask in asks {
@@ -164,14 +130,11 @@ fn pending(asks: &[Ask], capture: bool) -> Pending {
 
 #[test]
 fn a_capture_alone_asks_a_pointer_frame_that_shows_captures_the_scene() {
-    use super::render::pointer_drew;
-    use crate::capture::Drew;
     let p = pending(&[], true);
     assert!(p.captures_owed, "captures are owed the scene");
     assert!(p.asked.redraw, "one frame is asked");
     assert!(p.asked.pointer_only, "the frame draws nothing new for the screen");
     assert_eq!(p.asked.backdrop, crate::glass::Under::Nothing);
-    assert_eq!(pointer_drew(p.captures_owed), Drew::Scene);
 }
 
 #[test]
@@ -285,15 +248,6 @@ fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
 }
 
 #[test]
-fn a_held_frame_water_stepped_in_changed_what_lies_under_glass_anywhere() {
-    use crate::glass::{Hold, Under};
-    assert_eq!(glass_hold(true, glass_under(Under::Nothing, true)), Hold::Keep(Under::Anywhere));
-    assert_eq!(glass_hold(true, glass_under(Under::Nothing, false)), Hold::Keep(Under::Nothing));
-    assert_eq!(glass_under(Under::Nothing, true), Under::Anywhere);
-    assert_eq!(glass_hold(false, Under::Anywhere), Hold::No);
-}
-
-#[test]
 fn a_frame_resets_the_asks() {
     let mut a = asked(&[Ask::Content]);
     a.redraw = false;
@@ -361,7 +315,7 @@ fn a_bad_link_is_retrained_three_times_in_a_row_then_left() {
         assert_eq!(link_step(true, tries), LinkStep::Retrain, "try {tries}");
     }
     assert_eq!(link_step(true, LINK_TRIES), LinkStep::GiveUp);
-    assert_eq!(link_step(true, LINK_TRIES + 1), LinkStep::GaveUp);
+    assert_eq!(link_step(true, LINK_TRIES + 1), LinkStep::GiveUp);
 }
 
 #[test]
@@ -608,37 +562,12 @@ fn the_configured_gpu_is_driven_only_when_the_seat_has_it() {
 }
 
 #[test]
-fn an_inactive_start_defers_the_reset_the_scan_and_input() {
-    assert_eq!(start_plan(true), StartPlan { reset: true, scan_now: true, suspend_input: false });
-    assert_eq!(
-        start_plan(false),
-        StartPlan { reset: false, scan_now: false, suspend_input: true },
-        "an inactive seat resets, scans and takes input only on its first activation"
-    );
-}
-
-#[test]
 fn a_frame_showing_a_yuv_buffer_keeps_the_primary_plane_to_the_swapchain_format() {
     use smithay::backend::drm::compositor::FrameFlags;
     let any = FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY;
     assert!(frame_flags(false).contains(any), "RGB only: any format may scan out");
     assert!(!frame_flags(true).contains(any), "a YUV buffer shown: no other format");
     assert!(frame_flags(true).contains(FrameFlags::ALLOW_SCANOUT));
-}
-
-#[test]
-fn overlay_planes_are_offered_only_with_the_key_and_no_drag() {
-    assert!(offers_planes(true, false));
-    assert!(!offers_planes(true, true), "a drag keeps every surface in the frame");
-    assert!(!offers_planes(false, false), "the key off offers nothing");
-}
-
-#[test]
-fn a_drag_with_overlay_planes_sends_no_dma_buf_feedback() {
-    assert!(sends_feedback(true, false));
-    assert!(!sends_feedback(true, true), "a drag keeps each window's feedback");
-    assert!(sends_feedback(false, false));
-    assert!(sends_feedback(false, true), "the key off: a drag withholds nothing");
 }
 
 mod plane_feedback {

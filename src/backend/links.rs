@@ -21,17 +21,14 @@ pub(super) const LINK_TRIES: u8 = 3;
 pub(super) enum LinkStep {
     Good,
     Retrain,
-    /// The last allowed retrain left it BAD: say so once.
     GiveUp,
-    GaveUp,
 }
 
 pub(super) fn link_step(bad: bool, tries: u8) -> LinkStep {
     match (bad, tries) {
         (false, _) => LinkStep::Good,
         (true, t) if t < LINK_TRIES => LinkStep::Retrain,
-        (true, LINK_TRIES) => LinkStep::GiveUp,
-        (true, _) => LinkStep::GaveUp,
+        (true, _) => LinkStep::GiveUp,
     }
 }
 
@@ -131,10 +128,8 @@ pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
                     "{}: link-status still BAD after {LINK_TRIES} retrains; leaving it",
                     s.output.name()
                 );
-                s.hw.link_tries += 1;
                 s.hw.retrain = false;
             }
-            LinkStep::GaveUp => s.hw.retrain = false,
         }
     }
     for (head, output, i) in switch {
