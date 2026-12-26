@@ -396,9 +396,16 @@ impl BtApp {
                 }
                 bz::BzMsg::Offer(o) => self.offer_in(o),
                 bz::BzMsg::OfferGone(transfer) => self.offer_gone(&transfer),
-                bz::BzMsg::Received { path, sender } => self.file_received(path, sender),
-                bz::BzMsg::NotReceived { name, sender, why } => {
-                    let (summary, body) = receive::not_received(&name, &sender, why);
+                bz::BzMsg::Received { path, sender } => {
+                    let said = receive::received(&path, sender.as_deref());
+                    self.file_received(path, said);
+                }
+                bz::BzMsg::Kept { path, why } => {
+                    let said = receive::kept(&path, &why);
+                    self.file_received(path, said);
+                }
+                bz::BzMsg::NotReceived { name, sender } => {
+                    let (summary, body) = receive::not_received(&name, &sender);
                     if let Some(t) = &self.tray {
                         t.notify(&summary, &body);
                     }
@@ -1050,8 +1057,7 @@ impl BtApp {
         }
     }
 
-    fn file_received(&mut self, path: PathBuf, sender: String) {
-        let (summary, body) = receive::received(&path, &sender);
+    fn file_received(&mut self, path: PathBuf, (summary, body): (String, String)) {
         let tag = self.next_tag;
         self.next_tag = self.next_tag.wrapping_add(1);
         self.received.insert(tag, path);
@@ -2361,8 +2367,13 @@ mod tests {
     fn a_received_file_keeps_its_path_for_the_balloon_buttons() {
         let mut a = app();
         a.tray = Some(reprisetray::TrayHandle::recording().0);
-        a.file_received(PathBuf::from("/nowhere/a.jpg"), "Pixel".into());
-        assert_eq!(a.received.get(&0), Some(&PathBuf::from("/nowhere/a.jpg")));
+        let (tx, bz) = std::sync::mpsc::channel();
+        a.bz_rx = Some(bz);
+        let path = |name: &str| PathBuf::from("/nowhere").join(name);
+        tx.send(bz::BzMsg::Received { path: path("a.jpg"), sender: None }).unwrap();
+        tx.send(bz::BzMsg::Kept { path: path("b.jpg"), why: "The drive is full.".into() }).unwrap();
+        a.wake();
+        assert_eq!(a.received, HashMap::from([(0, path("a.jpg")), (1, path("b.jpg"))]));
         assert_eq!(
             tray::translate(reprisetray::Msg::BalloonButton(0, 1), &a.snapshot),
             Some(tray::TrayMsg::Balloon(0, 1))

@@ -240,7 +240,7 @@ The tray icon shows the link, tells you when a network needs a sign-in page, and
 
 ## Bluetooth Devices
 
-Pair, connect, rename and remove devices with the buttons or a right click. A balloon warns when a device's battery is low (`[bluetooth] battery_warning`, 15%). Files that a paired device sends go to `Downloads` after you accept each one, once `receive_files` is on under `Options` (needs `bluez-obex`).
+Pair, connect, rename and remove devices with the buttons or a right click. A balloon warns when a device's battery is low (`[bluetooth] battery_warning`, 15%). Files that a paired device sends go to `Downloads` after you accept each one, once `receive_files` is on under `Options` (needs `bluez-obex`). One that cannot be saved there waits in `~/.local/share/reprise/received` and moves when Reprise next starts.
 
 The tray icon comes with a Bluetooth adapter. Without one, open Bluetooth Devices from Start or Settings.
 
