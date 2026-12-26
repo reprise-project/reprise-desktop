@@ -502,6 +502,9 @@ impl PointerHandler for Host {
                     if self.pointer_in == Some(id) {
                         self.pointer_in = None
                     }
+                    if !own {
+                        self.on_menu(|h| h.pointer_left());
+                    }
                 }
                 _ => {}
             }

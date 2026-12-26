@@ -155,6 +155,8 @@ pub struct PopupMenu {
     hosted: bool,
     /// The scroll arrow the pointer rests on: its level and when it scrolls next.
     scrolling: Option<(usize, ScrollArrow, Instant)>,
+    /// The pointer moved over the chain and has not left it.
+    pointed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +191,7 @@ impl PopupMenu {
             anchor: Anchor::Point(at.0, at.1),
             hosted: false,
             scrolling: None,
+            pointed: false,
         }
     }
 
@@ -292,23 +295,12 @@ impl PopupMenu {
         now: Instant,
     ) -> bool {
         let Some((level, row)) = self.hit(x, y) else {
-            self.scrolling = None;
-            return false;
+            return self.leave();
         };
+        self.pointed = true;
         let (ox, oy) = self.levels[level].origin;
         let arrow = self.levels[level].layout.arrow_at(x - ox, y - oy);
-        let mut dirty = self.rest_on_arrow(level, arrow, now);
-        if self.levels[level].hovered != row {
-            self.levels[level].hovered = row;
-            dirty = true;
-        }
-        let leads: Vec<_> = (self.levels[1..].iter()).map(|l| l.path.last().copied()).collect();
-        for (i, lead) in cascade_leads(&leads, level) {
-            if self.levels[i].hovered != Some(lead) {
-                self.levels[i].hovered = Some(lead);
-                dirty = true;
-            }
-        }
+        let dirty = self.rest_on_arrow(level, arrow, now) | self.light(level, row);
         if self.child_open_for(level, row) {
             self.pending = None;
             return dirty;
@@ -326,6 +318,27 @@ impl PopupMenu {
             });
         }
         dirty | self.settle(now)
+    }
+
+    /// The pointer left the chain. True when the lit rows changed: the rows that open submenus hang
+    /// off stay lit, and so does the keyboard's row when the pointer never was on the chain.
+    pub fn leave(&mut self) -> bool {
+        if !std::mem::take(&mut self.pointed) {
+            return false;
+        }
+        self.pending = None;
+        self.scrolling = None;
+        self.light(self.levels.len() - 1, None)
+    }
+
+    /// Lights `row` of `level` and the rows that lead to it. True when that changed a lit row.
+    fn light(&mut self, level: usize, row: Option<usize>) -> bool {
+        let mut dirty = std::mem::replace(&mut self.levels[level].hovered, row) != row;
+        let leads: Vec<_> = (self.levels[1..].iter()).map(|l| l.path.last().copied()).collect();
+        for (i, lead) in cascade_leads(&leads, level) {
+            dirty |= self.levels[i].hovered.replace(lead) != Some(lead);
+        }
+        dirty
     }
 
     /// A new arrow scrolls a row at once, then every [`SCROLL_REPEAT`]. True when it scrolled.
@@ -467,7 +480,7 @@ impl PopupMenu {
         }
         if self.levels[level].opens_submenu(row) {
             if !self.child_open_for(level, Some(row)) {
-                self.open_child(tree, level, row, cx, true);
+                self.open_child(tree, level, row, cx, false);
             }
             return MenuAction::Redraw;
         }
