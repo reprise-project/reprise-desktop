@@ -536,12 +536,9 @@ pub struct FileDlg {
     /// The folders Back left, newest last; a folder entered any other
     /// way clears them.
     forward: Vec<FolderId>,
-    /// Set by `nav` so the next `set_listing` files the folder it leaves
-    /// on the other stack.
-    pending: Option<Pending>,
-    /// The folder a Back, Forward or recent-places jump asked for, and both stacks before it
-    /// moved them, for [`FileDlg::listing_failed`].
-    before_nav: Option<(FolderId, Vec<FolderId>, Vec<FolderId>)>,
+    /// The folder Back, Forward or the recent places asked for, not listed yet, and how many steps
+    /// from the folder shown it lies ([`FileDlg::visited`]).
+    jumping: Option<(FolderId, i32)>,
     focus: Focus,
     /// Whether the host's window has the keyboard ([`FileDlg::set_keyboard`]).
     keyboard: bool,
@@ -614,15 +611,6 @@ pub struct FileDlg {
     /// Where the last paste key was pressed ([`FileDlg::paste`]).
     paste_to: Option<NamePaste>,
     chrome: chrome::Chrome,
-}
-
-/// How the next listing moves the history stacks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pending {
-    Back,
-    Forward,
-    /// A pick from the recent places moved the stacks already.
-    Jump,
 }
 
 /// The field a paste was asked in: a rename box, by [`FileDlg`]'s `renames` when it opened,
@@ -783,8 +771,7 @@ impl FileDlg {
             folder_icon: None,
             history: vec![],
             forward: vec![],
-            pending: None,
-            before_nav: None,
+            jumping: None,
             focus: Focus::FileName,
             keyboard: true,
             toolbar_at: TOOLBAR_UP,
@@ -848,22 +835,18 @@ impl FileDlg {
             self.expected = None;
             self.end_found();
         }
-        if let Some(prev) = self.folder
-            && prev != folder.id
-        {
+        let left = self.folder.filter(|_| !same);
+        if left.is_some() {
             self.complete.forget();
-            match self.pending {
-                Some(Pending::Back) => self.forward.push(prev),
-                Some(Pending::Forward) => self.history.push(prev),
-                Some(Pending::Jump) => {}
-                None => {
-                    self.history.push(prev);
-                    self.forward.clear();
-                }
-            }
         }
-        self.pending = None;
-        self.before_nav = None;
+        match (self.jumping.take(), left) {
+            (Some((to, steps)), _) if to == folder.id => self.step_along(steps),
+            (_, Some(left)) => {
+                self.history.push(left);
+                self.forward.clear();
+            }
+            _ => {}
+        }
         self.parent = folder.parent;
         // The deepest row naming the folder: `/` is Computer and, under it, its drive.
         let selected = (folder.crumbs.iter().rposition(|c| c.id == folder.id))
@@ -1447,50 +1430,70 @@ impl FileDlg {
     }
 
     fn sync_toolbar(&mut self) {
+        let at = self.jumping.map_or(0, |(_, steps)| steps);
+        let (back, forward) = (self.visited(at - 1).is_some(), self.visited(at + 1).is_some());
         let buttons = &mut self.chrome.nav.buttons;
-        buttons.can_back = !self.history.is_empty();
-        buttons.can_forward = !self.forward.is_empty();
+        (buttons.can_back, buttons.can_forward) = (back, forward);
         if let toolbar::Item::Button { enabled, .. } = &mut self.toolbar.items[TOOLBAR_BACK] {
-            *enabled = !self.history.is_empty();
+            *enabled = back;
         }
         if let toolbar::Item::Button { enabled, .. } = &mut self.toolbar.items[TOOLBAR_UP] {
             *enabled = self.parent.is_some();
         }
     }
 
-    /// Pops the Back (or Forward) stack and asks for that folder; `None`
-    /// when there is nowhere to go.
-    pub fn nav(&mut self, nav: Nav) -> Event {
-        let stacks = (self.history.clone(), self.forward.clone());
-        let stack = match nav {
-            Nav::Back => &mut self.history,
-            Nav::Forward => &mut self.forward,
+    /// The folder `steps` ahead of the one shown, or behind it when negative.
+    fn visited(&self, steps: i32) -> Option<FolderId> {
+        let stack = match steps {
+            0 => return self.folder,
+            ..0 => &self.history,
+            1.. => &self.forward,
         };
-        match stack.pop() {
-            Some(id) => {
-                self.pending = Some(match nav {
-                    Nav::Back => Pending::Back,
-                    Nav::Forward => Pending::Forward,
-                });
-                self.before_nav = Some((id, stacks.0, stacks.1));
-                self.sync_toolbar();
-                Event::NeedListing(id)
-            }
-            None => Event::None,
-        }
+        let at = stack.len().checked_sub(steps.unsigned_abs() as usize)?;
+        stack.get(at).copied()
     }
 
-    /// The host could not list `id`: a Back, Forward or jump that asked for it puts both stacks
-    /// back as they were, and the folder shown stays.
+    /// The folder shown moves `steps` as in [`FileDlg::visited`]; those passed go to the other
+    /// stack.
+    fn step_along(&mut self, steps: i32) {
+        let (from, to) = match steps < 0 {
+            true => (&mut self.history, &mut self.forward),
+            false => (&mut self.forward, &mut self.history),
+        };
+        to.extend(self.folder);
+        for _ in 1..steps.unsigned_abs() {
+            to.extend(from.pop());
+        }
+        from.pop();
+    }
+
+    /// One step from the folder shown, or from the one a jump under way goes to.
+    pub fn nav(&mut self, nav: Nav) -> Event {
+        let at = self.jumping.map_or(0, |(_, steps)| steps);
+        self.jump(match nav {
+            Nav::Back => at - 1,
+            Nav::Forward => at + 1,
+        })
+    }
+
+    /// Asks for the folder `steps` from the one shown ([`FileDlg::visited`]). The stacks move once
+    /// it lands; 0 calls a jump under way off.
+    fn jump(&mut self, steps: i32) -> Event {
+        if steps == 0 && self.jumping.is_none() {
+            return Event::Redraw;
+        }
+        let Some(to) = self.visited(steps) else {
+            return Event::None;
+        };
+        self.jumping = (steps != 0).then_some((to, steps));
+        self.sync_toolbar();
+        Event::NeedListing(to)
+    }
+
+    /// The host could not list `id`: a jump to it is off, and the folder shown stays.
     pub fn listing_failed(&mut self, id: FolderId) {
-        if let Some((asked, history, forward)) = self.before_nav.take() {
-            if asked == id {
-                (self.history, self.forward) = (history, forward);
-                self.pending = None;
-                self.sync_toolbar();
-            } else {
-                self.before_nav = Some((asked, history, forward));
-            }
+        if self.jumping.take_if(|(to, _)| *to == id).is_some() {
+            self.sync_toolbar();
         }
     }
 
