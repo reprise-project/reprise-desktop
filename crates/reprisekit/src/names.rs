@@ -78,7 +78,7 @@ pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
 
 /// The letter of its own `base` and `mark` make (й, ガ), if they do; half-width kana count as
 /// full-width.
-pub fn own_letter_of(base: char, mark: char) -> Option<char> {
+fn own_letter_of(base: char, mark: char) -> Option<char> {
     let (base, mark) = (full_width_kana(base), full_width_kana(mark));
     match own_letter(base, mark) {
         true => CanonicalCompositionBorrowed::new().compose(base, mark),
