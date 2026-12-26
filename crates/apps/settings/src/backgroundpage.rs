@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use repriseapp::decode::Decoders;
 use repriseconf::config::PLAIN_WALLPAPER;
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::BUTTON_W;
@@ -834,11 +835,26 @@ pub fn screen(
     }
 }
 
-/// None while a decode is `busy` or `shown`, the picture last decoded, is that file.
-pub fn next_decode(want: &str, shown: Option<&str>, busy: bool) -> Option<PathBuf> {
-    let file = expand(want)?;
-    let on = shown.and_then(expand).is_some_and(|p| p == file);
-    (!on && !busy).then_some(file)
+/// Not while a decode is `busy`, or when `shown`, the picture last decoded, is that file.
+pub fn needs_decode(want: &str, shown: Option<&str>, busy: bool) -> bool {
+    !busy && expand(want).is_some_and(|file| shown.and_then(expand) != Some(file))
+}
+
+/// `want` is a [`monitor_file`]. A deleted picture is read from the copy the desktop keeps of it.
+/// Off the loop.
+pub fn decode(want: &str) -> Picture {
+    let (w, h) = DECODE_MAX;
+    let (canvas, source_w) = match (builtin(want), expand(want)) {
+        (Some(b), _) => (Some(draw_builtin(b, &Default::default(), w, h)), w),
+        (None, Some(file)) => {
+            let file = reprisefs::keptpicture::standing(&repriseconf::backgrounds_path(), &file);
+            let d = Decoders::default_set().decode_file(&file, (w, h));
+            let source_w = d.as_ref().map_or(0, |d| d.width);
+            (d.map(|d| d.canvas), source_w)
+        }
+        (None, None) => (None, 0),
+    };
+    Picture { path: want.to_string(), canvas, source_w }
 }
 
 /// While a folder is listed or a picture decoded (`pending`), a picture already shown stays, so a
@@ -1565,19 +1581,28 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_picture_is_decoded_from_the_copy_the_desktop_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.png");
+        let red = Canvas::new(8, 4).filled(Color::rgb(255, 0, 0));
+        std::fs::write(&file, reprisekit::raster::to_png(&red)).unwrap();
+        let kept = repriseconf::backgrounds_path();
+        reprisefs::keptpicture::keep(&kept, std::slice::from_ref(&file));
+        std::fs::remove_file(&file).unwrap();
+        let got = decode(&file.to_string_lossy());
+        assert_eq!((got.canvas.map(|c| c.get(0, 0)), got.source_w), (Some(0xFFFF_0000), 8));
+    }
+
+    #[test]
     fn only_a_pending_wallpaper_not_on_the_monitor_is_decoded() {
-        assert_eq!(next_decode("/w/b.png", Some("/w/a.png"), true), None, "one decode at a time");
-        assert_eq!(
-            next_decode("/w/b.png", Some("/w/a.png"), false),
-            Some(PathBuf::from("/w/b.png"))
-        );
-        assert_eq!(next_decode("/w/b.png", None, false), Some(PathBuf::from("/w/b.png")));
-        assert_eq!(next_decode("", None, false), None, "no wallpaper, nothing to decode");
+        assert!(!needs_decode("/w/b.png", Some("/w/a.png"), true), "one decode at a time");
+        assert!(needs_decode("/w/b.png", Some("/w/a.png"), false));
+        assert!(needs_decode("/w/b.png", None, false));
+        assert!(!needs_decode("", None, false), "no wallpaper, nothing to decode");
         if let Some(home) = std::env::var_os("HOME") {
             let want = Path::new(&home).join("w/a.png");
-            assert_eq!(
-                next_decode(&want.to_string_lossy(), Some("~/w/a.png"), false),
-                None,
+            assert!(
+                !needs_decode(&want.to_string_lossy(), Some("~/w/a.png"), false),
                 "the monitor shows the file however the config spells it"
             );
         }

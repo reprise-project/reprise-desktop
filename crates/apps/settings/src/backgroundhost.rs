@@ -2,7 +2,6 @@ use crate::backgroundpage::{OwnKey, Target};
 use crate::registry::{self, Page};
 use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
-use repriseapp::decode::{Decoded, Decoders};
 use repriseapp::thumbs::Thumbs;
 use reprisekit::raster::Rect;
 use std::borrow::Cow;
@@ -387,27 +386,10 @@ impl SettingsApp {
         self.list_slide_folder();
         let want =
             backgroundpage::monitor_file(&self.bg_preview(), self.listed(), self.live_slide());
-        let Some(file) = backgroundpage::next_decode(
-            &want,
-            self.picture.as_ref().map(|p| p.path.as_str()),
-            self.decoding.is_some(),
-        ) else {
-            return;
-        };
-        // Drawn at the screen's shape, as large as a picture is decoded, so fine lines shrink
-        // smoothly.
-        let rx = match backgroundpage::builtin(&want) {
-            Some(b) => self.spawn(move || {
-                let (w, h) = backgroundpage::DECODE_MAX;
-                let canvas = backgroundpage::draw_builtin(b, &Default::default(), w, h);
-                Some(Decoded { canvas, width: w, height: h, profile: Default::default() })
-            }),
-            None => self.spawn(move || {
-                let kept = repriseconf::backgrounds_path();
-                let file = reprisefs::keptpicture::standing(&kept, &file);
-                Decoders::default_set().decode_file(&file, backgroundpage::DECODE_MAX)
-            }),
-        };
-        self.decoding = Some((want, rx));
+        let shown = self.picture.as_ref().map(|p| p.path.as_str());
+        if backgroundpage::needs_decode(&want, shown, self.decoding.is_some()) {
+            let file = want.clone();
+            self.decoding = Some((want, self.spawn(move || backgroundpage::decode(&file))));
+        }
     }
 }

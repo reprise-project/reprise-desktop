@@ -195,24 +195,7 @@ pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     (none.map(Rc::new), icons.get("image-x-generic", px).map(Rc::new))
 }
 
-/// `want` is a [`Shown::monitor_file`]. Off the loop.
-pub fn decode(want: &str) -> MonitorPicture {
-    let (w, h) = backgroundpage::DECODE_MAX;
-    let (canvas, source_w) = match backgroundpage::builtin(want) {
-        Some(b) => (Some(backgroundpage::draw_builtin(b, &Default::default(), w, h)), w),
-        None => match crate::wallpapers::expand(want) {
-            Some(file) => {
-                let d = repriseapp::decode::Decoders::default_set().decode_file(&file, (w, h));
-                let source_w = d.as_ref().map_or(0, |d| d.width);
-                (d.map(|d| d.canvas), source_w)
-            }
-            None => (None, 0),
-        },
-    };
-    MonitorPicture { path: want.to_string(), canvas, source_w }
-}
-
-pub use crate::backgroundpage::Picture as MonitorPicture;
+pub use crate::backgroundpage::{Picture as MonitorPicture, decode};
 pub use crate::wallpapers::{add_missing, filter, refusal, scan};
 
 pub fn ready_keys(text: &str) -> ReadyKeys {

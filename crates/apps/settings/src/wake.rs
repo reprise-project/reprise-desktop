@@ -160,25 +160,17 @@ impl SettingsApp {
             pages::show_clearing(&mut self.sheet.pages[Page::Advanced.index()], ended);
             changed = true;
         }
-        let done = match &self.decoding {
-            Some((path, rx)) => match take(rx) {
-                Ok(None) => None,
-                Ok(Some(d)) => Some((path.clone(), d)),
-                Err(()) => Some((path.clone(), None)),
-            },
-            None => None,
-        };
-        if let Some((path, d)) = done {
+        let done = self.decoding.as_ref().and_then(|(path, rx)| {
+            take(rx).unwrap_or_else(|()| {
+                Some(backgroundpage::Picture { path: path.clone(), canvas: None, source_w: 0 })
+            })
+        });
+        if let Some(picture) = done {
             self.decoding = None;
-            self.picture = Some(match d {
-                Some(d) => {
-                    backgroundpage::Picture { path, canvas: Some(d.canvas), source_w: d.width }
-                }
-                None => {
-                    log::warn!("{path}: not a picture this can decode");
-                    backgroundpage::Picture { path, canvas: None, source_w: 0 }
-                }
-            });
+            if picture.canvas.is_none() {
+                log::warn!("{}: not a picture this can decode", picture.path);
+            }
+            self.picture = Some(picture);
             self.want_preview();
             self.show_monitor();
             changed = true;
