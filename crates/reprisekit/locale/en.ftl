@@ -1017,10 +1017,9 @@ filesheet-general-executable = &Executable
 filesheet-general-hidden-items-show-with-view-hidden = Hidden items show with View > Hidden Items.
 
 filesheet-inert-local-sharing-and-security = Local sharing and security
-filesheet-inert-no-folder-is-shared = Reprise does not share folders between users.
-# "General" is the sheet's first tab.
-filesheet-inert-the-permissions-on-the-general-page = The permissions on the General page say who
-filesheet-inert-can-open-this-folder = can open this folder.
+# "General" is the sheet's first tab, "Permissions" a heading on it, and "Shared with Me" a group of
+# the Computer window. Five lines at most.
+filesheet-inert-share-with-people-here = To share this folder with other people on this computer, use Permissions on the General page. In Computer, Shared with Me lists only home folders and the folders directly in them that they can change.
 filesheet-inert-make-this-folder-private = &Make this folder private
 filesheet-inert-network-sharing-and-security = Network sharing and security
 filesheet-inert-this-computer-shares-no-folders-on = This computer shares no folders on the network.

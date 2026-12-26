@@ -483,16 +483,16 @@ fn a_sets_boxes_speak_of_the_selected_items() {
     ] {
         let set = Subject::Set { has_dir };
         let adv = advanced_form(set, None, None, &t, px, TextUnits::ONE);
-        assert_eq!(line(&adv, "adv_l0"), first);
+        assert_eq!(line(&adv, "adv_first"), first);
         assert_eq!(advanced_size(set), advanced_size(Subject::single(has_dir)));
-        assert_eq!(adv.item("adv_l1").is_some(), has_dir);
+        assert_eq!(adv.item("adv_asked").is_some(), has_dir);
     }
     let set = Subject::Set { has_dir: true };
-    let f = attr_form("set read-only", set, &t, px, TextUnits::ONE);
+    let f = attr_form("set read-only", set);
     assert_eq!(line(&f, ATTR_ONLY), set_attr_labels()[0]);
     assert_eq!(line(&f, ATTR_TREE), set_attr_labels()[1]);
-    assert!(line(&f, "attr_q0").contains("the selected items only"));
-    let folder = attr_form("set read-only", Subject::Folder, &t, px, TextUnits::ONE);
+    assert!(f.lines("attr_question").unwrap()[0].contains("the selected items only"));
+    let folder = attr_form("set read-only", Subject::Folder);
     assert_eq!(line(&folder, ATTR_ONLY), attr_labels()[0]);
 }
 
@@ -501,7 +501,7 @@ fn the_attribute_radios_keep_their_whole_labels_at_200() {
     let t = text();
     let theme = Theme::default().with_text_size(200);
     let px = theme.fonts.size_px;
-    let mut form = attr_form("set read-only", Subject::Folder, &t, px, theme.text);
+    let mut form = attr_form("set read-only", Subject::Folder);
     let (w, h) = (theme.text.len(ATTR_SIZE.0), theme.text.len(ATTR_SIZE.1));
     let mut c = Canvas::new(w as u32, h as u32);
     crate::controls::form::draw(&mut c, &t, &theme.paint(), &form, false, px);
@@ -758,27 +758,30 @@ fn a_sheet_is_as_tall_as_its_tallest_page() {
 }
 
 #[test]
-fn the_sharing_and_compatibility_pages_have_nothing_to_use_and_fit_their_text() {
+fn the_sharing_and_compatibility_pages_have_nothing_to_use() {
     let sharing = sharing_page(None, None);
-    let notes = ["sh_a0", "sh_b0", "sh_c0", "sh_d0", "sh_more"];
+    let notes = ["sh_people", "sh_c0", "sh_d0", "sh_more"];
     let readable = |id: &str| matches!(sharing.item(id).expect(id).control, Control::Lines(_));
-    assert_eq!(notes.map(readable), [true, true, true, true, false]);
-    let t = text();
+    assert_eq!(notes.map(readable), [true, true, true, false]);
     crate::pins::fonts();
-    for p in [&sharing, &compat_page()] {
-        assert_eq!(p.focus(), None);
-        for it in &p.items {
-            let lines = match &it.control {
-                Control::Label { text: s, .. } => std::slice::from_ref(s),
-                Control::Lines(l) | Control::GreyedLines(l) => l.as_slice(),
-                _ => continue,
-            };
-            for s in lines {
-                let w = t.measure(s, false, px());
-                assert!(w <= it.rect.width, "{} is {w} px in {}", it.id, it.rect.width);
-            }
-        }
-    }
+    let compat = compat_page();
+    assert_eq!((sharing.focus(), compat.focus()), (None, None));
+    assert_eq!(compat.overflows(&text(), px()), []);
+}
+
+#[test]
+fn the_sharing_page_and_the_attribute_boxes_fit_their_text() {
+    let set = Subject::Set { has_dir: true };
+    let over = crate::interfaces::form_overflows(|_, forms, text| {
+        let (px, u) = (forms.fonts.size_px, forms.text);
+        vec![
+            ("sharing".into(), sharing_page(None, None)),
+            ("attributes".into(), advanced_form(Subject::Folder, None, None, text, px, u)),
+            ("folder question".into(), attr_form("set read-only", Subject::Folder)),
+            ("set question".into(), attr_form("set read-only", set)),
+        ]
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
 #[test]
