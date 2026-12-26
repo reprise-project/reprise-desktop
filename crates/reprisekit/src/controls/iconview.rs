@@ -15,7 +15,7 @@ use crate::icon;
 use crate::look::widgets::item;
 use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, CaretBar, TextRenderer, highlight, highlight_by};
+use crate::text::{Align, CaretBar, TextRenderer, highlight, highlight_by, part_len};
 use crate::textedit::{Caret, Preedit, TextEdit, TextSpot};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -449,14 +449,16 @@ fn wrap_label_within(
     lines
 }
 
-/// Where a `word` wider than `max_w` breaks: after its last "-", "." or "_" that fits, else
-/// after its last character that fits. None when not even its first character fits.
+/// Where a `word` wider than `max_w` breaks: after its last "-", "." or "_" that fits, else at
+/// its last [`part_len`] place, else after its last character. None when not even the first fits.
 fn word_break(text: &TextRenderer, word: &str, max_w: i32, size_px: u32) -> Option<usize> {
     let ends: Vec<usize> = (word.grapheme_indices(true)).map(|(i, g)| i + g.len()).collect();
     let fits = ends.partition_point(|&e| text.measure(&word[..e], false, size_px) <= max_w);
     let ends = &ends[..fits];
     let mark = (ends.iter().rev()).find(|&&e| e > 1 && word[..e].ends_with(['-', '.', '_']));
-    mark.or(ends.last()).copied()
+    let next = |&at: &usize| (at < word.len()).then(|| at + part_len(&word[at..]));
+    let part = std::iter::successors(next(&0), next).take_while(|end| ends.contains(end)).last();
+    mark.copied().or(part).or(ends.last().copied())
 }
 
 /// `name` as [`wrap_label`] draws it whole: a control character shows as U+FFFD.
@@ -1678,6 +1680,9 @@ mod tests {
         assert!(t.measure(&lines[0], false, size) <= max_w);
         assert!(t.measure(&name[..=n], false, size) > max_w);
         assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size));
+        // 漢 and 字 are 9 px wide.
+        let t = TextRenderer::cjk_stub(9, 12);
+        assert_eq!(wrap_label(&t, "漢字漢,字", 27, size), ["漢字", "漢,字"], "not at a comma");
     }
 
     #[test]

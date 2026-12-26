@@ -1,7 +1,7 @@
 //! Soft wrapping: the rows a [`MultiEdit`]'s lines break into at a width.
 
 use super::{Metrics, MultiEdit, Pos};
-use crate::text::{FaceStamp, TextRenderer};
+use crate::text::{FaceStamp, TextRenderer, may_break};
 use crate::textedit::words;
 use std::cell::Cell;
 use unicode_segmentation::UnicodeSegmentation;
@@ -77,6 +77,7 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
             row = b;
         }
     };
+    let mut prev = "";
     for (i, g) in line.grapheme_indices(true) {
         let (adv, cols) = if g == "\t" {
             let n = tab_cols - col % tab_cols;
@@ -89,6 +90,9 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
         if g.starts_with(char::is_whitespace) {
             word = None;
         } else {
+            if may_break(prev, g) {
+                word = None;
+            }
             if word.is_none() {
                 (prior, last) = (last, i);
             }
@@ -119,6 +123,7 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
         }
         x += adv;
         col += cols;
+        prev = g;
     }
     if cut {
         refit(row, line.len(), last, &mut out);

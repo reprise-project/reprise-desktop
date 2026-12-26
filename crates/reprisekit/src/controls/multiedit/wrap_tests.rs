@@ -72,6 +72,15 @@ fn spaces_ending_a_row_hang_past_the_edge() {
 }
 
 #[test]
+fn chinese_fills_the_row_and_keeps_its_marks_with_their_character() {
+    // 漢 and 字 are 9 px wide, a Latin character 5.
+    let (text, m) = (TextRenderer::cjk_stub(9, 12), Metrics { font_px: 11, ..wrapping() });
+    assert_eq!(breaks(&text, &m, "xx 漢字漢字漢字", 33), [9, 18]);
+    assert_eq!(breaks(&text, &m, "xx 漢字,", 33), [6], "no row starts with a comma");
+    assert_eq!(breaks(&text, &m, "xx 漢(字", 29), [6], "no row ends with a bracket");
+}
+
+#[test]
 fn a_cluster_never_splits() {
     let (text, m) = (font(), wrapping());
     assert_eq!(breaks(&text, &m, "e\u{301}e\u{301}e\u{301}", 1), [3, 6]);
