@@ -333,8 +333,8 @@ pages-login-screens-at-100 =
 minutes = { $n } minutes
 # Where who can log on remotely is set: the check box on an account's Properties. The line below it
 # stands there instead when the machine's settings name a group of their own.
-pages-login-group-accounts = User Accounts > Properties sets who can log on remotely.
-pages-login-group-note = Members of the group { $group } can log on remotely.
+pages-login-group-accounts = User Accounts > Properties sets who can log on.
+pages-login-group-note = Members of the group { $group } can log on.
 # $manager is the display manager's systemd unit, such as sddm or gdm.
 pages-login-other-manager = { $manager } runs the login screen. These settings take effect once Reprise's login screen is in use.
 # The note in a narrow window.
@@ -402,6 +402,11 @@ pages-system-turning-this-on-or-off-takes = Turning this on or off takes effect 
 pages-system-picture-quality = Picture &quality:
 pages-system-while-connected-this-computers-screen = While connected, this computer's screen:
 pages-system-when-another-client-connects = When another client connects:
+# Shown while someone is connected, in place of pages-system-turning-this-on-or-off-takes.
+pages-system-off-or-new-port = Turning this off or a new port ends connections.
+# On the Remote Desktop page under pages-system-clients-sign-in-with-tls, and on the Login Manager
+# page under pages-login-group-accounts.
+pages-remote-advice = On public networks anyone can try: use a VPN.
 pages-system-clients-sign-in-with-tls = Clients sign in with TLS security and your login password.
 pages-system-last-refused =
     { $address } was refused on { $when }: { $why ->
@@ -926,6 +931,11 @@ regionhost-language-failed =
 
     { $why }
 
+remotehost-off = &Turn Off
+remotehost-off-question = { $n ->
+        [one] { $n } computer is
+       *[other] { $n } computers are
+    } connected and will be cut off. If you work from one of them, you cannot connect again until someone turns Remote Desktop on at this computer. Turn it off?
 remotehost-failed-on =
     Remote Desktop could not be turned on.
 

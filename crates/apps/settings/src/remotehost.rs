@@ -1,6 +1,7 @@
 //! The Remote Desktop page's switch and status, polled every [`POLL`] while the page shows; the
 //! switch, New Certificate and Disconnect act at once.
 
+use crate::backuphost::Then;
 use crate::registry::Page;
 use crate::{Reply, SettingsApp, loginhost, pages};
 use repriseapp::listjob::landed;
@@ -143,9 +144,18 @@ impl SettingsApp {
         Reply::redraw()
     }
 
+    /// Off asks first while a client is connected, who may be the person at the box.
     pub(crate) fn remote_toggled(&mut self) {
-        let on = self.sheet.pages[Page::RemoteDesktop.index()].checked(pages::REMOTE_ALLOW);
-        self.remote_act(Act::Allow(on == Some(true)));
+        let page = &self.sheet.pages[Page::RemoteDesktop.index()];
+        let on = page.checked(pages::REMOTE_ALLOW) == Some(true);
+        let clients = self.remote.status.as_ref().map_or(0, |s| s.clients.len());
+        if on || clients == 0 {
+            return self.remote_act(Act::Allow(on));
+        }
+        let said = tr!("remotehost-off-question", n = clients);
+        self.ask_cancel(said, tr!("remotehost-off"), Then::RemoteOff);
+        // The box stays ticked until the answer.
+        self.show_remote(self.selected_client());
     }
 
     /// True when the page changed.

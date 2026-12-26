@@ -178,6 +178,9 @@ fn every_page_fits_its_text_under_every_interface() {
         let logins = super::Logins { enabled: true, port: 63389, running: true };
         super::show_logins(&mut managed, Some(logins), Some("192.168.100.200"));
         forms.push(("Remote Desktop, managed".into(), managed));
+        let served = system::serving(vec![system::client()]);
+        let served = remote_desktop(Area::MIN, Some(&served), true, None);
+        forms.push(("Remote Desktop, a client".into(), served));
         let side = with(&Settings {
             interface: i.name().into(),
             taskbar_position: "right".into(),
@@ -1278,7 +1281,10 @@ fn the_remote_desktop_page_says_how_clients_sign_in() {
     };
     assert_eq!(
         note(&remote_desktop(Area::MIN, None, false, None)).as_deref(),
-        Some("Clients sign in with TLS security and your login password.")
+        Some(
+            "Clients sign in with TLS security and your login password.\n\
+             On public networks anyone can try: use a VPN."
+        )
     );
     let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
     assert_eq!(note(&managed), None, "the login manager's page names the Remote Desktop password");

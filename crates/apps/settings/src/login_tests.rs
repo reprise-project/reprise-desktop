@@ -129,7 +129,7 @@ fn the_login_manager_page_reads_the_machine_settings() {
     assert_eq!(combo_text(page, "login_autologin"), "anna");
     assert_eq!(page.checked("login_remote"), Some(true));
     assert_eq!(page.spin("login_port").unwrap().value(), 3390);
-    assert_eq!(lines(page, "login_group_note"), ["Members of the group rdp can log on remotely."]);
+    assert_eq!(lines(page, "login_group_note")[0], "Members of the group rdp can log on.");
     assert_eq!(page.spin("login_sessions").unwrap().value(), 3);
     assert_eq!(combo_text(page, "login_end_after"), "4 hours");
     assert_eq!(pages::print_text(page, "login_fingerprint"), "3F:9A:01");
@@ -355,7 +355,10 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     assert_eq!(page.spin("login_port").unwrap().value(), 3389);
     assert_eq!(
         lines(page, "login_group_note"),
-        ["User Accounts > Properties sets who can log on remotely."],
+        [
+            "User Accounts > Properties sets who can log on.",
+            "On public networks anyone can try: use a VPN."
+        ],
         "Reprise's own group"
     );
     assert_eq!(page.spin("login_sessions").unwrap().value(), 8);

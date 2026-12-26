@@ -367,7 +367,7 @@ pub fn show_login(
         true => tr!("pages-login-group-accounts"),
         false => tr!("pages-login-group-note", group = r.group.to_string()),
     };
-    page.set_lines(LOGIN_GROUP_NOTE, &[note]);
+    page.set_lines(LOGIN_GROUP_NOTE, &[note, tr!("pages-remote-advice")]);
     set_updown(page, LOGIN_SESSIONS, r.max_sessions);
     let ends = end_rows(c);
     let end = ends.iter().position(|e| e.0 == r.end_disconnected_after_min).unwrap_or(0);
