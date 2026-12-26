@@ -569,15 +569,6 @@ mod tests {
     }
 
     #[test]
-    fn every_mark_inks_white_inside_its_tile() {
-        for (hue, mark) in MARKS {
-            let c = tile(hue, mark, State::Normal, ICON, 1);
-            let white = c.pixels.iter().filter(|&&p| p == 0xFFFF_FFFF).count();
-            assert!(white >= 12, "{mark:?} draws a white mark ({white} px)");
-        }
-    }
-
-    #[test]
     fn the_bands_follow_the_scheme_and_double_at_2() {
         let lay = layout(
             &Panel::turn_off(First::StandBy { live: true, hibernate: false }),

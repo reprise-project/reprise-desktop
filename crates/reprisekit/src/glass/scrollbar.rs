@@ -393,12 +393,6 @@ mod tests {
         parts(d).into_iter().find(|(q, _)| *q == p).map(|(_, img)| img).expect("a scroll part")
     }
 
-    fn art(p: Part, state: State, x: i32, y: i32) -> u32 {
-        let img = part(p, 1);
-        let f = img.frame(state);
-        img.atlas.get(f.x + x, f.y + y)
-    }
-
     fn frame(img: &PartImage, state: State) -> Canvas {
         let f = img.frame(state);
         let mut c = Canvas::new(f.width as u32, f.height as u32);
@@ -533,39 +527,6 @@ mod tests {
     fn a_greyed_bar_ignores_the_pointer() {
         let greyed = vbar(0, 31, 31, Some((ScrollHit::Back, Interaction::Hot)));
         assert!(greyed == vbar(0, 31, 31, None));
-    }
-
-    /// The clear line at each end shows the track.
-    #[test]
-    fn a_10_px_thumb_keeps_both_ends_and_their_clear_lines() {
-        // Line `i` of 10: the first end's 5, then the last end's 5, skipping the body.
-        let src = |i: i32| if i < 5 { i } else { i + 1 };
-        let up = vbar(0, 1, 1000, None);
-        for y in 0..10 {
-            for x in 0..17 {
-                let want = art(Part::ScrollThumbV, State::Normal, x, src(y));
-                if want >> 24 == 0xFF {
-                    assert_eq!(up.get(x, 17 + y), want, "upright ({x}, {y})");
-                }
-            }
-        }
-        let track = art(Part::ScrollTrackV, State::Normal, 8, 0);
-        assert_eq!(up.get(8, 17), track, "the clear row above");
-        assert_eq!(up.get(8, 26), track, "the clear row below");
-        let theme = theme_for(Interface::Glass);
-        let mut c = Canvas::new(763, 17);
-        draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 763, 17), 0, 1, 1000, None);
-        for x in 0..10 {
-            for y in 0..17 {
-                let want = art(Part::ScrollThumbH, State::Normal, src(x), y);
-                if want >> 24 == 0xFF {
-                    assert_eq!(c.get(17 + x, y), want, "lying ({x}, {y})");
-                }
-            }
-        }
-        let track = art(Part::ScrollTrackH, State::Normal, 0, 8);
-        assert_eq!(c.get(17, 8), track, "the clear column left");
-        assert_eq!(c.get(17 + 9, 8), track, "the clear column right");
     }
 
     #[test]

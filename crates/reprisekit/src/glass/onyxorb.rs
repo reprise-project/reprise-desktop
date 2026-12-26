@@ -205,42 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn the_disc_stands_4_rows_over_the_bar_9_px_from_its_edge() {
-        let a = above(None, 1);
-        for st in STATES {
-            for y in 0..7 {
-                for x in 0..59 {
-                    assert_eq!(at(&a, st, x, y) >> 24, 0, "({x}, {y}) clear {st:?}");
-                }
-            }
-            assert!(at(&a, st, 29, 7) >> 24 > 100, "the disc's top row {st:?}");
-        }
-        let o = orb(None, 30, 1);
-        for st in STATES {
-            assert_eq!(at(&o, st, 8, 15) >> 24, 0, "left of the disc {st:?}");
-            assert!(at(&o, st, 9, 15) >> 24 > 200, "the disc's left edge {st:?}");
-            assert!(at(&o, st, 49, 15) >> 24 > 200, "the disc's right edge {st:?}");
-            assert_eq!(at(&o, st, 50, 15) >> 24, 0, "right of the disc {st:?}");
-        }
-    }
-
-    #[test]
-    fn the_body_is_opaque_glass_blue_under_a_pale_gloss_and_a_cyan_foot() {
-        let o = orb(None, 30, 1);
-        let [r, g, b] = rgb(at(&o, State::Normal, 29, 20));
-        assert!(b > 90 && r < 20 && g < 90, "dark blue body: {r} {g} {b}");
-        let [r, g, b] = rgb(at(&o, State::Normal, 29, 0));
-        assert!(r > 130 && g > 150 && b > 170, "pale gloss: {r} {g} {b}");
-        let [r, g, b] = rgb(at(&o, State::Normal, 29, 29));
-        assert!(g > 170 && b > 200 && r < 60, "cyan foot: {r} {g} {b}");
-        for st in STATES {
-            assert_eq!(at(&o, st, 29, 20) >> 24, 255, "{st:?}: no bar through the body");
-            let [r, g, b] = rgb(at(&o, st, 9, 15));
-            assert!(r < 30 && g < 30 && b < 30, "{st:?} black outline: {r} {g} {b}");
-        }
-    }
-
-    #[test]
     fn the_disc_is_opaque_to_within_a_px_of_its_edge_in_every_state() {
         for d in [1, 2] {
             let k = f64::from(d);

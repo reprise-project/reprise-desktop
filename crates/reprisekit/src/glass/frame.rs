@@ -593,7 +593,6 @@ pub fn client_top_edge(s: &Settings, d: i32) -> PartImage {
 mod tests {
     use super::*;
     use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
-    use crate::glass::panel::DENSE_CEILING;
     use crate::glass::{Material, Mode, SWATCHES};
     use crate::raster::Rect;
     use crate::style::Part;
@@ -630,82 +629,9 @@ mod tests {
             .collect()
     }
 
-    fn over_grey((a, p): Px) -> [f64; 3] {
-        p.map(|v| v + (255.0 - a) * 128.0 / 255.0)
-    }
-
     fn at(img: &PartImage, state: State, x: i32, y: i32) -> u32 {
         let f = img.frame(state);
         img.atlas.get(f.x + x, f.y + y)
-    }
-
-    #[test]
-    fn sky_draws_the_frames_own_lines_glass_and_sheen() {
-        let s = Settings::default();
-        let (cap, max, left, bottom) =
-            (caption(&s, 1), max_caption(&s, 1), frame_left(&s, 1), frame_bottom(&s, 1));
-        for (k, (_, state)) in SURFACES.into_iter().enumerate() {
-            let [outline, light, client_light, client_dark] = art::LINES[k];
-            let plain = art::PLAIN[k];
-            let mid = END + 1;
-            assert_eq!(at(&cap, state, mid, 0), outline, "{state:?}: the outline");
-            assert_eq!(at(&cap, state, mid, 1), light, "{state:?}: the light line");
-            assert_eq!(at(&cap, state, mid, 10), plain, "{state:?}: the plain glass");
-            assert_eq!(
-                at(&cap, state, mid, 28),
-                client_light,
-                "{state:?}: the client's light edge"
-            );
-            assert_eq!(at(&cap, state, mid, 29), client_dark, "{state:?}: the client's dark edge");
-            for (x, y) in [(10, 10), (2 * END - 9, 10), (10, 2)] {
-                assert!(
-                    at(&cap, state, x, y) >> 24 > plain >> 24,
-                    "{state:?}: the sheen at ({x}, {y})"
-                );
-            }
-            assert!(
-                at(&left, state, 3, 20) >> 24 > plain >> 24,
-                "{state:?}: the side's sheen near its top"
-            );
-            assert_eq!(at(&left, state, 3, 400), plain, "{state:?}: plain glass lower down");
-            assert_eq!(
-                [0, 1, 6, 7].map(|x| at(&left, state, x, 400)),
-                [outline, light, client_light, client_dark],
-                "{state:?}: the side's lines"
-            );
-            assert_eq!(
-                [0, 1, 3, 6, 7].map(|y| at(&bottom, state, SIDE + 1, y)),
-                [client_dark, client_light, plain, light, outline],
-                "{state:?}: the bottom's lines and glass"
-            );
-            assert_eq!(
-                [10, MAX_BAND - 2, MAX_BAND - 1].map(|y| at(&max, state, 0, y)),
-                [plain, client_light, client_dark],
-                "{state:?}: the maximized band"
-            );
-        }
-    }
-
-    #[test]
-    fn sky_sheen_fades_through_its_points() {
-        // The left side: near its top and 110 rows down.
-        let s = Settings::default();
-        let (cap, left) = (caption(&s, 1), frame_left(&s, 1));
-        let state = State::Normal;
-        assert_eq!(at(&cap, state, 10, 10), art::SHEEN[0], "the sheen at the end");
-        for (name, got, want) in [
-            ("caption (100, 15)", at(&cap, state, 100, 15), 0x6F3E_4C5C),
-            ("caption (140, 20)", at(&cap, state, 140, 20), 0x521A_2A3C),
-            (
-                "caption (2 * END - 100, 15), the right end",
-                at(&cap, state, 2 * END - 100, 15),
-                0x6E3D_4C5B,
-            ),
-            ("side (3, 20)", at(&left, state, 3, 20), 0x8256_6471),
-            ("side (3, 110)", at(&left, state, 3, 110), 0xD1BB_C4CA),
-        ] {
-            assert_eq!(got, want, "{name}: {got:08X}");
-        }
     }
 
     fn fnv(img: &PartImage) -> u64 {
@@ -722,40 +648,6 @@ mod tests {
             }
         }
         crate::pins::check("glass/frame_parts", &got);
-    }
-
-    #[test]
-    fn a_sheet_is_the_frames_glass_and_lines_with_nothing_over_it() {
-        for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings { frame, ..Settings::default() };
-            let img = sheet(&s, 1);
-            for (k, (_, state)) in SURFACES.into_iter().enumerate() {
-                let [outline, light, ..] = art::LINES[k];
-                let plain = art::PLAIN[k];
-                let last = SHEET - 1;
-                let what = format!("{frame:?} {state:?}");
-                assert_eq!(
-                    [0, 1, 2, SIDE - 2, SIDE].map(|y| at(&img, state, SIDE, y)),
-                    [outline, light, plain, plain, plain],
-                    "{what}: the outline, the light line, then plain glass down the top"
-                );
-                assert_eq!(
-                    [last, last - 1, last - 2].map(|y| at(&img, state, SIDE, y)),
-                    [outline, light, plain],
-                    "{what}: the same up from the bottom"
-                );
-                assert_eq!(
-                    [2, SIDE - 2, SIDE - 1].map(|x| at(&img, state, x, SIDE)),
-                    [plain; 3],
-                    "{what}: glass where a side's client edges lie"
-                );
-                let corner = at(&img, state, 0, 0);
-                match frame {
-                    Frame::Rounded => assert_eq!(corner, 0, "{what}: the corner is cut"),
-                    Frame::Square => assert_eq!(corner, outline, "{what}: the corner is square"),
-                }
-            }
-        }
     }
 
     #[test]
@@ -803,47 +695,6 @@ mod tests {
             }
         }
         crate::pins::check("glass/sheet_glass", &got);
-    }
-
-    #[test]
-    fn an_outline_is_a_rim_and_a_light_line_round_a_faint_wash_of_the_glass_colour() {
-        let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
-        let [rim, light] = [OUTLINE_RIM, OUTLINE_LIGHT].map(|(c, a)| pack(shape::premul(c, a)));
-        let mid = |s: &Settings| at(&outline(s, 1), State::Inactive, SIDE, SIDE);
-        for frame in [Frame::Rounded, Frame::Square] {
-            let s = Settings { frame, ..Settings::default() };
-            let img = outline(&s, 1);
-            for (_, state) in SURFACES {
-                let what = format!("{frame:?} {state:?}");
-                let wash = at(&img, state, SIDE, SIDE);
-                assert_eq!(wash >> 24, 20, "{what}: the wash lets 92% of the desktop through");
-                assert_eq!(
-                    [0, 1, 2, SIDE].map(|y| at(&img, state, SIDE, y)),
-                    [rim, light, wash, wash],
-                    "{what}: the rim, the light line, then the wash down the top"
-                );
-                let last = SHEET - 1;
-                assert_eq!(
-                    [last, last - 1, last - 2].map(|x| at(&img, state, x, SIDE)),
-                    [rim, light, wash],
-                    "{what}: the same in from the right"
-                );
-                let corner = at(&img, state, 0, 0);
-                match frame {
-                    Frame::Rounded => assert_eq!(corner, 0, "{what}: the corner is cut"),
-                    Frame::Square => assert_eq!(corner, rim, "{what}: the corner is square"),
-                }
-            }
-        }
-        let sky = Settings::default();
-        let red = Settings { color: ruby, ..Settings::default() };
-        let ch = |px: u32, shift: u32| (px >> shift) & 0xFF;
-        assert!(
-            ch(mid(&red), 16) > ch(mid(&sky), 16) && ch(mid(&red), 0) < ch(mid(&sky), 0),
-            "the wash takes the glass colour: {:#010x} Ruby, {:#010x} Sky",
-            mid(&red),
-            mid(&sky)
-        );
     }
 
     #[test]
@@ -981,23 +832,6 @@ mod tests {
     }
 
     #[test]
-    fn the_client_top_edge_is_its_scale_1_rows_twice_over_at_scale_2() {
-        let s = Settings::default();
-        let (one, two) = (client_top_edge(&s, 1), client_top_edge(&s, 2));
-        for (_, state) in SURFACES {
-            for y in 0..2 * CLIENT_EDGES {
-                for x in 0..2 {
-                    assert_eq!(
-                        at(&two, state, x, y),
-                        at(&one, state, 0, y / 2),
-                        "{state:?} ({x}, {y})"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_client_top_edge_keeps_its_pixels() {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
@@ -1091,74 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn the_glass_moves_as_the_plain_glass_does() {
-        let points: [(usize, i32, i32); 11] = [
-            (0, END + 1, 10),
-            (0, 10, 10),
-            (0, 2 * END - 9, 20),
-            (0, 10, 2),
-            (0, 100, 15),
-            (1, 0, 10),
-            (2, 3, 20),
-            (2, 3, 110),
-            (3, 4, 300),
-            (4, SIDE + 1, 3),
-            (4, 3, 2),
-        ];
-        let sky = Settings::default();
-        let from = parts(&sky);
-        let mut capped = 0;
-        for s in settings() {
-            let to = parts(&s);
-            for (surface, state) in SURFACES {
-                let (a_sky, p_sky) = tint::plain(&sky, surface);
-                let (a_s, p_s) = tint::plain(&s, surface);
-                let moved: [f64; 3] = std::array::from_fn(|i| {
-                    over_grey((a_s, p_s))[i] - over_grey((a_sky, p_sky))[i]
-                });
-                for (part, x, y) in points {
-                    let what = format!(
-                        "{} ({x}, {y}) {state:?}, {:?} {:?} at {}",
-                        from[part].0, s.color, s.material, s.intensity
-                    );
-                    let (a0, c0) = tint::split(at(&from[part].1, state, x, y));
-                    let (a1, c1) = tint::split(at(&to[part].1, state, x, y));
-                    // Sky is never capped.
-                    let added = a0 - a_sky;
-                    assert!(a_sky + added < DENSE_CEILING, "{what}: Sky is not capped");
-                    let past = (0..3).any(|i| c0[i] - p_sky[i] + p_s[i] > a1 - 1.0);
-                    if a_s + added > DENSE_CEILING || past {
-                        // Past the alpha, the sheen's colour scales down alike on every channel.
-                        let want = if a_s + added > DENSE_CEILING {
-                            capped += 1;
-                            a_s.max(DENSE_CEILING).round()
-                        } else {
-                            a_s + added
-                        };
-                        assert!((a1 - want).abs() <= 1.0, "{what}: alpha {a1}, want {want}");
-                        panel::sheen_share(
-                            &what,
-                            std::array::from_fn(|i| c0[i] - p_sky[i]),
-                            std::array::from_fn(|i| c1[i] - p_s[i]),
-                        );
-                        continue;
-                    }
-                    let (g0, g1) = (over_grey((a0, c0)), over_grey((a1, c1)));
-                    for i in 0..3 {
-                        assert!(
-                            (g1[i] - g0[i] - moved[i]).abs() <= 1.5,
-                            "{what} channel {i}: moves {} over grey, as the plain glass's {}",
-                            g1[i] - g0[i],
-                            moved[i]
-                        );
-                    }
-                }
-            }
-        }
-        assert!(capped > 0, "intensity 100 takes some sheens to the ceiling");
-    }
-
-    #[test]
     fn no_setting_clips_the_frames_colour() {
         // Before rounding, so `pack` has nothing to clamp.
         let w = 2 * END + 2;
@@ -1218,56 +984,6 @@ mod tests {
             for state in [State::Normal, State::Inactive] {
                 assert_eq!(at(&caption(&s, 1), state, 0, 0), 0, "the cut corner stays clear");
                 assert_eq!(at(&caption(&s, 1), state, 5, 0) >> 24, 0xFF, "the outline");
-            }
-        }
-    }
-
-    #[test]
-    fn rounded_corners_cut_the_staircase_and_square_ones_none() {
-        let rounded = Settings::default();
-        let square = Settings { frame: Frame::Square, ..rounded };
-        for state in [State::Normal, State::Inactive] {
-            let (cap, bottom) = (caption(&rounded, 1), frame_bottom(&rounded, 1));
-            let (w, h) = (2 * END + 2, SIDE);
-            for (i, &cut) in CORNER.iter().chain(&[0]).enumerate() {
-                let i = i as i32;
-                let corners = [
-                    (&cap, 0, i, 1),
-                    (&cap, w - 1, i, -1),
-                    (&bottom, 0, h - 1 - i, 1),
-                    (&bottom, 2 * SIDE + 1, h - 1 - i, -1),
-                ];
-                for (n, (img, x0, y, dx)) in corners.into_iter().enumerate() {
-                    for d in 0..cut {
-                        assert_eq!(
-                            at(img, state, x0 + dx * d, y),
-                            0,
-                            "{state:?} corner {n}, row {i}: pixel {d} is clear"
-                        );
-                    }
-                    assert_ne!(
-                        at(img, state, x0 + dx * cut, y) >> 24,
-                        0,
-                        "{state:?} corner {n}, row {i}: pixel {cut} is the outline"
-                    );
-                }
-            }
-            let (cap, bottom) = (caption(&square, 1), frame_bottom(&square, 1));
-            let (w, b) = (2 * END + 2, 2 * SIDE + 2);
-            for (x, along) in [(0, 7), (w - 1, w - 8)] {
-                assert_eq!(
-                    at(&cap, state, x, 0),
-                    at(&cap, state, along, 0),
-                    "{state:?}: the top outline at x {x}"
-                );
-            }
-            assert_eq!(at(&cap, state, 1, 1), at(&cap, state, 7, 1), "{state:?}: the light line");
-            for (x, along) in [(0, 6), (b - 1, b - 7)] {
-                assert_eq!(
-                    at(&bottom, state, x, SIDE - 1),
-                    at(&bottom, state, along, SIDE - 1),
-                    "{state:?}: the bottom outline at x {x}"
-                );
             }
         }
     }

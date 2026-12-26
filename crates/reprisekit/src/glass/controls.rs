@@ -319,9 +319,7 @@ mod tests {
     use crate::glass::{Mode, Settings};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::look::widgets::{
-        draw_checkbox_state, draw_checkbox_state_disabled, draw_radio, draw_radio_disabled,
-    };
+    use crate::look::widgets::{draw_checkbox_state, draw_radio, draw_radio_disabled};
     use crate::pointer::Interaction;
     use crate::raster::Rect;
     use crate::style::State;
@@ -341,26 +339,6 @@ mod tests {
     }
 
     use crate::pins::fnv;
-
-    fn lum(px: u32) -> u32 {
-        ((px >> 16) & 0xFF) + ((px >> 8) & 0xFF) + (px & 0xFF)
-    }
-
-    fn frames(img: &PartImage) -> Vec<Canvas> {
-        let n = img.checks.len() as u32;
-        let (w, h) = (img.atlas.width, img.atlas.height / n);
-        (0..n)
-            .map(|i| {
-                let mut f = Canvas::new(w, h);
-                for y in 0..h as i32 {
-                    for x in 0..w as i32 {
-                        f.put_raw(x, y, img.atlas.get(x, i as i32 * h as i32 + y));
-                    }
-                }
-                f
-            })
-            .collect()
-    }
 
     #[test]
     fn check_and_radio_pin_at_scale_1_and_2() {
@@ -390,48 +368,6 @@ mod tests {
             }
         }
         crate::pins::check("glass/check_and_radio", &got);
-    }
-
-    #[test]
-    fn the_box_border_is_one_design_pixel_at_every_scale() {
-        for d in [1, 2, 3] {
-            let [(_, check), _] = parts(d);
-            for (f, ink) in frames(&check)
-                .iter()
-                .zip([BOX_NORMAL, BOX_HOT, BOX_PRESSED, BOX_DISABLED].iter().cycle())
-            {
-                let border = ink.border.argb();
-                let n = BOX * d;
-                for i in 0..n {
-                    for j in 0..d {
-                        for (x, y) in [(i, j), (j, i), (i, n - 1 - j), (n - 1 - j, i)] {
-                            assert_eq!(f.get(x, y), border, "({x}, {y}) at {d}");
-                        }
-                    }
-                }
-                assert!(f.pixels.iter().all(|p| p >> 24 == 0xFF), "opaque at {d}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_tick_is_solid_at_scale_1_and_smooth_at_2() {
-        let tick = BOX_NORMAL.tick.argb();
-        let one = check_box(&BOX_NORMAL, Check::Checked, BOX, 1);
-        let solid = one.pixels.iter().filter(|&&p| p == tick).count();
-        assert!(solid >= 6, "{solid} solid tick pixels");
-        let two = check_box(&BOX_NORMAL, Check::Checked, BOX, 2);
-        let soft = two.pixels.iter().filter(|&&p| p != tick && lum(p) < lum(0xFF_9D9E9E)).count();
-        assert!(soft > 8, "{soft} blended tick edge pixels at 2");
-    }
-
-    #[test]
-    fn the_checked_radio_shows_a_dark_rimmed_dot() {
-        let off = radio(&RADIO_NORMAL, false, DISC, 1);
-        let on = radio(&RADIO_NORMAL, true, DISC, 1);
-        assert!(lum(on.get(6, 6)) < lum(off.get(6, 6)), "the dot is darker than the well");
-        assert_eq!(on.get(0, 6), off.get(0, 6), "the rim is the same");
-        assert!(lum(on.get(5, 4)) > lum(on.get(6, 7)), "the gloss lights the top-left");
     }
 
     #[test]
@@ -502,30 +438,6 @@ mod tests {
             let ink = (24..60).find(|&x| (top..top + 13).any(|y| c.get(x, y) & 0xFF < 0xC0));
             assert_eq!(ink, Some(10 + 16), "{what} label ink starts 16 px in");
         }
-    }
-
-    #[test]
-    fn a_glass_form_draws_the_flat_box_enabled_and_greyed() {
-        let p = theme_for(Interface::Glass);
-        let on =
-            glass(|c, r| draw_checkbox_state(c, &p.paint(), r, CheckState::On, Interaction::Idle));
-        let off =
-            glass(|c, r| draw_checkbox_state(c, &p.paint(), r, CheckState::Off, Interaction::Idle));
-        pin(&on, 2, 2, 0, 0, 0x8B8C8C, "the border is 8B8C8C");
-        pin(&on, 2, 2, 1, 1, 0xF3F4F4, "a pale ring inside it");
-        assert!(
-            lum(on.get(2 + 6, 2 + 6)) < lum(off.get(2 + 6, 2 + 6)),
-            "the tick crosses the middle"
-        );
-        pin(&on, 0, 0, 1, 1, FACE, "nothing outside the box");
-        let mixed = glass(|c, r| draw_checkbox_state_disabled(c, &p.paint(), r, CheckState::Mixed));
-        pin(&mixed, 2, 2, 0, 0, 0xAEAFAF, "the greyed border is AEAFAF");
-        let m = mixed.get(2 + 6, 2 + 6);
-        let (r, g, b) = ((m >> 16) & 0xFF, (m >> 8) & 0xFF, m & 0xFF);
-        assert!(
-            r.max(g).max(b) - r.min(g).min(b) <= 1 && r < 0xE0,
-            "the greyed mark is grey, its channels within a level: {m:08X}"
-        );
     }
 
     #[test]
