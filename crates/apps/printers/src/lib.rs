@@ -491,8 +491,8 @@ impl PrintersApp {
     }
 
     fn search(&self, out: Option<addwiz::Outcome>) {
-        if let Some(addwiz::Outcome::Search { prompt }) = out {
-            self.send(Cmd::Devices { prompt });
+        if let Some(addwiz::Outcome::Search) = out {
+            self.send(Cmd::Devices { prompt: true });
         }
     }
 
@@ -865,8 +865,8 @@ impl PrintersApp {
         match out {
             addwiz::Outcome::None => Reply::none(),
             addwiz::Outcome::Redraw => Reply::redraw(),
-            addwiz::Outcome::Search { prompt } => {
-                self.send(Cmd::Devices { prompt });
+            addwiz::Outcome::Search => {
+                self.send(Cmd::Devices { prompt: true });
                 Reply::redraw()
             }
             addwiz::Outcome::Drivers => {

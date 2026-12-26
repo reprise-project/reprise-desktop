@@ -52,10 +52,7 @@ pub enum Step {
 pub enum Outcome {
     None,
     Redraw,
-    /// `prompt` lets a search cupsd refuses ask for an administrator's password.
-    Search {
-        prompt: bool,
-    },
+    Search,
     Drivers,
     HaveDisk,
     Add {
@@ -609,7 +606,7 @@ impl AddWizard {
             self.local = None;
         }
         self.show_found();
-        if fallback { Outcome::Search { prompt: true } } else { Outcome::Redraw }
+        if fallback { Outcome::Search } else { Outcome::Redraw }
     }
 
     /// The pick stays on its printer in the list as it is, but never moves from an encrypted
@@ -825,7 +822,7 @@ impl AddWizard {
             wizard::Event::Page(form::Event::Pressed(AGAIN)) => {
                 self.local = None;
                 self.show_found();
-                Outcome::Search { prompt: true }
+                Outcome::Search
             }
             wizard::Event::Page(form::Event::Pressed(DISK)) => Outcome::HaveDisk,
             wizard::Event::Page(form::Event::Changed(id)) => self.read(id),
@@ -1376,7 +1373,7 @@ mod tests {
             assert_eq!(outcomes, [Outcome::Redraw, Outcome::Redraw], "no search on open");
             assert_eq!(status(&w), "Press Search Again to look for printers.");
             assert!(w.page.form.item(AGAIN).expect("Search Again").shield);
-            assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
+            assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search);
         }
     }
 
@@ -1385,14 +1382,14 @@ mod tests {
         let s = snap();
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Redraw);
-        assert_eq!(w.network_in(None), Outcome::Search { prompt: true });
+        assert_eq!(w.network_in(None), Outcome::Search);
         assert_eq!(status(&w), "Searching for printers...");
         assert_eq!(w.devices_in(Ok(found())), Outcome::Redraw);
         assert_eq!(status(&w), "2 printers were found.");
 
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.network_in(None), Outcome::Redraw);
-        assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Search { prompt: true });
+        assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Search);
 
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.network_in(None), Outcome::Redraw);
@@ -1406,7 +1403,7 @@ mod tests {
             Outcome::Redraw,
             "a dismissed prompt is not asked again"
         );
-        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
+        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search);
     }
 
     #[test]
@@ -1415,7 +1412,7 @@ mod tests {
         let mut w = AddWizard::new(&s, None);
         w.network_in(Some(vec![network("Lab")]));
         w.devices_in(Err(cups::Error::Denied));
-        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search { prompt: true });
+        assert_eq!(w.event(form::Event::Pressed(AGAIN), &s), Outcome::Search);
         assert_eq!(status(&w), "Searching for printers...");
         assert_eq!(w.devices.len(), 1, "the network list stays while cupsd searches");
         assert_eq!(w.devices_in(Err(cups::Error::Dismissed)), Outcome::Redraw);

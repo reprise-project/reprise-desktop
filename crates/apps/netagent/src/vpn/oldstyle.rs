@@ -187,7 +187,6 @@ mod tests {
             uuid: "u-1",
             id: "Office",
             service: "org.freedesktop.NetworkManager.openconnect",
-            interactive: true,
             renew: true,
             hints: &[],
         }

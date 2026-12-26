@@ -11,8 +11,7 @@ use zbus::{DeserializeDict, ObjectPath, OwnedVariant, Type};
 
 /// Remembered Allows: the app id maps to `yes` and the devices allowed (see [`grant`]). Reprise's
 /// own entry: xdg-desktop-portal's `usb` table takes a single word per app.
-const STORE: crate::permit::Store =
-    crate::permit::Store { table: "usb-devices", id: "usb-devices" };
+const STORE: &str = "usb-devices";
 
 const MAX_DEVICES: usize = 64;
 
@@ -421,12 +420,12 @@ mod tests {
         )])
     }
 
-    fn nothing_stored(_: crate::permit::Store, _: &str) -> zbus::Result<Option<Vec<String>>> {
+    fn nothing_stored(_: &str, _: &str) -> zbus::Result<Option<Vec<String>>> {
         Ok(None)
     }
 
     /// A store holding the Flasher's Allow to read the stick.
-    fn the_stick_stored(_: crate::permit::Store, app: &str) -> zbus::Result<Option<Vec<String>>> {
+    fn the_stick_stored(_: &str, app: &str) -> zbus::Result<Option<Vec<String>>> {
         let words = ["yes", "usb:0781/5567/SanDisk_Cruzer_Blade_4C53"];
         Ok((app == "org.example.Flasher").then(|| words.map(String::from).to_vec()))
     }

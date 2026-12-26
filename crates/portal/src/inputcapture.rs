@@ -19,8 +19,7 @@ pub const MAX_BARRIERS: usize = 64;
 
 /// Remembered Allows: the app id maps to `yes` and the devices granted (see [`grant`]), and
 /// `sandboxed` for a sandboxed app's, in table and id `input-capture`.
-const STORE: crate::permit::Store =
-    crate::permit::Store { table: "input-capture", id: "input-capture" };
+const STORE: &str = "input-capture";
 
 /// Ask for `app_id`'s consent, offering Remember when `offer_remember`, and keep an Allow with
 /// Remember. Blocking.
@@ -533,7 +532,7 @@ mod tests {
         assert_eq!(validate(&[b(1, 0, 0, 10, 0)], &[]), vec![1]);
     }
 
-    fn the_pointer_stored(_: crate::permit::Store, app: &str) -> zbus::Result<Option<Vec<String>>> {
+    fn the_pointer_stored(_: &str, app: &str) -> zbus::Result<Option<Vec<String>>> {
         Ok((app == "org.example.Share").then(|| vec!["yes".into(), "pointer".into()]))
     }
 
