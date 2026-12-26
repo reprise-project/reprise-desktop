@@ -1476,14 +1476,17 @@ impl Reversed {
         self.passed.iter_mut().flat_map(|p| std::mem::take(&mut p.again)).collect()
     }
 
-    /// The warning box, title and text, naming what the steps left where they found it, if any.
-    pub fn unmerged_box(&self) -> Option<(String, Message)> {
+    /// The warning box, title and text, naming what the steps left where they found it, if any. The
+    /// steps that wait for the drive whose loss, `error`, ended them are not named.
+    pub fn unmerged_box(&self, error: Option<&io::Error>) -> Option<(String, Message)> {
         let list = |lines: &[&str], within: &dyn Fn(&str) -> String| {
             let (shown, rest) = lines.split_at(lines.len().min(crate::ops::LeftOut::NAMED));
             let shown: Vec<_> = shown.iter().map(|line| on_a_line(line)).collect();
             (!lines.is_empty()).then(|| Message::list(&shown, rest.len()).within(within))
         };
-        let passed: Vec<&str> = self.passed.iter().map(|p| p.line.as_str()).collect();
+        let away = error.is_some_and(|e| e.kind() == io::ErrorKind::NotConnected);
+        let named = self.passed.iter().filter(|p| !away || p.again.is_empty());
+        let passed: Vec<&str> = named.map(|p| p.line.as_str()).collect();
         let what = if self.redoing { "redo" } else { "undo" };
         let passed = list(&passed, &|items| tr!("undo-part", what = what, items = items));
         let text = (self.unmerged.iter().cloned().chain(passed)).reduce(Message::then)?;
@@ -2967,7 +2970,7 @@ mod tests {
         assert_eq!(tree(&to), ["a.txt"], "the rest went back");
         assert!(from.join("sub/b.txt").exists());
         assert!(out.lost, "nothing to redo");
-        let (title, text) = out.unmerged_box().expect("a box names what stayed");
+        let (title, text) = out.unmerged_box(None).expect("a box names what stayed");
         assert_eq!(title, "Some Items Were Not Put Back");
         let kept = t.path().display();
         assert!(
@@ -3620,7 +3623,7 @@ mod tests {
         let (undo, running) = undos.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);
         assert!(error.is_none(), "{error:?}");
-        let (title, text) = reversed.unmerged_box().expect("a box");
+        let (title, text) = reversed.unmerged_box(None).expect("a box");
         assert_eq!(title, "Some Items Were Not Put Back");
         let text = format!("{text:?}");
         assert!(text.contains("2020/b.jpg") && text.contains("2020/c.jpg"));
@@ -3635,7 +3638,7 @@ mod tests {
         fs::remove_file(p("2020/b.jpg")).unwrap();
         let (undo, running) = undos.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);
-        assert!(error.is_none() && reversed.unmerged_box().is_none());
+        assert!(error.is_none() && reversed.unmerged_box(None).is_none());
         undos.put_back(undo, running, done, None, reversed).unwrap();
         assert_eq!(read("c.jpg"), "c.jpg");
         assert!(!p("2020").exists(), "its folder goes once it is empty");
@@ -3840,6 +3843,38 @@ mod tests {
                 assert_eq!(home.as_deref(), comes_back.then_some(n));
             }
         }
+    }
+
+    #[test]
+    fn an_undo_ended_by_a_pulled_out_drive_names_no_file_that_waits_for_it() {
+        let t = tempfile::tempdir().unwrap();
+        let stick = t.path().join("STICK");
+        fs::create_dir(&stick).unwrap();
+        let moves = ["a.txt", "b.txt", "c.txt"].map(|n| {
+            let to = stick.join(n);
+            fs::write(&to, n).unwrap();
+            let (from, id) = (t.path().join(n), item_id(&to));
+            Undoable::Move { from, to, id, listed: false, left: None, link: None }
+        });
+        // The first to go back finds its name taken, then the drive goes away.
+        fs::write(t.path().join("c.txt"), "another").unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        undos.push(Undoable::Batch(Some(Label::Move), moves.into()));
+        let (undo, running) = undos.take().unwrap();
+        let mut out = Reversed::default();
+        let steps = undo.run(false);
+        steps[0].reverse(None, &mut out).unwrap();
+        crate::places::PULLED.set(Some(stick));
+        let e = steps[1].reverse(None, &mut out).unwrap_err();
+        crate::places::PULLED.set(None);
+        assert!(out.unmerged_box(None).is_some() && out.unmerged_box(Some(&e)).is_none());
+
+        undos.put_back(undo, running, 1, Some(&e), out).unwrap();
+        fs::remove_file(t.path().join("c.txt")).unwrap();
+        let (undo, _running) = undos.take().unwrap();
+        let (done, error, _) = undo.reverse(None, false);
+        assert!(error.is_none() && done == 3, "{done} {error:?}");
+        assert_eq!(fs::read_to_string(t.path().join("c.txt")).unwrap(), "c.txt");
     }
 
     #[test]
