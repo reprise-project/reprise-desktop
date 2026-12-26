@@ -461,8 +461,8 @@ impl Explorer {
         let state = menus::MenuState {
             selection: 1,
             sort_photos: place.as_ref().is_some_and(pictures),
-            can_paste: repriseapp::clipboard_has_files(),
-            can_paste_image: repriseapp::clipboard_has_image(),
+            can_paste: repriseapp::clipboard().files,
+            can_paste_image: repriseapp::clipboard().image,
             pinned,
             compress: zip.and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned())),
             no_bsdtar: !reprisefs::archive::has_bsdtar(),

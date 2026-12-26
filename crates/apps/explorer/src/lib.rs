@@ -1721,8 +1721,8 @@ impl Explorer {
             no_copy: self.picked().any(|(_, it)| !place::on_disk(it)),
             no_usage: self.selected_folder().is_some()
                 && self.selected_target().is_none_or(|t| t.is_server()),
-            can_paste: repriseapp::clipboard_has_files(),
-            can_paste_image: repriseapp::clipboard_has_image(),
+            can_paste: repriseapp::clipboard().files,
+            can_paste_image: repriseapp::clipboard().image,
             can_undo: self.undo,
             can_redo: self.redo,
             folders: self.settings.folders,

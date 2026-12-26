@@ -106,7 +106,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
 
     ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    repriseapp::fake_clipboard_files_offered_here(true);
+    repriseapp::fake_clipboard(|c| c.own_files = true);
     let reply = ex.pasted(clip.clone(), &mut ctx);
     assert!(reply.cut_moved.is_empty(), "the cut stays while it restores");
     let end = ex.finish_puts(&mut ctx);
@@ -181,7 +181,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
 
     ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    repriseapp::fake_clipboard_files_offered_here(true);
+    repriseapp::fake_clipboard(|c| c.own_files = true);
     ex.pasted(clip, &mut ctx);
     ex.finish_puts(&mut ctx);
     let (_, text) =
@@ -220,7 +220,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
 
     ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    repriseapp::fake_clipboard_files_offered_here(false);
+    repriseapp::fake_clipboard(|c| c.own_files = false);
     ex.pasted(clip, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "no failure box");
