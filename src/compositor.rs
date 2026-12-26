@@ -139,8 +139,7 @@ pub struct Layers {
     pub popups: TreeId,
     /// Mini views (`miniview`), above every window.
     pub minis: TreeId,
-    /// Consent prompts (`Window::consent`), above every on-top window and mini view, and while a
-    /// prompt waits ([`crate::promptqueue`]) the password boxes and choosers too.
+    /// The prompts of [`State::in_prompts_layer`], above every on-top window and mini view.
     pub prompts: TreeId,
     pub top: TreeId,
     pub taskbar: TreeId,
