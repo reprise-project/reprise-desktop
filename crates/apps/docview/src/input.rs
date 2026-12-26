@@ -2,7 +2,7 @@
 
 use super::*;
 use menu::{KEYS, row, title};
-use repriseapp::{BTN_LEFT, KeyInput, Mods, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisekit::controls::explorerbar;
 use reprisekit::controls::imageview::{self, LINE, WHEEL_STEP};
 use reprisekit::controls::menubar::{Action, Key};
@@ -47,6 +47,9 @@ impl Viewer {
             return Reply::none();
         }
         self.alt_arm.interrupt();
+        if let Some(r) = self.context_key(&k, ctx) {
+            return r;
+        }
         if let Some(r) = self.bar_key(&k, ctx) {
             return r;
         }
@@ -239,6 +242,11 @@ impl Viewer {
         }
         match p {
             PointerInput::Press { x, y, button: BTN_LEFT, .. } => self.press(p, x, y, ctx),
+            PointerInput::Press { x, y, button: BTN_RIGHT, .. }
+                if self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y)) =>
+            {
+                self.open_context(x, y, false, ctx)
+            }
             PointerInput::Press { button, .. } => match nav_button(button) {
                 Some(Nav::Back) => self.command(title::VIEW, row::PREVIOUS, ctx),
                 Some(Nav::Forward) => self.command(title::VIEW, row::NEXT, ctx),
@@ -345,7 +353,7 @@ impl Viewer {
     }
 
     /// The drag's pick is offered as the primary selection.
-    fn drag_ended(&mut self) -> Reply {
+    pub(crate) fn drag_ended(&mut self) -> Reply {
         match self.selecting.take() {
             Some(_) => self.offer_primary(),
             None => Reply::none(),

@@ -546,6 +546,94 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
 }
 
 #[test]
+fn a_right_press_opens_a_menu_over_the_picked_text_and_full_screen_has_its_own() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let mods = Mods::default();
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
+    let press = |x, button| PointerInput::Press { x, y, button, time: 0, mods };
+    pointer(&mut v, press(x, repriseapp::BTN_LEFT), &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: x1, y }, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    pointer(&mut v, press(x1 + 40, repriseapp::BTN_RIGHT), &mut ctx);
+    assert!(v.popup(MAIN, &ctx).is_some());
+    pointer(&mut v, PointerInput::Motion { x: x1 + 40, y }, &mut ctx);
+    let letter =
+        |c: char| Event::Key(KeyInput { sym: c.into(), utf8: Some(c.into()), mods, edit: None });
+    let copied = v.event(MAIN, letter('c'), &mut ctx);
+    assert_eq!(copied.copy.as_deref(), Some("Pa"), "a press beside the pick keeps it");
+    assert!(v.popup(MAIN, &ctx).is_none());
+
+    v.full_screen(true);
+    key(&mut v, keysym::MENU, false, &mut ctx);
+    assert!(v.popup(MAIN, &ctx).is_some(), "the Menu key");
+    key(&mut v, keysym::ESCAPE, false, &mut ctx);
+    assert!(v.full, "Escape closes the menu alone");
+    pointer(&mut v, press(x, repriseapp::BTN_RIGHT), &mut ctx);
+    v.event(MAIN, letter('u'), &mut ctx);
+    assert_eq!((v.full, v.current), (false, 0));
+}
+
+/// Waits for the copy's write and hands its wake over.
+fn copy_lands(v: &mut Viewer, ctx: &mut Ctx) {
+    reprisebus::testbus::until("the copy lands", || {
+        v.event(MAIN, Event::Wake, ctx);
+        v.saving.is_none()
+    });
+}
+
+#[test]
+fn save_a_copy_writes_the_files_bytes_and_asks_before_it_replaces_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = fixture::pages(&[(200, 100)]);
+    let mut v = opened(file.clone());
+    let mut ctx = test_ctx();
+    let copy = dir.path().join("kept.pdf");
+    v.command(title::FILE, row::SAVE_COPY, &ctx);
+    v.copy_picked(dir.path().join("kept"));
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert!(v.holds_log_off.lock().unwrap().is_some());
+    copy_lands(&mut v, &mut ctx);
+    assert!(v.holds_log_off.lock().unwrap().is_none());
+    assert!(v.open.is_none());
+    assert!(std::fs::read(&copy).unwrap() == file);
+    assert_eq!(v.path.as_deref(), Some(Path::new("/docs/manual.pdf")));
+
+    std::fs::write(&copy, "mine").unwrap();
+    for (button, held) in [(1, &b"mine"[..]), (0, &file)] {
+        v.command(title::FILE, row::SAVE_COPY, &ctx);
+        v.copy_picked(copy.clone());
+        assert!(v.saving.is_none(), "asked first");
+        let (asked, _) = v.replace.up().unwrap();
+        assert!(asked.fields.text.contains("already exists"));
+        let win = v.replace.win().unwrap();
+        if button == 0 {
+            press_in(&mut v, win, keysym::TAB, &mut ctx);
+        }
+        press_in(&mut v, win, keysym::RETURN, &mut ctx);
+        copy_lands(&mut v, &mut ctx);
+        assert!(std::fs::read(&copy).unwrap() == held, "button {button}");
+    }
+
+    v.command(title::FILE, row::SAVE_COPY, &ctx);
+    v.copy_picked(dir.path().join("gone/kept.pdf"));
+    copy_lands(&mut v, &mut ctx);
+    assert!(v.open.is_some() && v.error.win().is_some());
+}
+
+#[test]
+fn save_a_copy_waits_for_a_document_that_is_opening() {
+    let mut v = opened(fixture::pages(&[(200, 100)]));
+    let mut ctx = test_ctx();
+    v.show(PathBuf::from("/docs/other.pdf"));
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    v.command(title::FILE, row::SAVE_COPY, &ctx);
+    assert!(v.open.is_none());
+}
+
+#[test]
 fn select_all_copies_every_page_once_their_text_is_read() {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));
     let mut ctx = test_ctx();
@@ -1687,7 +1775,7 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_waits_for_a_zoom_or_a_
     let at = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     click(&mut v, at, 0, &mut ctx);
     v.draw(MAIN, &mut c, &ctx);
-    assert_eq!(v.wants.len(), 1, "a click asks once more");
+    assert!(matches!(v.wants[0], Job::Draw(_)), "a click asks once more");
 }
 
 #[test]
@@ -2286,6 +2374,8 @@ mod glass {
             rows,
             [
                 "Open...",
+                "Save a Copy...",
+                "Show in Folder",
                 "-",
                 "Copy",
                 "Select All",

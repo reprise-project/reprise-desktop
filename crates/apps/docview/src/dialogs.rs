@@ -5,6 +5,11 @@ use repriseapp::filedlg::Driven;
 use repriseapp::print::Step;
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 
+/// Where a dialog starts with no document's folder and no last one.
+pub(crate) fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
 impl Viewer {
     pub(crate) fn fail(&mut self, text: &str) {
         let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
@@ -22,17 +27,17 @@ impl Viewer {
         };
         let units = repriseapp::start_forms().text;
         let dir = self.path.as_deref().and_then(Path::parent);
-        let home = || std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         self.open = Some(self.host.open_at(dir, home, fields, units));
     }
 
-    /// A typed folder opens in the dialog; a file opens in place of the document shown.
+    /// Of the Open dialog, whose file opens in place of the document shown, and Save a Copy's.
     pub(crate) fn open_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(dlg) = self.open.as_mut() else {
             return Reply::none();
         };
         match (self.host).drive(dlg, &ev, ctx) {
             Driven::Reply(r) => *r,
+            Driven::Picked(path) if dlg.mode() == DlgMode::Save => self.copy_picked(path),
             Driven::Picked(path) => {
                 self.open = None;
                 self.open_picked(path)

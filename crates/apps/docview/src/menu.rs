@@ -10,6 +10,8 @@ fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
 /// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
 pub(crate) const KEYS: &[(Accel, (usize, usize))] = &[
     (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
+    (Accel::ctrl(0x73), (title::FILE, row::SAVE_COPY)),
+    (Accel::ctrl_shift(0x73), (title::FILE, row::SAVE_COPY)),
     (Accel::ctrl(0x70), (title::FILE, row::PRINT)),
     (Accel::ctrl(0x63), (title::EDIT, row::COPY)),
     (Accel::ctrl(0x61), (title::EDIT, row::SELECT_ALL)),
@@ -38,10 +40,12 @@ pub(crate) mod title {
 
 pub(crate) mod row {
     pub const OPEN: usize = 0;
-    pub const PAGE_SETUP: usize = 2;
-    pub const PREVIEW: usize = 3;
-    pub const PRINT: usize = 4;
-    pub const EXIT: usize = 6;
+    pub const SAVE_COPY: usize = 1;
+    pub const SHOW_IN_FOLDER: usize = 2;
+    pub const PAGE_SETUP: usize = 4;
+    pub const PREVIEW: usize = 5;
+    pub const PRINT: usize = 6;
+    pub const EXIT: usize = 8;
     pub const COPY: usize = 0;
     pub const SELECT_ALL: usize = 1;
     pub const FIND: usize = 3;
@@ -73,6 +77,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
             tr!("menu-file"),
             vec![
                 accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
+                accel::item(&tr!("menu-save-copy"), KEYS, (title::FILE, row::SAVE_COPY)),
+                mi(&tr!("menu-show-in-folder"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-page-setup"), None),
                 mi(&tr!("menu-print-preview"), None),
@@ -146,6 +152,11 @@ impl Viewer {
         let n = self.page_count();
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
+            (title::FILE, row::SAVE_COPY) => self.save_copy_dialog(),
+            (title::FILE, row::SHOW_IN_FOLDER) => {
+                let spawn = self.path.iter().map(|p| reprisefs::apps::open_location_argv(p));
+                return Reply { spawn: spawn.collect(), ..Reply::none() };
+            }
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
@@ -184,7 +195,7 @@ impl Viewer {
             (title::VIEW, row::TWO_PAGES) => self.toggle_spread(ctx),
             (title::VIEW, row::ROTATE_LEFT) => self.rotate(false, ctx),
             (title::VIEW, row::ROTATE_RIGHT) => self.rotate(true, ctx),
-            (title::VIEW, row::FULL_SCREEN) => return self.full_screen(true),
+            (title::VIEW, row::FULL_SCREEN) => return self.full_screen(!self.full),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
             (title::HELP, row::ABOUT) => {
                 (self.about).open(
@@ -209,6 +220,9 @@ impl Viewer {
             (self.current < across, (self.current / across + 1) * across >= n);
         let (zoom_in, zoom_out) = self.zoom_room();
         let live = [
+            // One that opens meanwhile would take its place behind the dialog.
+            (title::FILE, row::SAVE_COPY, shown && self.opening.is_none()),
+            (title::FILE, row::SHOW_IN_FOLDER, shown),
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
             (title::EDIT, row::COPY, picked),

@@ -111,7 +111,7 @@ impl Viewer {
     /// The status bar's texts: what runs, else the current page of the count, and the zoom.
     pub(crate) fn status_texts(&mut self, ctx: &Ctx) -> [String; 2] {
         let n = self.page_count();
-        let runs = self.opening_text().or_else(|| self.text_job());
+        let runs = self.saving_text().or_else(|| self.opening_text()).or_else(|| self.text_job());
         let Some(ratio) = self.ratio(ctx) else {
             return [runs.unwrap_or_default(), String::new()];
         };

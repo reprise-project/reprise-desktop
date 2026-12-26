@@ -7,6 +7,8 @@ window-title = { $name } - Document Viewer
 ## The menu bar
 menu-file = &File
 menu-open = &Open...
+menu-save-copy = Save a &Copy...
+menu-show-in-folder = Show in &Folder
 menu-page-setup = Page Set&up...
 menu-print-preview = Print Pre&view...
 menu-print = &Print...
@@ -82,6 +84,11 @@ open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pdf = PDF Documents (*.pdf)
 
+## File > Save a Copy
+title-save-copy = Save a Copy
+save-button = &Save
+save-failed = Cannot save { $name }: { $error }
+
 ## The password box of a protected document
 password-title = Password Needed
 password-label = &Password:
@@ -91,6 +98,7 @@ title-about = About Document Viewer
 
 ## The page area and the status bar
 opening = Opening { $name }...
+saving = Saving { $name }...
 searching = Searching page { $page } of { $count }... Esc stops it.
 copying = Copying the text of page { $page } of { $count }...
 no-document = No document is open.

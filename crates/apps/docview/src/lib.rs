@@ -19,6 +19,7 @@ mod place;
 mod print;
 pub mod proto;
 pub mod render;
+mod savecopy;
 mod select;
 mod sidebar;
 mod text;
@@ -40,12 +41,13 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use client::{DEADLINES, OpenError, PageError, Program};
 use menu::menus;
 use proto::{Ask, Entry, Password};
 use repriseapp::about::AboutBox;
+use repriseapp::asks::Asks;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
@@ -81,7 +83,9 @@ pub const PROGRAM: &str = "reprise-docview";
 
 const DESKTOP: &str = "reprise-docview.desktop";
 
+/// Open and Save a Copy.
 const OPEN: WinId = WinId::named("open");
+const REPLACE: WinId = WinId::named("replace");
 const FIND: WinId = WinId::named("find");
 const PASSWORD: WinId = WinId::named("password");
 
@@ -240,6 +244,11 @@ struct Viewer {
     alt_arm: AltArm,
     error: NoticeBox,
     open: Option<FileDlg>,
+    /// Whether Save a Copy may replace the file of this name.
+    replace: Asks<PathBuf>,
+    saving: Option<savecopy::Saving>,
+    /// Why log off waits, for the bus thread.
+    holds_log_off: Arc<Mutex<Option<String>>>,
     host: Host,
     about: AboutBox,
     recent: Recent,
@@ -318,6 +327,9 @@ impl Viewer {
             alt_arm: AltArm::default(),
             error: NoticeBox::default(),
             open: None,
+            replace: Asks::new(REPLACE),
+            saving: None,
+            holds_log_off: Arc::default(),
             host: Host::default(),
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
@@ -576,8 +588,9 @@ impl App for Viewer {
             ));
         }
         if let Some(d) = &self.open {
-            kids.push(Child::resizable(OPEN, tr!("title-open"), d.client()));
+            kids.push(Child::resizable(OPEN, d.title().into(), d.client()));
         }
+        kids.extend(self.replace.child(ctx));
         kids.extend(self.about.child(ctx));
         kids.extend(self.password_child(ctx));
         kids
@@ -590,18 +603,26 @@ impl App for Viewer {
         if win == MAIN {
             self.fit_field(ctx);
         }
-        let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
+        if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {
+            return Reply::none();
+        }
+        let woke = win == MAIN && matches!(ev, Event::Wake);
+        let printed = woke && self.printing.wake();
+        let saved = woke.then(|| self.copy_woke()).flatten();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.error.owns(w) => self.error.event(w, &ev, &ctx.text, &ctx.forms()),
+            w if self.replace.owns(w) => self.replace_event(w, &ev, ctx),
             w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             OPEN => self.open_event(ev, ctx),
             FIND => self.find_event(ev, ctx),
             PASSWORD => self.password_event(ev, ctx),
             _ => self.main_event(ev, ctx),
         };
+        let reply = reply.and(saved.unwrap_or_default());
         let raised = self.raise_password(ctx);
         self.sync_menus();
+        *reprisebus::mutex::lock(&self.holds_log_off) = self.saving_text();
         if reply.quit {
             self.keep_place();
         }
@@ -612,6 +633,7 @@ impl App for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.error.owns(w) => self.error.draw(c, &ctx.forms(), &ctx.text),
+            w if self.replace.owns(w) => self.replace.draw(c, &ctx.forms(), &ctx.text),
             w if self.about.owns(w) => self.about.draw(c, &ctx.forms(), &ctx.text),
             FIND => {
                 if let Some(f) = &self.find {
@@ -685,7 +707,7 @@ impl Extended for Viewer {
         if self.printing.owns(win) {
             return self.printing.parent(win);
         }
-        self.error.parent(win).or(Some(MAIN))
+        self.error.parent(win).or_else(|| self.replace.parent(win)).or(Some(MAIN))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
@@ -718,6 +740,7 @@ impl Extended for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &ctx.forms()),
+            w if self.replace.owns(w) => self.replace.access(tree, &ctx.text, &ctx.forms()),
             w if self.about.owns(w) => self.about.access(tree, &ctx.text, &ctx.forms()),
             FIND => {
                 if let Some(f) = &self.find {
@@ -759,5 +782,7 @@ pub fn main(args: Vec<OsString>) {
     viewer.start_at = start.and_then(|(path, page)| Some((path, page?)));
     viewer.recent = Recent::new(DESKTOP);
     viewer.places = Some(place::Store::session());
+    let holds = viewer.holds_log_off.clone();
+    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&holds).clone());
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
 }
