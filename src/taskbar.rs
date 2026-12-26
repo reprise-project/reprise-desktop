@@ -787,41 +787,10 @@ pub fn float_x(
     Some((pointer - grab).clamp(min, max))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PressTiming {
-    OnPress,
-    OnRelease,
-}
-
-/// On the release, except that with `pinned` off a group opens its window list on the press, as a
-/// menu button does.
-pub fn press_timing(pinned: bool, group: bool) -> PressTiming {
-    if group && !pinned { PressTiming::OnPress } else { PressTiming::OnRelease }
-}
-
-/// `moved` is past the drag distance. The taskbar's lock does not stop it.
-pub fn press_drags(pinned: bool, dragging: bool, moved: bool) -> bool {
-    pinned && (dragging || moved)
-}
-
-/// For a look whose glow follows the pointer inside the lit task button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpotStep {
-    /// Also when the hot button changed: its own redraw shows the spot.
-    Nothing,
-    Arm,
-    Wait,
-}
-
-/// `drawn` and `now` are the pointer's x inside the lit button as last drawn and now; `armed` is
-/// the tick, at which the bar redraws at most once.
-pub fn spot_due(drawn: Option<i32>, now: Option<i32>, fading: bool, armed: bool) -> SpotStep {
-    let moved = matches!((drawn, now), (Some(d), Some(n)) if d != n);
-    match (moved || fading, armed) {
-        (false, _) => SpotStep::Nothing,
-        (true, true) => SpotStep::Wait,
-        (true, false) => SpotStep::Arm,
-    }
+/// Whether the glow under the pointer in the lit task button wants a redraw: `drawn` and `now` are
+/// the pointer's x inside it. A new hot button's own redraw shows its glow.
+pub fn spot_due(drawn: Option<i32>, now: Option<i32>, fading: bool) -> bool {
+    fading || matches!((drawn, now), (Some(d), Some(n)) if d != n)
 }
 
 /// A button entered fades its spot in from dark over `ms`; the same button keeps its fade.

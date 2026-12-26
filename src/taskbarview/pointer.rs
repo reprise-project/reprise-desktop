@@ -141,8 +141,8 @@ impl State {
                     .bar(tree)
                     .and_then(|b| b.slots.get(i))
                     .is_some_and(|s| s.windows.len() > 1);
-                let listed = crate::taskbar::press_timing(pinned, group)
-                    == crate::taskbar::PressTiming::OnPress;
+                // As a menu button does; any other button acts on the release.
+                let listed = group && !pinned;
                 if listed {
                     let list_was_open = closed == Some(MenuRoot::WindowList(i));
                     self.task_button_click(tree, i, list_was_open);
@@ -322,7 +322,7 @@ impl State {
                     return;
                 };
                 let moved = (along - along0).abs() >= DRAG_PX;
-                if !crate::taskbar::press_drags(self.config.taskbar.pinned, dragging, moved) {
+                if !(self.config.taskbar.pinned && (dragging || moved)) {
                     return;
                 }
                 if !dragging {
@@ -420,8 +420,7 @@ impl State {
                 let held = (!listed).then(|| self.bar(tree)).flatten().and_then(|b| {
                     let i = self.held_task(b)?;
                     let group = b.slots.get(i).is_some_and(|s| s.windows.len() > 1);
-                    let timing = crate::taskbar::press_timing(pinned, group);
-                    (timing == crate::taskbar::PressTiming::OnRelease).then_some(i)
+                    (pinned || !group).then_some(i)
                 });
                 self.interaction = Interaction::Idle;
                 self.redraw_taskbar(tree);

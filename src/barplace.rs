@@ -205,10 +205,6 @@ pub fn clear_of(area: Rect, p: &BarPlacement) -> Rect {
     }
 }
 
-pub fn orb_opacity(hidden: f32) -> Option<f32> {
-    (hidden < 1.0).then(|| 1.0 - hidden.clamp(0.0, 1.0))
-}
-
 pub fn usable(full: Rect, p: &BarPlacement) -> Rect {
     let (across, reserved) = if p.edge.is_side() {
         (full.width, p.reserved.width)
@@ -444,13 +440,6 @@ mod tests {
         assert_eq!(clear_of(usable(SCREEN, &hidden), &hidden), Rect::new(0, 0, 800, 598));
         let shown = place_hiding(SCREEN, Edge::Top, 30, Some(0.0));
         assert_eq!(clear_of(usable(SCREEN, &shown), &shown), Rect::new(0, 30, 800, 570));
-    }
-
-    #[test]
-    fn the_orb_fades_with_the_slide_and_is_gone_once_the_bar_is_hidden() {
-        assert_eq!(orb_opacity(0.0), Some(1.0), "shown, the orb is whole");
-        assert_eq!(orb_opacity(0.25), Some(0.75));
-        assert_eq!(orb_opacity(1.0), None, "hidden, no orb hangs past the line");
     }
 
     #[test]

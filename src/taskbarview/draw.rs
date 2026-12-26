@@ -40,9 +40,9 @@ impl State {
         let Some(bar) = self.bar(tree).filter(|_| spot) else {
             return;
         };
-        let armed = self.bar_shared.spot_timer.is_some();
-        let (drawn, x, fading) = (bar.task_hot_x_drawn, bar.task_hot_x, bar.spot_fading);
-        if crate::taskbar::spot_due(drawn, x, fading, armed) != crate::taskbar::SpotStep::Arm {
+        if self.bar_shared.spot_timer.is_some()
+            || !crate::taskbar::spot_due(bar.task_hot_x_drawn, bar.task_hot_x, bar.spot_fading)
+        {
             return;
         }
         self.bar_shared.spot_timer =
@@ -52,10 +52,7 @@ impl State {
     fn spot_tick(&mut self) {
         self.bar_shared.spot_timer = None;
         let due: Vec<TreeId> = (self.bars.iter())
-            .filter(|b| {
-                crate::taskbar::spot_due(b.task_hot_x_drawn, b.task_hot_x, b.spot_fading, false)
-                    == crate::taskbar::SpotStep::Arm
-            })
+            .filter(|b| crate::taskbar::spot_due(b.task_hot_x_drawn, b.task_hot_x, b.spot_fading))
             .map(|b| b.tree)
             .collect();
         for t in due {
@@ -539,7 +536,7 @@ impl State {
     fn lay_bar(&mut self, bar: &mut Bar) {
         let p = self.bar_drawn(&bar.output);
         let rows = self.shown_rows(bar);
-        let orb = crate::barplace::orb_opacity(self.bar_hide.drawn(&bar.output));
+        let hidden = self.bar_hide.drawn(&bar.output);
         let scale = bar.buffer_scale;
         let wanted = glass::wanted(&self.config) && !bar.opaque;
         let scene = &mut self.scene;
@@ -556,9 +553,10 @@ impl State {
         scene.buffer_set_source_box(bar.buffer, source);
         scene.buffer_set_dest_size(bar.buffer, Some((rows.width, rows.height).into()));
         scene.set_enabled(bar.buffer, !rows.is_empty());
-        let up = bar.orb_up.filter(|_| orb.is_some());
+        // The orb would hang past the hidden bar's reveal line.
+        let up = bar.orb_up.filter(|_| hidden < 1.0);
         scene.set_enabled(bar.start_above, up.is_some());
-        scene.set_opacity(bar.start_above, orb.unwrap_or(0.0));
+        scene.set_opacity(bar.start_above, 1.0 - hidden);
         scene.set_enabled(bar.orb_tree, up == Some(true));
         let pane = (wanted && !rows.is_empty()).then(|| Pane {
             shapes: vec![PaneShape {

@@ -188,12 +188,6 @@ fn button_drop_window(
     (windows.into_iter()).position(|w| w.host && w.app == BUTTON_DROP_APP && !w.parent)
 }
 
-/// The origin that puts a drag at `pos` at [`dropdata::TASK_BUTTON_POINT`] on its surface.
-fn button_drop_origin(pos: Point<f64, Logical>) -> Point<f64, Logical> {
-    let (x, y) = dropdata::TASK_BUTTON_POINT;
-    pos - Point::from((f64::from(x), f64::from(y)))
-}
-
 fn rested(since: u32, now: u32) -> bool {
     now.wrapping_sub(since) >= SPRING_MS
 }
@@ -1194,7 +1188,8 @@ impl State {
         )?;
         let w = windows[i];
         w.xdg()?;
-        Some((w.wl_surface().clone(), button_drop_origin(pos)))
+        let (x, y) = dropdata::TASK_BUTTON_POINT;
+        Some((w.wl_surface().clone(), pos - Point::from((f64::from(x), f64::from(y)))))
     }
 
     fn drag_pointer_motion(
@@ -1821,14 +1816,16 @@ mod tests {
         assert!(!of(&impostor).host, "a sandboxed client's window");
         assert_eq!(of(&impostor).app, BUTTON_DROP_APP);
         assert!(of(&printers).host, "a host client's window");
-    }
-
-    #[test]
-    fn a_drag_over_the_button_lands_at_the_task_button_point_on_the_surface() {
-        let pos = Point::from((412.5, 1060.25));
-        let local = pos - button_drop_origin(pos);
+        let bar = &h.state.bars[0];
+        let button = |t: &crate::harness::Toplevel| {
+            bar.slots.iter().position(|s| s.windows.contains(&t.id)).expect("its button")
+        };
+        let pos = Point::from((412.5, 760.25));
+        let drop = |i| h.state.button_drop(bar.tree, i, &Hit::Nothing, pos);
+        let (surface, origin) = drop(button(&printers)).expect("its button takes drops");
+        assert_eq!(surface, *h.state.win(printers.id).unwrap().wl_surface());
         let (x, y) = dropdata::TASK_BUTTON_POINT;
-        assert_eq!(local, Point::from((f64::from(x), f64::from(y))));
+        assert_eq!(pos - origin, Point::from((f64::from(x), f64::from(y))));
     }
 
     #[derive(Default)]
