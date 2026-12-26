@@ -1,5 +1,5 @@
 use crate::fileops::PasteTo;
-use crate::foldertree::{self, Fill, Inputs, Kids, NodeRef};
+use crate::foldertree::{self, Fill, Kids, NodeRef};
 use crate::menus;
 use crate::place::Place;
 use crate::sortphotos::Files;
@@ -36,7 +36,7 @@ impl Explorer {
                 &mut ctx.icons,
                 favorites,
                 groups,
-                &world.inputs(),
+                &world.drive_mounts,
                 art,
                 &world.specials,
             );
@@ -65,7 +65,7 @@ impl Explorer {
             &mut self.tree_places,
             &mut ctx.icons,
             favorites,
-            &world.inputs(),
+            &world.drive_mounts,
             (world.px, world.scale),
             &world.specials,
         );
@@ -279,7 +279,7 @@ impl Explorer {
     }
 
     /// The children of each place of `chain` ([`foldertree::to_fill`]) for a thread, for
-    /// [`foldertree::follow_with`].
+    /// [`foldertree::follow_read`].
     pub(crate) fn chain_reader(
         &self,
         places: &foldertree::Places,
@@ -325,21 +325,11 @@ impl Explorer {
     /// on takes the tree there ([`Explorer::refollow`]).
     fn fill_read(&mut self, node: &NodeRef, kids: Kids, ctx: &mut Ctx) -> Option<Vec<usize>> {
         let path = self.node_path(node)?;
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: Some(foldertree::Archives { globs: &self.globs, listings: &self.archives }),
-        };
         let art = foldertree::fill_with(
             &mut self.tree,
             &mut self.tree_places,
             path.clone(),
             kids,
-            &inp,
             &mut ctx.icons,
         );
         self.note_art(&node.0, art);
@@ -681,17 +671,9 @@ impl Explorer {
 
     /// The path of the node the walk stopped at unread.
     fn walk_to(&mut self, place: &Place, ctx: &mut Ctx) -> Option<Vec<usize>> {
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: Some(foldertree::Archives { globs: &self.globs, listings: &self.archives }),
-        };
         let (tree, places, icons) = (&mut self.tree, &mut self.tree_places, &mut ctx.icons);
-        let (filled, unread) = foldertree::follow_read(tree, places, place, &inp, icons);
+        let (filled, unread) =
+            foldertree::follow_read(tree, places, place, &self.drive_mounts, icons, Vec::new());
         for (p, art) in filled {
             self.note_art(&p, art);
         }
