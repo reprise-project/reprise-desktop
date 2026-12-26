@@ -270,8 +270,8 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
         start(Spot::Shutdown, false),
         start(Spot::Shutdown, true),
         start(Spot::ShutdownArrow, true),
-        search(&[sp::Key::Tab]),
-        search(&[sp::Key::Tab, sp::Key::Right]),
+        search(&[sp::Key::Tab { back: false }]),
+        search(&[sp::Key::Tab { back: false }, sp::Key::Right]),
     ];
     for (k, p) in panels.iter().enumerate() {
         let l = sp::layout::layout(p).scaled(2);

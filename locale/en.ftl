@@ -152,6 +152,8 @@ start-help-support = Help and Support
 start-tip-recent = Lists the files you opened most recently.
 start-tip-run = Opens a program, folder, document or web site by its name.
 start-tip-help = Opens the Reprise project page.
+start-tip-control-panel = Provides options for you to customize the appearance and functionality of your computer, add or remove programs, and set up network connections and user accounts.
+start-tip-printers = Add, remove, and configure local and network printers, and see what is printing.
 start-tip-on-desktop = The desktop already holds a copy of this program.
 start-tip-no-packagekit = Uninstalling a program from the system's packages needs PackageKit.
 

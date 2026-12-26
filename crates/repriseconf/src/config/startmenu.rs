@@ -8,12 +8,12 @@ use reprisekit::icontheme::RUN_ICON;
 use serde::Deserialize;
 
 pub const PRINTERS: &str = "reprise-printers";
-pub const PRINTERS_TIP: &str =
+const PRINTERS_TIP: &str =
     "Add, remove, and configure local and network printers, and see what is printing.";
 /// What a row for help runs: the documentation's first page.
 pub const HELP: &str =
     "xdg-open https://github.com/reprise-project/reprise-desktop/blob/main/docs/features.md";
-pub const CONTROL_PANEL_TIP: &str = "Provides options for you to customize the appearance \
+const CONTROL_PANEL_TIP: &str = "Provides options for you to customize the appearance \
      and functionality of your computer, add or remove programs, and set up network connections \
      and user accounts.";
 

@@ -541,21 +541,22 @@ fn the_walking_keys_win_over_the_fields_edit_key() {
         Some(Key::Right),
         "Num Lock makes no chord"
     );
-    assert_eq!(key_of(&press(keys::KEY_Tab, 0)), Some(Key::Tab));
+    assert_eq!(key_of(&press(keys::KEY_Tab, 0)), Some(Key::Tab { back: false }));
+    let back = Some(Key::Tab { back: true });
+    assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab, keys::MOD_SHIFT)), back);
     assert_eq!(key_of(&press(keys::KEY_Menu, 0)), Some(Key::Menu));
     assert_eq!(key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)), Some(Key::Menu));
     assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Char(EditKey::Insert("x".into()))));
 }
 
 #[test]
-fn a_chorded_caret_key_edits_the_field_and_shift_tab_does_nothing() {
+fn a_chorded_caret_key_edits_the_field() {
     let shift_left = DialogKey {
         syms: vec![keys::KEY_Left],
         mods: keys::MOD_SHIFT,
         edit: Some(EditKey::Left { select: true, word: false }),
     };
     assert_eq!(key_of(&shift_left), Some(Key::Char(EditKey::Left { select: true, word: false })));
-    assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab, keys::MOD_SHIFT)), None);
     let shift = DialogKey { syms: vec![keys::KEY_Shift_L], mods: keys::MOD_SHIFT, edit: None };
     assert_eq!(key_of(&shift), None, "a modifier alone does nothing");
 }

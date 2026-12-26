@@ -174,7 +174,7 @@ pub enum Key {
     End,
     Enter,
     Escape,
-    Tab,
+    Tab { back: bool },
     Menu,
 }
 
@@ -379,7 +379,7 @@ impl StartPanel {
             Key::End => self.walk(Step::Last),
             Key::Left => self.left(),
             Key::Right => self.right(),
-            Key::Tab => self.tab(),
+            Key::Tab { back } => self.tab(back),
             Key::Enter => self.enter(),
             Key::Escape => self.escape(),
             Key::Menu => match self.lit() {
@@ -847,13 +847,26 @@ impl StartPanel {
         Event::Redraw
     }
 
-    fn tab(&mut self) -> Event {
-        let next = match self.focus {
-            Spot::Search => self.right_column()[0],
-            Spot::Place(_) => Spot::Shutdown,
-            Spot::Shutdown if self.shape == Shape::Onyx => Spot::Lock,
-            Spot::Shutdown | Spot::Lock => Spot::ShutdownArrow,
-            _ => Spot::Search,
+    fn tab(&mut self, back: bool) -> Event {
+        let (left, right) = (self.left_column()[0], self.right_column()[0]);
+        let (off, arrow) = (Spot::Shutdown, Spot::ShutdownArrow);
+        let mut stops = match self.shape {
+            Shape::Blue => vec![left, right, Spot::LogOff, off],
+            Shape::Glass => vec![Spot::Search, right, off, arrow],
+            Shape::Onyx => vec![Spot::Search, right, off, Spot::Lock, arrow],
+        };
+        // Without places the right column begins at a button.
+        stops.dedup();
+        let here = if self.shape == Shape::Blue { self.lit() } else { Some(self.focus) };
+        let here = here.map(|s| match s {
+            Spot::Place(_) => right,
+            Spot::Program(_) | Spot::AllPrograms => left,
+            s => s,
+        });
+        let next = match stops.iter().position(|&s| Some(s) == here) {
+            Some(at) => stops[crate::switcher::step(at, stops.len(), back)],
+            None if back => stops[stops.len() - 1],
+            None => stops[0],
         };
         if next == Spot::Search {
             self.hot = None;
@@ -942,7 +955,7 @@ impl StartPanel {
             Key::End => self.walk(Step::Last),
             Key::Left => self.blue_left(),
             Key::Right => self.blue_right(),
-            Key::Tab => self.blue_tab(),
+            Key::Tab { back } => self.tab(back),
             Key::Enter => self.enter(),
             Key::Escape => self.escape(),
             Key::Menu => match self.lit() {
@@ -1021,24 +1034,6 @@ impl StartPanel {
             _ => None,
         };
         match to {
-            Some(s) => {
-                self.light(s);
-                Event::Redraw
-            }
-            None => Event::None,
-        }
-    }
-
-    fn blue_tab(&mut self) -> Event {
-        let left = self.left_column().first().copied();
-        let places = self.right_column().first().copied();
-        let next = match self.lit() {
-            Some(Spot::Program(_) | Spot::AllPrograms) => places,
-            Some(Spot::Place(_)) => Some(Spot::LogOff),
-            Some(Spot::LogOff) => Some(Spot::Shutdown),
-            _ => left,
-        };
-        match next {
             Some(s) => {
                 self.light(s);
                 Event::Redraw
@@ -1508,7 +1503,7 @@ pub(crate) mod tests {
         assert_eq!(p.picture(), Some(1), "a rule or a gap keeps Music's");
         p.pointer(Some(Spot::Shutdown));
         assert_eq!(p.picture(), None, "Shut down brings the user picture back");
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.picture(), Some(0), "the keyboard's place too");
         p.pointer(Some(Spot::Program(0)));
         assert_eq!(p.picture(), None, "a program row");
@@ -1532,7 +1527,7 @@ pub(crate) mod tests {
         p.places = vec![place("Documents")];
         assert_eq!(p.focus_on(Spot::Shutdown), Event::Redraw);
         assert_eq!((p.focus(), p.lit()), (Spot::Shutdown, Some(Spot::Shutdown)));
-        assert_eq!(p.key(Key::Tab), Event::Redraw);
+        assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus(), Spot::ShutdownArrow, "Tab goes on from there");
         assert_eq!(p.focus_on(Spot::Program(0)), Event::Redraw);
         assert_eq!((p.focus(), p.lit()), (Spot::Search, Some(Spot::Program(0))));
@@ -1547,20 +1542,20 @@ pub(crate) mod tests {
     fn tab_goes_to_the_places_then_shut_down_its_arrow_and_back() {
         let mut p = StartPanel::new();
         p.places = vec![place("Documents"), place("Music")];
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!((p.focus(), p.lit()), (Spot::Place(0), Some(Spot::Place(0))));
         p.key(Key::Down);
         assert_eq!(p.focus(), Spot::Place(1));
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.focus(), Spot::Shutdown);
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.focus(), Spot::ShutdownArrow);
         assert_eq!(
             p.key(Key::Enter),
             Event::Activate(Spot::ShutdownArrow),
             "Enter opens the options"
         );
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!((p.focus(), p.lit()), (Spot::Search, None));
     }
 
@@ -1586,7 +1581,7 @@ pub(crate) mod tests {
     fn typing_on_a_place_takes_the_keyboard_back_to_the_field() {
         let mut p = StartPanel::new();
         p.places = vec![place("Documents")];
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.key(typed("n")), Event::QueryChanged);
         assert_eq!(p.focus(), Spot::Search);
     }
@@ -1745,7 +1740,7 @@ pub(crate) mod tests {
         assert_eq!(p.lit(), Some(Spot::AllPrograms));
         assert_eq!(p.key(Key::Right), Event::Activate(Spot::AllPrograms));
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::AllPrograms));
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.lit(), Some(Spot::Place(0)));
         p.key(Key::Down);
         assert_eq!(p.key(Key::Right), Event::Activate(Spot::Place(1)));
@@ -1781,17 +1776,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn onyx_tabs_and_arrows_through_power_lock_and_the_arrow() {
-        let mut p = onyx();
-        let mut stops = Vec::new();
-        for _ in 0..5 {
-            p.key(Key::Tab);
-            stops.push(p.focus());
+    fn tab_walks_a_looks_stops_and_shift_tab_walks_them_back() {
+        let mut glass = StartPanel::new();
+        glass.frequent = vec![prow("Notepad", false)];
+        glass.places = vec![place("Documents"), place("Computer")];
+        let mut bare = blue();
+        bare.places.clear();
+        let program = Spot::Program(0);
+        let (end, arrow) = (Spot::Shutdown, Spot::ShutdownArrow);
+        for (look, mut p, ring) in [
+            ("Glass", glass, vec![Spot::Search, Spot::Place(0), end, arrow]),
+            ("Onyx", onyx(), vec![Spot::Search, Spot::Place(0), end, Spot::Lock, arrow]),
+            ("Blue", blue(), vec![program, Spot::Place(0), Spot::LogOff, end]),
+            ("Blue without places", bare, vec![program, Spot::LogOff, end]),
+        ] {
+            let at = |p: &StartPanel| p.lit().unwrap_or(p.focus());
+            p.focus_on(ring[0]);
+            for back in [false, true] {
+                let mut walked = vec![at(&p)];
+                for _ in 0..ring.len() {
+                    p.key(Key::Tab { back });
+                    walked.push(at(&p));
+                }
+                let mut want: Vec<Spot> = ring.iter().copied().chain([ring[0]]).collect();
+                if back {
+                    want.reverse();
+                }
+                assert_eq!(walked, want, "{look}, back: {back}");
+            }
+            if p.focus_on(Spot::Place(1)) == Event::Redraw {
+                p.key(Key::Tab { back: true });
+                assert_eq!(at(&p), ring[0], "{look}: from any place");
+            }
         }
-        assert_eq!(
-            stops,
-            [Spot::Place(0), Spot::Shutdown, Spot::Lock, Spot::ShutdownArrow, Spot::Search]
-        );
+        let mut unlit = blue();
+        unlit.key(Key::Tab { back: true });
+        assert_eq!(unlit.lit(), Some(Spot::Shutdown), "with nothing lit, the last stop");
+    }
+
+    #[test]
+    fn onyx_arrows_through_power_lock_and_the_arrow() {
+        let mut p = onyx();
         p.focus_on(Spot::Shutdown);
         p.key(Key::Right);
         assert_eq!(p.lit(), Some(Spot::Lock));
@@ -1813,7 +1838,7 @@ pub(crate) mod tests {
         assert_eq!(glass.pointer(Some(Spot::ShutdownArrow)), Event::ArmHover(Spot::ShutdownArrow));
         p.key(Key::Char(EditKey::Insert("no".into())));
         assert_eq!(p.mode(), Mode::Search);
-        p.key(Key::Tab);
+        p.key(Key::Tab { back: false });
         assert_eq!(p.focus(), Spot::Place(0), "Tab reaches the places in Search");
     }
 }
