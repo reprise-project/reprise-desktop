@@ -424,7 +424,10 @@ impl Notepad {
         let resting = matches!(keys, Keys::Rest(t) if since(t) < TYPING_REST);
         match ev {
             Event::Key(k) if types(k) => {
-                let starts = !answered && starts_typing(k) && (resting || !self.answers(k));
+                let starts = !answered
+                    && keys != Keys::Box
+                    && starts_typing(k)
+                    && (resting || !self.answers(k));
                 if starts || keys == Keys::Text {
                     self.typing.keys = Keys::Text;
                     return MeantFor::Text;
