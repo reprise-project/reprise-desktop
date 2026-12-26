@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::kept::Kept;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
 use crate::style::{BalloonLook, BalloonShadow, Part, State, Style};
@@ -159,23 +160,14 @@ struct ShadowKey {
 const KEPT_SHADOWS: usize = 4;
 
 thread_local! {
-    static SHADOWS: RefCell<Vec<(ShadowKey, Rc<[u8]>)>> = const { RefCell::new(Vec::new()) };
+    static SHADOWS: RefCell<Kept<ShadowKey, Rc<[u8]>>> =
+        const { RefCell::new(Kept::new(KEPT_SHADOWS)) };
 }
 
 /// A balloon tip over a text field redraws with each key and caret blink, so the last few masks are
 /// kept.
 fn kept_mask(key: ShadowKey, make: impl FnOnce() -> Vec<u8>) -> Rc<[u8]> {
-    SHADOWS.with_borrow_mut(|kept| {
-        if let Some((_, m)) = kept.iter().find(|(k, _)| *k == key) {
-            return Rc::clone(m);
-        }
-        if kept.len() == KEPT_SHADOWS {
-            kept.remove(0);
-        }
-        let m: Rc<[u8]> = make().into();
-        kept.push((key, Rc::clone(&m)));
-        m
-    })
+    SHADOWS.with_borrow_mut(|kept| kept.get(key, || make().into()))
 }
 
 /// `u` is the device px of one cross pixel: the scale times the text's growth for small controls.

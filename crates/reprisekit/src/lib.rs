@@ -55,6 +55,7 @@ pub mod imeclient;
 pub mod interface;
 pub mod interfaces;
 pub mod ioerr;
+mod kept;
 pub mod keycap;
 pub mod keys;
 pub mod locate;

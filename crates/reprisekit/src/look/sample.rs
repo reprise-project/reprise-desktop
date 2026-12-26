@@ -5,6 +5,7 @@
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
 use crate::classic::widgets::{Arrow, DROP_W, draw_caption, draw_disabled_label};
+use crate::kept::Kept;
 use crate::look::widgets::{
     dialog_banded, draw_arrow_button, draw_button, draw_dialog_band, draw_field_frame,
     draw_scrollbar,
@@ -260,23 +261,12 @@ pub fn draw_appearance(
 /// A wallpaper takes tens of ms to draw and the sample redraws on every pick, so the last two (the
 /// light and dark faces) are kept.
 fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
-    type Kept = (Builtin, u32, u32);
     thread_local! {
-        static KEPT: RefCell<Vec<(Kept, Canvas)>> = const { RefCell::new(Vec::new()) };
+        static KEPT: RefCell<Kept<(Builtin, u32, u32), Canvas>> =
+            const { RefCell::new(Kept::new(2)) };
     }
     KEPT.with_borrow_mut(|kept| {
-        let key = (b, w, h);
-        let at = match kept.iter().position(|(k, _)| *k == key) {
-            Some(at) => at,
-            None => {
-                kept.truncate(1);
-                kept.push((key, wallpapers::render(b, w, h, wallpapers::SEED)));
-                kept.len() - 1
-            }
-        };
-        let hit = kept.remove(at);
-        kept.insert(0, hit);
-        kept[0].1.clone()
+        kept.get((b, w, h), || wallpapers::render(b, w, h, wallpapers::SEED))
     })
 }
 
