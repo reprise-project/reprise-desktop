@@ -44,12 +44,12 @@ pub(crate) use desks::desk_of;
 pub(crate) use drives::DriveBins;
 use layout::CellKey;
 pub use menus::{
-    IconMenu, Pastable, arrange_menu, desktop_menu, drop_menu, icon_menu, new_menu, open_with_menu,
+    Pastable, arrange_menu, desktop_menu, drop_menu, icon_menu, new_menu, open_with_menu,
     send_to_menu,
 };
 #[cfg(test)]
 pub use menus::{bin_menu, place_menu};
-pub(crate) use menus::{entry, is_background};
+pub(crate) use menus::{entry, is_background, kind_of, pastes};
 pub use select::aimed_in;
 
 pub struct DesktopView {

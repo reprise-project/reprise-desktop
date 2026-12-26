@@ -17,6 +17,7 @@ use crate::menuview::{Rows, split};
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
+use reprisefs::itemmenu::{Facts, Kind};
 use reprisefs::program::ScriptOpen;
 use reprisekit::controls::copyprogress::Rekey;
 
@@ -87,10 +88,13 @@ fn render_desktop_menu() {
     }
     write_preview(&all, "placemenus-preview.png");
     for (name, items) in [
-        ("folder-icon-menu", split(icon_menu(IconMenu { is_dir: true, ..Default::default() })).0),
+        (
+            "folder-icon-menu",
+            split(icon_menu(&Facts { paste: Some(false), ..Facts::new(Kind::Folder) })).0,
+        ),
         (
             "file-icon-menu",
-            split(icon_menu(IconMenu { print: true, edit: true, ..Default::default() })).0,
+            split(icon_menu(&Facts { print: true, edit: true, ..Facts::new(Kind::File) })).0,
         ),
     ] {
         write_preview(&draw(&items, false), &format!("{name}-preview.png"));
@@ -949,15 +953,15 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
     use DesktopCommand::*;
     use reprisefs::extract::ExtractAt as At;
     // A greyed row's label is in brackets.
-    let rows = |set: fn(&mut IconMenu)| {
-        let mut m = IconMenu::default();
+    let rows = |set: fn(&mut Facts)| {
+        let mut m = Facts::new(Kind::File);
         set(&mut m);
         let row = |(item, command)| match item {
             MenuItem::Entry { label, enabled: true, .. } => Some((label, command)),
             MenuItem::Entry { label, .. } => Some((format!("({label})"), command)),
             MenuItem::Separator | MenuItem::Heading(_) => None,
         };
-        icon_menu(m).into_iter().filter_map(row).collect::<Vec<_>>()
+        icon_menu(&m).into_iter().filter_map(row).collect::<Vec<_>>()
     };
     let file = [
         ("Open", Open),
@@ -974,10 +978,10 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
     .map(|(label, command)| (label.to_string(), Some(command)));
     assert_eq!(rows(|_| {}), file);
 
-    type Case<'a> = (fn(&mut IconMenu), &'a [(&'a str, Option<DesktopCommand>)]);
+    type Case<'a> = (fn(&mut Facts), &'a [(&'a str, Option<DesktopCommand>)]);
     let beside_a_file: &[Case] = &[
         (
-            |m| m.is_dir = true,
+            |m| (m.kind, m.paste) = (Kind::Folder, Some(false)),
             &[
                 ("Explore", Some(Explore)),
                 ("Open in Terminal", Some(OpenTerminal)),
@@ -987,7 +991,7 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
             ],
         ),
         (
-            |m| (m.is_dir, m.in_set) = (true, true),
+            |m| (m.kind, m.in_set, m.paste) = (Kind::Folder, true, Some(false)),
             &[
                 ("Explore", Some(Explore)),
                 ("Open in Terminal", Some(OpenTerminal)),
@@ -996,7 +1000,7 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
             ],
         ),
         (
-            |m| m.launcher = true,
+            |m| (m.kind, m.paste) = (Kind::Launcher, Some(false)),
             &[
                 ("(Run as...)", None),
                 ("Edit as Text", Some(EditText)),
@@ -1004,7 +1008,7 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
             ],
         ),
         (
-            |m| m.script = Some(ScriptOpen::Run),
+            |m| m.kind = Kind::Script(ScriptOpen::Run),
             &[
                 ("Run", Some(Run(ScriptOpen::Run))),
                 ("Run in Terminal", Some(Run(ScriptOpen::Terminal))),
@@ -1090,32 +1094,27 @@ fn open_with_lists_the_programs_and_ends_in_choose_program() {
 
 #[test]
 fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
-    let paste = |m: IconMenu| {
-        use DesktopCommand::{PasteInto, PasteOpen};
-        let rows = icon_menu(m);
-        let paste = rows.iter().find(|(_, c)| matches!(c, Some(PasteInto | PasteOpen)));
-        let (row, _) = paste.expect("a Paste row");
-        matches!(row, MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled)
+    let launcher = |exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=A\nExec={exec}\n");
+        let app = apps::parse_desktop(&text, &"a.desktop".parse().unwrap()).unwrap();
+        Target::Launch(Box::new(app))
     };
-    let folder = |paste| IconMenu { is_dir: true, paste, ..Default::default() };
-    let zip = |paste| IconMenu { zip: Some(true), paste, ..Default::default() };
-    let launcher =
-        |paste| IconMenu { launcher: true, takes_files: true, paste, ..Default::default() };
-    let no_files = IconMenu { takes_files: false, ..launcher(Pastable::Files) };
-    for (what, m, live) in [
-        ("folder", folder(Pastable::Nothing), false),
-        ("folder", folder(Pastable::Picture), true),
-        ("folder", folder(Pastable::Files), true),
-        ("zip", zip(Pastable::Nothing), false),
-        ("zip", zip(Pastable::Picture), false),
-        ("zip", zip(Pastable::Files), true),
-        ("launcher", launcher(Pastable::Nothing), false),
-        ("launcher", launcher(Pastable::Picture), false),
-        ("launcher", launcher(Pastable::Files), true),
-        ("file-less launcher", no_files, false),
+    let file = Target::Open("a".into());
+    let (viewer, tool) = (launcher("view %F"), launcher("tool"));
+    let [folder, zip, shut] = [(true, None), (false, Some(true)), (false, Some(false))];
+    for (what, target, (is_dir, zip), [nothing, picture, files]) in [
+        ("folder", &file, folder, [Some(false), Some(true), Some(true)]),
+        ("zip", &file, zip, [Some(false), Some(false), Some(true)]),
+        ("read-only zip", &file, shut, [Some(false); 3]),
+        ("launcher", &viewer, (false, None), [Some(false), Some(false), Some(true)]),
+        ("file-less launcher", &tool, (false, None), [Some(false); 3]),
+        ("file", &file, (false, None), [None; 3]),
     ] {
-        let clip = format!("{:?}", m.paste);
-        assert_eq!(paste(m), live, "a {what}'s Paste with {clip} on the clipboard");
+        for (held, live) in
+            [(Pastable::Nothing, nothing), (Pastable::Picture, picture), (Pastable::Files, files)]
+        {
+            assert_eq!(pastes(is_dir, target, zip, held), live, "a {what} with {held:?}");
+        }
     }
 }
 
@@ -1396,11 +1395,11 @@ fn a_lone_folder_pins_or_unpins_from_its_menu() {
         [(false, "Pin to Places", Pin(true)), (true, "Unpin from Places", Pin(false))]
     {
         let (items, commands) =
-            split(icon_menu(IconMenu { is_dir: true, pinned: Some(pinned), ..Default::default() }));
+            split(icon_menu(&Facts { pinned: Some(pinned), ..Facts::new(Kind::Folder) }));
         assert_eq!(commands[3], Some(cmd));
         assert!(matches!(&items[3], MenuItem::Entry { label: l, .. } if l == label));
     }
-    let (_, commands) = split(icon_menu(IconMenu { is_dir: true, ..Default::default() }));
+    let (_, commands) = split(icon_menu(&Facts::new(Kind::Folder)));
     assert!(!commands.iter().any(|c| matches!(c, Some(Pin(_)))));
 }
 

@@ -675,7 +675,8 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktopview::{IconMenu, bin_menu, icon_menu, place_menu};
+    use crate::desktopview::{bin_menu, icon_menu, place_menu};
+    use reprisefs::itemmenu::{Facts, Kind};
 
     fn file(name: &str) -> DesktopEntry {
         let path = PathBuf::from("/d").join(name);
@@ -738,7 +739,7 @@ mod tests {
     #[test]
     fn alt_enter_takes_the_properties_row_of_each_icon_menu() {
         use DesktopCommand::*;
-        assert_eq!(properties_row(icon_menu(IconMenu::default())), Some(IconProperties));
+        assert_eq!(properties_row(icon_menu(&Facts::new(Kind::File))), Some(IconProperties));
         assert_eq!(properties_row(bin_menu(false)), Some(BinProperties));
         assert_eq!(properties_row(place_menu(desktop::Place::Computer, false, None)), None);
         assert_eq!(
