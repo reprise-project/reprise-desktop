@@ -3,7 +3,7 @@
 //! TIFF, WebP or GIF too, decoded in reprise-decode alone.
 
 use crate::raster::{Canvas, grown_size};
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +12,7 @@ use reprise_decode_protocol::client::{self, NoPicture, SLACK};
 use reprise_decode_protocol::{Format, PROGRAM, Request};
 
 use image::metadata::Orientation;
+use reprisefs::imagesize::jpeg_coefficients;
 use reprisefs::pictures::{self, quarter_turned};
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 pub use reprisekit::wallpaper::{Position, compose, composed_known};
@@ -19,7 +20,10 @@ use reprisekit::wallpapers::{self, Builtin};
 
 /// `path` decoded by its content, refused past `MAX_SIDE` a side before it is read whole.
 pub fn decode(path: &Path) -> image::ImageResult<image::DynamicImage> {
-    limited(image::ImageReader::open(path)?, MAX_SIDE, MAX_BYTES)
+    let mut file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let held = jpeg_coefficients(&mut file).unwrap_or(MAX_BYTES);
+    file.rewind()?;
+    limited(image::ImageReader::new(file), MAX_SIDE, MAX_BYTES.saturating_sub(held))
 }
 
 /// Turned upright by its Exif orientation; `max_alloc` also counts a quarter turn's copy.
@@ -210,16 +214,15 @@ fn load_with(path: &Path, cut: Cut, helper: &Helper, wanted: Wanted) -> Option<L
 }
 
 fn decoded_for(path: &Path, cut: Cut, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
-    let full = || decoded(path, helper, wanted);
     let (w, h) = (cut.w, cut.h);
-    match cut.position {
-        Position::Stretch => jpeg_scaled(path, |_, _| (w, h)).or_else(full),
+    let scaled = match cut.position {
+        Position::Stretch => jpeg_scaled(path, |_, _| (w, h)),
         Position::Fill | Position::Fit | Position::Span => {
-            let cover = |sw, sh| reprisekit::wallpaper::cover_size(sw, sh, w, h);
-            jpeg_scaled(path, cover).or_else(full)
+            jpeg_scaled(path, |sw, sh| reprisekit::wallpaper::cover_size(sw, sh, w, h))
         }
-        Position::Center | Position::Tile => full(),
-    }
+        Position::Center | Position::Tile => None,
+    };
+    scaled.unwrap_or_else(|| decoded(path, helper, wanted).ok_or(TooLarge)).ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +246,7 @@ fn load_fit_with(
 ) -> Result<Canvas, Missed> {
     let fit = |sw, sh| grown_size(sw, sh, (w, h));
     let d = match jpeg_scaled(path, fit) {
-        Some(d) => d,
+        Some(d) => d.map_err(|TooLarge| Missed::Undecoded)?,
         None => photo_decoded(path, helper, wanted)?,
     };
     Ok(reprisekit::saver::fit_from(d.w, d.h, w, h, |fw, fh| {
@@ -440,12 +443,22 @@ fn image_decoded(path: &Path) -> Option<Decoded> {
 }
 
 /// Decodes at the smallest DCT scale (1/8 to 1) whose both sides reach `cover(full width, full
-/// height)`, which takes and gives upright sizes; None for anything but a grey or RGB JPEG.
-fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Option<Decoded> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(file));
+/// height)`, which takes and gives upright sizes; None for anything but a grey or RGB JPEG. One past
+/// [`MAX_BYTES`] with what its decoder holds of the whole picture is refused with a log line.
+fn jpeg_scaled(
+    path: &Path,
+    cover: impl FnOnce(u32, u32) -> (u32, u32),
+) -> Option<Result<Decoded, TooLarge>> {
+    let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let held = jpeg_coefficients(&mut file)?;
+    file.rewind().ok()?;
+    let mut dec = jpeg_decoder::Decoder::new(file);
     dec.read_info().ok()?;
     let info = dec.info()?;
+    // Its decoder here holds several times the picture; the other one needs none of it.
+    if info.coding_process == jpeg_decoder::CodingProcess::Lossless {
+        return None;
+    }
     let orientation = (dec.exif_data())
         .and_then(Orientation::from_exif_chunk)
         .unwrap_or(Orientation::NoTransforms);
@@ -470,6 +483,10 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
         .into_iter()
         .find(|&k| eighths(sw, k) >= cw && eighths(sh, k) >= ch)
         .unwrap_or(8);
+    if u64::from(eighths(sw, k)) * u64::from(eighths(sh, k)) * n as u64 + held > MAX_BYTES {
+        log::warn!("wallpaper {}: {sw}x{sh} passes {MAX_BYTES} bytes", path.display());
+        return Some(Err(TooLarge));
+    }
     // The decoder takes a scale when either side reaches the request, so ask for both sides at `k`.
     let (dw, dh) = dec.scale(eighths(sw, k) as u16, eighths(sh, k) as u16).ok()?;
     let bytes = dec.decode().ok()?;
@@ -477,7 +494,11 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
     (bytes.len() == w as usize * h as usize * n)
         .then_some(Decoded { w, h, full: (sw, sh), n, bytes })?
         .oriented(orientation)
+        .map(Ok)
 }
+
+/// A JPEG refused, which no other decoder may read either.
+struct TooLarge;
 
 /// `px` reads premultiplied ARGB. Center trims an even count, so `compose` centres alike.
 fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Cut) -> Loaded {
@@ -695,13 +716,46 @@ mod tests {
     #[test]
     fn a_jpeg_decodes_at_the_smallest_dct_scale_covering_the_fit() {
         let path = written("scale.jpg", image::ImageFormat::Jpeg);
-        let size =
-            |w, h| jpeg_scaled(&path, |sw, sh| grown_size(sw, sh, (w, h))).map(|d| (d.w, d.h, d.n));
+        let size = |w, h| {
+            jpeg_scaled(&path, |sw, sh| grown_size(sw, sh, (w, h)))
+                .and_then(Result::ok)
+                .map(|d| (d.w, d.h, d.n))
+        };
         let (eighth, half, whole) = (size(8, 6), size(20, 20), size(100, 100));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(eighth, Some((8, 6, 3)), "fit 8x6: 1/8");
         assert_eq!(half, Some((32, 24, 3)), "fit 20x15: 1/4 is 16x12, short of it");
         assert_eq!(whole, Some((64, 48, 3)), "fit 100x75: full size");
+    }
+
+    #[test]
+    fn a_jpeg_whose_decoder_holds_more_than_the_limit_is_refused_under_every_position() {
+        let dir = folder("held");
+        let small = include_bytes!("../crates/reprisefs/src/progressive.jpg");
+        let sof = small.windows(2).position(|m| m == [0xff, 0xc2]).unwrap();
+        let sized = |name: &str, side: u16| {
+            let mut jpeg = small.to_vec();
+            jpeg[sof + 5..sof + 7].copy_from_slice(&side.to_be_bytes());
+            jpeg[sof + 7..sof + 9].copy_from_slice(&side.to_be_bytes());
+            let path = dir.join(name);
+            std::fs::write(&path, jpeg).unwrap();
+            path
+        };
+        let path = dir.join("small.jpg");
+        std::fs::write(&path, small).unwrap();
+        for position in [Position::Fill, Position::Center] {
+            let d =
+                decoded_for(&path, Cut { position, ..ROOMY }, &Helper::INSTALLED, Wanted::WHOLE);
+            assert_eq!(d.map(|d| d.full), Some((64, 48)), "{position:?}");
+        }
+        let limits = |p: &Path| matches!(decode(p), Err(image::ImageError::Limits(_)));
+        let huge = sized("huge.jpg", 16_384);
+        assert!(matches!(jpeg_scaled(&huge, |_, _| (8, 8)), Some(Err(TooLarge))));
+        // 100 megapixels hold 300 MB, and take as much again whole.
+        let photo = sized("photo.jpg", 10_000);
+        assert!(!matches!(jpeg_scaled(&photo, |_, _| (8, 8)), Some(Err(TooLarge))));
+        assert!(limits(&photo), "under Center");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
