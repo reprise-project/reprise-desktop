@@ -827,7 +827,7 @@ bin-left-out = { $count ->
 }
 # One of $drives above: the Recycle Bin that is on no drive of its own.
 bin-of-home = your home folder
-# Why an item in the Recycle Bin was not deleted, after "Cannot delete NAME: " or "Cannot empty the Recycle Bin: ". $drive is the drive's name.
+# Why an item was not deleted, moved or copied, or why Undo stopped, after "Cannot delete NAME: " and the like. $drive is the drive's name.
 bin-drive-away = the drive { $drive } is not connected
 # Why emptying the Recycle Bin stopped, after "Cannot empty the Recycle Bin: "; $error is the first failure.
 empty-bin-not-deleted =

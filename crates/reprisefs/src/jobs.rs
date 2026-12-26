@@ -778,13 +778,14 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     }))
 }
 
-/// `e`, met at `from`, which is `src` or in it, or that the server `dir` or `src` is on does not
-/// answer ([`crate::netshare::met`]), the drive cannot hold its name ([`ops::unfit::met`]), `dir`
-/// or an unreadable `from` is somebody else's ([`ops::foreign::met`],
-/// [`ops::foreign::unread`]) or the drive's Recycle Bin holds room ([`full`]).
+/// `e`, met at `from`, which is `src` or in it, in the words of whoever knows more: about the drive
+/// pulled out, the server that does not answer, the name, the rights or the bin of a full drive.
 fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
     match e {
         ops::PutError::Io(e) => {
+            if let Some(away) = [dir, src].into_iter().find_map(crate::places::drive_away) {
+                return ops::PutError::Io(away);
+            }
             let e = crate::netshare::met(src, crate::netshare::met(dir, e));
             let name = from.file_name().unwrap_or_default();
             let e = ops::foreign::met(ops::unfit::met(e, name, dir), dir);
@@ -2432,6 +2433,25 @@ mod tests {
                 })
             });
             assert!(lock(&m.renames).failed.is_some(), "{before}");
+        }
+    }
+
+    #[test]
+    fn a_failure_on_a_drive_that_was_pulled_out_names_the_drive() {
+        let t = tempfile::tempdir().unwrap();
+        let (stick, home) = (t.path().join("STICK"), t.path().join("home"));
+        [&stick, &home].iter().for_each(|d| std::fs::create_dir(d).unwrap());
+        for (dir, src) in [(&stick, &home), (&home, &stick)] {
+            let gone = || ops::PutError::Io(std::io::ErrorKind::NotFound.into());
+            let src = src.join("a.txt");
+            assert_ne!(
+                met(gone(), dir, &src, &src).to_string(),
+                "the drive STICK is not connected"
+            );
+            crate::places::PULLED.set(Some(stick.clone()));
+            let said = met(gone(), dir, &src, &src).to_string();
+            crate::places::PULLED.set(None);
+            assert_eq!(said, "the drive STICK is not connected");
         }
     }
 

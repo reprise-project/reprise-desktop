@@ -654,13 +654,11 @@ impl Undoable {
         Ok(())
     }
 
-    /// The failure of its reversal when a drive it needs is not connected, whose files may all read
-    /// as gone.
+    /// The failure of its reversal when a drive it needs is not connected.
     fn drive_away(&self) -> Option<io::Error> {
         let mut dirs = Vec::new();
         self.dirs(&mut dirs);
-        let drive = dirs.iter().find_map(|dir| crate::places::drive_away(dir))?;
-        Some(io::Error::new(io::ErrorKind::NotConnected, tr!("bin-drive-away", drive = drive)))
+        dirs.iter().find_map(|dir| crate::places::drive_away(dir))
     }
 
     /// Whether its failure `e` ends an undo of several steps: one of [`unreached`], a question to
