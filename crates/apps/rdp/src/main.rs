@@ -673,7 +673,7 @@ mod tests {
         tokio::time::sleep(super::QUIET - second).await;
         assert!(!unused.is_finished(), "a server just started waits");
         status.send_modify(|s| {
-            s.clients.push(super::control::Client {
+            s.clients.push(reprisebus::remote::Client {
                 address: "192.0.2.1:50000".into(),
                 user: "alice".into(),
                 since: 0,
