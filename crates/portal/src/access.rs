@@ -293,7 +293,9 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
     let top = y + (h - rows_h) / 2;
     let name = dialog::one_line(&l.name);
     if l.editable {
-        items.push(Item::label_at("name_label", TEXT_X, top, col, "&Name:").indent_px(dx));
+        items.push(
+            Item::label_at("name_label", TEXT_X, top, col, &tr!("launcher-name")).indent_px(dx),
+        );
         let field = Rect::new(TEXT_X + dx, top + LINE_H + LABEL_GAP, col - dx, EDIT_H);
         items.push(Item::edit(LAUNCHER_NAME, field, &name, true));
     } else {

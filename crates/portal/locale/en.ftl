@@ -85,8 +85,9 @@ picker-frame = Include the window &frame
 
 ## Account (GetUserInformation)
 account-title = Your account
-account-prompt-name = { $who } wants your name.
-account-prompt-picture = { $who } wants your name and picture.
+account-prompt-name = { $who } wants your name and login name.
+account-prompt-picture = { $who } wants your name, login name and picture.
+account-reason = It says: { $reason }
 account-share = _Share
 
 ## DynamicLauncher
@@ -95,6 +96,7 @@ launcher-webapp-prompt = { $who } wants to add a web app to the Start menu.
 launcher-title = Add to Start menu
 launcher-prompt = { $who } wants to add a launcher to the Start menu.
 launcher-opens = It opens { $address }.
+launcher-name = &Name:
 launcher-uninstall = You can uninstall it from its right-click menu in All Programs.
 launcher-install = _Install
 

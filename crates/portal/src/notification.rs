@@ -19,7 +19,6 @@ const REPLY_KEY: &str = "inline-reply";
 /// belongs to.
 const REPLY_PURPOSE: &str = "im.reply-with-text";
 const IM_CATEGORY: &str = "im.received";
-const REPLY_LABEL: &str = "Reply";
 const MAX_BUTTONS: usize = 15;
 const MAX_ICON_SIDE: u32 = 1024;
 const MAX_ICON_BYTES: u64 = 16 << 20;
@@ -215,8 +214,8 @@ pub fn parse(n: &HashMap<String, OwnedVariant>) -> Parsed {
             let label = s("label").filter(|l| !l.is_empty());
             if s("purpose").as_deref() == Some(REPLY_PURPOSE) {
                 if reply.is_none() {
-                    let label = label.unwrap_or_else(|| REPLY_LABEL.to_string());
-                    reply = Some((label, Action { name, target }));
+                    // The compositor words an empty one.
+                    reply = Some((label.unwrap_or_default(), Action { name, target }));
                 }
                 return None;
             }
@@ -588,10 +587,10 @@ mod tests {
         let p = parse(&n);
         assert_eq!(p.buttons.len(), 1);
         let (label, a) = p.reply.clone().unwrap();
-        assert_eq!((label.as_str(), a.name.as_str()), ("Reply", "app.reply"));
+        assert_eq!((label.as_str(), a.name.as_str()), ("", "app.reply"));
         assert_eq!(
             action_list(&p),
-            ["default", "", "button0", "Mute", "inline-reply", "Reply"].map(String::from)
+            ["default", "", "button0", "Mute", "inline-reply", ""].map(String::from)
         );
         let mut book = Book::default();
         let key = ("org.example.Chat".to_string(), "m1".to_string());
