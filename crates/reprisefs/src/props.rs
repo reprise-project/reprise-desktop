@@ -905,7 +905,7 @@ impl AttrMoves {
 }
 
 /// Where each item is now, the renames Hidden made (old path, new path, the item's
-/// [`crate::undo::item_id`]), and the first failure.
+/// [`crate::undo::item_id`]), and what failed.
 #[derive(Clone, Debug, Default)]
 pub struct SetWrite {
     pub now: Vec<PathBuf>,

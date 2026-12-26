@@ -2626,6 +2626,41 @@ fn a_folders_choice_goes_to_everything_inside_on_a_job_and_undo_takes_it_back() 
 }
 
 #[test]
+fn every_item_that_kept_its_icon_or_its_name_is_named_in_the_box() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let dirs = ["one", "three", "two"].map(|n| dir.folder(n));
+    for d in &dirs[..2] {
+        std::os::unix::fs::symlink("elsewhere", d.join(".directory")).expect("symlink");
+        // Hidden can't take it.
+        dir.file(format!(".{}", d.file_name().unwrap().display()), "x");
+    }
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.open_paths_properties(&dirs, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.icon_chosen(Some("folder-music".into()), &mut ctx);
+    ex.props.as_mut().unwrap().sheet.open_mut().set_check_state(HIDDEN, CheckState::On);
+    send_inside(&mut ex, propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.props.is_none());
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box names them");
+    };
+    let lines: Vec<_> = text.lines().collect();
+    let [one, three, hidden @ ..] = &lines[..] else {
+        panic!("{text}");
+    };
+    assert_eq!(*one, "Cannot change one: its .directory file is a link.");
+    assert_eq!(*three, "Cannot change three: its .directory file is a link.");
+    assert_eq!(hidden.len(), 2, "{text}");
+    assert!(
+        hidden[0].starts_with("Cannot change one: ")
+            && hidden[1].starts_with("Cannot change three: ")
+    );
+    let moved = dir.path().join(".two");
+    assert_eq!(reprisefs::meta::folder_icon(&moved).as_deref(), Some("folder-music"));
+}
+
+#[test]
 fn a_folders_new_icon_waits_for_the_question_which_an_empty_folder_does_not_bring() {
     let icon = |d: &Path| reprisefs::meta::folder_icon(d);
     for (names, full) in [(&["one"][..], true), (&["one"], false), (&["one", "two"], true)] {
