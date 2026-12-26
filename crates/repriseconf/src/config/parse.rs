@@ -1067,14 +1067,14 @@ impl Config {
                         .transpose()
                         .map_err(|e| format!("outputs.{}: {e}", o.name))?;
                     let transform = match o.transform.as_deref() {
-                        None => Transform::Normal,
-                        Some(s) => Transform::parse(s).ok_or_else(|| {
+                        None => None,
+                        Some(s) => Some(Transform::parse(s).ok_or_else(|| {
                             format!(
                                 "outputs.{}: transform {s:?} is not one of {}",
                                 o.name,
                                 Transform::ALL.map(Transform::name).join(", ")
                             )
-                        })?,
+                        })?),
                     };
                     if o.color_profile.is_some() {
                         cfg.retired

@@ -123,8 +123,8 @@ fn output_position_and_primary_parse() {
 #[test]
 fn output_transform_parses_by_wlr_randr_name() {
     let c = Config::parse("[[outputs]]\nname = \"DP-1\"\ntransform = \"90\"\n").unwrap();
-    assert_eq!(c.transform_for_output_name("DP-1"), Transform::Rotate90);
-    assert_eq!(c.transform_for_output_name("DP-2"), Transform::Normal);
+    assert_eq!(c.transform_for_output_name("DP-1"), Some(Transform::Rotate90));
+    assert_eq!(c.transform_for_output_name("DP-2"), None);
     for (name, t) in [
         ("normal", Transform::Normal),
         ("180", Transform::Rotate180),

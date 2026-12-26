@@ -689,7 +689,6 @@ mod tests {
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: output.name(),
             scale: Some(1.0),
-            transform: crate::config::Transform::Normal,
             icc_profile: Some(path),
             ..Default::default()
         });

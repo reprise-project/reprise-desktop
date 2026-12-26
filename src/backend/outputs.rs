@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use reprisebus::sensorproxy::Orientation;
 use smithay::{
     backend::{
         allocator::Modifier,
@@ -13,9 +14,10 @@ use smithay::{
     },
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
-        drm::control::{ModeTypeFlags, connector, crtc},
+        drm::control::{Device, ModeTypeFlags, connector, crtc, property},
         wayland_server::backend::GlobalId,
     },
+    utils::Transform,
 };
 use smithay_drm_extras::{display_info, drm_scanner::DrmScanEvent};
 
@@ -23,6 +25,7 @@ use crate::{compositor::State, output::ModeInfo, outputlayouts::ConnectorChanges
 
 use super::gamma::{Gamma, find_gamma, flush_gamma, read_lut};
 use super::render::send_job;
+use super::reset::{Props, props};
 use super::session::reset_outputs;
 use super::steps::{PendingMode, gated, on_quiet, watch};
 use super::{
@@ -66,9 +69,10 @@ pub(super) fn scan_connectors(
             return;
         }
     };
-    let edids: Edids = (d.scanner.connectors().values())
+    let mut names = HashMap::new();
+    let told: Told = (d.scanner.connectors().values())
         .filter(|c| c.state() == connector::State::Connected)
-        .filter_map(|c| Some((c.handle(), edid_properties(&d.drm, c)?)))
+        .map(|c| (c.handle(), Monitor::read(&d.drm, c, &mut names)))
         .collect();
     let events: Vec<_> = (events.into_iter())
         .map(|event| match event {
@@ -80,13 +84,13 @@ pub(super) fn scan_connectors(
         })
         .collect();
     b.scanning = true;
-    let replaced = replaced(state, node, &events, &edids);
+    let replaced = replaced(state, node, &events, &told);
     let mut changes = ConnectorChanges::default();
     for (scan, (connector, crtc)) in replug(events, replaced, |(c, _)| c.handle()) {
         match crtc {
             Some(crtc) => {
                 let head = Head { node, crtc };
-                apply_scan(state, scan, connector, head, &edids, &mut changes);
+                apply_scan(state, scan, connector, head, &told, &mut changes);
             }
             None if scan == Scan::Connected => {
                 log::warn!("{}: no free CRTC", connector_name(&connector));
@@ -95,7 +99,7 @@ pub(super) fn scan_connectors(
         }
     }
     for (connector, head) in unheld(state, node) {
-        apply_scan(state, Scan::Connected, connector, head, &edids, &mut changes);
+        apply_scan(state, Scan::Connected, connector, head, &told, &mut changes);
     }
     state.connectors_changed(changes);
     let Some(b) = state.backend.as_mut() else {
@@ -109,15 +113,42 @@ pub(super) fn scan_connectors(
     watch(state);
 }
 
-/// The monitors as their EDIDs name them, read at the start of a scan: an unplug in the scan sends
-/// a commit out, and an EDID read then would wait on it.
-type Edids = HashMap<connector::Handle, PhysicalProperties>;
+/// The connected monitors as read at the start of a scan: an unplug in the scan sends a commit out,
+/// and a read then would wait on it.
+type Told = HashMap<connector::Handle, Monitor>;
+
+struct Monitor {
+    /// None without an EDID that parses.
+    edid: Option<PhysicalProperties>,
+    /// Stands a panel upright that is mounted turned.
+    turn: Transform,
+}
+
+impl Monitor {
+    fn read(
+        drm: &DrmDevice,
+        c: &connector::Info,
+        names: &mut HashMap<property::Handle, String>,
+    ) -> Monitor {
+        let props = props(drm.device_fd(), c.handle(), names).unwrap_or_else(|e| {
+            log::warn!("{}: {e}", connector_name(c));
+            Props::new()
+        });
+        let mounted = props.get("panel orientation").and_then(|&(prop, value)| {
+            let info = drm.get_property(prop).ok()?;
+            let kind = info.value_type();
+            let side = kind.convert_value(value).as_enum()?.name().to_string_lossy();
+            Some(upright(&side))
+        });
+        Monitor { edid: edid_properties(drm, c), turn: mounted.unwrap_or_default() }
+    }
+}
 
 fn replaced(
     state: &State,
     node: DrmNode,
     events: &[(Scan, (connector::Info, Option<crtc::Handle>))],
-    edids: &Edids,
+    told: &Told,
 ) -> Vec<(connector::Info, Option<crtc::Handle>)> {
     let Some(b) = state.backend.as_ref() else {
         return Vec::new();
@@ -137,7 +168,7 @@ fn replaced(
             continue;
         };
         let connected = now.state() == connector::State::Connected;
-        let edid = edids.get(&now.handle());
+        let edid = told.get(&now.handle()).and_then(|m| m.edid.as_ref());
         if replaced_monitor(&output.physical_properties(), connected, plugged(now.handle()), edid) {
             log::info!("{}: another monitor took its place", output.name());
             replaced.push((now.clone(), Some(head.crtc)));
@@ -218,7 +249,7 @@ fn apply_scan(
     scan: Scan,
     connector: connector::Info,
     head: Head,
-    edids: &Edids,
+    told: &Told,
     changes: &mut ConnectorChanges,
 ) {
     let Some(b) = state.backend.as_ref() else {
@@ -227,9 +258,9 @@ fn apply_scan(
     let driven = b.surfaces.contains_key(&head);
     let parked = b.parked.contains_key(&head);
     match scan_action(driven, parked, scan, !connector.modes().is_empty()) {
-        ScanAction::Connect => connector_connected(state, connector, head, true, edids, changes),
-        ScanAction::Park => connector_connected(state, connector, head, false, edids, changes),
-        ScanAction::Refresh => connector_changed(state, connector, head, edids, changes),
+        ScanAction::Connect => connector_connected(state, connector, head, true, told, changes),
+        ScanAction::Park => connector_connected(state, connector, head, false, told, changes),
+        ScanAction::Refresh => connector_changed(state, connector, head, told, changes),
         ScanAction::Disconnect => connector_disconnected(state, head, changes),
         ScanAction::Ignore => {}
     }
@@ -294,6 +325,17 @@ pub(super) struct Probe {
     pub(super) infos: HashMap<connector::Handle, connector::Info>,
 }
 
+/// What stands a panel upright whose `panel orientation` reads `mounted`: the side that is up, as
+/// the sensor of a computer held upright names it.
+pub(super) fn upright(mounted: &str) -> Transform {
+    crate::autorotate::transform_for(match mounted {
+        "Upside Down" => Orientation::BottomUp,
+        "Left Side Up" => Orientation::LeftUp,
+        "Right Side Up" => Orientation::RightUp,
+        _ => Orientation::Normal,
+    })
+}
+
 fn connector_name(c: &connector::Info) -> String {
     format!("{}-{}", c.interface().as_str(), c.interface_id())
 }
@@ -316,7 +358,7 @@ fn connector_connected(
     connector: connector::Info,
     head: Head,
     into_layout: bool,
-    edids: &Edids,
+    told: &Told,
     changes: &mut ConnectorChanges,
 ) {
     let name = connector_name(&connector);
@@ -324,12 +366,16 @@ fn connector_connected(
     let Some(b) = state.backend.as_mut() else {
         return;
     };
-    let mut props = (edids.get(&connector.handle()).cloned())
+    let monitor = told.get(&connector.handle());
+    let mut props = (monitor.and_then(|m| m.edid.clone()))
         .unwrap_or_else(|| properties_without_edid(&connector));
     let drm = crate::output::order(props.subpixel);
     props.subpixel = crate::output::subpixel(reprisekit::raster::published(setting, drm, false));
     let output = Output::new(name, props);
     crate::output::set_panel_order(&output, drm);
+    if let Some(m) = monitor {
+        crate::output::set_panel_turn(&output, m.turn);
+    }
     set_preferred(&output, &connector);
     output.user_data().insert_if_missing(|| OutputScreen(Screen::Monitor(head)));
     b.parked.insert(head, Parked { output: output.clone(), connector, vrr_capable: false });
@@ -376,7 +422,7 @@ fn connector_changed(
     state: &mut State,
     connector: connector::Info,
     head: Head,
-    edids: &Edids,
+    told: &Told,
     changes: &mut ConnectorChanges,
 ) {
     let Some(b) = state.backend.as_mut() else {
@@ -420,7 +466,7 @@ fn connector_changed(
         b.parked.remove(&head);
     }
     let into_layout = !connector.modes().is_empty();
-    connector_connected(state, connector, head, into_layout, edids, changes);
+    connector_connected(state, connector, head, into_layout, told, changes);
 }
 
 fn connector_disconnected(state: &mut State, head: Head, changes: &mut ConnectorChanges) {

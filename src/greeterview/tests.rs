@@ -1006,7 +1006,6 @@ fn the_screen_and_a_zoom_go_on_the_greetings_primary_output_while_it_is_connecte
     let primary = |name: &str| crate::config::OutputConfig {
         name: name.into(),
         scale: Some(1.0),
-        transform: crate::config::Transform::Normal,
         primary: true,
         ..Default::default()
     };

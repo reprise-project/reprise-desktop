@@ -283,7 +283,8 @@ fn output(o: &LoginOutput) -> crate::config::OutputConfig {
             refresh_mhz: m.refresh_mhz.map(|r| r as i32),
         }),
         adaptive_sync: None,
-        transform: o.transform,
+        // reprise-login also says "normal" of a transform that nobody set.
+        transform: (o.transform != repriselogin::machine::Transform::Normal).then_some(o.transform),
         position: o.position,
         primary: o.primary,
         icc_profile: None,
@@ -394,7 +395,7 @@ mod tests {
                     name: "DP-1".into(),
                     scale: Some(1.25),
                     mode: Some(crate::config::OutputMode::parse("2560x1440@59.951").unwrap()),
-                    transform: crate::config::Transform::Rotate90,
+                    transform: Some(crate::config::Transform::Rotate90),
                     position: Some((-1440, 0)),
                     primary: true,
                     ..Default::default()
@@ -402,7 +403,6 @@ mod tests {
                 crate::config::OutputConfig {
                     name: "eDP-1".into(),
                     scale: Some(1.0),
-                    transform: crate::config::Transform::Normal,
                     ..Default::default()
                 },
             ]
@@ -417,7 +417,8 @@ mod tests {
                 outputs: vec![LoginOutput { transform: t, ..LoginOutput::named("DP-1") }],
                 ..greeting()
             };
-            assert_eq!(config_from(&g).outputs[0].transform.name(), t.name());
+            let session = config_from(&g).outputs[0].transform.unwrap_or_default();
+            assert_eq!(session.name(), t.name());
         }
     }
 
