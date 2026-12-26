@@ -302,6 +302,15 @@ fn a_reader_scrolls_a_file_in_and_focuses_the_buttons_without_pressing_them() {
     d.lookin.open = Some(0);
     assert!(matches!(d.focus_at(&t, px, R, mid(lay.filetype.field)), Event::Redraw));
     assert_eq!((d.focus, d.lookin.open), (Focus::FileType, None));
+    for i in [TOOLBAR_NEW_FOLDER, TOOLBAR_VIEWS] {
+        let at = mid(lay.toolbar_rects[i]);
+        assert!(matches!(d.focus_at(&t, px, R, at), Event::Redraw));
+        assert_eq!((d.focus, d.toolbar_stop()), (Focus::ToolBar, Some(i)));
+        assert!(matches!(d.focus_at(&t, px, R, at), Event::None));
+    }
+    assert!(d.context.is_none(), "Views opens nothing");
+    assert!(matches!(d.focus_at(&t, px, R, mid(lay.places_rects[0])), Event::Redraw));
+    assert_eq!((d.focus, d.places.selected), (Focus::Places, None), "no place opens");
 }
 
 fn sized(name: &str, size: u64) -> shellview::Entry {
