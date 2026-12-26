@@ -6,7 +6,7 @@ use crate::dialogs::{ChooseProgram, ConfirmKind, Dialog, ReplaceAsk, SheetId, TR
 use crate::icons::IconSlot;
 use crate::pane::Plays;
 use crate::place::Place;
-use crate::{Explorer, Focus};
+use crate::{AfterRead, Explorer, Focus};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
@@ -2703,14 +2703,17 @@ impl Explorer {
         };
         self.narrow.hold(path.clone());
         let reply = self.refresh(ctx);
-        self.pick_made(path, rename, ctx);
-        reply
+        if self.late {
+            return reply;
+        }
+        let picked = self.once_listed(self.place.clone(), AfterRead::Made(path, rename), ctx);
+        reply.and(picked)
     }
 
     /// Selects the new item at `path`, with its rename begun when `rename`, unless a rename box is
     /// open by then.
     pub(crate) fn pick_made(&mut self, path: PathBuf, rename: bool, ctx: &mut Ctx) {
-        if self.index_of(&path).is_some() && !self.renaming() && !self.late {
+        if self.index_of(&path).is_some() && !self.renaming() {
             self.select_shown(std::slice::from_ref(&path), ctx);
             self.focus = Focus::View;
             if rename {

@@ -609,6 +609,40 @@ fn watched(ex: &Explorer) -> bool {
     ex.watch.as_ref().is_some_and(|w| w.added())
 }
 
+#[test]
+fn a_change_from_outside_waits_for_no_read_and_keeps_the_view_until_it_lands() {
+    let dir =
+        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    for i in 0..200 {
+        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
+    }
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.show_mode(shellview::Mode::Details, &mut ctx);
+    wake_until(&mut ex, &mut ctx, watched);
+    let picked = dir.path().join("f150.txt");
+    ex.select_paths(std::slice::from_ref(&picked));
+    ex.sv.top = 40;
+    let held = Held::listings(&mut ex);
+    let waits_of_a_wake = |ex: &mut Explorer, ctx: &mut Ctx| {
+        let before = ex.waits.get();
+        ex.wake(ctx);
+        ex.waits.get() - before
+    };
+    let quiet = waits_of_a_wake(&mut ex, &mut ctx);
+
+    std::fs::create_dir(dir.path().join("a")).expect("mkdir");
+    until("the change is read", || {
+        assert_eq!(waits_of_a_wake(&mut ex, &mut ctx), quiet);
+        ex.reading.is_some()
+    });
+    assert_eq!(ex.items.len(), 200, "the listing before stays up");
+
+    held.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 201);
+    assert_eq!(ex.selected_paths(), [picked]);
+    assert_eq!(ex.sv.top, 40);
+}
+
 /// Wakes `ex` until it leaves `from`: the watch thread wakes on its own clock.
 fn left(ex: &mut Explorer, ctx: &mut Ctx, from: &Path) {
     let from = Place::Folder(from.to_path_buf());
