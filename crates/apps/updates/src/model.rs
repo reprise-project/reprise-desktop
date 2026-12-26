@@ -706,17 +706,18 @@ mod tests {
     }
 
     #[test]
-    fn groups_come_in_order_and_apps_before_runtimes() {
+    fn security_comes_first_then_each_group_by_name_and_apps_before_runtimes() {
         let mut u = vec![
             from("webcam", Origin::Firmware),
             from("Platform", Origin::Runtime(Install::User)),
             from("zlib", Origin::Package),
             from("Editor", Origin::App(Install::System)),
+            pkg("Bash", Kind::Normal),
             pkg("openssl", Kind::Security),
         ];
         sort(&mut u);
         let names: Vec<&str> = u.iter().map(|u| u.name.as_str()).collect();
-        assert_eq!(names, ["openssl", "zlib", "Editor", "Platform", "webcam"]);
+        assert_eq!(names, ["openssl", "Bash", "zlib", "Editor", "Platform", "webcam"]);
     }
 
     #[test]
@@ -756,18 +757,6 @@ mod tests {
     fn a_package_id_splits_into_name_and_version() {
         assert_eq!(split_package_id("firefox;131.0-1;x86_64;extra"), ("firefox", "131.0-1"));
         assert_eq!(split_package_id("odd"), ("odd", ""));
-    }
-
-    #[test]
-    fn security_updates_sort_first_then_by_name() {
-        let mut u = vec![
-            pkg("zlib", Kind::Normal),
-            pkg("Bash", Kind::Normal),
-            pkg("openssl", Kind::Security),
-        ];
-        sort(&mut u);
-        let names: Vec<&str> = u.iter().map(|u| u.name.as_str()).collect();
-        assert_eq!(names, ["openssl", "Bash", "zlib"]);
     }
 
     #[test]
@@ -837,24 +826,20 @@ mod tests {
     #[test]
     fn a_skipped_check_says_so_until_a_check_runs() {
         let metered = Skipped { metered: true, packages: true };
-        let said = progress_line(&Phase::Ready, metered);
-        assert_eq!(
-            said,
-            "Reprise skips scheduled checks on a metered connection. Click Check Now to check."
-        );
-        assert_eq!(progress_line(&Phase::Unchecked, metered), said);
-        assert_eq!(progress_line(&Phase::Checking, metered), "");
-        assert_eq!(progress_line(&Phase::Ready, Skipped::default()), "");
-    }
-
-    #[test]
-    fn without_packagekit_the_line_says_system_packages_are_not_checked() {
         let packages = Skipped { metered: false, packages: true };
-        assert_eq!(
-            progress_line(&Phase::Ready, packages),
-            "System packages are not checked because PackageKit is not installed."
-        );
-        assert_eq!(progress_line(&Phase::Checking, packages), "");
+        let on_metered =
+            "Reprise skips scheduled checks on a metered connection. Click Check Now to check.";
+        let no_packagekit = "System packages are not checked because PackageKit is not installed.";
+        for (skipped, phase, line) in [
+            (metered, Phase::Ready, on_metered),
+            (metered, Phase::Unchecked, on_metered),
+            (metered, Phase::Checking, ""),
+            (packages, Phase::Ready, no_packagekit),
+            (packages, Phase::Checking, ""),
+            (Skipped::default(), Phase::Ready, ""),
+        ] {
+            assert_eq!(progress_line(&phase, skipped), line, "{skipped:?}, {phase:?}");
+        }
     }
 
     #[test]

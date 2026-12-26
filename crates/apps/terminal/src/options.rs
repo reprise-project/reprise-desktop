@@ -559,21 +559,15 @@ mod tests {
     }
 
     #[test]
-    fn ok_unchanged_takes_a_face_the_fixed_pitch_list_lacks() {
-        let face = "Not An Installed Face Mono";
-        let mut o = Options::new(&Settings { font: face.into(), ..Settings::default() }, FACE);
-        ok_on_the_font_box_unchanged(&mut o);
-        assert!(o.font_box.is_none(), "OK closes the box");
-        assert_eq!(o.settings().font, face);
-        assert!(!o.dirty());
-    }
-
-    #[test]
-    fn ok_unchanged_keeps_a_named_default_face_named() {
-        let mut o = Options::new(&Settings { font: FACE.into(), ..Settings::default() }, FACE);
-        ok_on_the_font_box_unchanged(&mut o);
-        assert_eq!(o.settings().font, FACE);
-        assert!(!o.dirty());
+    fn ok_unchanged_keeps_the_default_face_named_and_a_face_the_fixed_pitch_list_lacks() {
+        for face in [FACE, "Not An Installed Face Mono"] {
+            let settings = Settings { font: face.into(), ..Settings::default() };
+            let mut o = Options::new(&settings, FACE);
+            ok_on_the_font_box_unchanged(&mut o);
+            assert!(o.font_box.is_none(), "OK closes the box");
+            assert_eq!(o.settings().font, face);
+            assert!(!o.dirty());
+        }
     }
 
     #[test]
