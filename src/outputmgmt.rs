@@ -305,12 +305,16 @@ pub fn custom_mode(modes: &[ModeInfo], w: i32, h: i32, mhz: i32) -> Option<usize
         .map(|(i, _)| i)
 }
 
-/// One that went through is saved as the connected set's layout (which a trial holds back).
+/// One that went through is saved as the connected set's layout (which a trial holds back). One
+/// that a head refused leaves the heads as they were.
 pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     state.save_side_by_side();
+    let before = crate::outputtrial::noted(state);
     let ok = apply_unsaved(state, reqs);
     if ok {
         state.handle.insert_idle(|state| state.save_layout());
+    } else if !crate::outputtrial::put_back_once(state, &before) {
+        log::warn!("output management: the outputs could not be put back");
     }
     ok
 }
@@ -1014,6 +1018,29 @@ mod tests {
         h.state.outputs_mgmt.notify(heads);
         h.roundtrip(&mut c);
         assert_eq!(c.head_serials(), ["1"], "the old head is finished");
+    }
+
+    #[test]
+    fn a_configuration_that_a_head_refuses_leaves_every_head_as_it_was() {
+        use smithay::output::Mode;
+        let mut h = Harness::new();
+        let heads = ["DP-1", "DP-2", "DP-3"].map(|name| h.head(name, 1920, 1080));
+        heads[1].add_mode(Mode { size: (1280, 720).into(), refresh: 60_000 });
+        h.state.set_in_layout(&heads[2], false);
+        h.dispatch();
+        let runs = |h: &Harness| -> Vec<_> {
+            let heads = h.state.outputs_mgmt.heads.iter();
+            heads.map(|h| (h.enabled, h.current, h.position, h.scale)).collect()
+        };
+        let was = runs(&h);
+        let at = |x, y| crate::harness::head_at((x, y), 1.0);
+        let reqs = vec![
+            ("DP-3".into(), at(3840, 0)),
+            ("DP-1".into(), at(0, 500)),
+            ("DP-2".into(), HeadRequest { mode: Some(1), scale: 2.0, ..at(1920, 500) }),
+        ];
+        assert!(!apply(&mut h.state, reqs), "the harness's device takes no new mode");
+        assert_eq!(runs(&h), was);
     }
 
     #[test]

@@ -52,7 +52,7 @@ struct Held {
     timer: Option<RegistrationToken>,
 }
 
-struct Noted {
+pub(crate) struct Noted {
     head: HeadState,
     /// The adaptive sync policy output management set (`State::vrr_policy`); None: the config's.
     vrr: Option<VrrPolicy>,
@@ -99,17 +99,22 @@ fn cover(state: &mut State, trial: &RepriseOutputTrialV1, conf: ZwlrOutputConfig
     g.trial.covered.push((conf, trial.clone()));
 }
 
+/// The heads as they are now, for a put back. A panel the closed lid holds out is left to the lid,
+/// which may open meanwhile.
+pub(crate) fn noted(state: &State) -> Vec<Noted> {
+    (state.outputs_mgmt.heads().iter())
+        .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
+        .map(|h| Noted { vrr: state.vrr_policy.get(&h.name).copied(), head: h.clone() })
+        .collect()
+}
+
 fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
     if state.outputs_mgmt.trial.on_trial() {
         trial.ended(Reason::Busy);
         return;
     }
     state.save_side_by_side();
-    // A panel the closed lid holds out follows the lid, which may open on trial.
-    let noted = (state.outputs_mgmt.heads().iter())
-        .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
-        .map(|h| Noted { vrr: state.vrr_policy.get(&h.name).copied(), head: h.clone() })
-        .collect();
+    let noted = noted(state);
     let timer = crate::timers::once(&state.handle, held_for(seconds), |state| {
         if let Some(h) = state.outputs_mgmt.trial.held.as_mut() {
             h.timer = None;
@@ -172,7 +177,7 @@ fn put_back(state: &mut State, mut p: PutBack) {
     }
 }
 
-fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
+pub(crate) fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
     let heads = state.outputs_mgmt.heads();
     let asks = asks(noted, heads);
     if asks.is_empty() {
