@@ -66,21 +66,17 @@ impl SettingsApp {
 mod tests {
     use super::*;
     use repriseconf::recording::AudioCodec;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
     fn script(dir: &Path, body: &str) -> PathBuf {
-        let path = dir.join("reprise-record");
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        reprisebus::testbus::script(dir, "reprise-record", body)
     }
 
     #[test]
     fn a_probe_that_hangs_is_killed_and_fails() {
         let dir = tempfile::tempdir().unwrap();
-        let hang = script(dir.path(), "#!/bin/sh\nexec sleep 60\n");
+        let hang = script(dir.path(), "exec sleep 60\n");
         let started = Instant::now();
         assert_eq!(run_probe(hang.as_os_str(), Duration::from_millis(300)), ProbeState::Failed);
         assert!(started.elapsed() < Duration::from_secs(5));
@@ -91,7 +87,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let crash = script(
             dir.path(),
-            "#!/bin/sh\necho 'video h264 software'\nprlimit --core=1 --pid $$\nkill -SEGV $$\n",
+            "echo 'video h264 software'\nprlimit --core=1 --pid $$\nkill -SEGV $$\n",
         );
         assert_eq!(run_probe(crash.as_os_str(), Duration::from_secs(5)), ProbeState::Failed);
         assert_eq!(
@@ -103,10 +99,7 @@ mod tests {
     #[test]
     fn a_probe_that_answers_is_read() {
         let dir = tempfile::tempdir().unwrap();
-        let ok = script(
-            dir.path(),
-            "#!/bin/sh\nprintf 'video h264 software\\nnew line\\naudio aac\\n'\n",
-        );
+        let ok = script(dir.path(), "printf 'video h264 software\\nnew line\\naudio aac\\n'\n");
         let ProbeState::Done(p) = run_probe(ok.as_os_str(), Duration::from_secs(5)) else {
             panic!("the probe answered");
         };

@@ -1486,14 +1486,11 @@ mod tests {
     /// Its only thumbnailer is a script running `body` for `*.pdf` and `*.heic`; it logs to
     /// `dir/runs`.
     fn with_thumbnailer<'a>(decoders: &'a Decoders, dir: &std::path::Path, body: &str) -> Make<'a> {
-        use std::os::unix::fs::PermissionsExt;
         let globs = "50:application/pdf:*.pdf\n50:image/heif:*.heic\n";
         std::fs::write(dir.join("globs2"), globs).unwrap();
-        let script = dir.join("fake-thumbnailer");
         let runs = dir.join("runs");
-        let text = format!("#!/bin/sh\necho >> '{}'\n{body}\n", runs.display());
-        std::fs::write(&script, text).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("echo >> '{}'\n{body}", runs.display());
+        let script = reprisebus::testbus::script(dir, "fake-thumbnailer", &body);
         let folder = dir.join("thumbnailers");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = format!(
@@ -1738,7 +1735,6 @@ mod tests {
         dir: &std::path::Path,
         body: &str,
     ) -> (Make<'a>, Arc<std::sync::atomic::AtomicUsize>) {
-        use std::os::unix::fs::PermissionsExt;
         struct InProcess(Arc<std::sync::atomic::AtomicUsize>);
         impl crate::decode::ImageDecoder for InProcess {
             fn probe(&self, bytes: &[u8]) -> bool {
@@ -1756,13 +1752,10 @@ mod tests {
         }
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         decoders.register(Box::new(InProcess(count.clone())));
-        let helper = dir.join("fake-helper");
         let runs = dir.join("jxl-runs");
-        let text = format!("#!/bin/sh\necho \"$@\" >> '{}'\n{body}\n", runs.display());
-        std::fs::write(&helper, text).unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("echo \"$@\" >> '{}'\n{body}", runs.display());
         let mut make = with_thumbnailer(decoders, dir, "exit 1");
-        make.helper = helper;
+        make.helper = reprisebus::testbus::script(dir, "fake-helper", &body);
         (make, count)
     }
 
@@ -1928,19 +1921,12 @@ mod tests {
 
     #[test]
     fn an_apps_jpeg_xl_or_avif_decodes_only_by_the_jailed_helper_and_none_without_a_jail() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let wide = dir.path().join("wide.png");
         std::fs::write(&wide, png(300, 150)).unwrap();
-        let helper = dir.path().join("fake-helper");
         let runs = dir.path().join("jxl-runs");
-        let script = format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\ncp '{}' \"$5\"\n",
-            runs.display(),
-            wide.display()
-        );
-        std::fs::write(&helper, script).unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("echo \"$@\" >> '{}'\ncp '{}' \"$5\"", runs.display(), wide.display());
+        let helper = reprisebus::testbus::script(dir.path(), "fake-helper", &body);
         let runner =
             Runner::new(dir.path(), Duration::from_secs(60), reprisefs::thumbnailers::Jail::Bare);
         for (n, bytes) in [JXL_BYTES, AVIF_BYTES].into_iter().enumerate() {

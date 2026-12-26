@@ -30,7 +30,7 @@ impl TestDir {
     }
 
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
-        self.file(name, &format!("#!/bin/sh\n{body}\n"), 0o755)
+        reprisebus::testbus::script(&self.0, name, body)
     }
 }
 

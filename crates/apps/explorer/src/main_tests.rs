@@ -71,18 +71,15 @@ pub(crate) fn test_env() {
         // A script opened in a test runs under this terminal, which records its arguments; started
         // with none, it leaves the token it was handed (`none` without one) in the folder it opened
         // in.
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&state).expect("mkdir");
-        let term = state.join("term");
         let argv = state.join("term-argv");
-        let script = format!(
-            "#!/bin/sh\n[ $# -eq 0 ] && printf %s \"${{XDG_ACTIVATION_TOKEN-none}}\" >opened && \
+        let body = format!(
+            "[ $# -eq 0 ] && printf %s \"${{XDG_ACTIVATION_TOKEN-none}}\" >opened && \
              exec mv opened opened-here\n\
-             printf '%s\\n' \"$@\" >'{}'\nshift\nexec \"$@\"\n",
+             printf '%s\\n' \"$@\" >'{}'\nshift\nexec \"$@\"",
             argv.display()
         );
-        replace_file(&term, &script);
-        std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        reprisebus::testbus::script(&state, "term", &body);
         stand_in_xdg_open(&state.join("bin"));
         let config = state.join("config.toml");
         write_config(&config, "# None set.\n");
@@ -93,11 +90,8 @@ pub(crate) fn test_env() {
 /// Puts an `xdg-open` that does nothing in `bin`, first on the process's `PATH`, so a document
 /// shortcut plans on a machine without xdg-utils and a test never opens a real file.
 fn stand_in_xdg_open(bin: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).expect("mkdir");
-    let open = bin.join("xdg-open");
-    std::fs::write(&open, "#!/bin/sh\n").expect("write");
-    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    reprisebus::testbus::script(bin, "xdg-open", "");
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs = std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path));
     let path = std::env::join_paths(dirs).expect("a PATH");
@@ -188,15 +182,6 @@ pub(crate) fn space_drive(mount: &str, device: &str, removable: bool) -> reprise
 pub(crate) fn hand(ex: &mut Explorer, token: Option<&str>, ctx: &mut Ctx) -> Reply {
     let handoff = Handoff { token: token.map(str::to_string), by_key: false };
     ex.event(MAIN, Event::Handoff(handoff), ctx)
-}
-
-/// An executable script `name` in `dir`, for a launcher to run by its path.
-pub(crate) fn program_in(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(name);
-    std::fs::write(&path, "#!/bin/sh\n").expect("write");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    path
 }
 
 pub(crate) fn test_explorer(start: Place, ctx: &mut Ctx) -> Explorer {

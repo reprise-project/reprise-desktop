@@ -808,7 +808,6 @@ async fn an_nla_client_leaving_once_tls_is_chosen_gets_the_hint() {
 #[tokio::test(start_paused = true)]
 async fn a_check_in_flight_when_the_login_time_ends_is_finished_and_counted() {
     let dir = tempfile::tempdir().unwrap();
-    let _scripts = auth::tests::SCRIPTS.lock().await;
     let throttle = Arc::<Mutex<Throttle>>::default();
     let peer = SocketAddr::from(([192, 0, 2, 1], 50000));
     let check = PasswordCheck::new(
@@ -1006,7 +1005,6 @@ async fn session(
     portal: Portal,
 ) -> (Vec<&'static str>, Vec<Client>) {
     let dir = tempfile::tempdir().unwrap();
-    let _scripts = auth::tests::SCRIPTS.lock().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let (stream, peer) = listener.accept().await.unwrap();

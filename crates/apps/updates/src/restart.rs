@@ -63,16 +63,7 @@ const VERSION_WAIT: Duration = Duration::from_secs(5);
 
 /// As the compositor exports it; none while the binary is mid-install, missing or silent.
 fn installed_version(bin: &Path) -> Option<String> {
-    // A test's stand-in is a script read by sh: running a file this process just wrote can fail
-    // with ETXTBSY while another test thread forks.
-    let mut cmd = match cfg!(test) {
-        true => {
-            let mut c = Command::new("sh");
-            c.arg(bin);
-            c
-        }
-        false => Command::new(bin),
-    };
+    let mut cmd = Command::new(bin);
     let cmd =
         cmd.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let ran = reprisefs::subprocess::run_capped(cmd, VERSION_WAIT, 256).ok()?;
@@ -182,8 +173,9 @@ mod tests {
 
     /// Replaces the installed `reprise` by a rename, as dpkg does.
     fn install(p: &Paths, version: &str) {
-        let new = p.installed.with_extension("new");
-        std::fs::write(&new, format!("echo 'reprise {version}'\n")).unwrap();
+        let bin = p.installed.parent().unwrap();
+        let says = format!("echo 'reprise {version}'");
+        let new = reprisebus::testbus::script(bin, "reprise.new", &says);
         std::fs::rename(&new, &p.installed).unwrap();
     }
 
@@ -232,7 +224,7 @@ mod tests {
         let (tx, rx) = channel();
         let watched = p.clone();
         std::thread::spawn(move || watch(&watched, |due| tx.send(due).unwrap()));
-        let next = || rx.recv_timeout(Duration::from_secs(5));
+        let next = || rx.recv_timeout(reprisebus::testbus::CEILING);
         assert_eq!(next(), Ok(None));
 
         std::fs::write(dir.join("run/unrelated"), "").unwrap();

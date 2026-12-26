@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testbus::script;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -284,13 +285,6 @@ fn emptying_the_recycle_bin_leaves_what_came_after_the_count() {
         (fs::read_dir(bin.join("files")).unwrap()).map(|e| e.unwrap().file_name()).collect();
     assert_eq!(left, ["late"]);
     assert!(bin.join("info/late.trashinfo").exists());
-}
-
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let p = dir.join(name);
-    fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-    p
 }
 
 /// Places whose pkexec logs its arguments and any `$SHELL` to `log`, says `why` and exits with

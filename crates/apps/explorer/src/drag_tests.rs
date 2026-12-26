@@ -342,7 +342,7 @@ fn a_drop_beside_the_folders_lands_in_the_folder_shown_selected() {
 fn launchers(ctx: &mut Ctx) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
-    let editor = crate::tests::program_in(bin.path(), "editor");
+    let editor = reprisebus::testbus::script(bin.path(), "editor", "");
     for (name, exec) in [("editor", format!("{} %f", editor.display())), ("clock", "clock".into())]
     {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");

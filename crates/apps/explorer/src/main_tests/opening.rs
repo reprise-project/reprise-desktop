@@ -10,7 +10,8 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).expect("chmod");
         p
     };
-    put("a.sh", b"#!/bin/sh\nprintf %s \"$XDG_ACTIVATION_TOKEN\" >part && mv part ran\n", 0o755);
+    let tells = "printf %s \"$XDG_ACTIVATION_TOKEN\" >part && mv part ran";
+    reprisebus::testbus::script(dir.path(), "a.sh", tells);
     put("b.sh", b"#!/no/such/shell\n", 0o755);
     let photo = put("c.png", b"\x89PNG\r\n\x1a\n", 0o755);
     let plain = put("d.sh", b"#!/bin/sh\ntouch ran\n", 0o644);
@@ -136,11 +137,8 @@ fn opening_a_script_that_may_not_run_opens_notepad() {
 #[test]
 fn opening_an_executable_script_asks_before_it_runs() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let script = dir.path().join("a.sh");
-    std::fs::write(&script, b"#!/bin/sh\ntouch ran\n").expect("write");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let script = reprisebus::testbus::script(dir.path(), "a.sh", "touch ran");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let marker = dir.path().join("ran");
     let asked = |ex: &crate::Explorer| match ex.dialog() {
@@ -412,7 +410,7 @@ fn explorer_with_opener(dir: &Path, bin: &Path, ctx: &mut repriseapp::Ctx) -> cr
     let text = format!(
         "[Desktop Entry]\nType=Application\nName=Opener\nExec={} %f\n\
          MimeType=application/x-msdownload;text/plain;\n",
-        program_in(bin, "opener").display()
+        reprisebus::testbus::script(bin, "opener", "").display()
     );
     let entry = reprisefs::apps::parse_desktop(&text, &"opener.desktop".parse().unwrap());
     ex.app_index = vec![entry.expect("an entry")].into();
@@ -486,7 +484,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-msdownload:*.exe\n"]));
     let bin = tempfile::tempdir().expect("a temp dir");
-    let opener = program_in(bin.path(), "opener");
+    let opener = reprisebus::testbus::script(bin.path(), "opener", "");
     let script = "#!/bin/sh\nprintf %s \"$1\" >\"$0.part\" && mv \"$0.part\" \"$0.ran\"\n";
     std::fs::write(&opener, script).expect("write");
     let ran = bin.path().join("opener.ran");
@@ -638,8 +636,8 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let tool = dir.path().join("tool.AppImage");
-    std::fs::write(&tool, "#!/bin/sh\ntouch part && mv part ran\n").expect("write");
+    let runs = "touch part && mv part ran";
+    let tool = reprisebus::testbus::script(dir.path(), "tool.AppImage", runs);
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).expect("chmod");
     let mode = || std::fs::metadata(&tool).expect("stat").permissions().mode() & 0o777;
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -1080,18 +1078,15 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
 
 #[test]
 fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (part, ran) = (dir.path().join("part"), dir.path().join("ran"));
-    let editor = dir.path().join("editor");
-    let script = format!(
-        "#!/bin/sh\nprintf '%s %s' \"$XDG_ACTIVATION_TOKEN\" \"$1\" >'{}' && mv '{}' '{}'\n",
+    let body = format!(
+        "printf '%s %s' \"$XDG_ACTIVATION_TOKEN\" \"$1\" >'{}' && mv '{}' '{}'",
         part.display(),
         part.display(),
         ran.display()
     );
-    std::fs::write(&editor, script).expect("write");
-    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let editor = reprisebus::testbus::script(dir.path(), "editor", &body);
     let file = dir.path().join("a b.txt");
     std::fs::write(&file, "").expect("write");
     let entry = |dbus: &str| {

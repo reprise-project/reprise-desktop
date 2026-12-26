@@ -761,7 +761,6 @@ fn packages_an_update_needs_grey_and_say_why() {
 
 #[test]
 fn a_refused_password_is_named_in_the_box_after_a_removal_and_a_dismissed_one_is_not() {
-    use std::os::unix::fs::PermissionsExt;
     let refused = "echo 'Error executing command as another user: Not authorized' >&2\nexit 127";
     for (says, with_bin, last) in [
         (refused, false, Some("Old system logs: no administrator allowed it")),
@@ -770,9 +769,7 @@ fn a_refused_password_is_named_in_the_box_after_a_removal_and_a_dismissed_one_is
     ] {
         let t = tempfile::tempdir().unwrap();
         let mut d = counted(t.path());
-        let pkexec = t.path().join("pkexec");
-        fs::write(&pkexec, format!("#!/bin/sh\n{says}\n")).unwrap();
-        fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
+        let pkexec = reprisebus::testbus::script(t.path(), "pkexec", says);
         counted_cleanup(&mut d, root_places(t.path(), pkexec));
         let size = |size| Found { size, ..Found::default() };
         let mut parts = vec![(Part::Journals, size(2048))];

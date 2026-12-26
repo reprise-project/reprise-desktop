@@ -624,13 +624,8 @@ pub(crate) mod tests {
         }
     }
     use std::net::Ipv4Addr;
-    use std::os::unix::fs::PermissionsExt;
 
     const A: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
-
-    /// Serialises writing a helper script with spawning one: a fork while another script is still
-    /// open for writing makes its exec fail with ETXTBSY.
-    pub(crate) static SCRIPTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[test]
     fn the_helper_lines_give_the_verdict() {
@@ -646,13 +641,8 @@ pub(crate) mod tests {
         assert_eq!(helper_verdict(""), Verdict::Rejected);
     }
 
-    /// An executable `helper` in `dir` running `body` under sh. Hold [`SCRIPTS`] from writing it
-    /// until it has run.
     pub(crate) fn script(dir: &Path, body: &str) -> PathBuf {
-        let path = dir.join("helper");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        reprisebus::testbus::script(dir, "helper", body)
     }
 
     /// A helper that records its arguments and two variables in `args` and accepts the password
@@ -698,7 +688,6 @@ pub(crate) mod tests {
         username: &str,
         password: &str,
     ) -> CredentialDecision {
-        let _scripts = SCRIPTS.lock().await;
         let check = PasswordCheck::new(
             "alice".into(),
             &helper(dir),
@@ -756,10 +745,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_helper_without_a_verdict_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.lock().await;
-        let path = dir.path().join("helper");
-        std::fs::write(&path, "#!/bin/sh\nexit 2\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = script(dir.path(), "exit 2");
         let throttle = Arc::<Mutex<Throttle>>::default();
         let check =
             PasswordCheck::new("alice".into(), &path, SocketAddr::new(A, 50000), throttle.clone());
@@ -772,7 +758,6 @@ pub(crate) mod tests {
     #[test]
     fn a_helper_that_hangs_is_killed_and_fails_the_check() {
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.blocking_lock();
         let path = script(dir.path(), "read -r pw\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
@@ -783,7 +768,6 @@ pub(crate) mod tests {
     #[test]
     fn a_hung_helper_s_child_holding_stdout_is_killed_with_it() {
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.blocking_lock();
         let path = script(dir.path(), "read -r pw\nsleep 60 &\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
@@ -795,7 +779,6 @@ pub(crate) mod tests {
     async fn a_password_that_must_be_changed_logs_in_to_the_running_session() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.lock().await;
         let path = script(dir.path(), "read -r pw\necho '= 12'\n");
         let throttle = Arc::<Mutex<Throttle>>::default();
         let check =
@@ -812,7 +795,6 @@ pub(crate) mod tests {
     async fn an_account_pam_refuses_logs_pams_reason() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.lock().await;
         let path =
             script(dir.path(), "read -r pw\necho 'E Your account has expired.'\necho '= 7'\n");
         let check =
@@ -830,7 +812,6 @@ pub(crate) mod tests {
         username: &str,
         password: &str,
     ) -> Option<Refusal> {
-        let _scripts = SCRIPTS.lock().await;
         let peer = SocketAddr::new(A, 50000);
         let check = PasswordCheck::new("alice".into(), &helper(dir), peer, throttle.clone());
         check.validate(&credentials(username, password)).await.unwrap();
@@ -865,7 +846,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_check_cut_short_still_counts() {
         let dir = tempfile::tempdir().unwrap();
-        let _scripts = SCRIPTS.lock().await;
         let throttle = Arc::<Mutex<Throttle>>::default();
         let check = PasswordCheck::new(
             "alice".into(),
@@ -925,7 +905,6 @@ pub(crate) mod tests {
         for host in 1..=FREE_FAILURES as u16 + 2 {
             let peer = SocketAddr::new(at(host), 50000);
             let check = PasswordCheck::new("alice".into(), &helper, peer, throttle.clone());
-            let _scripts = SCRIPTS.lock().await;
             let decision = check.validate(&credentials("alice", "guess")).await.unwrap();
             assert_eq!(decision, CredentialDecision::Reject);
         }
@@ -939,7 +918,6 @@ pub(crate) mod tests {
     async fn an_expiry_counts_only_unchecked_and_outside_a_pause() {
         let dir = tempfile::tempdir().unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
-        let _scripts = SCRIPTS.lock().await;
         let new_check = || {
             PasswordCheck::new(
                 "alice".into(),

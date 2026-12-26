@@ -1394,21 +1394,9 @@ mod tests {
         serde_json::from_str(s).expect("test json parses")
     }
 
-    /// A child shell writes the script: a write handle opened here would leak into a child a
-    /// parallel test forks, failing with "Text file busy".
     fn script(name: &str, body: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("repriseaudio-{name}-{}", std::process::id()));
-        let ok = Command::new("sh")
-            .arg("-c")
-            .arg(r#"printf '#!/bin/sh\n%s\n' "$1" > "$2" && chmod 755 "$2""#)
-            .arg("sh")
-            .arg(body)
-            .arg(&path)
-            .status()
-            .expect("sh runs")
-            .success();
-        assert!(ok, "the script is written");
-        path
+        let name = format!("repriseaudio-{name}-{}", std::process::id());
+        reprisebus::testbus::script(&std::env::temp_dir(), &name, body)
     }
 
     #[test]

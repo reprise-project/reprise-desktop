@@ -465,9 +465,7 @@ pub(crate) mod tests {
     /// A folder holding one executable `bsdtar` running `script`, and a `PATH` finding it first.
     fn fake_bsdtar(script: &str) -> (tempfile::TempDir, OsString) {
         let bin = tempfile::tempdir().unwrap();
-        let tool = bin.path().join("bsdtar");
-        std::fs::write(&tool, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        reprisebus::testbus::script(bin.path(), "bsdtar", script);
         let mut path = bin.path().as_os_str().to_owned();
         path.push(":");
         path.push(std::env::var_os("PATH").unwrap_or_default());

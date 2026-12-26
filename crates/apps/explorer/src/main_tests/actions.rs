@@ -682,7 +682,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.foot.desktop");
     let bin = tempfile::tempdir().expect("a temp dir");
-    let foot = crate::tests::program_in(bin.path(), "foot");
+    let foot = reprisebus::testbus::script(bin.path(), "foot", "");
     reprisefs::apps::write_launcher(
         &path,
         &format!(

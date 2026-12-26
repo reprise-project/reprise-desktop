@@ -152,7 +152,6 @@ fn too_large(head: &[u8], budget: Budget) -> bool {
 pub(crate) mod tests {
     use super::super::Decoders;
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     /// Runs `body` after it has read its file.
@@ -161,12 +160,9 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn fake_at(dir: &Path, body: &str) -> PathBuf {
-        let path = dir.join("reprise-decode");
         // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
-        let script = format!("#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\n{body}\n");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        let body = format!("prlimit --core=1 --pid $$\ncat >/dev/null\n{body}");
+        reprisebus::testbus::script(dir, "reprise-decode", &body)
     }
 
     const FILE: &[u8] = &[0xff, 0x0a, 0, 0];
@@ -212,11 +208,9 @@ pub(crate) mod tests {
     #[test]
     fn the_helper_gets_its_request_as_arguments() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("reprise-decode");
         let seen = dir.path().join("seen");
-        let script = format!("#!/bin/sh\necho \"$@\" > '{}'\nprintf '\\001'\n", seen.display());
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("echo \"$@\" > '{}'\nprintf '\\001'", seen.display());
+        let path = reprisebus::testbus::script(dir.path(), "reprise-decode", &body);
         let d = HelperDecoder::new(Format::Jxl, Ok(path), HELPER_TIME_LIMIT);
         assert_eq!(decode(&d).err(), Some(Unread::TooLarge));
         let seen = std::fs::read_to_string(&seen).unwrap();
@@ -283,9 +277,7 @@ pub(crate) mod tests {
     #[test]
     fn a_helper_past_its_deadline_is_killed_and_reads_as_unreadable() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("reprise-decode");
-        std::fs::write(&path, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = reprisebus::testbus::script(dir.path(), "reprise-decode", "exec sleep 30");
         let d = HelperDecoder {
             slack: Duration::from_millis(200),
             ..HelperDecoder::new(Format::Jxl, Ok(path), Duration::ZERO)
@@ -307,11 +299,9 @@ pub(crate) mod tests {
     #[test]
     fn a_file_is_streamed_to_the_helper_whole() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("reprise-decode");
         let seen = dir.path().join("seen");
-        let script = format!("#!/bin/sh\ncat > '{}'\nprintf '\\001'\n", seen.display());
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("cat > '{}'\nprintf '\\001'", seen.display());
+        let path = reprisebus::testbus::script(dir.path(), "reprise-decode", &body);
         let file: Vec<u8> =
             [0xff, 0x0a].into_iter().chain((0..200_000u32).map(|i| i as u8)).collect();
         let src = dir.path().join("a.jxl");
