@@ -13,6 +13,7 @@ use zbus::{DeserializeDict, ObjectPath, OwnedVariant, Type};
 /// own entry: xdg-desktop-portal's `usb` table takes a single word per app.
 const STORE: &str = "usb-devices";
 
+/// The most devices one call may ask for, and the most remembered for one app.
 const MAX_DEVICES: usize = 64;
 
 /// The longest device name a listed line shows.
@@ -210,6 +211,25 @@ fn grant(devices: &[Device]) -> Option<Vec<String>> {
     words.sort();
     words.dedup();
     Some(words)
+}
+
+/// The store words `new` with those of `before`: at most [`MAX_DEVICES`] devices, the new ones
+/// first, so what goes past that is the device remembered longest ago.
+pub(crate) fn joined<'a>(new: &[&'a str], before: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let (mut words, mut devices) = (Vec::new(), Vec::new());
+    for word in new.iter().copied().chain(before) {
+        let device = word.strip_prefix(WRITE).unwrap_or(word);
+        if !devices.contains(&device) {
+            if devices.len() == MAX_DEVICES {
+                continue;
+            }
+            devices.push(device);
+        }
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    words
 }
 
 /// What the prompt and the store make of one requested device.

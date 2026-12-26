@@ -329,9 +329,32 @@ fn asks(kind: Kind, app_id: String) -> Asks {
     }
 }
 
+/// The entry an Allow of `grant` with Remember leaves in the store. USB devices join those of the
+/// entry so far (`stored`) when the same kind of caller holds it; any other grant replaces it.
+fn kept(
+    kind: Kind,
+    grant: &[&str],
+    sandboxed: bool,
+    stored: impl FnOnce() -> zbus::Result<Option<Vec<String>>>,
+) -> zbus::Result<Vec<String>> {
+    let before = match kind {
+        Kind::Usb => stored()?.unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let of_sandbox = before.iter().any(|w| w == STORE_SANDBOXED);
+    let words = match before.split_first() {
+        Some((yes, held)) if yes == STORE_YES && of_sandbox == sandboxed => {
+            let held = held.iter().map(String::as_str).filter(|w| *w != STORE_SANDBOXED);
+            crate::usb::joined(grant, held)
+        }
+        _ => grant.to_vec(),
+    };
+    let entry = std::iter::once(STORE_YES).chain(held_for(&words, sandboxed));
+    Ok(entry.map(String::from).collect())
+}
+
 /// `ask_with`; true when allowed. An Allow with Remember, offered by `input.offer_remember`, is
-/// kept in `store` as `yes` and `grant`, marked when the caller is `sandboxed`
-/// ([`STORE_SANDBOXED`]), a Deny never. Blocking.
+/// [`kept`] in `store`, a Deny never. Blocking.
 pub fn ask_keeping(
     kind: Kind,
     store: &str,
@@ -341,14 +364,15 @@ pub fn ask_keeping(
     mut input: Input,
     cancel: &AtomicBool,
 ) -> bool {
-    use reprisebus::permissions::set_app_permission;
-    let grant = held_for(grant, sandboxed);
     let offered = input.offer_remember;
     input.asker = app_id.into();
     match ask_with(kind, input, cancel) {
         Answer::Allow { remember: true } if offered => {
-            let kept: Vec<&str> = std::iter::once(STORE_YES).chain(grant.iter().copied()).collect();
-            match set_app_permission(store, store, app_id, &kept) {
+            let kept = kept(kind, grant, sandboxed, || stored(store, app_id)).and_then(|entry| {
+                let entry: Vec<&str> = entry.iter().map(String::as_str).collect();
+                reprisebus::permissions::set_app_permission(store, store, app_id, &entry)
+            });
+            match kept {
                 Ok(()) => log::info!("{kind:?}: remembered the Allow for {app_id:?}"),
                 Err(e) => log::warn!("{kind:?}: could not remember {app_id:?}: {e}"),
             }
@@ -1349,5 +1373,37 @@ mod tests {
             consent("org.deskflow.deskflow", &[], lookup),
             Consent::Ask { offer_remember: false }
         );
+    }
+
+    #[test]
+    fn a_remembered_usb_device_joins_those_the_same_kind_of_caller_was_given() {
+        let (stick, board) = (&["usb:1/1/a"][..], &["rw usb:2/2/b", "usb:2/2/b"][..]);
+        fn of<'a>(mark: &[&'a str], words: &[&[&'a str]]) -> Vec<&'a str> {
+            [&["yes"], words.concat().as_slice(), mark].concat()
+        }
+        let (host, sandbox): (&[&str], &[&str]) = (&[], &["sandboxed"]);
+        let entry = |kind, grant: &[&str], sandboxed, before: &[&str]| {
+            kept(kind, grant, sandboxed, store(before)).unwrap()
+        };
+        for (mark, sandboxed) in [(host, false), (sandbox, true)] {
+            let usb = |grant: &[&str], before: &[&str]| entry(Kind::Usb, grant, sandboxed, before);
+            let both = of(mark, &[board, stick]);
+            assert_eq!(usb(board, &of(mark, &[stick])), both);
+            assert_eq!(usb(board, &both), both, "asked again");
+            let read = usb(&["usb:2/2/b"], &both);
+            assert!(read.contains(&"rw usb:2/2/b".into()), "a read-only call takes no write away");
+            let alone = of(mark, &[board]);
+            let others = if sandboxed { host } else { sandbox };
+            assert_eq!(usb(board, &of(others, &[stick])), alone, "the other kind's Allow");
+            assert_eq!(usb(board, &[&["no"], stick, mark].concat()), alone);
+        }
+        let keys: Vec<String> = (0..64).map(|i| format!("usb:3/3/{i}")).collect();
+        let full: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let left = of(host, &[board, &full[..63]]);
+        assert_eq!(entry(Kind::Usb, board, false, &of(host, &[&full])), left, "past 64 devices");
+        let captured = entry(Kind::InputCapture(Devices::Both), &["pointer"], false, &["yes", "x"]);
+        assert_eq!(captured, ["yes", "pointer"]);
+        let lost = kept(Kind::Usb, board, false, || Err(zbus::Error::InvalidReply));
+        assert!(lost.is_err(), "the entry that did not read is not replaced");
     }
 }
