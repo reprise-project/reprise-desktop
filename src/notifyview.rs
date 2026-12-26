@@ -50,10 +50,7 @@ use motion::{Motion, destroy, drop_leaving, leave};
 pub(crate) use paint::icons_landed;
 use paint::paint;
 use reply::{collapse_idle, start_reply};
-use stack::{
-    Arrivals, Item, close_dropped, display_next, enqueue, fold, foldable, in_burst, slot_of,
-    take_all,
-};
+use stack::{Arrivals, Item, close_dropped, display_next, enqueue, fold, foldable, in_burst};
 
 /// How long a balloon stays up, ms. A request of 0 ("never") is held to `MAX_MS`, a time the sender
 /// names to `ASKED_MAX_MS`; a critical one that names none stays until dealt with.
@@ -225,16 +222,12 @@ pub struct NotifyView {
     paints: usize,
 }
 
-fn visible_cap(sheets: bool) -> usize {
-    if sheets { 3 } else { 1 }
-}
-
 fn sheets(state: &State) -> bool {
     has_sheets(&state.config.theme)
 }
 
 fn cap(state: &State) -> usize {
-    visible_cap(sheets(state))
+    if sheets(state) { 3 } else { 1 }
 }
 
 fn droplets(state: &State) -> bool {
@@ -411,8 +404,7 @@ pub fn show(state: &mut State, n: Notification) {
         return;
     }
     state.notify.log.unhold(n.id);
-    let shown: Vec<&Item> = state.notify.stack.iter().map(|b| &b.item).collect();
-    if let Some(i) = slot_of(&shown, n.id) {
+    if let Some(i) = state.notify.stack.iter().position(|b| b.item.is(n.id)) {
         replace(state, i, n);
         changed(state);
         return;
@@ -879,7 +871,7 @@ fn arm_dnd_timer(state: &mut State) {
 fn take_down(state: &mut State) -> Vec<Item> {
     collapse_idle(state);
     let v = &mut state.notify;
-    let all = take_all(&mut v.stack, &mut v.leaving);
+    let all: Vec<_> = v.stack.drain(..).chain(v.leaving.drain(..)).collect();
     let mut items = Vec::with_capacity(all.len());
     for b in all {
         items.push(b.item.clone());

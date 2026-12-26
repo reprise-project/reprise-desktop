@@ -201,10 +201,6 @@ pub(super) fn fill_over_modal(len: usize, cap: usize, queue: &mut VecDeque<Item>
     came
 }
 
-pub(super) fn slot_of(items: &[&Item], id: u32) -> Option<usize> {
-    items.iter().position(|i| i.is(id))
-}
-
 /// All of `key`'s but a critical one and one with an open reply (the bool).
 pub(super) fn fold_from(items: &[(&Item, bool)], key: &str) -> Vec<usize> {
     items
@@ -217,14 +213,6 @@ pub(super) fn fold_from(items: &[(&Item, bool)], key: &str) -> Vec<usize> {
 
 fn folds(n: &Notification, key: &str) -> bool {
     n.key == key && n.urgency != Urgency::Critical
-}
-
-pub(super) fn chip_count(queued: usize, cap: usize) -> Option<usize> {
-    (queued > 0 && cap > 1).then_some(queued)
-}
-
-pub(super) fn take_all<T>(stack: &mut Vec<T>, leaving: &mut Vec<T>) -> Vec<T> {
-    stack.drain(..).chain(leaving.drain(..)).collect()
 }
 
 pub(super) fn foldable(n: &Notification) -> bool {
