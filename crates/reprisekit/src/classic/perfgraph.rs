@@ -1,7 +1,7 @@
 //! The performance graphs as a lit monitor.
 
 use crate::perfart::{self, Graph, GraphInk, PerfLook};
-use crate::raster::Canvas;
+use crate::raster::{Canvas, Rect};
 use crate::shape::{self, premul};
 use crate::theme::{Color, ColorScheme};
 
@@ -51,11 +51,7 @@ pub fn meter(fraction: f64, _cs: &ColorScheme, w: i32, h: i32, label_h: i32, d: 
         let y0 = bottom - (s + 1) * pitch;
         for col in 0..2 {
             let x0 = MARGIN + col * (col_w + COLUMN_GAP);
-            for y in y0 * d..(y0 + SEGMENT) * d {
-                for x in x0 * d..(x0 + col_w) * d {
-                    c.put_raw(x, y, px);
-                }
-            }
+            c.fill_raw(Rect::new(x0, y0, col_w, SEGMENT).scaled(d), px);
         }
     }
     c

@@ -159,11 +159,7 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
         Some(f) => (f.lit, f.lit_text, i32::from(lit == Lit::Pressed) * n),
         None => (fill, glyph, 0),
     };
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            c.put_raw(x, y, fill);
-        }
-    }
+    c.fill_raw(r, fill);
     let mark = glyph::lines(g, f64::from(r.height) / f64::from(n * FILL_H));
     let (gx, gy) = (
         r.x + n * ((r.width / n - mark.w) / 2) + push,
