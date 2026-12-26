@@ -104,6 +104,10 @@ fn every_entry_with_a_window_at_start_asks_for_startup_notification() {
             "{e}: StartupNotify=true exactly when its program opens a window at start"
         );
         if !notify {
+            assert!(
+                text.lines().any(|l| l == "NoDisplay=true" || l == "OnlyShowIn=reprise;"),
+                "{e}: a click on it in another desktop's menu shows nothing"
+            );
             continue;
         }
         let program = text
@@ -156,6 +160,20 @@ fn an_upgrade_keeps_every_edited_file_under_etc() {
     let text = pkgbuild();
     let last = function(&text, "package").lines().last().map(str::trim);
     assert_eq!(last, Some(r#"mapfile -t backup < <(cd "$pkgdir" && find etc -type f)"#));
+}
+
+#[test]
+fn no_activation_file_answers_for_another_desktops_program() {
+    for name in file_names("data/dbus-1/services") {
+        let text =
+            std::fs::read_to_string(root().join("data/dbus-1/services").join(&name)).unwrap();
+        let offered = text.lines().find_map(|l| l.strip_prefix("Name=")).unwrap();
+        assert!(
+            offered.starts_with("org.reprise.")
+                || offered == "org.freedesktop.impl.portal.desktop.reprise",
+            "{name} offers {offered}"
+        );
+    }
 }
 
 #[test]

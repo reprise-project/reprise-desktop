@@ -6,5 +6,6 @@
     <sub-class-of type="application/x-zstd-compressed-tar"/>
     <generic-icon name="package-x-generic"/>
     <glob pattern="*.pkg.tar.zst"/>
+    <glob pattern="*.pkg.tar.xz"/>
   </mime-type>
 </mime-info>

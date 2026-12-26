@@ -18,10 +18,13 @@ pub enum Kind {
     FlatpakRef,
     /// `.flatpak`: a single-file bundle.
     FlatpakBundle,
-    /// `.pkg.tar.zst` (or `.xz`), for pacman.
+    /// A name with one of [`PACMAN`].
     Pacman,
     Deb,
 }
+
+/// data/mime/reprise.xml has a pattern for each.
+const PACMAN: [&str; 2] = [".pkg.tar.zst", ".pkg.tar.xz"];
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let name = path.file_name()?.to_str()?.to_ascii_lowercase();
@@ -29,7 +32,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         Kind::FlatpakRef
     } else if name.ends_with(".flatpak") {
         Kind::FlatpakBundle
-    } else if name.ends_with(".pkg.tar.zst") || name.ends_with(".pkg.tar.xz") {
+    } else if PACMAN.iter().any(|end| name.ends_with(end)) {
         Kind::Pacman
     } else if name.ends_with(".deb") {
         Kind::Deb
@@ -625,6 +628,14 @@ fn pacman_ended(code: Option<i32>, stderr: &str) -> Result<(), Failure> {
 mod tests {
     use super::*;
     use crate::guard::Desc;
+
+    #[test]
+    fn a_double_click_on_each_pacman_name_starts_the_installer() {
+        let types = include_str!("../../../../data/mime/reprise.xml");
+        for end in PACMAN {
+            assert!(types.contains(&format!("<glob pattern=\"*{end}\"/>")), "{end}");
+        }
+    }
 
     #[test]
     fn a_root_install_that_did_not_go_through_says_why_without_pkexecs_last_line() {
