@@ -43,10 +43,9 @@ mod scrolled_tests;
 pub use access::access;
 use access::cells_area;
 pub use details::{
-    DetailsRows, Field, SortBy, bin_columns, bin_fields, cancel_move, computer_columns,
-    computer_fields, details_columns, details_fields, drag_header, drop_header, fit_column,
-    fit_name, in_folder_column, move_column, press_header, resize_column, search_columns,
-    search_fields, sort, sort_by_column,
+    DetailsRows, Field, SortBy, bin_columns, bin_fields, cancel_move, columns, computer_fields,
+    details_fields, drag_header, drop_header, fit_column, fit_name, move_column, press_header,
+    resize_column, search_fields, sort, sort_by_column,
 };
 pub use drag::{DragRow, drag_image};
 pub use draw::draw;
@@ -306,7 +305,7 @@ impl Default for ShellView {
             marquee: None,
             edit: None,
             drop_target: None,
-            columns: details_columns(),
+            columns: columns(&details_fields()),
             fields: details_fields(),
             bars: Pointer::new(),
             header: Pointer::new(),
@@ -701,7 +700,7 @@ pub fn drives_sample(mode: Mode) -> ShellView {
             Group { title: "Devices with Removable Storage".into(), first: 2 },
         ],
         mode,
-        columns: computer_columns(),
+        columns: columns(&computer_fields()),
         fields: computer_fields(),
         sort: Some((0, true)),
         focus_ring: true,

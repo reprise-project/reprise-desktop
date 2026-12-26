@@ -8,13 +8,9 @@ use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 use std::borrow::Cow;
 
-pub fn details_columns() -> Vec<listview::Column> {
-    vec![
-        listview::Column::new(&tr!("details-name"), 178),
-        listview::Column { right: true, ..listview::Column::new(&tr!("details-size"), 94) },
-        listview::Column::new(&tr!("details-type"), 118),
-        listview::Column::new(&tr!("details-date-modified"), 120),
-    ]
+/// At the built-in widths.
+pub fn columns(fields: &[Field]) -> Vec<listview::Column> {
+    fields.iter().map(|f| f.column()).collect()
 }
 
 /// Dragged `dx` px at text size `u` from `from` 100% px: the longest 100% width that grows to at
@@ -86,6 +82,29 @@ reprisexdg::names! {
 }
 
 impl Field {
+    pub fn column(self) -> listview::Column {
+        let (title, width) = match self {
+            Field::Name => (tr!("details-name"), 178),
+            Field::Folder => (tr!("details-in-folder"), 180),
+            Field::Size => (tr!("details-size"), 94),
+            Field::Kind => (tr!("details-type"), 118),
+            Field::Modified => (tr!("details-date-modified"), 120),
+            Field::Deleted => (tr!("details-date-deleted"), 120),
+            Field::Total => (tr!("details-total-size"), 94),
+            Field::Free => (tr!("details-free-space"), 94),
+            Field::Track => (tr!("details-track"), 60),
+            Field::Title => (tr!("details-title"), 160),
+            Field::Artist => (tr!("details-artist"), 140),
+            Field::Album => (tr!("details-album"), 140),
+            Field::Length => (tr!("details-length"), 70),
+            Field::Taken => (tr!("details-date-taken"), 120),
+            Field::Dimensions => (tr!("details-dimensions"), 90),
+        };
+        let right =
+            matches!(self, Field::Size | Field::Total | Field::Free | Field::Track | Field::Length);
+        listview::Column { right, ..listview::Column::new(&title, width) }
+    }
+
     /// `--sort=<key>`, `:desc` after a descending one: how Explorer hands its window's sort to the
     /// program a file opens in.
     pub fn sort_arg(self, asc: bool) -> String {
@@ -109,43 +128,19 @@ pub fn details_fields() -> Vec<Field> {
     vec![Field::Name, Field::Size, Field::Kind, Field::Modified]
 }
 
-pub fn computer_columns() -> Vec<listview::Column> {
-    let right = |title: &str| listview::Column { right: true, ..listview::Column::new(title, 94) };
-    vec![
-        listview::Column::new(&tr!("details-name"), 178),
-        listview::Column::new(&tr!("details-type"), 118),
-        right(&tr!("details-total-size")),
-        right(&tr!("details-free-space")),
-    ]
-}
-
 pub fn computer_fields() -> Vec<Field> {
     vec![Field::Name, Field::Kind, Field::Total, Field::Free]
 }
 
 pub fn bin_columns() -> Vec<listview::Column> {
-    vec![
-        listview::Column::new(&tr!("details-name"), 178),
-        listview::Column::new(&tr!("details-original-location"), 180),
-        listview::Column::new(&tr!("details-date-deleted"), 120),
-        listview::Column { right: true, ..listview::Column::new(&tr!("details-size"), 96) },
-        listview::Column::new(&tr!("details-type"), 120),
-        listview::Column::new(&tr!("details-date-modified"), 120),
-    ]
+    let mut cols = columns(&bin_fields());
+    cols[1].title = tr!("details-original-location");
+    (cols[3].width, cols[4].width) = (96, 120);
+    cols
 }
 
 pub fn bin_fields() -> Vec<Field> {
     vec![Field::Name, Field::Folder, Field::Deleted, Field::Size, Field::Kind, Field::Modified]
-}
-
-pub fn search_columns() -> Vec<listview::Column> {
-    let mut cols = details_columns();
-    cols.insert(1, in_folder_column());
-    cols
-}
-
-pub fn in_folder_column() -> listview::Column {
-    listview::Column::new(&tr!("details-in-folder"), 180)
 }
 
 pub fn search_fields() -> Vec<Field> {

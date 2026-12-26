@@ -8,7 +8,6 @@ use repriseconf::statefile::{keys_as_table, table_keys};
 use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, folderopts, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
-use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -278,7 +277,7 @@ impl Settings {
 
     pub fn folder_columns(&self) -> Vec<listview::Column> {
         let fields = self.folder_fields();
-        let mut cols = columns_for(&fields);
+        let mut cols = shellview::columns(&fields);
         for (col, f) in cols.iter_mut().zip(&fields) {
             col.width = self.width(*f).unwrap_or(col.width);
         }
@@ -297,10 +296,7 @@ impl Settings {
     }
 
     pub fn keep_width(&mut self, field: Field, w: i32) {
-        let Some(built_in) = columns_for(&[field]).first().map(|c| c.width) else {
-            return;
-        };
-        match w != built_in {
+        match w != field.column().width {
             true => self.columns.insert(field.name().to_string(), w),
             false => self.columns.remove(field.name()),
         };
@@ -413,34 +409,6 @@ pub fn all_fields() -> Vec<Field> {
     fields
 }
 
-fn song_columns() -> [listview::Column; 5] {
-    [
-        listview::Column { right: true, ..listview::Column::new(&tr!("song-column-track"), 60) },
-        listview::Column::new(&tr!("song-column-title"), 160),
-        listview::Column::new(&tr!("song-column-artist"), 140),
-        listview::Column::new(&tr!("song-column-album"), 140),
-        listview::Column { right: true, ..listview::Column::new(&tr!("song-column-length"), 70) },
-    ]
-}
-
-fn picture_columns() -> [listview::Column; 2] {
-    [
-        listview::Column::new(&tr!("picture-column-taken"), 120),
-        listview::Column::new(&tr!("picture-column-dimensions"), 90),
-    ]
-}
-
-pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
-    let all = shellview::details_fields().into_iter().zip(shellview::details_columns());
-    let all: Vec<(Field, listview::Column)> = all
-        .chain(SONG_FIELDS.into_iter().zip(song_columns()))
-        .chain(PICTURE_FIELDS.into_iter().zip(picture_columns()))
-        .collect();
-    (fields.iter())
-        .filter_map(|f| all.iter().find(|(g, _)| g == f).map(|(_, c)| c.clone()))
-        .collect()
-}
-
 /// `[folders]` and `[thumbnail_cache] enabled` as Folder Options shows them.
 pub fn folders(c: &repriseconf::config::Config) -> folderopts::Settings {
     let f = &c.folders;
@@ -469,7 +437,7 @@ mod tests {
                 let theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
                 let text = reprisekit::text::TextRenderer::load(&theme.fonts);
                 let (px, u, p) = (theme.fonts.size_px, theme.text, theme.paint());
-                for col in song_columns().into_iter().chain(picture_columns()) {
+                for col in shellview::columns(&[&SONG_FIELDS[..], &PICTURE_FIELDS].concat()) {
                     let need = listview::sorted_title_width(&col, &text, &p, px, u);
                     if need > col.width {
                         cut.push(format!("{look:?} {pct}% {} {} < {need}", col.title, col.width));
@@ -817,7 +785,7 @@ mod tests {
 
         let mut a = base.clone();
         a.order = moved.iter().map(|f| f.name().to_string()).collect();
-        let mut cols = columns_for(&moved);
+        let mut cols = shellview::columns(&moved);
         cols[1].width = 130;
         a.keep_widths(&moved, &cols);
         a.keep_sort(&moved, (1, false));
@@ -825,7 +793,7 @@ mod tests {
         assert!(statefile::save_changes(&path, &base, &a));
 
         let mut b = base.clone();
-        let mut cols = columns_for(&built_in);
+        let mut cols = shellview::columns(&built_in);
         cols[1].width = 150;
         b.keep_widths(&built_in, &cols);
         assert!(statefile::save_changes(&path, &base, &b));
@@ -838,9 +806,10 @@ mod tests {
         back.follow_folder(Some("/f"));
         let got: Vec<(String, i32)> =
             (back.folder_columns().into_iter()).map(|c| (c.title, c.width)).collect();
-        let want: Vec<(String, i32)> = (columns_for(&moved).into_iter().zip([0, 130, 150, 0]))
-            .map(|(c, w)| (c.title, if w == 0 { c.width } else { w }))
-            .collect();
+        let want: Vec<(String, i32)> =
+            (shellview::columns(&moved).into_iter().zip([0, 130, 150, 0]))
+                .map(|(c, w)| (c.title, if w == 0 { c.width } else { w }))
+                .collect();
         assert_eq!(got, want, "A's order with Type at A's width and Size at B's");
         assert_eq!(back.folder_sort(), (2, true), "B's sort by Size, at Size's place in A's order");
     }

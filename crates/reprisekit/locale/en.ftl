@@ -1463,6 +1463,13 @@ details-free-space = Free Space
 details-original-location = Original Location
 details-date-deleted = Date Deleted
 details-in-folder = In Folder
+details-track = Track
+details-title = Title
+details-artist = Artist
+details-album = Album
+details-length = Length
+details-date-taken = Date Taken
+details-dimensions = Dimensions
 shellview-free-of = { $free } free of { $total }
 # A file's size in the Size column, in whole kilobytes: "12,057 KB".
 shellview-size-kb = { NUMBER($kb) } KB

@@ -3,11 +3,10 @@
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
-use crate::settings;
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::columnpick::{ColumnPick, DOWN, Row, UP};
 use reprisekit::controls::form::{self, CANCEL, OK};
-use reprisekit::controls::shellview::Field;
+use reprisekit::controls::shellview::{self, Field};
 use reprisekit::tr;
 
 pub type Pick = ColumnPick<Field>;
@@ -22,7 +21,7 @@ impl Explorer {
             let at = self.sv.fields.iter().position(|&g| g == f)?;
             self.sv.columns.get(at).map(|c| c.width)
         };
-        let rows = (settings::columns_for(&order).into_iter().zip(order))
+        let rows = (shellview::columns(&order).into_iter().zip(order))
             .map(|(c, f)| Row {
                 id: f,
                 label: c.title,
