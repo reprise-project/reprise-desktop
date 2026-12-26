@@ -423,6 +423,12 @@ impl Launcher {
         if self.query() != before { Event::QueryChanged } else { Event::None }
     }
 
+    pub fn clear(&mut self) -> Event {
+        self.field.clear();
+        self.inline.reset();
+        Event::QueryChanged
+    }
+
     /// The text's first line becomes the query.
     pub fn drop_query(&mut self, text: &str) -> Event {
         let mut edit = TextEdit::new("", false);
@@ -457,6 +463,8 @@ const HEADER_IN: i32 = search::at::RESULT_ICON.0;
 pub struct Layout {
     pub icon: Rect,
     pub field: Rect,
+    /// Under glass, the x in the field, once it holds text.
+    pub clear: Option<Rect>,
     /// The list box, or the light pane under glass; None with no rows.
     pub list: Option<Rect>,
     /// Under glass each line's rect, empty for one scrolled out. No rects otherwise: the list box
@@ -486,6 +494,7 @@ pub fn layout(l: &Launcher, theme: &Theme) -> Layout {
     Layout {
         icon: icon_rect(u),
         field: narrowed(u.rect(field), cut),
+        clear: None,
         list,
         rows: Vec::new(),
         bar: None,
@@ -687,9 +696,11 @@ fn glass_layout(l: &Launcher, theme: &Theme, cut: i32) -> Layout {
         0 => r,
         _ => narrowed(grown(r), beside),
     };
+    let field = grown(field);
     Layout {
         icon: icon_rect(u),
-        field: grown(field),
+        field,
+        clear: (!l.edit().text().is_empty()).then(|| search::clear_rect(field, u)),
         list: pane,
         rows: rows.into_iter().map(row).collect(),
         bar,
@@ -703,12 +714,17 @@ pub enum Hit {
     Row(Pick),
     /// See [`bar_press`].
     Bar(BarHit),
+    /// See [`Layout::clear`].
+    Clear,
     Field,
     Panel,
 }
 
 pub fn hit(l: &Launcher, x: i32, y: i32, theme: &Theme) -> Hit {
     let lay = layout(l, theme);
+    if lay.clear.is_some_and(|r| r.contains(x, y)) {
+        return Hit::Clear;
+    }
     if lay.field.contains(x, y) {
         return Hit::Field;
     }
@@ -893,6 +909,10 @@ pub fn access(
         tree,
         parent,
     );
+    if let Some(r) = lay.clear {
+        let x = crate::access::button(r, &crate::startpanel::clear(), true, false);
+        tree.push(parent, "clear", x);
+    }
     let list = crate::access::Tree::id_of(parent, "rows");
     let rows: Vec<_> = tree.get(list).map(|n| n.children().to_vec()).unwrap_or_default();
     for (&id, &r) in rows.iter().zip(&lay.rows) {
@@ -988,6 +1008,9 @@ mod tests {
 
         let f = lay.field;
         assert_eq!(f, Rect::new(48, 13, 364, 22));
+        let x = lay.clear.expect("an x once typed");
+        assert_eq!(hit(&l, x.x + 10, x.y + 10, &theme), Hit::Clear);
+        assert_eq!(hit(&l, x.x - 1, x.y + 10, &theme), Hit::Field);
         let field = |x, y| part_px(style, Part::StartSearchField, f.width + 2, 24, x + 1, y + 1);
         assert_eq!(at(f.x, f.y + 11), field(0, 11), "the box's left side");
         assert_eq!(at(f.x + 100, f.y), field(100, 0), "its top");
@@ -1444,6 +1467,8 @@ mod tests {
         assert_eq!(l.drop_query("foot"), Event::None, "the same query");
         assert_eq!(l.drop_query(""), Event::None, "nothing to drop");
         assert_eq!(l.query(), "foot");
+        l.inline.offer(&mut l.field.edit, "foot", "er");
+        assert_eq!((l.clear(), l.edit().text()), (Event::QueryChanged, ""));
     }
 
     #[test]

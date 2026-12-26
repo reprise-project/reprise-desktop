@@ -273,6 +273,16 @@ mod tests {
                 h.button(BTN_MIDDLE, true);
                 h.button(BTN_MIDDLE, false);
                 assert_eq!(text(&h.state), Some(("foaxot".into(), 3..3)), "{look} {editor:?}");
+                if look == "glass" && matches!(editor, Editor::Launcher | Editor::StartPanel) {
+                    let (x, y) = point_where(&h, |hit| {
+                        use reprisekit::controls::launcher::Hit::Clear;
+                        let spot = Some(Spot::Clear);
+                        matches!(hit, Hit::Launcher { hit: Clear })
+                            || matches!(hit, Hit::StartPanel { spot: s } if *s == spot)
+                    });
+                    h.click(x, y);
+                    assert_eq!(text(&h.state), Some((String::new(), 0..0)), "{editor:?}'s x");
+                }
             }
         }
     }
