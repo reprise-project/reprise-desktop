@@ -29,6 +29,8 @@ pub struct Day {
     pub start: i64,
     pub end: i64,
     pub events: Vec<Occurrence>,
+    /// A calendar did not open or answer: its events are missing.
+    pub unread: bool,
 }
 
 struct Names {
@@ -60,7 +62,7 @@ pub async fn installed(conn: &Connection) -> bool {
 }
 
 /// The events on local day `date` (year, month, day): Ok(None) when evolution-data-server is not
-/// installed. A calendar that fails to open or answer is skipped.
+/// installed.
 pub async fn day(conn: &Connection, date: (i32, u32, u32)) -> Result<Option<Day>, String> {
     let Some(names) = names(conn).await else {
         return Ok(None);
@@ -74,17 +76,51 @@ pub async fn day(conn: &Connection, date: (i32, u32, u32)) -> Result<Option<Day>
     .map_err(|e| e.to_string())?;
     let (start, end) = ical::day_bounds(date, &local).ok_or("the day has no bounds here")?;
     let shown = calendars(conn, &names.sources).await?;
-    let query = occur_query(start, end, local.iana_name());
-    let read = shown.iter().map(|uid| objects(conn, &names.calendars, uid, &query));
-    let mut objects = Vec::new();
+    let read =
+        (shown.iter()).map(|uid| events_in(conn, &names.calendars, uid, (start, end), &local));
+    let mut day = Day { start, end, events: Vec::new(), unread: false };
     for (uid, got) in shown.iter().zip(join_all(read).await) {
         match got {
-            Ok(o) => objects.extend(o),
-            Err(e) => log::info!("calendar {uid}: {e}"),
+            Ok(events) => day.events.extend(events),
+            Err(e) => {
+                log::info!("calendar {uid}: {e}");
+                day.unread = true;
+            }
         }
     }
-    let events = ical::occurrences(&objects, date, &local);
-    Ok(Some(Day { start, end, events }))
+    Ok(Some(day))
+}
+
+/// The events of one calendar, whose objects for a query `list` gives.
+async fn events(
+    (start, end): (i64, i64),
+    local: &TimeZone,
+    list: impl AsyncFn(String) -> Result<Vec<String>, String>,
+) -> Result<Vec<Occurrence>, String> {
+    let day = (start, end);
+    let run_in = |from, to| list(occur_query(from, to, local.iana_name()));
+    let mut found = run_in(start, end).await?;
+    let series = ical::series(&found);
+    if !series.is_empty() {
+        // One that moved to another day is not in the day's list, its series is.
+        let of_series = list(uid_query(&series)).await?;
+        let moved = of_series.into_iter().filter(|o| ical::is_instance(o) && !found.contains(o));
+        let moved: Vec<String> = moved.collect();
+        found.extend(moved);
+    }
+    if let Some(events) = ical::occurrences(&found, day, local, None) {
+        return Ok(events);
+    }
+    let ends = [run_in(start, start + 1).await?, run_in(end - 1, end).await?];
+    let ends = ends.map(|objects| ical::series(&objects));
+    Ok(ical::occurrences(&found, day, local, Some(&ends)).unwrap_or_default())
+}
+
+/// The events of `uids` with every instance that was changed alone.
+fn uid_query(uids: &[String]) -> String {
+    let quoted = |uid: &String| uid.replace('\\', "\\\\").replace('"', "\\\"");
+    let each: String = uids.iter().map(|uid| format!(" (uid? \"{}\")", quoted(uid))).collect();
+    format!("(or{each})")
 }
 
 /// `start..end` in seconds; a floating time is read in `zone`.
@@ -157,12 +193,13 @@ fn enabled<'a>(files: &'a HashMap<&str, HashMap<&str, Group>>, mut uid: &'a str)
 }
 
 /// Opens calendar `uid` through `factory` and closes it again.
-async fn objects(
+async fn events_in(
     conn: &Connection,
     factory: &str,
     uid: &str,
-    query: &str,
-) -> Result<Vec<String>, String> {
+    day: (i64, i64),
+    local: &TimeZone,
+) -> Result<Vec<Occurrence>, String> {
     let opened = conn
         .call_method(Some(factory), FACTORY_PATH, Some(FACTORY), "OpenCalendar", &(uid,))
         .await
@@ -178,11 +215,21 @@ async fn objects(
         }
     };
     let got = match call("Open").await {
-        Ok(_) => conn
-            .call_method(Some(bus.as_str()), &path, Some(CALENDAR), "GetObjectList", &(query,))
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|m| decode::<Vec<String>>(&m)),
+        Ok(_) => {
+            let list = async |query: String| {
+                conn.call_method(
+                    Some(bus.as_str()),
+                    &path,
+                    Some(CALENDAR),
+                    "GetObjectList",
+                    &(query,),
+                )
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|m| decode::<Vec<String>>(&m))
+            };
+            events(day, local, list).await
+        }
         Err(e) => Err(e),
     };
     if let Err(e) = call("Close").await {
@@ -268,6 +315,34 @@ mod tests {
             !occur_query(0, 1, Some("x\") (evil")).contains("evil"),
             "a zone name is never spliced in raw"
         );
+    }
+
+    #[test]
+    fn a_series_is_asked_for_its_moved_instance_and_its_nights() {
+        let local = TimeZone::get("Europe/Budapest").expect("the zoneinfo database");
+        let (start, end) = ical::day_bounds(Date::constant(2026, 11, 13), &local).unwrap();
+        let event = |uid: &str, lines: &str| {
+            format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{uid}\n{lines}\nEND:VEVENT")
+        };
+        let weekly = event("a\\,b", "DTSTART:20261106T080000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY");
+        let moved = event("a\\,b", "DTSTART:20261116T080000Z\nRECURRENCE-ID:20261113T080000Z");
+        let night = event("n", "DTSTART:20261105T210000Z\nDURATION:PT4H\nRRULE:FREQ=WEEKLY");
+        let both = [weekly.clone(), night.clone()].to_vec();
+        let at = |from, to| occur_query(from, to, local.iana_name());
+        let answers = HashMap::from([
+            (at(start, end), both.clone()),
+            (
+                r#"(or (uid? "a,b") (uid? "n"))"#.to_string(),
+                [weekly, moved, night.clone()].to_vec(),
+            ),
+            (at(start, start + 1), vec![night]),
+            (at(end - 1, end), vec![]),
+        ]);
+        let list = async |query: String| answers.get(&query).cloned().ok_or(query);
+        let got = zbus::block_on(events((start, end), &local, list)).unwrap();
+        let got: Vec<_> = got.iter().map(|o| (o.summary.as_str(), o.start - start)).collect();
+        assert_eq!(got, [("n", -2 * 3600)]);
+        assert_eq!(uid_query(&[r#"a"\"#.into()]), r#"(or (uid? "a\"\\"))"#);
     }
 
     #[test]

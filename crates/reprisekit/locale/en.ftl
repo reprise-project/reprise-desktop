@@ -1478,6 +1478,8 @@ calendar-more-events =
        *[other] { $count } more events
     }
 calendar-no-events = No events
+# The last row of the clock's event list. Keep it short: the list is narrow.
+calendar-unread = Not all calendars answered
 
 ## Transport names, colour filters, user pictures, column titles
 media-previous = Previous
