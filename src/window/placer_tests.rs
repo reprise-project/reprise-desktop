@@ -454,6 +454,35 @@ fn a_window_pulled_in_for_its_buttons_goes_back_to_its_place_when_their_screen_r
     assert_settled(&mut h, &mut c);
 }
 
+#[test]
+fn a_dialog_opened_while_its_windows_screen_was_off_goes_home_with_the_window() {
+    for maximized in [false, true] {
+        let (mut h, mut c) = glass_two();
+        let t = open(&mut h, &mut c, 600, 400, (2000, 200));
+        let other = open(&mut h, &mut c, 600, 400, (1200, 600));
+        if maximized {
+            h.state.set_maximized(t.id, true);
+            h.roundtrip(&mut c);
+        }
+        h.pointer_to(500.0, 500.0);
+        let v2 = output(&h, "V-2");
+        unplug(&mut h, &mut c, &v2);
+        let mut save_as = |h: &mut Harness, over| {
+            let d = h.map_dialog(&mut c, "test.app", Some(over), "file-dialog", (400, 300));
+            h.roundtrip(&mut c);
+            d
+        };
+        let (d, stays) = (save_as(&mut h, t), save_as(&mut h, other));
+        let offset = |h: &Harness| (frame(h, d).x - frame(h, t).x, frame(h, d).y - frame(h, t).y);
+        let (over, was) = (offset(&h), frame(&h, stays));
+        assert!(frame(&h, d).x < 1920 && frame(&h, t).x < 1920);
+        replug_v2(&mut h, &mut c);
+        assert!(frame(&h, t).x >= 1920, "maximized {maximized}");
+        assert_eq!(offset(&h), over, "maximized {maximized}");
+        assert_eq!(frame(&h, stays), was);
+    }
+}
+
 /// V-2 left of V-1, V-1 a little lower.
 const SWAPPED: &str = "[[outputs]]\nname = \"V-2\"\nposition = [0, 0]\n\
                        [[outputs]]\nname = \"V-1\"\nposition = [1440, 55]\n";

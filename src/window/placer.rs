@@ -6,7 +6,7 @@ use reprisekit::classic::frame::FrameGeometry;
 use smithay::output::Output;
 
 use super::way::{self, Laid, RESTORES, Screen, Way};
-use super::{Window, WindowId};
+use super::{Window, WindowId, keep_inside};
 use crate::compositor::State;
 use crate::raster::Rect;
 
@@ -273,6 +273,7 @@ impl State {
         let (before, text) = self.laid_before();
         let pointer = self.lodge_on_unless_locked(&now);
         let changed = before != now;
+        let homed = self.homed(&now);
         let mut asked = Vec::new();
         let mut displaced = Vec::new();
         for w in self.placeable() {
@@ -357,9 +358,43 @@ impl State {
                 asked.push(w);
             }
         }
+        self.bring_dialogs(&homed);
         self.laid = now;
         self.laid_text = self.config.accessibility.text_size;
         asked
+    }
+
+    /// The lodged windows whose home `now` has again: where each is, and its home's work area.
+    fn homed(&self, now: &[Laid]) -> Vec<(WindowId, (i32, i32), Rect)> {
+        (self.windows.iter())
+            .filter_map(|x| {
+                let way = x.way.as_ref().filter(|k| k.lodged.is_some())?;
+                Some((x.id, (x.x, x.y), way::find(now, way.home.as_ref()?)?.area))
+            })
+            .collect()
+    }
+
+    /// A dialog that opened while its owner was lodged goes home with it.
+    fn bring_dialogs(&mut self, homed: &[(WindowId, (i32, i32), Rect)]) {
+        let mut brought: Vec<WindowId> = homed.iter().map(|h| h.0).collect();
+        for &(w, was, area) in homed {
+            let Some(to) = self.win(w).map(|x| (x.x - was.0, x.y - was.1)) else {
+                continue;
+            };
+            for d in self.with_chain_below(w) {
+                let free =
+                    |x: &&Window| x.mapped && !x.maximized && !x.fullscreen && x.snapped.is_none();
+                let Some(r) = self.win(d).filter(free).map(Window::unshaded_frame) else {
+                    continue;
+                };
+                if brought.contains(&d) || self.interaction.acts_on(d) {
+                    continue;
+                }
+                brought.push(d);
+                let (x, y) = keep_inside((r.x + to.0, r.y + to.1), (r.width, r.height), area);
+                self.move_to(d, x, y);
+            }
+        }
     }
 
     /// Snaps `w` as it was when its home went, once that is back and `w` was not moved since.
