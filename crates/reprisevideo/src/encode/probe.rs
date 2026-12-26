@@ -435,11 +435,6 @@ struct Feedback {
     done: bool,
 }
 
-/// As the protocol sends it, in native byte order.
-fn dev_from_bytes(bytes: &[u8]) -> Option<libc::dev_t> {
-    Some(libc::dev_t::from_ne_bytes(bytes.try_into().ok()?))
-}
-
 impl wl::Dispatch<wl_registry::WlRegistry, GlobalListContents> for Feedback {
     fn event(
         _: &mut Self,
@@ -475,7 +470,7 @@ impl wl::Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for Feedback {
     ) {
         match event {
             zwp_linux_dmabuf_feedback_v1::Event::MainDevice { device } => {
-                state.device = dev_from_bytes(&device);
+                state.device = device.try_into().ok().map(libc::dev_t::from_ne_bytes);
             }
             zwp_linux_dmabuf_feedback_v1::Event::Done => state.done = true,
             _ => {}
@@ -1207,13 +1202,6 @@ mod tests {
         assert_eq!(render_node(Some(7), |_| None), fallback, "a device with no render node");
         let gone = tmp.path().join("renderD130");
         assert_eq!(render_node(Some(7), |_| Some(gone)), fallback, "a node that is not there");
-    }
-
-    #[test]
-    fn a_main_device_is_a_native_dev_t() {
-        let dev: libc::dev_t = 0xe2_80;
-        assert_eq!(dev_from_bytes(&dev.to_ne_bytes()), Some(dev));
-        assert_eq!(dev_from_bytes(&[1, 2, 3]), None);
     }
 
     #[test]

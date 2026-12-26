@@ -53,7 +53,7 @@ pub fn read() -> Facts {
         mhz: cpu_mhz(&max_khz, &cpuinfo),
         ram: mem_total_kb(&read("/proc/meminfo")).map(|kb| kb * 1024),
         hostname: read("/proc/sys/kernel/hostname").trim().to_string(),
-        pretty: pretty_hostname(&read("/etc/machine-info")).unwrap_or_default(),
+        pretty: env_value(&read("/etc/machine-info"), "PRETTY_HOSTNAME").unwrap_or_default(),
     }
 }
 
@@ -117,10 +117,6 @@ pub fn family() -> Family {
         Family::Arch if std::path::Path::new("/etc/debian_version").exists() => Family::Debian,
         f => f,
     })
-}
-
-pub fn pretty_hostname(machine_info: &str) -> Option<String> {
-    env_value(machine_info, "PRETTY_HOSTNAME")
 }
 
 fn field(text: &str, key: &str) -> Option<String> {
@@ -752,12 +748,5 @@ mod tests {
         assert_eq!(pci_name(ids, 0x1002, 0x9999), None, "not under AMD");
         assert_eq!(pci_name(ids, 0x17aa, 0x509b), None, "a subsystem is no device");
         assert_eq!(pci_name("", 0x1002, 0x1638), None);
-    }
-
-    #[test]
-    fn machine_info_holds_the_description() {
-        let s = "PRETTY_HOSTNAME=\"Kitchen Computer\"\nICON_NAME=computer\n";
-        assert_eq!(pretty_hostname(s).as_deref(), Some("Kitchen Computer"));
-        assert_eq!(pretty_hostname(""), None);
     }
 }
