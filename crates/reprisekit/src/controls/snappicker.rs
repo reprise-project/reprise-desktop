@@ -258,17 +258,19 @@ mod tests {
     fn every_zone_has_a_line_in_the_text_colour_under_high_contrast() {
         let i = icon();
         let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
-        for contrast in crate::glass::contrast::Contrast::ALL {
-            let t = Theme { colors: contrast.colors(), ..Theme::default() };
+        let classic = crate::glass::contrast::Contrast::ALL
+            .map(|k| (format!("Classic {k:?}"), Theme { colors: k.colors(), ..Theme::default() }));
+        for (name, t) in classic.into_iter().chain(crate::schemes::high_contrast_glass()) {
             let cs = &t.colors;
-            let c = draw(&t, &l, &[((0, 0), &i)], Some((1, 0)));
+            let c = crate::interfaces::draw_snap_picker(&t, &l, &[((0, 0), &i)], Some((1, 0)));
+            // Half way down, past Glass's round corners.
+            let at = |r: Rect, x: i32| c.get(r.x + x, r.y + r.height / 2);
             for (z, r) in l.tiles.iter().flatten().enumerate() {
-                assert_eq!(c.get(r.x, r.y), cs.button_text.argb(), "{contrast:?} {z}");
+                assert_eq!(at(*r, 0), cs.button_text.argb(), "{name} {z}");
             }
-            let fill = |r: Rect| c.get(r.x + 2, r.y + 2);
-            assert_eq!(fill(l.tiles[0][0]), cs.gray_text.argb(), "{contrast:?}: taken");
-            assert_eq!(fill(l.tiles[1][0]), cs.hilight.argb(), "{contrast:?}: lit");
-            assert_eq!(fill(l.tiles[2][0]), cs.button_face.argb(), "{contrast:?}: free");
+            assert_eq!(at(l.tiles[0][0], 2), cs.gray_text.argb(), "{name}: taken");
+            assert_eq!(at(l.tiles[1][0], 2), cs.hilight.argb(), "{name}: lit");
+            assert_eq!(at(l.tiles[2][0], 2), cs.button_face.argb(), "{name}: free");
         }
     }
 
