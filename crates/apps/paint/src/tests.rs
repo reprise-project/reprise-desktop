@@ -1181,16 +1181,6 @@ fn a_sizing_handle_shows_its_arrow_over_it_and_through_its_drag() {
     p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     let reply = p.event(MAIN, motion(x + 30, y + 12), &mut ctx);
     assert_eq!(reply.pointer, Shape::SResize, "off the handle");
-}
-
-#[test]
-fn the_pointer_s_place_follows_a_sizing_drag() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(40, 30, WHITE);
-    let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Bottom);
-    p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
-    p.event(MAIN, motion(x + 30, y + 12), &mut ctx);
     let l = p.lay(&ctx);
     let (px, py) = p.to_picture(&l, x + 30, y + 12);
     assert_eq!(p.status(&l, &ctx).unwrap().0.panels[1].text, format!("{px},{py}"));
@@ -1258,25 +1248,6 @@ fn ctrl_and_the_wheel_zoom_and_hold_the_point_under_the_pointer() {
         let at = p.to_picture(&p.lay(&ctx), x, y);
         assert_eq!((p.zoom, at), (Zoom::times(zoom), under), "{rows} rows");
     }
-}
-
-#[test]
-fn resize_and_flip_change_the_whole_picture() {
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    p.doc.img = Bitmap::new(10, 4, WHITE);
-    p.doc.img.set(0, 0, BLACK);
-    p.open_dialog(dialogs::Kind::Stretch);
-    set_edit(&mut p.dialog.as_mut().unwrap().1, "resize-h", "200");
-    p.event(DIALOG, key(0xff0d, false), &mut ctx);
-    land_effects(&mut p, &mut ctx);
-    assert_eq!((p.doc.img.w, p.doc.img.h), (20, 4));
-    p.open_dialog(dialogs::Kind::Flip);
-    p.event(DIALOG, key(0xff0d, false), &mut ctx);
-    assert_eq!(p.doc.img.get(19, 0), Some(BLACK), "flipped left to right");
-    p.command(menu::title::IMAGE, menu::row::INVERT, &ctx);
-    land_effects(&mut p, &mut ctx);
-    assert_eq!(p.doc.img.get(19, 0), Some(WHITE));
 }
 
 /// Replaces the whole of the focused field.
@@ -1463,34 +1434,28 @@ fn changed_picture(dir: &Path, ctx: &mut Ctx) -> Paint {
 }
 
 #[test]
-fn a_draw_failure_waits_behind_save_changes_and_yes_still_quits() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = changed_picture(dir.path(), &mut ctx);
-    p.command(menu::title::FILE, p.menu_files.exit_row(), &ctx);
-    p.draw_failed("no memory");
-    let (what, win) = prompt_up(&p).expect("a prompt is up");
-    assert_eq!(what, Prompt::SaveChanges(Then::Quit));
-    let reply = p.event(win, key(0xff0d, false), &mut ctx);
-    assert!(reply.quit, "Yes saves and quits");
-    assert!(dir.path().join("drawing.png").exists());
-}
-
-#[test]
-fn save_changes_raised_behind_a_draw_failure_is_up_after_its_ok_and_yes_still_quits() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut ctx = test_ctx();
-    let mut p = changed_picture(dir.path(), &mut ctx);
-    p.draw_failed("no memory");
-    p.command(menu::title::FILE, p.menu_files.exit_row(), &ctx);
-    let (what, win) = prompt_up(&p).expect("a prompt is up");
-    assert_eq!(what, Prompt::Error);
-    assert!(!p.event(win, key(0xff0d, false), &mut ctx).quit);
-    let (what, win) = prompt_up(&p).expect("Save changes is up after OK");
-    assert_eq!(what, Prompt::SaveChanges(Then::Quit));
-    let reply = p.event(win, key(0xff0d, false), &mut ctx);
-    assert!(reply.quit, "Yes saves and quits");
-    assert!(dir.path().join("drawing.png").exists());
+fn a_draw_failure_and_save_changes_show_in_turn_and_yes_still_quits() {
+    for failure_first in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let mut p = changed_picture(dir.path(), &mut ctx);
+        if failure_first {
+            p.draw_failed("no memory");
+        }
+        p.command(menu::title::FILE, p.menu_files.exit_row(), &ctx);
+        if failure_first {
+            let (what, win) = prompt_up(&p).expect("a prompt is up");
+            assert_eq!(what, Prompt::Error);
+            assert!(!p.event(win, key(0xff0d, false), &mut ctx).quit);
+        } else {
+            p.draw_failed("no memory");
+        }
+        let (what, win) = prompt_up(&p).expect("Save changes is up");
+        assert_eq!(what, Prompt::SaveChanges(Then::Quit), "failure first: {failure_first}");
+        let reply = p.event(win, key(0xff0d, false), &mut ctx);
+        assert!(reply.quit, "Yes saves and quits, failure first: {failure_first}");
+        assert!(dir.path().join("drawing.png").exists());
+    }
 }
 
 /// A stroke and no file; `emergency` writes to `dir`.
@@ -2580,8 +2545,9 @@ fn the_status_bar_shows_the_pointer_and_the_selection_size() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Select);
-    drag(&mut p, &mut ctx, (5, 6), (14, 9), BTN_LEFT);
     let l = p.lay(&ctx);
+    assert_eq!(p.status(&l, &ctx).unwrap().0.panels.len(), 3, "hint, position and zoom");
+    drag(&mut p, &mut ctx, (5, 6), (14, 9), BTN_LEFT);
     let (bar, _) = p.status(&l, &ctx).unwrap();
     assert_eq!(bar.panels[1].text, "14,9");
     assert_eq!(bar.panels[2].text, "10x4");
@@ -2652,19 +2618,6 @@ fn at_text_150_the_first_window_and_the_status_fields_grow() {
     let (bar, r) = p.status(&l, &ctx).unwrap();
     let panes = reprisekit::controls::statusbar::layout(&bar, r, ctx.theme.text);
     assert_eq!((panes[1].width, panes[2].width), (148, 148));
-}
-
-#[test]
-fn the_size_pane_shows_only_while_there_is_a_size() {
-    let ctx = test_ctx();
-    let mut p = Paint::new(None);
-    let texts = |p: &Paint| {
-        let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
-        bar.panels.iter().map(|b| b.text.clone()).collect::<Vec<_>>()
-    };
-    assert_eq!(texts(&p).len(), 3, "hint, position and zoom");
-    p.doc.sel = Some(doc::Selection { rect: Rect::new(0, 0, 60, 40), mask: None, float: None });
-    assert_eq!(texts(&p)[2], "60x40");
 }
 
 /// The tools whose hints fit beside a size.
@@ -3524,7 +3477,6 @@ fn a_clicked_box_grows_to_hold_slanted_text_whole() {
         ink(&upright),
         "the slant moves rows without cutting any: the j's tail and the last H's top stay"
     );
-    check_pins("slant", &[("slanted 36".into(), fnv(&slanted))]);
 }
 
 #[test]

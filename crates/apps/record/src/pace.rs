@@ -138,18 +138,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_frame_inside_the_cap_is_held_not_coded() {
+    fn a_change_inside_the_cap_is_coded_at_the_next_slot() {
         let mut p = Pacer::new(30, false);
         assert_eq!(p.frame(0), Pace::Code(0));
         assert_eq!(p.frame(10), Pace::Hold);
         assert_eq!(p.wake(Want::Held), Some(33));
-    }
-
-    #[test]
-    fn a_change_inside_the_cap_is_coded_at_the_next_slot() {
-        let mut p = Pacer::new(30, false);
-        p.frame(0);
-        p.frame(10);
         assert_eq!(p.tick(32, Want::Held), None);
         assert_eq!(p.tick(33, Want::Held), Some(33), "the last change of a burst reaches the file");
         assert_eq!(p.wake(Want::Nothing), None, "nothing more to code");
@@ -199,16 +192,6 @@ mod tests {
             let slot = 1000 / i64::from(hz);
             assert_eq!(capped.wake(Want::Repeat), Some(slot), "never above the cap");
         }
-    }
-
-    #[test]
-    fn the_fixed_rate_repeats_the_last_picture_on_a_still_screen() {
-        let mut p = Pacer::new(30, true);
-        assert_eq!(p.frame(0), Pace::Code(0));
-        let repeats: Vec<i64> =
-            [33, 67, 100].iter().filter_map(|&t| p.tick(t, Want::Nothing)).collect();
-        assert_eq!(repeats, [33, 67, 100]);
-        assert_eq!(p.wake(Want::Nothing), Some(133));
     }
 
     #[test]

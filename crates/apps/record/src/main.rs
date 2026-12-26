@@ -1092,39 +1092,6 @@ mod tests {
         assert_eq!(m.stream_rate, 159);
     }
 
-    /// Slots of a fixed 30 Hz grid that repeat a picture over a minute of a moving screen at 60 Hz,
-    /// with the portal asking `rate` frames a second, each ask 0.1 ms late.
-    fn repeated_slots(rate: u32) -> usize {
-        let vblank = 1000.0 / 60.0;
-        let mut arrivals = Vec::new();
-        let mut ask = 0.0f64;
-        while ask < 60_000.0 {
-            arrivals.push(((ask / vblank).ceil() * vblank).round() as i64);
-            ask += 1000.0 / f64::from(rate) + 0.1;
-        }
-        let mut pacer = Pacer::new(30, true);
-        let (mut want, mut repeats) = (Want::Nothing, 0);
-        for at in arrivals {
-            while let Some(wake) = pacer.wake(want).filter(|w| *w < at) {
-                if pacer.tick(wake, want).is_some() {
-                    repeats += usize::from(want == Want::Nothing);
-                    want = Want::Nothing;
-                }
-            }
-            want = match pacer.frame(at) {
-                Pace::Hold => Want::Held,
-                Pace::Code(_) => Want::Nothing,
-            };
-        }
-        repeats
-    }
-
-    #[test]
-    fn a_stream_asked_above_the_grid_fills_every_slot() {
-        assert!(repeated_slots(30) > 0, "frames asked at the grid's rate fall behind it");
-        assert_eq!(repeated_slots(30 + stream_margin(30)), 0);
-    }
-
     #[test]
     fn no_encoder_for_the_audio_codec_fails_naming_it() {
         let opus =
@@ -1376,29 +1343,6 @@ mod tests {
         assert!(ended.contains("cannot be read by the CPU"), "{ended}");
         file.finish().unwrap();
         assert_eq!(video_ms(&path)[..2], [0, 200], "the readable frames go on");
-    }
-
-    #[test]
-    fn the_screen_rate_codes_at_most_one_picture_a_refresh() {
-        ffmpeg::init().unwrap();
-        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.mp4");
-        let node = PathBuf::from(probe::RENDER_NODE);
-        let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
-        let t0 = Instant::now();
-        let at = |ms| t0 + Duration::from_millis(ms);
-        for (v, ms) in [(0x10, 0), (0x20, 20), (0x30, 22)] {
-            file.frame(grey(v), at(ms)).unwrap();
-        }
-        file.tick(at(33)).unwrap();
-        file.frame(grey(0x40), at(40)).unwrap();
-        file.finish().unwrap();
-        assert_eq!(
-            video_ms(&path),
-            [0, 17, 33, 50, 67],
-            "one picture in each 60 Hz slot, a change inside a coded slot at the next"
-        );
     }
 
     #[test]

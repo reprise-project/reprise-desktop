@@ -554,10 +554,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_job_leaves_the_file_alone() {
+    fn a_cancelled_job_leaves_the_file_alone_and_a_save_keeps_its_link_and_mode() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
-        std::fs::write(&path, "old").unwrap();
+        let (file, path) = (dir.path().join("photo.png"), dir.path().join("link.png"));
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o640)).unwrap();
+        symlink("photo.png", &path).unwrap();
         for cancelled in [true, false] {
             let look = Look {
                 path: path.clone(),
@@ -574,8 +577,10 @@ mod tests {
             let found = save(look, encode, &AtomicBool::new(cancelled));
             assert_eq!(matches!(found, Found::Cancelled), cancelled);
             let held: &[u8] = if cancelled { b"old" } else { b"new" };
-            assert_eq!(std::fs::read(&path).unwrap(), held);
+            assert_eq!(std::fs::read(&file).unwrap(), held);
         }
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!((path.is_symlink(), mode & 0o777), (true, 0o640));
     }
 
     #[test]

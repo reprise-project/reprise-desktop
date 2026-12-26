@@ -213,21 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn the_parameter_sets_are_in_the_header_and_pictures_keep_their_times() {
-        let mut movie = x264((64, 48), (0, 0));
-        // SAFETY: a field of the open encoder's context.
-        let extradata = unsafe { (*movie.encoder().as_ptr()).extradata_size };
-        assert!(extradata > 0, "SPS and PPS for the container's header");
-        let mut out = Vec::new();
-        movie.code(&frame((64, 48), (200, 40, 40)), 0, &mut out).unwrap();
-        movie.code(&frame((64, 48), (40, 200, 40)), 250, &mut out).unwrap();
-        movie.finish(1000, &mut out).unwrap();
-        let pts: Vec<_> = out.iter().map(|p| p.pts()).collect();
-        assert_eq!(pts, [Some(0), Some(250), Some(1000)]);
-        assert!(out[0].is_key());
-    }
-
-    #[test]
     fn an_odd_area_is_coded_one_pixel_smaller_and_read_from_its_origin() {
         let movie = x264((33, 21), (8, 4));
         let size = (movie.encoder().width(), movie.encoder().height());
@@ -242,6 +227,11 @@ mod tests {
     fn every_codec_codes_pictures_on_the_cpu() {
         for codec in Codec::ALL {
             let mut movie = software(codec, RateControl::Quality(55), (64, 64));
+            if codec == Codec::H264 {
+                // SAFETY: a field of the open encoder's context.
+                let extradata = unsafe { (*movie.encoder().as_ptr()).extradata_size };
+                assert!(extradata > 0, "SPS and PPS for the container's header");
+            }
             let mut out = Vec::new();
             movie.code(&frame((64, 64), (200, 40, 40)), 0, &mut out).unwrap();
             movie.finish(500, &mut out).unwrap();

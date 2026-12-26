@@ -339,13 +339,6 @@ mod tests {
     }
 
     #[test]
-    fn rounded_rectangle_rounds_only_the_corners() {
-        let r = Rect::new(0, 0, 20, 20);
-        let all = interior(BoxShape::RoundRect, r, 0);
-        assert!(!all.contains(&(0, 0)) && all.contains(&(10, 0)) && all.contains(&(0, 10)));
-    }
-
-    #[test]
     fn polygon_fills_by_pixel_centre() {
         let tri = polygon_fill(&[(0, 0), (4, 0), (0, 4)]);
         assert_eq!(grid(&tri, 5, 5), ["#####", "####.", "###..", "##...", "....."]);

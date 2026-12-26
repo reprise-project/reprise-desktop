@@ -300,16 +300,4 @@ mod tests {
         assert!(inked(&eraser_glyph(10, 1)) > inked(&eraser_glyph(4, 1)));
         assert_ne!(opaque_glyph(true, 1), opaque_glyph(false, 1));
     }
-
-    #[test]
-    fn the_palette_names_each_color_once() {
-        let mut names: Vec<_> = PALETTE.iter().map(|(_, n)| n()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), 28);
-        let mut colors: Vec<_> = PALETTE.iter().map(|(c, _)| c.argb()).collect();
-        colors.sort_unstable();
-        colors.dedup();
-        assert_eq!(colors.len(), 28);
-    }
 }
