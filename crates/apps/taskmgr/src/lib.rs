@@ -646,7 +646,7 @@ impl TaskMgr {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
         };
         let mut rows = vec![
-            row(tr!("menu-open-location"), file, Act::OpenLocation),
+            row(tr!("menu-show-in-folder"), file, Act::OpenLocation),
             (MenuItem::Separator, None),
             row(tr!("menu-end-process"), self.may_end(p), Act::EndProcess),
         ];

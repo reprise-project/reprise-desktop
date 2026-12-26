@@ -74,8 +74,8 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
     view.push_sub(
         mi(&tr!("menu-zoom"), None),
         MenuTree::flat(vec![
-            mi(&tr!("menu-zoom-in"), Some("Ctrl+Plus")),
-            mi(&tr!("menu-zoom-out"), Some("Ctrl+Minus")),
+            mi(&tr!("menu-zoom-in"), Some("Ctrl++")),
+            mi(&tr!("menu-zoom-out"), Some("Ctrl+-")),
             mi(&tr!("menu-zoom-reset"), Some("Ctrl+0")),
         ]),
     );
