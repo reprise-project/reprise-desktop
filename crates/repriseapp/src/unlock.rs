@@ -273,7 +273,7 @@ impl Unlock {
                 }
                 let pass = self.take();
                 self.busy = true;
-                self.form.set_text("status", "");
+                self.form.set_text("status", &reprisekit::tr!("unlock-checking"));
                 self.sync_ok();
                 Outcome::Submit(pass)
             }
@@ -432,6 +432,9 @@ mod tests {
                     None,
                 );
                 forms_of.push((format!("unlock{tag}"), d.form.clone()));
+                typed(&mut d, "hunter2");
+                d.event(form::Event::Default);
+                forms_of.push((format!("checking{tag}"), d.form.clone()));
                 d.fail(&wrong());
                 forms_of.push((format!("wrong{tag}"), d.form.clone()));
                 for late in reprisefs::udisks::unlock_late() {
@@ -771,6 +774,7 @@ mod tests {
         let mut d = Unlock::new("sdc".into(), Words::drive("VAULT"), &[message("VAULT")], None);
         typed(&mut d, "nope");
         d.event(form::Event::Default);
+        assert_eq!(d.status(), "Checking...");
         d.fail(&wrong());
         assert_eq!(d.status(), "The passphrase is not correct.");
         typed(&mut d, "right");
