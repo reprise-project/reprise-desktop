@@ -4,7 +4,7 @@
 //! Adding a folder walks its path, which blocks on a dead mount, so [`SubfolderWatch::set`] hands
 //! the adds to the host as a [`SubfolderAdder`] to run off its loop.
 
-use crate::folderwatch::settle;
+use crate::folderwatch::{rest_of_burst, settle};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -124,10 +124,7 @@ impl SubfolderWatch {
                     }
                 }
                 std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
-                // The rest of the burst is one change; the fd is non-blocking.
-                if let Ok(events) = inotify.read_events(&mut buf) {
-                    note(events);
-                }
+                rest_of_burst(&mut inotify, &mut buf, |events| _ = note(events));
                 if weak.strong_count() == 0 {
                     return;
                 }
@@ -291,6 +288,37 @@ mod tests {
         }
         got.sort();
         assert_eq!(got, both, "the move names the folder it left and the one it came to");
+    }
+
+    #[test]
+    fn a_burst_of_new_subfolders_is_one_change() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (tx, woken) = std::sync::mpsc::channel();
+        // Holds the thread in its first wake while the burst comes.
+        let gate = Arc::new(Mutex::new(()));
+        let held = lock(&gate);
+        let wake = {
+            let gate = gate.clone();
+            move || {
+                let _ = tx.send(());
+                drop(lock(&gate));
+            }
+        };
+        let mut w = SubfolderWatch::new(|_| false, wake).expect("inotify");
+        w.set(&[a.path().to_path_buf(), b.path().to_path_buf()]).run();
+        std::fs::create_dir(a.path().join("first")).unwrap();
+        woken.recv_timeout(Duration::from_secs(60)).expect("a wake");
+        for i in 0..2000 {
+            std::fs::create_dir(a.path().join(format!("a new subfolder {i}"))).unwrap();
+        }
+        std::fs::create_dir(b.path().join("last")).unwrap();
+        drop(held);
+        let mut wakes = 0;
+        while !w.take_changed().iter().any(|p| p == b.path()) {
+            woken.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            wakes += 1;
+        }
+        assert!(wakes <= 2, "{wakes} wakes");
     }
 
     #[test]

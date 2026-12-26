@@ -2,8 +2,12 @@
 //! [`entries`] blocks on a mount that stopped answering, so hosts call it on a listing thread.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-/// One name in a folder; `dir` follows a symlink to its target.
+/// How long a link's target is waited for, less than a listing does: a person is typing.
+const LINK_WAIT: Duration = Duration::from_millis(300);
+
+/// One name in a folder; `dir` follows a symlink to its target, unless that does not answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
@@ -28,17 +32,21 @@ pub fn entries(dir: &Path) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    rd.flatten()
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            let dir = match e.file_type() {
-                Ok(t) if t.is_symlink() => e.path().is_dir(),
-                Ok(t) => t.is_dir(),
-                Err(_) => false,
-            };
-            Some(Entry { name, dir })
-        })
-        .collect()
+    let (mut out, mut links, mut at) = (Vec::new(), Vec::new(), Vec::new());
+    for e in rd.flatten() {
+        let Ok(name) = e.file_name().into_string() else { continue };
+        let kind = e.file_type();
+        if kind.as_ref().is_ok_and(|t| t.is_symlink()) {
+            links.push(e.path());
+            at.push(out.len());
+        }
+        out.push(Entry { name, dir: kind.is_ok_and(|t| t.is_dir()) });
+    }
+    let dirs = crate::listing::follow_links(links, |p| p.is_dir(), LINK_WAIT, None);
+    for (i, dir) in at.into_iter().zip(dirs) {
+        out[i].dir = dir;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -56,6 +64,30 @@ mod tests {
         assert_eq!(f("../Music/"), Some("/home/u/Music".into()));
         assert_eq!(folder("sub/", None, Some(home)), None, "no base");
         assert_eq!(folder("~/", Some(base), None), None, "no home");
+    }
+
+    #[test]
+    fn a_link_to_a_server_that_is_off_keeps_no_other_name_back() {
+        const INSIDE: &str = "REPRISE_COMPLETE_STOPPED_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "complete::tests::a_link_to_a_server_that_is_off_keeps_no_other_name_back",
+                INSIDE,
+            );
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (nas, home) = (t.path().join("nas"), t.path().join("home"));
+        std::fs::create_dir(&nas).unwrap();
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        std::os::unix::fs::symlink(nas.join("share"), home.join("server")).unwrap();
+        let Some(_stopped) = crate::testfs::StoppedMount::over(&nas) else {
+            return;
+        };
+        let mut got = crate::testfs::within(move || entries(&home));
+        got.sort_by(|a, b| a.name.cmp(&b.name));
+        let want = |name: &str, dir| Entry { name: name.into(), dir };
+        assert_eq!(got, [want("Documents", true), want("server", false)]);
     }
 
     #[test]

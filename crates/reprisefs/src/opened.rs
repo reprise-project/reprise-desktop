@@ -34,7 +34,7 @@ pub struct Opened {
 /// The owner of a home folder and the folders in it to name; None for one that is not open.
 type Home = Option<(u32, Vec<PathBuf>)>;
 
-/// Told when a home folder answers after a list had stopped waiting for it.
+/// Told when a home folder gives a new answer after a list was shown without it.
 pub struct Late {
     came: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
@@ -100,7 +100,7 @@ impl Homes {
                 let in_time = tx.send(()).is_ok();
                 known.came = (!in_time).then(Instant::now);
                 drop(asked);
-                if !in_time && differs {
+                if differs {
                     told.iter().filter_map(Weak::upgrade).for_each(|l| l.tell());
                 }
             };
@@ -334,6 +334,31 @@ mod tests {
         assert!(late.take());
         assert_eq!(ask(Duration::from_secs(60)), [flat("/dead"), flat("/live")]);
         assert!(woken.try_recv().is_err(), "told once");
+    }
+
+    #[test]
+    fn a_list_that_finds_a_home_folder_asked_already_is_told_of_its_answer() {
+        static HOMES: LazyLock<Homes> = LazyLock::new(Homes::default);
+        static SLOW: Mutex<()> = Mutex::new(());
+        fn read(_: &Path) -> Home {
+            drop(SLOW.lock());
+            Some((1000, Vec::new()))
+        }
+        let homes = [PathBuf::from("/slow")];
+        let long = Duration::from_secs(60);
+        let hung = SLOW.lock().unwrap();
+        std::thread::scope(|s| {
+            let first = s.spawn(|| HOMES.ask(&homes, read, long, &Late::new(|| {})));
+            while lock(&HOMES.0).is_empty() {
+                std::thread::yield_now();
+            }
+            let (tx, woken) = channel();
+            let late = Late::new(move || _ = tx.send(()));
+            assert_eq!(HOMES.ask(&homes, read, long, &late), [None]);
+            drop(hung);
+            assert_eq!(first.join().unwrap(), [Some((1000, Vec::new()))]);
+            woken.recv_timeout(long).expect("told");
+        });
     }
 
     #[test]
