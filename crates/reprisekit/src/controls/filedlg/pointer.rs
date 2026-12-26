@@ -308,12 +308,14 @@ impl FileDlg {
                     _ => {}
                 }
                 let lay = self.shell_layout(r, cm);
+                let pressed = self.shell_click(h, &lay, mods);
                 if let (shellview::Hit::Background, Some(at)) = (h, at)
                     && self.multi()
                 {
-                    return self.marquee_press(&lay, at, mods);
+                    let band = shellview::MarqueeDrag::press(&self.shell, &lay, at, mods.ctrl);
+                    self.marquee = Some(band);
                 }
-                self.shell_click(h, &lay, mods)
+                pressed
             }
             Some(
                 Hit::Menu { .. }
@@ -467,6 +469,10 @@ impl FileDlg {
                     self.shell.selection.click(i, mods);
                     self.sync_name_field();
                 }
+            }
+            shellview::Hit::Background if !mods.ctrl => {
+                self.shell.selection.clear();
+                self.sync_name_field();
             }
             shellview::Hit::VBar(b) => {
                 let by = self.press_scrollbar(Bar::Shell, Axis::Vertical, b);
@@ -652,17 +658,6 @@ impl FileDlg {
             }
             _ => Event::None,
         }
-    }
-
-    /// Clears the selection unless Ctrl is held; the marquee waits for the pointer to move.
-    fn marquee_press(&mut self, lay: &shellview::Layout, at: (i32, i32), mods: Mods) -> Event {
-        self.focus = Focus::Shell;
-        if !mods.ctrl {
-            self.shell.selection.clear();
-            self.sync_name_field();
-        }
-        self.marquee = Some(shellview::MarqueeDrag::press(&self.shell, lay, at, mods.ctrl));
-        Event::Redraw
     }
 
     fn marquee_motion(&mut self, text: &TextRenderer, px: u32, r: Rect, at: (i32, i32)) -> Event {
