@@ -558,17 +558,8 @@ impl State {
         scene.set_enabled(bar.start_above, up.is_some());
         scene.set_opacity(bar.start_above, 1.0 - hidden);
         scene.set_enabled(bar.orb_tree, up == Some(true));
-        let pane = (wanted && !rows.is_empty()).then(|| Pane {
-            shapes: vec![PaneShape {
-                rect: rows,
-                corner: &[],
-                square_bottom: false,
-                square_top: false,
-                square_left: false,
-                square_right: false,
-            }],
-            holes: Vec::new(),
-        });
+        let pane = (wanted && !rows.is_empty())
+            .then(|| Pane { shapes: vec![PaneShape::new(rows, &[])], holes: Vec::new() });
         bar.glass.set_surface(reprisekit::glass::tint::Surface::Taskbar);
         bar.glass.set(&mut self.scene, &self.glass, bar.glass_tree, pane);
     }

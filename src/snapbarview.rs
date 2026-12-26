@@ -316,12 +316,11 @@ fn place_bar(state: &mut State, b: &mut Bar) {
     }
     let pane = glass::wanted(&state.config).then(|| Pane {
         shapes: vec![PaneShape {
-            rect: Rect::new(0, 0, visible.width, visible.height),
-            corner: reprisekit::snaplayouts::PANEL_CORNER,
-            square_bottom: false,
             square_top: r.y < visible.y,
-            square_left: false,
-            square_right: false,
+            ..PaneShape::new(
+                Rect::new(0, 0, visible.width, visible.height),
+                reprisekit::snaplayouts::PANEL_CORNER,
+            )
         }],
         holes: Vec::new(),
     });

@@ -8,7 +8,7 @@ use reprisescene::{BufferId, Input, TreeId};
 use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
-use crate::glass::{self, Backdrop, Pane, PaneShape};
+use crate::glass::{self, Backdrop};
 use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::Rect;
@@ -167,17 +167,9 @@ fn rebuild(state: &mut State, id: u64) {
     }
     let controls = state.scene.buffer_create(tree);
     state.scene.set_input(controls, Input::Passthrough);
-    let pane = glass::wanted(&state.config).then(|| Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(0, 0, fw, fh),
-            corner: reprisekit::look::panel::glass(&state.config.theme)
-                .map_or(&[][..], |(_, p)| p.corner),
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: Vec::new(),
+    let pane = glass::wanted(&state.config).then(|| {
+        let look = reprisekit::look::panel::glass(&state.config.theme);
+        glass::sheet_pane((fw, fh), look.map_or(&[][..], |(_, p)| p.corner))
     });
     if let Some(m) = state.mini_views.get_mut(id) {
         m.frame = Some(frame);

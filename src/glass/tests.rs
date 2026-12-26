@@ -66,17 +66,7 @@ fn a_frame_pane_is_the_whole_frame_round_cornered_around_its_client() {
     let m = reprisekit::theme::Theme::default().metrics;
     let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
     let p = frame_pane(&g, CORNER, false);
-    assert_eq!(
-        p.shapes,
-        vec![PaneShape {
-            rect: Rect::new(0, 0, g.total.0, g.total.1),
-            corner: CORNER,
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }]
-    );
+    assert_eq!(p.shapes, vec![PaneShape::new(Rect::new(0, 0, g.total.0, g.total.1), CORNER)]);
     assert_eq!(p.holes, vec![g.client]);
     assert_eq!(p.extent(), Size::from(g.total));
 }

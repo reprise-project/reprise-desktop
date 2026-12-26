@@ -23,7 +23,7 @@ use smithay::utils::Rectangle;
 use crate::compositor::{SceneOwner, State};
 use crate::desktop;
 use crate::desktopview::{DesktopCommand, entry};
-use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::glass::Backdrop;
 use crate::output::upload_scaled;
 use crate::raster::{Rect, Target};
 use crate::startmenu::MenuItem;
@@ -369,20 +369,7 @@ impl State {
     }
 
     fn place_widget_glass(&mut self, i: usize, size: (i32, i32)) {
-        let pane = match self.config.theme.glass() {
-            Some(g) if crate::glass::wanted(&self.config) => Some(Pane {
-                shapes: vec![PaneShape {
-                    rect: Rect::new(0, 0, size.0, size.1),
-                    corner: g.panel.corner,
-                    square_bottom: false,
-                    square_top: false,
-                    square_left: false,
-                    square_right: false,
-                }],
-                holes: Vec::new(),
-            }),
-            _ => None,
-        };
+        let pane = crate::glass::panel_pane(&self.config, size);
         let s = &mut self.widgets.shown[i];
         s.glass.set(&mut self.scene, &self.glass, s.glass_tree, pane);
     }

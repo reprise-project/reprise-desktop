@@ -15,7 +15,7 @@ use crate::{
     animclock::Anim,
     compositor::{SceneOwner, State},
     config::SwitcherStyle,
-    glass::{self, Backdrop, Pane, PaneShape},
+    glass::{self, Backdrop},
     input::BTN_LEFT,
     keys,
     livepreview::{Framing, ThumbId},
@@ -870,17 +870,8 @@ impl State {
             return;
         };
         let r = sw.layout.rect;
-        let pane = sw.layout.grid.filter(|_| wanted).map(|grid| Pane {
-            shapes: vec![PaneShape {
-                rect: Rect::new(0, 0, r.width, r.height),
-                corner: grid.corner,
-                square_bottom: false,
-                square_top: false,
-                square_left: false,
-                square_right: false,
-            }],
-            holes: Vec::new(),
-        });
+        let pane = (sw.layout.grid.filter(|_| wanted))
+            .map(|grid| glass::sheet_pane((r.width, r.height), grid.corner));
         let glass_tree = sw.glass_tree;
         sw.backdrop.set(&mut self.scene, &self.glass, glass_tree, pane);
         let Some(sw) = self.switcher.panel.as_ref() else {

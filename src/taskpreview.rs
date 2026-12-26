@@ -32,7 +32,7 @@ use smithay::{output::Output, reexports::calloop::RegistrationToken, utils::Rect
 use crate::{
     barplace::BarPlacement,
     compositor::{SceneOwner, State},
-    glass::{self, Backdrop, Pane, PaneShape},
+    glass::{self, Backdrop},
     livepreview::{Framing, ThumbId},
     output::upload_scaled,
     peek::{self, PeekTarget},
@@ -974,7 +974,8 @@ fn draw_frame(state: &mut State, f: &mut GlideFrame, r: Rect, scale: i32) {
     interfaces::draw_task_preview_frame(&mut canvas, &theme, &state.config.glass, &device);
     state.scene.set_position(f.buffer, area.x, area.y);
     upload_scaled(&mut state.scene, f.buffer, &canvas, scale);
-    let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, f.grid.corner));
+    let pane =
+        glass::wanted(&state.config).then(|| glass::sheet_pane((r.width, r.height), f.grid.corner));
     f.glass.set(&mut state.scene, &state.glass, f.glass_tree, pane);
 }
 
@@ -1011,7 +1012,7 @@ fn settle(state: &mut State) {
     scene.set_clip(p.inner, None);
     scene.set_input(p.inner, Input::All);
     let (r, corner, glass_tree) = (p.layout.rect, p.layout.grid.corner, p.glass_tree);
-    let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, corner));
+    let pane = glass::wanted(&state.config).then(|| glass::sheet_pane((r.width, r.height), corner));
     Backdrop::new().set(&mut state.scene, &state.glass, glass_tree, pane);
     redraw(state);
     end_frame(state);
@@ -1080,20 +1081,6 @@ pub fn open_on(state: &State) -> Option<Output> {
         (Some(o), _) => Some(o.clone()),
         (None, Some((bar, _))) => state.bar(bar).map(|b| b.output.clone()),
         (None, None) => None,
-    }
-}
-
-fn panel_pane(w: i32, h: i32, corner: &'static [i32]) -> Pane {
-    Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(0, 0, w, h),
-            corner,
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: Vec::new(),
     }
 }
 
@@ -1183,7 +1170,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     } else {
         // The panel never reshapes while open, so its node keeps the glass alive without the handle.
         let pane = glass::wanted(&state.config)
-            .then(|| panel_pane(layout.rect.width, layout.rect.height, grid.corner));
+            .then(|| glass::sheet_pane((layout.rect.width, layout.rect.height), grid.corner));
         Backdrop::new().set(&mut state.scene, &state.glass, glass_tree, pane);
         None
     };
@@ -2103,7 +2090,7 @@ mod tests {
         // The popup's chrome rounds its corners over 7 px; the glass under it is one shape rounded
         // over as many.
         use reprisekit::glass::{Material, preview};
-        let p = panel_pane(235, 166, preview::GRID.corner);
+        let p = glass::sheet_pane((235, 166), preview::GRID.corner);
         let whole = vec![(Rect::new(0, 0, 235, 166), [7.0; 4])];
         for scale in [1.25, 2.0] {
             assert_eq!(

@@ -19,7 +19,7 @@ use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
-use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::glass::Backdrop;
 use crate::input::Interaction;
 use crate::keys;
 use crate::menuview::{MenuFrom, MenuKind};
@@ -505,20 +505,7 @@ impl State {
         let theme = self.config.theme.scaled(scale);
         // The canvas reaches past the panel by the glass shadow, if any.
         let m = panel::margin(&self.config.theme);
-        let pane = match self.config.theme.glass() {
-            Some(g) if crate::glass::wanted(&self.config) => Some(Pane {
-                shapes: vec![PaneShape {
-                    rect: Rect::new(0, 0, lay.width, lay.height),
-                    corner: g.panel.corner,
-                    square_bottom: false,
-                    square_top: false,
-                    square_left: false,
-                    square_right: false,
-                }],
-                holes: Vec::new(),
-            }),
-            _ => None,
-        };
+        let pane = crate::glass::panel_pane(&self.config, (lay.width, lay.height));
         let preedit = self.ime_field_preedit(crate::caret::Editor::Launcher);
         let State {
             launcher, icons, desktop, app_index, scene, glass, text, caret, windows, ..
