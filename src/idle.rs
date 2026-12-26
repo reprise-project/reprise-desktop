@@ -298,16 +298,8 @@ fn saver_ms(state: &State) -> Option<u64> {
     (!saver_held(state)).then(|| state.idle.saver_since.elapsed().as_millis() as u64)
 }
 
-/// Tell idle-notify clients, and restart our own countdown from zero once
-/// the last inhibitor goes away (time spent inhibited does not count).
-/// Called after a turn in which an inhibitor came or went
-/// ([`inhibitors_settle`]), when a window maps, unmaps or
-/// minimizes, when the desktop shown changes, when the session locks or
-/// unlocks, when a screen recording starts, stops or outlasts its hold,
-/// and when the desktop's lock changes sides (lock mode starts or
-/// ends), since those change which inhibitors count. The same changes
-/// cover or bare the desktop widgets, suspend or wake windows and blank or
-/// bare captured ones, which hear of them here.
+/// Once what holds the idle clock or covers a window may have changed. The countdown starts from
+/// zero as the last inhibitor goes: time spent inhibited does not count.
 pub fn inhibition_changed(state: &mut State) {
     state.widgets_cover_changed();
     state.mark_all_suspended();
@@ -1447,7 +1439,7 @@ mod tests {
     mod unlock {
         use std::time::Duration;
 
-        use smithay::backend::input::InputTime;
+        use smithay::{backend::input::InputTime, wayland::idle_inhibit::IdleInhibitHandler as _};
 
         use crate::compositor::State;
         use crate::config::Config;
@@ -1508,6 +1500,26 @@ mod tests {
             assert!(!h.state.idle.steps.is_idle(), "counted from the stop");
             idle(&mut h, 32);
             assert!(h.state.console_locked());
+        }
+
+        #[test]
+        fn a_full_screen_window_closed_with_its_picture_up_lifts_what_it_held() {
+            let mut h = locks_after_a_minute(30, 0);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            h.state.set_fullscreen(t.id, true);
+            h.roundtrip(&mut c);
+            let surface = h.state.win(t.id).unwrap().wl_surface().clone();
+            h.state.inhibit(surface);
+            // The turn weighs the new inhibitor, so the close below finds none waiting.
+            h.roundtrip(&mut c);
+            let holds = |h: &Harness| (h.state.idle.was_saver_held, h.state.idle.was_inhibited);
+            assert_eq!(holds(&h), (true, true));
+            c.destroy_role(t);
+            h.roundtrip(&mut c);
+            assert!(h.state.win(t.id).is_none());
+            assert_eq!(holds(&h), (false, false));
+            assert!(h.state.idle.timer.is_some());
         }
 
         #[test]
