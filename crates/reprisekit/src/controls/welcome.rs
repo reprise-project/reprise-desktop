@@ -169,8 +169,6 @@ pub struct Welcome {
     /// [`TEXT_SIZES`] and the picked size off them.
     sizes: Vec<u32>,
     face: Face,
-    /// The one picked, else the account's own when it is a stock one; none for a browsed file.
-    stock: Option<Picture>,
     wallpapers: Wallpapers,
     screen: Screen,
 }
@@ -194,7 +192,6 @@ impl Welcome {
             import: None,
             sizes: TEXT_SIZES.to_vec(),
             face: Face::Silhouette,
-            stock: None,
             wallpapers: Wallpapers::default(),
             screen: Screen::Black,
         };
@@ -331,7 +328,7 @@ impl Welcome {
                     grid.name = Some(tr!("welcome-picture-pictures"));
                     if let Control::IconList(l) = &mut grid.control {
                         l.selected =
-                            self.stock.and_then(|p| userpic::ALL.iter().position(|q| *q == p));
+                            self.stock().and_then(|p| userpic::ALL.iter().position(|q| *q == p));
                         // Each pick is the account's at once, so the arrows only move the focus.
                         l.keyed = Some(l.selected.unwrap_or(0));
                     }
@@ -443,25 +440,22 @@ impl Welcome {
         }
     }
 
-    /// Shown until one is picked; a stock picture is picked in the grid.
+    /// Shown until one is picked. The grid picks a stock picture, and lets go of its pick for any
+    /// other.
     pub fn set_face(&mut self, face: Face, forms: &Theme) {
-        if let Face::Stock(p) = face {
-            self.stock = Some(p);
-            if self.page == Page::Picture {
-                userpicture::select(&mut self.wizard.form, Some(p));
-            }
-        }
         self.face = face;
+        if self.page == Page::Picture {
+            let stock = self.stock();
+            userpicture::select(&mut self.wizard.form, stock);
+        }
         self.show_face(forms);
     }
 
-    /// `face` is square; the stock pick is let go.
-    pub fn browsed(&mut self, face: Canvas, forms: &Theme) {
-        self.stock = None;
-        if self.page == Page::Picture {
-            userpicture::select(&mut self.wizard.form, None);
+    fn stock(&self) -> Option<Picture> {
+        match self.face {
+            Face::Stock(p) => Some(p),
+            _ => None,
         }
-        self.set_face(Face::Image(face), forms);
     }
 
     fn show_face(&mut self, forms: &Theme) {
@@ -566,8 +560,7 @@ impl Welcome {
             }
             wizard::Event::Page(form::Event::Changed(userpicture::STOCK)) => {
                 match userpicture::picked(&self.wizard.form) {
-                    Some(p) if self.stock != Some(p) => {
-                        self.stock = Some(p);
+                    Some(p) if self.stock() != Some(p) => {
                         self.set_face(Face::Stock(p), forms);
                         Outcome::Picture(p)
                     }
@@ -765,9 +758,11 @@ mod tests {
         assert_eq!(preview(&w), Some(userpic::draw(p, userpicture::PREVIEW_PX)));
         assert_eq!(w.event(changed, &text, &theme), Outcome::Redraw, "picked already");
         let browsed = userpic::draw(userpic::ALL[0], userpicture::PREVIEW_PX);
-        w.browsed(browsed.clone(), &theme);
+        w.set_face(Face::Image(browsed.clone()), &theme);
         assert_eq!(userpicture::picked(&w.wizard.form), None);
         assert_eq!(preview(&w), Some(browsed));
+        userpicture::select(&mut w.wizard.form, Some(p));
+        assert_eq!(w.event(changed, &text, &theme), Outcome::Picture(p), "tried again");
         let browse = form::Event::Pressed(userpicture::BROWSE);
         assert_eq!(w.event(browse, &text, &theme), Outcome::Browse);
     }
