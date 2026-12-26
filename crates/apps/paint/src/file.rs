@@ -90,7 +90,7 @@ pub fn encode(img: &Bitmap, how: &Still, profile: Option<&[u8]>) -> Result<Coded
         true => stillfile::encode_in(Pixels::Rgb(&img.to_rgb()), w, h, how, profile),
         false => stillfile::encode_in(Pixels::Rgba(img.to_rgba().as_raw()), w, h, how, profile),
     };
-    encoded.map_err(|e| e.to_string())
+    encoded.map_err(|e| e.text())
 }
 
 /// What a picture's file says about it.

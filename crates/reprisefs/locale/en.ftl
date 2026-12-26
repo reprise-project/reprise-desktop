@@ -17,6 +17,12 @@ date-yesterday = Yesterday
 paste-picture-unreadable = the picture on the clipboard cannot be read
 paste-picture-too-large = the picture on the clipboard is too large
 
+## Why a picture could not be saved as a JPEG XL, after "Paint cannot save photo.jxl: ".
+still-memory = Encoding it needed more than { $megabytes } MB.
+still-late = Encoding it took longer than { $minutes } minutes.
+still-no-library = The JPEG XL library did not load. Log out and back in after an update.
+still-killed = The encoder was killed.
+
 # A folder of Start's Programs menu.
 program-folder =
     { $folder ->

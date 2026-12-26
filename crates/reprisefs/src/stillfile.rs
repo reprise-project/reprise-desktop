@@ -164,6 +164,21 @@ impl std::fmt::Display for Failed {
     }
 }
 
+impl Failed {
+    /// For the person whose save it stopped; `Display` is for the log.
+    pub fn text(&self) -> String {
+        match self {
+            Failed::Memory(budget) => {
+                tr!("still-memory", megabytes = (budget / 1_000_000).to_string())
+            }
+            Failed::Late(limit) => tr!("still-late", minutes = (limit.as_secs() / 60).to_string()),
+            Failed::NoLibrary => tr!("still-no-library"),
+            Failed::Killed(_) => tr!("still-killed"),
+            Failed::Codec(why) => why.clone(),
+        }
+    }
+}
+
 /// The pixels are sRGB. Blocking: a JPEG XL at high effort takes seconds.
 pub fn encode(px: Pixels, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed> {
     encode_in(px, w, h, how, None).map(|coded| coded.bytes)
@@ -633,6 +648,7 @@ mod tests {
             Failed::Killed(libc::SIGSYS).to_string().contains("seccomp"),
             "the warning says what a SIGSYS means"
         );
+        assert_eq!(Failed::Killed(libc::SIGSYS).text(), "The encoder was killed.");
         assert_eq!(child("cat >/dev/null; kill -ABRT $$"), Err(Failed::Killed(libc::SIGABRT)));
         assert!(
             Failed::Killed(libc::SIGABRT).to_string().contains("aborted, usually out of memory"),

@@ -35,7 +35,7 @@ pub(crate) fn encode(
     how: &Still,
     profile: Option<&[u8]>,
 ) -> Result<Coded, String> {
-    stillfile::encode_in(px, w, h, how, profile).map_err(|e| e.to_string())
+    stillfile::encode_in(px, w, h, how, profile).map_err(|e| e.text())
 }
 
 /// Tells the bytes a picture was decoded from apart from the file's bytes later.
