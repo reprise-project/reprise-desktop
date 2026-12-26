@@ -268,10 +268,14 @@ impl BinDir {
                 made |= make_dir(bin.root.as_fd(), name, 0o700)?;
             }
         }
-        match made {
-            true => BinDir::open(root),
-            false => Ok(bin),
+        if !made {
+            return Ok(bin);
         }
+        // NTFS shows a new folder whose own record is not on the disk as one that cannot be read.
+        if crate::ops::unjournalled(root) {
+            crate::ops::sync_each(&["files", "info"].map(|name| root.join(name)))?;
+        }
+        BinDir::open(root)
     }
 
     /// The record is whole before it takes its name. `AlreadyExists` when either name is taken.
@@ -623,11 +627,8 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Writes `body` to a new record before its item moves. The text is handed to the drive at once: a
-/// file system that gives a file its place only when it writes it back (ext4, btrfs) could else keep
-/// the later move and an empty record when the drive goes away. A sync of each record would take
-/// fifty times as long. FAT and exFAT write a file's size on their own, later still after this call,
-/// so there the record goes when the file is closed (the `flush` mount option) or with the rest.
+/// Writes `body` to a new record before its item moves and hands it to the drive: ext4 and btrfs
+/// could else keep the move and an empty record. FAT and exFAT flush it after (`sync_binned`).
 fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;

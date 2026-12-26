@@ -416,15 +416,15 @@ pub(crate) mod testfs {
         crate::ops::FS_TYPE.set(None);
     }
 
-    /// The paths below `top` that [`crate::ops::sync_renamed`] flushes, in their order, while `f`
-    /// runs on a drive of the `statfs` type `fs`.
+    /// `top` and the paths below it that [`crate::ops::sync_renamed`] flushes, in their order,
+    /// while `f` runs on a drive of the `statfs` type `fs`.
     pub(crate) fn synced(fs: u64, top: &std::path::Path, f: impl FnOnce()) -> Vec<String> {
         crate::ops::SYNCED.take();
         crate::ops::FS_TYPE.set(Some(fs));
         f();
         crate::ops::FS_TYPE.set(None);
-        let below = |p: &std::path::PathBuf| p.strip_prefix(top).unwrap().display().to_string();
-        crate::ops::SYNCED.take().iter().map(below).collect()
+        let below = |p: &std::path::PathBuf| Some(p.strip_prefix(top).ok()?.display().to_string());
+        crate::ops::SYNCED.take().iter().filter_map(below).collect()
     }
 
     /// The file at `path` as FAT shows it once the kernel read it in again: with another inode

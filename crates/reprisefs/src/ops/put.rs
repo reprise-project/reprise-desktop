@@ -129,7 +129,6 @@ impl Replace<'_> {
         if self.gone {
             // The removal writes every new name to a FAT drive, so their data goes there first.
             let synced = sync_renamed(now, self.dest);
-            crate::jobs::flush_renames();
             if let Err(e) = synced.and_then(|()| std::fs::remove_file(now)) {
                 log::warn!(
                     "reprisefs: replaced {}, but the old file stays at {}: {e}",
@@ -163,7 +162,7 @@ impl Replace<'_> {
             _ => self.dest.to_path_buf(),
         };
         (steps.iter().filter_map(Undoable::replaced))
-            .try_for_each(|old| sync_renamed(old, old))
+            .try_for_each(|old| sync_binned(&old.files, old))
             .and_then(|()| sync_renamed(from, &put))
             .inspect_err(|e| log::warn!("reprisefs: flushing {}: {e}", put.display()))
     }
@@ -1112,8 +1111,10 @@ fn inodes_follow_files(dir: &Path) -> bool {
     fs_type(dir).is_some_and(|t| FOLLOW.contains(&t))
 }
 
-pub(crate) fn on_fat(dir: &Path) -> bool {
-    fs_type(dir) == Some(super::unfit::FAT)
+/// Whether `dir` is on a drive without a journal, FAT, exFAT or NTFS: a flush of any file there can
+/// take an old name off the disk before the new one can be reached.
+pub(crate) fn unjournalled(dir: &Path) -> bool {
+    fs_type(dir).is_some_and(|t| crate::props::FIXED_MODES.iter().any(|&f| f as u64 == t))
 }
 
 /// The `statfs` type of the file system holding `dir`.
@@ -1170,20 +1171,28 @@ fn sync_tree(path: &Path, stop: &AtomicBool) -> io::Result<()> {
         }
     }
     if meta.is_dir() || meta.is_file() {
-        match std::fs::File::open(path) {
-            Ok(f) => crate::progress::flushing(|| {
-                #[cfg(test)]
-                crate::testfs::slow::crawl(path);
-                count_flush();
-                f.sync_all()
-            })?,
-            // A file this process can write but not read back (mode 0200)
-            // is flushed with its folder instead.
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
-            Err(e) => return Err(e),
-        }
+        count_flush();
+        sync_one(path)?;
     }
     Ok(())
+}
+
+/// Flushes the file or folder at `path`. One this process can write but not read back (mode 0200)
+/// is flushed with its folder instead.
+fn sync_one(path: &Path) -> io::Result<()> {
+    crate::progress::flushing(|| {
+        #[cfg(test)]
+        crate::testfs::slow::crawl(path);
+        let file = match std::fs::File::open(path) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+            file => file?,
+        };
+        #[cfg(test)]
+        if let Some(crate::progress::FlushFault::Denied) = crate::progress::FLUSH_FAULT.get() {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        file.sync_all()
+    })
 }
 
 #[cfg(test)]
@@ -1206,6 +1215,7 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     if let Some(hook) = IN_FLUSH.take() {
         hook();
     }
+    crate::jobs::flush_renames();
     if std::fs::symlink_metadata(path)?.is_dir() && crate::jobs::flushes_at_end(dir) {
         count_flush();
         return crate::progress::flushing(|| crate::progress::sync_fs(dir));
@@ -1213,30 +1223,52 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     sync_tree(path, stop)
 }
 
-/// Flushes a rename on FAT, which writes the place and size of an item's data with the item, not
-/// its folder. The item is first, the folder it left last: in another order it is nowhere a while.
-/// The first block of a folder made since the drive was mounted goes with the folder above it.
+/// Flushes a rename where there is no journal ([`unjournalled`]): the item, the folders above it,
+/// then those it left. In another order it is nowhere on the disk for a while.
 pub(crate) fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
-    let (old, new) = (from.parent(), to.parent());
-    if !new.is_some_and(on_fat) {
+    let Some(new) = to.parent().filter(|dir| unjournalled(dir)) else {
         return Ok(());
-    }
+    };
+    crate::jobs::flush_renames();
     count_flush();
     #[cfg(test)]
     if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
         return Err(io::Error::from_raw_os_error(libc::EIO));
     }
-    let mut order = vec![to.to_path_buf()];
-    for dir in [new, old.filter(|_| old != new)].into_iter().flatten() {
-        let above = Some(dir.join("..")).filter(|above| on_fat(above));
-        order.extend([Some(dir.to_path_buf()), above].into_iter().flatten());
+    let mut order = Vec::new();
+    // A link on NTFS is flushed with its folder.
+    let meta = std::fs::symlink_metadata(to)?;
+    if meta.is_dir() || meta.is_file() {
+        order.push(to.to_path_buf());
     }
-    for path in &order {
+    let drive = crate::progress::drive_of(new);
+    for dir in [Some(new), from.parent()].into_iter().flatten() {
+        let dir = std::fs::canonicalize(dir)?;
+        for at in dir.ancestors().take_while(|at| crate::progress::drive_of(at) == drive) {
+            if !order.iter().any(|known| known == at) {
+                order.push(at.to_path_buf());
+            }
+        }
+    }
+    sync_each(&order)
+}
+
+/// [`sync_renamed`] of `t`, gone into its bin from `from`, then of its record and of the folder of
+/// records: exFAT writes the size of a folder that grew with that folder alone.
+pub(crate) fn sync_binned(from: &Path, t: &Trashed) -> io::Result<()> {
+    sync_renamed(from, &t.files)?;
+    if !unjournalled(&t.info) {
+        return Ok(());
+    }
+    sync_each(&t.info.ancestors().take(2).map(Path::to_path_buf).collect::<Vec<_>>())
+}
+
+pub(crate) fn sync_each(paths: &[PathBuf]) -> io::Result<()> {
+    paths.iter().try_for_each(|path| {
         #[cfg(test)]
         SYNCED.with_borrow_mut(|synced| synced.push(path.clone()));
-        crate::progress::flushing(|| std::fs::File::open(path)?.sync_all())?;
-    }
-    Ok(())
+        sync_one(path)
+    })
 }
 
 fn count_flush() {
@@ -2264,13 +2296,10 @@ pub(super) fn replace_file(
         (Some(held), _) => sync_landed(&part, held, stop),
         // An old file that goes for good goes with the swap, so the copy is on the disk first. One
         // its owner cannot read back (mode 0044) is left to writeback.
-        (None, false) if there.gone => crate::progress::flushing(|| {
+        (None, false) if there.gone => {
             count_flush();
-            match std::fs::File::open(&part).and_then(|f| f.sync_data()) {
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
-                synced => synced,
-            }
-        }),
+            sync_one(&part)
+        }
         (None, _) => Ok(()),
     };
     let landed = landed.and_then(|()| match there.most {

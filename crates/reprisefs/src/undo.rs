@@ -329,10 +329,10 @@ impl Undoable {
         }
     }
 
-    /// Where a file that it replaced is in the bin.
-    pub(crate) fn replaced(&self) -> Option<&PathBuf> {
+    /// The file that it replaced, in the bin.
+    pub(crate) fn replaced(&self) -> Option<&Trashed> {
         match self {
-            Undoable::Binned { old, .. } => Some(&old.files),
+            Undoable::Binned { old, .. } => Some(old),
             _ => None,
         }
     }
