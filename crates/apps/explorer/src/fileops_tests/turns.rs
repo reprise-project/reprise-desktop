@@ -34,7 +34,7 @@ fn a_clash_asked_after_an_answer_is_in_the_other_window() {
     let mut ctx = test_ctx();
     let (_t, _dest, mut ex) = super::replace::paste_onto_taken_names(&mut ctx);
     let first = box_win(&ex).expect("the prompt's window");
-    ex.event(first, key_event_alt('y'), &mut ctx);
+    ex.event(first, alt('y'), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
     assert_ne!(box_win(&ex), Some(first), "the next clash maps a window of its own");
 }

@@ -2,13 +2,11 @@ use super::*;
 
 fn type_in(ex: &mut Explorer, s: &str, ctx: &mut Ctx) {
     for ch in s.chars() {
-        let utf8 = ch.to_string();
-        let k = repriseapp::KeyInput {
-            sym: ch as u32,
-            utf8: Some(utf8.clone()),
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
-        };
+        let k = repriseapp::KeyInput::pressed(
+            ch as u32,
+            Some(&ch.to_string()),
+            repriseapp::Mods::default(),
+        );
         ex.dialog_event(Event::Key(k), ctx);
     }
 }
@@ -522,18 +520,16 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
     assert_eq!(picker_error(&ex), None, "the box leaves with the picker");
 }
 
-fn edit_key(sym: u32, edit: reprisekit::textedit::EditKey, ctrl: bool, shift: bool) -> Event {
-    Event::Key(repriseapp::KeyInput {
+fn edit_key(sym: u32, ctrl: bool, shift: bool) -> Event {
+    Event::Key(repriseapp::KeyInput::pressed(
         sym,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl, shift, ..Default::default() },
-        edit: Some(edit),
-    })
+        None,
+        repriseapp::Mods { ctrl, shift, ..Default::default() },
+    ))
 }
 
 #[test]
 fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the_press() {
-    use reprisekit::textedit::EditKey;
     let mut ctx = test_ctx();
     let (_dir, mut ex) = browse_fixture(&mut ctx);
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
@@ -541,21 +537,16 @@ fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the
     let typed = |ex: &Explorer| picker_pick(ex).1;
     assert_eq!(typed(&ex).as_deref(), Some("New Folder"));
 
-    let copy = edit_key(u32::from('c'), EditKey::Copy, true, false);
+    let copy = edit_key(u32::from('c'), true, false);
     assert_eq!(ex.dialog_event(copy, &mut ctx).copy.as_deref(), Some("New Folder"));
-    let paste = edit_key(u32::from('v'), EditKey::Paste, true, false);
+    let paste = edit_key(u32::from('v'), true, false);
     assert!(ex.dialog_event(paste, &mut ctx).paste);
     ex.dialog_event(Event::Pasted("Photos\nmore".into()), &mut ctx);
     assert_eq!(typed(&ex).as_deref(), Some("Photos"));
 
-    let select = edit_key(keysym::HOME, EditKey::Home { select: true }, false, true);
+    let select = edit_key(keysym::HOME, false, true);
     ex.dialog_event(select, &mut ctx);
-    let shift_up = Event::KeyUp(repriseapp::KeyInput {
-        sym: keysym::SHIFT_L,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    });
+    let shift_up = Event::KeyUp(key_in(keysym::SHIFT_L));
     ex.dialog_event(shift_up, &mut ctx);
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("Photos"));

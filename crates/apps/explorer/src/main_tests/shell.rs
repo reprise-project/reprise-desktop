@@ -35,12 +35,7 @@ fn in_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
 }
 
 fn key(sym: u32, utf8: Option<&str>, alt: bool) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods: repriseapp::Mods { ctrl: false, shift: false, alt },
-        edit: reprisekit::textedit::key_for(sym, false, false, utf8),
-    }
+    KeyInput::pressed(sym, utf8, repriseapp::Mods { ctrl: false, shift: false, alt })
 }
 
 #[test]
@@ -1221,11 +1216,8 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
     }
     ctx.theme = ctx.theme.with_text_size(pct);
     ctx.size = (900, 600);
-    let key = |sym: u32, shift: bool, utf8: Option<&str>| repriseapp::KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods: repriseapp::Mods { shift, ..Default::default() },
-        edit: reprisekit::textedit::key_for(sym, false, shift, utf8),
+    let key = |sym: u32, shift: bool, utf8: Option<&str>| {
+        repriseapp::KeyInput::pressed(sym, utf8, repriseapp::Mods { shift, ..Default::default() })
     };
     let mut most = 0;
     for (field, scale) in

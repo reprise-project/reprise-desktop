@@ -6,29 +6,23 @@ use reprisekit::controls::{form, msgbox};
 use reprisekit::textedit::keysym;
 
 fn tab(back: bool) -> repriseapp::Event {
-    repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: if back { keysym::ISO_LEFT_TAB } else { keysym::TAB },
-        utf8: None,
-        mods: repriseapp::Mods { shift: back, ..repriseapp::Mods::default() },
-        edit: None,
-    })
+    repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+        if back { keysym::ISO_LEFT_TAB } else { keysym::TAB },
+        None,
+        repriseapp::Mods { shift: back, ..repriseapp::Mods::default() },
+    ))
 }
 
 pub(super) fn space() -> repriseapp::Event {
-    let edit = reprisekit::textedit::key_for(keysym::SPACE, false, false, Some(" "));
-    repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: keysym::SPACE,
-        utf8: Some(" ".into()),
-        mods: repriseapp::Mods::default(),
-        edit,
-    })
+    repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+        keysym::SPACE,
+        Some(" "),
+        repriseapp::Mods::default(),
+    ))
 }
 
 fn left() -> repriseapp::Event {
-    key_event_plain(
-        keysym::LEFT,
-        Some(reprisekit::textedit::EditKey::Left { select: false, word: false }),
-    )
+    key_event(keysym::LEFT)
 }
 
 fn win(ex: &Explorer) -> repriseapp::WinId {
@@ -155,7 +149,7 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
         matches!(asked(&ex), Some((_, name)) if name == "Reports"),
         "Skip on b.txt asks about Reports"
     );
-    ex.event(win(&ex), key_event_alt('s'), &mut ctx);
+    ex.event(win(&ex), alt('s'), &mut ctx);
     ex.finish_puts(&mut ctx);
     for name in ["a.txt", "b.txt"] {
         assert_eq!(
@@ -265,12 +259,11 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     assert_eq!(lines.len(), gone + 11, "the shorter list is whole");
     repriseapp::set_dialog_room(None);
 
-    let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: u32::from(b'c'),
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: true, ..repriseapp::Mods::default() },
-        edit: reprisekit::textedit::key_for(u32::from(b'c'), true, false, None),
-    });
+    let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+        u32::from(b'c'),
+        None,
+        repriseapp::Mods { ctrl: true, ..repriseapp::Mods::default() },
+    ));
     let reply = ex.event(ex.dialog_win(), ctrl_c, &mut ctx);
     let copied = reply.copy.expect("the list");
     for n in 0..100 {

@@ -21,12 +21,11 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     repriseapp::fake_clipboard(|c| c.files = false);
     assert!(!ex.menu_state().can_paste, "no files on the clipboard: Paste greys");
 
-    let ctrl_v = repriseapp::KeyInput {
-        sym: 'v' as u32,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: true, shift: false, alt: false },
-        edit: None,
-    };
+    let ctrl_v = repriseapp::KeyInput::pressed(
+        'v' as u32,
+        None,
+        repriseapp::Mods { ctrl: true, shift: false, alt: false },
+    );
     assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files, "Ctrl+V asks the clipboard anyway");
 }
 
@@ -180,7 +179,7 @@ fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item
             assert!(matches!(ex.dialog(), Some(Dialog::Replace(_))), "a.txt is asked about");
             match answer {
                 '\x1b' => ex.dialog_event(key_event_escape(), ctx),
-                c => ex.dialog_event(key_event_alt(c), ctx),
+                c => ex.dialog_event(alt(c), ctx),
             };
         };
         let (started, moved) = paste_to_its_end(&mut ex, paths, true, key, &mut ctx);
@@ -423,7 +422,7 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
 
     paste(&mut ex, &mut ctx, &["gone1", "gone2", "Docs", "gone3", "last.txt"]);
     assert!(ex.holds_a_job(), "the first failure asks");
-    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(dir.join("last.txt").is_file() && dir.join("Docs/a.txt").is_file());
     assert!(!dir.join("Docs/locked.txt").exists());
@@ -469,10 +468,10 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     ex.finish_puts(&mut ctx);
     assert!(ex.holds_a_job(), "the missing file asks");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.holds_a_job(), "the read-only folder asks despite Skip All");
-    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("one box names what was passed over");
@@ -506,7 +505,7 @@ fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
     ex.finish_puts(&mut ctx);
     for key in ['s', 'a'] {
         assert!(ex.holds_a_job(), "a file that cannot be read asks");
-        ex.event(ex.dialog_win(), key_event_alt(key), &mut ctx);
+        ex.event(ex.dialog_win(), alt(key), &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
@@ -642,7 +641,7 @@ fn a_delete_question_waits_behind_a_failed_items_box() {
     ex.run(Command::Delete { erase: false }, &mut ctx);
     assert!(ex.holds_a_job(), "the paste's question stays up");
 
-    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    ex.event(crate::DIALOG, alt('s'), &mut ctx);
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => assert_eq!(c.paths, vec![dir.join("x.txt")]),
         _ => panic!("the delete asks next"),
@@ -1304,12 +1303,11 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
     let mut wait = repriseapp::PasteWait::default();
     let mut asked_for = Vec::new();
-    let ctrl_v = repriseapp::KeyInput {
-        sym: 'v' as u32,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-        edit: None,
-    };
+    let ctrl_v = repriseapp::KeyInput::pressed(
+        'v' as u32,
+        None,
+        repriseapp::Mods { ctrl: true, ..Default::default() },
+    );
     for ev in [repriseapp::Event::Key(ctrl_v), enter()] {
         if let Some(ev) = wait.hold(repriseapp::MAIN, ev)
             && ex.event(repriseapp::MAIN, ev, &mut ctx).paste_files

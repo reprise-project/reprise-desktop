@@ -266,12 +266,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         text(&ex)
     );
     ex.dialog_event(repriseapp::Event::Focus(true), &mut ctx);
-    let enter = repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: keysym::RETURN,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    });
+    let enter = repriseapp::Event::Key(key_in(keysym::RETURN));
     ex.dialog_event(enter, &mut ctx);
     assert!(question(&ex).is_some(), "a key as the box opens is held back");
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
@@ -1122,12 +1117,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     };
     ex.search_focus();
     let typed = |sym: u32, text: Option<&str>| {
-        Event::Key(repriseapp::KeyInput {
-            sym,
-            utf8: text.map(String::from),
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for(sym, false, false, text),
-        })
+        Event::Key(repriseapp::KeyInput::pressed(sym, text, repriseapp::Mods::default()))
     };
     ex.event(MAIN, typed(u32::from('p'), Some("p")), &mut ctx);
     ex.event(MAIN, typed(keysym::RETURN, None), &mut ctx);

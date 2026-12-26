@@ -297,12 +297,7 @@ fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_
         let r = u.rect(page(&ex).form.item(id).unwrap().rect);
         assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
     }
-    let tab = repriseapp::Event::Key(repriseapp::KeyInput {
-        sym: reprisekit::textedit::keysym::TAB,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: None,
-    });
+    let tab = repriseapp::Event::Key(crate::tests::key_in(reprisekit::textedit::keysym::TAB));
     let mut scrolled = false;
     for _ in 0..6 {
         ex.event(win, tab.clone(), &mut ctx);

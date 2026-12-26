@@ -500,12 +500,7 @@ fn the_sheets_rename_refuses_a_taken_name() {
         *edit = TextEdit::new("report", false);
     }
     ex.props_event(
-        repriseapp::Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        }),
+        repriseapp::Event::Key(crate::tests::key_in(reprisekit::textedit::keysym::RETURN)),
         &mut ctx,
     );
 
@@ -678,12 +673,7 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
         *edit = TextEdit::new("renamed", false);
     }
     ex.props_event(
-        repriseapp::Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        }),
+        repriseapp::Event::Key(crate::tests::key_in(reprisekit::textedit::keysym::RETURN)),
         &mut ctx,
     );
 
@@ -1213,12 +1203,11 @@ fn the_sheets_fields_take_the_clipboard() {
     p.sheet.open_tab(1);
     p.sheet.open_mut().focus_id(SUMMARY_IDS[5]);
     let ctrl = |sym: u32| {
-        repriseapp::Event::Key(repriseapp::KeyInput {
+        repriseapp::Event::Key(repriseapp::KeyInput::pressed(
             sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, true, false, None),
-        })
+            None,
+            repriseapp::Mods { ctrl: true, ..Default::default() },
+        ))
     };
     let comments = |ex: &crate::Explorer| {
         ex.props.as_ref().and_then(|p| p.sheet.open().focused_edit()).and_then(|e| e.copy_text())
@@ -1263,12 +1252,11 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
     let p = ex.props.as_mut().expect("the sheet");
     assert!(p.sheet.focus_control(NAME));
     let key = |sym: u32, ctrl: bool| {
-        repriseapp::Event::Key(repriseapp::KeyInput {
+        repriseapp::Event::Key(repriseapp::KeyInput::pressed(
             sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, ctrl, false, None),
-        })
+            None,
+            repriseapp::Mods { ctrl, ..Default::default() },
+        ))
     };
     ex.props_event(key(u32::from(b'v'), true), &mut ctx);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste);

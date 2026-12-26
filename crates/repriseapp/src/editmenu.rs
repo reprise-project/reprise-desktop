@@ -6,7 +6,7 @@
 use reprisekit::controls::editmenu::{self, Live, Menu, Step};
 use reprisekit::controls::hosted::{Chain, Hosted};
 use reprisekit::controls::menu::{MenuCtx, PopupMenu};
-use reprisekit::textedit::{TextSpot, key_for};
+use reprisekit::textedit::TextSpot;
 
 use crate::{BTN_RIGHT, Event, KeyInput, Mods, PointerInput, WinId};
 
@@ -49,12 +49,7 @@ fn field(spot: Option<&TextSpot>) -> Option<&TextSpot> {
 /// As the seat would have sent it.
 pub(crate) fn pick_key(cmd: editmenu::Command) -> KeyInput {
     let (sym, ctrl) = editmenu::shortcut(cmd);
-    KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { ctrl, ..Mods::default() },
-        edit: key_for(sym, ctrl, false, None),
-    }
+    KeyInput::pressed(sym, None, Mods { ctrl, ..Mods::default() })
 }
 
 impl EditMenu {

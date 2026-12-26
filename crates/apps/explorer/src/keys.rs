@@ -602,12 +602,7 @@ mod tests {
     use crate::tests::test_ctx;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
-        KeyInput {
-            sym,
-            utf8: utf8.map(|s| s.to_string()),
-            mods: repriseapp::Mods { ctrl, shift, alt },
-            edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
-        }
+        KeyInput::pressed(sym, utf8, repriseapp::Mods { ctrl, shift, alt })
     }
 
     #[test]

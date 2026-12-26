@@ -335,15 +335,7 @@ fn completing(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     let typed = format!("{}/", dir.path().display());
     ex.address.set_place(&typed[..typed.len() - 1], None);
     ex.key(key_in(keysym::END), ctx);
-    ex.key(
-        repriseapp::KeyInput {
-            sym: '/' as u32,
-            utf8: Some("/".into()),
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for('/' as u32, false, false, Some("/")),
-        },
-        ctx,
-    );
+    ex.key(repriseapp::KeyInput::pressed('/' as u32, Some("/"), repriseapp::Mods::default()), ctx);
     wake_until(&mut ex, ctx, |ex| ex.address.combo.completing());
     assert_eq!(completion_rows(&ex), ["sub/", "a.txt"]);
     assert_eq!(ex.address.text(), typed);
@@ -523,12 +515,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
 
     ex.focus = Focus::Address;
     ex.key(
-        repriseapp::KeyInput {
-            sym: 's' as u32,
-            utf8: Some("s".into()),
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for('s' as u32, false, false, Some("s")),
-        },
+        repriseapp::KeyInput::pressed('s' as u32, Some("s"), repriseapp::Mods::default()),
         &mut ctx,
     );
     assert_eq!(completion_rows(&ex), ["sub/"], "the next key opens the list");
@@ -540,12 +527,11 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
     let (_dir, mut ex) = browse_fixture(&mut ctx);
     ex.focus = Focus::View;
     ex.key(
-        repriseapp::KeyInput {
-            sym: 'l' as u32,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: reprisekit::textedit::key_for('l' as u32, true, false, None),
-        },
+        repriseapp::KeyInput::pressed(
+            'l' as u32,
+            None,
+            repriseapp::Mods { ctrl: true, ..Default::default() },
+        ),
         &mut ctx,
     );
     assert_eq!(ex.focus, Focus::Address);
@@ -566,12 +552,7 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     let (button, mods) = (crate::BTN_LEFT, repriseapp::Mods::default());
     let type_in = |ex: &mut Explorer, ctx: &mut Ctx, text: &str| {
         for c in text.chars() {
-            let key = repriseapp::KeyInput {
-                sym: c as u32,
-                utf8: Some(c.into()),
-                mods,
-                edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-            };
+            let key = repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), mods);
             ex.key(key, ctx);
         }
     };
@@ -614,12 +595,7 @@ fn a_relist_before_the_first_key_keeps_the_address_selected() {
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
 
     ex.key(
-        repriseapp::KeyInput {
-            sym: 'x' as u32,
-            utf8: Some("x".into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(reprisekit::textedit::EditKey::Insert("x".into())),
-        },
+        repriseapp::KeyInput::pressed('x' as u32, Some("x"), repriseapp::Mods::default()),
         &mut ctx,
     );
     assert_eq!(ex.address.text(), "x");

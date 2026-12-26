@@ -352,9 +352,10 @@ mod tests {
     use super::{COPY, Color, Progress, Shown, combined};
     use crate::commands::Command;
     use crate::place::Place;
-    use repriseapp::{Event, FileClip, KeyInput, Mods};
+    use crate::tests::alt;
+    use repriseapp::{Event, FileClip};
     use reprisekit::controls::copyprogress::{CopyProgress, Kind, Status};
-    use reprisekit::textedit::{EditKey, keysym};
+    use reprisekit::textedit::keysym;
 
     /// The bytes in the file [`held_on_its_failure_box`] fails on.
     const SKIPPED: u64 = 4096;
@@ -419,17 +420,7 @@ mod tests {
     }
 
     fn press(sym: u32) -> Event {
-        Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
-    }
-
-    /// Alt with `c`: the access key of the button whose label underlines it.
-    fn alt(c: char) -> Event {
-        Event::Key(KeyInput {
-            sym: c as u32,
-            utf8: Some(c.into()),
-            mods: Mods { alt: true, ..Mods::default() },
-            edit: Some(EditKey::Insert(c.into())),
-        })
+        Event::Key(crate::tests::key_in(sym))
     }
 
     /// The paste of [`held_on_its_failure_box`], paused and then let past the box with Skip:

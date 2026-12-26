@@ -991,7 +991,6 @@ pub(crate) mod tests {
     use crate::dialogs::Dialog;
     use crate::place::Place;
     use crate::tests::test_ctx;
-    use repriseapp::KeyInput;
     use repriseapp::thumbs::Done;
     use reprisekit::raster::Canvas;
     use std::sync::atomic::Ordering;
@@ -1114,15 +1113,7 @@ pub(crate) mod tests {
         hover(&mut ex, &ctx, i);
         settle(&mut ex, &mut ctx);
         assert!(ex.tip.is_some());
-        let reply = ex.key(
-            KeyInput {
-                sym: reprisekit::textedit::keysym::TAB,
-                utf8: None,
-                mods: repriseapp::Mods::default(),
-                edit: None,
-            },
-            &mut ctx,
-        );
+        let reply = ex.key(crate::tests::key_in(reprisekit::textedit::keysym::TAB), &mut ctx);
         assert!(reply.redraw);
         assert!(ex.tip.is_none() && ex.hover.is_none());
     }

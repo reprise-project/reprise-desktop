@@ -195,15 +195,7 @@ pub(crate) fn opener_index() -> AppIndex {
 }
 
 fn press(ex: &mut Explorer, sym: u32, ctx: &mut Ctx) -> Reply {
-    ex.key(
-        repriseapp::KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for(sym, false, false, None),
-        },
-        ctx,
-    )
+    ex.key(key_in(sym), ctx)
 }
 
 fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) -> Item {
@@ -232,13 +224,8 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
     }
 }
 
-fn key_in(sym: u32) -> repriseapp::KeyInput {
-    repriseapp::KeyInput {
-        sym,
-        utf8: None,
-        mods: repriseapp::Mods::default(),
-        edit: reprisekit::textedit::key_for(sym, false, false, None),
-    }
+pub(crate) fn key_in(sym: u32) -> repriseapp::KeyInput {
+    repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::default())
 }
 
 /// A temp folder holding `a.txt`, selected, and the folder `sub`. `tempdir` names start with a dot,
@@ -325,13 +312,12 @@ pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     reply
 }
 
-fn alt(c: char) -> Event {
-    Event::Key(repriseapp::KeyInput {
-        sym: c as u32,
-        utf8: Some(c.into()),
-        mods: repriseapp::Mods { alt: true, ..Default::default() },
-        edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-    })
+pub(crate) fn alt(c: char) -> Event {
+    Event::Key(repriseapp::KeyInput::pressed(
+        c as u32,
+        Some(&c.to_string()),
+        repriseapp::Mods { alt: true, ..Default::default() },
+    ))
 }
 
 fn opens(reply: &Reply, path: &std::path::Path) -> bool {

@@ -1071,14 +1071,11 @@ fn give_password(ex: &mut Explorer, typed: &str, ctx: &mut Ctx) {
 /// Types `typed` into the field of the box up that has the focus.
 fn type_in(ex: &mut Explorer, typed: &str, ctx: &mut Ctx) {
     for ch in typed.chars() {
-        let utf8 = ch.to_string();
-        let edit = reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8));
-        let key = repriseapp::KeyInput {
-            sym: ch as u32,
-            utf8: Some(utf8),
-            mods: repriseapp::Mods::default(),
-            edit,
-        };
+        let key = repriseapp::KeyInput::pressed(
+            ch as u32,
+            Some(&ch.to_string()),
+            repriseapp::Mods::default(),
+        );
         ex.dialog_event(Event::Key(key), ctx);
     }
 }

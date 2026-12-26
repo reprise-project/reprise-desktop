@@ -33,7 +33,7 @@ fn run_out(app: &mut Lazy, ctx: &mut repriseapp::Ctx) {
 }
 
 fn yes(app: &mut Lazy, ctx: &mut repriseapp::Ctx) {
-    app.event(crate::dialogs::DIALOG, key_event_alt('y'), ctx);
+    app.event(crate::dialogs::DIALOG, alt('y'), ctx);
 }
 
 fn box_caption(app: &Lazy) -> repriseapp::Caption {
@@ -93,7 +93,7 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     let ended = run(&mut app, &mut ctx, |ex| asked(ex).is_some());
     assert!(!ended, "the process waits on the replace prompt");
     assert!(app.children(&ctx).iter().any(|c| c.id == crate::dialogs::DIALOG));
-    app.event(crate::dialogs::DIALOG, key_event_alt('y'), &mut ctx);
+    app.event(crate::dialogs::DIALOG, alt('y'), &mut ctx);
     run_out(&mut app, &mut ctx);
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "new");
 }

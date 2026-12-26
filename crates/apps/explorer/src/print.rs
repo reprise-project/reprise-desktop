@@ -232,12 +232,7 @@ mod tests {
         ex.print_selected(&mut ctx);
         let print = repriseapp::print::PRINT;
         assert!(ex.printing.children(&ctx).iter().any(|c| c.id == print));
-        let enter = Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        });
+        let enter = Event::Key(crate::tests::key_in(reprisekit::textedit::keysym::RETURN));
         let reply = ex.event(print, enter, &mut ctx);
         assert_eq!(reply.handoffs, 1, "a token for Save as PDF's file dialog");
         let reply = crate::tests::hand(&mut ex, None, &mut ctx);

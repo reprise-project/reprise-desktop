@@ -1,7 +1,7 @@
 //! The seat: keyboard, pointer and input method.
 
 use crate::{Event, Host, KeyInput, MAIN, Mods, PointerInput, Shell, WinId, textinput};
-use reprisekit::textedit::{EditKey, key_for};
+use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3;
 use smithay_client_toolkit::{
     dispatch2::Dispatch2,
@@ -75,10 +75,7 @@ impl Host {
     }
 
     fn key_input(&self, event: &KeyEvent) -> KeyInput {
-        let sym = self.key_sym(event);
-        let utf8 = event.utf8.clone();
-        let edit = key_for(sym, self.mods.ctrl, self.mods.shift, utf8.as_deref());
-        KeyInput { sym, utf8, mods: self.seat_mods(), edit }
+        KeyInput::pressed(self.key_sym(event), event.utf8.as_deref(), self.seat_mods())
     }
 
     fn seat_mods(&self) -> Mods {

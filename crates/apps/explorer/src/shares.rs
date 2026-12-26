@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_key_before_a_typed_share_is_listed_keeps_the_keyboard_in_the_address() {
-        use reprisekit::textedit::{key_for, keysym};
+        use reprisekit::textedit::keysym;
         for typed in [false, true] {
             let mut ctx = test_ctx();
             let dir = tempfile::tempdir().expect("tempdir");
@@ -1150,12 +1150,7 @@ pub(crate) mod tests {
             ex.once_listed(place.clone(), AfterRead::LeaveAddress, &mut ctx);
             assert!(ex.focus == Focus::Address, "till the folder is listed");
             if typed {
-                let end = repriseapp::KeyInput {
-                    sym: keysym::END,
-                    edit: key_for(keysym::END, false, false, None),
-                    utf8: None,
-                    mods: repriseapp::Mods::default(),
-                };
+                let end = crate::tests::key_in(keysym::END);
                 ex.event(repriseapp::MAIN, Event::Key(end), &mut ctx);
             }
             answer.send(()).expect("send");
@@ -1211,12 +1206,9 @@ pub(crate) mod tests {
 
     /// Types `text` into the Address field and presses Enter, which opens Connect to Server.
     fn enter_address(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
-        use reprisekit::textedit::{key_for, keysym};
-        let key = |sym: u32, utf8: Option<String>| repriseapp::KeyInput {
-            sym,
-            edit: key_for(sym, false, false, utf8.as_deref()),
-            utf8,
-            mods: repriseapp::Mods::default(),
+        use reprisekit::textedit::keysym;
+        let key = |sym: u32, utf8: Option<String>| {
+            repriseapp::KeyInput::pressed(sym, utf8.as_deref(), repriseapp::Mods::default())
         };
         ex.run(crate::commands::Command::AddressFocus, ctx);
         for ch in text.chars() {
