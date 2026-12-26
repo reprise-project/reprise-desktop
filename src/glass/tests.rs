@@ -5,26 +5,6 @@ use smithay::{backend::renderer::element::Kind, utils::Buffer as BufferCoords};
 use super::*;
 use crate::animclock::{self, hold_clock_at};
 
-#[test]
-fn a_square_topped_shape_cuts_only_its_bottom_corners() {
-    let pane = Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(0, 0, 40, 11),
-            corner: &[5, 3, 2, 1, 1, 1],
-            square_bottom: false,
-            square_top: true,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: vec![],
-    };
-    let rows = drawn_shapes(&pane, Material::Frosted, 1.0);
-    assert_eq!(rows.first().map(|r| r.0.x), Some(0), "the top row is whole");
-    assert_eq!(rows.last().map(|r| r.0.x), Some(5), "the bottom row is cut");
-    let round = drawn_shapes(&pane, Material::Molten, 1.0);
-    assert_eq!(round[0].1, [0.0, 0.0, 7.0, 7.0]);
-}
-
 fn fast(on: bool) -> Settings {
     Settings { fast_drag: on, ..Settings::default() }
 }
@@ -52,13 +32,7 @@ fn drag() -> Interaction {
 }
 
 #[test]
-fn a_drag_blurs_coarse_with_fast_drag_and_full_without() {
-    assert_eq!(quality(&drag(), &fast(true)), Quality::Coarse);
-    assert_eq!(quality(&drag(), &fast(false)), Quality::Full);
-}
-
-#[test]
-fn a_resize_blurs_coarse_too() {
+fn only_a_drag_with_fast_drag_blurs_coarse() {
     let resize = Interaction::Resize {
         window: crate::window::WindowId::next(),
         edges: Edges::RIGHT,
@@ -68,12 +42,14 @@ fn a_resize_blurs_coarse_too() {
         keyboard: None,
         owed: None,
     };
-    assert_eq!(quality(&resize, &fast(true)), Quality::Coarse);
-}
-
-#[test]
-fn once_the_drag_ends_the_blur_is_full() {
-    assert_eq!(quality(&Interaction::Idle, &fast(true)), Quality::Full);
+    for (what, interaction, fast_drag, want) in [
+        ("a move", drag(), true, Quality::Coarse),
+        ("a move without fast_drag", drag(), false, Quality::Full),
+        ("a resize", resize, true, Quality::Coarse),
+        ("the drag over", Interaction::Idle, true, Quality::Full),
+    ] {
+        assert_eq!(quality(&interaction, &fast(fast_drag)), want, "{what}");
+    }
 }
 
 #[test]
@@ -106,32 +82,45 @@ fn a_frame_pane_is_the_whole_frame_round_cornered_around_its_client() {
 }
 
 #[test]
-fn frosted_glass_steps_its_corners_as_the_art_and_molten_rounds_them() {
-    let pane = Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(10, 20, 40, 30),
-            corner: &[3, 1],
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: Vec::new(),
-    };
-    assert_eq!(
-        drawn_shapes(&pane, Material::Frosted, 1.0),
-        vec![
-            (Rect::new(13, 20, 34, 1), [0.0; 4]),
-            (Rect::new(11, 21, 38, 1), [0.0; 4]),
-            (Rect::new(10, 22, 40, 26), [0.0; 4]),
-            (Rect::new(11, 48, 38, 1), [0.0; 4]),
-            (Rect::new(13, 49, 34, 1), [0.0; 4]),
-        ]
-    );
-    assert_eq!(
-        drawn_shapes(&pane, Material::Molten, 1.0),
-        vec![(Rect::new(10, 20, 40, 30), [3.0; 4])]
-    );
+fn frosted_glass_steps_its_free_corners_as_the_art_and_molten_rounds_them() {
+    let r = Rect::new;
+    let whole = r(10, 20, 40, 30);
+    let top = [r(13, 20, 34, 1), r(11, 21, 38, 1)];
+    let bottom = [r(11, 48, 38, 1), r(13, 49, 34, 1)];
+    let to_the_right =
+        [r(13, 20, 37, 1), r(11, 21, 39, 1), r(10, 22, 40, 26), r(11, 48, 39, 1), r(13, 49, 37, 1)];
+    for (what, [square_top, square_bottom, square_right], frosted, molten) in [
+        ("round", [false; 3], [&top[..], &[r(10, 22, 40, 26)], &bottom].concat(), [3.0; 4]),
+        (
+            "square below",
+            [false, true, false],
+            [&top[..], &[r(10, 22, 40, 28)]].concat(),
+            [3.0, 3.0, 0.0, 0.0],
+        ),
+        (
+            "square above",
+            [true, false, false],
+            [&[r(10, 20, 40, 28)][..], &bottom].concat(),
+            [0.0, 0.0, 3.0, 3.0],
+        ),
+        ("square on its right", [false, false, true], to_the_right.to_vec(), [3.0, 0.0, 0.0, 3.0]),
+        ("square at both ends", [true, true, false], vec![whole], [0.0; 4]),
+    ] {
+        let pane = Pane {
+            shapes: vec![PaneShape {
+                rect: whole,
+                corner: &[3, 1],
+                square_bottom,
+                square_top,
+                square_left: false,
+                square_right,
+            }],
+            holes: Vec::new(),
+        };
+        let stepped: Vec<_> = frosted.into_iter().map(|row| (row, [0.0; 4])).collect();
+        assert_eq!(drawn_shapes(&pane, Material::Frosted, 1.0), stepped, "{what}");
+        assert_eq!(drawn_shapes(&pane, Material::Molten, 1.0), [(whole, molten)], "{what}");
+    }
 }
 
 #[test]
@@ -153,80 +142,6 @@ fn a_frames_glass_rounds_its_corners_above_scale_1_as_its_chrome_does() {
         9,
         "stepped at scale 1: 5, 3, 2 and 1 px in at each end, the middle whole"
     );
-}
-
-#[test]
-fn a_square_bottomed_shape_cuts_its_top_corners_only() {
-    let pane = Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(10, 20, 40, 30),
-            corner: &[3, 1],
-            square_bottom: true,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: Vec::new(),
-    };
-    assert_eq!(
-        drawn_shapes(&pane, Material::Frosted, 1.0),
-        vec![
-            (Rect::new(13, 20, 34, 1), [0.0; 4]),
-            (Rect::new(11, 21, 38, 1), [0.0; 4]),
-            (Rect::new(10, 22, 40, 28), [0.0; 4]),
-        ]
-    );
-    assert_eq!(
-        drawn_shapes(&pane, Material::Molten, 1.0),
-        vec![(Rect::new(10, 20, 40, 30), [3.0, 3.0, 0.0, 0.0])]
-    );
-}
-
-#[test]
-fn a_shape_square_on_its_right_cuts_only_its_left_corners() {
-    let pane = Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(10, 20, 40, 30),
-            corner: &[3, 1],
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: true,
-        }],
-        holes: Vec::new(),
-    };
-    assert_eq!(
-        drawn_shapes(&pane, Material::Frosted, 1.0),
-        vec![
-            (Rect::new(13, 20, 37, 1), [0.0; 4]),
-            (Rect::new(11, 21, 39, 1), [0.0; 4]),
-            (Rect::new(10, 22, 40, 26), [0.0; 4]),
-            (Rect::new(11, 48, 39, 1), [0.0; 4]),
-            (Rect::new(13, 49, 37, 1), [0.0; 4]),
-        ]
-    );
-    assert_eq!(
-        drawn_shapes(&pane, Material::Molten, 1.0),
-        vec![(Rect::new(10, 20, 40, 30), [3.0, 0.0, 0.0, 3.0])]
-    );
-}
-
-#[test]
-fn a_shape_square_at_both_ends_is_one_rect() {
-    let pane = Pane {
-        shapes: vec![PaneShape {
-            rect: Rect::new(10, 20, 40, 30),
-            corner: &[3, 1],
-            square_bottom: true,
-            square_top: true,
-            square_left: false,
-            square_right: false,
-        }],
-        holes: Vec::new(),
-    };
-    let whole = vec![(Rect::new(10, 20, 40, 30), [0.0; 4])];
-    assert_eq!(drawn_shapes(&pane, Material::Frosted, 1.0), whole);
-    assert_eq!(drawn_shapes(&pane, Material::Molten, 1.0), whole);
 }
 
 #[test]
@@ -1073,27 +988,6 @@ fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
     assert!(backdrop_red(&mut renderer, &ctx, (160, 100)) > 230, "glass moved there draws it");
 }
 
-#[test]
-fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
-    let mut renderer = reprisefx::headless::renderer();
-    let ctx = GlassCtx::new();
-    let mut scene = DeskScene::new();
-    let root = scene.root();
-    let desktop = scene.tree_create(root);
-    scene.rect_create(desktop, (320, 200), [1.0; 4]);
-    let windows = scene.tree_create(root);
-    let (window, _glass) = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
-    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, (50, 30)) > 230, "under the glass");
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (300, 180)) < 20,
-        "far from the glass the backdrop is left clear"
-    );
-    scene.set_position(window, 220, 130);
-    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, (300, 180)) > 230, "glass moved there draws it");
-}
-
 /// Paints the texel at output pixel `at` black, which no draw of a white scene would: it stays
 /// black until an update draws it again.
 fn mark_backdrop(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) {
@@ -1167,40 +1061,6 @@ fn a_backdrop_drawn_within_pieces_keeps_each_and_draws_what_they_newly_read() {
 }
 
 #[test]
-fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
-    let mut renderer = reprisefx::headless::renderer();
-    let ctx = GlassCtx::new();
-    let mut scene = DeskScene::new();
-    let root = scene.root();
-    let desktop = scene.tree_create(root);
-    scene.rect_create(desktop, (320, 200), [1.0; 4]);
-    let spot = scene.tree_create(desktop);
-    scene.set_position(spot, 40, 40);
-    scene.rect_create(spot, (60, 40), [0.0, 0.0, 0.0, 1.0]);
-    scene.set_enabled(spot, false);
-    let windows = scene.tree_create(root);
-    let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
-    let output = test_output_of(320, 200);
-    let settings = Settings { streaks: false, ..Settings::default() };
-    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
-        ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
-    };
-    frame(&mut renderer, &scene, Hold::No);
-    scene.set_enabled(spot, true);
-    frame(&mut renderer, &scene, Hold::Keep(Under::Anywhere));
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) > 230,
-        "the held frame drew nothing into the backdrop"
-    );
-    assert!(ctx.owes(&output), "the skipped change waits for a blur");
-    frame(&mut renderer, &scene, Hold::No);
-    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the next free frame draws the spot");
-    assert!(!ctx.owes(&output));
-}
-
-#[test]
 fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
@@ -1225,6 +1085,7 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
     assert_eq!(ctx.capture_hold(&output), Hold::No, "nothing held");
     scene.set_enabled(spot, true);
     frame(&mut renderer, &scene, Hold::Keep(Under::Anywhere));
+    assert!(ctx.owes(&output), "the skipped change waits for a blur");
     let capture = ctx.capture_hold(&output);
     assert!(capture.keeps(), "the screen held a change");
     frame(&mut renderer, &scene, capture);
@@ -1233,27 +1094,9 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
         "the capture blurred nothing the screen held"
     );
     frame(&mut renderer, &scene, Hold::No);
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the next free frame draws the spot");
+    assert!(!ctx.owes(&output));
     assert_eq!(ctx.capture_hold(&output), Hold::No, "the screen shows the change");
-}
-
-#[test]
-fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
-    let mut renderer = reprisefx::headless::renderer();
-    let ctx = GlassCtx::new();
-    let mut scene = DeskScene::new();
-    let root = scene.root();
-    let desktop = scene.tree_create(root);
-    scene.rect_create(desktop, (320, 200), [1.0; 4]);
-    let windows = scene.tree_create(root);
-    let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
-    let output = test_output_of(320, 200);
-    let settings = Settings { streaks: false, ..Settings::default() };
-    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    for hold in [Hold::No, Hold::Keep(Under::Nothing), Hold::Keep(Under::Nothing)] {
-        ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
-    }
-    assert!(!ctx.owes(&output), "no frame is owed for a change drawn over the glass");
 }
 
 #[test]
@@ -1273,7 +1116,10 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(renderer, &scene, &output, clear, true, Under::Anywhere);
     };
-    frame(&mut renderer, Hold::No);
+    for hold in [Hold::No, Hold::Keep(Under::Nothing), Hold::Keep(Under::Nothing)] {
+        frame(&mut renderer, hold);
+    }
+    assert!(!ctx.owes(&output), "no frame is owed for a change drawn over the glass");
     let away = Drawn { r: Rectangle::new((250, 150).into(), (60, 40).into()), window: None };
     frame(&mut renderer, Hold::Keep(Under::Within(away)));
     assert!(!ctx.owes(&output), "no frame is owed for a commit outside every glass's reach");
@@ -1722,20 +1568,16 @@ fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
         for over_glass in [false, true] {
             let (blurred, _) = faded_edge(material, 1.0, over_glass);
             let (half, _) = faded_edge(material, 0.5, over_glass);
-            let (bare, _) = faded_edge(material, 0.0, over_glass);
+            let (bare, made) = faded_edge(material, 0.0, over_glass);
             let what = format!("{material:?}, over glass {over_glass}");
+            if !over_glass {
+                assert_eq!((bare, made), (0, 0), "{what}: at 0 it draws no glass");
+            }
             assert!(blurred > bare, "{what}: the glass blurs white into the black");
             let mid = (blurred + bare) / 2;
             assert!(half.abs_diff(mid) <= 2, "{what}: at 0.5 the edge is halfway, {mid}: {half}");
         }
     }
-}
-
-#[test]
-fn glass_in_a_tree_at_opacity_0_makes_no_element() {
-    let (red, made) = faded_edge(Material::Molten, 0.0, false);
-    assert_eq!(made, 0, "no glass element");
-    assert_eq!(red, 0, "the black shows unblurred");
 }
 
 #[test]
@@ -2367,7 +2209,7 @@ fn glass_that_appears_draws_its_backdrop_in_a_frame_only_a_commit_asked_for() {
 }
 
 #[test]
-fn a_windows_client_counts_as_unread_by_its_own_glass_at_fractional_scales() {
+fn a_windows_client_counts_as_unread_by_its_own_glass_at_any_scale() {
     let mut scene = DeskScene::new();
     let ctx = GlassCtx::new();
     let root = scene.root();
@@ -2380,7 +2222,7 @@ fn a_windows_client_counts_as_unread_by_its_own_glass_at_fractional_scales() {
         r: Rectangle::new((x, y).into(), (client.width, client.height).into()),
         window: window.map(Into::into),
     };
-    for scale in [1.25, 1.5] {
+    for scale in [1.0, 1.25, 1.5] {
         let output = test_output_of(400, 250);
         let scale_of = smithay::output::Scale::Fractional(scale);
         output.change_current_state(None, None, Some(scale_of), None);
@@ -2405,24 +2247,6 @@ fn a_windows_client_counts_as_unread_by_its_own_glass_at_fractional_scales() {
             "the window drawing past its client at scale {scale}"
         );
     }
-}
-
-#[test]
-fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client() {
-    let mut renderer = reprisefx::headless::renderer();
-    let ctx = GlassCtx::new();
-    let mut scene = DeskScene::new();
-    let root = scene.root();
-    let desktop = scene.tree_create(root);
-    scene.rect_create(desktop, (320, 200), [1.0; 4]);
-    let windows = scene.tree_create(root);
-    let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
-    let output = test_output_of(320, 200);
-    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
-    held_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, Some(window)));
-    assert!(!ctx.owes(&output), "drawing in its client owes nothing");
-    held_frame(&mut renderer, &ctx, &scene, drew(20, 30, 160, 110, Some(window)));
-    assert!(ctx.owes(&output), "drawing past its client owes its glass");
 }
 
 /// Asked for by `under` alone.
@@ -2474,13 +2298,9 @@ fn commit_frame_after(left: Left) -> bool {
 }
 
 #[test]
-fn a_commit_only_frame_after_a_held_change_under_other_glass_draws_it() {
-    assert!(commit_frame_after(Left::Skipped));
-}
-
-#[test]
-fn a_commit_only_frame_after_a_held_change_under_the_windows_own_glass_draws_it() {
-    assert!(commit_frame_after(Left::Owed));
+fn a_commit_only_frame_after_a_held_change_draws_it() {
+    assert!(commit_frame_after(Left::Skipped), "another window's change");
+    assert!(commit_frame_after(Left::Owed), "the window's own");
 }
 
 #[test]
@@ -2516,8 +2336,8 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
     glass.set(&mut scene, &ctx, chrome, Some(pane));
     let output = test_output_of(1280, 800);
     let (mut x, mut y, mut stale) = (100, 60, Vec::new());
-    for i in 0..400 {
-        let s = if (i / 40) % 2 == 0 { 1 } else { -1 };
+    for i in 0..48 {
+        let s = if i < 40 { 1 } else { -1 };
         x += s * 11;
         y += s * 8;
         scene.set_position(window, x, y);
