@@ -232,7 +232,7 @@ A TLS refusal takes 3 s and does not tell the account's status. NLA refuses a wr
 
 ### Throttle
 
-TLS failures, NLA failures at the front and wrong passwords after NLA are counted apart, each per IPv4 address or IPv6 `/64`. After 3 failures the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear the count. 10 failures in 10 minutes pause all logins of that kind for 10 minutes. Restarting `reprise-login` clears the throttles.
+TLS failures, NLA failures at the front and wrong passwords after NLA are counted apart, each per IPv4 address or IPv6 `/64`. After 3 failures the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear the count. 10 failures in 10 minutes pause all logins of that kind for 10 minutes. A failed account look-up counts for its address, not toward the pause. Restarting `reprise-login` clears the throttles.
 
 Before login the front takes 32 connections in all, 2 per IPv4 address or IPv6 `/64` and 4 per IPv6 `/48`, and reads at most 256 KiB from each.
 
@@ -282,7 +282,7 @@ A remote login of a user without a session starts a locked one on the first free
 - **Denial of service.** 10 failed logins pause remote logins for 10 minutes. Several addresses can keep every login place taken by reconnecting before each 70 s limit. Repeated failures grow the journal.
 - **A user against the daemon.** A FUSE mount on `$XDG_RUNTIME_DIR` can stall that user's own hand-over, not other logins. A user's hand-over server can keep the computer from sleeping. It loses its link when it sends more than 1024 reports within 250 ms.
 - **A compromised front.** Its password guesses meet only the pause of all logins. The waits per address and `PAM_RHOST` use the address it claims, until it hands over the client's connection.
-- **Late refusals.** They can tell that a password was right.
+- **Refusals after the right password.** They can tell that it was right.
 - **System accounts.** One in the remote group with a login shell can log in over TLS. NLA blocks a UID under 1000.
 - **Time zone.** Any program of a local administrator can change it without a password ([Programs and files](#programs-and-files)).
 

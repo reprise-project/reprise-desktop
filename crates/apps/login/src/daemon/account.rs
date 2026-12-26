@@ -11,8 +11,8 @@ use repriselogin::greeter::{AuthKind, ErrorKind};
 use zeroize::Zeroizing;
 
 use super::{
-    ACCOUNT_WAIT, Daemon, Effect, LookUpKey, STARTED_EARLY, StoredPassword, Timer, WORKER_ENDED,
-    WorkerId,
+    ACCOUNT_WAIT, Daemon, Effect, LOOK_UP_FAILED, LookUpKey, Looked, STARTED_EARLY, StoredPassword,
+    Timer, WORKER_ENDED, WorkerId,
 };
 use crate::worker::{FromWorker, Mode, ToWorker};
 
@@ -190,22 +190,12 @@ impl Daemon {
         AccountReply::Status { remote_password, access }
     }
 
-    pub(super) fn account_member(
-        &mut self,
-        link: u64,
-        uid: Option<u32>,
-        member: bool,
-        failed: bool,
-        out: &mut Vec<Effect>,
-    ) {
+    pub(super) fn account_member(&mut self, link: u64, found: Looked, out: &mut Vec<Effect>) {
         if let Some((peer, user)) = self.remote.accounts.statuses.remove(&link) {
-            if failed {
-                return refuse(link, AccountRefusal::Failed, out);
-            }
-            let access = if member && uid == Some(peer) {
-                RemoteAccess::Allowed
-            } else {
-                RemoteAccess::NotInGroup { group: self.config.remote.group.clone() }
+            let access = match found {
+                Looked::Failed => return refuse(link, AccountRefusal::Failed, out),
+                Looked::Account { uid, member: true } if uid == peer => RemoteAccess::Allowed,
+                _ => RemoteAccess::NotInGroup { group: self.config.remote.group.clone() },
             };
             return answer(link, self.status(peer, &user, access), out);
         }
@@ -215,12 +205,10 @@ impl Daemon {
         if c.step != Step::LookingUp {
             return;
         }
-        if failed {
-            return self.account_failed(link, "the group look-up failed", out);
-        }
-        match uid {
-            Some(uid) if uid != 0 && member && uid == c.uid => {}
-            Some(other) if other != 0 && member => {
+        match found {
+            Looked::Failed => return self.account_failed(link, LOOK_UP_FAILED, out),
+            Looked::Account { uid, member: true } if uid != 0 && uid == c.uid => {}
+            Looked::Account { uid: other, member: true } if other != 0 => {
                 let why = format!("the account's uid is {other}, not the peer's {}", c.uid);
                 return self.account_failed(link, &why, out);
             }

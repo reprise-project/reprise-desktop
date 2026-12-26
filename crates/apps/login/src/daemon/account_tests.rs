@@ -65,7 +65,8 @@ fn looked_up(link: u64, user: &str) -> Vec<Effect> {
 }
 
 fn member(link: u64, uid: Option<u32>, member: bool) -> Input {
-    Input::Member { key: LookUpKey::Account(link), uid, member, failed: false }
+    let found = uid.map_or(Looked::Missing, |uid| Looked::Account { uid, member });
+    Input::Member { key: LookUpKey::Account(link), found }
 }
 
 fn check_spawn(w: u32, user: &str) -> Vec<Effect> {
@@ -226,8 +227,7 @@ fn a_request_whose_group_look_up_failed_is_refused_as_failed() {
     for request in [set(LOGIN_PW, "new-remote-pw"), AccountRequest::Status] {
         let mut run = remote_on();
         assert_eq!(run.account(1, "anna", ANNA, request.clone()), looked_up(1, "anna"));
-        let failed =
-            Input::Member { key: LookUpKey::Account(1), uid: None, member: false, failed: true };
+        let failed = Input::Member { key: LookUpKey::Account(1), found: Looked::Failed };
         assert_eq!(run.on(failed), refused(1, AccountRefusal::Failed), "{request:?}");
     }
 }
@@ -281,9 +281,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
     assert_eq!(run.on(Input::Stored { ok: true }), done);
     let found = Input::Member {
         key: LookUpKey::Listed { uid: ANNA, generation: 2 },
-        uid: Some(ANNA),
-        member: true,
-        failed: false,
+        found: Looked::Account { uid: ANNA, member: true },
     };
     assert_eq!(
         run.on(found),

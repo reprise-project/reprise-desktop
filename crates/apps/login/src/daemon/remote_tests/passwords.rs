@@ -16,22 +16,13 @@ fn listed_look_up(p: &StoredPassword, generation: u32) -> Effect {
     }
 }
 
-fn listed(p: &StoredPassword, generation: u32, found: Option<u32>, member: bool) -> Input {
-    Input::Member {
-        key: LookUpKey::Listed { uid: p.uid, generation },
-        uid: found,
-        member,
-        failed: false,
-    }
+fn listed(p: &StoredPassword, generation: u32, uid: Option<u32>, member: bool) -> Input {
+    let found = uid.map_or(Looked::Missing, |uid| Looked::Account { uid, member });
+    Input::Member { key: LookUpKey::Listed { uid: p.uid, generation }, found }
 }
 
 fn listed_failed(p: &StoredPassword, generation: u32) -> Input {
-    Input::Member {
-        key: LookUpKey::Listed { uid: p.uid, generation },
-        uid: None,
-        member: false,
-        failed: true,
-    }
+    Input::Member { key: LookUpKey::Listed { uid: p.uid, generation }, found: Looked::Failed }
 }
 
 fn relist_arm(secs: u64) -> Effect {
@@ -165,9 +156,7 @@ fn a_password_dropped_while_a_change_is_stored_stays_dropped() {
     });
     run.on(Input::Member {
         key: LookUpKey::Account(7),
-        uid: Some(ANNA),
-        member: true,
-        failed: false,
+        found: Looked::Account { uid: ANNA, member: true },
     });
     run.worker(2, secret("Password: "));
     assert_eq!(
@@ -210,9 +199,7 @@ fn a_user_put_back_in_the_remote_group_gets_their_password_to_the_front_again() 
     assert_eq!(
         run.on(Input::Member {
             key: LookUpKey::Conn(7),
-            uid: Some(ANNA),
-            member: false,
-            failed: false,
+            found: Looked::Account { uid: ANNA, member: false },
         }),
         [],
         "a login that agrees with the list looks nobody up"
@@ -256,9 +243,7 @@ fn a_user_taken_out_of_the_remote_group_leaves_the_front_when_the_group_file_is_
     assert_eq!(
         run.on(Input::Member {
             key: LookUpKey::Conn(7),
-            uid: Some(ANNA),
-            member: false,
-            failed: false,
+            found: Looked::Account { uid: ANNA, member: false },
         }),
         [],
         "the login is refused and agrees with the list"
@@ -391,7 +376,6 @@ fn a_failed_login_look_up_reads_nobody_again() {
     run.on(Input::Front(FrontRequest::Hello));
     run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
-    let refused =
-        run.on(Input::Member { key: LookUpKey::Conn(7), uid: None, member: false, failed: true });
+    let refused = run.on(Input::Member { key: LookUpKey::Conn(7), found: Looked::Failed });
     assert_eq!(rounds(&refused), BTreeSet::new(), "{refused:?}");
 }

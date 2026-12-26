@@ -19,8 +19,8 @@ use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS};
 use reprise_login::config;
 use reprise_login::daemon::{
-    Daemon, Effect, FrontUnit, Inhibit, Input, Job, LogindSession, LookUpKey, SeatUnread, Timer,
-    WorkerId, World,
+    Daemon, Effect, FrontUnit, Inhibit, Input, Job, LogindSession, LookUpKey, Looked, SeatUnread,
+    Timer, WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
@@ -61,7 +61,7 @@ const REMEMBER_DELAY: Duration = Duration::from_millis(500);
 /// Polls for logind marking a recovered session closing once its leader exited.
 const LEADER_POLL: Duration = Duration::from_millis(500);
 const LEADER_POLLS: u32 = 10;
-/// How long an account look-up may take before the account counts as no member.
+/// How long an account look-up may take before it counts as failed.
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 /// After this wait the uid of a name the login screen entered counts as unknown.
 const RESOLVE_WAIT: Duration = Duration::from_secs(2);
@@ -828,8 +828,7 @@ impl Runtime {
                         Some(hold) => Some(hold),
                         None => {
                             log::warn!("{user}'s last group look-up still runs");
-                            let failed =
-                                Input::Member { key, uid: None, member: false, failed: true };
+                            let failed = Input::Member { key, found: Looked::Failed };
                             let _ = events.send(Event::Input(failed));
                             return;
                         }
@@ -1052,15 +1051,15 @@ async fn look_up(
     wait: Duration,
     job: impl FnOnce() -> io::Result<Option<(u32, bool)>> + Send + 'static,
 ) -> Input {
-    let found = users::timed(wait, job).await;
-    let found = found.map_err(|why| log::warn!("looking up an account: {why}"));
-    let account = found.unwrap_or(None);
-    Input::Member {
-        key,
-        uid: account.map(|(uid, _)| uid),
-        member: account.is_some_and(|(_, member)| member),
-        failed: found.is_err(),
-    }
+    let found = match users::timed(wait, job).await {
+        Ok(Some((uid, member))) => Looked::Account { uid, member },
+        Ok(None) => Looked::Missing,
+        Err(why) => {
+            log::warn!("looking up an account: {why}");
+            Looked::Failed
+        }
+    };
+    Input::Member { key, found }
 }
 
 /// The console still shows the VT of a worker whose start timed out.
@@ -1829,8 +1828,10 @@ mod tests {
             secret: Secret::Password(Zeroizing::new("pw".into())),
         }))
         .await;
-        let member =
-            Input::Member { key: LookUpKey::Conn(7), uid: Some(1001), member: true, failed: false };
+        let member = Input::Member {
+            key: LookUpKey::Conn(7),
+            found: Looked::Account { uid: 1001, member: true },
+        };
         let spawned = handle(member).await;
         let Some(Effect::Spawn { worker, .. }) = spawned.first() else {
             panic!("a check worker spawns: {spawned:?}");
@@ -1856,15 +1857,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             Ok(Some((1001, true)))
         };
-        for (answer, wait, uid, member, failed) in [
-            ((|| Ok(Some((1001, true)))) as Answer, 5000, Some(1001), true, false),
-            (|| Ok(None), 5000, None, false, false),
-            (|| Err(io::Error::other("sssd is down")), 5000, None, false, true),
-            (late, 20, None, false, true),
+        for (answer, wait, found) in [
+            (
+                (|| Ok(Some((1001, true)))) as Answer,
+                60_000,
+                Looked::Account { uid: 1001, member: true },
+            ),
+            (|| Ok(None), 60_000, Looked::Missing),
+            (|| Err(io::Error::other("sssd is down")), 60_000, Looked::Failed),
+            (late, 20, Looked::Failed),
         ] {
             assert_eq!(
                 look_up(key, Duration::from_millis(wait), answer).await,
-                Input::Member { key, uid, member, failed }
+                Input::Member { key, found }
             );
         }
     }
