@@ -65,6 +65,7 @@ fn logger(default_filter: &str, prefixed: bool) -> journal::Builder {
 
 fn main() -> ExitCode {
     logger(journal::PROGRAM_FILTER, journal::on_stream()).init();
+    journal::log_panics();
     journal::started("reprise-login-rdp", option_env!("REPRISE_BUILD"));
     let machine = machine_config();
     if !machine.remote.enabled {

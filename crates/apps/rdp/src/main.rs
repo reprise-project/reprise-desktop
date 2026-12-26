@@ -72,6 +72,7 @@ fn main() -> ExitCode {
         return status.into();
     }
     logger(journal::PROGRAM_FILTER, journal::on_stream()).init();
+    journal::log_panics();
     ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Error);
     let Some(user) = std::env::var("USER").ok().filter(|u| !u.is_empty()) else {
         log::error!("USER is not set");

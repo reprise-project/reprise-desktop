@@ -52,7 +52,6 @@ fn main() -> ExitCode {
         unsafe { std::env::set_var("SVT_LOG", "1") };
     }
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    reprisebus::journal::log_panics();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args = match args::parse(&args) {
         Some(Command::Record(a)) => a,
