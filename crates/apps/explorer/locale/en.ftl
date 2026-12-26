@@ -736,13 +736,6 @@ details-pane-track = Track:
 details-pane-length = Length:
 details-pane-date-taken = Date taken:
 details-pane-camera = Camera:
-song-column-track = Track
-song-column-title = Title
-song-column-artist = Artist
-song-column-album = Album
-song-column-length = Length
-picture-column-taken = Date Taken
-picture-column-dimensions = Dimensions
 details-pane-dimensions-value = { NUMBER($w, useGrouping: "false") } x { NUMBER($h, useGrouping: "false") }
 details-pane-track-value = { NUMBER($track, useGrouping: "false") }
 

@@ -3011,12 +3011,10 @@ impl Explorer {
             self.sv.columns = shellview::bin_columns();
             self.sv.sort = Some((0, true));
         } else if computer {
-            self.sv.columns = shellview::computer_columns();
+            self.sv.columns = shellview::columns(&want);
             self.sv.sort = Some((0, true));
         } else if searched {
-            let mut cols = settings::columns_for(&self.settings.folder_fields());
-            cols.insert(1, shellview::in_folder_column());
-            self.sv.columns = cols;
+            self.sv.columns = shellview::columns(&want);
             let field = self.settings.sort_field();
             let col = want.iter().position(|f| Some(*f) == field).unwrap_or(0);
             self.sv.sort = Some((col, self.settings.sort.1));
@@ -3056,7 +3054,7 @@ impl Explorer {
             return (self.sv.columns.iter()).map(|c| row(c.title.clone(), true, None)).collect();
         }
         let order = self.settings.folder_order();
-        (settings::columns_for(&order).into_iter().zip(order))
+        (shellview::columns(&order).into_iter().zip(order))
             .map(|(c, f)| {
                 row(c.title, !self.settings.is_hidden(f), (f != Field::Name).then_some(f))
             })
@@ -3104,7 +3102,7 @@ impl Explorer {
     /// A newly opened listing's Name starts at its saved width and grows to its longest name
     /// where the window has the room.
     fn fit_name(&mut self, ctx: &Ctx) {
-        let default = shellview::details_columns()[0].width;
+        let default = Field::Name.column().width;
         let base = match self.folder_columns() {
             true => self.settings.width(Field::Name).unwrap_or(default),
             false => default,

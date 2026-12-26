@@ -110,8 +110,8 @@ impl FileDlg {
             let by = sv.sort.and_then(|(col, asc)| Some((*sv.fields.get(col)?, asc)));
             f.behind = Some(Behind {
                 mode: sv.mode,
-                columns: std::mem::replace(&mut sv.columns, shellview::search_columns()),
                 fields: std::mem::replace(&mut sv.fields, shellview::search_fields()),
+                columns: std::mem::replace(&mut sv.columns, shellview::columns(&sv.fields)),
                 sort: sv.sort,
             });
             sv.sort = by.map(|(field, asc)| {

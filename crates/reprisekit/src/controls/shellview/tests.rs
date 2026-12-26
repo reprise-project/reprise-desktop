@@ -834,7 +834,7 @@ fn bin_columns_show_where_and_when_an_item_was_deleted() {
 /// Clicking a row reports its index and a column header reports that column,
 #[test]
 fn search_columns_show_the_folder_each_result_is_in() {
-    let cols = search_columns();
+    let cols = columns(&search_fields());
     let shape: Vec<(&str, i32, bool)> =
         cols.iter().map(|c| (c.title.as_str(), c.width, c.right)).collect();
     assert_eq!(
@@ -886,7 +886,7 @@ fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
     };
     let sv = ShellView {
         entries: vec![at("Week 3"), at("Week 4")],
-        columns: search_columns(),
+        columns: columns(&search_fields()),
         fields: search_fields(),
         mode: Mode::Details,
         ..Default::default()
