@@ -442,8 +442,6 @@ fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() 
 fn a_field_selection_holds_its_descenders_in_the_highlight() {
     crate::pins::fonts();
     let cs = &Theme::default().colors;
-    let inner = Rect::new(10, 10, 120, 17);
-    let room = Rect::new(inner.x - 1, inner.y, inner.width + 1, inner.height);
     let mut faults = Vec::new();
     for family in ["Tahoma", "DejaVu Sans"] {
         let text = TextRenderer::load(&FontConfig {
@@ -451,7 +449,17 @@ fn a_field_selection_holds_its_descenders_in_the_highlight() {
             antialias: false,
             ..FontConfig::default()
         });
-        for px in [11, 13] {
+        let cut_in = |height, px| {
+            let r = Rect::new(0, 0, 1, height);
+            let odd = (text.line_box(r, false, px).height - height) % 2;
+            odd == 0 && text.ink_past(r, "gjpqy", false, px, 1).1 > 0
+        };
+        for (px, low) in [(11, false), (13, false), (11, true), (13, true)] {
+            // The highest field that cuts the tails and centres the line, else one that holds it.
+            let height = if low { (1..17).rfind(|&h| cut_in(h, px)).unwrap() } else { 17 };
+            let inner = Rect::new(10, 10, 120, height);
+            let lent = i32::from(low);
+            let room = Rect::new(inner.x - 1, inner.y - lent, 121, height + 2 * lent);
             for s in [1, 2] {
                 let draw = |t: &str, sel: std::ops::Range<usize>| {
                     let mut e = TextEdit::new(t, false);
@@ -476,9 +484,9 @@ fn a_field_selection_holds_its_descenders_in_the_highlight() {
                     );
                     if off + unlit + merged > 0 {
                         faults.push(format!(
-                            "{family} {px} px @{s} \"{t}\" {sel:?}: {off} px changed off the \
-                             highlight, {unlit} selected px not lit, {merged} lit px beside lit \
-                         background"
+                            "{family} {px} px in {height} @{s} \"{t}\" {sel:?}: {off} px changed \
+                             off the highlight, {unlit} selected px not lit, {merged} lit px \
+                             beside lit background"
                         ));
                     }
                 }
