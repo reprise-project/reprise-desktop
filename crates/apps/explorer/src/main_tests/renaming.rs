@@ -27,12 +27,17 @@ fn a_rename_writes_the_file_and_keeps_it_selected() {
 }
 
 #[test]
-fn a_renamed_item_that_sorts_far_away_is_scrolled_into_view() {
+fn an_item_out_of_view_is_scrolled_in_under_its_rename_box_and_once_renamed() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..300 {
         dir.file(format!("a{i}.txt"), "");
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
+    let in_view = |ex: &Explorer, ctx: &Ctx| {
+        let sl = ex.view_layout(ex.layout(ctx).view, ctx);
+        let cell = sl.cells[ex.sv.selection.single().expect("one item")];
+        cell.y >= sl.body.y && cell.bottom() <= sl.body.bottom()
+    };
     for late in [false, true] {
         if late {
             ex.search_run = |q, _| {
@@ -46,14 +51,15 @@ fn a_renamed_item_that_sorts_far_away_is_scrolled_into_view() {
             ex.held = Some(Arc::default());
         }
         ex.select_shown(&[ex.items[0].path.clone()], &mut ctx);
+        ex.sv.top = usize::MAX;
+        assert!(!in_view(&ex, &ctx), "{late}: scrolled away");
         ex.run(Command::Rename, &mut ctx);
+        assert!(in_view(&ex, &ctx), "{late}: under its rename box");
         ex.sv.edit.as_mut().expect("the box is up").1 = TextEdit::new("z.txt", false);
         press(&mut ex, keysym::RETURN, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty() && ex.search_job.is_none());
         assert_eq!(ex.selected_paths(), [dir.path().join("z.txt")], "{late}");
-        let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
-        let cell = sl.cells[ex.sv.selection.single().expect("one item")];
-        assert!(cell.y >= sl.body.y && cell.bottom() <= sl.body.bottom(), "{late}: {cell:?}");
+        assert!(in_view(&ex, &ctx), "{late}");
         std::fs::rename(dir.path().join("z.txt"), dir.path().join("a0.txt")).expect("rename");
         ex.refresh(&mut ctx);
     }

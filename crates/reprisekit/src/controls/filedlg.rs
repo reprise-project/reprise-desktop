@@ -946,7 +946,7 @@ impl FileDlg {
     fn scroll_to(&mut self, i: usize) {
         let cm = self.drawn.controls.get();
         let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
-        shellview::ensure_visible(&mut self.shell, i, &lay);
+        shellview::show_name(&mut self.shell, i, &lay);
     }
 
     /// The listed file File name names, outside Folder mode.
@@ -972,6 +972,7 @@ impl FileDlg {
         let hidden = self.shell.entries[i].hidden_ext.as_str();
         let mut ed = TextEdit::rename(to.strip_suffix(hidden).unwrap_or(to), true);
         ed.select_all();
+        self.scroll_to(i);
         self.shell.edit = Some((i, ed));
         self.renames += 1;
         true

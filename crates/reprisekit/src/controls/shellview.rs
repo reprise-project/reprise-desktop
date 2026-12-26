@@ -62,7 +62,7 @@ pub(crate) use rename::draw_wrapped_rename;
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{
     bar_by, drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal,
-    scroll, scroll_across, top_in, wheel,
+    scroll, scroll_across, show_name, top_in, wheel,
 };
 pub use scrolled::Place;
 
