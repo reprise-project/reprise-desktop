@@ -941,7 +941,9 @@ proxy-no-server = Type the address of at least one proxy server.
 proxy-bad-ignore = The ignored hosts can't hold quotes, $ or \.
 proxy-no-script = Type the address of the configuration script.
 proxy-bad-script = The configuration script's address can't hold spaces, quotes, $ or \.
+proxy-bare-script = The configuration script's address starts with http://, https:// or file://.
 proxy-bad-address = The { $label } proxy's address can't hold spaces, quotes, $ or \.
+proxy-bad-host = Type the { $label } proxy's address alone, like proxy.example.com. Its port goes into the Port box.
 proxy-bad-port = Type the { $label } proxy's port, a number from 1 to 65535.
 
 ## Properties sheet

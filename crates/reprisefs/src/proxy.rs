@@ -163,7 +163,7 @@ impl Proxy {
                     return Err(tr!("proxy-bad-script"));
                 }
                 if !pac.contains("://") {
-                    return Err("The configuration script's address starts with http://, https:// or file://.".into());
+                    return Err(tr!("proxy-bare-script"));
                 }
                 out.push(("auto_proxy", pac.into()));
             }
@@ -209,12 +209,16 @@ fn server_url(p: Protocol, s: &Server) -> Result<Option<String>, String> {
     if host.chars().any(unsafe_char) {
         return Err(tr!("proxy-bad-address", label = label));
     }
-    // A host typed with its port ("proxy:3128") and an empty Port field is taken as typed.
-    let typed = split(host, p.scheme());
-    let (host, port) = match port.is_empty() {
-        true if !typed.port.is_empty() => (typed.host, typed.port),
-        _ => (host.to_string(), port.to_string()),
-    };
+    let bare_v6 = host.parse::<std::net::Ipv6Addr>().is_ok();
+    let bracketed = if bare_v6 { &format!("[{host}]") } else { host };
+    let Server { host, port: typed_port } = split(bracketed, p.scheme());
+    let port = if port.is_empty() { &typed_port } else { port };
+    let name = host.split_once("://").map_or(&*host, |(_, rest)| rest);
+    let name = name.rsplit_once('@').map_or(name, |(_, name)| name);
+    let v6 = name.starts_with('[') && name.ends_with(']');
+    if name.is_empty() || name.contains(['/', '?', '#']) || (name.contains(':') && !v6) {
+        return Err(tr!("proxy-bad-host", label = label));
+    }
     if !port.parse::<u16>().is_ok_and(|n| n > 0) {
         return Err(tr!("proxy-bad-port", label = label));
     }
@@ -349,16 +353,23 @@ mod tests {
     }
 
     #[test]
-    fn a_port_typed_into_the_host_field_counts_when_port_is_empty() {
-        let p = manual([("proxy.lan:8080", ""), ("", ""), ("", ""), ("", "")], "");
-        assert_eq!(
-            p.vars().unwrap(),
-            vec![
-                ("http_proxy", "http://proxy.lan:8080".to_string()),
-                ("HTTP_PROXY", "http://proxy.lan:8080".to_string()),
-            ],
-            "an empty ignore list writes no no_proxy"
-        );
+    fn an_address_with_a_slash_a_port_or_a_path_gives_one_clean_url_or_is_refused() {
+        for (host, port, want) in [
+            ("proxy.lan:8080", "", Some("http://proxy.lan:8080")),
+            ("proxy.lan:8080", "3128", Some("http://proxy.lan:3128")),
+            ("http://proxy.lan/", "3128", Some("http://proxy.lan:3128")),
+            ("https://proxy.lan:3128/", "", Some("https://proxy.lan:3128")),
+            ("fd00::1", "3128", Some("http://[fd00::1]:3128")),
+            ("[2001:db8::5:1]:8080", "", Some("http://[2001:db8::5:1]:8080")),
+            ("user:pass@proxy.lan", "3128", Some("http://user:pass@proxy.lan:3128")),
+            ("proxy.lan/path", "3128", None),
+            ("proxy.lan:80:81", "3128", None),
+            ("http://", "3128", None),
+        ] {
+            let got = manual([(host, port), ("", ""), ("", ""), ("", "")], "").vars();
+            let both = |url: &str| ["http_proxy", "HTTP_PROXY"].map(|n| (n, url.into())).to_vec();
+            assert_eq!(got.ok(), want.map(both), "{host} with {port:?}");
+        }
     }
 
     #[test]
@@ -377,6 +388,10 @@ mod tests {
         assert_eq!(
             err([none, none, none, ("$HOST", "1080")], ""),
             "The SOCKS proxy's address can't hold spaces, quotes, $ or \\."
+        );
+        assert_eq!(
+            err([("proxy.lan/path", "3128"), none, none, none], ""),
+            "Type the HTTP proxy's address alone, like proxy.example.com. Its port goes into the Port box."
         );
         assert_eq!(
             err([("proxy.lan", "3128"), none, none, none], "a,\"b\""),
