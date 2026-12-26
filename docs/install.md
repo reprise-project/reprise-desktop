@@ -89,6 +89,17 @@ The `.deb` brings its own login stacks, `reprise-system-login` and `reprise-pass
 
 Ubuntu 24.04 and Debian 13 have no package: their FFmpeg and other libraries, or their kernel, are too old. An install by hand on Debian 13 gets no password box for administrators, because its polkit 126 comes without `polkit-agent-helper.socket`.
 
+### Remove the package
+
+If Reprise's login screen is on, [switch back](#use-the-login-manager) first. Otherwise the next start has only a text login.
+
+- **Ubuntu:** `sudo apt remove reprise` closes the port of remote logins and keeps the settings. `sudo apt purge reprise` also deletes the login manager's settings, the Remote Desktop password hashes and the server's key.
+- **Arch:** `sudo pacman -R reprise` closes the port too, but deletes none of these. Delete `/etc/reprise`, `/var/lib/reprise-login`, `/var/lib/reprise-login-rdp`, `/var/lib/reprise-greeter` and `/etc/systemd/system.control/reprise-login-rdp.socket.d` yourself.
+
+`/var/lib/reprise-accounts` stays in both cases. It holds the highest user ID given out, so that a new account never gets the files of a deleted one.
+
+Changing between `reprise` and `reprise-git` closes the port as well. Run `sudo systemctl restart reprise-login` to open it again.
+
 ### Install by hand
 
 On other distributions, [build](#build-and-run) the workspace, then collect the files of the Arch package in a staging folder:
@@ -152,7 +163,7 @@ On Ubuntu and Debian, switch back this way instead, and reboot:
 - **GDM:** `echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager`, then `sudo dpkg-reconfigure gdm3`.
 - **SDDM or LightDM:** `sudo apt-mark unhold sddm`, then `sudo apt install --reinstall sddm`.
 
-Before switching away or removing the package, turn off remote logins or run `sudo systemctl disable --now reprise-login-rdp.socket` to free the Remote Desktop port.
+Before you switch back, turn off remote logins or run `sudo systemctl disable --now reprise-login-rdp.socket` to free the Remote Desktop port.
 
 `reprise-login` shows the login screen on VT 1 and starts sessions from VT 7 upward through the user's login shell. Settings > Login Manager sets it up, or `/etc/reprise/login.toml`. See [features](features.md#login-screen) and [configuration](configuration.md#login-manager).
 

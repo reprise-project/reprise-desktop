@@ -1,6 +1,7 @@
 //! What a package needs and no build tells: the programs and entries it holds, the files under /etc
-//! it keeps, the packages CI installs, what an upgrade restarts, the notices, the .deb's password
-//! stacks and the time zone rule. package() installs whole folders, so a new file needs no line.
+//! it keeps, the packages CI installs, what an upgrade restarts and a removal ends, the notices,
+//! the .deb's password stacks and the time zone rule. package() installs whole folders, so a new
+//! file needs no line.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -227,6 +228,48 @@ fn an_upgrade_restarts_a_running_remote_desktop_front() {
         build.lines().any(|l| l == copy),
         "packaging/arch/local/build.sh copies {script} into makepkg's startdir"
     );
+}
+
+fn script(path: &str) -> String {
+    std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+#[test]
+fn a_removal_closes_the_remote_desktop_port_and_a_purge_deletes_the_login_state() {
+    let close = "systemctl disable --now reprise-login-rdp.socket reprise-login-rdp.service";
+    let build = script("packaging/deb/build.sh");
+    let scripts =
+        r#"install -m755 -t "$root/DEBIAN" "$here/postinst" "$here/prerm" "$here/postrm""#;
+    assert!(build.lines().any(|l| l == scripts));
+    let prerm = script("packaging/deb/prerm");
+    // dpkg runs prerm for an upgrade too.
+    let guard = r#"if [ "$1" = remove ] && [ -d /run/systemd/system ]; then"#;
+    let (_, removal) = prerm.split_once(guard).expect("prerm acts on a removal alone");
+    assert!(removal.lines().any(|l| l.trim() == format!("{close} || true")));
+    let hook = script("packaging/arch/reprise.install");
+    assert!(function(&hook, "pre_remove").lines().any(|l| l.trim() == close));
+
+    let postrm = script("packaging/deb/postrm");
+    let (_, purge) = postrm.split_once(r#"if [ "$1" = purge ]; then"#).expect("postrm purges");
+    let purge = &purge[..purge.find("\nfi").unwrap()];
+    let deleted: Vec<&str> = (purge.lines().filter(|l| !l.trim().starts_with('#')))
+        .flat_map(str::split_whitespace)
+        .collect();
+    // Both name a folder that outlives the package: a unit's state and a tmpfiles line.
+    let units =
+        file_names("data/systemd/system").into_iter().map(|f| format!("systemd/system/{f}"));
+    let tmpfiles = file_names("data/tmpfiles.d").into_iter().map(|f| format!("tmpfiles.d/{f}"));
+    let state: Vec<String> = (units.chain(tmpfiles))
+        .flat_map(|f| script(&format!("data/{f}")).lines().map(String::from).collect::<Vec<_>>())
+        .filter_map(|l| match l.strip_prefix("StateDirectory=") {
+            Some(name) => Some(format!("/var/lib/{name}")),
+            None => Some(l.strip_prefix("d ")?.split(' ').next()?.to_string()),
+        })
+        .collect();
+    assert!(!state.is_empty());
+    for folder in state {
+        assert!(deleted.contains(&folder.as_str()), "a purge deletes {folder}");
+    }
 }
 
 const NOTICES: &str = "/usr/share/licenses/reprise/THIRD-PARTY-NOTICES";

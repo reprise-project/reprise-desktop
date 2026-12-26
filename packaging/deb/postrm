@@ -1,5 +1,12 @@
 #!/bin/sh
 set -e
+if [ "$1" = purge ]; then
+  # /var/lib/reprise-accounts stays: a new account must not get a deleted one's number.
+  rm -rf /var/lib/reprise-login /var/lib/reprise-login-rdp /var/lib/reprise-greeter
+  rm -rf /etc/systemd/system.control/reprise-login-rdp.socket.d
+  rm -f /etc/systemd/system/sockets.target.wants/reprise-login-rdp.socket
+  rm -f /etc/reprise/login.toml /etc/reprise/.login.toml.lock
+fi
 if [ "$1" = remove ] || [ "$1" = purge ]; then
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null || true
