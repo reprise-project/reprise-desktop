@@ -374,6 +374,16 @@ impl Form {
         }
     }
 
+    /// [`Form::set_enabled`], but the focus of a control that greys goes to `field` where that can
+    /// take it.
+    pub fn set_enabled_or(&mut self, id: &str, on: bool, field: &str) {
+        let focused = self.focus.is_some_and(|i| self.items[i].id == id);
+        self.set_enabled(id, on);
+        if focused && !on && self.can_focus(field) {
+            self.focus_id(field);
+        }
+    }
+
     /// A control with no greyed state is left alone. Greying the focused control parks the focus,
     /// which the control takes back when it lights again unless another took it meanwhile.
     pub fn set_enabled(&mut self, id: &str, on: bool) {

@@ -161,15 +161,7 @@ impl HotspotDialog {
 
     fn sync_button(&mut self) {
         let ok = valid(self.ssid(), self.password());
-        let focused = self.form.focus() == self.form.index_of("start");
-        if let Some(Control::Button { enabled, .. }) =
-            self.form.item_mut("start").map(|i| &mut i.control)
-        {
-            *enabled = ok;
-        }
-        if focused && !ok {
-            self.form.focus_edge(false);
-        }
+        self.form.set_enabled("start", ok);
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
@@ -249,7 +241,7 @@ mod tests {
     fn type_into(d: &mut HotspotDialog, id: &str, s: &str) {
         d.form.focus_id(id);
         for ch in s.chars() {
-            let ev = d.form.key(form::Key::Char(ch));
+            let ev = d.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             d.event(ev);
         }
     }

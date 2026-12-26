@@ -242,10 +242,7 @@ impl NewTaskBox {
     ) -> NewTaskBox {
         let mut b = NewTaskBox::new(clock, twelve);
         b.editing = Some((timer.to_string(), was.clone()));
-        if let Some(Control::Button { label, .. }) = b.form.item_mut(CREATE).map(|i| &mut i.control)
-        {
-            *label = reprisekit::kit_tr!("ok");
-        }
+        b.form.set_text(CREATE, &reprisekit::kit_tr!("ok"));
         b.filled(task)
     }
 

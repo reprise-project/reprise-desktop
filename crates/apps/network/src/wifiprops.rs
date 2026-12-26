@@ -305,7 +305,7 @@ mod tests {
     fn typed(p: &mut WifiProps, id: &str, text: &str) {
         p.form.focus_id(id);
         for ch in text.chars() {
-            let ev = p.form.key(form::Key::Char(ch));
+            let ev = p.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             p.event(ev);
         }
     }

@@ -4,7 +4,7 @@ use super::*;
 fn typing_reaches_a_focused_edit_instead_of_an_access_key() {
     let mut f = edit_form();
     assert_eq!(f.focus, Some(1), "the edit is the first focusable item");
-    assert_eq!(f.key(Key::Char('n')), Event::Changed("find"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('n'.into()))), Event::Changed("find"));
     assert_eq!(f.edit_text("find"), "n");
     assert_eq!(f.focus, Some(1));
 }
@@ -12,7 +12,7 @@ fn typing_reaches_a_focused_edit_instead_of_an_access_key() {
 #[test]
 fn moving_the_caret_in_a_field_is_no_change() {
     let mut f = edit_form();
-    f.key(Key::Char('o'));
+    f.key(Key::Edit(EditKey::Insert('o'.into())));
     let left = |select| Key::Edit(EditKey::Left { select, word: false });
     assert_eq!(f.key(left(true)), Event::Redraw, "a selection");
     assert_eq!(f.key(left(false)), Event::Redraw, "a caret move");
@@ -76,7 +76,7 @@ fn an_access_key_skips_a_focused_edit() {
     if let Control::Button { label, .. } = &mut f.items[2].control {
         *label = "&OK".into();
     }
-    f.key(Key::Char('x'));
+    f.key(Key::Edit(EditKey::Insert('x'.into())));
     assert_eq!(f.key(Key::Access('O')), Event::Pressed("ok"));
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "x"));
     assert_eq!(f.key(Key::Access('q')), Event::None);
@@ -86,8 +86,8 @@ fn an_access_key_skips_a_focused_edit() {
 #[test]
 fn tab_or_an_access_key_into_a_field_selects_its_text_so_typing_replaces_it() {
     let mut f = edit_form();
-    f.key(Key::Char('x'));
-    f.key(Key::Char('y'));
+    f.key(Key::Edit(EditKey::Insert('x'.into())));
+    f.key(Key::Edit(EditKey::Insert('y'.into())));
     f.key(Key::Tab { back: false });
     assert_eq!(f.focus, f.index_of("ok"));
     f.key(Key::Tab { back: false });
@@ -95,21 +95,21 @@ fn tab_or_an_access_key_into_a_field_selects_its_text_so_typing_replaces_it() {
     let all =
         |f: &Form| matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.all_selected());
     assert!(all(&f), "Tab selects all of \"xy\"");
-    f.key(Key::Char('1'));
+    f.key(Key::Edit(EditKey::Insert('1'.into())));
     assert_eq!(f.edit_text("find"), "1");
     f.key(Key::Tab { back: false });
     assert_eq!(f.key(Key::Access('n')), Event::Redraw);
     assert_eq!(f.focus, f.index_of("find"));
     assert!(all(&f), "Alt+N through the label selects all of \"1\"");
-    f.key(Key::Char('2'));
+    f.key(Key::Edit(EditKey::Insert('2'.into())));
     assert_eq!(f.edit_text("find"), "2");
 }
 
 #[test]
 fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     let mut f = edit_form();
-    f.key(Key::Char('a'));
-    f.key(Key::Char('b'));
+    f.key(Key::Edit(EditKey::Insert('a'.into())));
+    f.key(Key::Edit(EditKey::Insert('b'.into())));
     assert_eq!(f.key(Key::Edit(EditKey::Backspace { word: false })), Event::Changed("find"));
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "a"));
     assert_eq!(
@@ -119,12 +119,12 @@ fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     );
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.has_selection()));
     f.key(Key::Edit(EditKey::End { select: false }));
-    assert_eq!(f.key(Key::Space), Event::Changed("find"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert(" ".into()))), Event::Changed("find"));
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "a "));
     assert_eq!(f.key(Key::Enter), Event::Default);
     assert_eq!(f.key(Key::Escape), Event::Cancel);
     f.focus_id("ok");
-    assert_eq!(f.key(Key::Char('n')), Event::Redraw);
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('n'.into()))), Event::Redraw);
     assert_eq!(f.focus, Some(1));
 }
 
@@ -308,7 +308,7 @@ fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
     let t = tr();
     let mut f = read_only_form("3F:9A");
     assert_eq!(f.focus, Some(1), "it still takes the focus");
-    assert_eq!(f.key(Key::Char('x')), Event::Redraw);
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('x'.into()))), Event::Redraw);
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste("pasted"), Event::Redraw);
     assert_eq!(
@@ -418,7 +418,7 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
     let cs = &theme.colors;
     let mut f = edit_form();
     for ch in "abcdefghijklmnopqrstuvwxyz0123456789".chars() {
-        f.key(Key::Char(ch));
+        f.key(Key::Edit(EditKey::Insert(ch.into())));
     }
     let first = |f: &Form| match &f.items[1].control {
         Control::Edit { first, .. } => first.get(),
@@ -621,7 +621,7 @@ fn set_combo_rows_replaces_the_rows_and_keeps_a_greyed_combo_greyed() {
 #[test]
 fn show_edit_text_shows_a_read_only_field_from_its_start_with_nothing_selected() {
     let mut f = edit_form();
-    f.key(Key::Char('o'));
+    f.key(Key::Edit(EditKey::Insert('o'.into())));
     f.show_edit_text("find", "3F:9A:01");
     let Control::Edit { edit, first, .. } = &f.items[1].control else {
         panic!("an edit");

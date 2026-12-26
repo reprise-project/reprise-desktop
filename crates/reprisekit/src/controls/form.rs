@@ -541,6 +541,12 @@ pub enum Event {
     Cancel,
 }
 
+impl Event {
+    fn changed(id: &'static str, changed: bool) -> Event {
+        if changed { Event::Changed(id) } else { Event::Redraw }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
     Body,

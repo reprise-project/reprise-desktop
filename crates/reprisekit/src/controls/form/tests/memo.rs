@@ -12,22 +12,22 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
         Control::Memo(m) => m.edit.text(),
         _ => unreachable!(),
     };
-    assert_eq!(f.key(Key::Char('a')), Event::Changed("m"));
-    f.key(Key::Space);
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('a'.into()))), Event::Changed("m"));
+    f.key(Key::Edit(EditKey::Insert(" ".into())));
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste("b\ncd"), Event::Changed("m"));
     assert_eq!(memo(&f), "a b\ncd");
     f.key(Key::Up);
-    f.key(Key::Char('X'));
+    f.key(Key::Edit(EditKey::Insert('X'.into())));
     assert_eq!(memo(&f), "a Xb\ncd", "the caret kept its column");
     assert_eq!(f.key(Key::Enter), Event::Default);
     assert_eq!(f.key(Key::NewLine), Event::Changed("m"));
     assert_eq!(memo(&f), "a X\nb\ncd", "Ctrl+Enter breaks the line");
     let edge = |end| Key::DocEdge { end, select: false };
     assert_eq!(f.key(edge(false)), Event::Redraw);
-    f.key(Key::Char('<'));
+    f.key(Key::Edit(EditKey::Insert('<'.into())));
     f.key(edge(true));
-    f.key(Key::Char('>'));
+    f.key(Key::Edit(EditKey::Insert('>'.into())));
     assert_eq!(memo(&f), "<a X\nb\ncd>", "Ctrl+Home and Ctrl+End");
     let select_left = Key::Edit(EditKey::Left { select: true, word: false });
     assert_eq!(f.key(select_left), Event::Redraw, "a selection is no change");
@@ -46,7 +46,7 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
 
     let mut greyed = Form::new(vec![Item::memo("m", Rect::new(0, 0, 263, 80), "", false)]);
     assert_eq!(greyed.focus(), None);
-    assert_eq!(greyed.key(Key::Char('a')), Event::None);
+    assert_eq!(greyed.key(Key::Edit(EditKey::Insert('a'.into()))), Event::None);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn an_enter_breaks_memo_takes_enter_as_a_line_break_and_ctrl_enter_as_the_defaul
     ]);
     f.key(Key::DocEdge { end: true, select: false });
     assert_eq!(f.key(Key::Enter), Event::Changed("m"));
-    f.key(Key::Char('b'));
+    f.key(Key::Edit(EditKey::Insert('b'.into())));
     match &f.items[0].control {
         Control::Memo(m) => assert_eq!(m.edit.text(), "a\nb"),
         _ => unreachable!(),
@@ -91,8 +91,8 @@ fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
         _ => unreachable!(),
     };
     for key in [
-        Key::Char('a'),
-        Key::Space,
+        Key::Edit(EditKey::Insert("a".into())),
+        Key::Edit(EditKey::Insert(" ".into())),
         Key::NewLine,
         Key::Edit(EditKey::Backspace { word: false }),
         Key::Edit(EditKey::Cut),
@@ -351,8 +351,8 @@ fn a_memo_undoes_and_redoes_its_typing() {
         Control::Memo(m) => m.edit.text(),
         _ => unreachable!(),
     };
-    f.key(Key::Char('a'));
-    f.key(Key::Char('b'));
+    f.key(Key::Edit(EditKey::Insert('a'.into())));
+    f.key(Key::Edit(EditKey::Insert('b'.into())));
     assert_eq!(f.key(Key::Edit(EditKey::Undo)), Event::Changed("m"));
     assert_eq!(memo(&f), "");
     assert_eq!(f.key(Key::Edit(EditKey::Redo)), Event::Changed("m"));

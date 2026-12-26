@@ -58,7 +58,7 @@ fn a_field_form_types_into_its_editable_combo_and_its_keys_step_the_history() {
     assert_eq!(f.key(Key::Down), Event::Changed(FIELD), "Down steps the history");
     assert_eq!(line(&mut f), "calc");
     assert_eq!(f.key(Key::Edit(EditKey::Insert("x".into()))), Event::Changed(FIELD));
-    assert_eq!(f.key(Key::Space), Event::Changed(FIELD), "Space types");
+    assert_eq!(f.key(Key::Edit(EditKey::Insert(" ".into()))), Event::Changed(FIELD), "Space types");
     assert_eq!(line(&mut f), "x ", "typing replaced the selected command");
     assert_eq!(f.key(Key::Tab { back: false }), Event::Redraw);
     assert_eq!(focused(&f), Some("btn0"));

@@ -397,11 +397,7 @@ impl Unlock {
 
     fn sync_ok(&mut self) {
         let on = self.can_submit();
-        let focused = self.form.focus() == self.form.index_of(OK);
-        self.form.set_enabled(OK, on);
-        if focused && !on {
-            self.form.focus_id("passphrase");
-        }
+        self.form.set_enabled_or(OK, on, "passphrase");
     }
 }
 
@@ -418,7 +414,7 @@ mod tests {
 
     fn typed(d: &mut Unlock, s: &str) {
         for ch in s.chars() {
-            let ev = d.form.key(form::Key::Char(ch));
+            let ev = d.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             d.event(ev);
         }
     }

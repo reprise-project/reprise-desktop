@@ -659,12 +659,8 @@ impl Chooser {
         } else {
             tr!("folder-connect")
         };
-        if let Some(Control::Button { label, enabled, .. }) =
-            self.button.item_mut("connect").map(|i| &mut i.control)
-        {
-            *label = word;
-            *enabled = live;
-        }
+        self.button.set_text("connect", &word);
+        self.button.set_enabled("connect", live);
         self.button.set_focus(live.then_some(0));
     }
 

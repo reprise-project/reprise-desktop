@@ -661,13 +661,7 @@ impl Form {
                     c.toggle();
                     Event::Redraw
                 }
-                combo::Hit::Row(r) => {
-                    if c.pick(r) {
-                        Event::Changed(id)
-                    } else {
-                        Event::Redraw
-                    }
-                }
+                combo::Hit::Row(r) => Event::changed(id, c.pick(r)),
                 combo::Hit::Bar(bar) => {
                     let mut thumb = ThumbDrag::default();
                     c.press_bar(bar, &mut thumb);
@@ -678,13 +672,7 @@ impl Form {
             (Control::ListBox { list, .. }, Part::List(lh)) => {
                 let visible = listbox::layout(list, rect, &self.rendered.controls.get()).visible;
                 match lh {
-                    listbox::Hit::Row(r) => {
-                        if list.select(r, visible) {
-                            Event::Changed(id)
-                        } else {
-                            Event::Redraw
-                        }
-                    }
+                    listbox::Hit::Row(r) => Event::changed(id, list.select(r, visible)),
                     listbox::Hit::Check(r) => {
                         list.select(r, visible);
                         list.toggle(r);
@@ -704,20 +692,8 @@ impl Form {
             (Control::Tree(tv), Part::Tree(th)) => {
                 let lay = treeview::layout_without_text(tv, rect, &self.rendered.controls.get());
                 match th {
-                    treeview::Hit::Row(r) => {
-                        if tv.select(r, &lay) {
-                            Event::Changed(id)
-                        } else {
-                            Event::Redraw
-                        }
-                    }
-                    treeview::Hit::Expander(r) => {
-                        if tv.toggle(r, &lay).picked {
-                            Event::Changed(id)
-                        } else {
-                            Event::Redraw
-                        }
-                    }
+                    treeview::Hit::Row(r) => Event::changed(id, tv.select(r, &lay)),
+                    treeview::Hit::Expander(r) => Event::changed(id, tv.toggle(r, &lay).picked),
                     treeview::Hit::VBar(bar) => {
                         let mut thumb = ThumbDrag::default();
                         let by = thumb.press(Axis::Vertical, bar).by(1, lay.rows as i64);
@@ -736,8 +712,7 @@ impl Form {
                 if !cal.enabled {
                     return Event::None;
                 }
-                let ch = cal.pick(d);
-                self.changed(i, ch)
+                Event::changed(id, cal.pick(d))
             }
             (Control::Calendar(_), Part::Calendar(_)) => Event::Redraw,
             (Control::Time(tf), Part::Time(th)) => {
@@ -749,14 +724,8 @@ impl Form {
                         tf.select(k);
                         Event::Redraw
                     }
-                    timefield::Hit::Up => {
-                        let ch = tf.step(1);
-                        self.changed(i, ch)
-                    }
-                    timefield::Hit::Down => {
-                        let ch = tf.step(-1);
-                        self.changed(i, ch)
-                    }
+                    timefield::Hit::Up => Event::changed(id, tf.step(1)),
+                    timefield::Hit::Down => Event::changed(id, tf.step(-1)),
                 }
             }
             (Control::UpDown(u), Part::UpDown(uh)) => {
@@ -791,13 +760,7 @@ impl Form {
                     Event::None
                 }
             }
-            (Control::Color(b), Part::Swatch(k)) => {
-                if b.pick(k) {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
-            }
+            (Control::Color(b), Part::Swatch(k)) => Event::changed(id, b.pick(k)),
             (Control::Color(b), Part::Other) => {
                 b.open = false;
                 Event::Pressed(id)
@@ -1122,8 +1085,7 @@ impl Form {
             }
             Control::Radio { enabled: true, .. } => {
                 // Picking the checked radio again changes nothing, as with the keys.
-                let ch = self.pick_radio(i);
-                self.changed(i, ch)
+                Event::changed(id, self.pick_radio(i))
             }
             _ => Event::Redraw,
         }

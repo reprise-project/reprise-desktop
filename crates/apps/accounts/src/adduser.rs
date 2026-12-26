@@ -290,7 +290,7 @@ mod tests {
     fn type_into(d: &mut AddUser, id: &str, s: &str) {
         d.form.focus_id(id);
         for ch in s.chars() {
-            let ev = d.form.key(form::Key::Char(ch));
+            let ev = d.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             d.event(ev);
         }
     }

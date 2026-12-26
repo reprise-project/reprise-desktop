@@ -90,7 +90,7 @@ fn ok_reads_the_paper_orientation_and_margins_back() {
     f.focus_id(LEFT);
     f.select_edit_text(LEFT);
     for k in "19,05".chars() {
-        f.key(Key::Char(k));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert(k.into())));
     }
     let s = read(&f).unwrap();
     assert_eq!(s.paper, "na_letter_8.5x11in");
@@ -106,7 +106,7 @@ fn ok_reads_the_header_and_footer_back_and_only_their_boxes_set_them() {
     f.focus_id(FOOTER);
     f.select_edit_text(FOOTER);
     for k in "&p of &d".chars() {
-        f.key(Key::Char(k));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert(k.into())));
     }
     let s = read(&f).unwrap();
     assert_eq!((s.header.as_str(), s.footer.as_str()), ("&f", "&p of &d"));
@@ -123,11 +123,11 @@ fn ok_refuses_a_margin_that_is_no_number_or_leaves_no_room() {
     let mut f = form(&PageSetup::default(), Kind::Picture);
     f.focus_id(TOP);
     f.select_edit_text(TOP);
-    f.key(Key::Char('x'));
+    f.key(Key::Edit(crate::textedit::EditKey::Insert('x'.into())));
     assert_eq!(read(&f), Err(Refusal::Number(TOP)));
     f.select_edit_text(TOP);
     for k in "260".chars() {
-        f.key(Key::Char(k));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert(k.into())));
     }
     assert_eq!(
         read(&f),

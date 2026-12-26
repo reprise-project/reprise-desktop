@@ -274,12 +274,8 @@ impl KeyDialog {
         self.form.set_enabled("remember", keyed && !self.shared);
         let word =
             if security == Security::Enterprise { tr!("key-next") } else { tr!("folder-connect") };
-        if let Some(Control::Button { enabled, label, .. }) =
-            self.form.item_mut("connect").map(|i| &mut i.control)
-        {
-            *enabled = valid;
-            *label = word;
-        }
+        self.form.set_text("connect", &word);
+        self.form.set_enabled("connect", valid);
         // A greyed button is no tab stop, so the focus cannot stay on it.
         if focused && !valid {
             self.form.focus_edge(false);
@@ -388,7 +384,7 @@ mod tests {
     fn type_into(d: &mut KeyDialog, id: &str, s: &str) {
         d.form.focus_id(id);
         for ch in s.chars() {
-            let ev = d.form.key(form::Key::Char(ch));
+            let ev = d.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             d.event(ev);
         }
     }

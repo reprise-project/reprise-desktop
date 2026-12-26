@@ -611,7 +611,7 @@ fn the_summary_page_opens_on_its_title_and_reports_its_moves() {
     assert_eq!(summary_values(&p), values);
     assert_eq!(p.focus().map(|i| p.items[i].id), Some(SUMMARY_IDS[0]));
     p.key(Key::Edit(crate::textedit::EditKey::End { select: false }));
-    p.key(Key::Char('!'));
+    p.key(Key::Edit(crate::textedit::EditKey::Insert('!'.into())));
     assert_eq!(summary_moves(&p, &values), [(0, "Report!".to_string())]);
 
     let greyed = summary_page(None, &PhotoFacts::default());
@@ -690,7 +690,7 @@ fn a_symlinks_shortcut_page_has_its_target_as_its_one_field() {
     assert!(enabled_of(&p, "sc_target_l"));
     assert_eq!(p.focus().map(|i| p.items[i].id), Some(SHORTCUT_IDS[0]));
     p.key(Key::Edit(crate::textedit::EditKey::End { select: false }));
-    p.key(Key::Char('s'));
+    p.key(Key::Edit(crate::textedit::EditKey::Insert('s'.into())));
     assert_eq!(shortcut_moves(&p, &facts.fields), [(0, "/home/user/Documentss".to_string())]);
     let launcher = shortcut_page(&shortcut_facts(), None);
     assert!(enabled_of(&launcher, SHORTCUT_IDS[1]) && enabled_of(&launcher, CHANGE_ICON));
@@ -706,7 +706,7 @@ fn the_web_page_opens_on_its_url_and_reports_its_move() {
     let opened = [facts.url.clone(), String::new(), String::new()];
     assert_eq!(shortcut_values(&p), opened);
     p.key(Key::Edit(crate::textedit::EditKey::End { select: false }));
-    p.key(Key::Char('a'));
+    p.key(Key::Edit(crate::textedit::EditKey::Insert('a'.into())));
     assert_eq!(shortcut_moves(&p, &opened), [(0, "http://www.example.com/a".to_string())]);
 }
 
@@ -734,7 +734,7 @@ fn the_shortcut_page_opens_on_its_target_and_reports_its_moves() {
     assert_eq!(shortcut_values(&p), facts.fields);
     p.focus_id(SHORTCUT_IDS[2]);
     p.key(Key::Edit(crate::textedit::EditKey::End { select: false }));
-    p.key(Key::Char('!'));
+    p.key(Key::Edit(crate::textedit::EditKey::Insert('!'.into())));
     assert_eq!(shortcut_moves(&p, &facts.fields), [(2, "Browse the web!".to_string())]);
 }
 

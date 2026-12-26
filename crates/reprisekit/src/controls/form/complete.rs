@@ -46,12 +46,6 @@ impl Form {
         }
     }
 
-    /// `None` when item `i` is no editable combo.
-    pub(super) fn combo_typed(&mut self, i: usize, s: &str) -> Option<Event> {
-        matches!(&self.items[i].control, Control::Combo(c) if c.edit.is_some())
-            .then(|| self.combo_edit(i, EditKey::Insert(s.into())))
-    }
-
     pub(super) fn combo_edit(&mut self, i: usize, k: EditKey) -> Event {
         let id = self.items[i].id;
         match self.combo_mut(i).and_then(|c| c.edit_key(k)) {

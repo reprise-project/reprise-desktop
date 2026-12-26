@@ -83,10 +83,7 @@ pub fn show_sums(page: &mut Form, state: &SumsState) {
     page.set_enabled(SUMS_COPY_SHA256, done);
     page.set_enabled(SUMS_COPY_MD5, done);
     let calculate = matches!(state, SumsState::Idle | SumsState::Failed(_));
-    if !calculate && page.focus() == page.index_of(SUMS_CALCULATE) {
-        page.focus_id(SUMS_COMPARE);
-    }
-    page.set_enabled(SUMS_CALCULATE, calculate);
+    page.set_enabled_or(SUMS_CALCULATE, calculate, SUMS_COMPARE);
     let status = match state {
         SumsState::Working(p) => tr!("filesheet-checksums-working", percent = *p as i64),
         SumsState::Failed(why) => why.clone(),

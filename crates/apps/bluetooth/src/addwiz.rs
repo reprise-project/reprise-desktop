@@ -964,7 +964,8 @@ mod tests {
         let req = AgentRequest { device: "/a/pad".into(), ask: Ask::Passkey, done: Some(done) };
         assert!(w.agent(req, &t.text, &t.forms).is_ok());
         for ch in "123456".chars() {
-            let ev = w.page.form.key(form::Key::Char(ch));
+            let ev =
+                w.page.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             w.event(ev, &t.text, &t.forms);
         }
         assert_eq!(w.page.form.edit_text(passkey::CODE), "123456");
