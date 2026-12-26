@@ -138,8 +138,7 @@ impl State {
         output: &Output,
     ) -> (Vec<MenuItem>, MenuKind, RowIcons) {
         let (files, pinned) = self.jump_files(&target);
-        let titles: Vec<String> =
-            (target.windows.iter()).filter_map(|&w| self.win(w)).map(|w| w.shown_title()).collect();
+        let titled = self.titled(&target.windows);
         let entry = target.entry.as_ref();
         let tasks = entry.map_or(&[][..], crate::taskbar::jump_tasks);
         let mut rows = crate::taskbar::jump_list(
@@ -147,15 +146,14 @@ impl State {
             &target.name,
             target.pin_file.is_some(),
             target.source.is_some(),
-            &titles,
+            &titled,
             self.desktops.count,
         );
         let px = self.context_icon_px(output);
         let mut waits = RowIcons::default();
         for (n, (item, row)) in rows.iter_mut().enumerate() {
             let art = match row {
-                Some(JumpRow::Window(k)) => (target.windows.get(*k))
-                    .and_then(|&w| self.menu_window_icon(n, w, px, &mut waits)),
+                Some(JumpRow::Window(w)) => self.menu_window_icon(n, *w, px, &mut waits),
                 Some(row) => crate::taskbar::jump_icon(entry, row)
                     .and_then(|name| self.menu_icon(n, name, px, &mut waits)),
                 None => None,
@@ -213,10 +211,8 @@ impl State {
                     }
                 }
             }
-            JumpRow::Window(k) => {
-                if let Some(&w) = target.windows.get(k)
-                    && live.contains(&w)
-                {
+            JumpRow::Window(w) => {
+                if live.contains(&w) {
                     self.bring_up(w);
                 }
             }

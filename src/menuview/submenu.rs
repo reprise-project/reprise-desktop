@@ -12,7 +12,6 @@ use crate::{
     raster::Rect,
     startmenu::{MenuItem, MenuStyle, place_submenu_beside, place_submenu_inset},
     taskbar::{JumpRow, TaskbarCommand, WindowListRow},
-    window::WindowId,
     winmenu::WindowMenuRow,
 };
 
@@ -109,9 +108,7 @@ impl State {
                 let window = *window;
                 let px = self.context_icon_px(&output);
                 let mut waits = RowIcons::default();
-                let titled: Vec<(WindowId, String)> = (self.tab_targets(window).into_iter())
-                    .filter_map(|t| Some((t, self.win(t)?.shown_title())))
-                    .collect();
+                let titled = self.titled(&self.tab_targets(window));
                 let rows = (titled.into_iter().enumerate())
                     .map(|(n, (t, title))| (t, title, self.menu_window_icon(n, t, px, &mut waits)))
                     .collect();

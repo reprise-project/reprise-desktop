@@ -435,6 +435,25 @@ fn row_keys<T: Clone>(
     rows.iter().zip(items).map(key).collect()
 }
 
+/// Puts `new_rows` and their `new_items` in place of `rows` in a `shown` menu; false when they are
+/// the same.
+fn relist_rows<T: Clone + PartialEq>(
+    rows: &mut Vec<Option<T>>,
+    new_rows: Vec<Option<T>>,
+    (items, layout, hovered): (&mut Vec<MenuItem>, &mut MenuLayout, &mut Option<usize>),
+    new_items: Vec<MenuItem>,
+    fit: impl Fn(&MenuLayout, &[MenuItem]) -> i32,
+) -> bool {
+    let (old, new) = (row_keys(rows, items), row_keys(&new_rows, &new_items));
+    if old == new {
+        return false;
+    }
+    let column = fit(layout, &new_items);
+    relist(items, layout, hovered, &old, &new, new_items, column);
+    *rows = new_rows;
+    true
+}
+
 impl Menu {
     pub(crate) fn rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.layout.width, self.layout.height)
@@ -446,8 +465,8 @@ impl Menu {
         Some(Rect::new(self.x + r.x, self.y + r.y, r.width, r.height))
     }
 
-    /// Relists a Documents menu or a jump list in place. Returns whether a row changed. `fit` gives
-    /// the column width the new rows need (`MenuLayout::fit_column`).
+    /// Returns whether a row changed. `fit` gives the column width the new rows need
+    /// (`MenuLayout::fit_column`).
     pub(crate) fn relist_to(
         &mut self,
         items: Vec<MenuItem>,
@@ -490,22 +509,26 @@ impl Menu {
                 *clears = new_clears;
                 self.icons = icons;
             }
-            (MenuKind::JumpList { rows, .. }, MenuKind::JumpList { rows: new_rows, .. }) => {
-                let (old, new) = (row_keys(rows, &self.items), row_keys(&new_rows, &items));
-                if old == new {
+            (
+                MenuKind::JumpList { rows, target, .. },
+                MenuKind::JumpList { rows: new_rows, target: new_target, .. },
+            ) => {
+                *target = new_target;
+                let shown = (&mut self.items, &mut self.layout, &mut self.hovered);
+                if !relist_rows(rows, new_rows, shown, items, fit) {
                     return false;
                 }
-                let column = fit(&self.layout, &items);
-                relist(
-                    &mut self.items,
-                    &mut self.layout,
-                    &mut self.hovered,
-                    &old,
-                    &new,
-                    items,
-                    column,
-                );
-                *rows = new_rows;
+                self.icons = icons;
+            }
+            (
+                MenuKind::WindowList { rows, windows, .. },
+                MenuKind::WindowList { rows: new_rows, windows: new_windows, .. },
+            ) => {
+                *windows = new_windows;
+                let shown = (&mut self.items, &mut self.layout, &mut self.hovered);
+                if !relist_rows(rows, new_rows, shown, items, fit) {
+                    return false;
+                }
                 self.icons = icons;
             }
             _ => return false,

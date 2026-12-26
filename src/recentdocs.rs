@@ -19,6 +19,7 @@ use crate::fsjobs::Reads;
 use crate::menuview::MenuKind;
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuLayout};
+use crate::taskbar::WindowListRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Found {
@@ -327,7 +328,7 @@ impl State {
             self.check_recent();
         }
         if changed {
-            self.relist_recent();
+            self.relist_menus();
         }
     }
 
@@ -358,14 +359,16 @@ impl State {
                 if std::mem::take(&mut s.recent.recheck) {
                     s.check_recent();
                 }
-                s.relist_recent();
+                s.relist_menus();
                 s.relist_start_places();
             })
         });
     }
 
-    /// The open Documents menus and jump lists, the Start panel's included.
-    fn relist_recent(&mut self) {
+    /// The open Documents menus, jump lists and lists of a task button's windows, the Start
+    /// panel's included. Windows that ended since leave theirs.
+    pub(crate) fn relist_menus(&mut self) {
+        let live = self.task_windows();
         let mut depth = 0;
         while depth < self.menus.len() {
             let m = &self.menus[depth];
@@ -374,8 +377,19 @@ impl State {
                 MenuKind::Documents { dirs, icon_px, .. } => {
                     Some(self.documents_rows(*icon_px, *dirs))
                 }
+                MenuKind::WindowList { windows, rows, button } if depth == 0 => {
+                    let windows: Vec<_> =
+                        windows.iter().copied().filter(|w| live.contains(w)).collect();
+                    let recent = rows.contains(&Some(WindowListRow::RecentMenu));
+                    let (button, output) = (*button, m.output.clone());
+                    if windows.is_empty() {
+                        return self.close_menu();
+                    }
+                    Some(self.window_list_menu(windows, recent, button, &output))
+                }
                 MenuKind::JumpList { target, button, .. } => {
-                    let (target, button, output) = (target.clone(), *button, m.output.clone());
+                    let (mut target, button, output) = (target.clone(), *button, m.output.clone());
+                    target.windows.retain(|w| live.contains(w));
                     let under_window = depth > 0
                         && matches!(
                             self.menus[depth - 1].kind,

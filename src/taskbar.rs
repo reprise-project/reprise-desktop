@@ -10,6 +10,7 @@ use crate::config::TaskbarButtons;
 use crate::menuview::Rows;
 use crate::quicklaunch::QuickItem;
 use crate::startmenu::MenuItem;
+use crate::window::WindowId;
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -835,8 +836,7 @@ pub enum JumpRow {
     Recent(std::path::PathBuf),
     /// A desktop action, indexing [`jump_tasks`].
     Task(usize),
-    /// Indexes the `titles` `jump_list` was given.
-    Window(usize),
+    Window(WindowId),
     Launch,
     Pin,
     Unpin,
@@ -894,14 +894,13 @@ pub fn jump_icon<'a>(app: Option<&'a reprisefs::apps::AppEntry>, row: &JumpRow) 
     }
 }
 
-/// `titles` are a group's windows, empty for a single one; `can_pin` is false without a `.desktop`
-/// file.
+/// `windows` are the button's, with their titles; `can_pin` is false without a `.desktop` file.
 pub fn jump_list(
     sections: &[JumpSection],
     name: &str,
     pinned: bool,
     can_pin: bool,
-    titles: &[String],
+    windows: &[(WindowId, String)],
     desktops: usize,
 ) -> Rows<JumpRow> {
     let mut rows = Vec::new();
@@ -914,9 +913,9 @@ pub fn jump_list(
     if !rows.is_empty() {
         rows.push((MenuItem::Separator, None));
     }
-    if titles.len() > 1 {
-        for (k, t) in titles.iter().enumerate() {
-            rows.push((MenuItem::entry(t.clone()), Some(JumpRow::Window(k))));
+    if windows.len() > 1 {
+        for (w, title) in windows {
+            rows.push((MenuItem::entry(title.clone()), Some(JumpRow::Window(*w))));
         }
         rows.push((MenuItem::Separator, None));
     }
@@ -926,12 +925,12 @@ pub fn jump_list(
     } else {
         (MenuItem::entry(tr!("bar-jump-pin")).enabled(can_pin), Some(JumpRow::Pin))
     });
-    if !titles.is_empty() && desktops > 1 {
+    if !windows.is_empty() && desktops > 1 {
         let row = MenuItem::entry(tr!("bar-move-to-desktop")).submenu(true);
         rows.push((row, Some(JumpRow::MoveToMenu)));
     }
-    if !titles.is_empty() {
-        let label = if titles.len() == 1 {
+    if !windows.is_empty() {
+        let label = if windows.len() == 1 {
             tr!("bar-jump-close-window")
         } else {
             tr!("bar-jump-close-all-windows")
@@ -943,8 +942,7 @@ pub fn jump_list(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowListRow {
-    /// Indexes the `titles` `window_list` was given.
-    Window(usize),
+    Window(WindowId),
     Minimize,
     /// Opens `winmenu::move_to_menu`, does nothing itself.
     MoveToMenu,
@@ -961,10 +959,14 @@ impl WindowListRow {
 }
 
 /// A grouped button's.
-pub fn window_list(titles: &[String], desktops: usize, recent: bool) -> Rows<WindowListRow> {
+pub fn window_list(
+    windows: &[(WindowId, String)],
+    desktops: usize,
+    recent: bool,
+) -> Rows<WindowListRow> {
     let window =
-        |(k, t): (usize, &String)| (MenuItem::entry(t.clone()), Some(WindowListRow::Window(k)));
-    let mut rows: Rows<_> = titles.iter().enumerate().map(window).collect();
+        |(w, t): &(WindowId, String)| (MenuItem::entry(t.clone()), Some(WindowListRow::Window(*w)));
+    let mut rows: Rows<_> = windows.iter().map(window).collect();
     rows.push((MenuItem::Separator, None));
     if recent {
         let row = MenuItem::item(&crate::winmenu::recent_files()).submenu(true);
