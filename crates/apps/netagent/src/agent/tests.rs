@@ -91,6 +91,11 @@ fn a_network_name_is_one_short_line_of_plain_text() {
         "Home",
         "a character text never draws is dropped"
     );
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(
+        network_name(&profile_named("", Some(family.as_bytes()))),
+        format!("{family} (u-1)")
+    );
     let long = network_name(&profile_named(&"x".repeat(64 * 1024), None));
     assert_eq!(long.chars().count(), NAME_MAX);
     assert!(long.ends_with("..."), "a cut name ends in an ellipsis");
