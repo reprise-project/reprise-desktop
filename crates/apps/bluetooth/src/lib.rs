@@ -57,6 +57,9 @@ const RUN: WinId = WinId::named("run");
 
 const OFFER: WinId = WinId::named("offer");
 
+/// Pairing requests kept behind the open box; one past them is answered Canceled.
+const PAIRS_WAITING: usize = 4;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Received {
     path: PathBuf,
@@ -195,8 +198,8 @@ impl BtApp {
     }
 
     fn snapshot_in(&mut self, s: bz::Snapshot) {
-        let receiving = std::mem::take(&mut self.snapshot.receiving);
-        self.snapshot = bz::Snapshot { receiving, ..s };
+        let was = std::mem::take(&mut self.snapshot);
+        self.snapshot = bz::Snapshot { receiving: was.receiving, ..s };
         self.warn_battery();
         self.devices.refresh(&self.snapshot);
         let (text, forms) = self.text_forms();
@@ -215,13 +218,12 @@ impl BtApp {
             }
             None => self.props = None,
         }
-        // Dropping the box answers its request Canceled.
-        if self.snapshot.adapter.is_none() {
-            self.pair = None;
-            self.pair_queue.clear();
-        }
-        let devs = &self.snapshot.devices;
         let lost = self.snapshot.adapter.is_none();
+        // Only a change counts: a snapshot from before the device came can land after its request.
+        let ended = |w: &&bz::Device| self.device(&w.path).is_none_or(|d| d.paired && !w.paired);
+        let ended: Vec<&str> = was.devices.iter().filter(ended).map(|w| w.path.as_str()).collect();
+        self.withdraw_pairs(|r| lost || (r.done.is_none() && ended.contains(&r.device.as_str())));
+        let devs = &self.snapshot.devices;
         self.asking.withdraw(|(Ask::Remove(p) | Ask::Properties(p))| {
             lost || !devs.iter().any(|d| d.path == *p)
         });
@@ -239,10 +241,22 @@ impl BtApp {
             },
             None => req,
         };
-        if self.pair.is_some() {
-            self.pair_queue.push_back(req);
-        } else {
+        // BlueZ never takes a shown code back: the next one for the device stands for it.
+        let again =
+            |r: &bz::AgentRequest| req.done.is_none() && r.done.is_none() && r.device == req.device;
+        if let Some(d) = self.pair.as_ref().filter(|d| again(&d.req)) {
+            if d.req.ask != req.ask {
+                self.pair = None;
+                self.pair_queue.push_front(req);
+                self.next_pair();
+            }
+            return;
+        }
+        self.pair_queue.retain(|r| !again(r));
+        if self.pair.is_none() {
             self.open_pair(req);
+        } else if self.pair_queue.len() < PAIRS_WAITING {
+            self.pair_queue.push_back(req);
         }
     }
 
@@ -287,8 +301,13 @@ impl BtApp {
         {
             return;
         }
-        self.pair_queue.retain(|r| r.done.is_none());
-        if self.pair.as_ref().is_some_and(|d| d.req.done.is_some()) {
+        self.withdraw_pairs(|r| r.done.is_some());
+    }
+
+    /// A request that waits for an answer gets Canceled as it is dropped.
+    fn withdraw_pairs(&mut self, over: impl Fn(&bz::AgentRequest) -> bool) {
+        self.pair_queue.retain(|r| !over(r));
+        if self.pair.as_ref().is_some_and(|d| over(&d.req)) {
             self.pair = None;
             self.next_pair();
         }
@@ -1495,6 +1514,63 @@ mod tests {
         a.agent(req);
         a.agent_cancel();
         assert!(a.pair.is_none());
+    }
+
+    #[test]
+    fn a_device_has_one_shown_code_which_goes_with_its_pairing() {
+        let mut a = app();
+        let strangers = |paired: bool, paths: &[&str]| bz::Snapshot {
+            devices: paths
+                .iter()
+                .map(|p| Device { path: (*p).into(), paired, ..Device::default() })
+                .collect(),
+            ..snap(true)
+        };
+        let code = |device: &str, n| bz::AgentRequest::shown(device, Ask::ShowPasskey(n));
+        let open = |a: &BtApp| a.pair.as_ref().map(|d| (d.req.device.clone(), d.req.ask.clone()));
+        let shows = |device: &str, n| Some((device.to_owned(), Ask::ShowPasskey(n)));
+
+        a.agent(code("/a/pad", 1));
+        a.pair.as_mut().unwrap().form.focus_id(form::CANCEL);
+        a.agent(code("/a/pad", 1));
+        let f = &a.pair.as_ref().unwrap().form;
+        assert_eq!(f.focus(), f.index_of(form::CANCEL), "the open box stays");
+        a.agent(code("/a/pad", 2));
+        assert_eq!((open(&a), a.pair_queue.len()), (shows("/a/pad", 2), 0));
+        let now = std::time::Instant::now();
+        let f = &a.pair.as_ref().unwrap().form;
+        assert!(!f.consent_press(now), "in the same window, it waits again");
+        assert!(f.consent_press(now + form::CONSENT_ARM));
+
+        a.agent(code("/a/pen", 3));
+        a.agent(code("/a/pen", 4));
+        assert_eq!(a.pair_queue.len(), 1);
+        a.snapshot_in(strangers(false, &[]));
+        assert_eq!(open(&a), shows("/a/pad", 2), "read before the devices came");
+        a.snapshot_in(strangers(false, &["/a/pad", "/a/pen"]));
+        assert_eq!(open(&a), shows("/a/pad", 2));
+        a.snapshot_in(strangers(true, &["/a/pad", "/a/pen"]));
+        assert!(a.pair.is_none() && a.pair_queue.is_empty(), "paired");
+
+        a.agent(code("/a/pad", 5));
+        a.snapshot_in(strangers(true, &["/a/pad", "/a/pen"]));
+        assert_eq!(open(&a), shows("/a/pad", 5), "a paired device that pairs again");
+        a.agent(code("/a/pen", 6));
+        a.snapshot_in(strangers(true, &["/a/pen"]));
+        assert_eq!(open(&a), shows("/a/pen", 6), "the first device is gone");
+    }
+
+    #[test]
+    fn a_crowd_of_devices_leaves_a_few_requests_waiting() {
+        let mut a = app();
+        let ask = |a: &mut BtApp, n: usize| {
+            let (req, wait) = bz::AgentRequest::waiting(&format!("/a/{n}"), Ask::Authorize);
+            a.agent(req);
+            wait
+        };
+        let waits: Vec<_> = (0..PAIRS_WAITING + 2).map(|n| ask(&mut a, n)).collect();
+        let closed: Vec<bool> = waits.iter().map(|w| w.is_closed()).collect();
+        assert_eq!(closed, [false, false, false, false, false, true]);
     }
 
     #[test]
