@@ -188,3 +188,17 @@ fn a_page_handed_a_missing_control_opens_as_it_would_without_one() {
     a.open_page(Page::Shortcuts, Some("missing"));
     assert_eq!(holders(&a), SIDE_LIST);
 }
+
+#[test]
+fn display_opened_by_name_has_the_keyboard_on_the_screens_once_they_are_listed() {
+    let mut a = app("display-by-name");
+    a.open_page(Page::Display, None);
+    for heads in [["DP-1"].as_slice(), &["DP-1", "HDMI-A-1"]] {
+        let heads = heads.iter().map(|n| displaypage::test_head(n)).collect();
+        a.heads_changed(heads, &mut Default::default());
+        assert_eq!(focused_id(&a), Some(displaypage::ARRANGE));
+    }
+    a.sheet.focus_control(reprisekit::controls::form::CANCEL);
+    a.heads_changed(vec![displaypage::test_head("DP-1")], &mut Default::default());
+    assert_eq!(focused_id(&a), Some(reprisekit::controls::form::CANCEL));
+}

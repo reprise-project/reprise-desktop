@@ -336,7 +336,7 @@ impl PropSheet {
     }
 
     /// Built in client coordinates. The buttons' state, a pending paste, the pointer and the focus
-    /// carry over; the page has no focus while the strip or the search field has it.
+    /// carry over, but not to OK where the old page had no control of its own to focus.
     pub fn set_page(&mut self, i: usize, page: Form) {
         let Some(old) = self.pages.get(i) else {
             return;
@@ -357,7 +357,12 @@ impl PropSheet {
             self.set_restore(i, true);
             self.pages[i].set_enabled(RESTORE, on);
         }
-        self.pages[i].carry_place(&old);
+        let own = (old.items.iter().take_while(|it| ![RESTORE, OK].contains(&it.id)))
+            .any(|it| old.can_focus(it.id));
+        match own || old.focus().is_none_or(|f| old.items[f].id != OK) {
+            true => self.pages[i].carry_place(&old),
+            false => self.pages[i].carry_pointer(&old),
+        }
         if (self.tabs.focused || self.search_focused) && i == self.tabs.open {
             self.pages[i].set_focus(None);
         }
