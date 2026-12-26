@@ -2,10 +2,14 @@
 //! and [`record`] adds the files Reprise opens.
 
 use crate::apps::{self, AppEntry};
+use crate::listing;
+use crate::places::RECENT;
 use roxmltree::{Document, Node, ParsingOptions};
+use std::collections::HashSet;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// `current` parses the file again only when its mtime or size changed: it often runs to megabytes.
 #[derive(Debug)]
@@ -28,8 +32,9 @@ impl RecentFiles {
         RecentFiles { path, stamp: None, parsed: Vec::new() }
     }
 
+    /// Without the private ones, which only a program that recorded them may list.
     pub fn current(&mut self, limit: usize) -> Vec<PathBuf> {
-        self.used_by(limit, |_| true)
+        self.used_by(limit, |b| !b.private)
     }
 
     /// A taskbar button's jump list: the files a program `entry` recorded using ([`used_by_app`]).
@@ -37,13 +42,31 @@ impl RecentFiles {
         self.used_by(limit, |b| used_by_entry(b, entry))
     }
 
-    pub fn used_by(&mut self, limit: usize, keep: impl Fn(&Bookmark) -> bool) -> Vec<PathBuf> {
-        self.bookmarks()
-            .iter()
-            .filter(|b| keep(b) && b.path.is_file())
-            .take(limit)
-            .map(|b| b.path.clone())
-            .collect()
+    /// The files that are there. One on a mount that does not answer is left out.
+    fn used_by(&mut self, limit: usize, keep: impl Fn(&Bookmark) -> bool) -> Vec<PathBuf> {
+        self.answering(limit, keep, Path::is_file, listing::LINK_WAIT, &listing::network_now())
+    }
+
+    fn answering(
+        &mut self,
+        limit: usize,
+        keep: impl Fn(&Bookmark) -> bool,
+        is_file: fn(&Path) -> bool,
+        wait: Duration,
+        network: &HashSet<PathBuf>,
+    ) -> Vec<PathBuf> {
+        let listed: Vec<PathBuf> =
+            (self.bookmarks().iter()).filter(|b| keep(b)).map(|b| b.path.clone()).collect();
+        let mut found = Vec::new();
+        for run in listed.chunks(limit) {
+            let there = listing::read_paths(run, Path::new(RECENT), is_file, wait, network);
+            found.extend(run.iter().zip(there).filter(|(_, there)| *there).map(|(p, _)| p.clone()));
+            if found.len() >= limit {
+                found.truncate(limit);
+                break;
+            }
+        }
+        found
     }
 
     /// Newest first, whether or not the file still exists. Stats and reads only the xbel file.
@@ -70,6 +93,8 @@ pub fn used_by_entry(b: &Bookmark, entry: &AppEntry) -> bool {
 pub struct Bookmark {
     pub path: PathBuf,
     pub apps: Vec<(String, String)>,
+    /// For the lists of the programs in `apps` alone.
+    pub private: bool,
 }
 
 const BOOKMARK_NS: &str = "http://www.freedesktop.org/standards/desktop-bookmarks";
@@ -123,10 +148,9 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
         .filter_map(|el| {
             let path = bookmark_file(el)?;
             let used = |a| (attr(a, "name").to_string(), attr(a, "exec").to_string());
-            Some((
-                attr(el, "modified"),
-                Bookmark { path, apps: applications(el).map(used).collect() },
-            ))
+            let apps = applications(el).map(used).collect();
+            let private = el.descendants().any(|n| n.has_tag_name((BOOKMARK_NS, "private")));
+            Some((attr(el, "modified"), Bookmark { path, apps, private }))
         })
         .collect();
     found.sort_by(|a, b| stamp_order(b.0).cmp(&stamp_order(a.0)));
@@ -627,7 +651,12 @@ mod tests {
         assert_eq!(recent.for_app(10, &gedit), [both.clone(), todo.clone(), notes.clone()]);
         assert_eq!(recent.for_app(1, &gedit), std::slice::from_ref(&both));
         // By Name: the recorded exec's program differs from the entry's.
-        assert_eq!(recent.for_app(10, &eog), [both, pic]);
+        assert_eq!(recent.for_app(10, &eog), [both.clone(), pic.clone()]);
+        let private = text.replacen("</metadata>", "<bookmark:private/></metadata>", 1);
+        std::fs::write(recent.path.as_ref().unwrap(), format!("{XBEL_HEAD}{private}</xbel>"))
+            .unwrap();
+        assert_eq!(recent.for_app(10, &gedit), [both.clone(), todo.clone(), notes]);
+        assert_eq!(recent.current(10), [both, todo, pic], "notes.txt is gedit's alone");
         assert!(recent.for_app(10, &entry("Terminal", "foot")).is_empty());
         // `env`, `flatpak run` and a quoted path with spaces name the program they run.
         let wrapped = |exec: &str| used_by_app("", exec, &gedit);
@@ -937,6 +966,42 @@ mod tests {
         std::fs::remove_file(&xbel).unwrap();
         remove_at(&xbel, &b).unwrap();
         assert!(!xbel.exists());
+    }
+
+    #[test]
+    fn a_mount_that_does_not_answer_costs_its_own_files_and_one_blocked_read() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        static ANSWERS: AtomicBool = AtomicBool::new(false);
+        fn is_file(p: &Path) -> bool {
+            if p.starts_with("/net/away") {
+                ASKED.fetch_add(1, SeqCst);
+                reprisebus::testbus::until("the mount answers", || ANSWERS.load(SeqCst));
+            }
+            true
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let xbel = dir.path().join("recently-used.xbel");
+        let marks: String = ["/net/away/a", "/home/u/1", "/net/away/b", "/home/u/2", "/home/u/3"]
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("<bookmark href=\"file://{p}\" modified=\"{}\"/>", 9 - i))
+            .collect();
+        std::fs::write(&xbel, format!("{XBEL_HEAD}{marks}</xbel>")).unwrap();
+        let network = HashSet::from([PathBuf::from("/net/away")]);
+        let mut files = RecentFiles::at(Some(xbel));
+        let mut read =
+            || files.answering(2, |_| true, is_file, Duration::from_millis(20), &network);
+        let relist = listing::Relist::new(|| ());
+        for _ in 0..2 {
+            assert_eq!(read(), ["/home/u/1", "/home/u/2"].map(PathBuf::from));
+        }
+        assert_eq!(ASKED.load(SeqCst), 1);
+        ANSWERS.store(true, SeqCst);
+        reprisebus::testbus::until("Recent Items is due", || {
+            relist.take().contains(Path::new(RECENT))
+        });
+        assert_eq!(read(), ["/net/away/a", "/home/u/1"].map(PathBuf::from));
     }
 
     #[test]

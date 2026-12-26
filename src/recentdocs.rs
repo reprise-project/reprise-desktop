@@ -108,8 +108,9 @@ impl RecentDocs {
             .collect()
     }
 
+    /// Without the private ones, which only a program that recorded them may list.
     pub fn current(&self, limit: usize) -> Vec<PathBuf> {
-        self.pick(limit, |_| true)
+        self.pick(limit, |b| !b.private)
     }
 
     /// The jump list of `entry`.
@@ -524,6 +525,20 @@ mod tests {
             .unwrap();
         job.join().unwrap();
         assert_eq!(docs.current(10), [kept]);
+    }
+
+    #[test]
+    fn a_private_file_is_listed_for_its_own_program_only() {
+        let dir = crate::harness::scratch_dir("recentprivate");
+        let mark = "<bookmark href=\"file:///home/u/a.txt\" modified=\"1\">\
+                    <b:application name=\"foot\" exec=\"foot\"/><b:private/></bookmark>";
+        let ns = "http://www.freedesktop.org/standards/desktop-bookmarks";
+        let text = format!("<xbel xmlns:b=\"{ns}\">{mark}</xbel>");
+        let mut docs = RecentDocs::at(Some(dir.file("recently-used.xbel", text)));
+        read(&mut docs);
+        let foot = AppEntry::new("foot.desktop".parse().unwrap(), "foot", "foot");
+        assert_eq!(docs.for_app(10, &foot), [Path::new("/home/u/a.txt")]);
+        assert!(docs.current(10).is_empty());
     }
 
     #[test]
