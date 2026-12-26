@@ -313,11 +313,12 @@ impl Sound {
         ids
     }
 
-    /// 5 % a step, counted from the last write while that settles.
-    fn wheel_volume(&self, steps: i32) -> Option<(u32, f64)> {
+    /// 5 % a step, counted from the last write while that settles; true when that ends a mute.
+    fn wheel_volume(&self, steps: i32) -> Option<(u32, f64, bool)> {
         let d = self.default_sink()?;
         let base = self.recent.get(&d.id).unwrap_or(d.volume);
-        Some((d.id, pipewire::stepped(base, 0.05 * f64::from(steps), self.boost)))
+        let level = pipewire::stepped(base, 0.05 * f64::from(steps), self.boost);
+        Some((d.id, level, steps > 0 && d.mute))
     }
 
     /// The default sink for master, every stream of a program.
@@ -773,8 +774,11 @@ impl Sound {
         // `pw-dump` reports a write back late, so a burst spread over several wakes counts from the
         // last write.
         if steps != 0
-            && let Some((id, v)) = self.wheel_volume(steps)
+            && let Some((id, v, unmute)) = self.wheel_volume(steps)
         {
+            if unmute {
+                pipewire::set_mute(id, false);
+            }
             pipewire::set_volume(&self.snapshot, id, v);
             self.recent.note(id, v, Instant::now());
         }
@@ -1258,8 +1262,8 @@ mod tests {
         assert_eq!((m.master.percent, m.apps[0].percent), (15, 30));
     }
 
-    fn percent(w: Option<(u32, f64)>) -> Option<(u32, i32)> {
-        w.map(|(id, v)| (id, (v * 100.0).round() as i32))
+    fn percent(w: Option<(u32, f64, bool)>) -> Option<(u32, i32)> {
+        w.map(|(id, v, _)| (id, (v * 100.0).round() as i32))
     }
 
     #[test]
@@ -1274,6 +1278,15 @@ mod tests {
         );
         s.recent.note(41, 0.75, Instant::now());
         assert_eq!(s.popup_mix().master.percent, 75, "the popup shows the wheel's");
+    }
+
+    #[test]
+    fn only_a_muted_output_turned_up_by_the_wheel_ends_its_mute() {
+        for (muted, steps, ends) in [(true, 1, true), (true, -1, false), (false, 1, false)] {
+            let mut s = Sound { snapshot: snap(), ..Default::default() };
+            s.snapshot.sinks[1].mute = muted;
+            assert_eq!(s.wheel_volume(steps).unwrap().2, ends, "muted {muted}, {steps} steps");
+        }
     }
 
     #[test]

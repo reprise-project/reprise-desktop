@@ -575,6 +575,16 @@ fn player_name(identity: &str) -> String {
     reprisefs::names::shown_line(identity, PLAYER_NAME_MAX)
 }
 
+/// Turning a muted output up ends its mute; turning it down does not.
+fn step_commands(n: i32, top: f64, muted: bool) -> Vec<Vec<String>> {
+    let sink = "@DEFAULT_AUDIO_SINK@";
+    let by = format!("{}%{}", n.abs() * STEP_PCT, if n < 0 { "-" } else { "+" });
+    let limit = format!("{top:.2}");
+    let step = ["set-volume", sink, &by, "-l", &limit].map(String::from).to_vec();
+    let unmute = ["set-mute", sink, "0"].map(String::from).to_vec();
+    if n > 0 && muted { vec![unmute, step] } else { vec![step] }
+}
+
 async fn sink_volume() -> Option<(f64, bool)> {
     parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)
 }
@@ -582,11 +592,13 @@ async fn sink_volume() -> Option<(f64, bool)> {
 async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
     match job {
         Job::VolumeStep(n, top) => {
-            let arg = format!("{}%{}", (n.abs() * STEP_PCT), if n < 0 { "-" } else { "+" });
-            let limit = format!("{top:.2}");
-            wpctl(&["set-volume", "@DEFAULT_AUDIO_SINK@", &arg, "-l", &limit]).await?;
-            let (level, muted) = sink_volume().await?;
-            Some(Report::Volume { level, muted, turned: false, device: None })
+            let muted = n > 0 && sink_volume().await?.1;
+            for args in step_commands(n, top, muted) {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                wpctl(&args).await?;
+            }
+            let (level, still) = sink_volume().await?;
+            Some(Report::Volume { level, muted: still, turned: muted && !still, device: None })
         }
         Job::Mute => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]).await?;
@@ -977,6 +989,17 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_up_ends_a_mute_and_volume_down_leaves_it() {
+        let run =
+            |n, muted| step_commands(n, 1.0, muted).iter().map(|a| a.join(" ")).collect::<Vec<_>>();
+        let up = "set-volume @DEFAULT_AUDIO_SINK@ 10%+ -l 1.00";
+        assert_eq!(run(2, true), ["set-mute @DEFAULT_AUDIO_SINK@ 0", up]);
+        assert_eq!(run(2, false), [up]);
+        assert_eq!(run(-1, true), ["set-volume @DEFAULT_AUDIO_SINK@ 5%- -l 1.00"]);
+        assert_eq!(run(0, true), ["set-volume @DEFAULT_AUDIO_SINK@ 0%+ -l 1.00"]);
+    }
 
     #[test]
     fn a_held_volume_key_folds_into_one_step() {
