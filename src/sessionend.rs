@@ -1936,7 +1936,7 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
     let (closed, on_close) = std::sync::mpsc::channel();
     if let Some(stderr) = child.stderr.take() {
         let said = Arc::clone(&said);
-        std::thread::spawn(move || {
+        reprisebus::thread::start("stderr-tail", move || {
             read_tail(stderr, &said);
             let _ = closed.send(());
         });

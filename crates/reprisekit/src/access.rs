@@ -1116,7 +1116,7 @@ fn position(lines: &[Line], ids: &[NodeId], b: usize) -> TextPosition {
         let end = line.start + line.text.len();
         let last = k + 1 == lines.len();
         if b >= line.start && (b < end || (b == end && (line.hard_break || last))) {
-            let within = floor_boundary(line.text, b - line.start);
+            let within = line.text.floor_char_boundary(b - line.start);
             return TextPosition {
                 node: ids[k],
                 character_index: characters(&line.text[..within]).count(),
@@ -1140,13 +1140,6 @@ pub fn characters(s: &str) -> impl Iterator<Item = &str> {
 
 fn character_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
     characters(s).map(move |c| c.as_ptr() as usize - s.as_ptr() as usize)
-}
-
-fn floor_boundary(s: &str, mut i: usize) -> usize {
-    while i > 0 && !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
 }
 
 /// Node `id`'s place as AT-SPI publishes it: the one-based position, and the set's size

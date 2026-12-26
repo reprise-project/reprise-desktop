@@ -174,11 +174,7 @@ impl<'de> Deserialize<'de> for Value {
 }
 
 fn clip(s: &str) -> String {
-    let mut end = s.len().min(MAX_STR);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_owned()
+    s[..s.floor_char_boundary(MAX_STR)].to_owned()
 }
 
 struct ValueVisitor;

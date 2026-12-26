@@ -959,7 +959,7 @@ fn first_of(
     f: impl FnOnce() + Send + 'static,
 ) -> impl FnOnce() + Send + 'static {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
-    std::thread::spawn(move || {
+    reprisebus::thread::start("first-of", move || {
         let _ = rx.recv_timeout(at_most);
         f();
     });
