@@ -38,11 +38,7 @@ fn locked_with(
         theirs
     });
     lockview::lock(&mut h.state);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while h.state.lock.back.reading {
-        assert!(std::time::Instant::now() < end, "the background read lands");
-        h.run_for(5);
-    }
+    h.until("the background read lands", |s| !s.lock.back.reading);
     (h, daemon)
 }
 
@@ -140,14 +136,10 @@ fn the_login_screens_high_contrast_switch_outranks_its_scheme_for_the_picture() 
 fn told(h: &mut Harness, daemon: &mut UnixStream, high_contrast: Option<bool>) {
     let reply = repriselogin::session::SessionReply::LoginScreen { high_contrast };
     repriselogin::frame::write_msg(daemon, &reply).unwrap();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     h.run_for(5);
-    while h.state.lock.back.reading
-        || crate::loginlink::login_high_contrast(&h.state) != high_contrast
-    {
-        assert!(std::time::Instant::now() < end, "the background read lands");
-        h.run_for(5);
-    }
+    h.until("the background read lands", |s| {
+        !s.lock.back.reading && crate::loginlink::login_high_contrast(s) == high_contrast
+    });
 }
 
 #[test]
@@ -192,11 +184,7 @@ fn a_background_set_while_unlocked_shows_on_the_next_lock() {
     let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");
     std::fs::write(dir.join("login.toml"), toml).unwrap();
     lockview::lock(&mut h.state);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while h.state.lock.back.reading {
-        assert!(std::time::Instant::now() < end, "the background read lands");
-        h.run_for(5);
-    }
+    h.until("the background read lands", |s| !s.lock.back.reading);
     assert!(over_picture(&h));
     assert_eq!(walls(&h), [Some(true)]);
 }
@@ -211,11 +199,7 @@ fn an_output_plugged_in_while_a_read_runs_gets_its_picture() {
     h.output("TEST-2", 80, 60);
     assert_eq!(walls(&h)[1], Some(false), "cleared until its picture comes");
     land(&mut h.state, Read::Same);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while h.state.lock.back.reading {
-        assert!(std::time::Instant::now() < end, "the background reads land");
-        h.run_for(5);
-    }
+    h.until("the background reads land", |s| !s.lock.back.reading);
     assert!(h.state.lock.back.get((80, 60)).is_some(), "composed for TEST-2");
     assert_eq!(walls(&h), [Some(true), Some(true)]);
 }

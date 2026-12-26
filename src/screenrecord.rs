@@ -933,10 +933,7 @@ mod tests {
             let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:")).unwrap();
             u64::from_str_radix(mask.trim(), 16).unwrap() & (1 << (libc::SIGINT - 1)) != 0
         };
-        let until = Instant::now() + Duration::from_secs(5);
-        while !ignores() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the child ignores SIGINT", ignores);
     }
 
     /// Waits until shell `pid` sleeps past starting its `sleep`, so it uses no CPU from then on.
@@ -949,11 +946,7 @@ mod tests {
             let exec = read("comm").unwrap_or_default().trim() == "sleep";
             asleep && (!children.trim().is_empty() || exec)
         };
-        let until = Instant::now() + Duration::from_secs(10);
-        while !waiting() {
-            assert!(Instant::now() < until, "the shell waits on its sleep within 10 s");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the shell waits on its sleep", waiting);
     }
 
     #[test]
@@ -1006,10 +999,7 @@ mod tests {
         let cap = r.finish_by.unwrap() - Instant::now();
         assert!(cap > Duration::from_secs(119), "{cap:?}");
         let before = work(pid);
-        let until = Instant::now() + Duration::from_secs(5);
-        while work(pid) == before && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the recorder uses the CPU", || work(pid) != before);
         assert!(h.state.stop_overdue(pid), "it used the CPU since the stop");
         assert!(h.state.recording.is_some());
         h.state.recording.as_mut().unwrap().finish_by = Some(Instant::now());

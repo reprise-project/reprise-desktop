@@ -625,23 +625,16 @@ mod tests {
 
     /// Waits for the watcher to be parked (`true`) or woken.
     fn parked(b: &Shared, want: bool) {
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        while b.parked.load(Ordering::SeqCst) != want {
-            assert!(std::time::Instant::now() < until, "parked {want} within 10 s");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until(&format!("the watcher parked: {want}"), || {
+            b.parked.load(Ordering::SeqCst) == want
+        });
     }
 
     fn asleep(tid: libc::pid_t) {
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
+        reprisebus::testbus::until("the thread sleeps", || {
             let stat = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")).unwrap();
-            if crate::harness::proc_state(&stat) == Some('S') {
-                return;
-            }
-            assert!(std::time::Instant::now() < until, "asleep within 10 s");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+            crate::harness::proc_state(&stat) == Some('S')
+        });
     }
 
     fn switches(tid: libc::pid_t) -> u64 {

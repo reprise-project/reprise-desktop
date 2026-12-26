@@ -996,10 +996,7 @@ mod tests {
 
         let mut exited = std::process::Command::new("true").spawn().unwrap();
         let pid = exited.id() as i32;
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !dying(pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the program dies", || dying(pid));
         assert!(dying(pid), "unreaped true is a zombie");
         exited.wait().unwrap();
     }
@@ -1042,18 +1039,14 @@ mod tests {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
             stat_fields(&stat).next().and_then(|s| s.chars().next())
         };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while (state() != Some('Z') || threads(pid) < 2) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the first thread ends", || {
+            state() == Some('Z') && threads(pid) >= 2
+        });
         let exited = (state(), threads(pid));
         let alive = dying(pid);
         // SAFETY: plain syscall on our own child.
         unsafe { libc::kill(pid, libc::SIGKILL) };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !dying(pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the program dies", || dying(pid));
         let killed = dying(pid);
         // SAFETY: reaps our own child.
         unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };

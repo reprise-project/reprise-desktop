@@ -874,12 +874,9 @@ mod tests {
     }
 
     fn recorded(h: &mut crate::harness::Harness, owner: &mut crate::harness::TestClient) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while h.state.panels.history.history.entries().count() == 0 {
-            assert!(std::time::Instant::now() < end, "never recorded");
-            h.roundtrip(owner);
-            h.run_for(5);
-        }
+        h.until_heard(owner, "the copy is recorded", |s, _| {
+            s.panels.history.history.entries().count() != 0
+        });
     }
 
     #[test]

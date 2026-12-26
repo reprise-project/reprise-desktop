@@ -1294,10 +1294,10 @@ mod tests {
     }
 
     mod logind {
-        use reprisebus::testbus::bus;
+        use reprisebus::testbus::{bus, until};
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         use std::sync::{Arc, Mutex};
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         use super::super::{
             Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_SESSION, Report,
@@ -1441,18 +1441,9 @@ mod tests {
                     drop(logind);
                 });
             });
-            let end = Instant::now() + Duration::from_secs(5);
-            loop {
-                if let Ok(Report::SleepDelay(_)) = rx.try_recv() {
-                    break;
-                }
-                assert!(
-                    Instant::now() < end,
-                    "no delay inhibitor after {} asks",
-                    asked.load(Ordering::SeqCst)
-                );
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            until("the delay inhibitor is taken", || {
+                matches!(rx.try_recv(), Ok(Report::SleepDelay(_)))
+            });
             assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the delay");
         }
 
@@ -1512,15 +1503,7 @@ mod tests {
                 });
             });
             calls_tx.try_send(Call::Hint(Hint::Locked(true))).expect("the loop's calls");
-            let end = Instant::now() + Duration::from_secs(5);
-            while heard.lock().expect("heard").is_empty() {
-                assert!(
-                    Instant::now() < end,
-                    "no LockedHint taken after {} tries",
-                    asked.load(Ordering::SeqCst)
-                );
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            until("the LockedHint is taken", || !heard.lock().expect("heard").is_empty());
             assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the hint");
             assert_eq!(*heard.lock().expect("heard"), [true]);
         }
@@ -1581,16 +1564,11 @@ mod tests {
                     drop(dm);
                 });
             });
-            let end = Instant::now() + Duration::from_secs(5);
-            while !matches!(rx.try_recv(), Ok(Report::GreeterSwitch)) {
-                assert!(Instant::now() < end, "no GreeterSwitch report");
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            until("the way to the login screen is reported", || {
+                matches!(rx.try_recv(), Ok(Report::GreeterSwitch))
+            });
             calls_tx.try_send(Call::SwitchToGreeter).expect("the loop's calls");
-            while switched.load(Ordering::SeqCst) == 0 {
-                assert!(Instant::now() < end, "no SwitchToGreeter");
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            until("the login screen is asked for", || switched.load(Ordering::SeqCst) != 0);
             assert!(rx.try_recv().is_err(), "one report, for the seat that can switch");
         }
     }
@@ -1599,7 +1577,7 @@ mod tests {
         use reprisebus::testbus::{bus, until};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         use super::super::{
             Inhibitor, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, Report, watch_inhibitors,
@@ -1706,19 +1684,7 @@ mod tests {
                 &(true,),
             ))
             .expect("PrepareForSleep");
-            let end = Instant::now() + Duration::from_secs(2);
-            loop {
-                match rx.try_recv() {
-                    Ok(Report::Sleeping) => break,
-                    Ok(_) => {}
-                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
-                }
-                assert!(
-                    Instant::now() < end,
-                    "the sleep is reported within 2 s, ListInhibitors asked {} times",
-                    listed.load(Ordering::SeqCst)
-                );
-            }
+            until("the sleep is reported", || matches!(rx.try_recv(), Ok(Report::Sleeping)));
         }
     }
 

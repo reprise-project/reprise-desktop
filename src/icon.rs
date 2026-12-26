@@ -719,7 +719,7 @@ pub(crate) mod tests {
             window_icon_waiting(icons, app_index, win, px)
         };
         // The decode may land during the map's roundtrips: wait on its answer, not on a job.
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + crate::harness::CEILING;
         while icon(&mut h).1.is_some() {
             assert!(std::time::Instant::now() < end, "the icon never landed");
             h.run_for(5);

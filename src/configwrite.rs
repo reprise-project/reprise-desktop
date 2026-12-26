@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn saves_return_while_another_editor_holds_the_lock_and_land_in_order() {
         use std::os::fd::AsRawFd;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
         let dir = crate::harness::scratch_dir("configwrite");
         let path = dir.join("config.toml");
         std::fs::write(&path, "[idle]\nlock_after = 0\n").unwrap();
@@ -290,10 +290,9 @@ mod tests {
         drop(lock);
         let on = set_flag("[idle]\nlock_after = 0\n", key, true).unwrap();
         let want = set_flag(&on, key, false).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while std::fs::read_to_string(&path).unwrap() != want && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the queued write lands", || {
+            std::fs::read_to_string(&path).unwrap() == want
+        });
         assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(dir.join(".config.toml.lock"));

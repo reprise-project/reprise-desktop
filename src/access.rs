@@ -1452,11 +1452,7 @@ mod tests {
         assert_eq!(t.focus(), pw, "the password has the focus");
 
         h.tap_key(28);
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while (h.state.lock.console.as_ref()).is_some_and(|l| l.verifying()) {
-            assert!(std::time::Instant::now() < end, "the check ends");
-            h.run_for(5);
-        }
+        h.until("the check ends", |s| !((s.lock.console.as_ref()).is_some_and(|l| l.verifying())));
         let t = tree(&h.state, Surface::Lock).expect("still locked");
         let (_, msg) = (t.nodes()).find(|(_, n)| n.role() == Role::Label).expect("the message");
         assert_eq!(msg.value(), Some(crate::lock::incorrect().as_str()));

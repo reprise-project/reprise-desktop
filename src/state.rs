@@ -576,11 +576,7 @@ mod tests {
         flush();
         assert!(again.elapsed() < Duration::from_millis(100), "a later flush waits on nothing");
         drop(stopped);
-        let until = Instant::now() + Duration::from_secs(5);
-        while stuck() {
-            assert!(Instant::now() < until, "the writer goes on once the mount is gone");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the writer goes on once the mount is gone", || !stuck());
     }
 
     #[test]

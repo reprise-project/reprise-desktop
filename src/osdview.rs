@@ -584,7 +584,8 @@ mod tests {
         assert_eq!(h.state.osd.timer, timer, "the same hide timer");
         assert_eq!(h.state.osd.showing, Some(Shown::Report(report)));
         assert!(h.state.osd.is_up());
-        h.until("the hide timer takes the panel down", |s| !s.osd.is_up());
+        h.run_for(HOLD.as_millis() as u64 + 100);
+        assert!(!h.state.osd.is_up(), "the hide timer takes the panel down");
     }
 
     #[test]
