@@ -595,9 +595,9 @@ fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
     assert_eq!(found, Some(tab), "the tab at {at:?}");
 }
 
-/// In Glass at 200% a label's ink runs below its grown rect.
 #[test]
 fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
+    // In Glass at 200% a label's ink runs below its grown rect.
     crate::pins::fonts();
     let glass = crate::glass::Settings::default();
     let base = crate::interfaces::glass(&glass);

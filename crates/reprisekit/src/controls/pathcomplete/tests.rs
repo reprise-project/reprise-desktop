@@ -25,8 +25,7 @@ fn typed(pc: &mut PathComplete, edit: &mut TextEdit, s: &str) {
     }
 }
 
-/// Answers the model's wants from `fs`, a folder part and its names per entry, until it wants
-/// none.
+/// Answers the model's wants from `fs`, a folder part and its names per entry, until it wants none.
 fn serve(pc: &mut PathComplete, edit: &mut TextEdit, fs: &[(&str, &[&str])]) {
     while let Some(w) = pc.take_want() {
         let names = fs.iter().find(|(d, _)| *d == w.dir).map_or(&[][..], |f| f.1);
@@ -590,8 +589,6 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
     assert_eq!(d.file_name(), "notes/", "Enter takes the row and opens nothing");
 }
 
-/// Every row, lit or not, keeps its ink at every text size under every interface, at scale 2
-/// drawn by the paint and by the canvas.
 #[test]
 fn the_rows_keep_their_ink_at_every_text_size_and_scale() {
     crate::pins::fonts();

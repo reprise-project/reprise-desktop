@@ -93,7 +93,6 @@ enum Open {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
-    /// Save as PDF.
     Pdf,
     /// The listed queue at this index.
     Queue(usize),
@@ -926,9 +925,8 @@ fn answer(poster: &Poster<Msg>, failed: impl FnOnce(String) -> Msg, work: impl F
     poster.post(msg);
 }
 
-/// A job or a Save as PDF on its thread; `unheld` while a quit does not wait for it, as nothing
-/// is lost if it is dropped: cupsd sets up a driverless printer's queue, or the Save dialog is
-/// open.
+/// A job or a Save as PDF on its thread; `unheld` while a quit does not wait for it, as nothing is
+/// lost if it is dropped: cupsd sets up a driverless printer's queue, or the Save dialog is open.
 struct Job {
     handle: JoinHandle<()>,
     unheld: Arc<AtomicBool>,
@@ -1544,10 +1542,9 @@ mod tests {
         assert!(started.recv().is_err(), "no page was drawn");
     }
 
-    /// The form the listing replaces offers no choice to carry over: Copies and Pages are greyed
-    /// until the printers are listed.
     #[test]
     fn while_looking_for_printers_copies_and_range_stay_as_they_opened() {
+        // The form before the list has Copies and Pages greyed: no choice to carry over.
         let mut ctx = ctx();
         let mut p = looking(&ctx);
         for sym in [TAB, UP, UP, TAB, UP, TAB, UP, TAB, UP] {

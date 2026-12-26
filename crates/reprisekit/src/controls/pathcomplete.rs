@@ -6,7 +6,6 @@ use crate::controls::droplist::{self, DropList, Drops};
 use crate::controls::form::Key;
 use crate::textedit::{EditKey, TextEdit};
 
-/// The most matches the list holds.
 pub const MAX_ROWS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

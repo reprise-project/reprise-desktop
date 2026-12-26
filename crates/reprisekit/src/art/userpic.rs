@@ -157,8 +157,7 @@ fn in_ellipse(u: f32, v: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> bool {
     ((u - cx) / rx).powi(2) + ((v - cy) / ry).powi(2) <= 1.0
 }
 
-/// Whether (`u`, `v`) is inside the triangle `a`, `b`, `c` (either
-/// winding).
+/// Whether (`u`, `v`) is inside the triangle `a`, `b`, `c` (either winding).
 fn in_triangle(u: f32, v: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
     let side = |p: (f32, f32), q: (f32, f32)| (q.0 - p.0) * (v - p.1) - (q.1 - p.1) * (u - p.0);
     let (d1, d2, d3) = (side(a, b), side(b, c), side(c, a));

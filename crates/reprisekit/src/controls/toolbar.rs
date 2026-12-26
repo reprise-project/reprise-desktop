@@ -960,9 +960,9 @@ mod tests {
         crate::pins::check("toolbar_focus", &got);
     }
 
-    /// So the glow laid under the label shows through its edges.
     #[test]
     fn over_glass_a_light_labels_edges_are_partial_ink() {
+        // So the glow laid under the label shows through its edges.
         crate::pins::fonts();
         let theme = crate::pins::glass_theme(crate::glass::Mode::Light);
         let text = TextRenderer::load(&theme.fonts);

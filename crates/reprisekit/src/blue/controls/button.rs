@@ -82,8 +82,7 @@ fn frame(v: Tone, s: State, d: i32) -> Canvas {
     };
     let (edge, r) = edge(v);
     let (down, across) = (stops(f.down), stops(f.across));
-    // Row y of H sits at (y + 0.5) / H on `down`, column x of W at
-    // (x + 0.5) / W on `across`.
+    // Row y of H sits at (y + 0.5) / H on `down`, column x of W at (x + 0.5) / W on `across`.
     let down = |y: f64| Stops(&down).at((y + 0.5) / f64::from(H));
     let across = |x: f64| Stops(&across).at((x + 0.5) / f64::from(W));
     let middle = across(f64::from(W / 2));
@@ -116,7 +115,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// Slate and ember draw the default button with the hot button's ring; Focused repeats Default.
     #[test]
     fn each_state_draws_its_own_frame() {
         for v in Tone::ALL {
@@ -138,7 +136,6 @@ mod tests {
         }
     }
 
-    /// No edge pixel is darker than the border inside it.
     #[test]
     fn the_border_is_solid_with_no_dark_fringe() {
         let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
@@ -156,7 +153,6 @@ mod tests {
         }
     }
 
-    /// Drawn 150 wide, its left and right 6 columns equal the 75 px frame's.
     #[test]
     fn a_wide_button_keeps_its_ends() {
         let st = crate::blue::style_for(Variant::Blue);

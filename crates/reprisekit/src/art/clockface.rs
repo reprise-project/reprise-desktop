@@ -239,7 +239,6 @@ mod tests {
         assert_eq!(row.iter().filter(|&&on| on).count(), 5, "5 px across at 150%: {row:?}");
     }
 
-    /// The same device pixels whether the canvas or the paint carries the scale.
     #[test]
     fn scale_2_draws_soft_edges_afresh() {
         let cs = Theme::default().colors;

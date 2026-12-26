@@ -332,9 +332,9 @@ fn labels_fitted_to_their_ink_keep_it_on_a_scale_2_canvas() {
     assert_eq!(cut, Vec::new(), "(font, scale, label, ink columns cut)");
 }
 
-/// Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
 #[test]
 fn a_bar_hanging_past_the_descent_keeps_its_ink() {
+    // Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
     crate::pins::fonts();
     let t = tr();
     let cs = &Theme::default().colors;
@@ -361,9 +361,9 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
 }
 
-/// A canvas at 1x drawn at scale 2 with twice the px fits its text as scale 1 does.
 #[test]
 fn a_form_fits_its_text_at_scale_1_and_2() {
+    // A canvas at 1x drawn at scale 2 with twice the px fits its text as scale 1 does.
     crate::pins::fonts();
     let t = tr();
     let f = Form::new(vec![
@@ -388,9 +388,9 @@ fn a_form_fits_its_text_at_scale_1_and_2() {
     assert_eq!(e2.right(), e.right(), "the field gives up width on its left");
 }
 
-/// DejaVu Sans' J inks left of its pen, Tahoma's starts at it.
 #[test]
 fn a_label_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
+    // DejaVu Sans' J inks left of its pen, Tahoma's starts at it.
     crate::pins::fonts();
     assert_eq!(tr().ink_before("Join it", false, 11), 0);
     let t = TextRenderer::load(&FontConfig {

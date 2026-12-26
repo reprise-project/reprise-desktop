@@ -130,7 +130,6 @@ fn at_the_largest_text_size_a_crowded_sheet_holds_every_part_whole() {
     }
 }
 
-/// The crowded sheet at 200% text.
 #[test]
 fn grown_text_pins() {
     crate::pins::fonts();
@@ -239,7 +238,6 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
     }
 }
 
-/// An 82-character title wraps whole, a 255-character one is cut at three lines.
 #[test]
 fn droplet_long_title_pins() {
     crate::pins::fonts();

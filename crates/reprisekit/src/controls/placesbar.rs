@@ -639,9 +639,9 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_scrolled_bar_draws_its_tiles_and_scrollbar_in_every_interface() {
+        // Labels are left blank so the pins hold under any font.
         const ICON: Color = Color::rgb(0xE8, 0xC0, 0x50);
         let mut got = Vec::new();
         let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -722,9 +722,9 @@ mod tests {
         assert_eq!((pb.selected, pb.keyed()), (Some(4), Some(4)));
     }
 
-    /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_dark_glyph_reads_on_every_blue_twins_bar() {
+        // Labels are left blank so the pins hold under any font.
         use crate::icon::testing::{dark_glyph, drawn_contrast};
         let mut got = Vec::new();
         for v in crate::blue::Variant::ALL {

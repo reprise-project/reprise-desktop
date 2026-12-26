@@ -461,7 +461,6 @@ fn canvas_blit_is_premultiplied_source_over() {
     small.blit_canvas(5, 5, &src);
 }
 
-/// Also at a source hanging off the top-left and bottom-right corners.
 #[test]
 fn partly_off_canvas_blits_match_a_per_pixel_reference() {
     let mut src = Canvas::new(5, 4);

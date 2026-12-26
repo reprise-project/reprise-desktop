@@ -552,9 +552,9 @@ mod tests {
         assert_eq!(g.selected, Some(0), "Down picks the ringed row");
     }
 
-    /// Hashes each list at 200%.
     #[test]
     fn icons_grow_with_the_text_and_labels_clear_them() {
+        // Hashes each list at 200%.
         use crate::interface::Interface;
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;

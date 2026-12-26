@@ -229,10 +229,9 @@ fn a_key_scrolls_the_entry_it_reaches_into_view() {
     }
 }
 
-/// `top` is px in Icons and rows in Details, so a Views pick starts
-/// the new mode scrolled to the top-left.
 #[test]
 fn views_pick_resets_the_scroll() {
+    // `top` is px in Icons and rows in Details.
     let mut d = sample();
     d.shell.mode = Mode::Icons;
     d.shell.top = 400;
@@ -446,9 +445,9 @@ fn a_stale_entry_hit_is_ignored() {
     assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::None));
 }
 
-/// Hosts send Left, Right, Home and End as edit keys.
 #[test]
 fn edit_arrow_keys_walk_the_icon_view() {
+    // Hosts send Left, Right, Home and End as edit keys.
     let mut d = multi(DlgMode::Open, false);
     let names: Vec<String> = (0..12).map(|i| format!("f{i:02}.txt")).collect();
     d.set_listing(folder(1, None, names.iter().map(|n| file(n)).collect()));

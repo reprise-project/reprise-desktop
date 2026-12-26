@@ -1,23 +1,10 @@
-//! The replace prompt: a copy or a move is about to land on a name the
-//! folder already holds. Confirm File Replace shows the file that is
-//! there and the one coming in, each with its icon, or its picture once the
-//! host has it ([`Fields::pictures`]), its size and date;
-//! Confirm Folder Replace says the folders merge. The answers are Yes,
-//! Skip and Cancel, and Keep both before Skip where the host can put the
-//! item beside the one there ([`Fields::keep_both`]). While more questions
-//! of its kind may follow, a "Do this for all" check box above the buttons
-//! ([`Fields::for_all`]) gives them the answer pressed next, and a second one
-//! ([`Fields::skip_same`]) leaves out those whose two files are the same,
-//! whatever the answer. In a put of several items a line there says what
-//! Cancel leaves undone ([`Fields::cancels`]). While the host compares the
-//! later files the prompt shows how far it is, and only Cancel answers
-//! ([`Fields::comparing`]).
+//! The replace prompt: a copy or a move is about to land on a name the folder already holds.
+//! Confirm File Replace shows the file that is there and the one coming in; Confirm Folder Replace
+//! says the folders merge. Each optional row is a field of [`Fields`]. While the host compares the
+//! later files ([`Fields::comparing`]) only Cancel answers.
 //!
-//! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
-//! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
-//! its screen reader nodes (`Form::access`) like any other form. In a
-//! client shorter than that ([`fitted`]) the gaps between its rows close,
-//! the one under the first line first, so the buttons stay inside it.
+//! [`form`] lays the model out over [`client`]'s size. In a client shorter than that ([`fitted`])
+//! the gaps between its rows close, the one under the first line first, so the buttons stay inside.
 //! [`choice`] reads a form event as the button it stands for.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
@@ -34,8 +21,7 @@ pub const SAME: &str = "same";
 pub const KEEP_BOTH: &str = "keep_both";
 pub const NO: &str = "no";
 
-/// One side of Confirm File Replace: the file already there or the one
-/// coming in.
+/// One side of Confirm File Replace: the file already there or the one coming in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Side {
     /// "512 bytes", "1.23 KB".
@@ -200,9 +186,8 @@ pub enum Answer {
     Cancel,
 }
 
-/// The button a form event stands for: Enter presses Yes, Escape (and
-/// the frame's close box, which the host sends as `Event::Cancel`) is
-/// Cancel. Anything else is no answer yet.
+/// The button a form event stands for: Enter presses Yes, Escape (and the frame's close box, which
+/// the host sends as `Event::Cancel`) is Cancel. Anything else is no answer yet.
 pub fn choice(ev: &Event) -> Option<Answer> {
     match ev {
         Event::Default | Event::Pressed(YES) => Some(Answer::Yes),
@@ -223,10 +208,9 @@ const TEXT_X: i32 = 62;
 const TEXT_Y: i32 = 16;
 /// The margin right of the widest line, and under the buttons.
 const MARGIN: i32 = 11;
-/// The buttons: 80 px wide and 7 apart, ending `button_right` from the
-/// right edge. In a fitted client too narrow for the row they narrow, to
-/// no less than `MIN_BUTTON_W`, keeping `MARGIN` at the left; narrower still,
-/// the row starts at `MARGIN` and gives up the room at the right.
+/// The buttons: 80 px wide and 7 apart, ending `button_right` from the right edge. In a fitted
+/// client too narrow for the row they narrow, to no less than `MIN_BUTTON_W`, keeping `MARGIN` at
+/// the left; narrower still, the row starts at `MARGIN` and gives up the room at the right.
 const BUTTON_W: i32 = 80;
 const MIN_BUTTON_W: i32 = 56;
 const BUTTON_GAP: i32 = 7;
@@ -238,8 +222,7 @@ const FILE_EXISTING_Y: i32 = 80;
 const FILE_WITH_Y: i32 = 122;
 const FILE_INCOMING_Y: i32 = 145;
 const FILE_BUTTON_Y: i32 = 195;
-/// A file's icon, and its size and date lines right of it, the size
-/// 3 px below the icon's top.
+/// A file's icon, and its size and date lines right of it, the size 3 px below the icon's top.
 const SIDE_ICON_X: i32 = 77;
 const SIDE_TEXT_X: i32 = 119;
 const SIDE_TEXT_DY: i32 = 3;
@@ -270,9 +253,8 @@ const FOOT_BUTTON_GAP: i32 = 6;
 /// Room for the check box and the gap before its label, in every look.
 const CHECK_LABEL_X: i32 = 24;
 
-/// What each gap above Confirm File Replace's question, existing file,
-/// "with this one?" and incoming file gives up, in that order, in
-/// a client too short for it.
+/// What each gap above Confirm File Replace's question, existing file, "with this one?" and
+/// incoming file gives up, in that order, in a client too short for it.
 const FILE_GIVES: [i32; 4] = [20, 6, 6, 6];
 /// What the gap above its buttons gives up, without foot rows.
 const FILE_BUTTON_GIVE: i32 = 11;
@@ -335,8 +317,7 @@ impl Foot {
 /// How much taller than an icon a picture is.
 const TALL: i32 = PICTURE - ICON;
 
-/// The lines of text with their rows, each file block's row, the foot's
-/// rows, and the buttons' row.
+/// The lines of text with their rows, each file block's row, the foot's rows, and the buttons' row.
 struct Plan {
     lines: Vec<(String, i32)>,
     /// Each file block's top, existing then incoming.
@@ -595,9 +576,8 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     layout(f, text, px, u, client(f, text, px, u))
 }
 
-/// [`form`] in the client `size` (px at the text size) the host fitted the
-/// prompt to, smaller than [`client`]'s: its rows close up and its buttons
-/// keep inside the client.
+/// [`form`] in the client `size` (px at the text size) the host fitted the prompt to, smaller than
+/// [`client`]'s: its rows close up and its buttons keep inside the client.
 pub fn fitted(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, size: (i32, i32)) -> Form {
     let (w, h) = client(f, text, px, u);
     let room = (w.min(u.within(size.0)), h.min(u.within(size.1)));
@@ -798,10 +778,6 @@ mod tests {
         assert_eq!(choice(&Event::Redraw), None);
     }
 
-    /// Confirm File Replace is 420x229: the question, the file already
-    /// there, "with this one?" and the file coming in, then its four buttons
-    /// 80 px wide and 7 apart, 11 px in from the right and the bottom. The
-    /// check box adds a row above them.
     #[test]
     fn the_file_prompt_lays_out_on_its_grid() {
         crate::pins::fonts();
@@ -835,9 +811,6 @@ mod tests {
         assert_eq!(f.checked(ALL), Some(false));
     }
 
-    /// Confirm Folder Replace is 413x138: its paragraph starts two rows
-    /// under the first line and wraps to three lines, and the buttons sit
-    /// 23 px under it. The check box adds a row between the two.
     #[test]
     fn the_folder_prompt_wraps_its_paragraph_over_the_buttons() {
         let (text, px) = rend();
@@ -879,9 +852,9 @@ mod tests {
         }
     }
 
-    /// A long name widens the prompt, and the buttons stay at its right.
     #[test]
     fn a_long_name_widens_the_prompt() {
+        // A long name widens the prompt, and the buttons stay at its right.
         let (text, px) = rend();
         let mut long = file();
         long.name = "a considerably longer file name than the prompt starts with.txt".into();
@@ -895,8 +868,6 @@ mod tests {
         f.label("line0").unwrap().to_string()
     }
 
-    /// A deep folder stops widening the prompt at 553 px: the folder loses its start, so the
-    /// folders nearest the file and the file's name stay.
     #[test]
     fn a_deep_folder_is_elided_from_its_start() {
         let (text, px) = rend();
@@ -928,8 +899,6 @@ mod tests {
         assert!(line.ends_with("aaa'."), "{line}");
     }
 
-    /// Two names that differ near their end stay apart, long ones in a prompt as wide as it gets
-    /// and short ones in one fitted to a narrow client; the tip has the whole line.
     #[test]
     fn names_that_differ_near_their_end_stay_apart() {
         let theme = Theme::default().with_form_text(200);
@@ -960,10 +929,6 @@ mod tests {
         assert_eq!(whole.item("line0").unwrap().tip, None);
     }
 
-    /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
-    /// gap under its first line, keeps its rows in order and its buttons inside the client. In a
-    /// client as big as its own it lays out as [`form`] does. With the foot's two rows it still fits,
-    /// and at 600 px wide the buttons narrow with the left margin kept.
     #[test]
     fn a_file_prompt_fitted_to_a_short_client_keeps_its_buttons_inside() {
         crate::pins::fonts();
@@ -1018,8 +983,6 @@ mod tests {
         );
     }
 
-    /// The line about Cancel sits above the check box and names the work; without either the
-    /// buttons keep their place.
     #[test]
     fn the_prompt_says_first_that_the_existing_file_is_gone_for_good() {
         let (text, px) = rend();
@@ -1062,10 +1025,6 @@ mod tests {
         }
     }
 
-    /// Two pictures make each file's row 64 px tall and the prompt 64 px taller; until one
-    /// arrives its icon sits in the middle of the square, and nothing moves when it does. Their
-    /// widths and heights and the word that both are the same are on the size lines, their room
-    /// kept before.
     #[test]
     fn the_file_prompt_shows_both_pictures_and_says_when_they_are_the_same() {
         crate::pins::fonts();
@@ -1116,7 +1075,6 @@ mod tests {
         crate::pins::check("controls/replacebox_pictures", &got);
     }
 
-    /// A client too short for the pictures lays the prompt out with the icons, its buttons inside.
     #[test]
     fn a_client_too_short_for_the_pictures_shows_the_icons() {
         let (text, px) = rend();
@@ -1155,9 +1113,6 @@ mod tests {
         }
     }
 
-    /// The check box for the files that are the same sits under the one for all, and in a move says
-    /// they are not moved. While the later files are compared their count is in its place, only
-    /// Cancel is live, no button has the focus, and the prompt keeps its size.
     #[test]
     fn the_prompt_offers_to_skip_the_same_files_and_shows_how_far_their_comparison_is() {
         use crate::interface::Interface;
@@ -1204,8 +1159,6 @@ mod tests {
         crate::pins::check("controls/replacebox_same", &got);
     }
 
-    /// At twice the text size the prompt with every row fits a 1024x768 screen's client, and a
-    /// client too short for them all leaves out the line about Cancel.
     #[test]
     fn the_prompt_with_every_row_fits_a_small_screen_at_large_text() {
         crate::pins::fonts();
@@ -1391,11 +1344,10 @@ mod tests {
         assert_eq!(words(&file()), "Would you like to replace the existing file with this one?");
     }
 
-    /// Writes target/replacebox-file-preview.png, -batch-preview.png,
-    /// -folder-preview.png and -same-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_replacebox() {
+        // Writes target/replacebox-{file,batch,folder,same}-preview.png.
         let (text, px) = rend();
         let theme = Theme { access_keys: true, ..Theme::default() };
         for (fields, name) in [

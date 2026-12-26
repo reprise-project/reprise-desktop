@@ -12,9 +12,8 @@ pub enum StripKey {
     Turned,
 }
 
-/// The strip's part of a sheet's keys, for any host of a [`TabStrip`] over one
-/// [`Form`] per tab. The strip is a tab stop between the page's last control
-/// (the buttons come last) and its first:
+/// The strip's part of a sheet's keys, for any host of a [`TabStrip`] over one [`Form`] per tab.
+/// The strip is a tab stop between the page's last control (the buttons come last) and its first:
 ///
 /// - Tab off the page's last tab stop, or Shift+Tab off its first, puts the focus
 ///   on the strip; the page holds none meanwhile.
@@ -58,8 +57,7 @@ pub(super) fn nav_key(
     let Some(page) = pages.get_mut(was) else {
         return StripKey::Pass;
     };
-    // Hosts fold the arrows into editing keys for a focused field; on the
-    // strip they are its own.
+    // Hosts fold the arrows into editing keys for a focused field; on the strip they are its own.
     let flat = match key {
         form::Key::Edit(k) if tabs.focused => form::flat_key(k),
         k => Some(k.clone()),

@@ -1,16 +1,14 @@
 //! Reprise Glass's task buttons, drawn from the glass settings at the bar's height.
 //!
 //! A frame's outline is the bar's own glass made denser ([`Bar::veil_over`]), so it follows colour,
-//! intensity and material and stops where the bar under it reaches [`DENSE_CEILING`]. The lighter
-//! parts are white laid over as is, so over Smoked's dense bar a button reads darker and over
-//! Molten's clear one lighter.
+//! intensity and material and stops where the bar under it reaches
+//! [`DENSE_CEILING`](super::panel::DENSE_CEILING). The lighter parts are white laid over as is, so
+//! over Smoked's dense bar a button reads darker and over Molten's clear one lighter.
 //!
 //! A frame lit by the spot is drawn without it; the spot's gain on each pixel comes from the
 //! frame's shape and look ([`Gain`]). A lit frame drawn without a pointer has the spot at its
 //! middle, without a hue. Past `n` = 1 pixels per design pixel, cut corners are drawn on the curve
 //! of [`corner_radius`].
-//!
-//! [`DENSE_CEILING`]: super::panel::DENSE_CEILING
 
 use super::Settings;
 use super::bar::{Bar, VEIL_SHADE, white};

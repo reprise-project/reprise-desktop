@@ -32,7 +32,6 @@ pub enum Verb {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stage {
-    /// Its details are being read.
     Reading,
     /// Waiting for the answer. Without `ready` it cannot go ahead, and the note says why.
     Asking {

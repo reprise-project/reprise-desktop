@@ -4,12 +4,8 @@
 //! Once a host places the client ([`PropSheet::place`]), pages, layout and hits are in that
 //! surface's coordinates.
 //!
-//! In a list sheet the keys also rest on a live link row, which opens nothing: the page is
-//! cleared to the buttons ([`PropSheet::resting_link`]), and Enter or a press sends
-//! [`Event::Link`]. Escape cancels only while Apply is greyed, so it never drops edits. Under a
-//! look with page inks it is a settings page ([`crate::look::widgets::page`]): the list stands in
-//! a side pane and the page has no frame. [`PropSheet::set_row`] lays [`navrow`] across the top;
-//! the row's search field is then the sheet's.
+//! In a list sheet the keys also rest on a live link row, which opens nothing: Enter or a press
+//! sends [`Event::Link`]. Escape cancels only while Apply is greyed, so it never drops edits.
 //!
 //! A client smaller than the sheet was built for ([`PropSheet::fit`]) keeps the buttons in its
 //! corner and scrolls the page's controls, as does a page whose notes grew ([`Form::flowed`]). One

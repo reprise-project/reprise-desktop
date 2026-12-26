@@ -567,7 +567,6 @@ mod tests {
         crate::pins::check("glass/places_tiles", &got);
     }
 
-    /// Each fill is lighter than the last, the selected ones bluer than the lit one.
     #[test]
     fn dark_glass_places_tiles_tell_their_states_apart() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();

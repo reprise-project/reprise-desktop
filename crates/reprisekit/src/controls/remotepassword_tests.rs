@@ -285,9 +285,9 @@ fn the_section_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Buttons do not widen for their text.
 #[test]
 fn every_action_label_fits_its_button_under_every_interface() {
+    // Buttons do not widen for their text.
     let over = interfaces::overflows(|_, theme, text| {
         let px = theme.fonts.size_px;
         [Action::Create, Action::Change, Action::Remove]

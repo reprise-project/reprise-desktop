@@ -74,9 +74,9 @@ fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     assert_eq!(b.y0 as i32, EXTRA_Y - dy);
 }
 
-/// The places bar is scrolled one tile down.
 #[test]
 fn a_dialog_held_under_its_places_tiles_draws_fitted_in_every_interface() {
+    // The places bar is scrolled one tile down.
     use crate::interface::Interface;
     use crate::theme::Color;
     crate::pins::fonts();
@@ -202,9 +202,9 @@ fn the_size_grip_follows_the_corner_and_asks_for_a_resize() {
     assert!(matches!(d.click(big, hit, Mods::default()), Event::Resize));
 }
 
-/// Each pixel a lone Cancel draws solid is the dialog's pixel too.
 #[test]
 fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
+    // Each pixel a lone Cancel draws solid is the dialog's pixel too.
     use crate::interface::Interface;
     use crate::pointer::Interaction;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

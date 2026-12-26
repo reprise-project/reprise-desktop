@@ -679,9 +679,9 @@ fn ink_box(c: &Canvas, r: Rect, face: u32) -> Option<Rect> {
     })
 }
 
-/// Glass mutes with buttons, so it draws the Recording view's Select boxes.
 #[test]
 fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
+    // Glass mutes with buttons, so it draws the Recording view's Select boxes.
     crate::pins::fonts();
     let mut got = Vec::new();
     let recording: Vec<Line> =

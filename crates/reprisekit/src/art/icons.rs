@@ -1,10 +1,9 @@
 //! Reprise's small icons, kept as PNG files under `icons/` and compiled in.
 //! Each file decodes once, on first use, and stays for the process; a [`Strip`] can be forgotten.
 //!
-//! An [`Icon`]'s pixels are opaque or clear. A few files are masks whose inks
-//! the draw code swaps at paint time (see [`Icon::paint_inked`]), so one file
-//! serves every state of its icon. A [`Strip`] holds one soft-edged picture
-//! at several sizes.
+//! An [`Icon`]'s pixels are opaque or clear. A few files are masks whose inks the draw code swaps
+//! at paint time (see [`Icon::paint_inked`]), so one file serves every state of its icon. A
+//! [`Strip`] holds one soft-edged picture at several sizes.
 
 use std::sync::{Mutex, OnceLock};
 

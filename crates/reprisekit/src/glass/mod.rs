@@ -1093,9 +1093,9 @@ mod tests {
         );
     }
 
-    /// 96 is the bar every Classic scheme's text clears.
     #[test]
     fn links_stand_apart_from_the_face_in_both_modes() {
+        // 96 is the bar every Classic scheme's text clears.
         for (mode, link) in [
             (Mode::Light, Color::rgb(0x00, 0x00, 0x80)),
             (Mode::Dark, Color::rgb(0x62, 0xA8, 0xFF)),

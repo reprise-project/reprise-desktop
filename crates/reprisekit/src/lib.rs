@@ -1,9 +1,8 @@
 //! Reprise's widget toolkit. Everything draws into a CPU [`raster::Canvas`] that the host (the
-//! compositor or a Wayland client) puts on screen; nothing here knows of a display server.
-//! The root modules are shared by every interface. [`classic`], [`blue`] and [`glass`] hold what
-//! only one of them draws, [`look`] picks which one paints, [`controls`] holds the look-neutral
-//! controls and [`interfaces`] builds each interface's theme. `tests/layers.rs` enforces who may
-//! use whom.
+//! compositor or a Wayland client) puts on screen; nothing here knows of a display server. The root
+//! modules are shared by every interface. [`classic`], [`blue`] and [`glass`] hold what only one of
+//! them draws, [`look`] picks which one paints, [`controls`] holds the look-neutral controls and
+//! [`interfaces`] builds each interface's theme. `tests/layers.rs` enforces who may use whom.
 
 // Counts as a use for cargo's unused_dependencies lint.
 use reprisekit_pins as _;

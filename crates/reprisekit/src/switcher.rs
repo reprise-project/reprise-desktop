@@ -366,8 +366,7 @@ pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
     layout.cells.iter().position(|c| c.contains(x, y)).map(|k| layout.first + k)
 }
 
-/// An `icon_px` square's bottom-right goes [`BADGE`] past `picture`'s (device pixels at
-/// `scale`).
+/// An `icon_px` square's bottom-right goes [`BADGE`] past `picture`'s (device pixels at `scale`).
 pub fn badge(picture: Rect, icon_px: i32, s: i32) -> (i32, i32) {
     (picture.right() + BADGE * s - icon_px, picture.bottom() + BADGE * s - icon_px)
 }

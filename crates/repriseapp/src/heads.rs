@@ -682,7 +682,6 @@ mod tests {
         assert_eq!(c.heads, vec![(10, None), (20, Some(ConfigHead::default())), (30, Some(on))]);
     }
 
-    /// A head it names that is gone fails the whole request.
     #[test]
     fn one_configuration_places_several_heads() {
         let mut m = Model::default();
@@ -883,9 +882,9 @@ mod tests {
         );
     }
 
-    /// The program stalls between `started` and its configure: the compositor cancels it.
     #[test]
     fn a_trial_configuration_sent_after_its_trial_ended_fails() {
+        // The program stalls between `started` and its configure: the compositor cancels it.
         let mut m = Model::default();
         feed(&mut m, dp1());
         m.event(In::Done(7));

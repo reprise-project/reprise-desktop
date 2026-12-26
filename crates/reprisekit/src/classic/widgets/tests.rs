@@ -346,9 +346,9 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     let _visible = &e.text()[home..];
 }
 
-/// The A's foot inks the pen's column, so the caret stands in the free column left of it.
 #[test]
 fn the_caret_stands_off_a_stem_on_its_pen() {
+    // The A's foot inks the pen's column, so the caret stands in the free column left of it.
     let (theme, text) = setup();
     crate::pins::fonts();
     let cs = &theme.colors;
@@ -403,10 +403,9 @@ fn the_drop_point_stands_off_a_stem_on_its_pen() {
     );
 }
 
-/// The field's 1 px inside its frame is room for the ink, so typing in front of a glyph moves it by
-/// whole advances.
 #[test]
 fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() {
+    // The 1 px inside the frame is room for ink, so a glyph moves by whole advances.
     crate::pins::fonts();
     let cs = &Theme::default().colors;
     let mut moved = Vec::new();

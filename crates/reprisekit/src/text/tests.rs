@@ -446,9 +446,9 @@ fn italic_is_the_families_slanted_face_when_installed() {
     assert!(std::ptr::eq(none.italic(), &none), "no config to load");
 }
 
-/// Tahoma has no italic face.
 #[test]
 fn italic_shears_a_family_without_a_slanted_face() {
+    // Tahoma has no italic face.
     crate::pins::fonts();
     let t = TextRenderer::load(&FontConfig::default());
     let slanted = t.italic();
@@ -1350,10 +1350,9 @@ fn a_smooth_glyphs_fringe_under_an_eighth_of_coverage_is_not_drawn_ink() {
     assert_eq!(glyph(vec![0x1f, 0xff, 0x5f], false).drawn_rows(), Some((1, 2)));
 }
 
-/// DejaVu Sans' hinted "s" is 7 px wide at 11 px but 11 px at 22, so glyphs drawn from doubled
-/// logical pens leave uneven gaps.
 #[test]
 fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
+    // DejaVu Sans' hinted "s" is 7 px wide at 11 px but 11 px at 22, not 14.
     crate::pins::fonts();
     for antialias in [false, true] {
         let r = TextRenderer::load(&FontConfig {
@@ -1465,9 +1464,9 @@ fn an_access_key_on_a_descender_underlines_below_its_ink() {
     }
 }
 
-/// A clear row below the ink would leave the 13 px row, so the underline takes its last line.
 #[test]
 fn a_descender_underline_stays_inside_a_tight_rect() {
+    // A clear row below the ink would leave the 13 px row, so the underline takes its last line.
     crate::pins::fonts();
     let r = renderer();
     let (white, black) = (Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));

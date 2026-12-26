@@ -187,9 +187,9 @@ fn drawn(theme: &Theme, f: &Form, map: &CharMap, focused: bool, s: i32) -> Canva
     c
 }
 
-/// Drawn in the UI font, which the pins fix; the program draws the grid in the picked font.
 #[test]
 fn character_map_pins_at_scale_1_and_2() {
+    // Drawn in the UI font, which the pins fix; the program draws the grid in the picked font.
     crate::pins::fonts();
     let fonts = vec![FontConfig::default().family[0].clone()];
     let mut all = sample();

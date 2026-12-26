@@ -299,9 +299,9 @@ fn at_scale_1_5_100_percent_draws_each_picture_pixel_on_one_device_pixel() {
     assert_eq!(c.pixels[0], Color::rgb(1, 2, 3).argb(), "the ground fills the rest");
 }
 
-/// The layer's size is its logical size times the scale, rounded.
 #[test]
 fn at_scale_1_5_a_scrolled_picture_fills_a_layer_on_a_half_device_px() {
+    // The layer's size is its logical size times the scale, rounded.
     let mut v = ImageView::new((1000, 800));
     v.zoom = Zoom::Scale(1.0);
     (v.left, v.top) = (300, 200);

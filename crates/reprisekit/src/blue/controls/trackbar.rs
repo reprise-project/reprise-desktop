@@ -138,8 +138,7 @@ fn pointer(f: &Face, d: i32) -> Canvas {
         }
         let (c1, c2) = (polygon(x, y, &inner), polygon(x, y, &band));
         let (px, py) = (centre(x as i32, d) + 0.5, centre(y as i32, d) + 0.5);
-        // Lit along the top and down the left, shading toward the right
-        // below the top corners.
+        // Lit along the top and down the left, shading toward the right below the top corners.
         let lit = (px / w).clamp(0.0, 1.0) * (py / 2.0).clamp(0.0, 1.0);
         let line = mix(rim, dark, lit);
         let face = Stops(&body).at(px / w);
@@ -193,7 +192,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// Classic's stays 31 wide with its channel at x 13.
     #[test]
     fn a_blue_upright_trackbar_lays_out_round_its_22_px_thumb() {
         use crate::trackbar::{TrackBar, VTHUMB, layout_vertical, vertical_ticks};

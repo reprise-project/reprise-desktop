@@ -108,7 +108,6 @@ pub(crate) fn square(n: u32, color: Color) -> Canvas {
     c
 }
 
-/// The cache hands back the same layout while nothing `layout` reads changes, and a fresh one equal to `layout`'s after any input does.
 #[test]
 fn layout_cache_rebuilds_only_when_an_input_changes() {
     let cache = LayoutCache::default();
@@ -150,8 +149,6 @@ fn layout_cache_rebuilds_only_when_an_input_changes() {
     assert_eq!(*after, layout(&sv, r, &thick));
 }
 
-/// List's rows start [`LIST_TOP`] below the field, and each column is as wide as its widest
-/// name past the icon plus the gap, held to half the view.
 #[test]
 fn list_columns_fit_their_widest_name_held_to_half_the_view() {
     let mut sv = view(5);
@@ -172,9 +169,9 @@ fn list_columns_fit_their_widest_name_held_to_half_the_view() {
     assert_eq!(unmeasured.cells[0].y, y0);
 }
 
-/// A view narrower than twice the fixed pitch still lets a long name take [`COL_W`].
 #[test]
 fn a_list_column_cap_never_drops_under_the_fixed_pitch() {
+    // A view narrower than twice the fixed pitch still lets a long name take [`COL_W`].
     let mut sv = view(1);
     sv.mode = Mode::List;
     let r = Rect::new(0, 0, 300, 100);
@@ -193,8 +190,6 @@ fn measured(f: impl FnOnce()) -> usize {
     MEASURED.get() - before
 }
 
-/// The cache lays List out with the widths it measured, and while the names, the face and the
-/// size hold it measures nothing and hands back the same layout.
 #[test]
 fn the_layout_cache_fits_list_to_the_names_it_measured() {
     let (text, px) = rend();
@@ -212,9 +207,9 @@ fn the_layout_cache_fits_list_to_the_names_it_measured() {
     assert!(Rc::ptr_eq(&fitted, &cache.get(&sv, r, &cm)), "same names");
 }
 
-/// A renamed entry measures only its own name, and the column it sits in widens to it whole.
 #[test]
 fn a_renamed_entry_measures_only_its_name() {
+    // A renamed entry measures only its own name, and the column it sits in widens to it whole.
     let (text, px) = rend();
     let cache = LayoutCache::default();
     let mut sv = view(30);
@@ -231,9 +226,9 @@ fn a_renamed_entry_measures_only_its_name() {
     assert_eq!(label.width, whole, "the name reads whole");
 }
 
-/// A re-sort moves the measured widths with their names and measures none.
 #[test]
 fn a_resort_measures_no_name() {
+    // A re-sort moves the measured widths with their names and measures none.
     let (text, px) = rend();
     let cache = LayoutCache::default();
     let mut sv = view(30);
@@ -249,9 +244,9 @@ fn a_resort_measures_no_name() {
     assert_eq!(*cache.get(&sv, r, &cm), layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
 }
 
-/// Another renderer or text size measures every name again and lays List out afresh.
 #[test]
 fn a_face_or_size_change_measures_again() {
+    // Another renderer or text size measures every name again and lays List out afresh.
     let (text, px) = rend();
     let cache = LayoutCache::default();
     let mut sv = view(4);
@@ -335,8 +330,6 @@ fn right_and_left_go_through_all_thumbnails_row_after_row() {
     assert!(!step(&mut sv, Step::Left, &lay, Mods::default()));
 }
 
-/// List's wheel, the bar's arrows and a sideways scroll each land on the next column's edge, as
-/// wide as the names fitted it, and back.
 #[test]
 fn list_steps_sideways_to_column_edges() {
     let mut sv = view(12);
@@ -371,9 +364,9 @@ fn list_steps_sideways_to_column_edges() {
     }
 }
 
-/// A List layout built before `entries` shrank draws the remaining entries and skips the stale cells.
 #[test]
 fn list_draw_skips_cells_past_the_entries() {
+    // The layout was built before `entries` shrank.
     let (text, px) = rend();
     let mut sv = view(6);
     let r = Rect::new(0, 0, 400, 200);
@@ -383,9 +376,9 @@ fn list_draw_skips_cells_past_the_entries() {
     draw(&mut c, &text, &classic_paint(&ColorScheme::default(), 1), &sv, &lay, None, px);
 }
 
-/// List flows down a column then into the next, at the 17 px row / 196 px column pitch.
 #[test]
 fn list_mode_flows_column_major() {
+    // List flows down a column then into the next, at the 17 px row / 196 px column pitch.
     const EXPECTED_ROW_H: i32 = 17;
     const EXPECTED_COL_W: i32 = 196;
     let sv = view(40);
@@ -397,7 +390,6 @@ fn list_mode_flows_column_major() {
     assert_eq!(lay.cells[3].x, lay.cells[0].x + EXPECTED_COL_W);
 }
 
-/// More entries than fit gets a horizontal scrollbar; a view that holds them all gets none. List never scrolls vertically.
 #[test]
 fn list_mode_scrolls_horizontally_only_when_it_overflows() {
     let narrow = layout(&view(2), Rect::new(0, 0, 400, 200), &ControlMetrics::CLASSIC);
@@ -408,9 +400,9 @@ fn list_mode_scrolls_horizontally_only_when_it_overflows() {
     assert!(full.vscroll.is_none(), "List mode never scrolls vertically");
 }
 
-/// Right steps into the next column, Down within one, and neither walks off the end.
 #[test]
 fn arrows_walk_the_columns() {
+    // Right steps into the next column, Down within one, and neither walks off the end.
     let mut sv = view(6);
     let r = Rect::new(0, 0, 400, 3 * ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
@@ -424,8 +416,6 @@ fn arrows_walk_the_columns() {
     assert_eq!(sv.selection.focus, Some(5), "the last column stays put");
 }
 
-/// Typing a letter jumps to the next entry starting with it, wrapping round; the same letter
-/// again goes to the next.
 #[test]
 fn type_ahead_jumps_to_the_next_match() {
     let mut sv = ShellView {
@@ -462,10 +452,6 @@ fn every_mode_agrees_a_name_with_a_control_character_or_only_spaces_is_not_cut()
     }
 }
 
-/// List and Details draw an entry's 16 px icon at 100% and its 32 px one at 200%, in a
-/// column grown to 32 px with the name starting past it.
-/// A selected name keeps the same gap from its icon in List as in Details: the highlight starts
-/// at the icon's edge and the name's ink a gap past it, at 1x and 2x.
 #[test]
 fn list_and_details_keep_the_same_gap_between_icon_and_name() {
     let (text, px) = rend();
@@ -586,8 +572,6 @@ fn list_and_details_draw_the_list_sized_icon_and_never_icons_grown_one() {
     }
 }
 
-/// List and Details with a listing's icons at text 100 and 200, in Classic and Glass at scale 1
-/// and 2: the icon fills the grown column and the name starts past it.
 #[test]
 fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
     use crate::interface::Interface;
@@ -654,10 +638,9 @@ fn a_column_scrolled_part_way_off_draws_shifted_and_clipped_to_the_body() {
     }
 }
 
-/// Stepping to a cell beyond the visible columns scrolls it into view.
-/// `shellview::step` must follow in px, since List scrolls by column pitch, not row count.
 #[test]
 fn stepping_past_the_visible_columns_scrolls_to_follow() {
+    // `step` follows in px here: List scrolls by a column's pitch, not by a count of rows.
     let mut sv = view(6);
     // One column wide, three rows tall once the scrollbar takes its thickness: column 1 (rows 3..6) is off screen.
     let r = Rect::new(
@@ -680,11 +663,9 @@ fn stepping_past_the_visible_columns_scrolls_to_follow() {
     assert!(cell.right() <= lay2.body.right(), "not scrolled off the right");
 }
 
-/// A label too long for its 196 px column is ellipsized, not given a wider
-/// column. Checks pixel-for-pixel that `draw` renders what `text::ellipsize`
-/// computes for the 180 px label width (196 column - 16 icon).
 #[test]
 fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
+    // The label has 180 px: the 196 px column less the 16 px icon.
     const EXPECTED_LABEL_W: i32 = 178; // 196 px column - 16 px icon - 2 px gap
     let theme = Theme::default();
     let cs = &theme.colors;
@@ -727,9 +708,9 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
     }
 }
 
-/// A file's size rounds up to whole KB; a folder shows none.
 #[test]
 fn size_text_rounds_up_to_kb() {
+    // A file's size rounds up to whole KB; a folder shows none.
     assert_eq!(size_text(0), "0 KB");
     assert_eq!(size_text(1), "1 KB");
     assert_eq!(size_text(1024), "1 KB");
@@ -759,7 +740,6 @@ fn a_tile_names_a_folder_alone_and_a_file_with_its_kind_and_size() {
     assert_eq!(image_detail((800, 600), "JPEG Image"), ["800 x 600", "JPEG Image"]);
 }
 
-/// A folder shows no size and its type is "File Folder"; a shortcut to a folder and a sized folder show their own size.
 #[test]
 fn a_folder_has_no_size_column() {
     let mut sv = view(0);
@@ -790,8 +770,6 @@ fn a_folder_has_no_size_column() {
     assert_eq!(rows.cell(2, 1), "9 KB", "a sized folder shows its size");
 }
 
-/// The Recycle Bin's columns: Name 178, Original Location 180, Date Deleted
-/// 120, Size 96 right-aligned, Type 120, Date Modified 120; location and date from the entry's `folder` and `deleted`.
 #[test]
 fn bin_columns_show_where_and_when_an_item_was_deleted() {
     let cols = bin_columns();
@@ -824,9 +802,9 @@ fn bin_columns_show_where_and_when_an_item_was_deleted() {
     assert_eq!(rows.cell(0, 3), "4 KB");
 }
 
-/// Clicking a row reports its index and a column header reports that column,
 #[test]
 fn search_columns_show_the_folder_each_result_is_in() {
+    // Clicking a row reports its index and a column header reports that column,
     let cols = columns(&search_fields());
     let shape: Vec<(&str, i32, bool)> =
         cols.iter().map(|c| (c.title.as_str(), c.width, c.right)).collect();
@@ -864,10 +842,9 @@ fn a_folder_path_ending_in_a_slash_keeps_its_last_folder() {
     assert_eq!(rows.keep(1, 1), 0, "the root is cut at its end");
 }
 
-/// A long In Folder path is cut in its middle, its start and last folder kept, so results from
-/// two folders under one parent read apart; pinned at scale 1 and 2.
 #[test]
 fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
+    // Results from two folders under one parent then read apart.
     crate::pins::fonts();
     let theme = Theme::default();
     let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
@@ -903,7 +880,6 @@ fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
     crate::pins::check("shellview/in_folder_middle_cut", &got);
 }
 
-/// straight off the transient `ListView`; stepping Down moves the selection as `listview::ListView::step` would.
 #[test]
 fn details_hit_and_step_delegate_to_listview() {
     let mut sv = view(3);
@@ -940,7 +916,6 @@ pub(crate) fn iconed(n: usize, mode: Mode) -> ShellView {
     sv
 }
 
-/// `hit` names the cell under the pointer, the background between them, a group header as background and the scrollbar's three parts.
 #[test]
 fn hit_maps_cells_headers_background_and_the_scrollbar() {
     let mut sv = iconed(60, Mode::Icons);
@@ -988,11 +963,9 @@ fn hit_maps_cells_headers_background_and_the_scrollbar() {
     assert_eq!(cell_hit(&sv, &lay, 0, 0), Hit::Nothing, "the frame itself");
 }
 
-/// List's range is the columns its body holds once the bar has taken its
-/// height off the rows: scrolled to the far end, the last entry's column ends
-/// at the body's edge. A wider window shows its own far end, and an arrow steps from there.
 #[test]
 fn list_mode_scrolls_to_its_last_column_and_no_further() {
+    // The bar takes its height off the rows, so more columns are needed.
     let mut sv = view(60);
     sv.mode = Mode::List;
     let cm = ControlMetrics::CLASSIC;
@@ -1015,9 +988,9 @@ fn list_mode_scrolls_to_its_last_column_and_no_further() {
     assert_eq!(sv.left, (end - 1) / COL_W * COL_W, "back to the column edge before");
 }
 
-/// In List the wheel scrolls sideways a column a notch, clamped.
 #[test]
 fn the_wheel_steps_list_mode_a_column_a_notch() {
+    // In List the wheel scrolls sideways a column a notch, clamped.
     let mut sv = view(60);
     sv.mode = Mode::List;
     let lay = layout(&sv, Rect::new(0, 0, 300, 100), &ControlMetrics::CLASSIC);
@@ -1098,8 +1071,6 @@ fn a_sideways_scroll_steps_list_a_column_a_notch_and_details_by_column_px() {
     assert!(!scroll_across(&mut sv, 3, &lay), "the icon modes never scroll sideways");
 }
 
-/// List's bar: the arrows step a column, the track pages, the thumb reports
-/// its grab and a drag to the track's end lands on the last page; Details' bar does the same through its `listview`.
 #[test]
 fn the_horizontal_bar_steps_pages_and_drags() {
     let mut sv = view(60);
@@ -1147,8 +1118,6 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     assert_eq!(sv.left, 0);
 }
 
-/// Details' widths are 100% px: at 200% every column, its divider and the
-/// scrolled width are twice as wide, and at 100% they draw as saved.
 #[test]
 fn details_columns_draw_grown_by_the_text_size() {
     let mut sv = view(3);
@@ -1167,9 +1136,9 @@ fn details_columns_draw_grown_by_the_text_size() {
     assert_eq!(sv.columns[0].width, 178, "laying out keeps the saved width");
 }
 
-/// A divider dragged 40 px at 200% widens its column by 20 100% px; the same drag at 100% by 40.
 #[test]
 fn a_divider_drag_saves_its_width_at_100_percent() {
+    // A divider dragged 40 px at 200% widens its column by 20 100% px; the same drag at 100% by 40.
     let mut sv = view(3);
     let big = crate::theme::Theme::default().with_text_size(200).controls().text;
     assert!(resize_column(&mut sv, 2, 118, 40, big));
@@ -1182,10 +1151,9 @@ fn a_divider_drag_saves_its_width_at_100_percent() {
     assert!(!resize_column(&mut sv, 9, 100, 40, big), "no such column");
 }
 
-/// Details re-lays its list out at the sizes its layout was built with: at
-/// 17 px the up arrow's last row, 16 px down the bar, is still the arrow, not the thumb.
 #[test]
 fn details_hits_a_17_px_bar_at_17_px() {
+    // 16 px down the bar is the up arrow's last row at 17 px, and the thumb at 16.
     let mut sv = view(40);
     sv.mode = Mode::Details;
     let cm = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
@@ -1196,7 +1164,6 @@ fn details_hits_a_17_px_bar_at_17_px() {
     assert_eq!(cell_hit(&sv, &lay, vb.x + 2, vb.y + 17), Hit::VBar(BarHit::Thumb(0)));
 }
 
-/// The List rename box is one row tall at every scale: 34 px at scale 2, its bottom border on the box's last row.
 #[test]
 fn list_rename_box_is_a_row_tall_at_scale_2() {
     let (text, px) = rend();
@@ -1416,7 +1383,6 @@ fn an_icons_rename_box_of_three_lines_or_more_stays_over_the_icon_under_it() {
     );
 }
 
-/// Renaming in Details is the transient `ListView`'s own box, placed by `listview::ListView::edit_rect`.
 #[test]
 fn renaming_in_details_delegates_to_listview() {
     let mut sv = view(3);
@@ -1511,9 +1477,9 @@ fn the_middle_of_an_entrys_published_bounds_hits_it() {
     }
 }
 
-/// An entry is named by its icon and label.
 #[test]
 fn a_name_hit_needs_the_icon_or_the_label() {
+    // An entry is named by its icon and label.
     let (text, px) = rend();
     let r = Rect::new(0, 0, 500, 200);
     for mode in [Mode::List, Mode::Details] {
@@ -1555,8 +1521,6 @@ fn a_name_hit_needs_the_icon_or_the_label() {
     assert_eq!(name_hit(&sv, &lay, cell.x + 1, cell.y + 1, &text, px), None);
 }
 
-/// `scroll` moves by a cell's height in the icon modes and whole rows in
-/// Details; `ensure_visible` brings a cell below the body back into it.
 #[test]
 fn scrolling_moves_by_a_cell_and_ensure_visible_follows() {
     let mut sv = iconed(60, Mode::Icons);
@@ -1669,10 +1633,10 @@ fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_m
     }
 }
 
-/// Writes target/shellview-preview.png: the five modes stacked, the last grouped, for a visual check.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_shellview() {
+    // Writes target/shellview-preview.png: the five modes stacked, the last grouped.
     let (text, px) = rend();
     let theme = Theme::default();
     let (w, h) = (700, 240);
@@ -1694,7 +1658,6 @@ fn render_shellview() {
     crate::raster::write_preview(&c, "shellview-preview.png");
 }
 
-/// Details hands the lit bar part to the list it draws through: a Blue Details view lights its hot arrow, and `Hit::bar` names it.
 #[test]
 fn a_blue_details_view_lights_its_bar_part() {
     use crate::classic::widgets::{Axis, ScrollHit};
@@ -1724,9 +1687,9 @@ fn a_blue_details_view_lights_its_bar_part() {
     );
 }
 
-/// Silver's icon and List modes take its list line, as its Details view does, not its edit line.
 #[test]
 fn silvers_view_takes_its_list_line_in_every_mode() {
+    // Silver's icon and List modes take its list line, as its Details view does, not its edit line.
     let theme = crate::interfaces::blue_theme(crate::blue::Variant::Silver);
     let cm = theme.look.controls_at_100();
     let silver = crate::blue::Variant::Silver.scheme();
@@ -1746,8 +1709,6 @@ fn silvers_view_takes_its_list_line_in_every_mode() {
     }
 }
 
-/// Type sorts case-insensitively and Date Modified by time, not text;
-/// ascending keeps folders first, descending reverses it all. A view without a sort keeps the host's order.
 #[test]
 fn sort_orders_by_type_and_by_date() {
     let e = |name: &str, is_dir: bool, kind: &str, mtime: i64| Entry {
@@ -1827,9 +1788,9 @@ fn numbered_names_sort_by_their_numbers_by_name_and_within_a_type() {
     }
 }
 
-/// A shortcut to a folder sorts among the files, by name and type alike.
 #[test]
 fn a_shortcut_to_a_folder_sorts_among_the_files() {
+    // A shortcut to a folder sorts among the files, by name and type alike.
     let e = |name: &str, is_dir: bool, link: bool, kind: &str| Entry {
         name: name.into(),
         is_dir,
@@ -1891,8 +1852,6 @@ fn drag_of(
     drag_image(&Theme::default().scaled(s), &text, sv, lay, &rows, pointer)
 }
 
-/// A List or Details drag image is each dragged row's icon and name where the row sits,
-/// faded, held where the pointer is; Details rows start at the Name column's icon.
 #[test]
 fn a_rows_drag_image_holds_each_dragged_row_where_it_sits() {
     for mode in [Mode::List, Mode::Details] {
@@ -1920,9 +1879,6 @@ fn a_rows_drag_image_holds_each_dragged_row_where_it_sits() {
     }
 }
 
-/// A Tiles or Thumbnails drag image paints each dragged cell unselected where it sits: a
-/// tile's icon left of its name and detail lines, a thumbnail's picture in its frame over its
-/// name; with the pointer off every cell, a cell partly past the pointer's square is cut at it.
 #[test]
 fn a_grid_drag_image_paints_each_tile_or_thumbnail_in_its_cell() {
     for mode in [Mode::Tiles, Mode::Thumbnails] {
@@ -1957,9 +1913,6 @@ fn a_grid_drag_image_paints_each_tile_or_thumbnail_in_its_cell() {
     }
 }
 
-/// A tile or thumbnail pressed near its edge shows whole; the square round the pressed cell's
-/// centre keeps the other cells it holds whole (the tile below; no thumbnail) and drops the
-/// ones it would cut.
 #[test]
 fn a_grid_drag_keeps_the_pressed_cell_whole_wherever_it_is_pressed() {
     for mode in [Mode::Tiles, Mode::Thumbnails] {
@@ -1990,7 +1943,6 @@ fn a_grid_drag_keeps_the_pressed_cell_whole_wherever_it_is_pressed() {
     }
 }
 
-/// The Tiles and Thumbnails images' pixels in Tahoma at scale 1 and 2; scale 2 is twice the size.
 #[test]
 fn a_grid_drag_image_draws_its_pixels() {
     crate::pins::fonts();
@@ -2009,9 +1961,9 @@ fn a_grid_drag_image_draws_its_pixels() {
     crate::pins::check("shellview/grid_drag_image", &got);
 }
 
-/// Rows scrolled out of the body stay out of the image, and with none shown there is none.
 #[test]
 fn a_rows_drag_image_keeps_only_the_rows_on_screen() {
+    // Rows scrolled out of the body stay out of the image, and with none shown there is none.
     let mut sv = sample(Mode::Details, false);
     sv.top = 2;
     let cm = ControlMetrics::CLASSIC;
@@ -2031,9 +1983,9 @@ fn a_rows_drag_image_keeps_only_the_rows_on_screen() {
     assert!(drag_of(&sv, &lay, &[0], at, 1).is_none(), "no rows image in Icons");
 }
 
-/// The image's pixels in Tahoma, per mode at scale 1 and 2; scale 2 is twice the size.
 #[test]
 fn a_rows_drag_image_draws_its_pixels() {
+    // The image's pixels in Tahoma, per mode at scale 1 and 2; scale 2 is twice the size.
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in [Mode::List, Mode::Details] {
@@ -2078,9 +2030,9 @@ fn a_drive_tile_reads_its_free_space_under_its_bar() {
     assert_eq!(shellgrid::tile_lines(&sv.entries[3]).len(), 1);
 }
 
-/// Computer's drives in Tiles and Details, per interface at scale 1 and 2.
 #[test]
 fn computer_drive_views_pin_in_each_interface() {
+    // Computer's drives in Tiles and Details, per interface at scale 1 and 2.
     use crate::interface::Interface;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -2103,8 +2055,6 @@ fn computer_drive_views_pin_in_each_interface() {
     crate::pins::check("shellview/drives", &got);
 }
 
-/// Details' header with Name sorted, at rest and with Size's title held, per interface at scale
-/// 1 and 2; a held title draws apart from the one at rest in every look.
 #[test]
 fn a_details_header_draws_a_held_title_in_each_interface() {
     use crate::interface::Interface;
@@ -2236,8 +2186,6 @@ fn two_buttons(mode: Mode) -> ShellView {
     }
 }
 
-/// A note sits centred at the top of the cells, under Details' header, its button under it,
-/// which the pointer finds and a reader reads as a button.
 #[test]
 fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
     use crate::access::{ROOT, Tree};
@@ -2274,9 +2222,9 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
     assert_eq!(note_rects(&view(0), &lay, &text, px), None, "no note, no rects");
 }
 
-/// Two buttons sit in one centred row 6 px apart, each found by the pointer and read by name.
 #[test]
 fn a_note_with_two_buttons_centres_them_in_a_row() {
+    // Two buttons sit in one centred row 6 px apart, each found by the pointer and read by name.
     use crate::access::{ROOT, Tree};
     let (text, px) = rend();
     let r = Rect::new(0, 0, 400, 200);
@@ -2299,8 +2247,6 @@ fn a_note_with_two_buttons_centres_them_in_a_row() {
     }
 }
 
-/// A row wider than the cells stacks its buttons, each centred, 6 px apart; the pointer finds
-/// only the part of a button inside the cells.
 #[test]
 fn a_note_too_narrow_for_its_row_stacks_the_buttons() {
     let (text, px) = rend();
@@ -2332,9 +2278,9 @@ fn a_note_too_narrow_for_its_row_stacks_the_buttons() {
     assert_eq!(on_note_button(&cut, &lay, &text, px, area.x + 1, y), Some(0));
 }
 
-/// The note in each interface, at rest and pressed, at scale 1 and 2, and with two buttons.
 #[test]
 fn a_note_draws_its_pixels() {
+    // The note in each interface, at rest and pressed, at scale 1 and 2, and with two buttons.
     use crate::interface::Interface;
     crate::pins::fonts();
     let mut got = Vec::new();
@@ -2431,8 +2377,6 @@ fn a_note_without_a_button_shows_its_text_alone() {
     crate::pins::check("shellview/empty_note", &got);
 }
 
-/// Entered with nothing focused, the keyboard is on the first entry, unselected: Up, Down and
-/// Right select it, Shift takes it along, and a letter finds it first.
 #[test]
 fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
     let shift = Mods::SHIFT;
@@ -2460,8 +2404,6 @@ fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
     }
 }
 
-/// The first plain arrow selects an unselected focus the list placed, drawn or not, rather than
-/// leaving it; Shift still ranges from it.
 #[test]
 fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
     for (mode, ring) in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles]
@@ -2489,8 +2431,6 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
     }
 }
 
-/// With its rectangle drawn, an unselected focus the user moved (a click with the selection
-/// since cleared, Ctrl+Down from the focus the list placed) is left by the next arrow.
 #[test]
 fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
     let ctrl = Mods::CTRL;
@@ -2512,8 +2452,6 @@ fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
     }
 }
 
-/// With nothing picked, a view whose focus rectangle shows draws it on its focused first entry,
-/// and only there, in every look and mode at scale 1 and 2.
 #[test]
 fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
     use crate::interface::Interface;
@@ -2567,8 +2505,6 @@ fn a_sort_round_trips_through_its_launch_argument() {
     assert_eq!(Field::from_sort_arg("/home/u/a.png"), None);
 }
 
-/// A layout without a renderer lines List up again after a names change, measuring the new name
-/// with the face the last `measure` gave.
 #[test]
 fn a_layout_without_a_renderer_fits_new_names() {
     let (text, px) = rend();
@@ -2635,9 +2571,6 @@ fn page_through(sv: &mut ShellView, r: Rect, dir: Step, mods: Mods) -> usize {
     presses
 }
 
-/// Page Down and Page Up move the focus in Icons by as many whole rows as the body shows,
-/// keeping the column; Shift extends the selection from the anchor, Ctrl moves only the focus,
-/// and they end on the last and first icons.
 #[test]
 fn page_keys_move_icons_by_the_rows_that_fit() {
     let r = Rect::new(0, 0, 300, 220);
@@ -2688,8 +2621,6 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
     assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
 }
 
-/// In List, Page Down and Page Up move across by as many whole columns as the body shows,
-/// keeping the row, and end on the last and first names.
 #[test]
 fn page_keys_move_list_by_the_columns_that_fit() {
     let r = Rect::new(0, 0, 340, 120);
@@ -2717,9 +2648,9 @@ fn page_keys_move_list_by_the_columns_that_fit() {
     assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
 }
 
-/// In Details, Page Down and Page Up move by the rows the body shows, as the list's own keys do.
 #[test]
 fn page_keys_move_details_by_the_rows_that_fit() {
+    // In Details, Page Down and Page Up move by the rows the body shows, as the list's own keys do.
     let r = Rect::new(0, 0, 400, 200);
     let mut sv = view(60);
     sv.mode = Mode::Details;
@@ -2746,8 +2677,6 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     assert_eq!(sv.top, 0);
 }
 
-/// Without the keyboard each mode's selection label is filled with the face colour and drawn in
-/// button text, a thumbnail's ring greys with it and an icon is not blended; a drop target stays lit.
 #[test]
 fn an_inactive_view_greys_its_selection_but_not_its_drop_target() {
     let (text, px) = rend();
@@ -2796,9 +2725,9 @@ fn an_inactive_view_greys_its_selection_but_not_its_drop_target() {
     }
 }
 
-/// Each mode's selection and drop target in a view without the keyboard, at scale 1 and 2.
 #[test]
 fn inactive_selection_pin() {
+    // Each mode's selection and drop target in a view without the keyboard, at scale 1 and 2.
     crate::pins::fonts();
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
@@ -2819,10 +2748,9 @@ fn inactive_selection_pin() {
     crate::pins::check("shellview/inactive_selection", &got);
 }
 
-/// A view without the keyboard greys its pick to the face colour, unless the scheme's face is its
-/// window colour: there the label and a thumbnail's ring keep the highlight.
 #[test]
 fn an_inactive_view_keeps_the_highlight_where_the_face_is_the_window() {
+    // The greyed pick would have the colour of its ground.
     let (text, px) = rend();
     for mode in [Mode::List, Mode::Thumbnails] {
         let mut sv = iconed(2, mode);
@@ -2876,8 +2804,6 @@ fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view
     }
 }
 
-/// The grouped sample in Details, Icons, Tiles and List, then scrolled sideways in List, per
-/// interface at scale 1 and 2.
 #[test]
 fn grouped_views_pin_in_each_interface() {
     use crate::interface::Interface;

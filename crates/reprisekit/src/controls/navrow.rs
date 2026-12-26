@@ -71,7 +71,6 @@ pub fn height(cm: &ControlMetrics) -> i32 {
     (breadcrumb::height(cm.text) + NAV_FIELD_ROOM).max(navbuttons::height(cm.text) + 5)
 }
 
-/// Keeps the parts whole.
 pub fn min_width(cm: &ControlMetrics) -> i32 {
     let u = cm.text;
     NAV_X

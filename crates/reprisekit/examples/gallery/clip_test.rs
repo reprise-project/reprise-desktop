@@ -13,10 +13,9 @@ const PINNED: [&str; 7] = [
     "volume-popup-glass",
 ];
 
-/// Checked against `tests/pins/text_clip_200.txt`: a line that newly clips fails, and so does a
-/// listed one that no longer does. `REPRISE_BLESS` rewrites the list.
 #[test]
 fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
+    // A listed line that no longer clips fails too. `REPRISE_BLESS` rewrites the list.
     pins::fonts();
     let mut cut: BTreeMap<String, (u32, String)> = BTreeMap::new();
     let mut drawn = Vec::new();

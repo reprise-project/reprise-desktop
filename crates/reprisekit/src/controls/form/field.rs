@@ -46,7 +46,6 @@ pub struct FieldLanding {
 }
 
 impl Form {
-    /// The focused edit control, a field or a memo.
     pub fn focused_edit(&self) -> Option<FocusedEdit<'_>> {
         match &self.items.get(self.focus?)?.control {
             Control::Edit { edit, .. } => Some(FocusedEdit::Line(edit)),

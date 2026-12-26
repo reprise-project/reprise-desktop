@@ -2,15 +2,12 @@
 //! and a lightness [`Range`] per part, then a few parts set by hand. A [`Tuning`] sets how a scheme
 //! leaves the shared rules.
 //! - Chrome ([`Dusk`]) keeps its gradients and hue at a lower lightness and chroma; a chrome that
-//!   is dark already is kept. Dark glyphs and titles on a pale chrome turn light.
+//!   is dark already is kept. The system title colours go down like chrome even then.
 //! - Client inks ([`ink`]) swap light for dark and carry the scheme's hue. A pale selection goes
 //!   down under light text; desktop colours are kept.
 //! - Control faces ([`face`]): a light body lands on its part's range in order, so gloss keeps its
-//!   direction; dark outlines and marks turn light. Saturated colours (hover rims, the default
-//!   ring, check marks, progress) keep their lightness.
+//!   direction; dark outlines and marks turn light. Saturated colours keep their lightness.
 //! - Task panes ([`deep`]) take the light pane's hue at one low chroma.
-//! - The system title colours, which the calendar band fills with, go down like chrome even where
-//!   a scheme's chrome is kept.
 
 use std::sync::OnceLock;
 

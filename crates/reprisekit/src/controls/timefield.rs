@@ -492,9 +492,9 @@ mod tests {
         assert_eq!((tf.h, tf.part), (9, 0), "a 24-hour field has no half to pick");
     }
 
-    /// The field is one row shorter than the year spin, so the up button gives up its spare row.
     #[test]
     fn a_blue_time_field_puts_its_buttons_inside_the_field() {
+        // The field is one row shorter than the year spin, so the up button gives up its spare row.
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
@@ -548,9 +548,9 @@ mod tests {
         );
     }
 
-    /// A reader takes a read-only node for one that cannot change; the field takes typed digits.
     #[test]
     fn an_enabled_time_field_reads_as_editable_and_a_greyed_one_as_disabled() {
+        // A reader takes a read-only node for one that cannot change; the field takes typed digits.
         let text = TextRenderer::load(&FontConfig::default());
         let l = layout(Rect::new(0, 0, 100, 21), &ControlMetrics::CLASSIC);
         let mut tf = TimeField::hm(9, 0, false);

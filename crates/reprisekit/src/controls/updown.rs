@@ -538,8 +538,7 @@ mod tests {
         ud.leave();
         assert!(!ud.editing());
         assert_eq!(ud.shown(), "300", "the field shows the clamped value");
-        // Back by the keyboard: the number is selected, so a digit
-        // replaces it.
+        // Back by the keyboard: the number is selected, so a digit replaces it.
         ud.enter();
         assert!(ud.digit('1'));
         assert_eq!((ud.value(), ud.shown().as_str()), (1, "1"));
@@ -912,9 +911,9 @@ mod tests {
         assert_eq!((ud.shown(), ud.value()), (String::new(), 1));
     }
 
-    /// "21047" is wider than the field.
     #[test]
     fn an_overflowing_number_follows_its_caret() {
+        // "21047" is wider than the field.
         crate::pins::fonts();
         let cs = &Theme::default().colors;
         let l = layout(2, 2);

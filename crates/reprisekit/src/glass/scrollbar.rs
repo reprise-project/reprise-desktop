@@ -452,8 +452,6 @@ mod tests {
         crate::pins::check("glass/scroll_parts", &got);
     }
 
-    /// The grip's held frame is its hot one and its bar-lit frame its rest one; the greyed track
-    /// draws at rest.
     #[test]
     fn every_state_of_a_scroll_part_draws_its_own_frame() {
         for d in [1, 2] {
