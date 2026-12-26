@@ -55,7 +55,7 @@ pub struct Ask {
     pub remember: Row,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
     /// One typed value per asked key, in its order, and the Remember row as the box closed.
     Secrets { values: Vec<Zeroizing<String>>, remember: bool },
@@ -67,19 +67,6 @@ pub enum Answer {
     AgentCanceled,
     /// NetworkManager asks the next agent.
     NoSecrets(Refusal),
-}
-
-impl PartialEq for Answer {
-    fn eq(&self, other: &Answer) -> bool {
-        match (self, other) {
-            (
-                Answer::Secrets { values: a, remember: r },
-                Answer::Secrets { values: b, remember: s },
-            ) => a == b && r == s,
-            (Answer::NoSecrets(a), Answer::NoSecrets(b)) => a == b,
-            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

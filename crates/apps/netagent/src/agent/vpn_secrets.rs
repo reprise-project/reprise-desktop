@@ -75,36 +75,14 @@ impl Agent {
             stale.set(k, v.clone());
         }
         if !kept.is_empty() {
-            let (may, expects) = {
-                let e = lock(&self.expected);
-                (e.may_prompt(&uuid, start), e.expects(&uuid, start))
-            };
-            let unlock = interactive && may && (expects || !self.expected_elsewhere(&uuid).await);
-            if !self.after_writes(&uuid, &watch, end).await {
-                return Err(withdrawn());
-            }
-            let due = (Instant::now() + LOOKUP_MAX).min(end);
-            let prompt_end = due - secrets::CALL;
-            let stop: Until<'_> = pin!(async {
-                let deadline = async {
-                    async_io::Timer::at(prompt_end).await;
-                };
-                let lost = lost(&self.expected, |e, now| e.may_prompt(&uuid, now));
-                futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
-                    .await;
-            });
-            let stop = unlock.then_some(stop);
-            let ids = (uuid.as_str(), bound.as_slice());
-            let found = keyring::lookup(&self.session, ids, &slots, stop, due).await;
+            let (found, locked) =
+                self.read_keyring(&watch, (&uuid, &bound), &slots, interactive, end).await?;
             for (k, v) in kept.iter().zip(found.values) {
                 match v {
                     Some(v) if refused.contains(k) => stale.set(k, v),
                     Some(v) => stored.set(k, v),
                     None => {}
                 }
-            }
-            if !watch.live() {
-                return Err(withdrawn());
             }
             // A secret the hints name beyond the kept ones (a challenge) needs the dialog.
             let more = vpn::named(hints).iter().any(|n| !kept.iter().any(|k| k == n));
@@ -113,13 +91,8 @@ impl Agent {
                 note(&[]);
                 return Ok(stored);
             }
-            if unlock
-                && (lock(&self.expected).facts)
-                    .is_some_and(|f| f.allow(true) == Err(Refusal::Locked))
-            {
-                return Err(Error::UserCanceled(
-                    "the screen locked during the keyring's prompt".into(),
-                ));
+            if let Some(e) = locked {
+                return Err(e);
             }
         }
         if let Err(r) = model::interactive(flags) {

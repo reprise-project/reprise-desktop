@@ -6,7 +6,7 @@ use std::cell::Cell;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{TextRenderer, escape_mnemonic};
+use reprisekit::text::escape_mnemonic;
 use reprisekit::textedit::{Limit, TextEdit};
 use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
@@ -19,7 +19,6 @@ use crate::wifi::{
 
 pub const ICON_NAME: &str = "network-vpn";
 
-pub const INTRO_LINES: usize = 6;
 /// Bytes.
 const VALUE_MAX: usize = 1024;
 const LABEL_H: i32 = LINE_H + 2;
@@ -44,18 +43,6 @@ pub fn intro(asked: &Asked, network: &str, again: bool) -> String {
         (d, false) => d.to_owned(),
         (d, true) => format!("{}\n{d}", tr!("netagent-vpn-again", network = network)),
     }
-}
-
-pub fn intro_lines(
-    text: &TextRenderer,
-    asked: &Asked,
-    network: &str,
-    again: bool,
-    width: i32,
-    px: u32,
-) -> Vec<String> {
-    let intro = intro(asked, network, again);
-    reprisekit::text::wrap_capped(text, &intro, width, px, false, INTRO_LINES)
 }
 
 #[derive(Debug)]
@@ -235,6 +222,7 @@ mod tests {
     use super::*;
     use crate::vpn::Row;
     use reprisekit::interface::Interface;
+    use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
 
     const INTRO_COLS: usize = 52;
@@ -413,6 +401,11 @@ mod tests {
         }
     }
 
+    fn intro_lines(text: &TextRenderer, asked: &Asked, w: i32, px: u32) -> Vec<String> {
+        let intro = intro(asked, "Office", false);
+        reprisekit::text::wrap_capped(text, &intro, w, px, false, crate::INTRO_LINES)
+    }
+
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
@@ -422,13 +415,13 @@ mod tests {
                 row("password", "Password", "", true),
                 row("cert-pass", "Certificate password", "", true),
             ]);
-            let lines = intro_lines(text, &a, "Office", false, w, px);
+            let lines = intro_lines(text, &a, w, px);
             let mut b = VpnBox::new(title(&a, "Office"), &lines, None, &a);
             b.set_caps_lock(true);
             let long = Asked { description: "The server says: ".repeat(200), ..a.clone() };
-            let cut = intro_lines(text, &long, "Office", false, w, px);
-            assert_eq!(cut.len(), INTRO_LINES);
-            assert!(cut[INTRO_LINES - 1].ends_with("..."), "{cut:?}");
+            let cut = intro_lines(text, &long, w, px);
+            assert_eq!(cut.len(), crate::INTRO_LINES);
+            assert!(cut[crate::INTRO_LINES - 1].ends_with("..."), "{cut:?}");
             let long = VpnBox::new(title(&long, "Office"), &cut, None, &long);
             vec![("vpn".to_owned(), b.form.clone()), ("long".to_owned(), long.form.clone())]
         });
@@ -460,7 +453,7 @@ mod tests {
                 let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
-                let lines = intro_lines(&text, a, "Office", false, INTRO_W, px);
+                let lines = intro_lines(&text, a, INTRO_W, px);
                 let mut b = VpnBox::new(title(a, "Office"), &lines, None, a);
                 type_into(&mut b, "row0", typed);
                 if show {

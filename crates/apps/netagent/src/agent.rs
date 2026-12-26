@@ -542,33 +542,17 @@ async fn follow_session(
     post();
 }
 
-/// None when they can't all be read; an active connection gone before its read is left out.
+/// None when they can't all be read.
 pub(crate) async fn active_uuids(
     conn: &zbus::Connection,
     states: &[u32],
 ) -> Option<HashSet<String>> {
-    let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
-    let all: OwnedVariant = call(conn, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
-    let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
-    let reads = all.iter().map(|path| async move {
-        let path = path.as_str();
-        match reprisebus::props(conn, NM, path, ACTIVE_IFACE).await {
-            Ok(props) => {
-                let state = reprisebus::prop::<u32>(&props, "State");
-                let uuid = reprisebus::prop::<String>(&props, "Uuid");
-                let wanted = state.is_some_and(|s| states.contains(&s));
-                Some(uuid.filter(|u| wanted && u.len() <= model::UUID_MAX))
-            }
-            Err(e) if gone(&e) => Some(None),
-            Err(e) => {
-                log::warn!("{NM} GetAll on {path}: {e}");
-                None
-            }
-        }
-    });
-    let read: Option<Vec<Option<String>>> =
-        futures_util::future::join_all(reads).await.into_iter().collect();
-    Some(read?.into_iter().flatten().collect())
+    let wanted = |props: &reprisebus::Props| {
+        reprisebus::prop::<u32>(props, "State").is_some_and(|s| states.contains(&s))
+    };
+    let all = actives(conn).await?.into_iter().filter(|(_, props)| wanted(props));
+    let uuids = all.filter_map(|(_, props)| reprisebus::prop::<String>(&props, "Uuid"));
+    Some(uuids.filter(|u| u.len() <= model::UUID_MAX).collect())
 }
 
 /// Whether `e` says the object is no longer there. GDBus, which NetworkManager answers with,
@@ -1051,33 +1035,9 @@ impl Agent {
         // Whether a Secret Service answered the lookup, when one ran.
         let mut service = None;
         if kept.contains(&true) && !refused && !repeated {
-            let (may, expects) = {
-                let e = lock(&self.expected);
-                (e.may_prompt(&uuid, start), e.expects(&uuid, start))
-            };
-            let unlock = interactive && may && (expects || !self.expected_elsewhere(&uuid).await);
-            if !self.after_writes(&uuid, &watch, end).await {
-                return Err(withdrawn());
-            }
-            let due = (Instant::now() + LOOKUP_MAX).min(end);
-            // The prompt ends one call before the lookup is due, so its Dismiss, the close of its
-            // window and the disarm fit; an arm still held then is given up and nothing shows.
-            let prompt_end = due - secrets::CALL;
-            let stop: Until<'_> = pin!(async {
-                let deadline = async {
-                    async_io::Timer::at(prompt_end).await;
-                };
-                let lost = lost(&self.expected, |e, now| e.may_prompt(&uuid, now));
-                futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
-                    .await;
-            });
-            let prompt = unlock.then_some(stop);
-            let ids = (uuid.as_str(), bound.as_slice());
-            let lookup = keyring::lookup(&self.session, ids, &kept_slots, prompt, due).await;
+            let (lookup, locked) =
+                self.read_keyring(&watch, (&uuid, &bound), &kept_slots, interactive, end).await?;
             service = Some(lookup.service);
-            if !watch.live() {
-                return Err(withdrawn());
-            }
             let mut read = lookup.values.into_iter();
             for (value, k) in found.iter_mut().zip(&kept) {
                 if *k {
@@ -1099,13 +1059,8 @@ impl Agent {
                 }
                 return Ok(reply(key.setting, &names, found, Vec::new(), carried));
             }
-            if unlock
-                && (lock(&self.expected).facts)
-                    .is_some_and(|f| f.allow(true) == Err(Refusal::Locked))
-            {
-                return Err(Error::UserCanceled(
-                    "the screen locked during the keyring's prompt".into(),
-                ));
+            if let Some(e) = locked {
+                return Err(e);
             }
         }
         let profile_path = key.path.clone();
@@ -1222,6 +1177,47 @@ impl Agent {
         };
         self.remember_later(hdr, &watch, keys, stores, flip).await;
         Ok(reply(setting, &names, found, missing.into_iter().zip(typed).collect(), carried))
+    }
+
+    /// Shows the keyring's prompt only for an `interactive` request the user started here. The
+    /// error is for a caller that lacks a value: the screen locked during that prompt.
+    async fn read_keyring(
+        &self,
+        watch: &Watch,
+        (uuid, bound): (&str, &[keyring::Attribute]),
+        slots: &[Slot],
+        interactive: bool,
+        end: Instant,
+    ) -> Result<(keyring::Lookup, Option<Error>), Error> {
+        let (may, expects) = {
+            let (e, now) = (lock(&self.expected), Instant::now());
+            (e.may_prompt(uuid, now), e.expects(uuid, now))
+        };
+        let unlock = interactive && may && (expects || !self.expected_elsewhere(uuid).await);
+        if !self.after_writes(uuid, watch, end).await {
+            return Err(withdrawn());
+        }
+        let due = (Instant::now() + LOOKUP_MAX).min(end);
+        // The prompt ends one call before the lookup is due, so its Dismiss, the close of its
+        // window and the disarm fit; an arm still held then is given up and nothing shows.
+        let prompt_end = due - secrets::CALL;
+        let stop: Until<'_> = pin!(async {
+            let deadline = async {
+                async_io::Timer::at(prompt_end).await;
+            };
+            let lost = lost(&self.expected, |e, now| e.may_prompt(uuid, now));
+            futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost)).await;
+        });
+        let prompt = unlock.then_some(stop);
+        let lookup = keyring::lookup(&self.session, (uuid, bound), slots, prompt, due).await;
+        if !watch.live() {
+            return Err(withdrawn());
+        }
+        let facts = lock(&self.expected).facts;
+        let locked = unlock && facts.is_some_and(|f| f.allow(true) == Err(Refusal::Locked));
+        let locked = locked
+            .then(|| Error::UserCanceled("the screen locked during the keyring's prompt".into()));
+        Ok((lookup, locked))
     }
 
     /// At `end` the box closes and the balloon names `network`.
@@ -1593,21 +1589,28 @@ enum Settled {
 const SETTLE_MAX: Duration = Duration::from_secs(240);
 const SETTLE_CHECK: Duration = Duration::from_millis(250);
 
-/// The first read pins the profile's active connections, so a later activation isn't taken for this
-/// one.
-async fn settled(system: &zbus::Connection, path: &str) -> Settled {
+/// What `read` gives, asked every [`SETTLE_CHECK`] until it has something; None past
+/// [`SETTLE_MAX`].
+async fn wait_for<T, F: Future<Output = Option<T>>>(read: impl Fn() -> F) -> Option<T> {
     let read = async {
         loop {
-            if let Some(found) = activations(system, path).await {
-                return found.into_iter().map(|(active, _)| active).collect::<Vec<_>>();
+            if let Some(found) = read().await {
+                return found;
             }
             async_io::Timer::after(SETTLE_CHECK).await;
         }
     };
-    match reprisebus::or_late(SETTLE_MAX, read).await {
-        Some(actives) => settled_from(system, path, &actives).await,
-        None => Settled::Unknown,
-    }
+    reprisebus::or_late(SETTLE_MAX, read).await
+}
+
+/// The first read pins the profile's active connections, so a later activation isn't taken for this
+/// one.
+async fn settled(system: &zbus::Connection, path: &str) -> Settled {
+    let Some(found) = wait_for(|| activations(system, path)).await else {
+        return Settled::Unknown;
+    };
+    let actives: Vec<_> = found.into_iter().map(|(active, _)| active).collect();
+    settled_from(system, path, &actives).await
 }
 
 /// Read as a box is answered, they are the activation it answers. None when they can't be read.
@@ -1623,20 +1626,15 @@ async fn settled_from(
     path: &str,
     actives: &[OwnedObjectPath],
 ) -> Settled {
-    let read = async {
-        loop {
-            if let Some(states) = active_states(system, path, actives).await
-                && !states.iter().any(|s| matches!(s, Some(0 | ACTIVATING)))
-            {
-                return match states.contains(&Some(ACTIVATED)) {
-                    true => Settled::Activated,
-                    false => Settled::Failed,
-                };
-            }
-            async_io::Timer::after(SETTLE_CHECK).await;
-        }
+    let read = || async {
+        let states = active_states(system, path, actives).await?;
+        let pending = states.iter().any(|s| matches!(s, Some(0 | ACTIVATING)));
+        (!pending).then_some(match states.contains(&Some(ACTIVATED)) {
+            true => Settled::Activated,
+            false => Settled::Failed,
+        })
     };
-    reprisebus::or_late(SETTLE_MAX, read).await.unwrap_or(Settled::Unknown)
+    wait_for(read).await.unwrap_or(Settled::Unknown)
 }
 
 /// Ok(None) once it is gone.
@@ -1654,25 +1652,30 @@ async fn active_props(
     }
 }
 
-/// With their `State`, those whose `Connection` is `path`. None unless all are read, as a pending
-/// one would go unseen.
+/// Each active connection with its properties, but for one gone before its read. None unless all
+/// are read, as a pending one would go unseen.
+async fn actives(system: &zbus::Connection) -> Option<Vec<(OwnedObjectPath, reprisebus::Props)>> {
+    let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
+    let all: OwnedVariant = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
+    let reads = Vec::<OwnedObjectPath>::try_from(all).ok()?.into_iter().map(|active| async move {
+        let props = active_props(system, active.as_str()).await.ok()?;
+        Some(props.map(|props| (active, props)))
+    });
+    let read: Option<Vec<_>> = futures_util::future::join_all(reads).await.into_iter().collect();
+    Some(read?.into_iter().flatten().collect())
+}
+
+fn is_of(props: &reprisebus::Props, path: &str) -> bool {
+    reprisebus::prop::<OwnedObjectPath>(props, "Connection").is_some_and(|c| c.as_str() == path)
+}
+
+/// [`actives`] of the profile at `path`, with their `State`.
 async fn activations(
     system: &zbus::Connection,
     path: &str,
 ) -> Option<Vec<(OwnedObjectPath, Option<u32>)>> {
-    let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
-    let all: OwnedVariant = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
-    let mut found = Vec::new();
-    for active in Vec::<OwnedObjectPath>::try_from(all).ok()? {
-        let Some(props) = active_props(system, active.as_str()).await.ok()? else {
-            continue;
-        };
-        let of = reprisebus::prop::<OwnedObjectPath>(&props, "Connection");
-        if of.as_ref().map(|p| p.as_str()) == Some(path) {
-            found.push((active, reprisebus::prop::<u32>(&props, "State")));
-        }
-    }
-    Some(found)
+    let of = actives(system).await?.into_iter().filter(|(_, props)| is_of(props, path));
+    Some(of.map(|(active, props)| (active, reprisebus::prop::<u32>(&props, "State"))).collect())
 }
 
 /// An entry is None once gone or another profile's; all of it None when they can't be read.
@@ -1684,10 +1687,7 @@ async fn active_states(
     let mut states = Vec::new();
     for active in actives {
         let props = active_props(system, active.as_str()).await.ok()?;
-        let of = |p: &reprisebus::Props| {
-            reprisebus::prop::<OwnedObjectPath>(p, "Connection").is_some_and(|c| c.as_str() == path)
-        };
-        let props = props.filter(of);
+        let props = props.filter(|props| is_of(props, path));
         states.push(props.and_then(|p| reprisebus::prop::<u32>(&p, "State")));
     }
     Some(states)
