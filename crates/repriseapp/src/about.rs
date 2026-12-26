@@ -463,10 +463,8 @@ mod tests {
         SystemFacts {
             version: "0.1.0".into(),
             build: Some("a1b2c3d".into()),
-            running: None,
             interface: "Classic".into(),
             renderer: renderer_name("vulkan"),
-            software: None,
             os: "Arch Linux".into(),
             pc: Facts {
                 kernel: "6.9.0-1-cachyos".into(),
@@ -488,6 +486,7 @@ mod tests {
             login: "jo".into(),
             uptime: Some(3 * 3600 + 12 * 60 + 5),
             displays: vec!["1920x1080 at 60 Hz".into()],
+            ..SystemFacts::default()
         }
     }
 

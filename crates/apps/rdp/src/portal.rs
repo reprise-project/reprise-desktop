@@ -258,19 +258,18 @@ pub(crate) mod tests {
     use zbus::wire::serialized::Context;
     use zbus::wire::{LE, to_bytes};
 
+    /// The first screen of a grant, at the origin.
+    pub(crate) fn screen(size: (u32, u32), virtual_output: bool) -> Screen {
+        Screen { node: 0, position: (0, 0), size, mapping_id: None, virtual_output }
+    }
+
     /// A grant of no portal session, counted open like one until it is dropped.
     pub(crate) fn grant() -> Grant {
         OPEN.send_modify(|n| *n += 1);
         let null = || OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
         Grant {
             pw_fds: vec![null()],
-            screens: vec![Screen {
-                node: 0,
-                position: (0, 0),
-                size: (0, 0),
-                mapping_id: None,
-                virtual_output: false,
-            }],
+            screens: vec![screen((0, 0), false)],
             eis_fd: null(),
             session: OwnedObjectPath::try_from("/org/reprise/test/session").unwrap(),
         }

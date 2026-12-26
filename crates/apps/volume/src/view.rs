@@ -187,15 +187,10 @@ mod tests {
             shares: Vec::new(),
         };
         Device {
-            id,
-            name: name.into(),
-            serial: Some(id.into()),
             label: format!("{name} label"),
             volume: channels.volume(),
-            mute: false,
-            card: None,
             channels,
-            route: None,
+            ..crate::tests::device(id, name)
         }
     }
 
@@ -215,9 +210,6 @@ mod tests {
             sources: vec![dev(50, "mic", &[0.6]), dev(51, "line", &[0.3, 0.3])],
             default_sink: Some("speakers".into()),
             default_source: Some("line".into()),
-            configured_sink: None,
-            configured_source: None,
-            cards: Vec::new(),
             apps: vec![App {
                 key: "firefox".into(),
                 program: "firefox".into(),
@@ -227,6 +219,7 @@ mod tests {
                 mute: true,
                 ..App::default()
             }],
+            ..Snapshot::default()
         }
     }
 
