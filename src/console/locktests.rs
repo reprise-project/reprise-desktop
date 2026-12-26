@@ -315,7 +315,7 @@ fn the_console_lock_says_since_when_a_remote_client_holds_the_session() {
     let today = RemoteSince { time: time_text(began), date: None, clients: Vec::new() };
     assert_eq!(said(&h), Some(today.notice()));
     TEST_CLOCK.set(began + 24 * 60 * 60);
-    crate::lockview::clock_ticked(&mut h.state);
+    h.state.clock_moved();
     let yesterday = RemoteSince { date: Some(short_date_text(began)), ..today };
     assert_eq!(said(&h), Some(yesterday.notice()), "a day on, the notice gives the date");
     lock.object.destroy();

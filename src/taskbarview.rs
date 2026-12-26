@@ -640,15 +640,21 @@ impl State {
         Some(r)
     }
 
-    /// The minute timer runs on the monotonic clock, which stood still through the sleep.
-    pub fn clock_resumed(&mut self) {
-        let Some(t) = self.clock_timer.take() else {
-            return;
-        };
-        self.handle.remove(t);
+    /// The wall clock jumped, by a resume or a new time zone: what shows or follows it is read now,
+    /// and the minute timers, whose monotonic clock stood still through the sleep, are set again.
+    pub fn clock_moved(&mut self) {
+        reprisefs::locale::refresh_zone();
+        if let Some(t) = self.clock_timer.take() {
+            self.handle.remove(t);
+            self.arm_clock();
+        }
         self.redraw_taskbars();
+        crate::lockview::clock_ticked(self);
         crate::calendarview::clock_ticked(self);
-        self.arm_clock();
+        self.widgets_clock_moved();
+        crate::nightlight::update(self);
+        crate::darkmode::clock_moved(self);
+        crate::notifyview::config_changed(self);
     }
 
     fn arm_clock(&mut self) {
