@@ -376,9 +376,7 @@ pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
         Login::Done(status) => status,
         Login::Opened(session) => {
             // The session's programs inherit the limit. No module holds the password any more.
-            if let Err(e) = reprisebus::coredump::restore() {
-                log::warn!("the session's programs leave no core dumps: {e}");
-            }
+            let _ = reprisebus::coredump::restore();
             repriseconfine::no_dumps();
             run_session(session, mode, &mut sock)
         }

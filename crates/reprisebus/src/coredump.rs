@@ -20,7 +20,7 @@ pub fn off() {
 }
 
 /// Takes [`off`] back, but leaves a limit that something else set since, as `pam_limits` does.
-/// Async-signal-safe.
+/// Async-signal-safe. Cannot fail, as it stays within the hard limit.
 pub fn restore() -> io::Result<()> {
     let now = getrlimit(Resource::Core);
     if let Some(before) = BEFORE.get()
