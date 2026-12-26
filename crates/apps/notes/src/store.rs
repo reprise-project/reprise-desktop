@@ -3,7 +3,9 @@
 
 use reprisefs::notes::is_text;
 use reprisekit::controls::stickynote::Colour;
+use std::fs::{DirBuilder, Permissions};
 use std::io;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -17,8 +19,13 @@ pub struct Saved {
 }
 
 /// Oldest first. A `.note` without its text is left out; a text without its `.note` is a yellow
-/// note at the default size.
+/// note at the default size. Shuts `dir` to other accounts, as notes hold passwords.
 pub fn load(dir: &Path) -> Vec<Saved> {
+    if let Err(e) = std::fs::set_permissions(dir, Permissions::from_mode(0o700))
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        log::warn!("{} stays open to other accounts: {e}", dir.display());
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -42,9 +49,10 @@ pub fn load(dir: &Path) -> Vec<Saved> {
 
 /// Writes `note`'s two files, each replaced whole.
 pub fn write(dir: &Path, note: &Saved) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let path = dir.join(format!("{}.txt", note.id));
-    reprisefs::ops::write_atomic(&path, note.text.as_bytes())?;
-    reprisefs::ops::write_atomic(
+    reprisefs::ops::write_private(&path, note.text.as_bytes())?;
+    reprisefs::ops::write_private(
         &path.with_extension("note"),
         meta_text(note.colour, note.size).as_bytes(),
     )
@@ -155,6 +163,28 @@ mod tests {
         assert_eq!(meta, "colour = pink\nwidth = 240\nheight = 180\n");
         remove(dir.path(), &notes[0].id);
         assert_eq!(load(dir.path()), notes[1..]);
+    }
+
+    #[test]
+    fn a_note_and_its_folder_are_their_owners_alone_also_when_they_were_open_before() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("notes");
+        let note =
+            Saved { id: "1".into(), text: "PIN".into(), colour: Colour::default(), size: None };
+        let paths = [dir.clone(), dir.join("1.txt"), dir.join("1.note")];
+        let modes = || {
+            let mode = |p: &std::path::PathBuf| p.metadata().unwrap().permissions().mode() & 0o777;
+            paths.each_ref().map(mode)
+        };
+        write(&dir, &note).unwrap();
+        assert_eq!(modes(), [0o700, 0o600, 0o600]);
+        for (p, wide) in paths.iter().zip([0o755, 0o644, 0o644]) {
+            std::fs::set_permissions(p, Permissions::from_mode(wide)).unwrap();
+        }
+        assert_eq!(load(&dir), std::slice::from_ref(&note));
+        assert_eq!(modes(), [0o700, 0o644, 0o644], "at the start");
+        write(&dir, &note).unwrap();
+        assert_eq!(modes(), [0o700, 0o600, 0o600], "at the next save");
     }
 
     #[test]
