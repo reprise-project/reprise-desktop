@@ -1,6 +1,6 @@
 use super::{
-    MAX_SIDE, SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, Svg,
-    parse_xml, svg_over_budget, svg_side,
+    MAX_SIDE, PAST_BUILD, SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS,
+    SVG_MAX_WORK, Svg, parse_xml, sheet_parse_work, svg_over_budget, svg_side,
 };
 use resvg::tiny_skia::{IntRect, Transform};
 use std::fs;
@@ -479,6 +479,57 @@ fn an_svg_whose_cost_does_not_shrink_with_its_size_is_refused() {
         r##"<pattern id="p" width="4000" height="4000" patternUnits="userSpaceOnUse">{SHAPE}</pattern><rect width="16" height="16" fill="url(#p)"/>"##
     ));
     assert_eq!(svg_side(&tile, true, 64, SVG_MAX_WORK), Err("past the render budget"));
+    // Infinity times nothing: a tile endlessly wide and no pixel high, and no curve in endless
+    // dashes.
+    let wide = format!(
+        r##"<pattern id="p" width="3e38" height="1e-3" patternUnits="userSpaceOnUse">{SHAPE}</pattern><path d="M0 0H1V1z" fill="url(#p)"/><path d="{zigzag}"/>"##
+    );
+    let tiny = r##"<path d="M0 0H16" stroke="#000" stroke-dasharray="1e-38 1e-38"/>"##;
+    for body in [&wide, tiny] {
+        let side = svg_side(&budget_tree(body), true, 48, SVG_MAX_WORK);
+        assert_eq!(side, Err("past the render budget"), "{}", &body[..60]);
+    }
+}
+
+#[test]
+fn a_curved_stroke_that_reaches_too_far_is_refused() {
+    // The stroker halves a curve until it fits, which an f32 past a million never tells.
+    let circle = |r: &str| format!(r##"<circle r="{r}" stroke="#000"/>"##);
+    let parsed = |body: &str| Svg::parse(budget_svg(body).as_bytes(), true);
+    assert!(parsed(&circle("1e4")).unwrap().draw(16).is_ok());
+    // usvg outlines a stroke for the bounds of a layer over it.
+    let faded = |inside: &str| format!(r#"<g opacity=".5">{inside}</g>"#);
+    let masks = format!(
+        r##"<mask id="a">{}</mask><mask id="b" mask="url(#a)">{SHAPE}</mask><mask id="c" mask="url(#b)">{SHAPE}</mask><g mask="url(#c)">{SHAPE}</g>"##,
+        faded(&circle("1e12"))
+    );
+    // No curve in endless dashes: beside a path that takes seconds to draw.
+    let zigzag = format!(r#"<path d="M0 0{}"/>"#, "L16 16L0 16L16 0L0 0".repeat(40_000));
+    let dashed =
+        r##"<path d="M0 0H16" stroke="#000" stroke-dasharray="1e-38" visibility="hidden"/>"##;
+    for body in [
+        circle("1e12"),
+        faded(&circle("1e12")),
+        circle("1e5").repeat(200),
+        masks,
+        format!("{dashed}{zigzag}"),
+    ] {
+        let why = parsed(&body).err().map(|e| e.contains(PAST_BUILD));
+        assert_eq!(why, Some(true), "{body:.80}");
+    }
+    let picture = |body: &str| {
+        let href = data_url("image/svg+xml", budget_svg(body).as_bytes());
+        format!(r#"<image width="16" height="16" href="{href}"/>"#)
+    };
+    let enlarged = format!(r#"<g transform="scale(1e6)">{}</g>"#, circle("16"));
+    for body in [enlarged, format!("{}{zigzag}", picture(dashed))] {
+        let why = parsed(&body).unwrap().draw(16).err();
+        assert!(why.is_some_and(|e| e.contains("past the render budget")), "{body:.80}");
+    }
+
+    let beside = format!("{SHAPE}{}", picture(&circle("1e5").repeat(200)));
+    let c = drawn(budget_svg(&beside).as_bytes(), 16, true).expect("the icon draws without it");
+    assert_eq!(c.get(8, 8), 0xFFFF_0000);
 }
 
 /// A shadow over a region four times the icon's size each way, as a flag theme draws one.
@@ -1231,7 +1282,7 @@ fn an_svg_whose_pictures_build_past_the_budget_together_draws_the_last_blank() {
 fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
     // Each would become a tree of hundreds of thousands of nodes, in a second or more.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
-    let why = Some("too many elements once uses and references expand");
+    let why = Some(PAST_BUILD);
     let mut uses = String::from(r##"<rect id="g0" width="1" height="1"/>"##);
     for i in 1..=5 {
         let copies = format!(r##"<use xlink:href="#g{}"/>"##, i - 1).repeat(10);
@@ -1269,13 +1320,167 @@ fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
         r##"<linearGradient id="g"><stop offset="0"/></linearGradient><path d="M0 0{vertices}" style="fill:url(#g);marker:none"/>"##
     );
     assert_eq!(refused(&filled), None);
+    let marker = format!(r##"<marker id="m">{}</marker>"##, SHAPE.repeat(1_000));
+    let marks = r##"stroke="#000" marker-mid="url(#m)" marker-end="url(#m)""##;
+    for shape in [
+        format!(r#"<path d="M0 0{}" {marks}/>"#, ".1".repeat(50_000)),
+        format!(r#"<line x2="9" {marks}/>"#).repeat(3_000),
+        format!(r#"<rect width="9" height="9" rx="1" {marks}/>"#).repeat(500),
+    ] {
+        assert_eq!(refused(&format!("{marker}{shape}")), why, "{shape:.60}");
+    }
+
+    // An arc becomes more curves the larger its radius is: one can fill the decoder's memory.
+    let arc = |r: &str| format!(r#"<path d="M0 0A{r} {r} 0 1 0 {r} {r}"/>"#);
+    let circles = |r: &str| format!(r#"<circle r="{r}"/>"#).repeat(1_000);
+    let ellipses = r#"<ellipse rx="99%" ry="99%"/>"#.repeat(1_000);
+    let nested = |open: &str, inside: &str, close: &str| {
+        format!("{}{inside}{}", open.repeat(10), close.repeat(10))
+    };
+    for body in [
+        arc("1e60"),
+        arc(&"9".repeat(60)),
+        circles("1e30"),
+        format!(r#"<svg viewBox="0 0 1e18 1e18">{}</svg>"#, circles("1e14%")),
+        nested(r#"<g font-size="999em">"#, &circles("9em"), "</g>"),
+        nested(r#"<svg width="99999%" height="99999%">"#, &ellipses, "</svg>"),
+        r#"<rect width="1e30" height="1e30" rx="1e30"/>"#.repeat(1_000),
+    ] {
+        assert_eq!(refused(&body), why, "{body:.60}");
+    }
+    assert_eq!(refused(&(arc("99").repeat(1_000) + &circles("50%"))), None);
+}
+
+#[test]
+fn an_svg_whose_text_costs_past_the_budget_is_refused_before_usvg_reads_it() {
+    let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
+    let sheet = |css: &str, body: &str| format!("<style>{css}</style>{body}");
+    let nested = format!("{}{}", "<g>".repeat(40), "</g>".repeat(40));
+    let groups = "<g/>".repeat(2_000);
+    let lines = r##"<path d="M0 0H9" stroke="#000"/>"##.repeat(1_000);
+    let defined = |content: &str| format!("<defs>{content}</defs>");
+    let uses = r##"<use xlink:href="#x"/>"##.repeat(1_000);
+    let numbered =
+        |name: &str, n: usize| -> String { (0..n).map(|i| format!("{name}{i}='' ")).collect() };
+    let dashes = "9 ".repeat(50_000);
+    let blurs = "blur(0)".repeat(200);
+    let declarations = "a:b;".repeat(50_000);
+    let comments = "<!---->".repeat(100_000);
+    let floods = "<feFlood/>".repeat(1_000);
+    let copied = format!(r#"<g id="x">{comments}</g>"#) + &uses.repeat(8);
+    let letters = "a".repeat(900_000);
+    let spaces = " ".repeat(700_000);
+    let fills = "url(#x)".repeat(6_000);
+    for (what, body) in [
+        ("comments in each copy", copied),
+        ("text in each copy", defined(&format!(r#"<text id="x">{letters}</text>"#)) + &uses),
+        (
+            "text of a definition in each copy",
+            format!(r#"<g id="x"><mask><text>{letters}</text></mask></g>{uses}"#),
+        ),
+        (
+            "spaces before each part of a text",
+            format!(
+                r#"<text><tspan xml:space="preserve">{spaces}x</tspan>{}</text>"#,
+                " <tspan> </tspan>".repeat(15_000)
+            ),
+        ),
+        (
+            "a path read for each reference past the budget",
+            format!(
+                r#"<svg fill="{fills}"><g style="{}"/><path id="x" d="{}"/></svg>"#,
+                ":".repeat(11_000),
+                "1 ".repeat(250_000)
+            ),
+        ),
+        (
+            "a long style above many elements",
+            format!(r#"<g style="fill{spaces}">{}</g>"#, "<g/>".repeat(18_000)),
+        ),
+        (
+            "ancestors for each combinator",
+            sheet(&format!("a{}{{fill:red}}", " *".repeat(20)), &nested),
+        ),
+        ("declarations on each element", sheet(&format!("*{{{}}}", "x:y;".repeat(800)), &groups)),
+        ("places a sheet does not read", sheet(&"a{!}".repeat(20_000), "")),
+        (
+            "a long value on each element",
+            sheet(&format!("*{{stroke-dasharray:{}}}", &dashes[..7_000]), &lines),
+        ),
+        (
+            "classes for each rule",
+            sheet(
+                &format!("{}.z{{fill:red}}", ".z,".repeat(500)),
+                &format!(r#"<g class="{}"/>"#, "a ".repeat(100_000)),
+            ),
+        ),
+        (
+            "values for each rule",
+            sheet(
+                &format!("{}*{{fill:red}}", "[id~='z'],".repeat(500)),
+                &format!(r#"<g id="{}"/>"#, "a ".repeat(100_000)),
+            ),
+        ),
+        (
+            "nodes before an element",
+            sheet(&format!("{}g{{fill:red}}", "*+*,".repeat(500)), &format!("<g/>{comments}<g/>")),
+        ),
+        (
+            "a long value in each copy",
+            defined(&format!(r#"<g id="x" transform="{}"/>"#, "scale(1)".repeat(5_000))) + &uses,
+        ),
+        ("a long style", format!(r#"<g style="{declarations}"/>"#)),
+        ("a long style in a definition", defined(&format!(r#"<g style="{declarations}"/>"#))),
+        ("dashes in each child", format!(r#"<g stroke-dasharray="{dashes}">{lines}</g>"#)),
+        (
+            "dashes in each copy",
+            format!(
+                r##"<g id="y">{lines}</g><g stroke-dasharray="{dashes}"><use xlink:href="#y"/></g>"##
+            ),
+        ),
+        ("filter functions", format!(r#"<g filter="{blurs}"/>"#).repeat(200)),
+        ("filter functions in a sheet", sheet(&format!("*{{filter:{blurs}}}"), &groups[..800])),
+        (
+            "a filter each child inherits",
+            format!(
+                r##"<filter id="f">{floods}</filter><g filter="url(#f)">{}</g>"##,
+                r#"<g filter="inherit"/>"#.repeat(100)
+            ),
+        ),
+        ("many of one id", r#"<g id="a"/>"#.repeat(17) + r##"<g fill="url(#a)"/>"##),
+        (
+            "attributes in each copy",
+            defined(&format!(r#"<g id="x" {}/>"#, numbered("a", 3_000))) + &uses,
+        ),
+    ] {
+        let start = thread_time();
+        assert!(refused(&body).is_some(), "{what}");
+        assert!(thread_time() - start < 2e9, "{what}: past the decoder's deadline");
+    }
+    let spaces = format!(
+        "<g {}>{}</g>",
+        numbered("xmlns:a", 2_000).replace("''", "'b'"),
+        r#"<g xmlns:b="b"/>"#.repeat(9_000)
+    );
+    for body in [format!("<g {}/>", numbered("a", 9_000)), spaces] {
+        assert_eq!(refused(&body), Some("too many attributes or namespaces"), "{body:.40}");
+    }
+    // Before simplecss copies the declarations for each selector.
+    let copied = format!("{}*{{{}}}", "*,".repeat(1_000), "a:b;".repeat(1_000));
+    assert!(sheet_parse_work(&[copied]).is_infinite());
+
+    let classes: String =
+        (0..100).map(|i| format!(".a{i}{{fill:#123456;stroke:none;stroke-width:2}}")).collect();
+    let shapes: String =
+        (0..500).map(|i| format!(r#"<path class="a{}" d="M0 0H9V9z"/>"#, i % 100)).collect();
+    assert_eq!(refused(&sheet(&classes, &shapes)), None);
 }
 
 #[test]
 fn a_chain_of_markers_is_refused_however_its_names_are_written() {
     // usvg converts a marker once per vertex it is drawn at: 14 of 20 vertices make 18^14 parts.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
-    let why = Some("too many elements once uses and references expand");
+    let why = Some(PAST_BUILD);
     let d = format!("M0 0{}", "L1 1".repeat(19));
     let chain = |marker: &dyn Fn(usize) -> String, uses: &dyn Fn(usize) -> String| {
         let mut body = format!(r#"<marker id="m0"><path d="{d}"/></marker>"#);
@@ -1301,7 +1506,7 @@ fn a_chain_of_markers_is_refused_however_its_names_are_written() {
 fn an_svg_whose_pictures_name_nested_groups_is_refused_before_usvg_builds_it() {
     // usvg searches each element an `<feImage>` names for loops: here 4000 rects 60 times.
     let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
-    let why = Some("too many elements once uses and references expand");
+    let why = Some(PAST_BUILD);
     let rects = r#"<rect width="1" height="1"/>"#.repeat(4_000);
     let groups = |n: usize, inside: &str| {
         let open: String = (0..n).map(|i| format!(r#"<g id="g{i}">"#)).collect();
@@ -1585,10 +1790,7 @@ fn a_marker_too_deep_to_price_on_a_shape_without_vertices_is_refused() {
     let body = format!(
         r##"<marker id="m">{deep}</marker><rect width="1" height="1" marker-start="url(#m)"/>"##
     );
-    assert_eq!(
-        parse_xml(&budget_svg(&body), SVG_MAX_WORK).err(),
-        Some("too many elements once uses and references expand")
-    );
+    assert_eq!(parse_xml(&budget_svg(&body), SVG_MAX_WORK).err(), Some(PAST_BUILD));
 }
 
 #[test]
