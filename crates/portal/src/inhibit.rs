@@ -7,6 +7,7 @@
 //! what it asked for fails and holds nothing.
 
 use crate::shares;
+use crate::trusted::request_sender;
 use reprisebus::PROPERTIES;
 use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
@@ -33,6 +34,10 @@ const SESSION_ENDING: u32 = 3;
 /// So the frontend has the monitor session in hand before its first `StateChanged` comes.
 const FIRST_STATE_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 const REASON_CHARS: usize = 63;
+/// The holds of one app: each one against sleep keeps a descriptor open.
+const HELD_PER_APP: usize = 32;
+/// The holds of all apps, far under the 1024 descriptors a user service gets.
+const HELD_MAX: usize = 256;
 /// The most logout holds of one app (one process, for an app with no app id) a session end is
 /// told of.
 const LOGOUT_PER_APP: usize = 8;
@@ -48,6 +53,8 @@ const MONITORS_BACK: std::time::Duration = std::time::Duration::from_millis(500)
 #[derive(Default)]
 struct Held {
     owner: String,
+    /// Whose share of [`HELD_PER_APP`] this is ([`crate::trusted::share_of`]).
+    app: String,
     idle: bool,
     sleep: Option<OwnedFd>,
     /// App id, reason and the app's pid (0 when the bus can't say).
@@ -391,11 +398,21 @@ impl Inhibit {
         }
         let owner = crate::sender(&hdr);
         let key = handle.to_string();
+        let app = crate::trusted::share_of(&app_id, &key);
         // The Request is served before anything is awaited: the frontend hands the app its
         // handle first, and a Close it passes on meanwhile takes this entry out, so what is
         // taken below is given back.
-        let pending = Held { owner: owner.clone(), ..Held::default() };
-        let old = self.shared.held.lock().unwrap().insert(key.clone(), pending);
+        let pending = Held { owner: owner.clone(), app: app.clone(), ..Held::default() };
+        let old = {
+            let mut held = self.shared.held.lock().unwrap();
+            let of_app = held.values().filter(|h| h.app == app).count();
+            if of_app >= HELD_PER_APP || held.len() >= HELD_MAX {
+                let all = held.len();
+                log::warn!("Inhibit for {who:?} refused: it holds {of_app}, all apps {all}");
+                return Err(zbus::fdo::Error::LimitsExceeded("too many inhibitions".into()));
+            }
+            held.insert(key.clone(), pending)
+        };
         if let Some(old) = old {
             self.shared.release(conn, old).await;
         }
@@ -405,7 +422,7 @@ impl Inhibit {
             return Err(e.into());
         }
         let held = match take(&self.shared, conn, &handle, &app_id, flags, &reason).await {
-            Ok(held) => Held { owner: owner.clone(), ..held },
+            Ok(held) => Held { owner: owner.clone(), app, ..held },
             Err(e) => {
                 self.shared.held.lock().unwrap().remove(&key);
                 let _ = server.remove::<InhibitRequest, _>(&handle).await;
@@ -760,15 +777,6 @@ async fn follow_hint(
     }
 }
 
-/// The unique name of the app a request `handle` was made for: the frontend names a request
-/// `/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, SENDER the app's unique name without
-/// its colon and with `_` for each dot.
-fn request_sender(handle: &str) -> Option<String> {
-    let sender = handle.strip_prefix(crate::REQUEST_PREFIX)?.split('/').next()?;
-    let unique = !sender.is_empty() && sender.bytes().all(|b| b.is_ascii_digit() || b == b'_');
-    unique.then(|| format!(":{}", sender.replace('_', ".")))
-}
-
 /// The pid of the app whose request `handle` is, 0 when the bus can't say.
 async fn app_pid(conn: &zbus::Connection, handle: &ObjectPath<'_>) -> u32 {
     match request_sender(handle.as_str()) {
@@ -929,6 +937,7 @@ impl Monitor {
 mod tests {
     use super::*;
     use crate::lockmode::tests::{Bus, bus, connect};
+    use crate::tests::{call_portal, close_request, portal_with};
     use reprisebus::testbus::Compositor;
     use reprisebus::view::View;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1008,18 +1017,6 @@ mod tests {
     }
 
     #[test]
-    fn a_requests_app_is_the_unique_name_its_handle_names() {
-        let sender = |h: &str| request_sender(h);
-        assert_eq!(
-            sender("/org/freedesktop/portal/desktop/request/1_234/reprise_0").as_deref(),
-            Some(":1.234")
-        );
-        assert_eq!(sender("/org/freedesktop/portal/desktop/request/x_1/t"), None);
-        assert_eq!(sender("/org/freedesktop/portal/desktop/request//t"), None);
-        assert_eq!(sender("/org/freedesktop/portal/desktop/session/1_2/t"), None);
-    }
-
-    #[test]
     fn the_lock_is_known_only_once_a_source_answers_and_the_compositor_wins() {
         let s = |desktop, hint| LockSources { desktop, hint };
         assert!(!s(None, None).known_locked());
@@ -1073,55 +1070,82 @@ mod tests {
         }
     }
 
+    /// (client, portal) of `portal_with`, and what the portal holds.
+    async fn portal_of(bus: &Bus) -> (zbus::Connection, zbus::Connection, Shared) {
+        let shared = super::shared();
+        let inhibit = |frontend| Inhibit { shared: shared.clone(), frontend };
+        let (client, portal) = portal_with(bus, inhibit).await;
+        (client, portal, shared)
+    }
+
+    async fn asks(
+        client: &zbus::Connection,
+        portal: &zbus::Connection,
+        handle: &str,
+        app: &str,
+        flags: u32,
+        reason: &str,
+    ) -> zbus::Result<()> {
+        let options = HashMap::from([("reason", Variant::from(reason))]);
+        let body = (ObjectPath::try_from(handle).unwrap(), app, "", flags, options);
+        call_portal(client, portal, "Inhibit", "Inhibit", &body).await.map(drop)
+    }
+
+    #[test]
+    fn an_app_past_its_share_is_refused_while_others_still_hold() {
+        let bus = bus();
+        zbus::block_on(async {
+            let (client, portal, shared) = portal_of(&bus).await;
+            let handle = |sender: &str, n: usize| format!("{}{sender}/t{n}", crate::REQUEST_PREFIX);
+            let ask = async |sender: &str, n: usize, app: &str| {
+                asks(&client, &portal, &handle(sender, n), app, FLAG_LOGOUT, "").await
+            };
+            const APP: &str = "org.example.Flood";
+            // The app's connections share one count; a program without an app id has one for each.
+            for (sender, app, refused_too) in [("1_1", APP, Some("1_2")), ("1_3", "", None)] {
+                for n in 0..HELD_PER_APP {
+                    ask(sender, n, app).await.unwrap();
+                }
+                for sender in std::iter::once(sender).chain(refused_too) {
+                    let refused = ask(sender, HELD_PER_APP, app).await.unwrap_err();
+                    let refused = zbus::fdo::Error::from(refused);
+                    assert!(matches!(refused, zbus::fdo::Error::LimitsExceeded(_)), "{refused}");
+                }
+                close_request(&client, &portal, &handle(sender, 0)).await.unwrap();
+                ask(sender, HELD_PER_APP, app).await.unwrap();
+            }
+            for n in 2 * HELD_PER_APP..HELD_MAX {
+                ask("1_4", n, &format!("org.example.App{}", n / HELD_PER_APP)).await.unwrap();
+            }
+            assert!(ask("1_5", 0, "").await.is_err(), "all apps together");
+            assert_eq!(shared.held.lock().unwrap().len(), HELD_MAX);
+        });
+    }
+
     #[test]
     fn an_inhibition_whose_frontend_left_meanwhile_is_let_go() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
-            let frontend = crate::Frontend::default();
+            let shared = super::shared();
+            let mut leaving = None;
+            let (client, portal) = portal_with(&bus, |frontend| {
+                leaving = Some(frontend.clone());
+                Inhibit { shared: shared.clone(), frontend }
+            })
+            .await;
             let _saver = zbus::connection::Builder::address(bus.1.as_str())
                 .name(SCREENSAVER)
                 .serve_at(
                     SCREENSAVER_PATH,
-                    FakeSaver {
-                        calls: calls.clone(),
-                        leaving: Some(frontend.clone()),
-                        refuses: Default::default(),
-                    },
+                    FakeSaver { calls: calls.clone(), leaving, refuses: Default::default() },
                 )
                 .build()
                 .await
                 .unwrap();
-            let shared = super::shared();
-            let client = crate::lockmode::tests::connect(&bus).await;
-            frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Inhibit { shared: shared.clone(), frontend: frontend.clone() },
-                )
-                .build()
-                .await
-                .unwrap();
-            let _ = frontend.conn.set(portal.clone());
-            let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
-            options.insert("reason", Variant::from("Playing"));
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
-            let call = client
-                .call_method(
-                    Some(portal.unique_name().unwrap().as_str()),
-                    crate::PATH,
-                    Some("org.freedesktop.impl.portal.Inhibit"),
-                    "Inhibit",
-                    &(
-                        ObjectPath::try_from(handle).unwrap(),
-                        "org.example.Player",
-                        "",
-                        FLAG_IDLE,
-                        options,
-                    ),
-                )
-                .await;
+            let call =
+                asks(&client, &portal, handle, "org.example.Player", FLAG_IDLE, "Playing").await;
             assert!(call.is_err(), "the call fails once its frontend is gone");
             assert!(shared.held.lock().unwrap().is_empty());
             let served = portal.object_server().interface::<_, InhibitRequest>(handle).await;
@@ -1138,9 +1162,6 @@ mod tests {
             );
         });
     }
-
-    const IMPL: &str = "org.freedesktop.impl.portal.Inhibit";
-    const IMPL_REQUEST: &str = "org.freedesktop.impl.portal.Request";
 
     /// A ScreenSaver that answers each call only once the test sends on its gate.
     struct GatedSaver {
@@ -1174,36 +1195,13 @@ mod tests {
             let gated = GatedSaver { calls: calls.clone(), gate };
             reprisebus::testbus::serve(&saver, SCREENSAVER_PATH, gated).await;
             saver.request_name(SCREENSAVER).await.unwrap();
-            let shared = super::shared();
-            let frontend = crate::Frontend::default();
-            let client = connect(&bus).await;
-            frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = connect(&bus).await;
-            let inhibit = Inhibit { shared: shared.clone(), frontend: frontend.clone() };
-            reprisebus::testbus::serve(&portal, crate::PATH, inhibit).await;
-            let _ = frontend.conn.set(portal.clone());
-            let dest = portal.unique_name().unwrap().to_string();
+            let (client, portal, shared) = portal_of(&bus).await;
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
-            let options = HashMap::from([("reason", Variant::from("Dear diary"))]);
             let asked = zruntime::spawn({
-                let (client, dest) = (client.clone(), dest.clone());
+                let (client, portal) = (client.clone(), portal.clone());
+                let flags = FLAG_LOGOUT | FLAG_IDLE;
                 async move {
-                    let body = (
-                        ObjectPath::try_from(handle).unwrap(),
-                        "reprise-explorer",
-                        "",
-                        FLAG_LOGOUT | FLAG_IDLE,
-                        options,
-                    );
-                    (client.call_method(
-                        Some(dest.as_str()),
-                        crate::PATH,
-                        Some(IMPL),
-                        "Inhibit",
-                        &body,
-                    ))
-                    .await
-                    .map(drop)
+                    asks(&client, &portal, handle, "reprise-explorer", flags, "Dear diary").await
                 }
             });
             for _ in 0..500 {
@@ -1217,10 +1215,7 @@ mod tests {
             let said = |s: &str| logged.iter().any(|l| l.contains(s));
             assert!(said("Inhibit /org/freedesktop/portal/desktop/request/1_1/a"));
             assert!(!said("Dear diary"), "the reason may quote an unsaved text");
-            let closed = client
-                .call_method(Some(dest.as_str()), handle, Some(IMPL_REQUEST), "Close", &())
-                .await;
-            assert!(closed.is_ok(), "the Close is answered: {closed:?}");
+            close_request(&client, &portal, handle).await.unwrap();
             open.send(()).await.unwrap();
             let _ = asked.await;
             assert!(shared.logout_holders().is_empty(), "no logout inhibitor");
@@ -1254,20 +1249,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let shared = super::shared();
-            let client = crate::lockmode::tests::connect(&bus).await;
-            let frontend = crate::Frontend::default();
-            frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Inhibit { shared: shared.clone(), frontend: frontend.clone() },
-                )
-                .build()
-                .await
-                .unwrap();
-            let _ = frontend.conn.set(portal.clone());
-            let dest = portal.unique_name().unwrap().to_string();
+            let (client, portal, shared) = portal_of(&bus).await;
             let handles = [
                 "/org/freedesktop/portal/desktop/request/1_1/a",
                 "/org/freedesktop/portal/desktop/request/1_1/b",
@@ -1275,41 +1257,11 @@ mod tests {
             for (handle, refused) in [(handles[0], true), (handles[0], false), (handles[1], false)]
             {
                 refuses.store(refused, Ordering::SeqCst);
-                let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
-                options.insert("reason", Variant::from("Playing"));
-                let answer = client
-                    .call_method(
-                        Some(dest.as_str()),
-                        crate::PATH,
-                        Some("org.freedesktop.impl.portal.Inhibit"),
-                        "Inhibit",
-                        &(
-                            ObjectPath::try_from(handle).unwrap(),
-                            "org.example.Player",
-                            "",
-                            FLAG_IDLE,
-                            options,
-                        ),
-                    )
-                    .await;
+                let app = "org.example.Player";
+                let answer = asks(&client, &portal, handle, app, FLAG_IDLE, "Playing").await;
                 assert_eq!(answer.is_err(), refused, "{answer:?}");
             }
-            let close = |handle: &'static str| {
-                let (client, dest) = (client.clone(), dest.clone());
-                async move {
-                    client
-                        .call_method(
-                            Some(dest.as_str()),
-                            handle,
-                            Some("org.freedesktop.impl.portal.Request"),
-                            "Close",
-                            &(),
-                        )
-                        .await
-                        .unwrap();
-                }
-            };
-            close(handles[0]).await;
+            close_request(&client, &portal, handles[0]).await.unwrap();
             assert!(shared.take_idle(&portal, "probe", "").await.is_ok());
             shared.release(&portal, Held { idle: true, ..Held::default() }).await;
             assert_eq!(
@@ -1317,7 +1269,7 @@ mod tests {
                 ["inhibit org.example.Player Playing"],
                 "one cookie for both, kept while the second holds"
             );
-            close(handles[1]).await;
+            close_request(&client, &portal, handles[1]).await.unwrap();
             assert!(shared.take_idle(&portal, "probe", "").await.is_ok());
             assert!(shared.held.lock().unwrap().is_empty());
             assert_eq!(
@@ -1736,44 +1688,17 @@ mod tests {
     fn a_logout_inhibitor_is_listed_with_the_process_of_the_app_its_request_names() {
         let bus = bus();
         zbus::block_on(async {
-            let shared = super::shared();
-            let client = connect(&bus).await;
-            let frontend = crate::Frontend::default();
-            frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Inhibit { shared: shared.clone(), frontend: frontend.clone() },
-                )
-                .serve_at(
-                    crate::PATH,
-                    SessionEnd { shared: shared.clone(), compositor: std::process::id() },
-                )
-                .build()
-                .await
-                .unwrap();
-            let _ = frontend.conn.set(portal.clone());
+            let (client, portal, shared) = portal_of(&bus).await;
+            let compositor = std::process::id();
+            let end = SessionEnd { shared, compositor };
+            reprisebus::testbus::serve(&portal, crate::PATH, end).await;
             let app = connect(&bus).await;
             let sender = app.unique_name().unwrap().trim_start_matches(':').replace('.', "_");
             let request = format!("/org/freedesktop/portal/desktop/request/{sender}/t");
-            let options = HashMap::from([("reason", Variant::from("Copying files"))]);
-            let to = portal.unique_name().map(|n| n.as_str());
-            client
-                .call_method(
-                    to,
-                    crate::PATH,
-                    Some("org.freedesktop.impl.portal.Inhibit"),
-                    "Inhibit",
-                    &(
-                        ObjectPath::try_from(request.as_str()).unwrap(),
-                        "reprise-explorer",
-                        "",
-                        FLAG_LOGOUT,
-                        options,
-                    ),
-                )
+            asks(&client, &portal, &request, "reprise-explorer", FLAG_LOGOUT, "Copying files")
                 .await
                 .unwrap();
+            let to = portal.unique_name().map(|n| n.as_str());
             let held: Vec<(String, String, u32)> = connect(&bus)
                 .await
                 .call_method(to, crate::PATH, Some("org.reprise.SessionEnd"), "Query", &(false,))
