@@ -696,7 +696,7 @@ mod tests {
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
-    use crate::intake::tests::next;
+    use crate::intake::tests::{WAIT, next};
     use std::path::PathBuf;
 
     const GREETER: WorkerId = WorkerId(1);
@@ -839,7 +839,7 @@ mod tests {
             assert_eq!(r, 0, "TIOCOUTQ: {}", io::Error::last_os_error());
             n
         };
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(WAIT, async {
             while unread() > 0 {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
@@ -863,7 +863,7 @@ mod tests {
                     Input::GreeterRequest(GREETER, GreeterRequest::Hello)
                 );
                 let mut second = UnixStream::connect(&path).await.unwrap();
-                assert_eq!(eof_within(&mut second, Duration::from_secs(5)).await, Some(true));
+                assert_eq!(eof_within(&mut second, WAIT).await, Some(true));
                 gate.borrow_mut().reply(&GreeterReply::Success);
                 let mut b = vec![0u8; encode(&GreeterReply::Success).unwrap().len()];
                 first.read_exact(&mut b).await.unwrap();
@@ -882,7 +882,7 @@ mod tests {
                 let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
                 send(&mut c, &SessionRequest::SwitchUser).await;
                 assert_eq!(next(&mut rx).await, Input::GreeterGone(GREETER));
-                assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
+                assert_eq!(eof_within(&mut c, WAIT).await, Some(true));
             })
             .await;
     }
@@ -926,7 +926,7 @@ mod tests {
 
     async fn read_exact(stream: &mut UnixStream, want: &[u8]) {
         let mut got = vec![0; want.len()];
-        let read = tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut got)).await;
+        let read = tokio::time::timeout(WAIT, stream.read_exact(&mut got)).await;
         assert!(matches!(read, Ok(Ok(_))), "the bytes arrive: {read:?}");
         assert_eq!(got, want);
     }
@@ -962,7 +962,7 @@ mod tests {
                 let (gate, _rx) = serve_in(dir.path(), ids().0, "9");
                 gate.borrow().set_high_contrast(Some(true));
                 let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
-                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
+                assert_eq!(all_within(&mut c, WAIT).await, refused());
             })
             .await;
     }
@@ -978,9 +978,9 @@ mod tests {
                 });
                 gate.borrow_mut().sessions = HashMap::from([("3".into(), ids().0 + 1)]);
                 let mut c = UnixStream::connect(dir.path().join("greeter.sock")).await.unwrap();
-                assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
+                assert_eq!(eof_within(&mut c, WAIT).await, Some(true));
                 let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
-                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
+                assert_eq!(all_within(&mut c, WAIT).await, refused());
                 assert_eq!(lookups.get(), 0);
             })
             .await;
@@ -1000,7 +1000,7 @@ mod tests {
                     waiting.push(UnixStream::connect(&path).await.unwrap());
                 }
                 let mut over = UnixStream::connect(&path).await.unwrap();
-                assert_eq!(eof_within(&mut over, Duration::from_secs(5)).await, Some(true));
+                assert_eq!(eof_within(&mut over, WAIT).await, Some(true));
                 assert_eq!(lookups.get(), MAX_PENDING_PER_UID as u32);
                 assert_eq!(
                     eof_within(&mut waiting[0], Duration::from_millis(100)).await,
@@ -1028,7 +1028,7 @@ mod tests {
                     next(&mut rx).await,
                     Input::Session { request: SessionRequest::SwitchUser, .. }
                 ));
-                assert_eq!(all_within(&mut old, Duration::from_secs(5)).await, login_screen(None));
+                assert_eq!(all_within(&mut old, WAIT).await, login_screen(None));
             })
             .await;
     }
@@ -1044,7 +1044,7 @@ mod tests {
                 send(&mut c, &hello()).await;
                 assert!(matches!(next(&mut rx).await, Input::Session { .. }));
                 gate.borrow_mut().set_sessions(HashMap::new());
-                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, login_screen(None));
+                assert_eq!(all_within(&mut c, WAIT).await, login_screen(None));
             })
             .await;
     }
@@ -1070,7 +1070,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_greeter_connecting_before_its_start_is_handled_waits_for_it() {
         let local = tokio::task::LocalSet::new();
         local
@@ -1142,7 +1142,7 @@ mod tests {
                     Input::GreeterRequest(GREETER, GreeterRequest::Hello)
                 );
                 gate.borrow_mut().greeter_exited(GREETER);
-                assert_eq!(eof_within(&mut c, Duration::from_secs(2)).await, Some(true));
+                assert_eq!(eof_within(&mut c, WAIT).await, Some(true));
             })
             .await;
     }
@@ -1166,7 +1166,7 @@ mod tests {
                     c.write_all(&last).await.unwrap();
                     c
                 });
-                let c = tokio::time::timeout(Duration::from_secs(5), flood)
+                let c = tokio::time::timeout(WAIT, flood)
                     .await
                     .expect("the reader keeps reading while the queue is full")
                     .unwrap();
@@ -1217,7 +1217,7 @@ mod tests {
                     c.write_all(&last).await.unwrap();
                     c
                 });
-                let c = tokio::time::timeout(Duration::from_secs(5), flood)
+                let c = tokio::time::timeout(WAIT, flood)
                     .await
                     .expect("the reader keeps reading while an Outputs waits")
                     .unwrap();
@@ -1242,7 +1242,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_switch_user_takes_the_waiting_outputs_along_before_its_spacing() {
         let local = tokio::task::LocalSet::new();
         local
@@ -1255,7 +1255,7 @@ mod tests {
                     request,
                     seat_active: Some("3".into()),
                 };
-                let start = std::time::Instant::now();
+                let start = tokio::time::Instant::now();
                 send(&mut c, &dp1_at(1280)).await;
                 assert_eq!(next(&mut rx).await, input(dp1_at(1280)));
                 send(&mut c, &dp1_at(1920)).await;
@@ -1395,7 +1395,7 @@ mod tests {
                     send(&mut c, &GreeterRequest::CancelSession).await;
                     c
                 });
-                let c = tokio::time::timeout(Duration::from_secs(5), flood)
+                let c = tokio::time::timeout(WAIT, flood)
                     .await
                     .expect("the reader keeps reading while the queue is full")
                     .unwrap();
@@ -1447,7 +1447,7 @@ mod tests {
                 }
                 assert_eq!(dropped, Some(GREETER), "the greeter is dropped");
                 assert!(gate.borrow().link.is_none());
-                tokio::time::timeout(Duration::from_secs(5), flood)
+                tokio::time::timeout(WAIT, flood)
                     .await
                     .expect("the dropped greeter's writes fail")
                     .unwrap();

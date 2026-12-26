@@ -225,10 +225,8 @@ mod tests {
 
     use super::*;
     use crate::intake::tests::{
-        assert_closed, hand_over, next, nothing_within, own_uid, watched_pipe,
+        WAIT, assert_closed, hand_over, next, nothing_within, own_uid, watched_pipe,
     };
-
-    const WAIT: Duration = Duration::from_secs(5);
 
     fn own_gid() -> u32 {
         // SAFETY: getgid has no preconditions.

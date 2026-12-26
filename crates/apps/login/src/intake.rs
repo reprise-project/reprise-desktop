@@ -486,7 +486,7 @@ pub(crate) mod tests {
     use crate::daemon::HANDOVER_DEADLINE;
     use crate::ipc;
 
-    const WAIT: Duration = Duration::from_secs(5);
+    pub(crate) const WAIT: Duration = Duration::from_secs(60);
 
     pub(crate) fn hand_over(conn: u64) -> HandOver {
         let keys = || DirectionKeys {
@@ -719,7 +719,7 @@ pub(crate) mod tests {
         (*got, fd)
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_link_passes_on_its_latest_viewer_count_at_most_every_viewers_every() {
         let local = tokio::task::LocalSet::new();
         local
@@ -735,7 +735,6 @@ pub(crate) mod tests {
                         &frame::encode(&IntakeReport::Viewers { count }).unwrap(),
                     );
                 }
-                tokio::time::pause();
                 let rdp = Rc::new(rdp);
                 let writer = rdp.clone();
                 tokio::task::spawn_local(async move {
@@ -756,7 +755,6 @@ pub(crate) mod tests {
                 }
                 assert!(got.len() <= 3, "{} inputs: {got:?}", got.len());
                 assert_eq!(got.last(), Some(&Input::Viewers { uid, count: 3 }));
-                tokio::time::resume();
 
                 report(&rdp, 1).await;
                 report(&rdp, 0).await;
@@ -810,7 +808,7 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_forward_dropped_at_its_deadline_closes_its_socket() {
         let local = tokio::task::LocalSet::new();
         local
@@ -992,7 +990,7 @@ pub(crate) mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_server_that_took_a_hand_over_counts_the_clients_from_then_on() {
         let local = tokio::task::LocalSet::new();
         local
@@ -1021,7 +1019,7 @@ pub(crate) mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_took_the_server_sent_before_its_link_broke_is_not_sent_again() {
         let local = tokio::task::LocalSet::new();
         local

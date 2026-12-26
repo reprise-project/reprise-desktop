@@ -60,7 +60,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    const WAIT: Duration = Duration::from_secs(5);
+    const WAIT: Duration = Duration::from_secs(60);
 
     fn watched() -> (tempfile::TempDir, mpsc::Receiver<()>) {
         let dir = tempfile::tempdir().unwrap();

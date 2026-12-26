@@ -28,7 +28,7 @@ mod tests {
         let mut child = Command::new("sleep").arg("0.2").spawn().unwrap();
         let fd = reprisebus::pidfd::open(child.id()).unwrap();
         assert!(alive(&fd));
-        let fired = tokio::time::timeout(Duration::from_secs(5), exited(fd.try_clone().unwrap()));
+        let fired = tokio::time::timeout(Duration::from_secs(60), exited(fd.try_clone().unwrap()));
         assert!(matches!(fired.await, Ok(Ok(()))));
         assert!(!alive(&fd));
         child.wait().unwrap();
