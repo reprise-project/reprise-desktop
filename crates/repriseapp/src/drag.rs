@@ -729,16 +729,12 @@ impl DataSourceHandler for Host {
         mime: String,
         fd: WritePipe,
     ) {
-        let clipboard = self.copy_source.as_ref().is_some_and(|s| s.inner() == source);
+        let copied = self.copied.as_ref().filter(|(s, _)| s.inner() == source);
         // A drag source that is no longer ours sends nothing, never the clipboard.
-        let bytes: Arc<[u8]> = if clipboard {
-            if let Some(offers) = &self.copy_clip {
-                match offers.iter().find(|(m, _)| *m == mime) {
-                    Some((_, bytes)) => bytes.as_slice().into(),
-                    None => return,
-                }
-            } else {
-                self.copy_text.clone()
+        let bytes: Arc<[u8]> = if let Some((_, offers)) = copied {
+            match offers.iter().find(|(m, _)| *m == mime) {
+                Some((_, bytes)) => bytes.clone(),
+                None => return,
             }
         } else if let Some(out) = self.drag_of(source) {
             if !out.offered.contains(&mime) {
@@ -780,8 +776,8 @@ impl DataSourceHandler for Host {
             if let Some(out) = self.drag_out.take() {
                 self.drag_ended(out, false);
             }
-        } else if self.copy_source.as_ref().is_some_and(|s| s.inner() == source) {
-            self.copy_source = None;
+        } else if self.copied.as_ref().is_some_and(|(s, _)| s.inner() == source) {
+            self.copied = None;
             self.copy_later.lose();
         }
     }

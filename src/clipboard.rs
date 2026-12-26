@@ -26,7 +26,7 @@ use smithay::{
 use reprisefs::dropdata::{GNOME_FILES, Mark};
 pub use reprisefs::fileclip::FileClip;
 use reprisefs::fileclip::{self, Files, KDE_CUT, files_from};
-use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
+use reprisefs::pipe::{Got, PASTE_TIMEOUT, PasteBuf};
 use reprisescene::TreeId;
 
 use crate::compositor::State;
@@ -160,30 +160,6 @@ pub fn text_offers(text: &Arc<[u8]>) -> Vec<Offer> {
 
 pub fn answer<'a>(offers: &'a [Offer], mime: &str) -> Option<&'a Arc<[u8]>> {
     offers.iter().find(|(m, _)| m == mime).map(|(_, b)| b)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Got {
-    More,
-    Done,
-    TooLarge,
-}
-
-fn read_some(mut pipe: impl std::io::Read, buf: &mut PasteBuf) -> Got {
-    let mut chunk = [0u8; 16 * 1024];
-    let read = match pipe.read(&mut chunk) {
-        Ok(0) => Got::Done,
-        Ok(n) if buf.push(&chunk[..n]) => Got::More,
-        Ok(_) => Got::TooLarge,
-        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Got::More,
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Got::More,
-        Err(e) => {
-            log::debug!("paste: read: {e}");
-            Got::Done
-        }
-    };
-    zeroize::Zeroize::zeroize(&mut chunk);
-    read
 }
 
 impl SelectionHandler for State {
@@ -386,7 +362,7 @@ impl State {
             return;
         };
         self.clip_read_capped(mime, MAX_IMAGE_BYTES, move |state, buf| {
-            done(state, mime, buf.bytes().to_vec())
+            done(state, mime, buf.into_bytes())
         });
     }
 
@@ -439,7 +415,7 @@ impl State {
         let serial = self.clip.portal_serial;
         self.clip.portal_paste = Some((serial, Box::new(done)));
         self.clip_read(reprisefs::dropdata::FILE_TRANSFER, move |state, buf| {
-            let bytes = buf.bytes().to_vec();
+            let bytes = buf.into_bytes();
             state.spawn_fs_job(move || {
                 let got = crate::dnddrop::portal_files(&bytes);
                 Box::new(move |state| state.portal_answered(serial, got))
@@ -586,7 +562,7 @@ impl State {
         let pipe = self.handle.insert_source(
             Generic::new(read, Interest::READ, Mode::Level),
             move |_, pipe, state| {
-                let got = read_some(&**pipe, &mut buf);
+                let got = buf.read_some(&**pipe);
                 if got == Got::More {
                     return Ok(PostAction::Continue);
                 }
@@ -1209,27 +1185,6 @@ mod tests {
         assert_eq!(Mark::of(&mimes), Mark::Host, "a host program's forged marks are taken off");
     }
 
-    #[test]
-    fn a_paste_reads_until_the_owner_closes() {
-        let (r, mut w) = std::io::pipe().unwrap();
-        let mut buf = PasteBuf::default();
-        std::io::Write::write_all(&mut w, b"abc").unwrap();
-        assert_eq!(read_some(&r, &mut buf), Got::More);
-        std::io::Write::write_all(&mut w, b"def").unwrap();
-        drop(w);
-        assert_eq!(read_some(&r, &mut buf), Got::More);
-        assert_eq!(read_some(&r, &mut buf), Got::Done);
-        assert_eq!(buf.bytes(), b"abcdef");
-    }
-
-    #[test]
-    fn a_paste_past_the_limit_is_dropped() {
-        let mut buf = PasteBuf::default();
-        let big = vec![b'x'; reprisefs::pipe::MAX_PASTE_BYTES];
-        assert!(buf.push(&big));
-        assert_eq!(read_some(&b"y"[..], &mut buf), Got::TooLarge);
-        assert_eq!(buf.bytes().len(), reprisefs::pipe::MAX_PASTE_BYTES);
-    }
     /// Ctrl+V in the field `open` leaves with the keyboard, the copying client's answer held
     /// until `reopen` has closed that field and opened another of its kind.
     fn paste_answered_after(

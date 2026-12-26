@@ -266,7 +266,7 @@ pub struct Reply {
     /// Arrives as `Event::PastedFiles`, as `paste` does.
     pub paste_files: bool,
     /// PNG bytes, offered as `image/png`.
-    pub copy_image: Option<std::sync::Arc<Vec<u8>>>,
+    pub copy_image: Option<std::sync::Arc<[u8]>>,
     /// Arrives as `Event::PastedImage`, as `paste` does.
     pub paste_image: bool,
     /// Presents the token another process handed over for this window; without a token the

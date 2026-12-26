@@ -128,7 +128,6 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
     },
 };
-use std::sync::Arc;
 use tabgroup::reprise_tabs_v1;
 use wayland_client::{
     QueueHandle,
@@ -407,11 +406,9 @@ struct Host {
     shm: Shm,
     data_device_manager: Option<DataDeviceManagerState>,
     data_device: Option<DataDevice>,
-    copy_source: Option<CopyPasteSource>,
     primary: primary::Primary,
-    copy_text: Arc<[u8]>,
-    /// The copied files, by the type they are offered as.
-    copy_clip: Option<Vec<(&'static str, Vec<u8>)>>,
+    /// What this program holds the clipboard with, by type, until another copies.
+    copied: Option<(CopyPasteSource, clipboard::Offers)>,
     copy_later: clipboard::Awaited,
     /// For [`Reply::cut_moved`].
     cut_reads: clipboard::CutReads<SelectionOffer>,

@@ -344,10 +344,10 @@ impl Paint {
         Some(self.command(t, r, ctx))
     }
 
-    fn selection_png(&self) -> Option<std::sync::Arc<Vec<u8>>> {
+    fn selection_png(&self) -> Option<std::sync::Arc<[u8]>> {
         let pic = self.doc.selected()?;
         match file::encode(&pic, &Still::Png(PngLevel::Fast), None) {
-            Ok(png) => Some(std::sync::Arc::new(png.bytes)),
+            Ok(png) => Some(png.bytes.into()),
             Err(e) => {
                 log::warn!("copy: {e}");
                 None
