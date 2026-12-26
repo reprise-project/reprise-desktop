@@ -1,7 +1,7 @@
 //! A VPN plugin's auth dialog run in the external UI mode. The profile's data and secrets go on its
 //! stdin only, never its argv. It runs with a cleared environment and no session bus ([`NO_BUS`]),
-//! in a process group of its own that is killed once the run ends and when the agent's `main`
-//! returns or unwinds ([`KillLive`]). An agent killed outright takes only the dialog itself with it
+//! in a process group of its own that is killed once the run ends and when the agent ends
+//! ([`kill_live`]). An agent killed outright takes only the dialog itself with it
 //! (`PR_SET_PDEATHSIG`).
 
 use reprisebus::mutex::lock;
@@ -144,16 +144,12 @@ impl fmt::Display for Failed {
 /// A leader leaves the list before it is reaped, so each pid listed still names its group.
 static LIVE: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
 
-/// Kills every dialog's group still running when dropped.
-pub struct KillLive;
-
-impl Drop for KillLive {
-    fn drop(&mut self) {
-        let live = lock(&LIVE);
-        for &pid in live.iter() {
-            // SAFETY: killpg takes no pointers; a listed leader is unreaped.
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
-        }
+/// Kills every dialog's group still running.
+pub fn kill_live() {
+    let live = lock(&LIVE);
+    for &pid in live.iter() {
+        // SAFETY: killpg takes no pointers; a listed leader is unreaped.
+        unsafe { libc::killpg(pid, libc::SIGKILL) };
     }
 }
 
@@ -484,7 +480,7 @@ mod tests {
 
     #[test]
     fn the_agent_ending_kills_every_dialog_still_running() {
-        // KillLive reaches every dialog in the process, so it runs in a process of its own.
+        // The end reaches every dialog in the process, so it runs in a process of its own.
         const CHILD: &str = "NETAGENT_KILL_LIVE_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let d = TestDir::new();
@@ -498,7 +494,7 @@ mod tests {
                 while !started.exists() {
                     async_io::Timer::after(Duration::from_millis(10)).await;
                 }
-                drop(KillLive);
+                repriseapp::Extended::emergency(&mut crate::NetAgent::default());
                 std::future::pending::<()>().await;
             };
             let out = run_script(&d, &body, b"DONE\n\n", stop);
