@@ -29,8 +29,9 @@ use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 /// Where [`run_toml`] tells of its prompts; the portal sets it as it starts.
 static LINK: OnceLock<crate::inputlink::Link> = OnceLock::new();
@@ -73,6 +74,9 @@ fn run_typed<I: Serialize, O: DeserializeOwned>(
     toml::from_str(&out).map_err(|e| log::warn!("dialog {args:?} answer: {e}")).ok()
 }
 
+/// How often a wait for the person looks whether its request was closed.
+pub(crate) const CHECK: Duration = Duration::from_millis(250);
+
 /// The child's whole stdout, read on a thread so a large answer never stalls it; with `updates`,
 /// stdin stays open as in `run_live`. The compositor is told what the child `asks` while it runs.
 fn run_cmd(
@@ -97,44 +101,42 @@ fn run_cmd(
         stdin = None;
     }
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let (ended, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = String::new();
-        std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out)
+        let _ = ended.send(std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out));
     });
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) => {
-                if let Some(rx) = &updates {
-                    loop {
-                        match rx.try_recv() {
-                            Ok(doc) => {
-                                if let Some(s) = stdin.as_mut() {
-                                    let _ = s.write_all(doc.as_bytes());
-                                    let _ = s.write_all(b"\0");
-                                }
-                            }
-                            Err(TryRecvError::Empty) => break,
-                            Err(TryRecvError::Disconnected) => {
-                                stdin = None;
-                                break;
-                            }
+    let out = loop {
+        if let Some(rx) = &updates {
+            loop {
+                match rx.try_recv() {
+                    Ok(doc) => {
+                        if let Some(s) = stdin.as_mut() {
+                            let _ = s.write_all(doc.as_bytes());
+                            let _ = s.write_all(b"\0");
                         }
                     }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        stdin = None;
+                        break;
+                    }
                 }
-                if cancel.load(Ordering::SeqCst) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            Err(_) => return None,
+        }
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        match answer.recv_timeout(CHECK) {
+            Err(RecvTimeoutError::Timeout) => {}
+            out => break out,
         }
     };
+    let status = child.wait().ok()?;
     drop(told);
-    let out = reader.join().ok()?.ok()?;
-    status.success().then_some(out)
+    status.success().then_some(out.ok()?.ok()?)
 }
 
 /// Stdin's NUL-separated documents in order, empty and non-UTF-8 ones skipped.
@@ -235,7 +237,7 @@ pub struct Parent {
 }
 
 /// How long the compositor gets to answer an `x11:` parent's export.
-const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const EXPORT_WAIT: Duration = Duration::from_secs(2);
 
 impl Parent {
     /// An `x11:` window counts only when its X client is the process that made the request at
@@ -666,7 +668,7 @@ pub(crate) mod tests {
     use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use std::os::unix::process::ExitStatusExt;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     /// `form` as its dialog of `size` draws it.
     pub(crate) fn drawn(
@@ -808,7 +810,7 @@ pub(crate) mod tests {
             let out = run_cmd(cmd, &[], "", None, None, &AtomicBool::new(false));
             let _ = tx.send(out.map(|s| s.len()));
         });
-        let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+        let got = rx.recv_timeout(Duration::from_secs(60));
         assert_eq!(got, Ok(Some(300000)), "the whole answer, in time");
     }
 

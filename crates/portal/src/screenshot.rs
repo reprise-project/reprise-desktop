@@ -259,7 +259,7 @@ async fn heard<T>(
 /// None once the frontend closes the request.
 async fn closed<T>(request: &crate::Served<'_>) -> Option<T> {
     while !request.closed() {
-        async_io::Timer::after(Duration::from_millis(100)).await;
+        async_io::Timer::after(crate::dialog::CHECK).await;
     }
     None
 }
