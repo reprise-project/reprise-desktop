@@ -999,6 +999,8 @@ const TIP_TITLE: usize = 80;
 
 /// Names listed per kind in a folder infotip.
 const TIP_NAMES: usize = 3;
+/// The most of each, in characters.
+const TIP_NAME: usize = 24;
 
 /// "Size:" ("at least" after a walk cut short), then "Folders:" and "Files:" naming the first
 /// [`TIP_NAMES`] in name order; an empty kind gets no line.
@@ -1028,6 +1030,9 @@ pub fn folder_tip_text(
         names.sort_by_cached_key(|n| reprisekit::names::natural_key(n));
         let more = names.len() > TIP_NAMES;
         names.truncate(TIP_NAMES);
+        for name in names.iter_mut() {
+            *name = reprisekit::elide::shorten(std::mem::take(name), TIP_NAME);
+        }
         if more {
             names.push("...".to_string());
         }
@@ -1202,10 +1207,14 @@ mod tests {
         assert_eq!(
             folder_tip_text(
                 size(11),
-                names(&["docs"]),
+                names(&["Holiday pictures of the whole family"]),
                 names(&["readme.txt", "list.csv", "notes.txt"])
             ),
-            ["Size: 11 bytes", "Folders: docs", "Files: list.csv, notes.txt, readme.txt"]
+            [
+                "Size: 11 bytes",
+                "Folders: Holiday pictures of...",
+                "Files: list.csv, notes.txt, readme.txt"
+            ]
         );
         assert_eq!(
             folder_tip_text(size(0), names(&["b", "a"]), Vec::new()),

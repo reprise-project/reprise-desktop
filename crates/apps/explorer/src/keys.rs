@@ -371,14 +371,18 @@ impl Explorer {
             return self.open_node_menu(at, true, ctx);
         }
         let sl = self.view_layout(lay.view, ctx);
-        let cell = self
+        let picked = self
             .sv
             .selection
             .picked()
             .or_else(|| self.sv.selection.set.first().copied())
-            .and_then(|i| sl.cells.get(i).map(|c| (i, *c)));
-        match cell {
-            Some((i, c)) => self.entry_menu_at(i, (c.x + 8, c.bottom()), ctx, true),
+            .filter(|i| *i < sl.cells.len());
+        match picked {
+            Some(i) => {
+                shellview::ensure_visible(&mut self.sv, i, &sl);
+                let c = self.view_layout(lay.view, ctx).cells[i];
+                self.entry_menu_at(i, (c.x + 8, c.bottom()), ctx, true)
+            }
             None => {
                 let menu = menus::background_menu(&self.menu_state());
                 let at = (lay.view.x + 8, lay.view.y + 8);
@@ -858,18 +862,25 @@ mod tests {
     #[test]
     fn the_context_menu_key_opens_at_the_focused_entrys_cell() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        for name in ["a.txt", "b.txt"] {
-            std::fs::write(dir.path().join(name), "x").expect("write");
+        for i in 0..200 {
+            std::fs::write(dir.path().join(format!("{i:03}.txt")), "x").expect("write");
         }
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(1));
 
         let lay = ex.layout(&ctx);
-        let sl = ex.view_layout(lay.view, &ctx);
-        let cell = sl.cells[1];
-        ex.key_inner(key(reprisekit::textedit::keysym::F10, None, false, true, false), &mut ctx);
-        let popup = ex.popup.as_ref().expect("the menu is up");
-        assert_eq!(popup.origin(), (cell.x + 8, cell.bottom()));
+        for scrolled in [false, true] {
+            if scrolled {
+                ex.sv.top = ex.view_layout(lay.view, &ctx).max_top;
+                assert!(ex.view_layout(lay.view, &ctx).cells[1].bottom() < lay.view.y);
+            }
+            let f10 = key(reprisekit::textedit::keysym::F10, None, false, true, false);
+            ex.key_inner(f10, &mut ctx);
+            let popup = ex.popup.take().expect("the menu is up");
+            let shown = ex.view_layout(lay.view, &ctx).cells[1];
+            assert_eq!(popup.origin(), (shown.x + 8, shown.bottom()));
+            assert_eq!(lay.view.intersect(&shown), shown, "scrolled away: {scrolled}");
+        }
 
         // With nothing selected it is the background menu, at the
         // view's own corner.
