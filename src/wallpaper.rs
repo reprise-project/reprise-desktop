@@ -204,7 +204,7 @@ fn load_with(path: &Path, cut: Cut, helper: &Helper, wanted: Wanted) -> Option<L
     if let Some(b) = builtin(path) {
         return Some(Loaded { image: draw(b, cut.w.max(1), cut.h.max(1)), cut: Some(cut) });
     }
-    let d = decoded_for(path, cut, helper, wanted)?;
+    let d = crate::crash::guarded(|| decoded_for(path, cut, helper, wanted)).ok().flatten()?;
     let mut loaded = reduce(d.w, d.h, |x, y| d.px(x, y), cut);
     if (d.w, d.h) != d.full {
         loaded.cut = Some(cut);
@@ -233,7 +233,8 @@ pub enum Missed {
 /// The photo fitted whole into `w` x `h` and centred on black. A JPEG decodes at the smallest DCT
 /// scale covering the fit, so a large photo never exists at full size.
 pub fn load_fit(path: &Path, w: u32, h: u32, wanted: Wanted) -> Result<Canvas, Missed> {
-    load_fit_with(path, w, h, &Helper::INSTALLED, wanted)
+    crate::crash::guarded(|| load_fit_with(path, w, h, &Helper::INSTALLED, wanted))
+        .unwrap_or(Err(Missed::Undecoded))
 }
 
 fn load_fit_with(
@@ -962,6 +963,8 @@ mod tests {
         let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &stop };
         assert!(load_with(&path, ROOMY, &helper, wanted).is_none());
         assert!(start.elapsed() < Duration::from_secs(5), "stopped well before its 60 s deadline");
+        let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &|| panic!("a decoder's bug") };
+        assert!(load_with(&path, ROOMY, &helper, wanted).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

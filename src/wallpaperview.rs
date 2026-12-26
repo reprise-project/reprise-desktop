@@ -16,7 +16,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use reprisekit::wallpapers::Builtin;
@@ -539,8 +539,13 @@ const STILL_WARM_DELAY: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub struct Jobs {
     latest: AtomicU64,
-    one: Mutex<()>,
+    /// The wallpaper whose job runs.
+    running: Mutex<Option<u64>>,
+    ended: Condvar,
 }
+
+/// A job that takes longer hangs on its drive or reads a slow one: the next runs beside it.
+const LONG_JOB: Duration = Duration::from_secs(2);
 
 impl Jobs {
     fn next(&self) -> u64 {
@@ -553,8 +558,20 @@ impl Jobs {
 
     /// `f`, once no other job runs, unless wallpaper `serial` was replaced by then.
     fn run<T>(&self, serial: u64, f: impl FnOnce() -> T) -> Option<T> {
-        let _one = lock(&self.one);
-        (!self.replaced(serial)).then(f)
+        let waits = |running: &mut Option<u64>| running.is_some() && !self.replaced(serial);
+        let (mut running, _) = (self.ended)
+            .wait_timeout_while(lock(&self.running), LONG_JOB, waits)
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.replaced(serial) {
+            return None;
+        }
+        *running = Some(serial);
+        drop(running);
+        let done = f();
+        // Not the turn of one that went ahead meanwhile.
+        lock(&self.running).take_if(|s| *s == serial);
+        self.ended.notify_all();
+        Some(done)
     }
 }
 
@@ -799,9 +816,7 @@ impl State {
             state.wallpaper_loaded(serial, &at, position, cut, loaded)
         });
         let jobs = self.wallpaper_jobs.clone();
-        let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
-            // Before the turn: on a mount that no longer answers this never returns.
-            let _ = std::fs::File::open(&path);
+        reprisebus::thread::start("wallpaper", move || {
             // A skipped decode sends nothing: the wallpaper that wanted it is gone.
             let wanted = crate::wallpaper::Wanted {
                 deadline: reprisekit::wallpaper::DECODE_DEADLINE,
@@ -811,9 +826,6 @@ impl State {
                 let _ = tx.send(loaded);
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("wallpaper: no decode thread: {e}");
-        }
     }
 
     /// A file that fails shows the desktop colour unless it showed before; a stale decode is
@@ -951,7 +963,7 @@ impl State {
         let uploads = self.uploads();
         let serial = self.wallpaper.as_ref().map_or(0, |w| w.serial);
         let jobs = self.wallpaper_jobs.clone();
-        let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
+        reprisebus::thread::start("wallpaper", move || {
             for (w, h) in sizes {
                 let Some(picture) = jobs.run(serial, || crate::wallpaper::draw(b, w, h)) else {
                     return;
@@ -962,9 +974,6 @@ impl State {
                 }
             }
         });
-        if let Err(e) = spawned {
-            log::warn!("wallpaper: no drawing thread: {e}");
-        }
     }
 
     fn clear_wallpaper(&mut self) {
@@ -1180,7 +1189,7 @@ impl State {
         let tx = on_loop(&self.handle, "slideshow", move |state, (last, pick)| {
             state.slide_picked(&picked_in, last, pick)
         });
-        let spawned = std::thread::Builder::new().name("slideshow".into()).spawn(move || {
+        reprisebus::thread::start("slideshow", move || {
             let last = last.or_else(|| repriseconf::slideshow_picture(&state_file));
             let mut list = reprisefs::pictures::in_folder(&folder);
             // The last one marks the place, broken or not.
@@ -1194,9 +1203,6 @@ impl State {
             };
             let _ = tx.send((last, pick));
         });
-        if let Err(e) = spawned {
-            log::warn!("slideshow: no thread: {e}");
-        }
     }
 
     /// `last` is what the pick went on after. `pick` is None for an empty folder; one for a folder
@@ -1930,13 +1936,25 @@ mod tests {
     }
 
     #[test]
-    fn a_job_for_a_replaced_wallpaper_is_skipped() {
+    fn a_job_for_a_replaced_wallpaper_is_skipped_and_one_that_hangs_holds_up_no_other() {
         let jobs = Jobs::default();
         let first = jobs.next();
         assert_eq!(jobs.run(first, || 1), Some(1));
-        let second = jobs.next();
-        assert_eq!(jobs.run(first, || 1), None, "the first wallpaper was replaced");
-        assert_eq!(jobs.run(second, || 2), Some(2));
+        let (hangs, stuck) = std::sync::mpsc::channel::<()>();
+        let (began, begun) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                jobs.run(first, move || {
+                    began.send(()).unwrap();
+                    let _ = stuck.recv();
+                })
+            });
+            begun.recv().unwrap();
+            let second = jobs.next();
+            assert_eq!(jobs.run(first, || 1), None, "the first wallpaper was replaced");
+            assert_eq!(jobs.run(second, || 2), Some(2));
+            drop(hangs);
+        });
     }
 
     #[test]
@@ -3155,7 +3173,7 @@ mod tests {
         };
         let before = image(&h);
         let jobs = h.state.wallpaper_jobs.clone();
-        let decodes = jobs.one.lock().unwrap();
+        let decodes = jobs.running.lock().unwrap();
         let b = h.add_output("B-1", 320, 200, None);
         let both = Rect::new(0, 0, 640, 200);
         h.until("both outputs composed over the box", |s| composed_over(s, both, 2));
