@@ -1489,6 +1489,16 @@ impl FileDlg {
         self.visited(0)
     }
 
+    /// Shows `text` in the list until the next listing.
+    pub fn say(&mut self, text: String) {
+        self.shell.note = Some(shellview::Note { text, ..Default::default() });
+    }
+
+    /// The line the list shows in place of its items.
+    pub fn said(&self) -> Option<&str> {
+        self.shell.note.as_ref().map(|note| note.text.as_str())
+    }
+
     pub fn file_name(&self) -> &str {
         self.filename.text()
     }
