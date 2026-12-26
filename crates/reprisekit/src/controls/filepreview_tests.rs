@@ -157,20 +157,24 @@ fn the_window_fits_its_body_inside_the_work_areas_share() {
     let text = TextRenderer::stub(13, |_| 8);
     let m = Metrics { line_h: 13, bar: 16, ..Metrics::default() };
     let mut qv = FilePreview::new(facts(), None);
-    assert_eq!(qv.size(&text, &m, (1344, 756)), CARD);
+    assert_eq!(qv.size(TextUnits::ONE, &text, &m, (1344, 756)), CARD);
 
     qv.set_body(Body::Picture(picture(1)));
-    assert_eq!(qv.size(&text, &m, (1344, 756)), MIN_PICTURE, "a small one held to the least");
+    assert_eq!(
+        qv.size(TextUnits::ONE, &text, &m, (1344, 756)),
+        MIN_PICTURE,
+        "a small one held to the least"
+    );
     qv.set_body(Body::Picture(Canvas::new(400, 300)));
-    assert_eq!(qv.size(&text, &m, (1344, 756)), (400 + 2 * PAD, 300 + 2 * PAD));
+    assert_eq!(qv.size(TextUnits::ONE, &text, &m, (1344, 756)), (400 + 2 * PAD, 300 + 2 * PAD));
     qv.set_body(Body::Picture(Canvas::new(2000, 1500)));
-    assert_eq!(qv.size(&text, &m, (1344, 756)), (1344, 756), "held to the share");
+    assert_eq!(qv.size(TextUnits::ONE, &text, &m, (1344, 756)), (1344, 756), "held to the share");
 
     qv.set_body(Body::Text(MultiEdit::new("a\nb")));
     let w = TEXT_COLS * 8 + 6 + 16 + 2 * PAD;
     let h = TEXT_ROWS * 13 + 6 + 16 + 2 * PAD;
-    assert_eq!(qv.size(&text, &m, (1344, 756)), (w, h));
-    assert_eq!(qv.size(&text, &m, (500, 300)), (500, 300));
+    assert_eq!(qv.size(TextUnits::ONE, &text, &m, (1344, 756)), (w, h));
+    assert_eq!(qv.size(TextUnits::ONE, &text, &m, (500, 300)), (500, 300));
 }
 
 #[test]
@@ -261,7 +265,7 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
             for (body_name, body) in bodies {
                 let mut qv = FilePreview::new(facts(), Some(icon()));
                 qv.set_body(body);
-                let (w, h) = qv.size(&text, &m, (320, 160));
+                let (w, h) = qv.size(TextUnits::ONE, &text, &m, (320, 160));
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
                 let r = Rect::new(0, 0, w, h);
                 c.fill_rect(r, p.cs.button_face);
@@ -276,6 +280,24 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
 }
 
 #[test]
+fn the_card_grows_with_its_text() {
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| (i, theme_for(i)));
+    crate::pins::keeps_tall_ink(&looks, |base, s| {
+        let text = TextRenderer::load(&base.fonts);
+        let (qv, m) = (FilePreview::new(facts(), Some(icon())), metrics(base));
+        let (w, h) = qv.size(base.text, &text, &m, (320, 160));
+        let r = Rect::new(0, 0, w, h);
+        let (_, rows) = card_layout(base.text, r, 4);
+        assert!(rows[3].bottom() <= h - PAD, "{:?}: {rows:?} in {r:?}", base.text);
+        let theme = base.scaled(s);
+        let mut c = Canvas::with_scale(w as u32, h as u32, s);
+        let p = Paint { s: 1, ..theme.paint() };
+        draw(&mut c, &p, &text, base.fonts.size_px, &text, &m, &qv, r);
+        c
+    });
+}
+
+#[test]
 fn the_card_names_the_file_and_each_fact_to_a_reader() {
     let qv = FilePreview::new(facts(), None);
     let text = TextRenderer::stub(13, |_| 8);
@@ -284,6 +306,7 @@ fn the_card_names_the_file_and_each_fact_to_a_reader() {
         &mut tree,
         access::ROOT,
         &qv,
+        TextUnits::ONE,
         &text,
         &Metrics::default(),
         Rect::new(0, 0, CARD.0, CARD.1),
@@ -340,12 +363,12 @@ fn a_pane_note_reads_as_a_label_and_leaves_the_focus() {
     qv.set_body(Body::Note("No preview available.".into()));
     let mut t = Tree::window("Explorer", (200, 200));
     let r = Rect::new(0, 0, 200, 200);
-    assert_eq!(access_pane(&mut t, crate::access::ROOT, &qv, &text, &m, r), None);
+    assert_eq!(access_pane(&mut t, crate::access::ROOT, &qv, TextUnits::ONE, &text, &m, r), None);
     let labels: Vec<_> = t.nodes().filter_map(|(_, n)| n.value().map(str::to_string)).collect();
     assert_eq!(labels, ["No preview available."]);
     qv.set_body(Body::Text(MultiEdit::new("text")));
     let mut t = Tree::window("Explorer", (200, 200));
-    assert!(access_pane(&mut t, crate::access::ROOT, &qv, &text, &m, r).is_some());
+    assert!(access_pane(&mut t, crate::access::ROOT, &qv, TextUnits::ONE, &text, &m, r).is_some());
 }
 
 #[test]
@@ -388,7 +411,7 @@ fn a_dark_symbolic_icon_takes_window_text_on_a_dark_card() {
             let drawn = |icon: Canvas| {
                 let mut qv = FilePreview::new(facts(), Some(Rc::new(icon)));
                 qv.set_body(Body::Card);
-                let (w, h) = qv.size(&text, &m, (320, 160));
+                let (w, h) = qv.size(TextUnits::ONE, &text, &m, (320, 160));
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
                 c.fill_rect(Rect::new(0, 0, w, h), p.cs.button_face);
                 draw(&mut c, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, w, h));

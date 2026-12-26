@@ -470,7 +470,7 @@ impl Explorer {
             self.take_due_sheet(ctx),
             self.take_bin_tabs(ctx),
             self.take_config(ctx),
-            self.take_preview(),
+            self.take_preview(ctx),
             self.take_pane(),
             self.take_sheet_picture(ctx),
             self.take_icon_picture(ctx),

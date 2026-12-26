@@ -13,6 +13,7 @@ use reprisekit::controls::multiedit::{Metrics, MultiEdit};
 use reprisekit::controls::shellview;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
+use reprisekit::theme::TextUnits;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -241,16 +242,16 @@ impl Explorer {
             false => p.reads.want_none(),
         }
         let landed = p.reads.wait(wait);
-        p.land(landed.unwrap_or(Loaded::Nothing));
+        p.land(landed.unwrap_or(Loaded::Nothing), ctx.theme.text);
         self.preview = Some(p);
         Reply { redraw_wins: vec![PREVIEW], ..Reply::redraw() }
     }
 
     /// A read that landed after the wait.
-    pub(crate) fn take_preview(&mut self) -> Option<Reply> {
+    pub(crate) fn take_preview(&mut self, ctx: &Ctx) -> Option<Reply> {
         let p = self.preview.as_mut()?;
         let landed = p.reads.take()?;
-        p.land(landed);
+        p.land(landed, ctx.theme.text);
         Some(Reply { redraw_wins: vec![PREVIEW], ..Reply::none() })
     }
 
@@ -336,7 +337,7 @@ impl Explorer {
         if let Some(p) = &self.preview {
             let r = Rect::new(0, 0, ctx.size.0, ctx.size.1);
             let root = reprisekit::access::ROOT;
-            filepreview::access(tree, root, &p.qv, &p.mono, &p.metrics, r);
+            filepreview::access(tree, root, &p.qv, ctx.theme.text, &p.mono, &p.metrics, r);
         }
     }
 
@@ -408,11 +409,11 @@ impl Explorer {
 
 impl Preview {
     /// Shows what was read, at its own size.
-    fn land(&mut self, l: Loaded) {
+    fn land(&mut self, l: Loaded, text: TextUnits) {
         if let Some(body) = l.body() {
             self.qv.set_body(body);
         }
-        self.size = self.qv.size(&self.mono, &self.metrics, self.within);
+        self.size = self.qv.size(text, &self.mono, &self.metrics, self.within);
     }
 }
 
