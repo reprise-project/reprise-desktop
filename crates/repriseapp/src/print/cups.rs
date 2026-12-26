@@ -286,15 +286,19 @@ pub fn ipp_name(s: &str) -> String {
     out
 }
 
+/// None when cupsd has none of what was asked for.
+fn found(answer: Result<ipp::Response, Error>) -> Result<Option<ipp::Response>, Error> {
+    match answer {
+        Err(Error::Status(NOT_FOUND) | Error::Server { status: NOT_FOUND, .. }) => Ok(None),
+        answer => answer.map(Some),
+    }
+}
+
 /// Leaves classes out; [`default_of`] picks the default.
 pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
     let list = Request::new(CUPS_GET_PRINTERS).requested(&[QUEUE_ATTRS, OPTION_ATTRS].concat());
-    let resp = match call(server, user, "/", list, &[], LIST_TIMEOUT) {
-        Ok(r) => r,
-        Err(Error::Status(NOT_FOUND) | Error::Server { status: NOT_FOUND, .. }) => {
-            return Ok(Queues::default());
-        }
-        Err(e) => return Err(e),
+    let Some(resp) = found(call(server, user, "/", list, &[], LIST_TIMEOUT))? else {
+        return Ok(Queues::default());
     };
     let taken = resp.groups(PRINTER).map(|g| g.string("printer-name").to_lowercase()).collect();
     let printers: Vec<&ipp::Group> =
@@ -306,7 +310,7 @@ pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
     let mut list: Vec<Dest> =
         printers.into_iter().map(dest).filter(|d| !d.name.is_empty()).collect();
     list.sort_by_key(|d| d.name.to_lowercase());
-    let default = default_of(server, user, |n| list.iter().any(|d| d.name == n));
+    let default = default_of(server, user, |n| list.iter().any(|d| d.name == n))?;
     Ok(Queues { list, default, driverless: BTreeMap::new(), served, taken })
 }
 
@@ -536,19 +540,18 @@ fn spooled(f: &mut std::fs::File) -> std::io::Result<u64> {
 }
 
 /// The account's own lpoptions default when `listed` has it, else cupsd's.
-pub fn default_of(server: &Server, user: &str, listed: impl Fn(&str) -> bool) -> Option<String> {
-    let server_default = call(
-        server,
-        user,
-        "/",
-        Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]),
-        &[],
-        LIST_TIMEOUT,
-    )
-    .ok()
-    .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")))
-    .filter(|n| !n.is_empty());
-    own_default().filter(|n| listed(n)).or(server_default)
+fn default_of(
+    server: &Server,
+    user: &str,
+    listed: impl Fn(&str) -> bool,
+) -> Result<Option<String>, Error> {
+    if let Some(own) = own_default().filter(|n| listed(n)) {
+        return Ok(Some(own));
+    }
+    let req = Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]);
+    let default = found(call(server, user, "/", req, &[], LIST_TIMEOUT))?
+        .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")));
+    Ok(default.filter(|n| !n.is_empty()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -780,6 +783,20 @@ mod tests {
         );
         assert_eq!(failed_title(pipe, 1), "Could not print pipe");
         assert_eq!(failed_title(pipe, 3), "Could not print 3 files");
+    }
+
+    #[test]
+    fn only_an_answer_that_there_is_no_default_printer_reads_as_none() {
+        for (reply, want) in [
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n\x02\x00\x04\x06\x00\x00\x00\x01\x03",
+                Ok(None),
+            ),
+            ("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n", Err(Error::Http(500))),
+        ] {
+            let (got, _) = http::tests::served(reply, |s| default_of(s, "ann", |_| false));
+            assert_eq!(got, want);
+        }
     }
 
     #[test]
