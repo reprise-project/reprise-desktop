@@ -49,7 +49,7 @@ impl Projector {
             Key::Escape => return Event::Close,
             Key::Enter | Key::Space if self.enabled[self.lit] => return Event::Pick(self.choice()),
             Key::Right | Key::Down | Key::Tab { back: false } => 1,
-            Key::Left | Key::Up => n - 1,
+            Key::Left | Key::Up | Key::Tab { back: true } => n - 1,
             _ => return Event::None,
         };
         let next = (1..=n).map(|k| (self.lit + k * step) % n).find(|&i| self.enabled[i]);
@@ -177,6 +177,9 @@ mod tests {
         assert_eq!(p.lit, 0);
         p.key(Key::Left);
         assert_eq!(p.lit, 2, "round from the first back to the last enabled");
+        p.key(Key::Tab { back: false });
+        p.key(Key::Tab { back: true });
+        assert_eq!(p.lit, 2, "Shift+Tab takes a Tab back");
         let mut alone = Projector::new(Projection::Only(0), 1);
         assert_eq!(alone.key(Key::Right), Event::None, "the only enabled tile");
     }

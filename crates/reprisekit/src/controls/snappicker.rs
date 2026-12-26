@@ -49,12 +49,11 @@ impl SnapPicker {
         let next = match (&key, self.hot) {
             (Key::Escape, _) => return Event::Close,
             (Key::Enter | Key::Space, hot) => return hot.map_or(Event::None, Event::Pick),
-            (Key::Left | Key::Right | Key::Up | Key::Down | Key::Tab { back: false }, None) => {
-                order[0]
-            }
-            (Key::Left | Key::Right | Key::Tab { back: false }, Some(h)) => {
+            (Key::Left | Key::Right | Key::Up | Key::Down | Key::Tab { .. }, None) => order[0],
+            (Key::Left | Key::Right | Key::Tab { .. }, Some(h)) => {
                 let i = order.iter().position(|&z| z == h).unwrap_or(0);
-                let step = if key == Key::Left { order.len() - 1 } else { 1 };
+                let back = matches!(key, Key::Left | Key::Tab { back: true });
+                let step = if back { order.len() - 1 } else { 1 };
                 order[(i + step) % order.len()]
             }
             (Key::Down | Key::Up, Some(h)) => match vertical(layout, &order, h, key == Key::Down) {
@@ -200,6 +199,9 @@ mod tests {
         assert_eq!(p.hot, Some((0, 1)), "round to the top row's free zone");
         p.key(&l, Key::Up);
         assert_eq!(p.hot, Some((6, 2)), "round to the bottom row");
+        p.key(&l, Key::Tab { back: false });
+        p.key(&l, Key::Tab { back: true });
+        assert_eq!(p.hot, Some((6, 2)), "Shift+Tab takes a Tab back");
         assert_eq!(p.key(&l, Key::Enter), Event::Pick((6, 2)));
         assert_eq!(p.key(&l, Key::Escape), Event::Close);
     }
