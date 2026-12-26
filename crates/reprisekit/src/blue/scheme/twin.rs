@@ -639,7 +639,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
         scroll_thumb_h: s.scroll_thumb_h.darken(p(RAISED)),
         scroll_grip_v: s.scroll_grip_v.darken(p(RAISED)),
         scroll_track_v: s.scroll_track_v.darken(p(TRACK)),
-        scroll_track_h: s.scroll_track_h.darken(p(TRACK)),
         edit_border: border(&s.edit_border, t),
         list_border: s.list_border.as_ref().map(|f| border(f, t)),
         combo_drop: arrow(&s.combo_drop, t),

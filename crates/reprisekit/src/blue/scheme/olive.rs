@@ -645,35 +645,6 @@ pub const OLIVE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    scroll_track_h: ScrollTrackFaces {
-        normal: Face {
-            rim: Color::rgb(0xFE, 0xFE, 0xFC),
-            inner: Color::rgb(0xFE, 0xFE, 0xFC),
-            halo: None,
-            down: stops![0.0294: 0xEDEEE4, 0.0882: 0xF3F1EB, 0.7941: 0xFEFEFC, 0.9118: 0xFEFEFC,
-                0.9706: 0xEDEEE4],
-            across: stops![ramps::SCROLL_TRACK_H_NORMAL_ACROSS; 0xFCFBF9],
-            mark: None,
-        },
-        pressed: Face {
-            rim: Color::rgb(0xFD, 0xFD, 0xF7),
-            inner: Color::rgb(0xFD, 0xFD, 0xF7),
-            halo: None,
-            down: stops![0.0294: 0xD6D5C0, 0.0882: 0xE2DED1, 0.7941: 0xFDFDF7, 0.9118: 0xFDFDF7,
-                0.9706: 0xD6D5C0],
-            across: stops![ramps::SCROLL_TRACK_H_PRESSED_ACROSS; 0xF5F7F0],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0xFE, 0xFE, 0xFC),
-            inner: Color::rgb(0xFE, 0xFE, 0xFC),
-            halo: None,
-            down: stops![0.0294: 0xEDEEE4, 0.0882: 0xF3F1EB, 0.7941: 0xFEFEFC, 0.9118: 0xFEFEFC,
-                0.9706: 0xEDEEE4],
-            across: stops![ramps::SCROLL_TRACK_H_DISABLED_ACROSS; 0xFCFBF9],
-            mark: None,
-        },
-    },
     edit_border: GreyedFaces {
         normal: Face { rim: Color::rgb(0x9F, 0xB7, 0x7C), ..Face::BLANK },
         disabled: Face {

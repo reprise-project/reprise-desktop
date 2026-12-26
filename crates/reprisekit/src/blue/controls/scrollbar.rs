@@ -4,7 +4,7 @@
 use std::f64::consts::SQRT_2;
 
 use crate::blue::Tone;
-use crate::blue::scheme::{Face, LitGreyedFaces, ScrollTrackFaces, stops};
+use crate::blue::scheme::{Face, LitGreyedFaces, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
 use crate::style::{Part, PartImage, State};
@@ -151,7 +151,7 @@ fn grip(face: Option<&Face>, lie: Lie, d: i32) -> Canvas {
 
 /// The face's fade across the bar, its edge columns held whole.
 fn track(face: &Face, lie: Lie, d: i32) -> Canvas {
-    let sh = Shading::of(face, lie);
+    let sh = Shading::of(face, Lie::Upright);
     let upright = shape::draw(THICK, 1, d, |x, _| {
         let col = x as i32 / d;
         let p = if col == 0 || col == THICK - 1 {
@@ -194,7 +194,8 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         let faces = [Some(&f.normal), Some(&f.hot), Some(&f.hot), f.disabled.as_ref()];
         atlas(&faces.map(|f| grip(f, lie, d)), &STATES, d)
     };
-    let tracks = |f: &ScrollTrackFaces, lie: Lie| {
+    let tracks = |lie: Lie| {
+        let f = &s.scroll_track_v;
         let frames = [&f.normal, &f.pressed, &f.disabled].map(|f| track(f, lie, d));
         atlas(&frames, &TRACK_STATES, d)
     };
@@ -217,11 +218,8 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         ),
         (Part::ScrollGripV, grips(Lie::Upright)),
         (Part::ScrollGripH, grips(Lie::Down)),
-        (
-            Part::ScrollTrackV,
-            tracks(&s.scroll_track_v, Lie::Upright).sizing(Insets::new(11, 0, 5, 0)),
-        ),
-        (Part::ScrollTrackH, tracks(&s.scroll_track_h, Lie::Down).sizing(Insets::new(0, 11, 0, 5))),
+        (Part::ScrollTrackV, tracks(Lie::Upright).sizing(Insets::new(11, 0, 5, 0))),
+        (Part::ScrollTrackH, tracks(Lie::Down).sizing(Insets::new(0, 11, 0, 5))),
     ]
 }
 
