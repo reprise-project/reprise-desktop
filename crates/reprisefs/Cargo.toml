@@ -24,6 +24,7 @@ image.workspace = true
 jpeg-decoder = { version = "0.3", default-features = false }
 inotify.workspace = true
 libc.workspace = true
+rustix.workspace = true
 log.workspace = true
 # The thumbnail cache: entry names are the MD5 of a file URI, and
 # entries are PNGs with text chunks. Properties' Checksums tab too.

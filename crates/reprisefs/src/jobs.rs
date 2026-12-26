@@ -1144,8 +1144,7 @@ mod tests {
     #[test]
     fn a_copy_out_of_a_bin_keeps_the_bins_from_making_room_until_it_ends() {
         let t = tempfile::tempdir().unwrap();
-        // SAFETY: getuid has no failure mode.
-        let bin = format!(".Trash-{}/files", unsafe { libc::getuid() });
+        let bin = format!(".Trash-{}/files", rustix::process::getuid().as_raw());
         for (from, holds) in [(bin.as_str(), true), ("src", false)] {
             let from = t.path().join(from);
             let dest = t.path().join(format!("{holds}"));

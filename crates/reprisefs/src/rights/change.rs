@@ -586,8 +586,7 @@ fn closed_above(path: &Path, gid: u32) -> Vec<(String, Out)> {
 }
 
 fn euid() -> u32 {
-    // SAFETY: geteuid has no preconditions.
-    unsafe { libc::geteuid() }
+    rustix::process::geteuid().as_raw()
 }
 
 /// Whether the kernel takes the set-group bit of an item of `mode` and group `gid` when this user

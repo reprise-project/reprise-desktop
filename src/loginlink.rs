@@ -464,8 +464,7 @@ mod tests {
     use crate::harness::Harness;
 
     fn own_uid() -> u32 {
-        // SAFETY: getuid has no preconditions.
-        unsafe { libc::getuid() }
+        rustix::process::getuid().as_raw()
     }
 
     fn socket_path(name: &str) -> PathBuf {

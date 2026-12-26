@@ -1111,8 +1111,7 @@ pub fn login_name() -> String {
     {
         return u;
     }
-    // SAFETY: getuid cannot fail and touches no memory of ours.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     reprisefs::sysinfo::account(uid).map(|(login, _)| login).unwrap_or_default()
 }
 

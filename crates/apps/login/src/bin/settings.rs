@@ -24,8 +24,7 @@ const SYSTEMCTL: &str = "/usr/bin/systemctl";
 fn main() -> ExitCode {
     // SAFETY: umask has no preconditions. pkexec passes on the caller's umask.
     unsafe { libc::umask(0o022) };
-    // SAFETY: geteuid has no preconditions.
-    if unsafe { libc::geteuid() } != 0 {
+    if rustix::process::geteuid().as_raw() != 0 {
         eprintln!("reprise-login-settings runs as root, through pkexec");
         return ExitCode::from(1);
     }

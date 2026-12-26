@@ -518,8 +518,7 @@ mod tests {
         };
         let start = procfs::parse_stat(&r).unwrap().start;
         let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/1").unwrap());
-        // SAFETY: geteuid has no failure case and touches no memory.
-        let me = unsafe { libc::geteuid() };
+        let me = rustix::process::geteuid().as_raw();
         if me == 0 || me == owner {
             return;
         }

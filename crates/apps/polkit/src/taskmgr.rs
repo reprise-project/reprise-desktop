@@ -434,8 +434,7 @@ mod tests {
         };
         let pid = std::process::id();
         let (name, start) = read(pid);
-        // SAFETY: geteuid has no preconditions.
-        let euid = unsafe { libc::geteuid() };
+        let euid = rustix::process::geteuid().as_raw();
         let running = Found::Running(Seen { name, euid });
         assert_eq!(seen(proc, pid, start), Some(running));
 

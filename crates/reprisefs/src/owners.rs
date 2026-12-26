@@ -30,15 +30,13 @@ pub struct Others {
 
 /// What in `paths`, with everything in their folders, belongs to people other than this process's.
 pub fn others(paths: &[PathBuf]) -> Others {
-    // SAFETY: geteuid cannot fail and touches no memory.
-    others_than(paths, unsafe { libc::geteuid() })
+    others_than(paths, rustix::process::geteuid().as_raw())
 }
 
 /// [`others`] for the person with the user ID `me`. Links are not followed. A network drive's
 /// numbers are another computer's people, so it is left out.
 pub fn others_than(paths: &[PathBuf], me: u32) -> Others {
-    // SAFETY: geteuid cannot fail and touches no memory.
-    let own = me == unsafe { libc::geteuid() };
+    let own = me == rustix::process::geteuid().as_raw();
     let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
     let passwd = crate::ops::read_regular(Path::new("/etc/passwd"), 1 << 20).unwrap_or_default();
     Look {
@@ -232,8 +230,7 @@ mod tests {
     }
 
     fn look_until(paths: &[PathBuf], network: &[&Path], until: Instant) -> Others {
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         Look {
             me: owner + 1,
             own: true,
@@ -309,8 +306,7 @@ mod tests {
             let mode = std::fs::Permissions::from_mode(mode);
             std::fs::set_permissions(at("mine/hers"), mode).expect("chmod");
         };
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         let in_mine = |network: &[&Path]| {
             let mut look = Look {
                 me: owner + 1,
@@ -361,8 +357,7 @@ mod tests {
 
         let t = tempfile::tempdir().expect("a temp dir");
         std::fs::write(t.path().join("a.txt"), "").expect("write");
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         let cut = |alone, name: Option<&str>| {
             Look {
                 me: owner + 1,
@@ -396,8 +391,7 @@ mod tests {
         };
         let closed = |own| {
             Look {
-                // SAFETY: geteuid has no preconditions.
-                me: unsafe { libc::geteuid() },
+                me: rustix::process::geteuid().as_raw(),
                 own,
                 alone: false,
                 person: |_| None,

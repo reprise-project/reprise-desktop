@@ -118,8 +118,7 @@ pub fn lacks_shortcut(entry: &AppEntry) -> bool {
 /// folder is the person's alone ([`only_ours`]). Stats them, so off the event loop.
 pub(crate) fn real_drive_c(dir: &Path) -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    // SAFETY: geteuid takes no argument and cannot fail.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     real_drive_c_in(dir, &home, |folder| only_ours(folder, uid))
 }
 

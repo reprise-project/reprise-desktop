@@ -26,6 +26,7 @@ serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 log.workspace = true
 libc.workspace = true
+rustix.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 reprisebus = { path = "../../reprisebus" }
 futures-util.workspace = true

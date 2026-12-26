@@ -664,8 +664,7 @@ fn raise(state: &mut State, side: Side) {
     if user.is_empty() {
         // Engaged all the same: a lock that does not engage leaves the session open to whoever walks up,
         // while this one can be left from another VT with `loginctl unlock-session`.
-        // SAFETY: getuid has no preconditions.
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         log::error!("lock: no login name for uid {uid}; the password cannot be checked");
     }
     let me = LogonUser {

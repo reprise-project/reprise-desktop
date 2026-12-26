@@ -126,8 +126,7 @@ fn reply(granted: bool, me: &Me) -> (u32, crate::Results) {
 /// This user's account: AccountsService's name and picture, else the passwd entry's name and no
 /// picture. Blocking.
 pub fn whoami() -> Option<Me> {
-    // SAFETY: getuid cannot fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     match accounts_service(uid) {
         Ok(props) => Some(me_of(&props)).filter(|m| !m.login.is_empty()),
         Err(e) => {

@@ -50,8 +50,7 @@ pub fn is(it: &crate::listing::Item) -> bool {
 /// of an AppImage. False when it can't be read. Reads the file, so off the event loop.
 pub fn is_own_image(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: getuid cannot fail.
-    let own = |m: std::fs::Metadata| m.is_file() && m.uid() == unsafe { libc::getuid() };
+    let own = |m: std::fs::Metadata| m.is_file() && m.uid() == rustix::process::getuid().as_raw();
     std::fs::symlink_metadata(path).is_ok_and(own)
         && std::fs::File::open(path)
             .and_then(|mut f| image_offset(&mut f))

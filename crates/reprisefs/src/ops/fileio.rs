@@ -266,8 +266,7 @@ pub(crate) fn clear_stale_temps(path: &Path) {
     let Ok(entries) = std::fs::read_dir(folder_of(&real)) else {
         return;
     };
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     for entry in entries.flatten() {
         let ours = (entry.file_name().to_str())
             .and_then(|n| n.strip_prefix(&prefix)?.strip_suffix(".tmp"))
@@ -1308,8 +1307,7 @@ pub(super) fn euid() -> u32 {
     if let Some(uid) = EUID.get() {
         return uid;
     }
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc::geteuid() }
+    rustix::process::geteuid().as_raw()
 }
 
 /// Copy `from`'s extended attributes (no link followed) onto `to`, best effort: never file

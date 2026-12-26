@@ -41,8 +41,7 @@ pub fn read() -> Facts {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let cpuinfo = read("/proc/cpuinfo");
     let max_khz = read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
-    // SAFETY: getuid cannot fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let user = full_name(uid).or_else(|| std::env::var("USER").ok()).unwrap_or_default();
     Facts {
         os: os_release(&os_release_text()),
@@ -402,8 +401,7 @@ fn read_own_name() -> Option<String> {
     if reprisekit::i18n::is_test_build() {
         return Some(TEST_OWN_NAME.to_string());
     }
-    // SAFETY: getuid cannot fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
 }
 
@@ -630,8 +628,7 @@ mod tests {
 
     #[test]
     fn the_full_name_is_looked_up_through_nss() {
-        // SAFETY: getuid cannot fail and touches no memory.
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         assert!(full_name(uid).is_some_and(|n| !n.is_empty()));
         assert!(full_name(0).is_some());
         assert_eq!(full_name(0x7fff_fff0), None);

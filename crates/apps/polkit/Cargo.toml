@@ -29,4 +29,5 @@ zeroize.workspace = true
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 libc.workspace = true
+rustix.workspace = true
 log.workspace = true

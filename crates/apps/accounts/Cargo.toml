@@ -21,5 +21,6 @@ zbus.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 libc.workspace = true
+rustix.workspace = true
 log.workspace = true
 zeroize.workspace = true

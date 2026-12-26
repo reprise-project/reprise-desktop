@@ -14,8 +14,7 @@ pub fn installed() -> bool {
 }
 
 pub fn running() -> Vec<i32> {
-    // SAFETY: getuid has no failure mode.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     running_in(Path::new("/proc"), uid)
 }
 
@@ -52,8 +51,7 @@ fn live_reader(stat: &str) -> bool {
 
 /// A start takes a moment to show in `/proc`. False when `within` passes first.
 pub fn wait_for_start(within: Duration) -> bool {
-    // SAFETY: getuid has no failure mode.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     wait_in(Path::new("/proc"), uid, true, within)
 }
 
@@ -85,8 +83,7 @@ pub enum Stopped {
 }
 
 pub fn stop(within: Duration) -> Stopped {
-    // SAFETY: getuid has no failure mode.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let mut asked = lock(&ASKED);
     stop_in(Path::new("/proc"), uid, &mut asked, within)
 }
@@ -141,8 +138,7 @@ mod tests {
             ("43", "43 (a (orca)) S 1 43 43 0 -1"),
             ("self", "44 (orca) S 1 44 44 0 -1"),
         ]);
-        // SAFETY: getuid has no failure mode.
-        let me = unsafe { libc::getuid() };
+        let me = rustix::process::getuid().as_raw();
         assert_eq!(running_in(root.path(), me), [7, 40]);
         assert_eq!(running_in(root.path(), me + 1), Vec::<i32>::new());
     }
@@ -150,8 +146,7 @@ mod tests {
     #[test]
     fn waiting_ends_once_the_readers_are_as_asked_or_the_time_is_up() {
         let root = proc_with(&[("40", "40 (orca) S 1 40 40 0 -1")]);
-        // SAFETY: getuid has no failure mode.
-        let me = unsafe { libc::getuid() };
+        let me = rustix::process::getuid().as_raw();
         let long = Duration::from_secs(5);
         assert!(wait_in(root.path(), me, true, long));
         assert!(wait_in(root.path(), me + 1, false, long));
@@ -170,8 +165,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let pid = child.id().to_string();
         std::os::unix::fs::symlink(Path::new("/proc").join(&pid), root.path().join(&pid)).unwrap();
-        // SAFETY: getuid has no failure mode.
-        let me = unsafe { libc::getuid() };
+        let me = rustix::process::getuid().as_raw();
         let mut asked = Vec::new();
         let mut stop = |within| stop_in(root.path(), me, &mut asked, within);
         assert_eq!(stop(Duration::from_millis(60)), Stopped::StillRuns);

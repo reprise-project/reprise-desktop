@@ -5,8 +5,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 fn uid() -> u32 {
-    // SAFETY: getuid has no failure mode.
-    unsafe { libc::getuid() }
+    rustix::process::getuid().as_raw()
 }
 
 /// A temp dir holding a drive `STICK`, its trash `.Trash-$uid` with `files/` and `info/` as the

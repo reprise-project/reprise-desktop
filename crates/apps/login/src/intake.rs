@@ -523,8 +523,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn own_uid() -> u32 {
-        // SAFETY: getuid has no preconditions.
-        unsafe { libc::getuid() }
+        rustix::process::getuid().as_raw()
     }
 
     /// A stand-in for `/run/user/<uid>` with `reprise-rdp/handover.sock` listening.

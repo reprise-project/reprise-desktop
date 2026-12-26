@@ -2454,8 +2454,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
         Claim::Alone => None,
     };
     let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    // SAFETY: getuid has no failure case and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let mut app = TaskMgr::new(Some(sample::Sampler::system()), entries, uid);
     app.admin = reprisebus::polkit::is_admin();
     app.set_menus();

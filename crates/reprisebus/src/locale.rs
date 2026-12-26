@@ -105,8 +105,7 @@ pub fn set_system_interactive(pairs: &[(String, String)]) -> zbus::Result<Vec<(S
 /// Set the language AccountsService keeps for this process's user, which display managers start
 /// the user's sessions in.
 pub async fn set_own_language(conn: &Connection, language: &str) -> zbus::Result<()> {
-    // SAFETY: getuid cannot fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let path: zbus::OwnedObjectPath = conn
         .call_method(
             Some(ACCOUNTS),

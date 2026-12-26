@@ -743,8 +743,7 @@ mod tests {
     }
 
     fn ids() -> (u32, u32) {
-        // SAFETY: getuid and getgid cannot fail.
-        unsafe { (libc::getuid(), libc::getgid()) }
+        (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw())
     }
 
     #[test]

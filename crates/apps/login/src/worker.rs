@@ -1018,6 +1018,7 @@ impl Launch {
     ///
     /// # Safety
     /// Called only in the child right after `fork`.
+    #[expect(clippy::disallowed_methods, reason = "libc alone between fork and exec")]
     unsafe fn exec(&self) -> ! {
         let fail = |msg: &[u8]| -> ! {
             // SAFETY: write and _exit are async-signal-safe; `msg` is a static string.

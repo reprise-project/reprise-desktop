@@ -121,8 +121,7 @@ mod tests {
             let mode = std::fs::Permissions::from_mode(mode);
             std::fs::set_permissions(t.path(), mode).expect("chmod");
         };
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         let said = |errno, me, drive| {
             let e = io::Error::from_raw_os_error(errno);
             reprisekit::ioerr::why(&met_by(e, t.path(), me, || drive))
@@ -149,8 +148,7 @@ mod tests {
         let t = tempfile::tempdir().expect("a temp dir");
         let file = t.path().join("plan.txt");
         std::fs::write(&file, "x").expect("write");
-        // SAFETY: geteuid has no preconditions.
-        let owner = unsafe { libc::geteuid() };
+        let owner = rustix::process::geteuid().as_raw();
         let said = |me, share: bool| {
             let e = io::Error::from_raw_os_error(libc::EACCES);
             reprisekit::ioerr::why(&unread_by(e, &file, me, || !share))

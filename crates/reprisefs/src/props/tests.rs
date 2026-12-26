@@ -1174,8 +1174,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
 fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     use std::fs;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
+    let me = rustix::process::geteuid().as_raw();
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("a.txt");
     fs::write(&file, "x").unwrap();
@@ -1231,8 +1230,7 @@ fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_fl
 
 #[test]
 fn the_executable_box_greys_off_the_users_files_and_on_mounts_that_cannot_take_it() {
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
+    let me = rustix::process::geteuid().as_raw();
     let mine = Mount::default();
     assert!(can_set_executable(me, mine));
     if me != 0 {

@@ -1,0 +1,4 @@
+disallowed-methods = [
+    { path = "libc::getuid", replacement = "rustix::process::getuid" },
+    { path = "libc::geteuid", replacement = "rustix::process::geteuid" },
+]

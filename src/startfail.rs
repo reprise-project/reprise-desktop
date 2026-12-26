@@ -159,8 +159,7 @@ fn output_of(w: &Watched) -> String {
     // A line reaches the journal shortly after it was written.
     std::thread::sleep(Duration::from_millis(200));
     let since = w.since.duration_since(UNIX_EPOCH).unwrap_or_default();
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let mut journal = std::process::Command::new("journalctl");
     // Newest first, so a cut at `KEPT` drops the oldest.
     journal

@@ -245,8 +245,7 @@ impl Bins {
             devices: HashMap::new(),
             policy: Policy::default(),
             unread: None,
-            // SAFETY: getuid has no failure mode.
-            uid: unsafe { libc::getuid() },
+            uid: rustix::process::getuid().as_raw(),
             history: SharedUndo::default(),
         }
     }
@@ -1171,8 +1170,7 @@ pub fn names_bin_entry(path: &Path) -> bool {
     let Some(root) = (path.parent()).filter(|d| d.ends_with("files")).and_then(Path::parent) else {
         return false;
     };
-    // SAFETY: getuid has no failure mode.
-    let uid = unsafe { libc::getuid() }.to_string();
+    let uid = rustix::process::getuid().as_raw().to_string();
     let home = lock(&HOME_TRASH).clone().or_else(places::trash_root);
     let name = root.file_name();
     home.as_deref() == Some(root)
@@ -2504,8 +2502,7 @@ mod tests {
     }
 
     fn uid() -> u32 {
-        // SAFETY: getuid has no failure mode.
-        unsafe { libc::getuid() }
+        rustix::process::getuid().as_raw()
     }
 
     #[test]

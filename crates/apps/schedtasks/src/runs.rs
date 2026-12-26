@@ -28,8 +28,7 @@ const FIELDS: &str = "--output-fields=MESSAGE,MESSAGE_ID,USER_INVOCATION_ID,UNIT
                       EXIT_CODE,EXIT_STATUS";
 
 pub fn journal(service: &str) -> Option<Run> {
-    // SAFETY: getuid has no failure and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = rustix::process::getuid().as_raw();
     let ids = [STARTING, STARTED, EXITED, FAILED].map(|id| format!("MESSAGE_ID={id}"));
     let json = crate::output::journalctl(|c| {
         c.arg(format!("USER_UNIT={service}"))

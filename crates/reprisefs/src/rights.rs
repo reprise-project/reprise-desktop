@@ -172,8 +172,7 @@ impl Rights {
             return (tr!("rights-differ"), 0);
         };
         let name = shown(Account::User(uid), names);
-        // SAFETY: geteuid has no preconditions.
-        match uid == unsafe { libc::geteuid() } {
+        match uid == rustix::process::geteuid().as_raw() {
             true => kept_after(&name, tr!("rights-you", name = name.0.as_str())),
             false => name,
         }
@@ -615,8 +614,7 @@ mod tests {
 
     #[test]
     fn a_long_full_name_is_cut_before_the_user_name_behind_it() {
-        // SAFETY: geteuid has no preconditions.
-        let me = unsafe { libc::geteuid() };
+        let me = rustix::process::geteuid().as_raw();
         let full = format!("root (root) {}", "a".repeat(200));
         let named = |id| (Account::User(id), user_name(("eve".into(), full.clone())));
         let names = Names::from([named(me), named(me + 1)]);

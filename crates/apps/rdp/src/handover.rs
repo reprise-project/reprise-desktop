@@ -341,8 +341,7 @@ mod tests {
     }
 
     fn own_uid() -> u32 {
-        // SAFETY: getuid has no preconditions and cannot fail.
-        unsafe { libc::getuid() }
+        rustix::process::getuid().as_raw()
     }
 
     async fn linked(allowed_uid: u32) -> Linked {

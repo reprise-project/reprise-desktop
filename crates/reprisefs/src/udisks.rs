@@ -504,8 +504,7 @@ fn own_loop(lp: &Props, uid: u32) -> Option<PathBuf> {
 /// What is on a loop device that this user set up carries its [`Image`] and is not the system's.
 /// The partitions of one that is a file system itself (a hybrid ISO) are ignored.
 pub fn fold(objects: &Objects) -> Snapshot {
-    // SAFETY: getuid cannot fail and touches no memory.
-    fold_for(objects, unsafe { libc::getuid() })
+    fold_for(objects, rustix::process::getuid().as_raw())
 }
 
 fn fold_for(objects: &Objects, uid: u32) -> Snapshot {
@@ -1671,8 +1670,7 @@ pub(crate) mod tests {
     }
 
     fn uid() -> u32 {
-        // SAFETY: getuid cannot fail and touches no memory.
-        unsafe { libc::getuid() }
+        rustix::process::getuid().as_raw()
     }
 
     #[test]

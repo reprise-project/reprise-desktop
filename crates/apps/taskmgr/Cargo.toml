@@ -21,6 +21,7 @@ reprisexdg = { path = "../../reprisexdg" }
 reprise-taskmgr-helper = { path = "../taskmgr-helper" }
 serde = { workspace = true, features = ["derive"] }
 libc.workspace = true
+rustix.workspace = true
 log.workspace = true
 
 [dev-dependencies]

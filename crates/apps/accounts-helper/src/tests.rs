@@ -106,6 +106,7 @@ fn root_s_ids_are_given_out_and_an_unused_one_is_free() {
 }
 
 /// A walk handing `uid`'s files to the test's own ids, which the test may set on its own files.
+#[expect(clippy::disallowed_methods, reason = "a root helper links libc alone")]
 fn walk(uid: u32, gid: Option<u32>) -> Walk {
     // SAFETY: getuid and getgid cannot fail.
     let me = unsafe { (libc::getuid(), libc::getgid()) };
@@ -440,10 +441,6 @@ fn a_home_whose_walk_stops_goes_to_root_and_why_it_stopped_is_told_first() {
 
 #[test]
 fn a_home_that_is_not_the_account_s_is_refused_before_any_change() {
-    // SAFETY: geteuid cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        return;
-    }
     let told = lock_home(Path::new("/usr"), 1234, (0, 0)).unwrap_err();
     assert_eq!(told, "\"/usr\": owned by uid 0, not the account's");
 }

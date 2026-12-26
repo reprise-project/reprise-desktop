@@ -18,6 +18,7 @@ fn refuse(why: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+#[expect(clippy::disallowed_methods, reason = "a root helper links libc alone")]
 fn main() -> ExitCode {
     let Some(args) =
         std::env::args_os().skip(1).map(|a| a.into_string().ok()).collect::<Option<Vec<String>>>()
