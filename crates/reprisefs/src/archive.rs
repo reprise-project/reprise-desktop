@@ -843,17 +843,33 @@ fn field<'a>(r: &ZipRecord<'a>, wanted: u64) -> Option<&'a [u8]> {
     None
 }
 
-/// A record's name as bsdtar lists it, but for marks in an order that few programs write: joined to
-/// their letters where it says that it is UTF-8.
-fn listed_name<'a>(r: &ZipRecord<'a>) -> Cow<'a, [u8]> {
+/// A record's name, where it says that it is UTF-8.
+fn utf8_name<'a>(r: &ZipRecord<'a>) -> Option<&'a str> {
     let path = field(r, UNICODE_PATH)
         .filter(|f| le(f, 1, 4) == Some(u64::from(crc32fast::hash(r.name))))
         .and_then(|f| f.get(5..));
     let flagged = (r.flags & 0x800 != 0).then_some(r.name);
-    match path.or(flagged).and_then(|name| std::str::from_utf8(name).ok()) {
+    path.or(flagged).and_then(|name| std::str::from_utf8(name).ok())
+}
+
+/// A record's name as bsdtar lists it, but for marks in an order that few programs write: joined to
+/// their letters where it says that it is UTF-8.
+fn listed_name<'a>(r: &ZipRecord<'a>) -> Cow<'a, [u8]> {
+    match utf8_name(r) {
         Some(name) => Cow::Owned(reprisekit::names::composed(name).into_bytes()),
         None => Cow::Borrowed(r.name),
     }
+}
+
+/// The path of each entry of the zip `file` but its folders as its central directory spells it,
+/// which bsdtar's listing does not tell. Empty when that does not read.
+pub(crate) fn zip_spellings(file: &Path) -> Vec<PathBuf> {
+    let dir = zip_directory(file).unwrap_or_default();
+    (zip_records(&dir).flatten())
+        .map(|r| utf8_name(&r).map_or(r.name, str::as_bytes))
+        .filter(|name| !name.ends_with(b"/"))
+        .filter_map(clean)
+        .collect()
 }
 
 /// A central directory record's modification time as libarchive reads it: the last NTFS time

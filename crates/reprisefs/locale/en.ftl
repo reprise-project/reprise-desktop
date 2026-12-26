@@ -195,6 +195,8 @@ archive-rename-bad = a name cannot hold a slash or be . or ..
 archive-rename-backslash = a name cannot hold a \, which a zip reads as a folder.
 extract-list-too-long = it took too long to read.
 extract-too-long = it took too long to extract.
+# Why an item of an archive was left out, or several were, in left-out-failed: no full stop.
+extract-same-name = only the last of several items with the same name was extracted
 
 ## Copy, move and shortcut errors
 move-failed-title = Error Moving File or Folder
