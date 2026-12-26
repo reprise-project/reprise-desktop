@@ -65,6 +65,11 @@ fn run(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Drops what `app` was given or denied from every table of the portals' permission store.
+pub fn forget(app: &str) -> Result<(), String> {
+    run(&["permission-reset", app]).map(drop)
+}
+
 /// Names and addresses; a bundle's own source has none.
 pub fn sources(at: Installation) -> Result<Vec<(String, String)>, String> {
     let args = ["remotes", at.flag(), "--show-disabled", "--columns=name,url"];

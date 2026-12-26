@@ -431,6 +431,32 @@ pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), String>
     Ok(())
 }
 
+/// Whether the list of texts `key` names `item`.
+pub fn on_list(doc: &DocumentMut, key: &Key, item: &str) -> bool {
+    get(doc, key)
+        .and_then(Item::as_array)
+        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(item)))
+}
+
+/// Puts `item` on the list of texts `key`, or takes it off; an empty list goes.
+pub fn put_on_list(doc: &mut DocumentMut, key: &Key, item: &str, on: bool) {
+    if on == on_list(doc, key, item) {
+        return;
+    }
+    let all = get(doc, key).and_then(Item::as_array).into_iter().flatten();
+    let mut left: Vec<String> = all.filter_map(|v| v.as_str().map(String::from)).collect();
+    left.retain(|a| a != item);
+    if on {
+        left.push(item.into());
+    }
+    if left.is_empty() {
+        remove(doc, key);
+    } else {
+        // Fails only where a value stands for the table; that is the person's own and stays.
+        let _ = set(doc, key, Value::Array(left.into_iter().collect()));
+    }
+}
+
 pub mod appforget;
 pub mod config;
 pub mod displays;
