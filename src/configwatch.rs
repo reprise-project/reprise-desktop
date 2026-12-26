@@ -191,8 +191,8 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
             Read::Parsed(Box::new(cfg), notice, table)
         }
         Err(e) => {
-            log::error!("config {}: {e}; keeping the old one", path.display());
             let e = crate::config::parse_error(&text, &e);
+            log::error!("config {}: {e}; keeping the old one", path.display());
             Read::Kept(Some(crate::config::broken_notice(path, &e, &keeps_settings())))
         }
     }

@@ -1093,7 +1093,8 @@ fn go_on(
     let how = Run { override_inhibitors, by, wind_down_for: None, faded: true, updates };
     match cmd {
         Some(cmd) if password.asked(override_inhibitors) && prompts(state) => {
-            log::info!("session end: {goal:?} runs {cmd:?} before the fade, for its password");
+            let program = crate::spawn::line_program(&cmd);
+            log::info!("{goal:?} runs {program:?} before the fade, for its password");
             // Nobody may be there to type it, and it needs none once the hold is gone.
             if password == Password::OverInhibitors && state.power.on_battery {
                 state.powering.critical_waits = Some(Act::of(goal));
@@ -1224,7 +1225,7 @@ fn act(state: &mut State, goal: Goal, cmd: Option<String>, into: Option<BootTarg
         stop(state);
         return;
     };
-    log::info!("session end: {goal:?} runs {cmd:?}");
+    log::info!("{goal:?} runs {:?}", crate::spawn::line_program(&cmd));
     attempt(state, Act::of(goal), cmd, into, how);
 }
 
@@ -1244,7 +1245,7 @@ pub fn sleep_by(state: &mut State, act: Act, cmd: String, by: SleepBy) {
         log::info!("power: {act:?} while a power action is under way; ignored");
         return;
     }
-    log::info!("power: {act:?} runs {cmd:?}");
+    log::info!("power: {act:?} runs {:?}", crate::spawn::line_program(&cmd));
     let how = Run {
         override_inhibitors: false,
         by,

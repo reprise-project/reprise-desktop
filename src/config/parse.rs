@@ -162,12 +162,9 @@ impl Config {
                 (c, notice, table)
             }
             Err(e) => {
+                let e = parse_error(&text, &e);
                 log::error!("config {}: {e}; using defaults", path.display());
-                let notice = broken_notice(
-                    &path,
-                    &parse_error(&text, &e),
-                    &tr!("misc-config-started-defaults"),
-                );
+                let notice = broken_notice(&path, &e, &tr!("misc-config-started-defaults"));
                 (Config::default(), Some(notice), toml::Table::new())
             }
         }
@@ -358,6 +355,16 @@ pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> Str
 pub(crate) struct ParseError {
     pub at: Option<(usize, usize)>,
     pub message: String,
+}
+
+/// Without the line itself, which toml's own text quotes: it may hold a password.
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some((line, column)) = self.at {
+            write!(f, "line {line}, column {column}: ")?;
+        }
+        f.write_str(&self.message)
+    }
 }
 
 /// For `text` that [`Config::parse_over`] refused with `error`.

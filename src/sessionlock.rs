@@ -177,8 +177,8 @@ fn locker_timed_out(state: &mut State) {
         return;
     }
     l.awaiting = false;
-    let cmd = &state.config.power.locker;
-    log::warn!("session lock: {cmd:?} did not lock in time; showing the lock screen");
+    let program = crate::spawn::line_program(&state.config.power.locker);
+    log::warn!("{program:?} did not lock in time; showing the lock screen");
     crate::lockview::start_screen_finger(state);
     crate::lockview::redraw(state);
 }
