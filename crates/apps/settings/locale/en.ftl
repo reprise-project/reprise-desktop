@@ -1,7 +1,7 @@
 # Reprise Settings. An & marks the next letter as the access key.
 
 choices-taskbar-buttons-combine = Combine, icons only
-choices-taskbar-buttons-when-full = Combine when the taskbar is full
+choices-taskbar-buttons-when_full = Combine when the taskbar is full
 choices-taskbar-buttons-never = Never combine
 choices-taskbar-buttons-group = Group, never combine
 choices-title-double-clicks-maximize = Maximize
@@ -11,8 +11,8 @@ choices-title-double-clicks-none = Do nothing
 choices-startmenu-styles-glass = Glass
 choices-startmenu-styles-blue = Blue
 choices-startmenu-styles-classic = Classic
-choices-startmenu-powers-shut-down = Shut down
-choices-startmenu-powers-log-off = Log off
+choices-startmenu-powers-shut_down = Shut down
+choices-startmenu-powers-log_off = Log off
 choices-startmenu-powers-lock = Lock
 choices-startmenu-powers-restart = Restart
 choices-taskbar-positions-bottom = Bottom
