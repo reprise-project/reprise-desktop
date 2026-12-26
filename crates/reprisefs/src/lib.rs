@@ -83,6 +83,7 @@ pub mod pkexec;
 pub mod places;
 pub mod pngturn;
 pub mod portable;
+pub mod printserver;
 pub mod program;
 pub mod progress;
 pub mod props;

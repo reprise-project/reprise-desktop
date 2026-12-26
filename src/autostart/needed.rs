@@ -54,7 +54,8 @@ impl Need {
                 })
             }
             Need::Printer => {
-                let elsewhere = std::env::var_os("CUPS_SERVER").is_some();
+                let elsewhere =
+                    reprisefs::printserver::named().is_some_and(|s| !s.starts_with('/'));
                 CUPS.iter().any(|dir| {
                     let cups = root.join(dir);
                     let saved = match std::fs::metadata(cups.join("printers.conf")) {
