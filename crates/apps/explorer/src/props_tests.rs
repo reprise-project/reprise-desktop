@@ -1805,6 +1805,7 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
     );
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
     ex.message_box("Explorer", "about the folder", &mut ctx);
+    type_sheet_name(&mut ex, "a");
 
     ex.open_properties(&b, "b", "b", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1967,6 +1968,34 @@ fn sheet_up(ex: &mut crate::Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
     let name = path.file_name().expect("a name").to_string_lossy();
     ex.open_properties(path, &name, &name, ctx);
     crate::tests::wake_until(ex, ctx, |ex| ex.props.as_ref().is_some_and(|p| p.info.path == path));
+}
+
+#[test]
+fn another_items_sheet_asks_before_it_takes_the_place_of_one_with_changes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let [a, b] = ["a.txt", "b.txt"].map(|n| dir.path().join(n));
+    for f in [&a, &b] {
+        std::fs::write(f, "x").expect("write");
+    }
+    let mut ctx = crate::tests::test_ctx();
+    let folder = crate::place::Place::Folder(dir.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(folder, &mut ctx);
+    sheet_up(&mut ex, &a, &mut ctx);
+    type_sheet_name(&mut ex, "b.txt");
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
+    assert!(ex.dialog().is_some(), "the name is taken");
+    let shown = |ex: &crate::Explorer| ex.props.as_ref().map(|p| p.info.path.clone());
+    for (answer, left) in [(1, &a), (0, &b)] {
+        ex.open_properties(&b, "b.txt", "b.txt", &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+            matches!(ex.dialog(), Some(crate::dialogs::Dialog::Question { .. }))
+        });
+        assert_eq!(shown(&ex), Some(a.clone()), "a's sheet stays while it asks");
+        assert_eq!(ex.props.as_ref().map(|p| p.name()), Some("b.txt".into()));
+        ex.question_answered(Some(answer), &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props_due.is_none());
+        assert_eq!(shown(&ex).as_ref(), Some(left), "button {answer}");
+    }
 }
 
 /// Ticks Read-only on the sheet up and presses Apply, with the sheet's reads and writes held

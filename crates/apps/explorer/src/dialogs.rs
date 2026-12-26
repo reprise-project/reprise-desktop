@@ -749,7 +749,7 @@ impl Explorer {
         }
     }
 
-    fn wear_warning_icon(&mut self, ctx: &mut Ctx) {
+    pub(crate) fn wear_warning_icon(&mut self, ctx: &mut Ctx) {
         if self.warning_icon.is_none() {
             self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
         }
@@ -1127,9 +1127,9 @@ impl Explorer {
             Dialog::Question { title, text, choices, about, .. } => Some(msgbox::Fields {
                 text: text.clone(),
                 icon: match about {
-                    crate::shares::Asking::NewEnding(..) | crate::shares::Asking::OpenMany(..) => {
-                        self.warning_icon()
-                    }
+                    crate::shares::Asking::NewEnding(..)
+                    | crate::shares::Asking::Discard(_)
+                    | crate::shares::Asking::OpenMany(..) => self.warning_icon(),
                     _ => self.error_icon(),
                 },
                 buttons: choices.clone(),
@@ -1813,6 +1813,7 @@ impl Explorer {
                 about:
                     crate::shares::Asking::Disconnect(_)
                     | crate::shares::Asking::Eject(_)
+                    | crate::shares::Asking::Discard(_)
                     | crate::shares::Asking::OpenMany(..),
                 ..
             } => Reply::none(),
