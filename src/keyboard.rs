@@ -27,6 +27,7 @@ use std::time::Duration;
 use reprisebus::keymonitor::Verdict;
 
 use crate::{
+    caret::Editor,
     compositor::State,
     config::Action,
     dialogview::DialogKey,
@@ -77,7 +78,7 @@ pub struct KeyInput {
     pub start_word: crate::menuview::StartWord,
 }
 
-/// A key held in a field route (`imefield::field_route`), on a surface it walks ([`steps`]) or on
+/// A key held in a field route ([`KeyRoute::Field`]), on a surface it walks ([`steps`]) or on
 /// the lock screen: what it was, whose input and where it went, so each tick runs it again while
 /// the route, the focus, the dialog with the keyboard and the key itself stay.
 #[derive(Debug)]
@@ -304,7 +305,7 @@ impl State {
         let mut parked = false;
         let start_sym = match routed.route {
             KeyRoute::Menu(sym) => Some(sym),
-            KeyRoute::StartPanel => k.syms.first().copied(),
+            KeyRoute::Field(Editor::StartPanel) => k.syms.first().copied(),
             _ => None,
         };
         let searches = match start_sym {
@@ -322,9 +323,12 @@ impl State {
             parked = self.ime_park_key(keycode - 8, time.millis());
             routed.route = match parked {
                 true => KeyRoute::Swallow,
-                false => KeyRoute::Launcher,
+                false => KeyRoute::Field(Editor::Launcher),
             };
-        } else if k.pressed && routed.route == KeyRoute::Launcher && self.ime_parking() {
+        } else if k.pressed
+            && routed.route == KeyRoute::Field(Editor::Launcher)
+            && self.ime_parking()
+        {
             self.ime_park_more(keycode - 8, time.millis(), true);
             parked = true;
             routed.route = KeyRoute::Swallow;
@@ -437,7 +441,7 @@ impl State {
         let mut greeter_key = Vec::new();
         let to_ime = if pressed {
             let to = from_seat
-                && crate::imefield::field_route(&routed.route)
+                && matches!(routed.route, KeyRoute::Field(_))
                 && self.ime_takes_field_keys();
             if to {
                 self.key_input.held.press(keycode, Owner::Ime);
@@ -468,15 +472,8 @@ impl State {
                         }
                         false
                     }
-                    KeyRoute::Dialog
-                    | KeyRoute::Launcher
-                    | KeyRoute::Overview
-                    | KeyRoute::StartPanel
-                    | KeyRoute::ClipView
-                    | KeyRoute::EmojiView
-                    | KeyRoute::Displays
-                    | KeyRoute::NotifyReply
-                    | KeyRoute::StartRename => {
+                    KeyRoute::Field(Editor::Rename) => false,
+                    KeyRoute::Field(_) | KeyRoute::Overview | KeyRoute::Displays => {
                         field_key = Some(crate::dialogview::DialogKey::of(mods, &h));
                         false
                     }
@@ -585,22 +582,20 @@ impl State {
             | KeyRoute::NotifyCenter(_)
             | KeyRoute::TrayFlyout(_)
             | KeyRoute::Region(_)) => self.step_key(&r, k.mods, field_key.as_ref()),
-            r @ (KeyRoute::Launcher
-            | KeyRoute::StartPanel
-            | KeyRoute::Dialog
-            | KeyRoute::NotifyReply
-            | KeyRoute::ClipView
-            | KeyRoute::EmojiView
-            | KeyRoute::Displays
-            | KeyRoute::StartRename) => {
+            KeyRoute::Field(Editor::Rename) => self.rename_key(code, &k.syms),
+            KeyRoute::Field(editor) => {
                 if let Some(k) = field_key {
-                    self.field_key(&r, &k);
+                    self.editor_key(editor, &k);
+                }
+            }
+            KeyRoute::Displays => {
+                if let Some(k) = field_key {
+                    crate::displaysview::key(self, &k);
                 }
             }
             KeyRoute::TrayFlyoutClose => crate::trayflyout::close(self),
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
             KeyRoute::Security(sym) => crate::securityview::key(self, sym, k.mods),
-            KeyRoute::Rename => self.rename_key(code, &k.syms),
             KeyRoute::IconToggle => self.toggle_focused_icon(),
             KeyRoute::IconType(c) => self.type_ahead_icon(c),
             KeyRoute::IconOpen(i) => self.open_selection(i),
@@ -714,21 +709,6 @@ impl State {
         }
     }
 
-    /// A key the route gave a field-taking surface: hand it to that surface.
-    fn field_key(&mut self, route: &KeyRoute, k: &DialogKey) {
-        match route {
-            KeyRoute::Launcher => self.launcher_key(k),
-            KeyRoute::StartPanel => self.start_panel_key(k),
-            KeyRoute::Dialog => self.dialog_key(k),
-            KeyRoute::NotifyReply => crate::notifyview::key(self, k),
-            KeyRoute::ClipView => self.clipview_key(k),
-            KeyRoute::EmojiView => self.emoji_key(k),
-            KeyRoute::Displays => crate::displaysview::key(self, k),
-            KeyRoute::StartRename => self.start_rename_key(k),
-            _ => {}
-        }
-    }
-
     /// Start repeating `code`, just pressed, if it went to a field route, the lock or the login
     /// screen or walks a surface ([`steps`]), no input method took it, and xkb says it repeats.
     /// Enter and Escape act once.
@@ -748,7 +728,7 @@ impl State {
             r => r,
         };
         let lock = matches!(route, KeyRoute::Lock | KeyRoute::Greeter);
-        let field = crate::imefield::field_route(&route);
+        let field = matches!(route, KeyRoute::Field(_));
         if !(lock || field || steps(&route, &press.syms))
             || !self.key_input.held.is_taken(code.raw())
             || self.config.keyboard.repeat_rate <= 0
@@ -759,7 +739,7 @@ impl State {
         // The lock and the login screen repeat only Backspace: no password character is kept.
         if press.syms.iter().any(|s| once.contains(s))
             || (lock && !press.syms.contains(&keys::KEY_BackSpace))
-            || (field && route != KeyRoute::Rename && key.is_none())
+            || (field && route != KeyRoute::Field(Editor::Rename) && key.is_none())
         {
             return;
         }
@@ -822,12 +802,12 @@ impl State {
         match (&route, key) {
             (KeyRoute::Lock, _) => crate::lockview::repeat_backspace(self),
             (KeyRoute::Greeter, _) => crate::greeterview::repeat_backspace(self),
-            (KeyRoute::Rename, _) => self.rename_key(code, &press.syms),
+            (KeyRoute::Field(Editor::Rename), _) => self.rename_key(code, &press.syms),
             (route, key) if steps(route, &press.syms) => {
                 self.step_key(route, press.mods, key.as_ref());
                 crate::access::touch(self);
             }
-            (route, Some(k)) => self.field_key(route, &k),
+            (KeyRoute::Field(editor), Some(k)) => self.editor_key(*editor, &k),
             _ => {}
         }
         let rate = self.config.keyboard.repeat_rate.max(1) as u64;

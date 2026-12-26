@@ -5,11 +5,13 @@ use std::sync::atomic::Ordering;
 use reprisekit::cues::Cues;
 use reprisekit::pointer::DoubleClick;
 
+use crate::caret::Editor;
 use crate::compositor::{SceneOwner, State};
 use crate::console::Side;
 use crate::dialog::{self, Dialog, DialogLayout, Kind as FormKind, Placement, Style};
 use crate::glass::Backdrop;
 use crate::input::Interaction;
+use crate::keyroute::KeyRoute;
 
 use super::*;
 
@@ -389,7 +391,7 @@ impl State {
     /// has the keyboard and nothing that takes presses ahead of it (the switchers, a menu, a
     /// popup with keys) is up.
     pub fn dialog_takes_typing(&self) -> bool {
-        self.dialog_has_keyboard() && self.field_letter_route() == crate::keyroute::KeyRoute::Dialog
+        self.dialog_has_keyboard() && self.field_letter_route() == KeyRoute::Field(Editor::Dialog)
     }
 
     /// The active dialog: the top one while it has the keyboard. Its task button draws pushed in.

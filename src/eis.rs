@@ -942,10 +942,10 @@ impl State {
             KeyRoute::Client => self.type_text(text),
             KeyRoute::Lock => crate::lockview::type_text(self, text),
             KeyRoute::Greeter => crate::greeterview::type_text(self, text),
-            route => match crate::imefield::field_editor(&route) {
-                Some(editor) => self.field_edits(editor, vec![EditKey::Insert(text.into())]),
-                None => log::debug!("text dropped, no field takes it"),
-            },
+            KeyRoute::Field(editor) => {
+                self.field_edits(editor, vec![EditKey::Insert(text.into())]);
+            }
+            _ => log::debug!("text dropped, no field takes it"),
         }
         // Asked once typed: typing gives a client its withheld keyboard back.
         let to = (self.client_hearing_keys())

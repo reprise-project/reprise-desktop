@@ -9,9 +9,11 @@ use reprisekit::look::widgets::item::{self, Mark};
 use reprisekit::tr;
 
 use crate::{
+    caret::Editor,
     compositor::State,
     desktop::{self, DesktopEntry, ICON_PX},
     desktopview::{DeskCell, DesktopView, desks},
+    keyroute::KeyRoute,
     notifyview::OwnAction,
     output::upload_scaled,
     outputset::MonitorId,
@@ -143,7 +145,7 @@ impl State {
     pub(crate) fn rename_has_keyboard(&self) -> bool {
         self.editor() == Some(crate::caret::Editor::Rename)
             && self.desktop_has_keyboard()
-            && self.field_letter_route() == crate::keyroute::KeyRoute::Rename
+            && self.field_letter_route() == KeyRoute::Field(Editor::Rename)
     }
 
     /// The rename's edit box as it is drawn ([`desktop::draw_cell_in`]): laid out at its desk's

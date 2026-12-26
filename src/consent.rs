@@ -13,6 +13,7 @@ use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
+use crate::caret::Editor;
 use crate::compositor::State;
 use crate::input::Hit;
 use crate::inputproto::{AppSession, InputSource};
@@ -83,7 +84,7 @@ impl State {
             KeyRoute::Client => self.focused.is_some_and(|w| {
                 self.prompt_window(w) && (waits || crate::wake::window_unseen(self, w))
             }),
-            KeyRoute::Dialog => {
+            KeyRoute::Field(Editor::Dialog) => {
                 self.consent_dialog_mut().is_some()
                     && (waits || crate::wake::unseen(self, self.keyboard_dialog_node()))
             }
@@ -176,7 +177,7 @@ impl State {
             KeyRoute::Client => {
                 (self.focused.filter(|&w| self.win(w).is_some_and(|w| w.consent))).map(At::Window)
             }
-            KeyRoute::Dialog => {
+            KeyRoute::Field(Editor::Dialog) => {
                 (self.active_dialog_id().filter(|_| self.consent_form_has_keyboard()))
                     .map(At::Dialog)
             }
@@ -240,7 +241,7 @@ impl State {
         {
             return true;
         }
-        *route == KeyRoute::Dialog
+        *route == KeyRoute::Field(Editor::Dialog)
             && (self.consent_dialog_mut()).is_some_and(|f| !f.consent_key(code, Instant::now()))
     }
 

@@ -14,6 +14,7 @@ use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
 use crate::glass::{self, Backdrop};
 use crate::input::Interaction;
+use crate::keyroute::KeyRoute;
 use crate::keys;
 use crate::output::upload_scaled;
 use crate::panels::Picker;
@@ -279,7 +280,7 @@ impl State {
     /// False when no field of ours has the keyboard. One that [`State::dialog_takes_picks`] refuses
     /// swallows the pick.
     pub(crate) fn pick_into_own_field(&mut self, pick: EditKey) -> bool {
-        let Some(editor) = crate::imefield::field_editor(&self.field_letter_route()) else {
+        let KeyRoute::Field(editor) = self.field_letter_route() else {
             return false;
         };
         if editor != Editor::Dialog || self.dialog_takes_picks() {

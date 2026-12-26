@@ -163,9 +163,9 @@ fn precedence_runs_vt_lock_interaction_switcher_menu_dialog_rename_icons_binds_c
     m.popups.retain(|p| *p != Popup::Switcher);
     assert_eq!(r(&m, &enter), KeyRoute::Menu(KEY_Return));
     m.popups.retain(|p| *p != Popup::Menu);
-    assert_eq!(r(&m, &enter), KeyRoute::Dialog);
+    assert_eq!(r(&m, &enter), KeyRoute::Field(Editor::Dialog));
     m.dialog_has_keyboard = false;
-    assert_eq!(r(&m, &enter), KeyRoute::Rename);
+    assert_eq!(r(&m, &enter), KeyRoute::Field(Editor::Rename));
     m.renaming = false;
     assert_eq!(r(&m, &enter), KeyRoute::IconOpen(0));
     m.selected_icon = None;
@@ -195,7 +195,7 @@ fn a_desktop_rename_takes_text_and_editing_keys_but_not_binds() {
     ] {
         assert_eq!(
             r(&m, &press(sym, mods)),
-            KeyRoute::Rename,
+            KeyRoute::Field(Editor::Rename),
             "{sym:#x} with {mods:#x} edits the name"
         );
     }
@@ -224,8 +224,11 @@ fn typing_reaches_a_field_unless_a_switcher_menu_or_key_taking_popup_is_up() {
     let rename = Modes { renaming: true, desktop_has_keyboard: true, ..Modes::default() };
     let dialog = Modes { dialog_has_keyboard: true, ..rename.clone() };
     let reply = Modes { notify_reply_focused: true, ..dialog.clone() };
-    let fields =
-        [(reply, KeyRoute::NotifyReply), (dialog, KeyRoute::Dialog), (rename, KeyRoute::Rename)];
+    let fields = [
+        (reply, KeyRoute::Field(Editor::NotifyReply)),
+        (dialog, KeyRoute::Field(Editor::Dialog)),
+        (rename, KeyRoute::Field(Editor::Rename)),
+    ];
     type Set = fn(&mut Modes);
     // Beside each: how many of `fields`, from the first, still hear the letter.
     let over: [(&str, Set, usize); 18] = [
@@ -264,7 +267,7 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
     let super_tab = press(KEY_Tab, MOD_LOGO);
     assert_eq!(r(&m, &alt_tab), KeyRoute::Binds(vec![Action::Cycle]));
     assert_eq!(r(&m, &super_tab), KeyRoute::Binds(vec![Action::Flip]));
-    assert_eq!(r(&m, &press(KEY_r, MOD_LOGO)), KeyRoute::Dialog);
+    assert_eq!(r(&m, &press(KEY_r, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
     let mut with_sd = binds();
     with_sd.push(Keybind {
         mods: MOD_LOGO,
@@ -272,11 +275,11 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
         action: Action::ShowDesktop,
     });
     let super_d = |m: &Modes| route(m, &press(KEY_d, MOD_LOGO), &with_sd, &[]).route;
-    assert_eq!(super_d(&m), KeyRoute::Dialog, "Show Desktop stays the dialog's");
+    assert_eq!(super_d(&m), KeyRoute::Field(Editor::Dialog), "Show Desktop stays the dialog's");
     m.dialog_modal = true;
     assert_eq!(r(&m, &alt_tab), KeyRoute::Swallow, "not Tab for the panel");
     assert_eq!(r(&m, &super_tab), KeyRoute::Swallow);
-    assert_eq!(r(&m, &press(KEY_Tab, 0)), KeyRoute::Dialog);
+    assert_eq!(r(&m, &press(KEY_Tab, 0)), KeyRoute::Field(Editor::Dialog));
 }
 
 #[test]
@@ -329,11 +332,11 @@ fn zoom_lock_screenshot_and_volume_binds_pass_a_dialog_but_window_binds_do_not()
         assert_eq!(r(&press(KEY_Print, 0)), KeyRoute::Binds(vec![Action::Screenshot]));
         assert_eq!(r(&press(KEY_Up, MOD_LOGO)), KeyRoute::Binds(vec![Action::VolumeUp]));
         assert_eq!(r(&press(KEY_XF86AudioRaiseVolume, 0)), KeyRoute::Media(Action::VolumeUp));
-        assert_eq!(r(&press(KEY_Down, MOD_LOGO)), KeyRoute::Dialog);
-        assert_eq!(r(&press(KEY_r, MOD_LOGO)), KeyRoute::Dialog);
-        assert_eq!(r(&press(KEY_Escape, 0)), KeyRoute::Dialog);
-        assert_eq!(r(&press(KEY_Return, 0)), KeyRoute::Dialog);
-        assert_eq!(r(&press(KEY_equal, 0)), KeyRoute::Dialog);
+        assert_eq!(r(&press(KEY_Down, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
+        assert_eq!(r(&press(KEY_r, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
+        assert_eq!(r(&press(KEY_Escape, 0)), KeyRoute::Field(Editor::Dialog));
+        assert_eq!(r(&press(KEY_Return, 0)), KeyRoute::Field(Editor::Dialog));
+        assert_eq!(r(&press(KEY_equal, 0)), KeyRoute::Field(Editor::Dialog));
     }
 }
 
@@ -781,11 +784,14 @@ fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
 fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_with_it() {
     type Set = fn(&mut Modes);
     let popups: [(Set, KeyRoute); 5] = [
-        (|m| (m.popups, m.start_renaming) = (vec![Popup::Menu], true), KeyRoute::StartRename),
-        (|m| m.popups.push(Popup::StartPanel), KeyRoute::StartPanel),
-        (|m| m.popups.push(Popup::Launcher), KeyRoute::Launcher),
-        (|m| m.popups.push(Popup::ClipView), KeyRoute::ClipView),
-        (|m| m.popups.push(Popup::EmojiView), KeyRoute::EmojiView),
+        (
+            |m| (m.popups, m.start_renaming) = (vec![Popup::Menu], true),
+            KeyRoute::Field(Editor::StartRename),
+        ),
+        (|m| m.popups.push(Popup::StartPanel), KeyRoute::Field(Editor::StartPanel)),
+        (|m| m.popups.push(Popup::Launcher), KeyRoute::Field(Editor::Launcher)),
+        (|m| m.popups.push(Popup::ClipView), KeyRoute::Field(Editor::ClipView)),
+        (|m| m.popups.push(Popup::EmojiView), KeyRoute::Field(Editor::EmojiView)),
     ];
     let mut binds = [binds(), menu_binds()].concat();
     binds.push(Keybind { mods: 0, trigger: Trigger::Key(KEY_F1), action: Action::Run });
@@ -812,7 +818,7 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
             assert_eq!(rp(&press(KEY_e, MOD_LOGO)), own, "an unbound chord stays");
             assert_eq!(rp(&press(KEY_F1, 0)), own, "a bare-key bind stays");
             assert_eq!(rp(&release(KEY_n)), KeyRoute::Client, "a release goes on");
-            if own != KeyRoute::StartRename {
+            if own != KeyRoute::Field(Editor::StartRename) {
                 let mut menu = m.clone();
                 menu.popups.push(Popup::Menu);
                 for sym in [KEY_Escape, KEY_Return] {
@@ -830,7 +836,7 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
 fn the_super_tap_still_fires_over_an_open_start_panel() {
     let m = Modes { popups: vec![Popup::StartPanel], ..Modes::default() };
     let down = route(&m, &press(KEY_Super_L, MOD_LOGO), &binds(), &[]);
-    assert_eq!(down.route, KeyRoute::StartPanel);
+    assert_eq!(down.route, KeyRoute::Field(Editor::StartPanel));
     assert_eq!(down.arm_super, Some(true), "a bare Super press arms the tap");
     let armed = Modes { super_tap_armed: true, ..m };
     assert!(route(&armed, &release(KEY_Super_L), &binds(), &[]).fire_super);
@@ -846,7 +852,10 @@ fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_
         (|m| m.popups.push(Popup::Displays), |_| KeyRoute::Displays),
         (|m| m.popups.push(Popup::NotifyCenter), KeyRoute::NotifyCenter),
         (|m| m.taskbar_keys = true, KeyRoute::Taskbar),
-        (|m| (m.renaming, m.desktop_has_keyboard) = (true, true), |_| KeyRoute::Rename),
+        (
+            |m| (m.renaming, m.desktop_has_keyboard) = (true, true),
+            |_| KeyRoute::Field(Editor::Rename),
+        ),
     ];
     let mut both = talk();
     both.push(GlobalBind { mods: MOD_LOGO, keysym: KEY_l, app: "t".into(), id: "lock".into() });
@@ -878,7 +887,7 @@ fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_
 fn a_clicked_reply_field_takes_every_press_but_the_switchers_and_the_pickers() {
     let m = Modes { notify_reply_focused: true, desktop_has_keyboard: true, ..Modes::default() };
     for (sym, mods) in [(KEY_a, 0), (KEY_Return, 0), (KEY_Escape, 0), (KEY_r, MOD_LOGO)] {
-        assert_eq!(r(&m, &press(sym, mods)), KeyRoute::NotifyReply, "{sym:#x}");
+        assert_eq!(r(&m, &press(sym, mods)), KeyRoute::Field(Editor::NotifyReply), "{sym:#x}");
     }
     assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
     assert_eq!(r(&m, &press(KEY_Tab, MOD_LOGO)), KeyRoute::Binds(vec![Action::Flip]));
@@ -894,7 +903,7 @@ fn a_clicked_reply_field_takes_every_press_but_the_switchers_and_the_pickers() {
         );
     }
     let unclicked = Modes { desktop_has_keyboard: true, ..Modes::default() };
-    assert_ne!(r(&unclicked, &press(KEY_a, 0)), KeyRoute::NotifyReply);
+    assert_ne!(r(&unclicked, &press(KEY_a, 0)), KeyRoute::Field(Editor::NotifyReply));
 }
 
 #[test]
@@ -1618,9 +1627,12 @@ fn ctrl_z_undoes_on_the_bare_desktop_and_goes_to_what_holds_the_keyboard() {
     let bare = Modes { desktop_has_keyboard: true, has_icons: true, ..Modes::default() };
     assert_eq!(r(&bare, &ctrl_z), KeyRoute::IconUndo);
     let held: [(Modes, KeyRoute); 4] = [
-        (Modes { renaming: true, ..bare.clone() }, KeyRoute::Rename),
-        (Modes { dialog_has_keyboard: true, ..bare.clone() }, KeyRoute::Dialog),
-        (Modes { popups: vec![Popup::Launcher], ..bare.clone() }, KeyRoute::Launcher),
+        (Modes { renaming: true, ..bare.clone() }, KeyRoute::Field(Editor::Rename)),
+        (Modes { dialog_has_keyboard: true, ..bare.clone() }, KeyRoute::Field(Editor::Dialog)),
+        (
+            Modes { popups: vec![Popup::Launcher], ..bare.clone() },
+            KeyRoute::Field(Editor::Launcher),
+        ),
         (Modes { desktop_has_keyboard: false, ..bare.clone() }, KeyRoute::Client),
     ];
     for (m, to) in held {
@@ -1766,8 +1778,8 @@ fn the_greeter_gives_keys_only_to_a_vt_switch_and_a_dialog() {
     }
     assert_eq!(r(&g, &press(KEY_XF86Switch_VT_2, 0)), KeyRoute::VtSwitch(2));
     let dialog = Modes { dialog_has_keyboard: true, ..g.clone() };
-    assert_eq!(r(&dialog, &press(KEY_Return, 0)), KeyRoute::Dialog);
-    assert_eq!(r(&dialog, &press(KEY_r, MOD_LOGO)), KeyRoute::Dialog);
+    assert_eq!(r(&dialog, &press(KEY_Return, 0)), KeyRoute::Field(Editor::Dialog));
+    assert_eq!(r(&dialog, &press(KEY_r, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
     assert!(chord_allowed(&g, &NEXT));
     assert!(!chord_allowed(&g, &Action::Terminal));
 }

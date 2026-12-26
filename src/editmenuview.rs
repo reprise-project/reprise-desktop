@@ -109,8 +109,7 @@ impl State {
     /// hand the key to a lit row's menu first and open this one themselves.
     pub fn edit_menu_key(&mut self, route: &KeyRoute, syms: &[u32], mods: u32) -> bool {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
-        crate::imefield::field_route(route)
-            && !matches!(route, KeyRoute::Launcher | KeyRoute::StartPanel | KeyRoute::StartRename)
+        matches!(route, KeyRoute::Field(e) if !matches!(e, Editor::Launcher | Editor::StartPanel | Editor::StartRename))
             && syms.iter().any(|&s| editmenu::opens(s, shift))
             && self.open_edit_menu(None)
     }

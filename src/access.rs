@@ -19,6 +19,7 @@ use smithay::reexports::calloop::channel::Sender;
 use smithay::utils::{Logical, Point};
 use zeroize::Zeroizing;
 
+use crate::caret::Editor;
 use crate::compositor::State;
 use crate::console::Side;
 use crate::fsjobs::on_loop;
@@ -210,8 +211,8 @@ fn holder(state: &State) -> Option<Surface> {
             Some(Surface::Popup(Popup::TaskPreview))
         }
         KeyRoute::Taskbar(_) => state.bar_shared.keys.map(|k| Surface::Taskbar(k.bar)),
-        KeyRoute::Dialog => state.active_dialog_id().map(Surface::Dialog),
-        KeyRoute::Rename | KeyRoute::IconType(_) | KeyRoute::Client => {
+        KeyRoute::Field(Editor::Dialog) => state.active_dialog_id().map(Surface::Dialog),
+        KeyRoute::Field(Editor::Rename) | KeyRoute::IconType(_) | KeyRoute::Client => {
             (state.desktop.is_some() && state.desktop_has_keyboard()).then_some(Surface::Desktop)
         }
         route => popup_at(&route),
@@ -221,19 +222,19 @@ fn holder(state: &State) -> Option<Surface> {
 fn popup_at(route: &KeyRoute) -> Option<Surface> {
     Some(Surface::Popup(match route {
         KeyRoute::Greeter => return Some(Surface::Greeter),
-        KeyRoute::NotifyReply => return Some(Surface::Balloons),
-        KeyRoute::Menu(_) | KeyRoute::StartRename => Popup::Menu,
+        KeyRoute::Field(Editor::NotifyReply) => return Some(Surface::Balloons),
+        KeyRoute::Menu(_) | KeyRoute::Field(Editor::StartRename) => Popup::Menu,
         KeyRoute::Security(_) => Popup::Security,
         KeyRoute::Overview => Popup::Overview,
         KeyRoute::SnapPicker(_) => Popup::SnapPicker,
         KeyRoute::Projector(_) => Popup::Projector,
-        KeyRoute::StartPanel => Popup::StartPanel,
+        KeyRoute::Field(Editor::StartPanel) => Popup::StartPanel,
         KeyRoute::Calendar(_) => Popup::Calendar,
         KeyRoute::TrayFlyout(_) => Popup::TrayFlyout,
         KeyRoute::Displays => Popup::Displays,
-        KeyRoute::Launcher => Popup::Launcher,
-        KeyRoute::ClipView => Popup::ClipView,
-        KeyRoute::EmojiView => Popup::EmojiView,
+        KeyRoute::Field(Editor::Launcher) => Popup::Launcher,
+        KeyRoute::Field(Editor::ClipView) => Popup::ClipView,
+        KeyRoute::Field(Editor::EmojiView) => Popup::EmojiView,
         KeyRoute::NotifyCenter(_) => Popup::NotifyCenter,
         _ => return None,
     }))

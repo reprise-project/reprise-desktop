@@ -3,7 +3,7 @@
 //! settings and open windows and asks `search::FileSearch` for the rest.
 //!
 //! Its tree in `layers.menu` holds the glass tree, then the buffer, which takes the pointer on the
-//! panel only: its shadow lets the pointer through. `KeyRoute::Launcher` hands it every press but
+//! panel only: its shadow lets the pointer through. `KeyRoute::Field(Editor::Launcher)` hands it every press but
 //! its own bind.
 
 use reprisekit::tr;
