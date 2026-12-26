@@ -10,7 +10,6 @@ use smithay_client_toolkit::reexports::calloop::ping::{Ping, make_ping};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 thread_local! {
     /// The host's theme and the main window's output width.
@@ -524,32 +523,11 @@ impl Host {
     pub(crate) fn watch_icons(&mut self) {
         self.icons_deferred = false;
         self.icon_watch = None;
-        let (stop, stopped) = match reprisefs::dirchange::stop() {
-            Ok(pair) => pair,
-            Err(e) => {
-                log::warn!("icon theme watch: {e}");
-                return;
-            }
-        };
-        self.icon_watch = Some(stop);
-        let theme = self.ctx.icons.theme();
         let tx = self.portal_done.clone();
-        reprisebus::thread::start("icon-watch", move || {
-            theme.warm();
-            let dirs = theme.watch_dirs();
-            // A theme read without home's takes the whole theme once that read found one.
-            let read = theme.home_read().and_then(|read| {
-                let (stop, ended) = reprisefs::dirchange::stop().ok()?;
-                read.on_end(stop);
-                Some((ended, move || read.found()))
-            });
-            let watched = Arc::downgrade(&theme);
-            drop(theme);
-            let woke = reprisefs::dirchange::wait_or_read(&dirs, ICONS_SETTLE, &stopped, read);
-            if let Ok(reprisefs::dirchange::Woke::Changed) = woke {
-                let _ = tx.send(Box::new(move |host: &mut Host| host.icons_changed(&watched)));
-            }
-        });
+        let changed = move |theme| {
+            _ = tx.send(Box::new(move |host: &mut Host| host.icons_changed(&theme)));
+        };
+        self.icon_watch = reprisefs::dirchange::watch_icons(self.ctx.icons.theme(), changed);
     }
 
     fn icons_changed(&mut self, watched: &std::sync::Weak<IconTheme>) {
@@ -635,9 +613,6 @@ impl Host {
         self.sync_bare_captions();
     }
 }
-
-/// Quiet time before a change reloads the theme: one package install is one reload.
-const ICONS_SETTLE: Duration = Duration::from_millis(500);
 
 #[cfg(test)]
 mod tests;

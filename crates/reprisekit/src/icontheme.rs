@@ -27,7 +27,7 @@ pub use own::SHOW_DESKTOP as SHOW_DESKTOP_ICON;
 use crate::themecache::{self, ThemeCache};
 use index::parse_index;
 use reprisexdg::mutex::lock;
-use reprisexdg::worker::{WAIT, Worker};
+use reprisexdg::worker::{Ends, Late, WAIT, Worker};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -90,50 +90,23 @@ struct WithoutHome {
     read: Arc<HomeRead>,
 }
 
-/// The theme a read past its wait found, once it ends.
+/// See [`IconTheme::home_read`].
 #[derive(Default)]
-struct HomeRead {
+pub struct HomeRead {
+    pub late: Late,
     landed: Mutex<Landed>,
 }
 
 #[derive(Default)]
 struct Landed {
-    ended: bool,
     found: bool,
     theme: Option<IconTheme>,
-    /// [`HomeReadWait::on_end`]'s tokens.
-    on_end: Vec<Box<dyn Send>>,
 }
 
-/// Ends its [`HomeRead`] when dropped: also when the job panicked, never ran or was replaced.
-struct Ends(Arc<HomeRead>);
-
-impl Drop for Ends {
-    fn drop(&mut self) {
-        let on_end = {
-            let mut landed = lock(&self.0.landed);
-            landed.ended = true;
-            std::mem::take(&mut landed.on_end)
-        };
-        drop(on_end);
-    }
-}
-
-/// See [`IconTheme::home_read`].
-pub struct HomeReadWait(Arc<HomeRead>);
-
-impl HomeReadWait {
-    /// Drops `token` when the read ends, or now if it has.
-    pub fn on_end(&self, token: impl Send + 'static) {
-        let mut landed = lock(&self.0.landed);
-        if !landed.ended {
-            landed.on_end.push(Box::new(token));
-        }
-    }
-
+impl HomeRead {
     /// Whether the read ended with a theme.
     pub fn found(&self) -> bool {
-        lock(&self.0.landed).found
+        lock(&self.landed).found
     }
 }
 
@@ -293,17 +266,15 @@ impl IconTheme {
         }
         let key = format!("{name} {roots:?}");
         let out = lock(&HOME_PENDING).get(&key).and_then(Weak::upgrade);
-        let out = out.filter(|r| reads.stuck() && !lock(&r.landed).ended);
+        let out = out.filter(|r| reads.stuck() && !r.late.ended());
         if let Some(read) = out {
             return IconTheme::read_without_home(name, roots, &away, read);
         }
         let read = Arc::new(HomeRead::default());
-        let ends = Ends(read.clone());
+        let (ends, out) = (Ends(read.late.clone()), read.clone());
         let (theme, all) = (name.to_string(), roots.to_vec());
         let late = move |whole| {
-            let mut landed = lock(&ends.0.landed);
-            (landed.theme, landed.found) = (Some(whole), true);
-            drop(landed);
+            *lock(&out.landed) = Landed { found: true, theme: Some(whole) };
             drop(ends);
         };
         if let Some(whole) =
@@ -312,7 +283,7 @@ impl IconTheme {
             return whole;
         }
         // A read that ended already panicked or never ran, which the worker logged.
-        if !lock(&read.landed).ended {
+        if !read.late.ended() {
             log::warn!("icon theme {name}: home does not answer; its icons are left out");
         }
         let mut pending = lock(&HOME_PENDING);
@@ -432,8 +403,8 @@ impl IconTheme {
 
     /// The read of home that went on, for a theme read without it. Hosts wait for it off their
     /// loop, then [`IconTheme::reload`].
-    pub fn home_read(&self) -> Option<HomeReadWait> {
-        (self.without_home.as_ref()).map(|w| HomeReadWait(w.read.clone()))
+    pub fn home_read(&self) -> Option<Arc<HomeRead>> {
+        self.without_home.as_ref().map(|w| w.read.clone())
     }
 
     /// Reads every cache and directory now, on a few threads, so later lookups touch the file

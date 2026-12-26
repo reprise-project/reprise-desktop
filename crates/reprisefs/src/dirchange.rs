@@ -6,9 +6,11 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind, PipeReader, PipeWriter};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
+use reprisekit::icontheme::IconTheme;
 
 const MASK: WatchMask = WatchMask::CREATE
     .union(WatchMask::DELETE)
@@ -140,7 +142,7 @@ pub fn wait(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result
 /// [`wait`] while a read runs elsewhere: `read` holds a [`Stopped`] that ends with it, and whether
 /// it found anything. A read that did ends the wait as [`Woke::Changed`], else the wait goes on for
 /// `dirs` alone. While the read runs, nothing to watch is no error.
-pub fn wait_or_read(
+fn wait_or_read(
     dirs: &[PathBuf],
     settle: Duration,
     stopped: &Stopped,
@@ -155,6 +157,32 @@ pub fn wait_or_read(
         Some(0) => Ok(Woke::Stopped),
         _ => Ok(Woke::Changed),
     }
+}
+
+/// One package install is one reload.
+const ICONS_SETTLE: Duration = Duration::from_millis(500);
+
+/// Warms `theme` on a thread, then hands it to `changed` once a directory it reads changes or, for
+/// a theme read without home's roots, once their read ends with the whole one.
+pub fn watch_icons(
+    theme: Arc<IconTheme>,
+    changed: impl FnOnce(Weak<IconTheme>) + Send + 'static,
+) -> Option<Stop> {
+    let (stop, stopped) = self::stop().inspect_err(|e| log::warn!("icon theme watch: {e}")).ok()?;
+    reprisebus::thread::start("icon-watch", move || {
+        theme.warm();
+        let read = theme.home_read().and_then(|read| {
+            let (stop, ended) = self::stop().ok()?;
+            read.late.on_end(stop);
+            Some((ended, move || read.found()))
+        });
+        let (dirs, watched) = (theme.watch_dirs(), Arc::downgrade(&theme));
+        drop(theme);
+        if let Ok(Woke::Changed) = wait_or_read(&dirs, ICONS_SETTLE, &stopped, read) {
+            changed(watched);
+        }
+    });
+    Some(stop)
 }
 
 /// None once `dirs` changed and settled, else the index of the first of `stops` that hung up and

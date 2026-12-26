@@ -38,6 +38,44 @@ impl Drop for StopOnDrop {
     }
 }
 
+/// The end of a read that went on past its caller's wait.
+#[derive(Clone, Default)]
+pub struct Late(Arc<Mutex<Out>>);
+
+#[derive(Default)]
+struct Out {
+    ended: bool,
+    on_end: Vec<Box<dyn Send>>,
+}
+
+impl Late {
+    /// Drops `token` when the read ends, or now if it has: a host hands it what wakes its loop.
+    pub fn on_end(&self, token: impl Send + 'static) {
+        let mut out = lock(&self.0);
+        if !out.ended {
+            out.on_end.push(Box::new(token));
+        }
+    }
+
+    pub fn ended(&self) -> bool {
+        lock(&self.0).ended
+    }
+}
+
+/// Ends its [`Late`] when dropped: also when the job panicked, never ran or was replaced.
+pub struct Ends(pub Late);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let on_end = {
+            let mut out = lock(&self.0.0);
+            out.ended = true;
+            std::mem::take(&mut out.on_end)
+        };
+        drop(on_end);
+    }
+}
+
 /// Runs jobs in order on a thread that starts at a job and ends after [`IDLE`] without one. A job
 /// that panics leaves the ones behind it running.
 pub struct Queue<J> {

@@ -2282,7 +2282,7 @@ fn a_home_root_that_answers_in_time_is_read_with_the_rest() {
 fn home_read_ends(theme: &IconTheme) -> bool {
     let read = theme.home_read().expect("a read went on");
     let (tx, rx) = std::sync::mpsc::channel::<()>();
-    read.on_end(tx);
+    read.late.on_end(tx);
     assert_eq!(
         rx.recv_timeout(Duration::from_secs(30)),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
