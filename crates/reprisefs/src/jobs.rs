@@ -417,8 +417,11 @@ impl PutJob {
                     let binned = did.steps.iter().filter_map(Undoable::replaced);
                     filled.add(binned.map(|old| old.files.clone()));
                 }
-                for (path, name) in did.kept.clone() {
-                    let _ = tx.send(PutEvent::OldBeside { path, name });
+                // A drive pulled out meanwhile may still have it under its own name.
+                if !did.kept.is_empty() && crate::places::drive_away(&into).is_none() {
+                    for (path, name) in did.kept.clone() {
+                        let _ = tx.send(PutEvent::OldBeside { path, name });
+                    }
                 }
                 let mut stays_binned = false;
                 if let Err(ops::Unlanded { over: did, .. }) = &mut r {
@@ -1464,7 +1467,9 @@ mod tests {
     #[test]
     fn an_old_file_that_loses_its_name_as_the_bin_refuses_it_is_kept_beside_and_told_of() {
         for op in [DropOp::Copy, DropOp::Move] {
-            for (name, file) in [("a.txt", "a.txt"), ("R", "R/a.txt")] {
+            for (name, file, pulled) in
+                [("a.txt", "a.txt", false), ("R", "R/a.txt", false), ("a.txt", "a.txt", true)]
+            {
                 let t = tempfile::tempdir().unwrap();
                 let p = |n: &str| t.path().join(n);
                 for (dir, text) in [("src", "new"), ("dest", "old")] {
@@ -1495,7 +1500,9 @@ mod tests {
                     history: None,
                 };
                 let (wake, woke) = waker();
+                crate::places::PULLED.set(pulled.then(|| p("dest")));
                 let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
+                crate::places::PULLED.set(None);
                 ops::NO_EXCHANGE.set(false);
                 ops::AFTER_SWAP.set(None);
                 let mut told = ops::Told::default();
@@ -1508,7 +1515,9 @@ mod tests {
                 let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
                 assert_eq!(read(at.clone()), "theirs", "{op:?} {name}");
                 assert_eq!(read(at.with_file_name("a (2).txt")), "old", "{op:?} {name}");
-                let (_, text) = told.into_box().unwrap();
+                let told = told.into_box();
+                assert_eq!(told.is_none(), pulled, "{op:?} {name}");
+                let Some((_, text)) = told else { continue };
                 assert_eq!(
                     text.text,
                     format!(
