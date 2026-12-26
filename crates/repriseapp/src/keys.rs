@@ -170,6 +170,13 @@ fn note_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) {
     }
 }
 
+/// The left button came up: what it held goes dark, also when the program answers the press with
+/// nothing to draw.
+fn note_let_go(pick: Option<String>) {
+    note_clip(Reply::redraw());
+    note_pick(pick);
+}
+
 fn note_clip(clip: Reply) {
     CLIP.with_borrow_mut(|c| *c = std::mem::replace(c, Reply::none()).with_clipboard(clip));
 }
@@ -293,7 +300,7 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
                 (Some(ev), _) => ev,
                 _ => {
                     let ev = sheet.release();
-                    note_pick(sheet.settle_pick());
+                    note_let_go(sheet.settle_pick());
                     ev
                 }
             }
@@ -545,7 +552,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         }
         Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
             let ev = form.release();
-            note_pick(form.settle_pick());
+            note_let_go(form.settle_pick());
             ev
         }
         Event::Pointer(PointerInput::Leave) => form.leave(),
@@ -910,6 +917,16 @@ mod tests {
         let ev = form_input(&mut form, &motion(150, 80), &ctx);
         assert_eq!(ev, Some(form::Event::Redraw), "dragged off");
         assert_eq!(form.lit(0, Light::Body), Interaction::Idle);
+        form_input(&mut form, &motion(20, 20), &ctx);
+        assert!(!take_clipboard().redraw);
+        let release = Event::Pointer(PointerInput::Release {
+            x: 20,
+            y: 20,
+            button: crate::BTN_LEFT,
+            mods: crate::Mods::default(),
+        });
+        assert_eq!(form_input(&mut form, &release, &ctx), Some(form::Event::Pressed("ok")));
+        assert!(take_clipboard().redraw, "for a program that answers with nothing");
 
         let page = Form::new(vec![Item::check("check", 20, 50, "Check")]);
         let mut sheet = PropSheet::new(&["General"], vec![page], (398, 424));
@@ -917,6 +934,8 @@ mod tests {
         reprisekit::controls::propsheet::draw(&mut c, &ctx.text, &ctx.theme.paint(), &sheet, px);
         let ev = sheet_input(&mut sheet, &motion(25, 55), &ctx);
         assert_eq!(ev, Some(propsheet::Event::Redraw));
+        sheet_input(&mut sheet, &release, &ctx);
+        assert!(take_clipboard().redraw);
         assert_eq!(sheet_input(&mut sheet, &leave, &ctx), Some(propsheet::Event::Redraw));
         assert_eq!(sheet.open().lit(0, Light::Body), Interaction::Idle);
     }

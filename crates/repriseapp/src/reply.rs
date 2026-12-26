@@ -345,14 +345,15 @@ impl Reply {
     pub fn answer_drop(action: Option<DragAction>) -> Reply {
         Reply { answer_drop: Some(action), ..Default::default() }
     }
-    /// Adds what [`keys::form_clipboard`](crate::keys::form_clipboard) read for the same event:
-    /// `clip`'s copies go first, and either one asking to paste asks.
+    /// Adds what [`keys::form_clipboard`](crate::keys::form_clipboard) or a form read for the same
+    /// event: `clip`'s copies go first, and either one asking to paste or redraw asks.
     pub fn with_clipboard(self, clip: Reply) -> Reply {
         Reply {
             copy: clip.copy.or(self.copy),
             paste: clip.paste || self.paste,
             copy_primary: clip.copy_primary.or(self.copy_primary),
             paste_primary: clip.paste_primary || self.paste_primary,
+            redraw: clip.redraw || self.redraw,
             ..self
         }
     }
