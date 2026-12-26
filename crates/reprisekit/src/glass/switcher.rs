@@ -128,11 +128,7 @@ pub fn hot_part(d: i32) -> PartImage {
 pub fn shadow_part(d: i32) -> PartImage {
     let m = PICTURE_SHADOW.margin;
     let mut ring = panel::shadow(&PICTURE_SHADOW.at(d), 9 * d, 9 * d);
-    for y in m.top * d..(m.top + 9) * d {
-        for x in m.left * d..(m.left + 9) * d {
-            ring.put_raw(x, y, 0);
-        }
-    }
+    ring.clear_rect(Rect::new(m.left, m.top, 9, 9).scaled(d));
     PartImage::new(ring, &[State::Normal], d).sizing(Insets::new(8, 8, 8, 8)).outset(m)
 }
 

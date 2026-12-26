@@ -13,7 +13,7 @@ use super::Settings;
 use super::art::glass;
 use super::panel::DENSE_CEILING;
 use super::tint::{self, Recolour, Surface};
-use crate::raster::{Canvas, Insets};
+use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{Px, centre, over, pack, smooth};
 use crate::style::taskbar::GLASS_BAR_EDGE_ROWS as EDGE_ROWS;
 use crate::style::{PartImage, State};
@@ -175,9 +175,7 @@ pub fn tray_area(s: &Settings, h: i32, d: i32) -> PartImage {
     for x in 0..w * d {
         let rise = ((centre(x, d) + 1.0) / f64::from(TRAY_RAMP + 1)).clamp(0.0, 1.0);
         let px = pack(bar.veil(TRAY_SHADE * rise));
-        for y in EDGE_ROWS * d..h * d {
-            c.put_raw(x, y, px);
-        }
+        c.fill_raw(Rect::new(x, EDGE_ROWS * d, 1, (h - EDGE_ROWS) * d), px);
     }
     PartImage::new(c, &[State::Normal], d).sizing(Insets::new(TRAY_RAMP, EDGE_ROWS, 0, 0))
 }
@@ -192,9 +190,7 @@ pub fn label_row(s: &Settings, h: i32, d: i32) -> PartImage {
         let from_end = x_at.min(f64::from(w - 1) - x_at);
         let rise = ((from_end - 1.0) / f64::from(VEIL_END - 2)).clamp(0.0, 1.0);
         let px = pack(bar.veil(VEIL_SHADE * rise));
-        for y in EDGE_ROWS * d..h * d {
-            c.put_raw(x, y, px);
-        }
+        c.fill_raw(Rect::new(x, EDGE_ROWS * d, 1, (h - EDGE_ROWS) * d), px);
     }
     PartImage::new(c, &[State::Normal], d).sizing(Insets::new(VEIL_END, EDGE_ROWS, VEIL_END, 0))
 }
@@ -209,9 +205,7 @@ pub fn slot_band(s: &Settings, h: i32, d: i32) -> PartImage {
     let mut c = Canvas::new(d as u32, (h * d) as u32);
     for y in 0..h * d {
         let px = pack(band(&bar, centre(y, d), h));
-        for x in 0..d {
-            c.put_raw(x, y, px);
-        }
+        c.fill_raw(Rect::new(0, y, d, 1), px);
     }
     PartImage::new(c, &[State::Pressed], d)
 }
@@ -266,9 +260,7 @@ pub fn pager_light(d: i32) -> PartImage {
     for x in 0..w * d {
         let dx = (centre(x, d) + 0.5 - (f64::from(w / 2) + 0.5)) / rx;
         let px = pack(ink(1.0 - dx.abs(), LIGHT_INK));
-        for y in 0..PAGER_LIGHT_ROWS * d {
-            c.put_raw(x, y, px);
-        }
+        c.fill_raw(Rect::new(x, 0, 1, PAGER_LIGHT_ROWS * d), px);
     }
     PartImage::new(c, &[State::Hot], d)
 }

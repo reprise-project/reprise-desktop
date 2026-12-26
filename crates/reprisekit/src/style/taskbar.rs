@@ -87,11 +87,7 @@ pub fn draw_taskbar(
                 } else {
                     Rect::new(g.x + k * s, g.y, s, g.height)
                 };
-                for y in line.y..line.bottom() {
-                    for x in line.x..line.right() {
-                        canvas.put_raw(x, y, ink);
-                    }
-                }
+                canvas.fill_raw(line, ink);
             }
         }
     }

@@ -928,7 +928,7 @@ impl Canvas {
         }
     }
 
-    fn fill_raw(&mut self, r: Rect, v: u32) {
+    pub(crate) fn fill_raw(&mut self, r: Rect, v: u32) {
         let r = self.device_area(r);
         if r.is_empty() {
             return;

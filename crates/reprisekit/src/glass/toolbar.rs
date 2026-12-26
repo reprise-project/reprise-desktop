@@ -209,9 +209,7 @@ pub fn glass_separator(d: i32) -> PartImage {
     let h = 2 * SEP_INSET + 1;
     let mut a = Canvas::new((SEP_W * d) as u32, (h * d) as u32);
     for (x, px) in [(SEP_X, GLASS_SEP_DARK), (SEP_X + 1, GLASS_SEP_LIGHT)] {
-        for (dx, dy) in (0..d).flat_map(|dx| (0..d).map(move |dy| (dx, dy))) {
-            a.put_raw(x * d + dx, SEP_INSET * d + dy, px);
-        }
+        a.fill_raw(Rect::new(x, SEP_INSET, 1, 1).scaled(d), px);
     }
     PartImage::new(a, &[State::Normal], d).sizing(Insets::new(
         SEP_X + 2,
