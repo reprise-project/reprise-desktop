@@ -5,7 +5,7 @@ use crate::art::icons::Icon;
 pub use crate::art::lockkey::LockKey;
 use crate::look::widgets::draw_progress;
 use crate::look::{Paint, panel};
-use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, wrap_capped};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -124,19 +124,9 @@ pub fn access(
 }
 
 fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
-    let p = &theme.paint();
-    let (cs, s) = (p.cs, p.s);
-    let px = theme.fonts.size_px;
-    let (w, h) = size(theme.text, osd.device.is_some());
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw_inked(style, spec, w, h, s, |c| {
-            body(c, p, text, px, theme.text, osd, icon, true)
-        });
-    }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    body(&mut c, p, text, px, theme.text, osd, icon, false);
-    c
+    panel::canvas(theme, size(theme.text, osd.device.is_some()), true, |c, glass| {
+        body(c, &theme.paint(), text, theme.fonts.size_px, theme.text, osd, icon, glass)
+    })
 }
 
 /// `glass` writes in [`panel::ink`] and always adds the percentage.
@@ -332,18 +322,9 @@ pub fn lines_layout(n: usize, u: TextUnits) -> LinesLayout {
 
 /// The panel for `lines`; the canvas reaches [`panel::margin`] past the box under glass, as [`draw`].
 pub fn draw_lines(theme: &Theme, text: &TextRenderer, lines: &Lines) -> Canvas {
-    let p = &theme.paint();
-    let (cs, s) = (p.cs, p.s);
-    let (w, h) = lines_size(lines.lines.len(), theme.text);
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw_inked(style, spec, w, h, s, |c| {
-            lines_body(c, p, text, theme.fonts.size_px, theme.text, lines, true)
-        });
-    }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    lines_body(&mut c, p, text, theme.fonts.size_px, theme.text, lines, false);
-    c
+    panel::canvas(theme, lines_size(lines.lines.len(), theme.text), true, |c, glass| {
+        lines_body(c, &theme.paint(), text, theme.fonts.size_px, theme.text, lines, glass)
+    })
 }
 
 #[expect(clippy::too_many_arguments)]

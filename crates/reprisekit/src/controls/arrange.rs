@@ -3,7 +3,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::draw_focus_ring;
 use crate::look::widgets::draw_field_frame;
 use crate::look::{Paint, panel};
-use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
@@ -736,29 +736,24 @@ pub fn access(
 /// glass the canvas reaches [`panel::margin`] past the badge.
 pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas {
     let p = theme.paint();
-    let (cs, s) = (p.cs, p.s);
     let digits: Vec<String> = numbers.iter().map(u32::to_string).collect();
     let digits = digits.join(" | ");
     let full = theme.fonts.size_px * 12;
-    let room = (BADGE - 2 * BADGE_PAD) * s;
+    let room = (BADGE - 2 * BADGE_PAD) * p.s;
     let wide = text.measure(&digits, true, full);
     let size = match wide > room {
         true => (i64::from(full) * i64::from(room) / i64::from(wide)).max(1) as u32,
         false => full,
     };
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw(style, spec, BADGE, BADGE, s, |c| {
-            let b = c.bounds();
-            let x = (b.width - text.measure(&digits, true, size)) / 2;
-            let baseline = text.baseline(b, true, size).unwrap_or(b.bottom());
-            text.draw_run(c, x, baseline, b, &digits, true, panel::ink(&p), size);
-        });
-    }
-    let mut c = Canvas::new((BADGE * s) as u32, (BADGE * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    let b = c.bounds();
-    text.draw(&mut c, b, &digits, true, cs.button_text, Align::Center, size);
-    c
+    panel::canvas(theme, (BADGE, BADGE), false, |c, glass| {
+        let b = c.bounds();
+        if !glass {
+            return text.draw(c, b, &digits, true, p.cs.button_text, Align::Center, size);
+        }
+        let x = (b.width - text.measure(&digits, true, size)) / 2;
+        let baseline = text.baseline(b, true, size).unwrap_or(b.bottom());
+        text.draw_run(c, x, baseline, b, &digits, true, panel::ink(&p), size);
+    })
 }
 
 #[cfg(test)]
