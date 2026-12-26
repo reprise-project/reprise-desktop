@@ -154,7 +154,7 @@ impl Client {
     pub fn find_server(&mut self) -> bool {
         let was = std::mem::replace(&mut self.server, Server::find());
         self.pkexec = pkexec::available(&self.server);
-        was.at != self.server.at
+        !was.same(&self.server)
     }
 
     pub(crate) fn check_moved(&self) -> Result<()> {
