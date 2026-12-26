@@ -114,9 +114,7 @@ fn send_to_menu_greys_a_disabled_row() {
 
 #[test]
 fn mail_recipient_with_a_browser_for_mail_shows_why_in_a_box() {
-    if !crate::harness::in_child(
-        "desktopview::tests::mail_recipient_with_a_browser_for_mail_shows_why_in_a_box",
-    ) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let list = reprisefs::props::user_mimeapps().expect("a config home");
@@ -4370,9 +4368,7 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
 
 #[test]
 fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
-    if !crate::harness::in_child_with_mounts(
-        "desktopview::tests::the_desktop_and_the_type_tree_never_wait_on_a_stopped_home",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let mut h = crate::harness::Harness::new();
@@ -4381,8 +4377,10 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     let config = reprisexdg::config_home().expect("a config home");
     std::fs::create_dir_all(&mime).expect("mkdir");
     std::fs::create_dir_all(&config).expect("mkdir");
-    let stopped =
-        [crate::harness::StoppedMount::over(&mime), crate::harness::StoppedMount::over(&config)];
+    let stopped = [
+        reprisebus::testsession::StoppedMount::over(&mime),
+        reprisebus::testsession::StoppedMount::over(&config),
+    ];
     super::setup(&mut h.state);
     let tree = reprisefs::mimetree::MimeTree::shared();
     assert!(tree.is_a("text/x-csrc", "text/plain"), "the implied rules hold");
@@ -4392,9 +4390,7 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
 
 #[test]
 fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
-    if !crate::harness::in_child(
-        "desktopview::tests::changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does",
-    ) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let mut h = crate::harness::Harness::new();
@@ -4469,9 +4465,7 @@ fn an_arrow_key_after_a_click_on_the_empty_desktop_goes_on_from_the_last_icon() 
 
 #[test]
 fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the_desktop() {
-    if !crate::harness::in_child_with_mounts(
-        "desktopview::tests::a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the_desktop",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let drive = crate::harness::scratch_dir("stopped-places");
@@ -4485,7 +4479,7 @@ fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the
         drive.display()
     );
     std::fs::write(config.join("user-dirs.dirs"), dirs).unwrap();
-    let stopped = crate::harness::StoppedMount::over(&drive);
+    let stopped = reprisebus::testsession::StoppedMount::over(&drive);
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
     h.state.config.system_icons = ["documents", "computer"].map(String::from).into();
@@ -4586,7 +4580,7 @@ fn a_file_shows_while_others_keep_arriving() {
     std::fs::write(desk.join("early.txt"), "").unwrap();
     let began = std::time::Instant::now();
     while !shown(&h.state) {
-        assert!(began.elapsed() < crate::harness::HANG / 2, "held back by the later changes");
+        assert!(began.elapsed() < crate::harness::CEILING / 2, "held back by the later changes");
         h.state.settle_rescan();
         h.run_for(20);
     }
@@ -4594,9 +4588,7 @@ fn a_file_shows_while_others_keep_arriving() {
 
 #[test]
 fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path() {
-    if !crate::harness::in_child_with_mounts(
-        "desktopview::tests::a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let harness = crate::harness::Harness::new();
@@ -4608,7 +4600,7 @@ fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_o
     let dirs = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
     // SAFETY: the child runs this test alone, before any thread of it reads the environment.
     unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
-    let stopped = crate::harness::StoppedMount::over(&bin);
+    let stopped = reprisebus::testsession::StoppedMount::over(&bin);
     h.state.spawn_argv_activated(&["true"]);
     assert!(h.state.icon_menu_rows(icon(&h, "a.txt")).is_some());
     let file = desk.join("a.txt");

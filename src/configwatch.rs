@@ -631,10 +631,9 @@ mod tests {
 
     #[test]
     fn a_font_under_a_home_that_answers_late_is_loaded_once_it_does() {
-        use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
-        if !in_child_with_mounts(
-            "configwatch::tests::a_font_under_a_home_that_answers_late_is_loaded_once_it_does",
-        ) {
+        use crate::harness::Harness;
+        use reprisebus::testsession::StoppedMount;
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let fonts = reprisexdg::data_home().expect("a data home").join("fonts");

@@ -492,9 +492,7 @@ mod tests {
             dir.join("later.txt"),
         );
         std::fs::write(&kept, "").unwrap();
-        let c = std::ffi::CString::new(hang.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `c` is a valid NUL-terminated path for the call's duration.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&hang);
         let xbel_path = dir.join("recently-used.xbel");
         let order = [&*kept, &*gone, &*folder, &*hang, &*later];
         std::fs::write(&xbel_path, xbel(&order)).unwrap();
@@ -536,9 +534,7 @@ mod tests {
         let (hang, remote, local) = (mount.join("hang"), mount.join("b.txt"), dir.join("a.txt"));
         std::fs::write(&remote, "").unwrap();
         std::fs::write(&local, "").unwrap();
-        let c = std::ffi::CString::new(hang.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `c` is a valid NUL-terminated path for the call's duration.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&hang);
         let xbel_path = dir.join("recently-used.xbel");
         std::fs::write(&xbel_path, xbel(&[&*hang, &*remote, &*local])).unwrap();
         let mut docs = RecentDocs::at(Some(xbel_path));

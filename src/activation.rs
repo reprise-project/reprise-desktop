@@ -3930,9 +3930,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_start_whose_program_answers_too_late_is_told_and_never_made() {
-        if !crate::harness::in_child_with_mounts(
-            "activation::tests::a_start_whose_program_answers_too_late_is_told_and_never_made",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let bin = crate::harness::scratch_dir("late-bin");
@@ -3947,7 +3945,7 @@ pub(crate) mod tests {
         h.state.spawn_argv_activated(&[soon]);
         h.until("a start in time", |_| crate::spawn::refused(soon));
 
-        let stopped = crate::harness::StoppedMount::over(&bin);
+        let stopped = reprisebus::testsession::StoppedMount::over(&bin);
         let own = "reprise-restored";
         let bare = crate::spawn::Launch::at_login();
         h.state.fsjobs.start_wait = Some(FREE_START_WAIT);

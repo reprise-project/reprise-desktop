@@ -1158,15 +1158,8 @@ mod tests {
         let out = h.state.scene.outputs()[0].clone();
         h.rescale(&out, 3.0);
         // The loop is not turned here: the update reaches the X server without another request.
-        let end = std::time::Instant::now() + crate::harness::CEILING;
-        let got = loop {
-            let got = xsettings(x.conn());
-            if got == published(3, 3) || std::time::Instant::now() >= end {
-                break got;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        assert_eq!(got, published(3, 3), "scale 3 at 288 dpi under the next serial");
+        let told = || xsettings(x.conn()) == published(3, 3);
+        reprisebus::testbus::until("scale 3 at 288 dpi under the next serial", told);
     }
 
     #[test]

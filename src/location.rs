@@ -687,10 +687,8 @@ mod tests {
 
     #[test]
     fn a_state_folder_that_does_not_answer_asks_and_a_late_answer_grants_nothing() {
-        use crate::harness::{StoppedMount, in_child_with_mounts};
-        if !in_child_with_mounts(
-            "location::tests::a_state_folder_that_does_not_answer_asks_and_a_late_answer_grants_nothing",
-        ) {
+        use reprisebus::testsession::StoppedMount;
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let path = repriseconf::location::path();

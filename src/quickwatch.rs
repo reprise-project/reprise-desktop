@@ -69,9 +69,7 @@ mod tests {
 
     #[test]
     fn a_quick_launch_folder_deleted_or_moved_with_its_parent_is_followed_once_it_is_back() {
-        if !crate::harness::in_child(
-            "quickwatch::tests::a_quick_launch_folder_deleted_or_moved_with_its_parent_is_followed_once_it_is_back",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let dir = reprisefs::quicklaunch::dir().unwrap();

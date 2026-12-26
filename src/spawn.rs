@@ -2989,9 +2989,7 @@ mod tests {
     /// Runs in a child: the listed refusal would fail every harness dropped after it.
     #[test]
     fn a_test_build_refuses_to_start_a_user_manager_command_and_lists_it() {
-        if !crate::harness::in_child(
-            "spawn::tests::a_test_build_refuses_to_start_a_user_manager_command_and_lists_it",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let mut c = std::process::Command::new("systemctl");
@@ -3716,9 +3714,7 @@ mod tests {
     #[test]
     fn a_publish_tells_the_variables_of_the_last_change() {
         // The session whose variables these are is the process's.
-        if !crate::harness::in_child(
-            "spawn::tests::a_publish_tells_the_variables_of_the_last_change",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let x11 = env(Some(":1"));
@@ -4061,8 +4057,7 @@ mod tests {
     #[test]
     fn a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt() {
         // Run alone: every child another test spawns meanwhile would inherit the ignored SIGINT.
-        let name = "spawn::tests::a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt";
-        if !crate::harness::in_child(name) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         // SAFETY: the mask is this thread's own; this process runs no other test.
@@ -4106,9 +4101,7 @@ mod tests {
     #[test]
     fn a_started_program_gets_the_open_file_limit_the_compositor_started_with() {
         // Run alone: the original limit is set once per process.
-        if !crate::harness::in_child(
-            "spawn::tests::a_started_program_gets_the_open_file_limit_the_compositor_started_with",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let mut ours = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -4197,9 +4190,7 @@ mod tests {
     #[test]
     fn a_program_the_session_starts_runs_only_once_it_is_in_its_scope() {
         // Run alone: the session bus and the user manager are the process's.
-        if !crate::harness::in_child(
-            "spawn::tests::a_program_the_session_starts_runs_only_once_it_is_in_its_scope",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let bus = reprisebus::testbus::bus();

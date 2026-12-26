@@ -92,13 +92,12 @@ fn sync(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+    use crate::harness::Harness;
+    use reprisebus::testsession::StoppedMount;
 
     #[test]
     fn a_start_whose_proxy_folder_does_not_answer_goes_on_and_takes_the_file_later() {
-        if !in_child_with_mounts(
-            "proxywatch::tests::a_start_whose_proxy_folder_does_not_answer_goes_on_and_takes_the_file_later",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let file = reprisefs::proxy::path();
@@ -124,9 +123,7 @@ mod tests {
 
     #[test]
     fn a_proxy_the_start_went_without_is_read_again_for_autostart() {
-        if !crate::harness::in_child(
-            "proxywatch::tests::a_proxy_the_start_went_without_is_read_again_for_autostart",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let mut env = Harness::new().state.env.clone();

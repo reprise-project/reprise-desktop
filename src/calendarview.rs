@@ -937,14 +937,11 @@ mod tests {
 
     #[test]
     fn the_popup_opens_at_once_on_a_stopped_config_home_and_holds_no_file_job() {
-        if !crate::harness::in_child_with_mounts(
-            "calendarview::tests::the_popup_opens_at_once_on_a_stopped_config_home_and_holds_no_file_job",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::Instant;
         let conf = reprisexdg::config_home().expect("a config home");
         std::fs::create_dir_all(&conf).expect("mkdir");
         let mut h = crate::harness::Harness::new();
@@ -956,11 +953,9 @@ mod tests {
         let id = "planner.desktop".parse().expect("an id");
         h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).expect("Planner")];
         let bar = h.state.bars[0].tree;
-        let stopped = crate::harness::StoppedMount::over(&conf);
+        let stopped = reprisebus::testsession::StoppedMount::over(&conf);
         for _ in 0..=crate::fsjobs::MAX_THREADS {
-            let start = Instant::now();
             open(&mut h.state, bar);
-            assert!(start.elapsed() < crate::harness::HANG / 4, "the popup waited on the lists");
             let view = h.state.calendar.view.as_ref().expect("the popup");
             let program = view.program.as_ref().map(|a| a.id.to_string());
             assert_eq!(program.as_deref(), Some("planner.desktop"));

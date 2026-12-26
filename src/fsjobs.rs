@@ -592,9 +592,7 @@ mod tests {
     fn fifo(name: &str) -> std::path::PathBuf {
         let dir = crate::harness::scratch_dir(&format!("fsjobs-{name}"));
         let path = dir.join("hang");
-        let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `c` is a valid NUL-terminated path for the call's duration.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&path);
         path
     }
 

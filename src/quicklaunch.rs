@@ -579,9 +579,7 @@ mod tests {
         let dir = fixture("fifo");
         std::fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("pipe.desktop");
-        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         assert_eq!(scan(&dir, "foot").items, []);
         let other = fixture("fifo-dst");
         assert!(add_from(&other, &fifo, std::slice::from_ref(&dir)).is_err());

@@ -1329,7 +1329,7 @@ mod tests {
     }
 
     mod logind {
-        use reprisebus::testbus::{bus, until};
+        use reprisebus::testbus::{bus, connect, service, until};
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         use std::sync::{Arc, Mutex};
         use std::time::Duration;
@@ -1359,17 +1359,12 @@ mod tests {
             let flag = Arc::new(AtomicBool::new(false));
             zbus::block_on(async {
                 let fake = FakeShutdown { preparing: flag.clone() };
-                let _logind = zbus::connection::Builder::address(bus.1.as_str())
-                    .name(LOGIN1_NAME)
-                    .serve_at(LOGIN1_PATH, fake)
-                    .build()
-                    .await
-                    .expect("the fake logind");
-                let ours = reprisebus::testbus::connect(&bus.1).await;
+                let _logind = service(&bus.1, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
+                let ours = connect(&bus.1).await;
                 assert!(!preparing(&ours).await);
                 flag.store(true, Ordering::SeqCst);
                 assert!(preparing(&ours).await, "read again, not cached");
-                let alone = reprisebus::testbus::connect(&empty.1).await;
+                let alone = connect(&empty.1).await;
                 assert!(!preparing(&alone).await, "no logind on the bus");
             });
         }
@@ -1401,13 +1396,11 @@ mod tests {
             let queued = |jobs: Vec<(&'static str, &'static str)>| {
                 let bus = bus();
                 zbus::block_on(async {
-                    let _systemd = zbus::connection::Builder::address(bus.1.as_str())
-                        .name(SYSTEMD_NAME)
-                        .serve_at(SYSTEMD_PATH, FakeSystemd { jobs })
-                        .build()
-                        .await
-                        .expect("the fake systemd");
-                    shutdown_queued(&reprisebus::testbus::connect(&bus.1).await).await
+                    let _systemd = service(&bus.1, SYSTEMD_NAME, |b| {
+                        b.serve_at(SYSTEMD_PATH, FakeSystemd { jobs })
+                    })
+                    .await;
+                    shutdown_queued(&connect(&bus.1).await).await
                 })
             };
             let reboot = vec![
@@ -1419,9 +1412,7 @@ mod tests {
             assert!(!queued(vec![("foo.service", "start")]));
             assert!(!queued(vec![("shutdown.target", "stop")]), "a stop job is no shutdown");
             let empty = bus();
-            let alone = zbus::block_on(async {
-                shutdown_queued(&reprisebus::testbus::connect(&empty.1).await).await
-            });
+            let alone = zbus::block_on(async { shutdown_queued(&connect(&empty.1).await).await });
             assert!(!alone, "no systemd on the bus");
         }
 
@@ -1459,16 +1450,9 @@ mod tests {
             let address = bus.1.clone();
             std::thread::spawn(move || {
                 zbus::block_on(async move {
-                    let logind = zbus::connection::Builder::address(address.as_str())
-                        .name(LOGIN1_NAME)
-                        .serve_at(LOGIN1_PATH, fake)
-                        .build()
-                        .await
-                        .expect("the fake logind");
-                    let ours = zbus::connection::Builder::address(address.as_str())
-                        .build()
-                        .await
-                        .expect("connect");
+                    let logind =
+                        service(&address, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
+                    let ours = connect(&address).await;
                     let login1 = zbus::Proxy::new(&ours, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER)
                         .await
                         .expect("proxy");
@@ -1518,16 +1502,9 @@ mod tests {
             let address = bus.1.clone();
             std::thread::spawn(move || {
                 zbus::block_on(async move {
-                    let logind = zbus::connection::Builder::address(address.as_str())
-                        .name(LOGIN1_NAME)
-                        .serve_at(SESSION, fake)
-                        .build()
-                        .await
-                        .expect("the fake logind");
-                    let ours = zbus::connection::Builder::address(address.as_str())
-                        .build()
-                        .await
-                        .expect("connect");
+                    let logind =
+                        service(&address, LOGIN1_NAME, |b| b.serve_at(SESSION, fake)).await;
+                    let ours = connect(&address).await;
                     let path = zbus::OwnedObjectPath::try_from(SESSION).expect("path");
                     let session =
                         reprisebus::uncached(&ours, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION)
@@ -1574,17 +1551,11 @@ mod tests {
             let address = bus.1.clone();
             std::thread::spawn(move || {
                 zbus::block_on(async move {
-                    let dm = zbus::connection::Builder::address(address.as_str())
-                        .name(DM_NAME)
-                        .serve_at(CAN, can)
-                        .serve_at(CANNOT, cannot)
-                        .build()
-                        .await
-                        .expect("the fake display manager");
-                    let ours = zbus::connection::Builder::address(address.as_str())
-                        .build()
-                        .await
-                        .expect("connect");
+                    let dm = service(&address, DM_NAME, |b| {
+                        b.serve_at(CAN, can).serve_at(CANNOT, cannot)
+                    })
+                    .await;
+                    let ours = connect(&address).await;
                     assert!(greeter_seat(&ours, CANNOT).await.is_none());
                     let seat = greeter_seat(&ours, CAN).await;
                     assert!(seat.is_some(), "CanSwitch is true");
@@ -1609,7 +1580,7 @@ mod tests {
     }
 
     mod inhibitor_burst {
-        use reprisebus::testbus::{bus, until};
+        use reprisebus::testbus::{bus, service, until};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
         use std::time::Duration;
@@ -1678,12 +1649,7 @@ mod tests {
                 FakeManager { burst: 200, listed: listed.clone(), burst_sent: burst_sent.clone() };
             let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
             let (logind, login1) = zbus::block_on(async {
-                let logind = zbus::connection::Builder::address(bus.1.as_str())
-                    .name(LOGIN1_NAME)
-                    .serve_at(LOGIN1_PATH, fake)
-                    .build()
-                    .await
-                    .expect("the fake logind");
+                let logind = service(&bus.1, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
                 let ours = zbus::connection::Builder::address(bus.1.as_str())
                     .build()
                     .await

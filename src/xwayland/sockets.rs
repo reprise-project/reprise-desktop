@@ -152,7 +152,6 @@ fn bind_path(d: u32) -> io::Result<UnixListener> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn a_lock_file_names_its_holder_as_x_servers_write_it() {
@@ -174,9 +173,7 @@ mod tests {
     #[test]
     fn a_lock_at_a_fifo_is_held_and_returns_at_once() {
         let fifo = crate::harness::scratch().join("fifo-lock");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a valid NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(lock_at(&fifo).map_err(|e| e.kind())));
         let taken = rx

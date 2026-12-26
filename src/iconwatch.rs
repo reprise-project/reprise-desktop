@@ -82,14 +82,13 @@ fn changed(state: &mut State, watched: &Weak<IconTheme>) {
 #[cfg(test)]
 mod tests {
     use crate::compositor::Host;
-    use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+    use crate::harness::Harness;
+    use reprisebus::testsession::StoppedMount;
 
     /// At the session's start, after a change on disk and after a theme change in the settings.
     #[test]
     fn icon_theme_loads_never_wait_on_a_stopped_icon_folder() {
-        if !in_child_with_mounts(
-            "iconwatch::tests::icon_theme_loads_never_wait_on_a_stopped_icon_folder",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let icons = reprisexdg::data_home().expect("a data home").join("icons");
@@ -110,9 +109,7 @@ mod tests {
     #[test]
     fn a_small_icon_under_a_home_that_stopped_is_left_to_a_job() {
         use reprisekit::icontheme::IconTheme;
-        if !in_child_with_mounts(
-            "iconwatch::tests::a_small_icon_under_a_home_that_stopped_is_left_to_a_job",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let icons = reprisexdg::data_home().expect("a data home").join("icons");

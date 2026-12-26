@@ -870,26 +870,10 @@ mod tests {
         );
     }
 
-    /// An 8x4 JPEG, red left and blue right, tagged Exif orientation 6: red on top in every size.
     #[test]
     fn a_picture_files_icon_turns_upright_by_its_exif_orientation() {
-        use image::ImageEncoder as _;
-        let img = image::RgbImage::from_fn(8, 4, |x, _| {
-            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
-        });
-        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, value 6.
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
-        let mut bytes = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
-        let dir = crate::harness::scratch();
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("notify-picture-turned.jpg");
-        std::fs::write(&path, bytes).unwrap();
+        let path = crate::harness::scratch().join("notify-picture-turned.jpg");
+        std::fs::write(&path, reprisebus::testbus::TURNED).unwrap();
         let sources = picture_file_sources(&path).sources;
         assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
         let red = |p: u32| p >> 16 & 0xFF > 0xC0 && p & 0xFF < 0x40;
@@ -906,32 +890,26 @@ mod tests {
 
     #[test]
     fn a_picture_file_whose_profile_inflates_past_the_limit_stays_small_in_memory() {
-        if let Some(path) = std::env::var_os(BOMB) {
-            let sources = picture_file_sources(Path::new(&path)).sources;
-            assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
-            let status = std::fs::read_to_string("/proc/self/status").unwrap();
-            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
-            let peak = peak.unwrap().trim().trim_end_matches(" kB");
-            assert!(peak.parse::<u64>().unwrap() < 224 << 10, "{peak} kB");
+        let bomb = |c: &mut std::process::Command| {
+            use image::ImageEncoder as _;
+            let mut png = Vec::new();
+            let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+            enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
+            enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
+            let path = crate::harness::scratch().join("notify-bomb.png");
+            std::fs::write(&path, png).unwrap();
+            c.env(BOMB, path);
+        };
+        if !reprisebus::testsession::alone(bomb) {
             return;
         }
-        use image::ImageEncoder as _;
-        let mut png = Vec::new();
-        let mut enc = image::codecs::png::PngEncoder::new(&mut png);
-        enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
-        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
-        let dir = crate::harness::scratch();
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("notify-bomb.png");
-        std::fs::write(&path, png).unwrap();
-        let name = std::thread::current().name().unwrap().to_string();
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &name, "--nocapture"])
-            .env(BOMB, &path)
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        let path = std::env::var_os(BOMB).unwrap();
+        let sources = picture_file_sources(Path::new(&path)).sources;
+        assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+        let peak = peak.unwrap().trim().trim_end_matches(" kB");
+        assert!(peak.parse::<u64>().unwrap() < 224 << 10, "{peak} kB");
     }
 
     #[test]
@@ -957,14 +935,8 @@ mod tests {
 
     #[test]
     fn a_picture_path_naming_a_fifo_is_refused_without_blocking() {
-        use std::os::unix::ffi::OsStrExt;
-        let dir = crate::harness::scratch();
-        std::fs::create_dir_all(&dir).unwrap();
-        let fifo = dir.join("notify-picture-fifo.jpg");
-        let _ = std::fs::remove_file(&fifo);
-        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let fifo = crate::harness::scratch().join("notify-picture-fifo.jpg");
+        reprisebus::testbus::mkfifo(&fifo);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(picture_file_sources(&fifo).sources);

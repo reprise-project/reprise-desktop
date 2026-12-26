@@ -246,12 +246,10 @@ mod tests {
         let layout = Arc::new(Mutex::new("hu"));
         let (tx, rx) = smithay::reexports::calloop::channel::channel::<Option<Keyboard>>();
         zbus::block_on(async {
-            let localed = zbus::connection::Builder::address(bus.1.as_str())
-                .name(locale::LOCALED)
-                .serve_at("/org/freedesktop/locale1", Localed(layout.clone()))
-                .build()
-                .await
-                .unwrap();
+            let localed = reprisebus::testbus::service(&bus.1, locale::LOCALED, |b| {
+                b.serve_at("/org/freedesktop/locale1", Localed(layout.clone()))
+            })
+            .await;
             let conn = reprisebus::testbus::connect(&bus.1).await;
             let change = async {
                 let next = async || loop {

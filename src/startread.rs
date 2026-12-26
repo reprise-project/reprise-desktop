@@ -504,13 +504,12 @@ fn landed(state: &mut State, saved: Saved) {
 mod tests {
     use super::*;
     use crate::compositor::Host;
-    use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+    use crate::harness::Harness;
+    use reprisebus::testsession::StoppedMount;
 
     #[test]
     fn a_session_starts_with_its_state_and_quick_launch_folders_on_stopped_mounts() {
-        if !in_child_with_mounts(
-            "startread::tests::a_session_starts_with_its_state_and_quick_launch_folders_on_stopped_mounts",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let dir = crate::harness::scratch().join("state-stopped");
@@ -537,9 +536,7 @@ mod tests {
 
     #[test]
     fn a_quick_launch_folder_that_does_not_answer_holds_back_only_the_bar() {
-        if !in_child_with_mounts(
-            "startread::tests::a_quick_launch_folder_that_does_not_answer_holds_back_only_the_bar",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         own_state("quick-stopped", Some("run_history = [\"calc\"]\n"));
@@ -581,9 +578,7 @@ mod tests {
     /// read.
     #[test]
     fn a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled() {
-        if !in_child_with_mounts(
-            "startread::tests::a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         fill_quick_launch();
@@ -610,9 +605,7 @@ mod tests {
 
     #[test]
     fn a_quick_launch_scan_without_the_trust_key_is_read_again_with_it() {
-        if !crate::harness::in_child(
-            "startread::tests::a_quick_launch_scan_without_the_trust_key_is_read_again_with_it",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         fill_quick_launch();
@@ -631,9 +624,7 @@ mod tests {
 
     #[test]
     fn a_quick_launch_folder_read_again_after_the_start_saves_its_order() {
-        if !crate::harness::in_child(
-            "startread::tests::a_quick_launch_folder_read_again_after_the_start_saves_its_order",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         fill_quick_launch();

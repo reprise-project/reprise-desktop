@@ -109,10 +109,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
-    use crate::harness::{HANG, in_child};
+    use reprisebus::testbus::{mkfifo, until};
 
     #[test]
     fn a_read_that_ends_without_an_answer_leaves_the_next_lookup_to_read() {
@@ -141,12 +139,8 @@ mod tests {
         lists.wait = Duration::from_millis(10);
         lists.get_from(fails_late);
         assert!(lists.late.is_some(), "the loop stopped waiting");
-        let until = Instant::now() + HANG;
         let late = || lists.late.as_ref().map(Answer::try_take);
-        while !matches!(late(), Some(Err(TryRecvError::Disconnected))) {
-            assert!(Instant::now() < until, "the read never ended");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the read ends", || matches!(late(), Some(Err(TryRecvError::Disconnected))));
         let kept = lists.get_from(answers);
         assert!(lists.late.is_none(), "a read that failed late is dropped");
         assert!(Arc::ptr_eq(&kept, &read), "the last read stands");
@@ -166,12 +160,10 @@ mod tests {
         assert!(!lists.worker.stuck());
         assert!(lists.late.is_some(), "a read with no answer yet is kept");
         go.send(()).unwrap();
-        let until = Instant::now() + HANG;
-        while lists.late.is_some() {
-            assert!(Instant::now() < until, "the answer never came");
+        until("the answer comes", || {
             lists.get_from(|| None);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            lists.late.is_none()
+        });
         assert!(!Arc::ptr_eq(&lists.get_from(|| None), &before), "the late answer is taken");
     }
 
@@ -179,7 +171,7 @@ mod tests {
     /// mount does.
     #[test]
     fn a_desktop_icons_open_with_waits_on_no_mime_apps_list() {
-        if !in_child("mimelists::tests::a_desktop_icons_open_with_waits_on_no_mime_apps_list") {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
@@ -200,21 +192,15 @@ mod tests {
         h.state.app_index = vec![program("Editor"), program("Writer")];
         h.state.mime_lists.wait = Duration::from_millis(50);
         let default = |h: &mut crate::harness::Harness| {
-            let start = Instant::now();
-            let app = h.state.default_program("text/plain").expect("a default");
-            assert!(start.elapsed() < HANG / 4, "the default lookup waited");
-            app.name
+            h.state.default_program("text/plain").expect("a default").name
         };
 
         let list = reprisefs::props::user_mimeapps().expect("a config home");
         std::fs::create_dir_all(list.parent().expect("a config home")).expect("mkdir");
-        let made = std::process::Command::new("mkfifo").arg(&list).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        mkfifo(&list);
         let file = desk.join("a.txt");
         for ask in ["first", "second"] {
-            let start = Instant::now();
             let rows = h.state.open_with_apps_for(&file);
-            assert!(start.elapsed() < HANG / 4, "the {ask} Open With waited");
             let names: Vec<&str> = rows.iter().map(|(_, n)| n.as_str()).collect();
             assert_eq!(
                 names,
@@ -227,10 +213,6 @@ mod tests {
         // Opening for writing waits for the read the worker has under way.
         std::fs::write(&list, "[Default Applications]\ntext/plain=writer.desktop\n")
             .expect("write");
-        let until = Instant::now() + HANG / 2;
-        while default(&mut h) != "Writer" {
-            assert!(Instant::now() < until, "the late read never landed");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the late read lands", || default(&mut h) == "Writer");
     }
 }

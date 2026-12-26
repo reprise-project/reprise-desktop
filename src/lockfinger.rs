@@ -627,13 +627,11 @@ pub(crate) mod tests {
             r#"read p; echo '? One-time code:'; read o; [ "$p $o" = "hunter2 123456" ] && echo '= 0' || echo '= 7'"#,
         );
         let mut c = Conversation::start_password(c, b"hunter2").expect("sh starts");
-        let end = Instant::now() + Duration::from_secs(5);
         let mut lines = Vec::new();
-        while lines.is_empty() {
-            assert!(Instant::now() < end, "the prompt arrives");
+        reprisebus::testbus::until("the prompt arrives", || {
             lines = c.read().0;
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            !lines.is_empty()
+        });
         assert_eq!(
             lines,
             [Line::Prompt(lock::Prompt { text: "One-time code:".into(), echo: false })]
@@ -643,17 +641,13 @@ pub(crate) mod tests {
     }
 
     fn read_all(c: &mut Conversation) -> Vec<Line> {
-        let end = Instant::now() + Duration::from_secs(5);
         let mut all = Vec::new();
-        loop {
+        reprisebus::testbus::until("the child's stdout closes", || {
             let (lines, eof) = c.read();
             all.extend(lines);
-            if eof {
-                return all;
-            }
-            assert!(Instant::now() < end, "the child's stdout closes");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            eof
+        });
+        all
     }
 
     #[test]

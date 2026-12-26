@@ -408,7 +408,7 @@ mod tests {
         put(&home, "text", &[0]);
         put(&system, "text", &[0]);
         let roots = [home, system];
-        let hang = crate::harness::HANG;
+        let hang = reprisebus::testbus::CEILING;
         let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, hang, in_home);
         assert!(cursors.landing.is_none(), "home answered in time");
         cursors.wait = Duration::from_millis(20);
@@ -429,8 +429,9 @@ mod tests {
     #[test]
     fn cursors_never_wait_on_a_stopped_icon_folder() {
         use crate::compositor::Host;
-        use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
-        if !in_child_with_mounts("cursor::tests::cursors_never_wait_on_a_stopped_icon_folder") {
+        use crate::harness::Harness;
+        use reprisebus::testsession::StoppedMount;
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let icons = reprisexdg::data_home().expect("a data home").join("icons");
@@ -472,7 +473,7 @@ mod tests {
         h.pointer_to(100.0, 100.0);
         h.state.zoom(crate::magnifier::ZoomStep::In);
         let mut draw = |name, still| {
-            let wait = crate::harness::HANG;
+            let wait = reprisebus::testbus::CEILING;
             let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
             cursors.still = still;
             h.state.cursors = cursors;
