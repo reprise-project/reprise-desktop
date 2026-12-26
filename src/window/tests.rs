@@ -3785,6 +3785,26 @@ fn a_window_on_another_desktop_is_suspended_until_it_shows() {
 }
 
 #[test]
+fn a_window_is_suspended_while_nobody_can_see_a_screen() {
+    let mut h = crate::harness::Harness::new();
+    let outs = ["TEST-1", "TEST-2"].map(|name| h.output(name, 1024, 768));
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    let mut suspended = |h: &mut crate::harness::Harness, lit: [bool; 2]| {
+        h.state.test_power = outs.iter().cloned().zip(lit).collect();
+        h.roundtrip(&mut c);
+        c.heard_suspended(t)
+    };
+    assert!(!suspended(&mut h, [false, true]), "one screen shows");
+    assert!(suspended(&mut h, [false, false]));
+    assert!(!suspended(&mut h, [true, false]));
+    crate::lockview::seat_away(&mut h.state, true);
+    assert!(suspended(&mut h, [true, true]), "another session has the seat");
+    let _peer = h.ei_remote_session();
+    assert!(!suspended(&mut h, [false, false]), "a remote client drives this one");
+}
+
+#[test]
 fn a_recheck_with_nothing_changed_sends_no_configure() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

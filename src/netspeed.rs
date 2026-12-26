@@ -30,9 +30,7 @@ fn wanted(state: &State) -> bool {
 
 /// The desktop is unlocked with a screen on.
 fn bars_seen(state: &State) -> bool {
-    let outputs = state.scene.outputs();
-    !state.desktop_locked()
-        && (outputs.iter()).any(|o| crate::backend::output_power(state, o) != Some(false))
+    !state.desktop_locked() && crate::idle::screen_lit(state)
 }
 
 /// Starts or stops sampling; cheap, so callers need not check first. A lock or dark screens need no

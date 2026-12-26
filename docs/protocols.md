@@ -2,7 +2,7 @@
 
 Reprise is built on Smithay and renders with OpenGL ES. It follows freedesktop conventions for the tray, notifications, screen saver inhibition, autostart, trash and `.desktop` files, and serves standard `wlr` and `ext` Wayland protocols.
 
-Minimized windows and hidden tabs receive the xdg-shell `suspended` state unless shown in a live preview. Windows requesting server-side decorations (or drawing to buffer edges with no shadow) receive Reprise frames. Client-decorated windows with their own shadows (such as GTK4 or libadwaita header bars) keep their own title bars.
+Minimized windows and hidden tabs receive the xdg-shell `suspended` state unless shown in a live preview, and so does every window while all screens are off or another session is shown. Windows requesting server-side decorations (or drawing to buffer edges with no shadow) receive Reprise frames. Client-decorated windows with their own shadows (such as GTK4 or libadwaita header bars) keep their own title bars.
 
 ## Third-party tools that work
 
