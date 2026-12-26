@@ -17,6 +17,8 @@ use crate::ondemand::OnDemand;
 const HOUR: u64 = 3600;
 const RETRY: u64 = 300;
 const FIX_WITHIN: Duration = Duration::from_secs(60);
+/// geoclue's `Start` can take a moment.
+const CALL_TIMEOUT: Duration = Duration::from_secs(25);
 
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const MANAGER_PATH: &str = "/org/freedesktop/GeoClue2/Manager";
@@ -111,7 +113,8 @@ fn boot_secs() -> u64 {
 }
 
 async fn run(wakes: async_channel::Receiver<Wake>) {
-    let conn = match zbus::Connection::system().await {
+    let system = zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT);
+    let conn = match system.build().await {
         Ok(c) => c,
         Err(e) => {
             log::warn!("time zone: no system bus ({e}); the zone is not set automatically");
