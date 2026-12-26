@@ -127,7 +127,6 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
 
 #[test]
 fn a_row_picked_in_a_list_stays_picked_where_the_file_moves_it() {
-    use crate::rulespage;
     let path = tmp("picks-moved").join("config.toml");
     let text = |binds: &[&str], layouts: &str, rules: &[&str]| {
         let rule = |app: &&str| format!("[[window_rules]]\napp_id = \"{app}\"\n\n");
@@ -251,8 +250,7 @@ fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_o
 
 #[test]
 fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
-    use repriseapp::{App, Event, Frame, FrameCheck, PointerInput};
-    use reprisekit::interface::Interface;
+    use repriseapp::{Frame, FrameCheck};
     for (look, dark, pct) in [
         (Interface::Classic, false, 100),
         (Interface::Blue, true, 100),

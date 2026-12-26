@@ -926,6 +926,7 @@ fn pane_sections(d: &nm::Device) -> Vec<Section> {
 mod tests {
     use super::*;
     use reprisekit::access::accesskit::Role;
+    use reprisekit::interface::Interface;
 
     fn one(x: i32, y: i32) -> Click {
         Click { x, y, time: 0, double_ms: 0 }
@@ -1289,7 +1290,6 @@ mod tests {
 
     #[test]
     fn the_wep_rows_are_pinned_at_1_and_2() {
-        reprisekit::pins::fonts();
         let (mut ctx, _) = themed(reprisekit::interface::Interface::Classic, 100, "Tahoma");
         let rows = rows_for(&wep_wifi(), nm::State::Disconnected, &None);
         let r = Rect::new(0, 0, 392, ROW_H);
@@ -1458,7 +1458,6 @@ mod tests {
 
     #[test]
     fn a_window_cut_narrow_wraps_the_intro_above_the_list() {
-        use reprisekit::interface::Interface;
         for family in ["Tahoma", "DejaVu Sans"] {
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
                 let (mut ctx, mut c) = themed(i, 200, family);
@@ -1535,7 +1534,6 @@ mod tests {
 
     #[test]
     fn the_intro_wraps_above_the_list_in_every_face_and_text_size() {
-        use reprisekit::interface::Interface;
         for family in ["Tahoma", "DejaVu Sans"] {
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
                 for pct in [100, 125, 150] {
@@ -1558,7 +1556,6 @@ mod tests {
 
     #[test]
     fn every_line_keeps_its_descenders_at_every_text_size_and_scale() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut cut = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1582,7 +1579,6 @@ mod tests {
 
     #[test]
     fn the_chooser_is_pinned_in_every_interface_at_1_and_2() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1604,7 +1600,6 @@ mod tests {
 
     #[test]
     fn accented_capitals_keep_their_ink_in_the_network_rows() {
-        use reprisekit::interface::Interface;
         let mut d = device();
         let wifi = d.wifi.as_mut().unwrap();
         for (a, ssid) in wifi.aps.iter_mut().zip(["Ünnepi", "Őszi Ária", "Őszi Ária", "Éva"])

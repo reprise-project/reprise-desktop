@@ -1443,12 +1443,11 @@ mod tests {
         assert_eq!(d.tiles()[1].pos, (1920, 200));
     }
 
-    use reprisekit::controls::form::{self, Control, Form};
+    use reprisekit::controls::form;
     use reprisekit::controls::metrics::ControlMetrics;
-    use reprisekit::controls::propsheet::{self, PropSheet};
-    use reprisekit::raster::{Canvas, Rect};
+    use reprisekit::controls::propsheet;
+    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
-    use reprisekit::trackbar::TrackBar;
 
     fn at(f: &Form, id: &str) -> Rect {
         f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).placed(&ControlMetrics::CLASSIC)
@@ -1482,7 +1481,6 @@ mod tests {
         for it in f.items.iter().filter(|it| it.id != ARRANGE) {
             assert_eq!(at(&g, it.id), at(&f, it.id), "{}", it.id);
         }
-        reprisekit::pins::fonts();
         let theme = reprisekit::theme::Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let r = well(wider);

@@ -1,10 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::devices::{
-    self, DiskRates, DiskReading, GpuReading, NetReading, PartReading, disk, gpu, net, parts,
-};
-use crate::focus::Stop;
+use crate::devices::{self, DiskRates, DiskReading, GpuReading, gpu, net, parts};
 use crate::tests::{
     centre, click, ctx, fnv, focused, key, loaded, open, pins, shift_tab, snapshot, themed_ctx,
     typed,
@@ -13,7 +10,6 @@ use crate::{Page, pages};
 use repriseapp::{App, Event, Extended, MAIN, PointerInput};
 use reprisefs::netspeed::{Counters, Rate};
 use reprisekit::access::accesskit::{Action, Role};
-use reprisekit::controls::form;
 use reprisekit::interface::Interface;
 use reprisekit::theme::Theme;
 
@@ -868,7 +864,6 @@ fn every_meter_and_graph_stays_put_while_the_figures_scroll() {
 
 #[test]
 fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
-    reprisekit::pins::fonts();
     let keys = [
         Key::Cpu,
         Key::Memory,

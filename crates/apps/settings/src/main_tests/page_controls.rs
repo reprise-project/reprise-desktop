@@ -1,8 +1,10 @@
 use super::*;
+use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
 use reprisebus::airplane::Mode;
 use reprisebus::bolt::{Device, Found, Status};
 use reprisebus::testsession::TestDir as _;
-use reprisekit::controls::hosted::{Anchor, Hosted};
+use reprisekit::controls::colordlg::{BASIC, Grid, Well};
+use reprisekit::controls::hosted::Anchor;
 use reprisekit::raster::Rect;
 
 #[test]
@@ -130,7 +132,6 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
 
 #[test]
 fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop() {
-    use reprisekit::controls::colordlg::{BASIC, Grid, Well};
     let mut a = app("othercolor");
     let state = tmp("othercolor-state").join("settings.toml");
     a.state_path = Some(state.clone());
@@ -153,7 +154,6 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
 
 #[test]
 fn custom_on_the_glass_colour_list_opens_the_color_dialog_whose_ok_sets_the_glass() {
-    use reprisekit::controls::colordlg::{BASIC, Grid, Well};
     let path = tmp("glass-custom").join("config.toml");
     std::fs::write(&path, "[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut a = SettingsApp::open(path, "us".into());
@@ -1335,7 +1335,6 @@ fn every_page_combo_picks_the_row_under_the_pointer() {
 
 #[test]
 fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comments() {
-    use crate::{ruledlg, rulespage};
     let dir = tmp("window-rules");
     let path = dir.join("config.toml");
     let file = "terminal = \"foot\"  # mine\n\n# shells\n[[window_rules]]\napp_id = \"foot\"\nsize = [800, 600]  # big\n";
@@ -1382,7 +1381,6 @@ fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comme
 
 #[test]
 fn a_rule_always_open_here_adds_or_removes_under_a_pending_edit_stays_so_after_apply() {
-    use crate::{ruledlg, rulespage};
     let dir = tmp("window-rules-merge");
     let path = dir.join("config.toml");
     let file =
@@ -1431,7 +1429,6 @@ fn a_rule_always_open_here_adds_or_removes_under_a_pending_edit_stays_so_after_a
 
 #[test]
 fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() {
-    use crate::{ruledlg, rulespage};
     let dir = tmp("window-rules-moved");
     let path = dir.join("config.toml");
     let menu = "[[window_rules]]\napp_id = \"firefox\"\nfrom_menu = true\n\n";
@@ -1586,7 +1583,6 @@ fn sample_colors(a: &SettingsApp) -> reprisekit::theme::ColorScheme {
 }
 
 fn pick_face(a: &mut SettingsApp, dark: bool) {
-    use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
     let p = Page::Appearance.index();
     a.sheet.pages[p].set_check(FACE_LIGHT, !dark);
     a.sheet.pages[p].set_check(FACE_DARK, dark);
@@ -1627,7 +1623,6 @@ fn picking_a_mode_turns_the_preview_to_its_face() {
     let page = |a: &SettingsApp| {
         let f = &a.sheet.pages[Page::Appearance.index()];
         let face = |id| f.checked(id).unwrap();
-        use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
         (face(FACE_LIGHT), face(FACE_DARK))
     };
     assert_eq!(page(&a), (true, false), "Light under the light mode");

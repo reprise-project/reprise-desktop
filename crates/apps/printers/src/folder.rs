@@ -907,6 +907,7 @@ mod tests {
     use super::*;
     use crate::cups::{Job, JobState};
     use repriseapp::BTN_MIDDLE;
+    use reprisekit::access::accesskit::Role;
     use reprisekit::textedit::TextEdit;
 
     /// A press that never completes a double click.
@@ -1125,7 +1126,6 @@ mod tests {
 
     #[test]
     fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
-        use reprisekit::access::accesskit::Role;
         use reprisekit::controls::taskpane::Stop;
         let (ctx, s) = (ctx(), snap());
         let mut f = folder(None);
@@ -1192,7 +1192,6 @@ mod tests {
 
     #[test]
     fn the_context_menu_shields_the_rows_that_ask_and_reads_the_shield_out() {
-        use reprisekit::access::accesskit::Role;
         let ctx = ctx();
         let s = snap();
         let mut f = folder(None);

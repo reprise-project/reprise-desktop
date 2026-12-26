@@ -80,7 +80,6 @@ fn the_page_argument_names_a_page() {
 
 #[test]
 fn the_sheet_reopens_on_the_page_it_shows() {
-    use repriseapp::Extended;
     let mut a = app("reopen-page");
     for page in Page::all() {
         a.sheet.tabs.open = page.index();

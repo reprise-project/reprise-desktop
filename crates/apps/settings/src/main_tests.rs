@@ -3,6 +3,7 @@ use crate::permissions::{Held, Kind, by_id, by_token, permission_answers};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
 use repriseconf::pages::Hit;
+use reprisekit::access::accesskit::Role;
 use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::{form, listview, pagelist, propsheet};
 use reprisekit::frame::{Chrome, FrameGeometry};
@@ -289,7 +290,6 @@ fn every_control_on_every_page_has_a_name() {
 
 #[test]
 fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() {
-    use reprisekit::access::accesskit::Role;
     let (mut a, mut ctx) = (app("text-keys-groups"), test_ctx());
     ctx.size = a.sheet.size;
     a.open_page(Page::TextKeys, None);
@@ -327,7 +327,6 @@ fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() 
 
 #[test]
 fn the_shortcut_list_hangs_in_its_group_box_under_its_title() {
-    use reprisekit::access::accesskit::Role;
     let (mut a, mut ctx) = (app("shortcut-group"), test_ctx());
     ctx.size = a.sheet.size;
     a.open_page(Page::Shortcuts, None);

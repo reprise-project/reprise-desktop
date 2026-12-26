@@ -1608,8 +1608,6 @@ mod tests {
 
     #[test]
     fn the_classic_and_blue_folders_pin_a_selected_device_and_vpn() {
-        use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
         let mut s = snapshot();
         s.devices[0] = named(wired(), "Office");
         let mut got = Vec::new();
@@ -1639,8 +1637,6 @@ mod tests {
 
     #[test]
     fn at_200_percent_the_classic_and_blue_folders_pin_their_grown_icons() {
-        use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
         let s = snapshot();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue] {

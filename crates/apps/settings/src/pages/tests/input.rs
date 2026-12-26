@@ -1,7 +1,6 @@
 use super::*;
 use crate::model::{COMPOSE_KEY, CURSOR_SIZES};
 use reprisebus::locale::Keyboard;
-use reprisekit::interface::Interface;
 
 #[test]
 fn the_shortcuts_group_pins_its_pixels_in_every_look() {

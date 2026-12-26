@@ -401,7 +401,7 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
 #[test]
 fn the_print_block_draws_greyed_while_remote_logins_are_off() {
     use reprisekit::text::TextRenderer;
-    use reprisekit::theme::{FontConfig, Theme};
+    use reprisekit::theme::FontConfig;
     reprisekit::pins::fonts();
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());

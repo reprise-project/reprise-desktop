@@ -1506,6 +1506,8 @@ mod tests {
     }
 
     use crate::users::tests::{faces, user};
+    use acct::PasswordMode::{Empty, Regular};
+    use repriseapp::Extended;
 
     fn test_ctx() -> Ctx {
         Ctx::new(
@@ -1753,7 +1755,6 @@ mod tests {
 
     #[test]
     fn a_close_while_your_password_changes_waits_for_passwd_and_says_why_it_failed() {
-        use repriseapp::Extended;
         const WRONG: &str = "The current password is not correct.";
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         for failed in [false, true] {
@@ -1966,7 +1967,6 @@ mod tests {
 
     #[test]
     fn the_remote_desktop_password_box_names_the_sheet_as_its_parent() {
-        use repriseapp::Extended;
         let mut app = with_reader();
         app.open_props(1000);
         app.open_rd_password(remotepassword::Action::Create);
@@ -1997,7 +1997,6 @@ mod tests {
     }
 
     fn error_over(app: &AccountsApp) -> Option<WinId> {
-        use repriseapp::Extended;
         app.parent(app.error.win().expect("an error box is up"))
     }
 
@@ -2574,7 +2573,6 @@ mod tests {
 
     #[test]
     fn a_sheet_takes_its_accounts_password_mode_as_it_is_when_it_opens() {
-        use acct::PasswordMode::{Empty, Regular};
         let mut app = stub_accounts(vec![you_with(Regular)], Empty);
         app.open_props(1000);
         app.event(MAIN, Event::Wake, &mut test_ctx());
@@ -2592,7 +2590,6 @@ mod tests {
 
     #[test]
     fn the_password_command_shows_only_your_sheet_and_ends_when_it_closes() {
-        use acct::PasswordMode::Regular;
         let mut ctx = test_ctx();
         let mut app = password_alone(vec![you_with(Regular)], &mut ctx);
         let p = app.props.as_ref().expect("your sheet opens");
@@ -2615,7 +2612,7 @@ mod tests {
 
     #[test]
     fn a_sheet_reads_its_password_mode_as_your_own_only_on_your_account() {
-        use acct::PasswordMode::{AtLogin, Empty};
+        use acct::PasswordMode::AtLogin;
         let sam = User { password_mode: AtLogin, ..user(1001, "sam", false, false) };
         let mut app = stub_accounts(vec![you_with(AtLogin), sam], AtLogin);
         app.accounts.password_mode = |_, you| Ok(if you { Empty } else { AtLogin });
@@ -2630,7 +2627,6 @@ mod tests {
 
     #[test]
     fn a_password_blanked_since_the_sheet_opened_is_changed_without_the_current_one() {
-        use acct::PasswordMode::{Empty, Regular};
         let mut app = stub_accounts(vec![you_with(Regular)], Regular);
         let mut ctx = test_ctx();
         app.open_props(1000);
@@ -2660,7 +2656,6 @@ mod tests {
 
     #[test]
     fn a_password_set_since_the_sheet_opened_is_asked_for_before_apply() {
-        use acct::PasswordMode::{Empty, Regular};
         let mut app = stub_accounts(vec![you_with(Empty)], Empty);
         let mut ctx = test_ctx();
         app.open_props(1000);
@@ -2706,7 +2701,6 @@ mod tests {
 
     #[test]
     fn a_password_blanked_or_set_while_the_sheet_is_open_turns_its_page() {
-        use acct::PasswordMode::{Empty, Regular};
         let you = you_with(Regular);
         let path = you.path.clone();
         let mut app = stub_accounts(vec![you], Regular);

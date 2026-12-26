@@ -723,7 +723,7 @@ mod tests {
 
     #[test]
     fn a_button_the_bundle_holds_unchanged_keeps_its_file() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::MetadataExt;
         let a = tempfile::tempdir().unwrap();
         let r = roots(a.path());
         let button = |n: &str| r.config.join("quicklaunch").join(n);

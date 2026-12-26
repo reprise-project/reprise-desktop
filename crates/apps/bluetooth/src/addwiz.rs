@@ -596,7 +596,7 @@ mod tests {
     use super::*;
     use crate::bz::{Adapter, Answer, Kind};
     use reprisekit::access::accesskit::Role;
-    use reprisekit::theme::{FontConfig, Metrics, Theme};
+    use reprisekit::theme::{FontConfig, Metrics};
 
     struct T {
         text: TextRenderer,

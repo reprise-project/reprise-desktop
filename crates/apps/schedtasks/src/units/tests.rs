@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn task() -> NewTask {
     NewTask {
@@ -540,7 +541,6 @@ fn only_a_marked_pair_loaded_from_the_folder_is_ours() {
 
 #[test]
 fn a_program_is_an_executable_path_or_a_name_on_path() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
@@ -569,7 +569,6 @@ fn a_program_is_an_executable_path_or_a_name_on_path() {
 
 #[test]
 fn a_path_entry_with_dot_dot_is_passed_over_for_the_next() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();

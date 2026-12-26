@@ -1,7 +1,7 @@
 use super::*;
 use crate::cups::{Job, JobState};
 use crate::folder::tests::printer;
-use repriseapp::{BTN_LEFT, Mods};
+use repriseapp::Mods;
 use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
 use reprisekit::glass::Mode;
@@ -559,7 +559,6 @@ fn states() -> Vec<(String, Canvas)> {
 
 #[test]
 fn the_glass_folder_pins_per_state() {
-    reprisekit::pins::fonts();
     // What the folder lays out or draws itself; the kit pins its own controls' states.
     let own = ["selected Light", "folded Light", "cups down Light", "cups down Dark"];
     let mut got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();

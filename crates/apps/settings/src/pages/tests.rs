@@ -9,8 +9,10 @@ use crate::registry::Page;
 use crate::{appearancepage, backgroundpage, displaypage, notifypage, registry};
 use reprisefs::autostart::Entry;
 use reprisefs::xkb::Layout;
+use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::propsheet;
 use reprisekit::controls::{form, listview};
+use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::TextEdit;
@@ -80,7 +82,6 @@ fn every_setting_has_its_control_on_one_page() {
 
 #[test]
 fn every_control_writes_its_key_and_shows_it_again() {
-    use reprisekit::controls::form::Control;
     let binds = binds();
     let (mut tried, mut wrong) = (Vec::new(), Vec::new());
     let looks = ["classic", "blue", "glass"]
@@ -228,7 +229,7 @@ fn every_page_fits_its_text_under_every_interface() {
 
 /// At 200% the 1920 x 1080 panel is 960 x 540, which shows the scale warning.
 fn display_notes() -> Vec<(String, Form)> {
-    use crate::displaypage::{self, Display, test_head};
+    use crate::displaypage::{Display, test_head};
     let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
     d.sensor = Some(false);
     let sensor = displaypage::page(&d, Area::MIN);
@@ -374,7 +375,6 @@ fn on_sheet(sheet: &PropSheet, row: Rect) -> Rect {
 
 /// In Classic, Blue and Glass, with the test fonts.
 fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
-    use reprisekit::interface::Interface;
     reprisekit::pins::fonts();
     let row = row.scaled(scale);
     [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| {
@@ -585,7 +585,6 @@ fn first_ink(c: &Canvas, r: Rect) -> Option<i32> {
 #[test]
 fn lines_under_a_choice_start_at_its_label_in_every_look() {
     reprisekit::pins::fonts();
-    use reprisekit::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = reprisekit::interfaces::theme_for(i);
@@ -616,7 +615,6 @@ fn lines_under_a_choice_start_at_its_label_in_every_look() {
 
 #[test]
 fn a_long_note_wraps_to_the_width_of_its_page() {
-    use reprisekit::classic::widgets::LINE_H;
     reprisekit::pins::fonts();
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
@@ -700,7 +698,6 @@ fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
 
 #[test]
 fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
-    use reprisekit::classic::widgets::LINE_H;
     reprisekit::pins::fonts();
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
@@ -794,7 +791,6 @@ fn every_pages_controls_end_inside_the_page_in_every_interface() {
 /// Left to right in a row, else down the page. Background's two columns have their own test.
 #[test]
 fn every_page_tabs_in_reading_order_in_every_interface() {
-    use reprisekit::interface::Interface;
     let mut pairs = 0;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut s = with(&Settings { interface: i.name().into(), ..Settings::default() });
@@ -859,7 +855,6 @@ fn lines(s: &PropSheet, page: Page, id: &str) -> Vec<String> {
 /// The `_units` label starts within 8 px right of the up-down, on its text row.
 #[test]
 fn every_spin_shows_its_unit() {
-    use reprisekit::interface::Interface;
     const COUNTS: [&str; 7] = [
         "desktops",
         crate::menupage::PROGRAMS,

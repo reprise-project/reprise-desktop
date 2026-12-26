@@ -486,6 +486,8 @@ mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
     use std::collections::VecDeque;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering::SeqCst;
 
     #[test]
     fn a_process_share_is_of_every_core_together() {
@@ -645,7 +647,6 @@ mod tests {
 
     #[test]
     fn the_socket_list_is_read_once_a_sample_for_the_sheets_and_the_networking_page() {
-        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         static LISTS: AtomicUsize = AtomicUsize::new(0);
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
@@ -683,7 +684,6 @@ mod tests {
 
     #[test]
     fn with_networking_on_the_socket_list_is_taken_before_the_sheets_are_read() {
-        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         static LISTS: AtomicUsize = AtomicUsize::new(0);
         static SEEN: AtomicUsize = AtomicUsize::new(usize::MAX);
         let root = tempfile::tempdir().unwrap();

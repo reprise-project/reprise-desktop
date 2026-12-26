@@ -1,7 +1,6 @@
 use super::*;
 use crate::model::{NEVER, Run};
 use reprisebus::testbus;
-use std::path::PathBuf;
 use zbus::fdo;
 
 const S: u64 = 1_000_000;

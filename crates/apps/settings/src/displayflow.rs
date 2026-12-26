@@ -279,7 +279,7 @@ impl Flow {
 mod tests {
     use super::*;
     use crate::displaypage::test_head;
-    use repriseapp::heads::{HeadMode, Transform, TrialAsk, TrialEnd};
+    use repriseapp::heads::{HeadMode, Transform, TrialAsk};
     use std::time::Duration;
 
     fn take(req: &mut HeadRequests) -> Vec<(u32, String, HeadConfig)> {

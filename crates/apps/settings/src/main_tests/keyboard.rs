@@ -1,6 +1,5 @@
 use super::*;
 use reprisekit::classic::widgets::scrollbar_parts;
-use reprisekit::controls::form;
 use reprisekit::trackbar;
 
 #[test]

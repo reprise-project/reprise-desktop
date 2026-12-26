@@ -1,6 +1,5 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
-use reprisekit::controls::form;
 
 #[test]
 fn a_double_click_on_a_file_type_opens_the_chooser_like_enter() {
@@ -393,7 +392,6 @@ fn the_mouse_keys_chord_is_taken_while_the_keyboard_shortcuts_are_on() {
 #[test]
 fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     use repriseconf::pages::links;
-    use std::ffi::OsString;
     let mut a = app("links");
     let net = links().position(|p| p.id == "reprise-network.desktop").unwrap();
     let bt = links().position(|p| p.id == "reprise-bluetooth.desktop").unwrap();
@@ -447,7 +445,6 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
 
 #[test]
 fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
-    use std::ffi::OsString;
     let mut a = app("open-program");
     let dir = tmp("open-program-apps");
     dir.file(

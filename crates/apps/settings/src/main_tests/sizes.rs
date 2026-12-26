@@ -1,6 +1,5 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
-use reprisekit::controls::form;
 
 #[test]
 fn the_window_resizes_and_its_size_is_kept() {

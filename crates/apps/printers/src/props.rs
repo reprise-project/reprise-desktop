@@ -528,6 +528,7 @@ impl PropsSheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::text::TextRenderer;
 
     fn laser() -> Printer {
         Printer {
@@ -607,7 +608,6 @@ mod tests {
 
     #[test]
     fn every_control_on_every_page_has_a_name_read_filled_and_failed() {
-        use reprisekit::text::TextRenderer;
         use reprisekit::theme::Theme;
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
@@ -964,7 +964,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_props() {
-        use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());

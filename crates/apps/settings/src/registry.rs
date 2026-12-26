@@ -135,7 +135,8 @@ pub fn shown(sheet: &PropSheet) -> Entry {
 mod tests {
     use super::*;
     use repriseconf::search::all_words;
-    use reprisekit::controls::form::{self, Control, Item};
+    use reprisekit::controls::form::{self, Control, Control as C, Item};
+    use reprisekit::interface::Interface;
     use reprisekit::raster::Rect;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
@@ -228,7 +229,6 @@ mod tests {
 
     #[test]
     fn every_list_row_fits_beside_the_scrollbar_in_every_look() {
-        use reprisekit::interface::Interface;
         use reprisekit::interfaces::theme_for;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = theme_for(i);
@@ -349,7 +349,7 @@ mod tests {
     /// key there.
     #[test]
     fn no_page_gives_an_access_key_twice() {
-        use reprisekit::controls::form::{CANCEL, Control, OK};
+        use reprisekit::controls::form::{CANCEL, OK};
         use reprisekit::controls::propsheet::{APPLY, RESTORE};
         use reprisekit::text::{access_key, split_mnemonic};
         let row = [
@@ -467,7 +467,6 @@ mod tests {
     /// The Display page's well alone takes the room past the column.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
-        use reprisekit::interface::Interface;
         let sizes = [Area::MIN.sheet_size(pages::LIST_ADVANCE), crate::winstate::DEFAULT, LARGE];
         let mut clashes = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -759,7 +758,6 @@ mod tests {
 
     /// By the rule `Form::access` follows, access keys dropped.
     fn control_labels(f: &Form) -> Vec<(&'static str, String)> {
-        use reprisekit::controls::form::Control as C;
         let shown = |s: &str| reprisekit::text::split_mnemonic(s).0;
         let mut label = None;
         let mut out = Vec::new();
@@ -869,7 +867,6 @@ mod tests {
     fn every_control_label_is_in_its_pages_search_terms() {
         let mut built: Vec<(Page, Vec<(&str, String)>)> =
             Page::all().map(|p| (p, Vec::new())).collect();
-        use reprisekit::controls::form::Control as C;
         let mut titles: Vec<(Page, String)> = Vec::new();
         for (p, f) in every_page(Area::MIN) {
             let (_, terms) = built.iter_mut().find(|(q, _)| *q == p).unwrap();

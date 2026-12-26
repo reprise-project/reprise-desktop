@@ -249,7 +249,6 @@ impl PropsSheet {
 mod tests {
     use super::*;
     use crate::bz::Kind;
-    use reprisekit::controls::form::Control;
 
     fn cans() -> Device {
         Device {
