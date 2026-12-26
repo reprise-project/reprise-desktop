@@ -239,6 +239,11 @@ fn views_pick_resets_the_scroll() {
     d.shell.top = 400;
     d.shell.left = 30;
     d.click(R, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
+    d.key(R, form::Key::Down, None, Mods::default());
+    let mut tree = crate::access::Tree::window("Open", (R.width, R.height));
+    d.access(&mut tree, R, &text(), 11);
+    let row = tree.get(tree.focus()).and_then(|n| n.label());
+    assert_eq!(row, Some("Large Thumbnails"), "a reader follows the menu's rows");
     d.click(R, menu_hit(5), Mods::default());
     assert_eq!(d.shell.mode, Mode::Details);
     assert_eq!((d.shell.top, d.shell.left), (0, 0), "top and left are 0");
