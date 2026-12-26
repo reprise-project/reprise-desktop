@@ -507,7 +507,7 @@ impl Paint {
         let kept = coded.and_then(|coded| {
             let pid = std::process::id();
             reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &coded.bytes)
-                .map_err(|e| e.to_string())
+                .map_err(|e| reprisekit::ioerr::why(&e))
         });
         match kept {
             Ok(kept) => {
@@ -562,7 +562,11 @@ impl Paint {
                 let binned = tr!("recycled-name", name = name);
                 if let Err(e) = reprisefs::recovery::recycle(&file, &binned) {
                     let name = recovered_name(&file);
-                    self.error(tr!("recycle-failed", name = name, error = e.to_string()));
+                    self.error(tr!(
+                        "recycle-failed",
+                        name = name,
+                        error = reprisekit::ioerr::why(&e)
+                    ));
                 }
                 self.claims.retain(|c| c.path() != file);
             }

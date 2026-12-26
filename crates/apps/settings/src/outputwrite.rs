@@ -280,7 +280,8 @@ pub fn save(path: &Path, name: &str, keys: &OutputKeys) -> Result<(), String> {
         }
         Err(e) => {
             log::warn!("write {}: {e}", path.display());
-            Err(tr!("apply-config-toml-could-not-be-written"))
+            let why = reprisefs::ops::save_why(path, &e);
+            Err(tr!("apply-config-toml-could-not-be-written", why = why))
         }
     }
 }

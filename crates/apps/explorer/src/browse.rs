@@ -358,9 +358,10 @@ impl Explorer {
                     let dir = writable_dir(&at)?;
                     Some(match make_new_folder(&dir) {
                         Ok((made, id)) => Ok((made, id, kids())),
-                        Err(e) => {
-                            Err(tr!("browse-event-cannot-create-new-folder-e", e = e.to_string()))
-                        }
+                        Err(e) => Err(tr!(
+                            "browse-event-cannot-create-new-folder-e",
+                            e = reprisekit::ioerr::why(&e)
+                        )),
                     })
                 };
                 match self.read_job(ctx, make) {

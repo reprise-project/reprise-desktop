@@ -394,9 +394,9 @@ impl RefInstall {
     ) -> Result<Ready, Unready> {
         let write = |name: &str, text: &str| {
             let path = self.dir.join(name);
-            std::fs::write(&path, text)
-                .map(|()| path)
-                .map_err(|e| Unready::Failed(tr!("installer-file-unreadable", why = e.to_string())))
+            std::fs::write(&path, text).map(|()| path).map_err(|e| {
+                Unready::Failed(tr!("installer-file-unreadable", why = reprisekit::ioerr::why(&e)))
+            })
         };
         let mut text = self.app.text();
         let mut source = None;

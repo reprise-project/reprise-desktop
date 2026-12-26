@@ -117,7 +117,7 @@ rdpassword-title-change = Change Remote Desktop Password
 rdpassword-title-remove = Remove Remote Desktop Password
 
 ## Password change through passwd
-passwd-not-set = The password could not be set.
+passwd-not-set = The password could not be set, because the system's password tools did not start. Restart the computer, then try again.
 passwd-cannot-change = The password cannot be changed here.
 passwd-current-incorrect = The current password is not correct.
 passwd-not-changed = The password was not changed.

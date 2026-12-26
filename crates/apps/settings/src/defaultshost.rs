@@ -99,7 +99,8 @@ impl SettingsApp {
                 log::warn!("mimeapps.list: {e}");
                 // A close held for the write shows the sheet again, with its changes.
                 self.stay_open();
-                self.fail(&tr!("apply-the-default-programs-could-not-be"));
+                let why = reprisekit::ioerr::why_ended(&e);
+                self.fail(&tr!("apply-the-default-programs-could-not-be", why = why));
                 false
             }
         }

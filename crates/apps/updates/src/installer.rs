@@ -1434,7 +1434,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             Err(e) => {
                 let found = Found {
                     name: shown_name(file.file_name()),
-                    note: tr!("installer-file-unreadable", why = e.to_string()),
+                    note: tr!("installer-file-unreadable", why = reprisekit::ioerr::why(&e)),
                     ..Found::default()
                 };
                 (found, Plan::Nothing, Verb::Install, None)

@@ -233,13 +233,14 @@ impl Explorer {
             }
             *last = n;
             let saved = repriseconf::edit(&path, edit);
-            saved.map_err(|e| e.to_string()).and_then(|r| r.map(drop))
+            saved.map_err(|e| reprisefs::ops::save_why(&path, &e)).and_then(|r| r.map(drop))
         };
         self.act(ctx, action, work, move |ex, saved, ctx| match saved {
             Ok(()) => Reply::none(),
             Err(e) => {
                 log::error!("explorer: config.toml not saved: {e}");
-                ex.message_over(sheet, &title, failed(e), ctx)
+                let back = ex.folders_unsaved(ctx);
+                back.and(ex.message_over(sheet, &title, failed(e), ctx))
             }
         })
     }

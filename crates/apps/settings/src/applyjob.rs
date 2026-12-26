@@ -251,23 +251,25 @@ impl SettingsApp {
             }
             Some(Err(e)) => {
                 log::warn!("write {}: {e}", self.path.display());
-                self.fail(&tr!("apply-config-toml-could-not-be-written"));
+                let why = reprisefs::ops::save_why(&self.path, &e);
+                self.fail(&tr!("apply-config-toml-could-not-be-written", why = why));
                 ok = false;
             }
         }
         let mut changed = false;
-        let mut failed = false;
+        let mut failed = None;
         for (id, r) in done.autostart {
             match r {
                 Ok(()) => changed = true,
                 Err(e) => {
                     log::warn!("autostart {id}: {e}");
-                    failed = true;
+                    failed = Some(e);
                 }
             }
         }
-        if failed {
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be"));
+        if let Some(e) = failed {
+            let why = reprisekit::ioerr::why_ended(&e);
+            self.fail(&tr!("apply-the-autostart-entry-could-not-be", why = why));
             ok = false;
         }
         if changed {

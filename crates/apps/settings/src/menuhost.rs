@@ -246,7 +246,7 @@ impl SettingsApp {
             Ok(f) => Some(f),
             Err(e) => {
                 log::warn!("quick launch add {:?}: {e}", v.name);
-                self.fail(&tr!("menuhost-button-not-written"));
+                self.fail(&tr!("menuhost-button-not-written", why = ioerr::why_ended(&e)));
                 None
             }
         };
@@ -282,7 +282,7 @@ impl SettingsApp {
         };
         if let Err(e) = done {
             log::warn!("quick launch {id} {file}: {e}");
-            self.fail(&tr!("menuhost-folder-not-written"));
+            self.fail(&tr!("menuhost-folder-not-written", why = ioerr::why_ended(&e)));
         }
         self.quick_reload(pick.as_deref());
         self.sync_apply();

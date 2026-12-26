@@ -6,7 +6,7 @@ use crate::registry::{self, Page};
 use crate::wake::landed;
 use crate::{SettingsApp, autostart, magnifierpage};
 use reprisefs::screenreader;
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(2);
@@ -33,7 +33,7 @@ fn switch(on: bool) -> Reading {
         let argv = [screenreader::PROGRAM.into()];
         repriseapp::spawn_in(&argv, None, Some(&screenreader::APP))
             .err()
-            .map(|e| tr!("readerhost-not-started", why = e.to_string()))
+            .map(|e| tr!("readerhost-not-started", why = ioerr::why(&e)))
     } else {
         screenreader::stop(&screenreader::running());
         None
@@ -117,7 +117,7 @@ impl SettingsApp {
             log::warn!("screen reader autostart: {e}");
             // A close held for the write shows the sheet again, under its box.
             self.stay_open();
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be"));
+            self.fail(&tr!("apply-the-autostart-entry-could-not-be", why = ioerr::why_ended(&e)));
         }
         if self.writes.reader_logon_out() > 0 {
             return;

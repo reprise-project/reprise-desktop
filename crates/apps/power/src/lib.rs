@@ -427,28 +427,30 @@ impl PowerApp {
     fn save(&mut self, want: &Settings) -> bool {
         let base = &self.settings;
         let written = match repriseconf::edit(&self.path, |text| settings::save(text, want, base)) {
-            Ok(Ok(text)) => settings::read(&text).ok(),
+            Ok(Ok(text)) => settings::read(&text),
             Err(e) => {
                 log::error!("cannot write {}: {e}", self.path.display());
-                None
+                let (path, why) = (&self.path, reprisekit::ioerr::why_ended(&e));
+                self.fail(tr!("write-failed", path = path.display().to_string(), why = why));
+                return false;
             }
-            Ok(Err(e)) => {
-                log::error!("{} does not parse ({e}); not writing", self.path.display());
-                None
+            Ok(Err(e)) => Err(e),
+        };
+        let (settings, commands) = match written {
+            Ok(read) => read,
+            Err(e) => {
+                log::error!("{} does not parse: {e}", self.path.display());
+                self.fail(tr!("write-unparsed", path = self.path.display().to_string()));
+                return false;
             }
         };
-        let ok = written.is_some();
-        if let Some((settings, commands)) = written {
-            if let Some(s) = &mut self.sheet {
-                s.accept();
-            }
-            self.take_settings(settings, commands);
-            self.push_state();
-            self.check_saver();
-        } else {
-            self.fail(tr!("write-failed", path = self.path.display().to_string()));
+        if let Some(s) = &mut self.sheet {
+            s.accept();
         }
-        ok
+        self.take_settings(settings, commands);
+        self.push_state();
+        self.check_saver();
+        true
     }
 
     fn set_awake(&mut self, on: bool) {

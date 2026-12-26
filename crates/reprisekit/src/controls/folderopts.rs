@@ -166,6 +166,12 @@ impl FolderSheet {
         page.carry_pointer(&old);
     }
 
+    /// An Apply did not reach the file, which holds `settings`: the boxes wait to be saved again.
+    pub fn unsaved(&mut self, settings: Settings) {
+        self.applied = settings;
+        self.rebuild();
+    }
+
     /// Takes `settings` saved elsewhere where the user has not changed them here.
     pub fn saved_elsewhere(&mut self, settings: Settings) {
         let (p, was) = (&mut self.pending, self.applied);

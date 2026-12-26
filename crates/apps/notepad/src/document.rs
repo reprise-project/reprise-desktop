@@ -354,7 +354,7 @@ pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
         ),
         ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("open-not-a-file", path = path),
         ErrorKind::PermissionDenied => tr!("open-denied", path = path),
-        _ => tr!("open-failed", path = path, error = e.to_string()),
+        _ => tr!("open-failed", path = path, error = reprisekit::ioerr::why(e)),
     }
 }
 

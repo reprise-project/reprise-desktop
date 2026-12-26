@@ -494,7 +494,7 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
         })
         .map(|(a, file)| {
             let text = reprisefs::apps::read_desktop_file(file)
-                .map_err(|e| format!("{}: {e}", file.display()))?;
+                .map_err(|e| format!("{}: {}", file.display(), ioerr::why(&e)))?;
             Ok((a, text))
         })
         .collect::<Result<_, String>>()?;
@@ -519,20 +519,20 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
             }
             model::save(text, &want, &base)
         });
-        written.map_err(|e| e.to_string())??;
+        written.map_err(|e| reprisefs::ops::save_why(config, &e))??;
     }
     let Some(dir) = dir else {
         return Ok(());
     };
     let mut order: Vec<String> = quickpage::load(dir).into_iter().map(|l| l.file).collect();
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| ioerr::why(&e))?;
     // The program's own entry, under its own name, so the taskbar matches its windows.
     for (a, text) in apps {
         let name = ql::unique_name(dir, a.id.as_str());
-        std::fs::write(dir.join(&name), text).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(&name), text).map_err(|e| ioerr::why(&e))?;
         order.push(name);
     }
-    ql::write_order(dir, &order).map_err(|e| e.to_string())
+    ql::write_order(dir, &order).map_err(|e| ioerr::why(&e))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

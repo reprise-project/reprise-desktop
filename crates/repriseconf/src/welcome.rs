@@ -58,7 +58,7 @@ pub fn take(state: &Path) -> Result<bool, String> {
     });
     match taken {
         Ok(r) => Ok(r.is_ok()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
     }
 }
 
@@ -70,7 +70,7 @@ pub fn set(state: &Path, on: bool) -> Result<(), String> {
     });
     match written {
         Ok(r) => r.map(|_| ()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
     }
 }
 
