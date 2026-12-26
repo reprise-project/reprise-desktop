@@ -14,8 +14,8 @@ use std::io::BufRead;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use repriseconf::recording::CLOSING;
@@ -28,6 +28,8 @@ use crate::notifyview::{Own, OwnAction};
 use crate::raster::Rect;
 
 const PROGRAM: &str = "reprise-record";
+/// How much of a recording a drive pulled out meanwhile may lose.
+const FLUSH_EVERY: Duration = Duration::from_secs(10);
 /// How long a stopped recorder may go without using the CPU, reading or writing its storage
 /// before it is killed, and how long another stop does nothing. One that closes its file, works on
 /// it or waits on its storage is waited for, up to [`finish_cap`].
@@ -660,6 +662,10 @@ fn wait(
     killed: &AtomicBool,
     closing: &AtomicBool,
 ) -> Ended {
+    let (recording, ended) = mpsc::channel();
+    let path = made.path.clone();
+    let (tell, flushed) = mpsc::channel();
+    reprisebus::thread::start("recording-flush", move || tell.send(flush_until(&ended, &path)));
     let mut last_line = String::new();
     if let Some(err) = child.stderr.take() {
         for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
@@ -672,21 +678,39 @@ fn wait(
             }
         }
     }
-    match child.wait() {
-        Ok(s) => Ended::Exited {
-            held: made.held(),
-            made,
-            ok: s.success(),
-            status: s.code(),
-            last_line,
-            killed: killed.load(Ordering::SeqCst),
-        },
+    let exited = child.wait();
+    drop(recording);
+    let flushed = flushed.recv().unwrap_or(Ok(()));
+    match exited {
+        Ok(s) => {
+            let (status, last_line) = match flushed {
+                Err(e) if s.success() => (Some(ENDED_EARLY), reprisekit::ioerr::why_ended(&e)),
+                _ => (s.code(), last_line),
+            };
+            Ended::Exited {
+                held: made.held(),
+                made,
+                ok: status == Some(0),
+                status,
+                last_line,
+                killed: killed.load(Ordering::SeqCst),
+            }
+        }
         Err(e) => Ended::NotStarted(tr!(
             "recording-wait-failed",
             program = PROGRAM,
             error = e.to_string()
         )),
     }
+}
+
+/// Flushes the recording at `path` and its folder where there is no journal, now and then until the
+/// recorder `ended`, then once more. An error is told only here: a later fsync does not see it.
+fn flush_until(ended: &mpsc::Receiver<()>, path: &Path) -> std::io::Result<()> {
+    while ended.recv_timeout(FLUSH_EVERY) == Err(mpsc::RecvTimeoutError::Timeout) {
+        reprisefs::ops::sync_renamed(path, path)?;
+    }
+    reprisefs::ops::sync_renamed(path, path)
 }
 
 /// Why a recorder that ended with `status` (None: killed) and `last_line` on stderr failed. Only

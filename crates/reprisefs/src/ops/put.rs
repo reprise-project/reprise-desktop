@@ -1225,7 +1225,7 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
 
 /// Flushes a rename where there is no journal ([`unjournalled`]): the item, the folders above it,
 /// then those it left. In another order it is nowhere on the disk for a while.
-pub(crate) fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
+pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     let Some(new) = to.parent().filter(|dir| unjournalled(dir)) else {
         return Ok(());
     };

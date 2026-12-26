@@ -60,12 +60,12 @@ pub(crate) use put::{
 };
 pub use put::{
     CopyNote, Over, PutError, copy_newer, into_own_tree, put_in, put_in_with, put_program_in,
-    same_device, same_file, same_folder,
+    same_device, same_file, same_folder, sync_renamed,
 };
 pub(crate) use put::{
     Landing, Unlanded, go_on, land_part, merge_back, merge_clashes, merge_restoring, put_in_until,
     put_restored, refuse_stuck_move, remove_moved, rename2, sync_binned, sync_each, sync_landed,
-    sync_renamed, unjournalled, unsupported,
+    unjournalled, unsupported,
 };
 
 use reprisekit::tr;
