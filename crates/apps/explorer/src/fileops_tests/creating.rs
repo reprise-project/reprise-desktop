@@ -149,8 +149,8 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    repriseapp::fake_clipboard_files(false);
-    repriseapp::fake_clipboard_image(true);
+    repriseapp::fake_clipboard(|c| c.files = false);
+    repriseapp::fake_clipboard(|c| c.image = true);
 
     let reply = ex.begin_paste(false);
     assert!(reply.paste_image && !reply.paste_files, "the picture is read");
@@ -174,7 +174,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
-    repriseapp::fake_clipboard_image(false);
+    repriseapp::fake_clipboard(|c| c.image = false);
 }
 
 #[test]

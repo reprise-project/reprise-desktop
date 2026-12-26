@@ -1,10 +1,7 @@
 //! Handing an event to the program and carrying out its `Reply`; a modal child gates input and
 //! close requests.
 
-use crate::clipboard::{
-    CLIPBOARD_FILES, CLIPBOARD_IMAGE, CLIPBOARD_OWN_FILES, CLIPBOARD_TEXT, image_mime,
-    offered_here, text_mime,
-};
+use crate::clipboard::{CLIPBOARD, Clipboard, image_mime, offered_here, text_mime};
 use crate::sizing::{bounded, sane_size, wants_size};
 use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
@@ -147,14 +144,12 @@ impl Host {
         }
         // Read off the live offer: sctk calls `selection` for a new offer but not for a cleared one.
         let offer = self.selection_offer();
-        CLIPBOARD_TEXT.set(offer.as_ref().is_some_and(|o| o.with_mime_types(text_mime).is_some()));
-        CLIPBOARD_FILES.set(
-            offer
-                .as_ref()
-                .is_some_and(|o| o.with_mime_types(reprisefs::fileclip::source).is_some()),
-        );
-        CLIPBOARD_OWN_FILES.set(offer.as_ref().is_some_and(offered_here));
-        CLIPBOARD_IMAGE.set(offer.is_some_and(|o| o.with_mime_types(image_mime).is_some()));
+        CLIPBOARD.set(offer.map_or_else(Clipboard::default, |o| Clipboard {
+            text: o.with_mime_types(text_mime).is_some(),
+            files: o.with_mime_types(reprisefs::fileclip::source).is_some(),
+            own_files: offered_here(&o),
+            image: o.with_mime_types(image_mime).is_some(),
+        }));
         FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
         let mut reply =
             self.app.event(win, ev, &mut self.ctx).with_clipboard(keys::take_clipboard());

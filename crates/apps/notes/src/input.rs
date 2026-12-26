@@ -160,7 +160,7 @@ impl Notes {
             undo: n.edit.can_undo(),
             redo: n.edit.can_redo(),
             selection: n.edit.has_selection(),
-            paste: repriseapp::clipboard_has_text(),
+            paste: repriseapp::clipboard().text,
             secret: false,
             read_only: false,
         };

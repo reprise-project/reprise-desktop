@@ -272,7 +272,7 @@ impl Notepad {
             undo: self.edit.can_undo(),
             redo: self.edit.can_redo(),
             selection: self.edit.has_selection(),
-            paste: repriseapp::clipboard_has_text(),
+            paste: repriseapp::clipboard().text,
             secret: false,
             read_only: self.edit.is_read_only(),
         };
@@ -370,7 +370,7 @@ impl Notepad {
             (title::EDIT, row::REDO, self.edit.can_redo()),
             (title::EDIT, row::CUT, selected && editable),
             (title::EDIT, row::COPY, selected),
-            (title::EDIT, row::PASTE, editable && repriseapp::clipboard_has_text()),
+            (title::EDIT, row::PASTE, editable && repriseapp::clipboard().text),
             (title::EDIT, row::DELETE, selected && editable),
             (title::EDIT, row::FIND, has_text),
             (title::EDIT, row::FIND_NEXT, has_text),

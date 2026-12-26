@@ -478,58 +478,31 @@ pub(crate) fn text_mime(types: &[String]) -> Option<&'static str> {
     PASTE_MIMES.into_iter().find(|m| types.iter().any(|t| t == m))
 }
 
+/// What it holds as of the event being handled; nothing before a window first had the keyboard.
+#[derive(Clone, Copy, Default)]
+pub struct Clipboard {
+    pub text: bool,
+    pub files: bool,
+    /// Offered by [`Reply::copy_files`], or the rest of a cut this program trimmed.
+    pub own_files: bool,
+    pub image: bool,
+}
+
 thread_local! {
     /// Set on the event loop's thread before each `App::event`.
-    pub(crate) static CLIPBOARD_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static CLIPBOARD_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static CLIPBOARD_IMAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static CLIPBOARD_OWN_FILES: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
+    pub(crate) static CLIPBOARD: std::cell::Cell<Clipboard> = std::cell::Cell::default();
 }
 
-/// As of the event being handled; false before a window first had the keyboard.
-pub fn clipboard_has_text() -> bool {
-    CLIPBOARD_TEXT.get()
+pub fn clipboard() -> Clipboard {
+    CLIPBOARD.get()
 }
 
 /// For a program's tests, on the calling thread.
 #[doc(hidden)]
-pub fn fake_clipboard_text(on: bool) {
-    CLIPBOARD_TEXT.set(on);
-}
-
-/// As of the event being handled; false before a window first had the keyboard.
-pub fn clipboard_has_files() -> bool {
-    CLIPBOARD_FILES.get()
-}
-
-/// For a program's tests, on the calling thread.
-#[doc(hidden)]
-pub fn fake_clipboard_files(on: bool) {
-    CLIPBOARD_FILES.set(on);
-}
-
-/// Offered by [`Reply::copy_files`], or the rest of a cut this program trimmed; as of the event
-/// being handled.
-pub fn clipboard_files_offered_here() -> bool {
-    CLIPBOARD_OWN_FILES.get()
-}
-
-/// For a program's tests, on the calling thread.
-#[doc(hidden)]
-pub fn fake_clipboard_files_offered_here(on: bool) {
-    CLIPBOARD_OWN_FILES.set(on);
-}
-
-/// As of the event being handled; false before a window first had the keyboard.
-pub fn clipboard_has_image() -> bool {
-    CLIPBOARD_IMAGE.get()
-}
-
-/// For a program's tests, on the calling thread.
-#[doc(hidden)]
-pub fn fake_clipboard_image(on: bool) {
-    CLIPBOARD_IMAGE.set(on);
+pub fn fake_clipboard(set: impl FnOnce(&mut Clipboard)) {
+    let mut c = CLIPBOARD.get();
+    set(&mut c);
+    CLIPBOARD.set(c);
 }
 
 fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool) -> FileClip {

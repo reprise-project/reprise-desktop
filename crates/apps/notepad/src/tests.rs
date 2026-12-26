@@ -677,11 +677,11 @@ fn edit_rows_grey_until_there_is_a_selection_or_an_edit_to_undo() {
     }
     assert!(!on(&np, row::PASTE), "Paste is greyed with no text to paste");
     assert!(!np.command(title::EDIT, row::PASTE, &ctx).paste, "a greyed Paste asks for nothing");
-    repriseapp::fake_clipboard_text(true);
+    repriseapp::fake_clipboard(|c| c.text = true);
     np.event(MAIN, Event::Focus(true), &mut ctx);
     assert!(on(&np, row::PASTE), "text on the clipboard makes Paste live");
     assert!(np.command(title::EDIT, row::PASTE, &ctx).paste);
-    repriseapp::fake_clipboard_text(false);
+    repriseapp::fake_clipboard(|c| c.text = false);
     assert_eq!(np.command(title::EDIT, row::COPY, &ctx).copy, None, "a greyed Copy copies nothing");
 
     np.event(MAIN, key(EditKey::SelectAll), &mut ctx);
@@ -812,7 +812,7 @@ fn the_context_menu_runs_the_edit_commands() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("alpha");
-    repriseapp::fake_clipboard_text(true);
+    repriseapp::fake_clipboard(|c| c.text = true);
     let (x, y) = at_col(&np, &ctx, 1);
     let open = |np: &mut Notepad, ctx: &mut Ctx| {
         np.event(MAIN, Event::Pointer(right_press(x, y)), ctx);
@@ -840,7 +840,7 @@ fn the_context_menu_runs_the_edit_commands() {
     open(&mut np, &mut ctx);
     np.event(MAIN, typed(0x75, Some("u"), false), &mut ctx);
     assert_eq!(np.edit.text(), "alpha", "Undo");
-    repriseapp::fake_clipboard_text(false);
+    repriseapp::fake_clipboard(|c| c.text = false);
 }
 
 #[test]

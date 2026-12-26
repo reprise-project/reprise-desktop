@@ -287,7 +287,7 @@ impl Paint {
             (title::EDIT, row::REDO, self.doc.hist.can_redo()),
             (title::EDIT, row::CUT, selected),
             (title::EDIT, row::COPY, selected),
-            (title::EDIT, row::PASTE, repriseapp::clipboard_has_image() || Self::pastes_a_file()),
+            (title::EDIT, row::PASTE, repriseapp::clipboard().image || Self::pastes_a_file()),
             (title::EDIT, row::CLEAR_SELECTION, selected),
             (title::EDIT, row::COPY_TO, selected),
             (title::IMAGE, row::CROP, selected),
@@ -321,7 +321,7 @@ impl Paint {
 
     /// The clipboard holds files and no picture.
     fn pastes_a_file() -> bool {
-        repriseapp::clipboard_has_files() && !repriseapp::clipboard_has_image()
+        repriseapp::clipboard().files && !repriseapp::clipboard().image
     }
 
     pub(crate) fn accel(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
