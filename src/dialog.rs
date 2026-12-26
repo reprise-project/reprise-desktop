@@ -439,6 +439,8 @@ pub enum Outcome {
         keys: bool,
     },
     Notice(Box<Dialog>),
+    /// Delete on a line of Run's open list, which the list has dropped.
+    ForgetLine(String),
     /// The run question's answer for the `program` file at `path`: run it (a script as `run`
     /// says) while `how` holds, or (None) open it in Notepad.
     Script {

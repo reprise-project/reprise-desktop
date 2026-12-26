@@ -12,7 +12,14 @@ use reprisekit::{ioerr, tr};
 impl SettingsApp {
     pub(crate) fn clear_recent(&mut self) {
         let xbel = reprisefs::recent::xbel_path().unwrap_or_default();
-        let clear = move || repriseconf::statefile::clear_recent(&xbel);
+        let clear = move || {
+            // Without a Reprise desktop the lines typed in Run are in its state file alone.
+            let typed = reprisebus::tray::clear_run_history().or_else(|e| {
+                log::info!("the Run history is cleared in its file: {e}");
+                repriseconf::statefile::drop_key(&repriseconf::state_path(), "run_history")
+            });
+            repriseconf::statefile::clear_recent(&xbel).and(typed)
+        };
         let what = "clearing the recent items".to_string();
         if let Some(cleared) = self.write_on_home(what, Then::RecentCleared, clear) {
             self.recent_cleared(cleared);

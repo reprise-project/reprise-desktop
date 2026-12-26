@@ -28,6 +28,18 @@ fn clear_recent_at(xbel: &Path, places: &Path) -> std::io::Result<()> {
     listed.and(kept.map(drop)).and(crate::delete_bad(places))
 }
 
+/// Takes the top-level key `name` out of `path`. A file that is not TOML stays as it is.
+pub fn drop_key(path: &Path, name: &str) -> std::io::Result<()> {
+    let edited = crate::edit(path, |text| {
+        let mut table = toml::from_str::<toml::Table>(text).map_err(|_| ())?;
+        if table.remove(name).is_none() {
+            return Ok(text.to_string());
+        }
+        toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
+    });
+    edited.map(drop)
+}
+
 pub fn path(name: &str) -> PathBuf {
     reprisexdg::state_home().unwrap_or_default().join("reprise").join(format!("{name}.toml"))
 }

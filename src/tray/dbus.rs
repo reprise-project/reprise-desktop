@@ -335,6 +335,14 @@ impl Shell {
         self.0.tell(conn, &hdr, State::forget_window_frames).await
     }
 
+    async fn clear_run_history(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.0.tell(conn, &hdr, State::clear_run_history).await
+    }
+
     /// Settings imported `windows.toml` and `filedialog.toml`.
     async fn reload_remembered(
         &self,

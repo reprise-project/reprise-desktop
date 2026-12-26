@@ -310,7 +310,7 @@ impl State {
             paths.push(None);
             tips.push(None);
         }
-        let clears = !recent.is_empty();
+        let clears = !(recent.is_empty() && self.dialogs.run_history.is_empty());
         if clears {
             items.push(MenuItem::Separator);
             items.push(MenuItem::item(&tr!("start-clear-recent")).enter_only(true));

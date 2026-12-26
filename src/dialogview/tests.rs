@@ -1100,3 +1100,31 @@ fn a_panel_reads_the_keypad_both_tabs_and_shift_f10_whatever_else_is_held() {
         assert_eq!(panel_key(sym, mods), key, "{sym:#x} with {mods:#x}");
     }
 }
+
+#[test]
+fn delete_on_a_line_of_runs_open_list_forgets_it_and_edits_the_field_once_the_list_is_closed() {
+    let path = crate::harness::scratch_dir("run-forget").join("state.toml");
+    crate::state::OWN_PATH.set(Some(path.clone()));
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.persisted = Some(Default::default());
+    let lines = ["calc", "mysql -psecret", "top"].map(String::from);
+    h.state.dialogs.run_history = lines.to_vec();
+    h.state.open_dialog(Dialog::run(&lines));
+    let field =
+        |h: &Harness| h.state.dialogs.views[0].dialog.field_edit().unwrap().text().to_string();
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_DOWN);
+    h.key(KEY_LEFTALT, false);
+    h.tap_key(KEY_DOWN);
+    assert_eq!(field(&h), "mysql -psecret");
+    h.tap_key(KEY_DELETE);
+    assert_eq!(field(&h), "top", "the next line is lit");
+    assert_eq!(h.state.dialogs.run_history, ["calc", "top"]);
+    crate::state::flush();
+    assert_eq!(crate::state::load_from(&path).run_history, ["calc", "top"]);
+    h.tap_key(KEY_ESC);
+    h.tap_key(KEY_DELETE);
+    assert_eq!(field(&h), "");
+    assert_eq!(h.state.dialogs.run_history, ["calc", "top"]);
+}

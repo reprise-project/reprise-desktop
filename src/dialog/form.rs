@@ -325,6 +325,12 @@ impl FormDialog {
         {
             return Outcome::SessionEnd(c);
         }
+        if self.kind == FormKind::Run
+            && k == Key::Edit(EditKey::Delete { word: false })
+            && let Some(line) = self.form.combo_mut(FIELD).and_then(|c| c.remove_lit())
+        {
+            return Outcome::ForgetLine(line);
+        }
         let bare = !matches!(k, Key::Access(_));
         let ev = match self.form.key(k) {
             // Space may be typed for another window, so its Deny is not kept, as Enter's is not.
