@@ -373,12 +373,13 @@ fn general_page(s: &Settings) -> Form {
 fn appearance_page(s: &Settings) -> Form {
     let labels: Vec<String> = schemes::NAMES.iter().map(|n| (n.1)()).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let mut items = vec![
+    let scheme = schemes::NAMES.iter().position(|n| n.0 == s.scheme).unwrap_or(0);
+    Form::new(vec![
         Item::label("font_label", Rect::new(16, 40, 250, 13), &tr!("font-label")),
         Item::label("font_value", Rect::new(16, 61, 270, 13), ""),
         Item::button_at("font", 298, 56, 84, &tr!("font-button"), true),
         Item::label("scheme_label", Rect::new(16, 92, 250, 13), &tr!("scheme-label")),
-        Item::combo("scheme", 16, 108, 200, &labels, labels.len()),
+        Item::combo("scheme", 16, 108, 200, &labels, labels.len()).picked(scheme),
         Item::group("background", Rect::new(16, 146, 366, 96), &tr!("background-group")),
         Item::check("see_through", 30, 168, &tr!("see-through")).checked(s.see_through),
         Item::label("opacity_label", Rect::new(30, 200, 56, 13), &tr!("opacity")),
@@ -389,13 +390,7 @@ fn appearance_page(s: &Settings) -> Form {
         )
         .valued_by("opacity_pct"),
         Item::label("opacity_pct", Rect::new(326, 200, 44, 13), ""),
-    ];
-    if let Some(Item { control: Control::Combo(c), .. }) =
-        items.iter_mut().find(|i| i.id == "scheme")
-    {
-        c.selected = schemes::NAMES.iter().position(|n| n.0 == s.scheme).unwrap_or(0);
-    }
-    Form::new(items)
+    ])
 }
 
 fn opacity_bar(opacity: u8) -> TrackBar {
