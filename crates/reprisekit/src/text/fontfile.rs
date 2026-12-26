@@ -52,11 +52,14 @@ pub struct NameRecord {
     pub bytes: Vec<u8>,
 }
 
-/// In file order; `None` when FreeType cannot open the file.
+/// The file states its count, and each face is opened from the start.
+const FACES_MAX: u32 = 256;
+
+/// In file order, the first [`FACES_MAX`]; `None` when FreeType cannot open the file.
 pub fn faces(path: &Path) -> Option<Vec<FaceNames>> {
     let lib = Library::init().ok()?;
     let first = lib.new_face(path.as_os_str(), 0).ok()?;
-    let count = first.num_faces().max(1) as u32;
+    let count = (first.num_faces().max(1) as u32).min(FACES_MAX);
     let mut out = vec![names_of(&first, 0)];
     for i in 1..count {
         if let Ok(f) = lib.new_face(path.as_os_str(), i as isize) {
@@ -255,6 +258,27 @@ mod tests {
         assert!(f.version.starts_with("Version"), "{:?}", f.version);
         assert!(!f.copyright.is_empty());
         assert!(faces(&dir).is_none(), "a folder is no font");
+    }
+
+    #[test]
+    fn a_collection_that_states_a_thousand_faces_lists_the_first_ones() {
+        const STATED: usize = 1000;
+        let mut font = std::fs::read(crate::pins::fonts().join("tahoma.ttf")).expect("a font");
+        let head = 12 + 4 * STATED as u32;
+        let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        for record in &mut font[12..].as_chunks_mut::<16>().0[..tables] {
+            let at = u32::from_be_bytes(record[8..12].try_into().unwrap()) + head;
+            record[8..12].copy_from_slice(&at.to_be_bytes());
+        }
+        let mut ttc = [&b"ttcf\0\x01\0\0"[..], &(STATED as u32).to_be_bytes()].concat();
+        ttc.extend(head.to_be_bytes().repeat(STATED));
+        ttc.extend(font);
+        let path = std::env::temp_dir().join(format!("reprise-faces-{}.ttc", std::process::id()));
+        std::fs::write(&path, ttc).expect("write the collection");
+        let faces = faces(&path).expect("FreeType opens it");
+        std::fs::remove_file(&path).ok();
+        assert_eq!(faces.len(), FACES_MAX as usize);
+        assert_eq!(faces[1].family, "Tahoma");
     }
 
     #[test]
