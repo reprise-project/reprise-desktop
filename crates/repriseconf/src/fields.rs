@@ -1,6 +1,7 @@
 //! A program's settings struct against `config.toml`: a table of [`Field`]s, each one key and how
 //! its value moves in and out of the struct, so [`load`] and [`save`] read the same list.
 
+use crate::startmenu::{merged_places, merged_set};
 use crate::{Key, Lens, get, remove, set};
 use toml_edit::{Array, DocumentMut, Item, Value};
 
@@ -18,8 +19,11 @@ pub enum Field<S> {
     Tenths(Key, Lens<S, i64>, (i64, i64)),
     /// The system icon names, an older file's read as the current ones.
     Names(Key, Lens<S, Vec<String>>),
-    /// A TOML array of strings kept entry for entry, empty ones included.
+    /// A TOML array of strings kept entry for entry, empty ones included. Each place is a value of
+    /// its own.
     Strings(Key, Lens<S, Vec<String>>),
+    /// A TOML array of names, each there or not.
+    Set(Key, Lens<S, Vec<String>>),
 }
 
 impl<S> Field<S> {
@@ -32,7 +36,8 @@ impl<S> Field<S> {
             | Field::Words(k, _)
             | Field::Tenths(k, _, _)
             | Field::Names(k, _)
-            | Field::Strings(k, _) => k,
+            | Field::Strings(k, _)
+            | Field::Set(k, _) => k,
         }
     }
 
@@ -42,7 +47,7 @@ impl<S> Field<S> {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.name,
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.name,
             Field::Flag(_, at) => at.name,
-            Field::Names(_, at) | Field::Strings(_, at) => at.name,
+            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => at.name,
         }
     }
 
@@ -56,7 +61,7 @@ impl<S> Field<S> {
             }
             Field::Words(_, at) => Value::Array(words(at.get(s)).collect::<Array>()),
             Field::Tenths(_, at, _) => Value::from(*at.get(s) as f64 / 10.0),
-            Field::Names(_, at) | Field::Strings(_, at) => {
+            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
                 Value::Array(at.get(s).iter().map(String::as_str).collect::<Array>())
             }
         }
@@ -67,7 +72,9 @@ impl<S> Field<S> {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.get(a) == at.get(b),
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.get(a) == at.get(b),
             Field::Flag(_, at) => at.get(a) == at.get(b),
-            Field::Names(_, at) | Field::Strings(_, at) => at.get(a) == at.get(b),
+            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
+                at.get(a) == at.get(b)
+            }
         }
     }
 
@@ -78,8 +85,28 @@ impl<S> Field<S> {
             }
             Field::Int(_, at) | Field::Tenths(_, at, _) => *at.get_mut(to) = *at.get(from),
             Field::Flag(_, at) => *at.get_mut(to) = *at.get(from),
-            Field::Names(_, at) | Field::Strings(_, at) => *at.get_mut(to) = at.get(from).clone(),
+            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
+                *at.get_mut(to) = at.get(from).clone()
+            }
         }
+    }
+
+    /// Takes into `out` what `mine` moved from `base`, a list as [`merged_set`] or
+    /// [`merged_places`] merges it with `theirs`. False when that fails, which leaves `out` alone.
+    pub fn merge(&self, [base, mine, theirs]: [&S; 3], out: &mut S) -> bool {
+        let lists = |at: &Lens<S, Vec<String>>| [base, mine, theirs].map(|s| at.get(s).as_slice());
+        let (at, met) = match self {
+            _ if self.same(mine, base) => return true,
+            Field::Names(_, at) | Field::Set(_, at) => (at, merged_set(lists(at))),
+            Field::Strings(_, at) => (at, merged_places(lists(at))),
+            _ => {
+                self.copy(mine, out);
+                return true;
+            }
+        };
+        let fits = met.is_some();
+        met.into_iter().for_each(|list| *at.get_mut(out) = list);
+        fits
     }
 
     /// Take `item` into `s`; an item of another type leaves `s` as it was.
@@ -118,7 +145,7 @@ impl<S> Field<S> {
                     *at.get_mut(s) = ((v * 10.0).round() as i64).clamp(*lo, *hi);
                 }
             }
-            Field::Strings(_, at) => {
+            Field::Strings(_, at) | Field::Set(_, at) => {
                 if let Some(arr) = item.as_array() {
                     *at.get_mut(s) =
                         arr.iter().map(|v| v.as_str().unwrap_or_default().to_string()).collect();

@@ -1,7 +1,7 @@
 use super::fields::{FIELDS, GLASS_STYLE, INTERFACE};
 use super::shortcuts::{
-    DENIED, GLOBALS, KEYBINDS, drop_void, merge_denied, merge_programs, merge_shortcuts,
-    place_moved, read_programs, read_shortcuts, write_programs, write_shortcuts,
+    DENIED, GLOBALS, KEYBINDS, drop_void, merge_programs, merge_shortcuts, place_moved,
+    read_programs, read_shortcuts, write_programs, write_shortcuts,
 };
 use super::{
     ACTIONS, ProgramShortcut, Settings, Shortcut, check_program_keys, chord_text, default_chord,
@@ -9,7 +9,7 @@ use super::{
 };
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
-use repriseconf::startmenu::{merged, mine_first};
+use repriseconf::startmenu::{merged, merged_set, mine_first};
 use repriseconf::{Key, get, key as k, remove, set};
 use reprisekit::interface::Interface;
 use reprisekit::tr;
@@ -99,7 +99,7 @@ pub fn load(text: &str) -> Settings {
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
     repriseconf::change(text, |doc| {
         let (have, mut met) = (load(text), want.clone());
-        if let Some(why) = merge_lists(&mut met, want, base, &have).pop() {
+        if let Some(why) = merge_moved(&mut met, want, base, &have).pop() {
             return Err(why);
         }
         save_in(doc, &have, &met, base)
@@ -158,10 +158,9 @@ fn save_in(
     crate::outputwrite::write_wallpapers(doc, &want.output_wallpapers, &have.output_wallpapers)
 }
 
-/// `out`'s lists become `want`'s edits since `base` made on `have`, the file now: the desktop and
-/// the portal write them too. A list where that takes a guess is left as in `have`, and a text for
-/// a box comes back for it.
-fn merge_lists(
+/// Puts what `want` moved from `base` into `out`, a list entry by entry. One where that takes a
+/// guess is left as in `have`, the file now, and a text for a box comes back for it.
+fn merge_moved(
     out: &mut Settings,
     want: &Settings,
     base: &Settings,
@@ -172,23 +171,24 @@ fn merge_lists(
         *out = met.unwrap_or_else(|| have.to_vec());
         fits
     }
-    let mut told = Vec::new();
     out.programs = merge_programs(&want.programs, &base.programs, &have.programs);
-    out.denied = merge_denied(&want.denied, &base.denied, &have.denied);
     let binds = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
     let rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
     let papers = [&base.output_wallpapers, &want.output_wallpapers, &have.output_wallpapers];
     let papers = merged(papers.map(Vec::as_slice), |_, a, b| a.name == b.name, mine_first);
-    for (fits, list) in [
+    let denied = merged_set([&base.denied, &want.denied, &have.denied]);
+    let mut lists: Vec<(bool, &str)> =
+        (FIELDS.iter()).map(|f| (f.merge([base, want, have], out), f.key().name)).collect();
+    lists.extend([
+        (take(&mut out.denied, denied, &have.denied), DENIED.name),
         (take(&mut out.shortcuts, binds, &have.shortcuts), KEYBINDS.name),
         (take(&mut out.window_rules, rules, &have.window_rules), crate::windowrules::KEY.name),
         (take(&mut out.output_wallpapers, papers, &have.output_wallpapers), "outputs"),
-    ] {
-        if !fits {
-            told.push(tr!("model-list-changed", list = list));
-        }
-    }
+    ]);
+    let mut told: Vec<String> = (lists.iter().filter(|(fits, _)| !fits))
+        .map(|&(_, list)| tr!("model-list-changed", list = list))
+        .collect();
     let menus = [&base.startmenu, &want.startmenu, &have.startmenu];
     let menu = crate::startmenu::merge(menus.map(Vec::as_slice));
     if !take(&mut out.startmenu, menu, &have.startmenu) {
@@ -207,12 +207,7 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) -> Vec<Str
         }
     }
     let mut out = fresh.clone();
-    let told = merge_lists(&mut out, want, base, fresh);
-    for f in FIELDS {
-        if !f.same(want, base) {
-            f.copy(want, &mut out);
-        }
-    }
+    let told = merge_moved(&mut out, want, base, fresh);
     keep(&mut out.glass_custom, &want.glass_custom, &base.glass_custom);
     keep(&mut out.tablet_pads, &want.tablet_pads, &base.tablet_pads);
     *want = out;

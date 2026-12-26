@@ -380,10 +380,6 @@ pub(super) fn merge_programs(
         .collect()
 }
 
-pub(super) fn merge_denied(want: &[String], base: &[String], have: &[String]) -> Vec<String> {
-    have.iter().filter(|h| !base.contains(h) || want.contains(h)).cloned().collect()
-}
-
 pub fn rows(s: &Settings) -> Vec<Row> {
     let binds =
         s.shortcuts.iter().map(|b| Row::Bind(Shortcut::new(&b.keys, &b.action, &b.command)));
