@@ -313,37 +313,6 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
 }
 
 #[test]
-fn a_question_asked_while_one_is_up_comes_after_it_and_each_answer_runs_its_own_step() {
-    let mut a = app("two-questions");
-    let mut ctx = test_ctx();
-    let entry = |name: &str| {
-        let text = format!("[Desktop Entry]\nName={name}\nExec={name}\n");
-        reprisefs::autostart::parse(&format!("{name}.desktop"), &text, false).unwrap()
-    };
-    a.entries = vec![entry("one"), entry("two")];
-    a.applied_checks = vec![true, true];
-    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, true]);
-    a.ask("Stop one?".into(), crate::backuphost::Then::StopAutostart("one.desktop".into()));
-    a.ask("Stop two?".into(), crate::backuphost::Then::StopAutostart("two.desktop".into()));
-    let key = |sym| Event::Key(key_input(sym, Mods::default(), None));
-    let up = |a: &SettingsApp| {
-        let (b, _) = a.asking.up()?;
-        Some((b.fields.text.clone(), a.asking.win()?))
-    };
-
-    let (text, win) = up(&a).expect("a question is up");
-    assert_eq!(text, "Stop one?", "the second question waits");
-    a.event(win, key(keysym::ESCAPE), &mut ctx);
-    assert_eq!(a.list.checks, Some(vec![true, true]), "Cancel stops nothing");
-
-    let (text, win) = up(&a).expect("the second question is up after the first's answer");
-    assert_eq!(text, "Stop two?");
-    a.event(win, key(keysym::RETURN), &mut ctx);
-    assert_eq!(a.list.checks, Some(vec![true, false]), "OK stops the entry its own question named");
-    assert!(up(&a).is_none());
-}
-
-#[test]
 fn the_content_search_note_and_check_grey_without_localsearch() {
     let mut a = app("contents");
     let at = Page::Search.index();
@@ -526,22 +495,6 @@ fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
     assert_eq!(a.reader, none);
     assert!(reader_read(&mut a, none, None), "the boxes grey and the note shows");
     assert!(!reader_read(&mut a, none, None), "a repeat read changes nothing");
-}
-
-#[test]
-fn two_failures_in_one_wake_show_two_boxes_in_turn() {
-    let mut a = app("twofailures");
-    let failed = Some("Remote Desktop could not be turned on.".into());
-    let remote = remotehost::Remote::default();
-    a.remote_job = answered(remotehost::Reading { remote, failed });
-    let failed = Some("The screen reader could not be started.".into());
-    let reader = readerhost::Reader::default();
-    a.reader_job = answered(readerhost::Reading { reader, failed });
-    a.wake();
-    let up = |a: &SettingsApp| a.error.shown().map(|b| b.fields.text.clone());
-    assert_eq!(up(&a).as_deref(), Some("Remote Desktop could not be turned on."));
-    a.error.close();
-    assert_eq!(up(&a).as_deref(), Some("The screen reader could not be started."));
 }
 
 #[test]

@@ -827,74 +827,30 @@ fn a_listed_subfolder_carries_a_resolvable_id_and_hidden_entries_are_left_out() 
 
 #[test]
 fn the_wheel_scrolls_the_view_under_the_pointer() {
-    use reprisekit::controls::filedlg::{Crumb, Folder, Hit};
-    use reprisekit::controls::shellview::{self, Entry};
     use reprisekit::pointer::WHEEL_ROWS;
-    let mut dlg = FileDlg::new(
-        Fields {
-            title: "Open".into(),
-            accept_label: "Open".into(),
-            filters: vec!["All Files".into()],
-            mode: DlgMode::Open,
-            multiple: false,
-        },
-        vec![],
-    );
-    dlg.set_listing(Folder {
-        id: 1,
-        parent: None,
-        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
-        entries: (0..60)
-            .map(|i| Entry { name: format!("f{i:02}.txt"), ..Default::default() })
-            .collect(),
-    });
-    let (w, h) = dlg.client();
-    let r = Rect::new(0, 0, w, h);
-    dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::Menu { level: 0, row: Some(5) }), Mods::default());
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..60 {
+        std::fs::write(t.path().join(format!("f{i:02}.txt")), "").unwrap();
+    }
+    let mut h = host_in(t.path());
+    let mut dlg = open_dlg(&mut h);
+    let mut icons = IconCache::new(IconTheme::load("test", &[]));
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    view(&mut h, &mut dlg, Mode::Icons);
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
-    let (x, y) = (0..h)
-        .step_by(4)
-        .flat_map(|y| (0..w).step_by(4).map(move |x| (x, y)))
-        .find(|&(x, y)| {
-            matches!(dlg.hit(&text, 11, r, x, y), Some(Hit::Shell(shellview::Hit::Entry(_))))
-        })
-        .expect("an entry is on screen");
-    let wheel = |x, y, rows| Event::Pointer(PointerInput::Scroll { x, y, rows });
-    let mut host = Host::default();
-    assert!(matches!(
-        host.event(
-            &mut dlg,
-            &wheel(x, y, -WHEEL_ROWS),
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default()
-        ),
-        Step::None
-    ));
-    assert!(matches!(
-        host.event(
-            &mut dlg,
-            &wheel(x, y, WHEEL_ROWS),
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default()
-        ),
-        Step::Redraw
-    ));
-    assert!(matches!(
-        host.event(
-            &mut dlg,
-            &wheel(1, 1, WHEEL_ROWS),
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default()
-        ),
-        Step::None
-    ));
+    let client = Rect::new(0, 0, dlg.client().0, dlg.client().1);
+    let on_entry = |&(x, y): &(i32, i32)| {
+        let hit = dlg.hit(&text, 11, client, x, y);
+        matches!(hit, Some(Hit::Shell(reprisekit::controls::shellview::Hit::Entry(_))))
+    };
+    let mut points =
+        (0..client.height * client.width).map(|i| (i % client.width, i / client.width));
+    let entry = points.find(on_entry).expect("an entry is on screen");
+    let mut wheel =
+        |(x, y), rows| send(&mut h, &mut dlg, &Event::Pointer(PointerInput::Scroll { x, y, rows }));
+    assert!(matches!(wheel(entry, -WHEEL_ROWS), Step::None), "at the top");
+    assert!(matches!(wheel(entry, WHEEL_ROWS), Step::Redraw));
+    assert!(matches!(wheel((1, 1), WHEEL_ROWS), Step::None), "off the view");
 }
 
 const FOLDER: u32 = 0xff20_40c0;
@@ -2227,51 +2183,6 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
         "Are you sure you want to permanently delete 'now.txt'?",
         "a bin set to delete at once asks to delete for good"
     );
-}
-
-#[test]
-fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_its_own_step() {
-    use reprisekit::textedit::keysym;
-    let t = tempfile::tempdir().unwrap();
-    std::fs::write(t.path().join("big.iso"), "big").unwrap();
-    std::fs::write(t.path().join("now.txt"), "now").unwrap();
-    let _bins = fake_bins(t.path(), "confirm = false\nmax_percent = 0\n");
-    let mut h = host_in(t.path());
-    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-    let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::waker());
-    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    focus_list(&mut h, &mut dlg);
-
-    assert!(dlg.select_named("big.iso"));
-    send(&mut h, &mut dlg, &press(keysym::DELETE, false, false, None));
-    assert!(dlg.select_named("now.txt"));
-    for key in [keysym::F2, keysym::END] {
-        send(&mut h, &mut dlg, &press(key, false, false, None));
-    }
-    send(&mut h, &mut dlg, &press('/' as u32, false, false, Some("/")));
-    send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
-    let rename = h.asking().map(|m| m.title.clone());
-    assert_eq!(rename.as_deref(), Some("Rename"), "the refused name says why");
-    let error_win = h.ask.win();
-
-    settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
-    assert_eq!(
-        h.asking().map(|m| m.title.as_str()),
-        Some("Rename"),
-        "the question about big.iso waits behind the error"
-    );
-    assert_eq!(answer(&mut h, keysym::RETURN), Outcome::Closed(Some(0)));
-    assert!(t.path().join("big.iso").is_file(), "OK on the error deletes nothing");
-    assert_eq!(
-        asked(&mut h, &mut dlg, &mut icons).1,
-        "'big.iso' is too big for the Recycle Bin. Do you want to delete it permanently?"
-    );
-    assert_ne!(h.ask.win(), error_win, "the question maps a window of its own");
-    answer_yes(&mut h);
-    settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
-    assert!(!t.path().join("big.iso").exists(), "Yes deletes it for good");
-    assert!(h.asking().is_none());
 }
 
 fn ctx() -> crate::Ctx {

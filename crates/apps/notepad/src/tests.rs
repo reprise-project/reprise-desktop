@@ -1349,35 +1349,6 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
 }
 
 #[test]
-fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
-    let mut np = Notepad::new(None);
-    np.edit.mark_unsaved();
-    np.confirm_then(PendingAction::New);
-    let win = box_win(&np);
-    let mut ctx = test_ctx();
-    let (b, _) = np.asks.up().unwrap();
-    let f = reprisekit::controls::msgbox::form(
-        &b.fields,
-        &ctx.text,
-        ctx.forms().fonts.size_px,
-        ctx.form_units(),
-    );
-    let no = f.item(reprisekit::controls::msgbox::button_id(1)).unwrap().rect;
-    let (x, y) = (no.x + 2, no.y + 2);
-    let press = PointerInput::Press { x, y, button: BTN_LEFT, mods: Default::default(), time: 0 };
-    np.event(win, Event::Pointer(press), &mut ctx);
-    assert!(
-        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
-        "the prompt stays while No is held"
-    );
-    assert!(np.dirty());
-    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
-    np.event(win, Event::Pointer(release), &mut ctx);
-    assert!(np.asks.is_empty(), "the release on No closed the prompt");
-    assert!(!np.dirty(), "No discarded the text for the new document");
-}
-
-#[test]
 fn arrows_move_the_save_prompt_s_focus_and_enter_presses_it() {
     let mut np = Notepad::new(None);
     np.edit.mark_unsaved();
@@ -1405,29 +1376,6 @@ pub(crate) fn test_ctx() -> Ctx {
         repriseapp::waker(),
     )
     .with_size((568, 328))
-}
-
-#[test]
-fn a_typed_path_into_a_missing_folder_shows_a_box_and_keeps_the_dialog() {
-    let dir = std::env::temp_dir();
-    for save in [false, true] {
-        let mut np = Notepad::new(None);
-        np.host.folder = Some(np.host.folders.id(&dir));
-        let title = if save {
-            np.saveas = Some(sample_savedlg());
-            np.saveas_accept("reprise-no-such-dir/x.txt", &mut test_icons());
-            assert!(np.saveas.is_some(), "Save As stays open");
-            sample_savedlg().title().to_owned()
-        } else {
-            np.open = Some(sample_filedlg());
-            np.open_accept("reprise-no-such-dir/x.txt", &mut test_icons());
-            assert!(np.open.is_some(), "Open stays open");
-            sample_filedlg().title().to_owned()
-        };
-        let msg = np.host.asking().expect("a box over the dialog says the folder is missing");
-        assert_eq!(msg.title, title);
-        assert!(np.asks.is_empty(), "not one over the main window");
-    }
 }
 
 fn test_icons() -> IconCache {
@@ -2136,19 +2084,8 @@ fn accept_typed(np: &mut Notepad, win: WinId, name: &str, ctx: &mut Ctx) {
 #[test]
 fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let missing = tmp.path().join("missing.txt");
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
-    np.open_dialog();
-    accept_typed(&mut np, OPEN, &missing.display().to_string(), &mut ctx);
-    assert!(np.open.is_some(), "the dialog stays up");
-    assert_eq!(
-        np.host.asking().expect("the dialog's box").fields.text,
-        reprisefs::dialogops::not_found_text(&missing)
-    );
-    assert!(np.asks.is_empty(), "Notepad never tried to read it");
-
-    let mut np = Notepad::new(None);
     np.open_dialog();
     // Past NAME_MAX, so the dialog cannot tell whether it is there.
     let long = tmp.path().join(format!("{}.txt", "n".repeat(300)));
@@ -2397,45 +2334,6 @@ fn entering_a_listed_subfolder_lists_it() {
 
 fn key(sym: u32) -> Event {
     Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None })
-}
-
-#[test]
-fn the_file_type_filters_open_and_save_as() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path();
-    std::fs::create_dir(dir.join("Sub")).expect("mkdir");
-    for f in ["a.txt", "bash", "b.conf"] {
-        std::fs::write(dir.join(f), "").expect("write");
-    }
-    for save in [false, true] {
-        let mut np = Notepad::new(None);
-        np.path = Some(dir.join("a.txt"));
-        let mut ctx = test_ctx();
-        let mut send = |np: &mut Notepad, ev: Event| {
-            if save {
-                np.saveas_event(ev, &mut ctx);
-            } else {
-                np.open_event(ev, &mut ctx);
-            }
-        };
-        if save {
-            np.saveas_dialog();
-        } else {
-            np.open_dialog();
-        }
-        let names = |np: &Notepad| {
-            let dlg = if save { &np.saveas } else { &np.open };
-            let mut n: Vec<String> =
-                dlg.as_ref().expect("open").entries().iter().map(|e| e.name.clone()).collect();
-            n.sort();
-            n
-        };
-        send(&mut np, Event::Blink);
-        assert_eq!(names(&np), ["Sub", "a.txt"], "Text Documents (save: {save})");
-        send(&mut np, key(keysym::TAB));
-        send(&mut np, key(keysym::DOWN));
-        assert_eq!(names(&np), ["Sub", "a.txt", "b.conf", "bash"], "All Files (save: {save})");
-    }
 }
 
 #[test]

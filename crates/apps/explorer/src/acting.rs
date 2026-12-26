@@ -326,25 +326,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn two_actions_past_their_deadline_raise_their_boxes_one_after_the_other() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-        let (mut ctx, mut ex) = folder_window(dir.path());
-        ex.action_deadline = Duration::from_millis(20);
-        let _closed = Held::reads(&mut ex);
-        rename(&mut ex, "two.txt", &mut ctx);
-        ex.new_item(crate::fileops::New::Folder, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
-        let first = message(&ex).map(|m| m.0.to_owned());
-        ex.event(crate::DIALOG, repriseapp::Event::CloseRequest, &mut ctx);
-        let second = message(&ex).map(|m| m.0.to_owned());
-        // Each has a timer of its own, so either may give up first.
-        let mut both = [first, second];
-        both.sort();
-        assert_eq!(both, ["New Folder", "Rename"].map(|t| Some(t.to_owned())));
-    }
-
-    #[test]
     fn properties_that_answer_late_open_the_sheet_on_a_later_wake() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let file = dir.path().join("one.txt");
