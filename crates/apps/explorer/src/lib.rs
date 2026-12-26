@@ -4892,23 +4892,32 @@ fn absolute_paths(args: impl Iterator<Item = std::ffi::OsString>) -> Option<Vec<
     (!paths.is_empty() && paths.iter().all(|p| p.is_absolute())).then_some(paths)
 }
 
-/// `--put`'s arguments: the op, the absolute TARGET, `--` and the absolute SOURCES.
+/// `--`, or [`KEYED_SOURCES`](reprisefs::dropdata::KEYED_SOURCES), and the absolute SOURCES.
+fn source_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Vec<PathBuf>> {
+    use reprisefs::dropdata::{KEYED_SOURCES, keep_keyed};
+    let mark = args.next()?;
+    let sources = absolute_paths(args)?;
+    match mark.to_str()? {
+        "--" => {}
+        KEYED_SOURCES => keep_keyed(&sources),
+        _ => return None,
+    }
+    Some(sources)
+}
+
+/// `--put`'s arguments: the op, the absolute TARGET and [`source_args`].
 fn put_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Alone> {
     let op = DropOp::named(args.next()?.to_str()?)?;
     let target = PathBuf::from(args.next()?);
-    if !target.is_absolute() || args.next()? != "--" {
-        return None;
-    }
-    Some(Alone::Put { op, target, sources: absolute_paths(args)? })
+    let sources = source_args(args)?;
+    target.is_absolute().then_some(Alone::Put { op, target, sources })
 }
 
-/// `--add-to-zip`'s arguments: the absolute ZIP, `--` and the absolute SOURCES.
+/// `--add-to-zip`'s arguments: the absolute ZIP and [`source_args`].
 fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Alone> {
     let zip = PathBuf::from(args.next()?);
-    if !zip.is_absolute() || args.next()? != "--" {
-        return None;
-    }
-    Some(Alone::AddToZip { zip, sources: absolute_paths(args)? })
+    let sources = source_args(args)?;
+    zip.is_absolute().then_some(Alone::AddToZip { zip, sources })
 }
 
 /// `reprise-explorer [--search [--for TEXT]] [PLACE]`, `--select PATH...`, `--properties PATH...`,

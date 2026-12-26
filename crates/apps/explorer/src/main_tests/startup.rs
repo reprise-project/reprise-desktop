@@ -476,6 +476,14 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
             sources: vec![PathBuf::from("/s/b.txt")],
         })
     );
+    for job in [&["--put", "copy", "/t"][..], &["--add-to-zip", "/t/a.zip"]] {
+        let source = PathBuf::from(format!("/keyed{}", job[0]));
+        let run = |mark| alone(&[job, &[mark, source.to_str().unwrap()]].concat());
+        let named = run("--").expect("a job");
+        assert!(!reprisefs::dropdata::keyed(&source), "{job:?}");
+        assert_eq!(run(reprisefs::dropdata::KEYED_SOURCES), Some(named));
+        assert!(reprisefs::dropdata::keyed(&source), "{job:?}");
+    }
     let start = parse_args(["--put", "copy", "/t", "--", "/a"].map(std::ffi::OsString::from));
     assert_eq!(start.place, Place::Folder(PathBuf::from("/t")));
 }

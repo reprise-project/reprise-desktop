@@ -410,14 +410,18 @@ impl Host {
         self.send(win, Event::DragFiles { paths });
     }
 
+    /// `done` gets None when the key in `bytes` brought no files, so that the target reads the drag
+    /// some other way.
     pub(crate) fn retrieve(
         &self,
         bytes: &[u8],
         done: impl FnOnce(&mut Host, Option<Vec<PathBuf>>) + Send + 'static,
     ) {
-        let tx = self.portal_done.clone();
-        reprisebus::filetransfer::retrieve_key(bytes, move |paths| {
-            let _ = tx.send(Box::new(move |host| done(host, paths)));
+        let (tx, bytes) = (self.portal_done.clone(), bytes.to_vec());
+        reprisebus::thread::start("file transfer retrieve", move || {
+            let files = reprisefs::dropdata::portal_files(&bytes);
+            let files = files.map_err(|e| log::warn!("drag or paste: {e}")).ok();
+            let _ = tx.send(Box::new(move |host| done(host, files)));
         });
     }
 

@@ -269,26 +269,6 @@ impl Drop for Sending {
     }
 }
 
-/// Trades the key in a drop's `bytes` for its files and calls `done`, both on a thread. None when
-/// the trade failed or brought no files, so the target reads the drag some other way.
-pub fn retrieve_key(bytes: &[u8], done: impl FnOnce(Option<Vec<PathBuf>>) + Send + 'static) {
-    let Some(key) = decode_key(bytes) else {
-        log::info!("file transfer: a drag sent no key");
-        done(None);
-        return;
-    };
-    crate::thread::start("file transfer retrieve", move || {
-        let files = shared()
-            .and_then(|ft| {
-                ft.retrieve(&key)
-                    .map_err(|e| log::warn!("file transfer: retrieving {key}: {e}"))
-                    .ok()
-            })
-            .filter(|files| !files.is_empty());
-        done(files);
-    });
-}
-
 pub fn encode_key(key: &str) -> Vec<u8> {
     let mut bytes = key.as_bytes().to_vec();
     bytes.push(0);

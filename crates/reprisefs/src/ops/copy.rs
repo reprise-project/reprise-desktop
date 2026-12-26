@@ -3,6 +3,7 @@ use super::at;
 use super::cut::Cut;
 use super::left::{LeftOut, Why};
 use super::parts::Dest;
+use crate::dropdata;
 use crate::progress::Decision;
 use crate::undo::FileId;
 use reprisekit::tr;
@@ -10,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -30,8 +31,7 @@ pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
 /// How a copy opens its top item, the one entry it reaches by path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Top {
-    /// Through a link at its name, except under the document portal's root ([`open_source`]): the
-    /// item the user picked.
+    /// Through a link at its name, as [`open_source`] lets it: the item the user picked.
     Follow,
     /// Only while it is still the file or folder with this device and inode, as a walk found it.
     Is(FileId),
@@ -45,7 +45,7 @@ impl Top {
 
     /// Open `path` with `flags` ([`open_source`]), then check it is the item this names.
     fn open(self, path: &Path, flags: libc::c_int) -> io::Result<File> {
-        let file = File::from(open_source(path, libc::O_RDONLY | flags)?);
+        let file = File::from(open_source(path, libc::O_RDONLY | flags).map_err(swapped)?);
         if let Top::Is(id) = self {
             same_entry(&file, id)?;
         }
@@ -321,9 +321,12 @@ pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<(
     }
 }
 
-/// Follows no link below the document portal's root ([`crate::dropdata::open_unlinked_below`]).
-pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
-    crate::dropdata::open_unlinked_below(&crate::dropdata::document_root(), path, flags)
+/// Through no link when a sandboxed program named `path` ([`dropdata::unlinked_root`]).
+pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<OwnedFd> {
+    match dropdata::unlinked_root(path) {
+        Some(root) => dropdata::open_unlinked_below(&root, path, flags),
+        None => at::open_at(at::cwd(), &at::c_path(path)?, flags),
+    }
 }
 
 fn listing(dir: BorrowedFd) -> io::Result<Vec<CString>> {
@@ -498,16 +501,18 @@ pub(crate) fn open_entry(
     flags: libc::c_int,
     id: FileId,
 ) -> io::Result<File> {
-    let file = File::from(
-        at::open_at(dir, name, libc::O_RDONLY | libc::O_NOFOLLOW | flags)
-            // A link (ELOOP) or a file where a folder was (ENOTDIR) took the entry's place.
-            .map_err(|e| match e.raw_os_error() {
-                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(),
-                _ => e,
-            })?,
-    );
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | flags;
+    let file = File::from(at::open_at(dir, name, flags).map_err(swapped)?);
     same_entry(&file, id)?;
     Ok(file)
+}
+
+/// `e`, or that a link (`ELOOP`) or a file where a folder was (`ENOTDIR`) took the item's place.
+fn swapped(e: io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(),
+        _ => e,
+    }
 }
 
 /// `e`, met at `under` inside a folder being copied, named by that path ("sub/locked: Permission

@@ -3429,12 +3429,19 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     let folder = DropTarget::Folder(PathBuf::from("/srv/Reports"));
     h.state.put_all(&file, &folder, DropOp::Move, &none);
     h.state.put_all(&file, &DropTarget::Desktop((3, 2).into()), DropOp::Copy, &none);
+    let keyed = PathBuf::from("/srv/keyed.txt");
+    reprisefs::dropdata::keep_keyed(std::slice::from_ref(&keyed));
+    for target in [folder, DropTarget::Zip("/srv/box.zip".into())] {
+        h.state.put_all(&[DragSource::file(keyed.clone())], &target, DropOp::Copy, &none);
+    }
     let d = desk.display().to_string();
     assert_eq!(
         job_args(&h),
         [
             vec!["--put", "move", "/srv/Reports", "--", "/srv/report.txt"],
             vec!["--put", "copy", &d, "--", "/srv/report.txt"],
+            vec!["--put", "copy", "/srv/Reports", "--keyed", "/srv/keyed.txt"],
+            vec!["--add-to-zip", "/srv/box.zip", "--keyed", "/srv/keyed.txt"],
         ]
     );
     assert!(h.state.dialogs.views.is_empty(), "Explorer asks, not the desktop");
