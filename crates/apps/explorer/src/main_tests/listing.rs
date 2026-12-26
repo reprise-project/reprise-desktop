@@ -123,11 +123,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                     }
                 }
                 if order == "listing" {
-                    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-                    while paths.iter().any(|p| p.exists()) {
-                        assert!(std::time::Instant::now() < end, "the entries go");
-                        std::thread::sleep(std::time::Duration::from_millis(2));
-                    }
+                    until("the entries go", || !paths.iter().any(|p| p.exists()));
                     ex.refresh(&mut ctx);
                     if ex.put.is_some() || ex.removing.is_some() {
                         assert_eq!(picked(&ex), [""; 0], "no report yet");
@@ -915,12 +911,10 @@ fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_n
         ex.event(MAIN, Event::Wake, ctx);
     };
     let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !done(ex) {
-            assert!(std::time::Instant::now() < end, "the tree followed");
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        until("the tree followed", || {
             wake(ex, ctx);
-        }
+            done(ex)
+        });
     };
     let watching =
         |ex: &Explorer, dir: &Path| ex.tree_watch.as_ref().is_some_and(|w| w.watching(dir));
@@ -956,12 +950,10 @@ fn an_expanded_folder_swapped_in_place_is_still_watched() {
             .map_or_else(Vec::new, |n| n.children.iter().map(|c| c.label.clone()).collect())
     };
     let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !done(ex) {
-            assert!(std::time::Instant::now() < end, "the tree followed");
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        until("the tree followed", || {
             ex.event(MAIN, Event::Wake, ctx);
-        }
+            done(ex)
+        });
     };
     let expand = |ex: &mut Explorer, ctx: &mut Ctx, dir: &Path| {
         let at = (ex.tree_path_of(&Place::Folder(dir.to_path_buf()))).expect("a node");

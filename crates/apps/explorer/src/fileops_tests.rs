@@ -4,6 +4,7 @@ use crate::dialogs::Dialog;
 use crate::place::Place;
 use crate::tests::{Held, TRASH_ENV, alt, folder_window, test_ctx, two_folders, wake_until};
 use reprisebus::mutex::lock;
+use reprisebus::testbus::until;
 use reprisefs::apps::AppEntry;
 use reprisefs::sendto::SendToRow;
 use std::ffi::OsString;

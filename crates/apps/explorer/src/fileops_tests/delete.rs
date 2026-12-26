@@ -928,12 +928,10 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
 
 /// Polls `ex` until the undo it was asked for took its entry and runs.
 fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while ex.removing.is_none() {
-        assert!(std::time::Instant::now() < end, "the undo starts");
-        std::thread::sleep(std::time::Duration::from_millis(2));
+    until("the undo starts", || {
         ex.poll_jobs(ctx);
-    }
+        ex.removing.is_some()
+    });
 }
 
 #[test]
@@ -953,19 +951,12 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
 
     ex.run(Command::Undo, &mut ctx);
     until_undo_runs(&mut ex, &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let tick = |what: &str| {
-        assert!(std::time::Instant::now() < end, "{what}");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
-    while ex.removing.is_some() {
-        tick("the undo stops");
+    until("the undo stops", || {
         ex.poll_removal(&mut ctx);
-    }
+        ex.removing.is_none()
+    });
     // The copy's entry is back on top before the window hears of it.
-    while ex.undos.label().is_none() {
-        tick("the copy's entry is back");
-    }
+    until("the copy's entry is back", || ex.undos.label().is_some());
     ex.undos.push_all(vec![
         Undoable::Landed(dir.join("x"), None, reprisefs::undo::Label::Copy),
         Undoable::Landed(dir.join("y"), None, reprisefs::undo::Label::Copy),

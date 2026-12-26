@@ -264,11 +264,10 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
     ex.app_index = opener_index();
     ex.sv.selection.set = (0..3).collect();
     let mut spawned = ex.open_selected(&mut ctx).spawn;
-    let end = std::time::Instant::now() + LIST_WAIT;
-    while !ex.opening.is_empty() && std::time::Instant::now() < end {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    until("all three open", || {
         spawned.extend(ex.wake(&mut ctx).spawn);
-    }
+        ex.opening.is_empty()
+    });
     assert_eq!(ex.place, top, "this tab stays");
     let mut tabs: Vec<_> = (ex.tabs.list.iter().skip(1))
         .map(|t| match &t.place {
@@ -692,16 +691,12 @@ fn a_start_address_of_no_folder_in_an_archive_opens_home_and_says_it_cannot_be_f
 
 /// Polls the archive jobs to the end of the queue, keeping every reply.
 fn finish_copies(ex: &mut Explorer, ctx: &mut Ctx) -> Reply {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let mut got = Reply::none();
-    while ex.extracting.is_some() {
-        assert!(std::time::Instant::now() < end, "the copy ends");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        if let Some(r) = ex.poll_extract(ctx) {
-            got = got.and(r);
-        }
-    }
-    got
+    let mut got = Vec::new();
+    until("the copy ends", || {
+        got.extend(ex.poll_extract(ctx));
+        ex.extracting.is_none()
+    });
+    got.into_iter().fold(Reply::none(), Reply::and)
 }
 
 #[test]

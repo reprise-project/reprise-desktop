@@ -13,17 +13,7 @@ fn close_waits_for_a_copy_in_flight() {
     assert!(!reply.quit, "the copy is still out");
     assert!(ex.closing);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let quit = loop {
-        if ex.wake(&mut ctx).quit {
-            break true;
-        }
-        if std::time::Instant::now() > deadline {
-            break false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
-    assert!(quit, "the wake after the copy quits");
+    until("the wake after the copy quits", || ex.wake(&mut ctx).quit);
     assert!(dir.path().join("Copy of a.txt").exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
@@ -42,12 +32,7 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     };
     ex.hold_logout();
     assert_eq!(held(&ex).as_deref(), Some("Copying files"));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while ex.put.is_some() {
-        assert!(std::time::Instant::now() < deadline, "the copy lands");
-        ex.wake(&mut ctx);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.put.is_none());
     ex.hold_logout();
     assert_eq!(held(&ex), None);
 }
@@ -131,13 +116,11 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     assert!(!ex.close(&mut ctx).quit, "the rename is still out");
     std::fs::remove_file(&one).expect("rm");
     drop(renaming);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none()) {
-        assert!(std::time::Instant::now() < end, "the rename lands");
+    until("the rename lands", || {
         let woke = app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx);
         assert!(!woke.quit, "no quit with the failure owed");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        !app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none())
+    });
     let win = app.inner.as_ref().expect("the window").dialog_win();
     assert!(app.children(&ctx).iter().any(|c| c.id == win), "the box shows");
     assert_eq!(app.caption(win), Caption::Fixed, "with a task button");

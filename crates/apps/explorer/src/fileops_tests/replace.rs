@@ -164,18 +164,8 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the check is out");
     closed.let_go(&mut ex);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let quit = loop {
-        if ex.wake(&mut ctx).quit {
-            break true;
-        }
-        if std::time::Instant::now() > deadline {
-            break false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
+    until("the closed window quits once the paste is done", || ex.wake(&mut ctx).quit);
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
-    assert!(quit, "the closed window quits once the paste is done");
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).ok().as_deref(), Some("old"));
     assert!(dest.join("b.txt").exists(), "b.txt, which did not clash, is copied");
 }
@@ -198,18 +188,8 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the prompt's read is out");
     statting.let_go(&mut ex);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let quit = loop {
-        if ex.wake(&mut ctx).quit {
-            break true;
-        }
-        if std::time::Instant::now() > deadline {
-            break false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
+    until("the closed window quits once the pastes are done", || ex.wake(&mut ctx).quit);
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
-    assert!(quit, "the closed window quits once the pastes are done");
     for name in ["a.txt", "b.txt"] {
         assert_eq!(
             std::fs::read_to_string(dest.join(name)).ok().as_deref(),
@@ -241,11 +221,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     assert!(!ex.run(Command::Close, &mut ctx).quit);
     statting.let_go(&mut ex);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while ex.take_asking(&mut ctx).is_none() {
-        assert!(std::time::Instant::now() < deadline, "the files land");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    until("the files land", || ex.take_asking(&mut ctx).is_some());
     ex.message_box("Explorer", "x", &mut ctx);
     ex.raise_waiting(Reply::none(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
@@ -283,17 +259,7 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the window waits for the rest of the paste");
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let quit = loop {
-        if ex.wake(&mut ctx).quit {
-            break true;
-        }
-        if std::time::Instant::now() > deadline {
-            break false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
-    assert!(quit, "the closed window quits once the paste is done");
+    until("the closed window quits once the paste is done", || ex.wake(&mut ctx).quit);
     for name in ["a.txt", "b.txt"] {
         assert_eq!(
             std::fs::read_to_string(dest.join(name)).ok().as_deref(),

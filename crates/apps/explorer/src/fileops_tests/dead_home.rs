@@ -100,21 +100,15 @@ fn send_to_desktop_makes_its_shortcut_in_the_folder_the_menu_read() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = text_window(dir.path(), &mut ctx);
-    let until = Instant::now() + HANG;
-    while !ex.build_send_to(false, &mut Default::default(), &mut ctx)[1].1 {
-        assert!(Instant::now() < until, "the Desktop row never came live");
-    }
+    until("the Desktop row comes live", || {
+        ex.build_send_to(false, &mut Default::default(), &mut ctx)[1].1
+    });
     stop(&mut ex);
     let start = Instant::now();
     ex.send_to(1, &mut ctx);
     quick(start, "Send To > Desktop");
     let made = || std::fs::read_dir(home.join("Desktop")).map_or(0, |d| d.count());
-    let until = Instant::now() + HANG;
-    while made() == 0 {
-        assert!(Instant::now() < until, "no shortcut on the desktop");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    wake_until(&mut ex, &mut ctx, |_| made() > 0);
 }
 
 #[test]
@@ -138,16 +132,11 @@ fn always_use_writes_the_default_off_the_loop() {
 
     let list = reprisefs::props::user_mimeapps().expect("a config home");
     drop(std::fs::OpenOptions::new().write(true).open(&list));
-    let until = Instant::now() + HANG;
     // Read only once it is a file again: a FIFO's reader waits for a writer.
-    let landed = || {
+    until("the default lands", || {
         std::fs::metadata(&list).is_ok_and(|m| m.is_file())
             && std::fs::read_to_string(&list).is_ok_and(|t| t.contains(&format!("text/plain={id}")))
-    };
-    while !landed() {
-        assert!(Instant::now() < until, "the default never landed");
-        std::thread::yield_now();
-    }
+    });
 }
 
 /// How many of this process's fds are open on `path`.
@@ -187,11 +176,7 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
     let mut choosers = choosers.into_iter().zip(&ids);
     let (c, first) = choosers.next().expect("two choosers");
     ex.choose_program_ok(*c, first.clone(), true, &mut ctx);
-    let until = Instant::now() + HANG;
-    while opened(&lock_at) < 2 {
-        assert!(Instant::now() < until, "the first write never took the lock");
-        std::thread::yield_now();
-    }
+    until("the first write takes the lock", || opened(&lock_at) >= 2);
     std::fs::rename(&lock_at, lock_at.with_extension("held")).expect("move the lock");
     let (c, last) = choosers.next().expect("two choosers");
     ex.choose_program_ok(*c, last.clone(), true, &mut ctx);
@@ -205,11 +190,7 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
     }
     drop(lock);
 
-    while ex.jobs_pending > 0 {
-        assert!(Instant::now() < until, "the writes never landed");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
     assert!(chose(last), "the last choice stays");
 }
 
@@ -231,12 +212,7 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
     assert!(favorites.iter().any(|(_, p)| *p == Place::Desktop));
 
     std::fs::write(&file, "XDG_MUSIC_DIR=\"$HOME/Musik\"\n").expect("answer the read");
-    let until = Instant::now() + HANG;
-    while !ex.specials.iter().any(|(p, _)| p.ends_with("Musik")) {
-        assert!(Instant::now() < until, "the special folders kept the fallback");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    wake_until(&mut ex, &mut ctx, |ex| ex.specials.iter().any(|(p, _)| p.ends_with("Musik")));
 }
 
 /// A FIFO cannot stand for a folder, as listing one fails at once, so the test holds the
@@ -253,23 +229,16 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     let held = crate::place::TEMPLATES_HELD.write().expect("the templates' gate");
     let start = Instant::now();
     let (mut ctx, mut ex) = folder_window(dir.path());
-    let until = Instant::now() + HANG;
-    while ex.items.is_empty() {
-        assert!(Instant::now() < until, "the folder never listed");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
     quick(start, "Listing a folder");
     assert!(ex.templates.is_empty(), "no templates read yet");
 
     drop(held);
-    let until = Instant::now() + HANG;
-    while ex.templates.is_empty() {
-        assert!(Instant::now() < until, "the next listing never took the templates");
+    until("the next listing takes the templates", || {
         ex.refresh(&mut ctx);
         ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+        !ex.templates.is_empty()
+    });
     assert_eq!(ex.templates[0].label, "Letter");
 }
 
@@ -322,12 +291,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     let typed = |ex: &Explorer| {
         ex.items.first().and_then(|it| it.mime.as_deref()) == Some("application/x-reprise-test")
     };
-    let until = Instant::now() + HANG;
-    while !typed(&ex) {
-        assert!(Instant::now() < until, "the items kept the fallback's types");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| typed(ex));
 }
 
 #[test]
@@ -408,12 +372,10 @@ fn sheet_opens_with(ex: &mut Explorer, ctx: &mut Ctx) -> Option<String> {
     ex.props = None;
     let start = Instant::now();
     ex.properties(ctx);
-    while ex.props.is_none() {
+    wake_until(ex, ctx, |ex| {
         assert!(ex.dialog().is_none(), "the sheet opens, not a box");
-        assert!(Instant::now() < start + HANG, "the sheet never opened");
-        ex.wake(ctx);
-        std::thread::yield_now();
-    }
+        ex.props.is_some()
+    });
     quick(start, "Properties");
     ex.props.as_ref().and_then(|p| p.info.opens_with.clone())
 }
@@ -429,12 +391,10 @@ fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
     let mut ctx = test_ctx();
     let mut ex = text_window(dir.path(), &mut ctx);
     ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
-    let until = Instant::now() + HANG;
-    while !ex.defaults_landed {
-        assert!(Instant::now() < until, "the lists were never read");
+    until("the lists are read", || {
         ex.defaults(&ctx);
-        std::thread::yield_now();
-    }
+        ex.defaults_landed
+    });
     stop(&mut ex);
     assert_eq!(
         sheet_opens_with(&mut ex, &mut ctx).as_deref(),
@@ -455,10 +415,5 @@ fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
     );
     drop(hold);
     let named = |ex: &Explorer| ex.props.as_ref().and_then(|p| p.info.opens_with.clone());
-    let until = Instant::now() + HANG;
-    while named(&ex).as_deref() != Some("Editor") {
-        assert!(Instant::now() < until, "the open sheet never named the program");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| named(ex).as_deref() == Some("Editor"));
 }

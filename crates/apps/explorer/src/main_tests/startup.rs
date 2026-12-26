@@ -614,11 +614,7 @@ fn globs_taken_in_the_first_windows_wait_list_its_start_folder_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !place::globs_landed() {
-        assert!(std::time::Instant::now() < until, "the globs read lands");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    until("the globs read lands", place::globs_landed);
     // A process's first window asks whether the read landed before its wait takes it.
     (ex.globs, ex.globs_landed) = (place::globs(), false);
     std::fs::write(dir.path().join("b.txt"), "1").expect("write");

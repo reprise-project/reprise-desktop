@@ -151,11 +151,10 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
             .expect("a PNG");
     ex.pasted_image(png, &mut ctx);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !ex.reads.is_empty() && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    until("the picture is saved", || {
         ex.take_reads(&mut ctx);
-    }
+        ex.reads.is_empty()
+    });
 
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .expect("list")

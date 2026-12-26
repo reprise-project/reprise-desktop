@@ -86,12 +86,10 @@ fn a_zip_takes_no_drop_until_the_mime_apps_lists_are_read() {
     let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
     assert_eq!(ex.entry_dir(i), None, "no read has landed");
     drop(held);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while ex.entry_dir(i).is_none() {
-        assert!(std::time::Instant::now() < until, "the menu's read landed");
+    until("the menu's read landed", || {
         let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
-        std::thread::yield_now();
-    }
+        ex.entry_dir(i).is_some()
+    });
     assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
 }
 
@@ -158,10 +156,10 @@ fn add_meanwhile(zip: &Path, (dir, name): (&Path, &str), under: &str) {
     let shown = list(zip, &reprisefs::progress::Meter::default()).expect("the zip lists");
     let mut job = ArchiveJob::add_to_zip(zip.into(), vec![add], shown.into(), || {});
     let mut events = Vec::new();
-    while !job.is_finished() {
+    until("the job ends", || {
         events.extend(job.poll());
-        std::thread::yield_now();
-    }
+        job.is_finished()
+    });
     assert!(matches!(events[..], [ArchiveEvent::Landed { .. }, _]), "{events:?}");
 }
 
