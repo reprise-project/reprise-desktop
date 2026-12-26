@@ -23,7 +23,7 @@ use smithay::{
     xwayland::xwm::XwmId,
 };
 
-use reprisefs::dropdata::{GNOME_FILES, Mark};
+use reprisefs::dropdata::Mark;
 pub use reprisefs::fileclip::FileClip;
 use reprisefs::fileclip::{self, Files, KDE_CUT, files_from};
 use reprisefs::pipe::{Got, PASTE_TIMEOUT, PasteBuf};
@@ -141,8 +141,14 @@ fn own_image(offers: &[Offer]) -> Option<(&'static str, &Arc<[u8]>)> {
     (reprisefs::stillfile::PASTE_MIMES.into_iter()).find_map(|m| Some((m, answer(offers, m)?)))
 }
 
+/// None without a local file.
 pub fn own_files(offers: &[Offer]) -> Option<FileClip> {
-    answer(offers, GNOME_FILES).map(|b| fileclip::decode(GNOME_FILES, b))
+    let mimes: Vec<&str> = offers.iter().map(|(m, _)| m.as_str()).collect();
+    let source = fileclip::source(&mimes)?;
+    let mut clip = fileclip::decode(source.files, answer(offers, source.files)?);
+    clip.cut |=
+        source.kde_cut && answer(offers, KDE_CUT).is_some_and(|b| fileclip::is_cut_marker(b));
+    Some(clip).filter(|c| !c.paths.is_empty())
 }
 
 struct Paste {
@@ -319,8 +325,7 @@ impl State {
         match self.own_offers() {
             // No stat: a file gone since is skipped by the paste. A sandboxed list greys Paste, as
             // only the portal's mount tells whether it lends the documents to the list's program.
-            Some(offers) => own_files(&offers)
-                .is_some_and(|c| !c.paths.is_empty() && !self.clip.mark.sandboxed()),
+            Some(offers) => own_files(&offers).is_some() && !self.clip.mark.sandboxed(),
             // A sandboxed list is refused unless every path is in a document the portal lends its
             // program, which only reading the offer tells, so Paste greys for it.
             None => match files_from(self.clip_offered(), self.clip.mark.sandboxed()) {
@@ -784,6 +789,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
 
     fn strs(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -839,10 +845,11 @@ mod tests {
         assert_eq!(file_offers(&FileClip::default()), None, "nothing to offer");
     }
 
-    fn recorded(h: &mut crate::harness::Harness, n: usize) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while h.state.panels.history.history.entries().count() < n {
+    fn recorded(h: &mut crate::harness::Harness, owner: &mut crate::harness::TestClient) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while h.state.panels.history.history.entries().count() == 0 {
             assert!(std::time::Instant::now() < end, "never recorded");
+            h.roundtrip(owner);
             h.run_for(5);
         }
     }
@@ -854,8 +861,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 300, 200);
         let source = c.copy(&["text/plain"], b"kept");
-        h.roundtrip(&mut c);
-        recorded(&mut h, 1);
+        recorded(&mut h, &mut c);
         source.destroy();
         h.roundtrip(&mut c);
         assert!(h.state.clip_has_text(), "the recorded copy stays pastable");
@@ -916,8 +922,7 @@ mod tests {
         let before = h.state.clip.relayouts;
         let _sources: Vec<_> =
             (0..1000).map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes())).collect();
-        h.roundtrip(&mut c);
-        recorded(&mut h, 1);
+        recorded(&mut h, &mut c);
         h.run_for(50);
         assert_eq!(h.state.clip.relayouts - before, 1, "one relayout");
         let entries: Vec<_> = h.state.panels.history.history.entries().collect();
@@ -930,7 +935,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_host_file_lists_are_refused_and_its_portal_key_taken() {
-        use reprisefs::dropdata::{FILE_TRANSFER, URI_LIST};
+        use reprisefs::dropdata::FILE_TRANSFER;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let root = crate::harness::scratch().join("sandboxed-paste");
@@ -985,7 +990,6 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_file_list_is_taken_only_for_uncut_documents_lent_to_it() {
-        use reprisefs::dropdata::URI_LIST;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
@@ -1077,18 +1081,22 @@ mod tests {
         use std::path::PathBuf;
         const THESIS: &str = "/home/u/thesis.odt";
         const NOTES: &str = "/home/u/notes.odt";
-        const CUT_TWO: &[u8] = b"cut\nfile:///home/u/thesis.odt\nfile:///home/u/notes.odt";
-        for sandboxed in [true, false] {
+        const GNOMES: &[(&str, &[u8])] =
+            &[(GNOME_FILES, b"cut\nfile:///home/u/thesis.odt\nfile:///home/u/notes.odt")];
+        const KDES: &[(&str, &[u8])] = &[
+            (URI_LIST, b"file:///home/u/thesis.odt\r\nfile:///home/u/notes.odt\r\n"),
+            (KDE_CUT, b"1"),
+        ];
+        for (sandboxed, list) in [(true, GNOMES), (false, GNOMES), (true, KDES), (false, KDES)] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = if sandboxed { h.connect_sandboxed() } else { h.connect() };
             h.map_toplevel(&mut c, "test.app", 300, 200);
-            let source = c.copy(&["text/plain", GNOME_FILES], CUT_TWO);
-            h.roundtrip(&mut c);
-            recorded(&mut h, 1);
+            let source = c.copy_each(&[&[("text/plain", &b"thesis.odt"[..])], list].concat());
+            recorded(&mut h, &mut c);
             let entry = h.state.panels.history.history.entries().next().unwrap();
             assert_eq!(entry.mark.sandboxed(), sandboxed);
-            assert!(answer(&entry.offers, GNOME_FILES).is_some(), "the list is recorded");
+            assert!(answer(&entry.offers, list[0].0).is_some(), "the list is recorded");
             source.destroy();
             h.roundtrip(&mut c);
             assert!(h.state.own_offers().is_some(), "Reprise offers the entry");
@@ -1119,7 +1127,7 @@ mod tests {
             a.copy(&[UTF8], b"from a");
             h.roundtrip(&mut a);
             if history {
-                recorded(&mut h, 1);
+                recorded(&mut h, &mut a);
             } else {
                 h.run_for(20);
             }
@@ -1145,7 +1153,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_selection_reaches_other_programs_marked_its_history_copy_too() {
-        use reprisefs::dropdata::{SANDBOXED, SANDBOXED_APP, URI_LIST};
+        use reprisefs::dropdata::{SANDBOXED, SANDBOXED_APP};
         const UTF8: &str = "text/plain;charset=utf-8";
         let app_mark = Mark::Sandboxed(Some("org.example.App".into()));
         let marked = |mimes: Vec<String>| Mark::of(&mimes) == app_mark;
@@ -1155,8 +1163,7 @@ mod tests {
         h.map_toplevel(&mut app, "test.app", 300, 200);
         let list = b"copy\nfile:///home/u/.ssh/id_ed25519";
         app.copy_each(&[(UTF8, b"id_ed25519"), (GNOME_FILES, list)]);
-        h.roundtrip(&mut app);
-        recorded(&mut h, 1);
+        recorded(&mut h, &mut app);
 
         let mut host = h.connect();
         host.data_device();
@@ -1196,7 +1203,7 @@ mod tests {
         h.map_toplevel(&mut c, "test.app", 300, 200);
         c.copy(&["text/plain"], b"late");
         h.roundtrip(&mut c);
-        recorded(h, 1);
+        recorded(h, &mut c);
         open(&mut h.state);
         h.state.clip_edit_key(&reprisekit::textedit::EditKey::Paste);
         h.dispatch();

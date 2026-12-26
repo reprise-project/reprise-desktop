@@ -333,17 +333,9 @@ impl Got {
         got
     }
 
-    /// None for a list past [`EXTRA_MAX`].
-    fn files(&self) -> Vec<PathBuf> {
-        use reprisefs::fileclip;
-        let mimes: Vec<&str> = self.extras.iter().map(|(m, _)| m.as_str()).collect();
-        (fileclip::source(&mimes))
-            .and_then(|s| self.extras.iter().find(|(m, _)| m == s.files))
-            .map_or_else(Vec::new, |(m, b)| fileclip::decode(m, b).paths)
-    }
-
     fn into_entry(self) -> Option<(Kind, Arc<[u8]>, Vec<Offer>)> {
-        let files = self.files();
+        // None of a list past `EXTRA_MAX`.
+        let files = crate::clipboard::own_files(&self.extras);
         let text = self.text.and_then(|t| {
             let preview = preview(&String::from_utf8_lossy(&t))?;
             Some((t, preview))
@@ -353,9 +345,9 @@ impl Got {
         let (kind, primary) = match (text, png.as_ref()) {
             (Some((t, preview)), _) => {
                 offers.extend(crate::clipboard::text_offers(&t));
-                match files.is_empty() {
-                    true => (Kind::Text(preview), t),
-                    false => (Kind::Files(files), t),
+                match files {
+                    None => (Kind::Text(preview), t),
+                    Some(clip) => (Kind::Files(clip.paths), t),
                 }
             }
             (None, Some(((width, height), p))) => {
