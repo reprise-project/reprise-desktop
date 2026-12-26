@@ -38,22 +38,18 @@ pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     crate::wait(conn.object_server().at(PATH, fm))?;
     match crate::wait(conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE))? {
         RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => {
-            tell_closed(&conn, tx)?;
+            tell_closed(conn, tx);
             Ok(rx)
         }
         _ => Err(zbus::Error::NameTaken),
     }
 }
 
-/// Err when there is no runtime to watch `conn` on.
-fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) -> zbus::Result<()> {
-    let conn = conn.clone();
-    let closed = async move {
-        conn.closed().await;
+fn tell_closed(conn: Connection, tx: Sender<Option<Request>>) {
+    crate::thread::start("filemanager1 closed", move || {
+        crate::wait(conn.closed());
         let _ = tx.send(None);
-    };
-    zruntime::SharedRuntime::current()?.spawn("filemanager1 closed", closed).detach();
-    Ok(())
+    });
 }
 
 /// A sandboxed caller names paths inside its sandbox and is refused; xdg-desktop-portal's
@@ -180,7 +176,7 @@ mod tests {
     fn a_closed_connection_is_told_to_the_receiver() {
         let (conn, peer) = crate::tests::pair();
         let (tx, rx) = channel();
-        tell_closed(&conn, tx).unwrap();
+        tell_closed(conn, tx);
         assert!(rx.try_recv().is_err(), "nothing while it is open");
         crate::wait(peer.close()).unwrap();
         let told = rx.recv_timeout(std::time::Duration::from_secs(60));
