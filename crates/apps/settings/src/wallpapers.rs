@@ -57,20 +57,16 @@ fn dirs_for(pictures: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
     dirs
 }
 
-/// Where screenshots are saved.
-pub fn skipped() -> Vec<PathBuf> {
-    reprisefs::places::screenshots_dir().into_iter().collect()
-}
-
-/// The pictures under `dirs` and up to `DEPTH` folders below each, less the `skip` folders, sorted
-/// by name (`reprisekit::names::natural_key`), then path. Hidden files and folders and unreadable
-/// folders are skipped. A file reached twice through a symlink is listed once. A folder other than
-/// `SYSTEM` gives its first `MOST`.
-pub fn scan(dirs: &[PathBuf], skip: &[PathBuf]) -> Vec<PathBuf> {
+/// The pictures of [`dirs`] less those in the screenshots folder, with `had`'s in their places.
+/// Reads the folders: off the loop.
+pub fn scan(had: &[PathBuf]) -> Vec<PathBuf> {
+    let skip: Vec<PathBuf> = reprisefs::places::screenshots_dir().into_iter().collect();
     let whole: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
-    scan_up_to(dirs, skip, MOST, &whole)
+    merge(scan_up_to(&dirs(), &skip, MOST, &whole), had)
 }
 
+/// Up to `DEPTH` folders below each of `dirs`, by name; a file that two links reach once. A folder
+/// other than the `whole` ones gives its first `most`.
 fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, skip: &[PathBuf], out: &mut Vec<PathBuf>, depth: usize) {
         let Ok(rd) = std::fs::read_dir(dir) else {
@@ -111,7 +107,7 @@ fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]
     sorted(out)
 }
 
-pub fn merge(mut found: Vec<PathBuf>, had: &[PathBuf]) -> Vec<PathBuf> {
+fn merge(mut found: Vec<PathBuf>, had: &[PathBuf]) -> Vec<PathBuf> {
     for p in had {
         place(&mut found, p);
     }
@@ -215,12 +211,12 @@ mod tests {
         ] {
             touch(root, f);
         }
-        let found = scan(std::slice::from_ref(root), &[root.join("Screenshots")]);
+        let found = scan_up_to(std::slice::from_ref(root), &[root.join("Screenshots")], MOST, &[]);
         let names: Vec<String> =
             found.iter().map(|p| p.strip_prefix(root).unwrap().display().to_string()).collect();
         assert_eq!(names, ["sub/a.jpg", "b.PNG", "x/C.dib", "1/2/3/deep.bmp"]);
         assert!(
-            scan(&[root.join("missing")], &[]).is_empty(),
+            scan_up_to(&[root.join("missing")], &[], MOST, &[]).is_empty(),
             "a folder that is not there is skipped"
         );
     }
@@ -273,7 +269,7 @@ mod tests {
         touch(root, "real/a.png");
         touch(root, "real/b.png");
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).expect("symlink");
-        let found = scan(std::slice::from_ref(root), &[]);
+        let found = scan_up_to(std::slice::from_ref(root), &[], MOST, &[]);
         assert_eq!(found, [root.join("link/a.png"), root.join("link/b.png")]);
         let had = [root.join("real/b.png"), root.join("real/../real/a.png")];
         assert_eq!(
