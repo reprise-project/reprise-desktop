@@ -1103,32 +1103,6 @@ fn has_answers_no_for_a_name_with_only_broken_files() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// 16 device px, or the host's; other sizes still read the file.
-#[test]
-fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
-    for (set, probe, other) in [(None, 16, 32), (Some(48), 48, 16)] {
-        for scale in [1, 2] {
-            let tag = format!("probe{probe}-{scale}");
-            let root = fixture("test", INDEX, &["16x16/apps/app.png"]);
-            write_png(&root.join("test/16x16/apps/app.png"), 1, 1, &[255, 0, 0, 255]);
-            let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-            cache.set_scale(scale);
-            if let Some(px) = set {
-                cache.set_probe_px(px);
-            }
-            assert!(cache.has("app"));
-            fs::remove_dir_all(&root).unwrap();
-            let got = cache.get("app", probe / scale).expect("the probed image");
-            assert_eq!(
-                (got.device_size(), got.scale(), got.get(0, 0)),
-                ((probe as u32, probe as u32), scale, 0xFFFF_0000),
-                "{tag}"
-            );
-            assert!(cache.get("app", other).is_none(), "{tag}: {other} px reads the disk");
-        }
-    }
-}
-
 #[test]
 fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
     let root = fixture("test", INDEX, &["16x16/apps/app.png", "32x32/apps/app.png"]);
@@ -2088,15 +2062,6 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
         "the theme's legacy spelling at 16"
     );
     assert_eq!(one.get("application-x-executable", 32), Some(programicon::draw(32)));
-
-    let mut probed = cache(1);
-    probed.set_probe_px(32);
-    assert!(probed.has("go-previous"));
-    assert_eq!(
-        probed.get("go-previous", 32),
-        Some(goarrow::draw(Arrow::Back, 32)),
-        "the drawn Back after a probe at that size"
-    );
 
     let mut two = cache(2);
     assert_eq!(

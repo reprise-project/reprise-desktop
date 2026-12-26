@@ -32,10 +32,6 @@ pub struct IconCache {
     scale: i32,
     /// `has`'s answers: folder scans ask per candidate name per file.
     known: RefCell<HashMap<String, bool>>,
-    /// Device px `has` decodes a name at ([`IconCache::set_probe_px`]).
-    probe_px: i32,
-    /// The image `has` decoded for a name and its device px, until a fetch at that size takes it.
-    probed: RefCell<HashMap<String, (i32, Canvas)>>,
     /// Entries of `cache` by [`Kind`].
     pub(super) counts: [usize; 3],
     pub(super) file_cap: usize,
@@ -100,8 +96,6 @@ impl IconCache {
             cache: HashMap::new(),
             scale: 1,
             known: RefCell::new(HashMap::new()),
-            probe_px: PROBE_PX,
-            probed: RefCell::new(HashMap::new()),
             counts: [0; 3],
             file_cap: FILE_CAP,
             wanted: Vec::new(),
@@ -128,7 +122,6 @@ impl IconCache {
     pub fn set_theme(&mut self, theme: IconTheme) {
         self.theme = Arc::new(LazyLock::new(Box::new(|| Arc::new(theme))));
         self.known.get_mut().clear();
-        self.probed.get_mut().clear();
         self.pending.clear();
         self.guessed.get_mut().clear();
         self.cache.retain(|k, _| k.0.starts_with('/'));
@@ -151,16 +144,6 @@ impl IconCache {
 
     pub fn scale(&self) -> i32 {
         self.scale
-    }
-
-    /// `has` decodes at `px` device px from now on. At the size the host fetches at, the first
-    /// fetch reads no file.
-    pub fn set_probe_px(&mut self, px: i32) {
-        self.probe_px = px.max(1);
-    }
-
-    pub fn probe_px(&self) -> i32 {
-        self.probe_px
     }
 
     pub(super) fn insert(&mut self, key: (String, i32, i32), canvas: Option<Arc<Canvas>>) {
@@ -277,7 +260,7 @@ impl IconCache {
             // A miss while the SVG decoder could not draw may be one it draws later, so the guess
             // stands.
             let held = canvas.is_none() && wanted_at.is_some_and(|at| at != held_count());
-            if px == self.probe_px && self.guessed.get_mut().remove(&name) && !held {
+            if px == PROBE_PX && self.guessed.get_mut().remove(&name) && !held {
                 self.settle_guess(name, canvas.is_some());
             }
             if !self.cache.contains_key(&key) {
@@ -361,21 +344,20 @@ impl IconCache {
     /// What [`IconCache::get_unread`] lacked since the last call, each once: files for
     /// [`IconCache::put_file`], names for [`load_icon`] and [`IconCache::put_icons`].
     pub fn take_wanted(&mut self) -> Vec<(String, i32)> {
-        let px = self.probe_px;
         let guessed: Vec<String> = self.guessed.get_mut().iter().cloned().collect();
         for name in guessed {
-            let wanted = (name.clone(), px);
+            let wanted = (name.clone(), PROBE_PX);
             if self.pending.contains_key(&wanted) {
                 continue;
             }
-            match self.cache.get(&(cache_key(&name, &[]), px, self.scale)) {
+            match self.cache.get(&(cache_key(&name, &[]), PROBE_PX, self.scale)) {
                 Some(art) => {
                     let decodes = art.is_some();
                     self.guessed.get_mut().remove(&name);
                     self.settle_guess(name, decodes);
                 }
                 None => {
-                    self.want(&name, px);
+                    self.want(&name, PROBE_PX);
                     self.pending.insert(wanted, held_count());
                 }
             }
@@ -410,32 +392,23 @@ impl IconCache {
         if let Some(&known) = self.known.borrow().get(name) {
             return known;
         }
-        let px = self.probe_px;
         let sharp = Sharp::of(name);
         let names = sharp.as_ref().map_or(std::slice::from_ref(&name), |s| s.names);
         let found = (names.iter()).find_map(|n| {
-            (self.theme).find_colour_first(n, px, 1, &[], |p| take(&p, px, defer), glyph(n, true))
+            let load = |p: PathBuf| take(&p, PROBE_PX, defer);
+            (self.theme).find_colour_first(n, PROBE_PX, 1, &[], load, glyph(n, true))
         });
-        let (found, art) = match found {
-            Some(Found::Art(art)) => (true, Some(art)),
-            Some(Found::Costly) => (true, None),
-            Some(Found::Held) | None => (false, None),
-        };
+        let costly = matches!(found, Some(Found::Costly));
+        let found = costly || matches!(found, Some(Found::Art(_)));
         let mut known = self.known.borrow_mut();
-        let mut probed = self.probed.borrow_mut();
         // Peer-driven names: bounded like the cache's misses.
         if known.len() >= HIT_CAP {
             known.clear();
-            probed.clear();
             self.guessed.borrow_mut().clear();
         }
         known.insert(name.to_string(), found);
-        if found && art.is_none() {
+        if costly {
             self.guessed.borrow_mut().insert(name.to_string());
-        }
-        // `lookup` never takes a probe for a [`Sharp`] name.
-        if let (Some(art), None) = (art, &sharp) {
-            probed.insert(name.to_string(), (px, art));
         }
         found
     }
@@ -476,20 +449,7 @@ impl IconCache {
         if defer && self.pending.contains_key(&wanted) {
             return None;
         }
-        // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name, whose file
-        // it never weighed against the slot.
-        let probe = colour_first
-            && extra.is_empty()
-            && !name.starts_with('/')
-            && bare_name(name) == name
-            && Sharp::of(name).is_none();
-        let probed = self.probed.get_mut();
-        let hit = probe && probed.get(name).is_some_and(|(at, _)| *at == px * self.scale);
-        let probed = hit.then(|| probed.remove(name)).flatten().map(|(_, art)| art);
-        let found = match probed {
-            Some(art) => Some(Found::Art(art.at_scale(self.scale))),
-            None => load_with_extra(&self.theme, name, px, self.scale, extra, defer, colour_first),
-        };
+        let found = load_with_extra(&self.theme, name, px, self.scale, extra, defer, colour_first);
         let canvas = match found {
             Some(Found::Costly) => {
                 self.want(name, px);
@@ -604,7 +564,7 @@ pub fn bare_name(name: &str) -> &str {
 /// The largest device px a deferring loop draws a [`Sharp`] icon at.
 const DRAWN_ON_LOOP: i32 = 64;
 
-/// Until a host sets its own: a list's small icons, which the theme usually has as bitmaps.
+/// Device px `has` decodes at: a list's small icons, which a theme usually has as bitmaps.
 const PROBE_PX: i32 = 16;
 
 /// With `colour_first`, a theme's glyph gives way to its colour drawing.

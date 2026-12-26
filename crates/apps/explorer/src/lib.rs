@@ -2771,11 +2771,6 @@ impl Explorer {
         let searched = self.search.shown().is_some();
         read_icons.put(&mut ctx.icons);
         let drawn = self.drawn_sizes();
-        let first = drawn.iter().position(|&d| d).unwrap_or(0);
-        let probe = ctx.icons.probe_px();
-        // `has_unread` decodes each small PNG at the size the view draws, which the fetch below
-        // then reuses.
-        ctx.icons.set_probe_px(sizes[first] * ctx.icons.scale());
         // Resolved up front: `item_icon_with` asks what the theme carries, and the icons below want the cache mutable.
         let names: Vec<String> = items
             .iter()
@@ -2871,7 +2866,6 @@ impl Explorer {
             .collect();
         self.sv.set_entries(entries);
         self.list_icons.listed(icons, ctx.icons.scale());
-        ctx.icons.set_probe_px(probe);
         let mut dims = HashMap::new();
         for (it, e) in items.iter().zip(self.sv.entries.iter_mut()) {
             let Some((stamp, (thumb, tile))) = kept.remove(&it.path) else {
