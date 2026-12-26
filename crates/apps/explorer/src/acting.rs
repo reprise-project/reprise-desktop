@@ -11,8 +11,6 @@ use reprisefs::deadline::{Gate, Landing};
 use reprisefs::progress::Look;
 use reprisefs::undo::{SharedUndo, Undoable};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
 
 pub(crate) use reprisefs::deadline::ACTION_DEADLINE;
 
@@ -47,35 +45,6 @@ impl Action {
     /// The action asked for by the sheet `sheet`.
     pub(crate) fn of(self, sheet: impl Into<Option<crate::dialogs::SheetId>>) -> Action {
         Action { sheet: sheet.into(), ..self }
-    }
-}
-
-/// When a wait on the file system gives up, with the timer that wakes the window then. Dropping it
-/// ends the timer.
-pub(crate) struct Deadline {
-    until: Instant,
-    _timer: Sender<()>,
-}
-
-impl Deadline {
-    /// A deadline `after` from now that wakes the window as it passes.
-    pub(crate) fn start(after: Duration, ctx: &Ctx) -> Deadline {
-        let (timer, ended) = std::sync::mpsc::channel::<()>();
-        let wake = ctx.wake.clone();
-        let spawned =
-            std::thread::Builder::new().name("reprise-explorer-deadline".into()).spawn(move || {
-                if ended.recv_timeout(after) == Err(RecvTimeoutError::Timeout) {
-                    wake.wake();
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("explorer: no deadline timer ({e}); the next wake checks it");
-        }
-        Deadline { until: Instant::now() + after, _timer: timer }
-    }
-
-    pub(crate) fn passed(&self, now: Instant) -> bool {
-        now >= self.until
     }
 }
 

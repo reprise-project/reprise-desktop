@@ -1,6 +1,5 @@
 //! Open, Open in New Tab and Open in New Window over several picked items.
 
-use crate::acting::Deadline;
 use crate::place::{self, Place};
 use crate::shares::Asking;
 use crate::{Explorer, Follow, Opened};
@@ -22,7 +21,7 @@ pub(crate) struct Pick {
     pub paths: HashSet<PathBuf>,
     pub ready: Vec<(PathBuf, Opened)>,
     /// When the wait for the items' reads ends, from the first one out on.
-    reads_end: Option<Deadline>,
+    reads_end: Option<Instant>,
 }
 
 impl Explorer {
@@ -93,7 +92,11 @@ impl Explorer {
         let start = |pick: &mut Pick| {
             let reads = opening.iter().any(|(at, _)| pick.paths.contains(at));
             let reads = reads
-                && !(pick.reads_end).get_or_insert_with(|| Deadline::start(wait, ctx)).passed(now);
+                && now
+                    < *pick.reads_end.get_or_insert_with(|| {
+                        ctx.wake.wake_after(wait);
+                        now + wait
+                    });
             closing || !reads && !asks
         };
         let ready: Vec<Pick> = self.picks.extract_if(.., |p| start(p)).collect();
