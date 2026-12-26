@@ -536,8 +536,10 @@ Reprise refuses a launcher that it cannot show exactly, in the box and at every 
 - A `Path=` that is no absolute path to an existing folder, or a path with `.` or `..`.
 - A symlink on the way to the program or folder that someone other than root could change.
 - A control character, or whitespace other than a space, in an argument. A quoted field code. A field code other than `%c` in the program.
-- An `X-Reprise-Action` key, which only the box checks for, or a terminal whose command form Reprise does not know. With `xterm` or `konsole`, a program with `=` in its name and no arguments.
+- An `X-Reprise-Action` key, which only the box checks for, or a terminal whose command form Reprise does not know.
 - A `.desktop` symlink, a file name with a control character, or an entry the menus would not show.
+
+At login, an autostart entry for `xterm` or `konsole` is refused too when its program has `=` in its path and no arguments.
 
 One link of yours is accepted, drive C of your own Wine prefix (`PREFIX/dosdevices/c:`). The box shows `PREFIX/drive_c` and the program starts there. The prefix must lie below your home, and every folder from it up to your home must be yours and writable by nobody else.
 

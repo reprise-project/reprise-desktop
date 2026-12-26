@@ -356,22 +356,6 @@ fn terminal_entries_wrap_in_terminal() {
 }
 
 #[test]
-fn a_menu_entry_whose_lone_program_holds_equals_is_refused_under_xterm() {
-    let e = parse_desktop(
-        "[Desktop Entry]\nType=Application\nName=Tool\nExec=/opt/a=b/tool\nTerminal=true\n",
-        &"tool.desktop".parse().unwrap(),
-    )
-    .unwrap();
-    let refused = launch_argv(&e, "xterm").unwrap_err();
-    assert_eq!((refused.name.as_str(), *refused.why), ("Tool", Refusal::Equals));
-    assert_eq!(
-        unheld(launch_argv(&e, "foot").unwrap()),
-        ["foot", "-e", "/opt/a=b/tool"],
-        "foot runs it with no hop"
-    );
-}
-
-#[test]
 fn icon_and_name_codes_expand_from_the_entry() {
     let e = parse_desktop(
         "[Desktop Entry]\nType=Application\nName=My Ed\nIcon=ed\n\

@@ -517,11 +517,11 @@ mod tests {
             let file = src.file_name().unwrap().to_string_lossy();
             assert!(apps::read_trusted(&dir.join(&*file)).is_none(), "no marker");
         }
-        let items = scan(&dir, "kitty").items;
+        let items = scan(&dir, "cool-retro-term").items;
         let action = |file: &str| &items.iter().find(|i| i.file == file).unwrap().entry.action;
         assert_eq!(
             *action("htop.desktop"),
-            in_terminal(&std::fs::read_to_string(&top).unwrap(), "kitty")
+            in_terminal(&std::fs::read_to_string(&top).unwrap(), "cool-retro-term")
         );
         assert_eq!(*action("tool.desktop"), exec(&[&tool, "--go"], "tool.desktop"));
     }

@@ -3,8 +3,7 @@
 
 terminal = "reprise-terminal" # a command line with its arguments, a path with spaces in quotes. Programs run in it as
                              # `<terminal> -e <program>`, so it holds no -e. A Terminal=true launcher needs one that
-                             # Reprise knows: reprise-terminal, xterm, foot, alacritty, konsole, ghostty, urxvt, st,
-                             # gnome-terminal, xfce4-terminal, mate-terminal or lxterminal
+                             # Reprise knows. Settings, Default Programs says when yours is not one
 # script_open = "run"        # what opening a script does: "run" it with no window, or in the "terminal"
 # confirm_scripts = true     # ask before a script, a binary or a file its program runs (.exe, .msi, .jar, .appimage)
 #                            # runs; a script's Run row never asks

@@ -20,6 +20,7 @@ pub enum CommandForm {
     ShellString(&'static str),
 }
 
+/// Ptyxis stays out as it replaces `${...}` in the arguments, Tilix as it drops empty ones.
 const KNOWN: &[(&str, CommandForm)] = &[
     ("reprise-terminal", CommandForm::Argv("-e")),
     ("xterm", CommandForm::ArgvNotLone("-e")),
@@ -31,7 +32,11 @@ const KNOWN: &[(&str, CommandForm)] = &[
     ("ghostty", CommandForm::Argv("-e")),
     ("urxvt", CommandForm::Argv("-e")),
     ("st", CommandForm::Argv("-e")),
+    ("kitty", CommandForm::Argv("-e")),
+    ("wezterm", CommandForm::Argv("-e")),
     ("gnome-terminal", CommandForm::Argv("--")),
+    ("kgx", CommandForm::Argv("--")),
+    ("terminator", CommandForm::Argv("-x")),
     ("xfce4-terminal", CommandForm::ShellString("-e")),
     ("mate-terminal", CommandForm::ShellString("-e")),
     ("lxterminal", CommandForm::ShellString("-e")),
@@ -58,7 +63,7 @@ pub fn in_terminal(terminal: &str, argv: Vec<OsString>) -> Result<Vec<OsString>,
 }
 
 /// A lone program holding `=` after [`ENV`] is taken for a variable to set, and nothing runs.
-pub(crate) fn reads_as_assignment(form: CommandForm, argv: &[OsString]) -> bool {
+fn reads_as_assignment(form: CommandForm, argv: &[OsString]) -> bool {
     matches!(form, CommandForm::ArgvNotLone(_))
         && matches!(argv, [lone] if lone.as_encoded_bytes().contains(&b'='))
 }
@@ -229,12 +234,11 @@ mod tests {
 
     #[test]
     fn a_terminal_reprise_does_not_know_has_no_command_form() {
-        assert_eq!(command_form("kitty"), None);
-        assert_eq!(command_form("wezterm start"), None);
+        assert_eq!(command_form("cool-retro-term"), None);
         assert_eq!(command_form(""), None);
         assert_eq!(
-            in_terminal("kitty", vec!["top".into()]).unwrap(),
-            ["kitty", "-e", "top"],
+            in_terminal("cool-retro-term", vec!["top".into()]).unwrap(),
+            ["cool-retro-term", "-e", "top"],
             "the arguments after -e"
         );
     }
