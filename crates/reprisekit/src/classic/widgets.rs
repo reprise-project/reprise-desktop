@@ -236,7 +236,8 @@ pub fn draw_button_with_shield(
     }
 }
 
-/// Design px the administrator shield and its gap take before a label.
+/// The administrator shield and its gap before a label, in design px: they grow as the small
+/// controls do ([`crate::theme::TextUnits::small`]).
 pub const SHIELD_LEAD: i32 = crate::art::shield::W + 4;
 
 /// `ink` None etches the label. The shield, grey unless `enabled`, and the label are centred
@@ -258,11 +259,12 @@ pub fn draw_button_label(
     let mut align = Align::Center;
     if shield {
         use crate::art::shield;
-        let lead = SHIELD_LEAD * s;
+        let g = s * p.text.small();
+        let lead = SHIELD_LEAD * g;
         let (plain, _) = crate::text::split_mnemonic(label);
         let x = Align::Center.pen(content, lead + text.measure(&plain, false, px));
-        let y = content.y + (content.height - shield::H * s) / 2;
-        c.blit_over(x, y, &shield::draw(enabled, s));
+        let slot = Rect::new(x, content.y, shield::W * g, content.height);
+        shield::draw_in(c, slot, enabled, g);
         at = Rect::new(x + lead, content.y, content.right() - x - lead, content.height);
         align = Align::Left;
     }

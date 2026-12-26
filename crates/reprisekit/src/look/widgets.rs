@@ -1847,16 +1847,16 @@ mod tests {
     }
 
     /// At rest, held, greyed and focused.
-    fn shield_buttons(interface: Interface, s: i32, shield: bool) -> [Canvas; 4] {
-        let theme = theme_for(interface).scaled(s);
+    fn shield_buttons(base: &crate::theme::Theme, s: i32) -> [Canvas; 4] {
+        let theme = base.scaled(s);
         let text = crate::text::TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);
-        let r = Rect::new(0, 0, 75 * s, 23 * s);
+        let r = theme.text.rect(Rect::new(0, 0, 75, 23)).scaled(s);
         let draw = |ptr, enabled, focus| {
             let mut c = Canvas::new(r.width as u32, r.height as u32);
             c.fill_rect(r, theme.colors.button_face);
             draw_shield_button(
-                &mut c, &text, &p, r, "&Apply", shield, false, ptr, enabled, focus, px,
+                &mut c, &text, &p, r, "&Apply", true, false, ptr, enabled, focus, px,
             );
             c
         };
@@ -1873,10 +1873,10 @@ mod tests {
         crate::pins::fonts();
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for s in [1, 2] {
-                let all = shield_buttons(interface, s, true);
+            for (size, s, at) in [(100, 1, ""), (100, 2, ""), (200, 1, " 200%")] {
+                let all = shield_buttons(&theme_for(interface).with_text_size(size), s);
                 for (name, c) in ["rest", "held", "greyed", "focused"].iter().zip(&all) {
-                    got.push((format!("{interface:?} {s} {name}"), fnv(c)));
+                    got.push((format!("{interface:?}{at} {s} {name}"), fnv(c)));
                 }
             }
         }

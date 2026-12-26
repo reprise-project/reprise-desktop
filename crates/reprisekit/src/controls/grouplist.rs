@@ -313,7 +313,8 @@ pub fn draw<T>(
         let tr = Rect::new(tx, y, (inner.right() - trail - tx).max(0), rh);
         let label = text.ellipsize(list.rows[i].label(), tr.width, false, px);
         let tw = text.measure(&label, false, px);
-        let hi = Rect::new(tx - SEL_PAD.0 * s, y, tw + SEL_PAD.1 * s, rh);
+        let row = Rect::new(inner.x, y, inner.width, rh);
+        let hi = Rect::new(tx - SEL_PAD.0 * s, y, tw + SEL_PAD.1 * s, rh).intersect(&row);
         let o = (-lay.inner.x, -lay.inner.y);
         let fg = if list.selected == Some(i) {
             if shown == Shown::Away {
@@ -497,6 +498,25 @@ mod tests {
         access(&g, &l, "List", &mut t, crate::access::ROOT, "list");
         let described = t.nodes().any(|(_, n)| n.description() == Some("terminal editor"));
         assert!(described, "a reader hears the detail");
+    }
+
+    #[test]
+    fn a_long_picked_name_lights_no_pixel_past_the_rows() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut g = list(30);
+        g.rows[1] = Row::Item { name: "l".repeat(300), data: 0 };
+        let l = layout(&g, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+        assert!(l.scrollbar.is_some());
+        let mut shot = |pick| {
+            g.selected = pick;
+            let mut c = Canvas::new(200, 120);
+            let p = classic_paint(&theme.colors, 1);
+            draw(&mut c, &text, &p, &g, &l, &[], Shown::Cued, theme.fonts.size_px);
+            c
+        };
+        let lit = shot(Some(1)).differing_rect(&shot(Some(2)));
+        assert!(!lit.is_empty() && lit.right() <= l.inner.right(), "{lit:?} in {:?}", l.inner);
     }
 
     #[test]

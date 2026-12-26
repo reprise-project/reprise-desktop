@@ -24,3 +24,9 @@ Glass Light 7c8279bdac8174af fa040652460205c0
 Glass Light hot 8c2543a9e656cef0 2d4bc584628a96a3
 Glass Dark b31a256b03d121e2 0e74f7c2eb3a16d1
 Glass Dark hot b95b95cb57d91670 b59673191a972d64
+Classic 200% d7ca3150978c66f4 2fa53c9688252ceb
+Classic 200% hot 150d336d7424b5dd 18eaab87d9447b52
+Blue 200% 3ed40ea1188dc437 07c5f51b1abbc5d2
+Blue 200% hot 5d2c4e728b1f62ca dadd12ed068e7091
+Glass 200% 03f9af72812dcadd cd3ebe9e2bcc06b7
+Glass 200% hot 23146d9b0e00b6e5 37ab90cb999f63b0

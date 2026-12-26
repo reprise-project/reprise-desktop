@@ -121,7 +121,8 @@ pub struct Layout {
     pub back: Rect,
     pub text_dx: i32,
     pub line_h: i32,
-    /// A link's icon edge: [`icon_px`] when a link wears an icon, else the 100% column.
+    /// A link's icon edge: [`icon_px`] when a link wears an icon or a shield, else the 100%
+    /// column.
     pub icon: i32,
     pub sections: Vec<Laid>,
     pub content_h: i32,
@@ -195,7 +196,8 @@ pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &Control
         Body::Links(rows) => Some(rows),
         Body::Lines(_) => None,
     });
-    let icon = if links.flatten().any(|r| r.icon.is_some()) { icon_px(cm.text) } else { ICON };
+    let wears = |r: &Row| r.icon.is_some() || r.shield;
+    let icon = if links.flatten().any(wears) { icon_px(cm.text) } else { ICON };
     let lay_at = |top, sb| lay_in(tp, text, px, r, sb, top, &cm.task, icon);
     let mut lay = lay_at(tp.top, None);
     if lay.content_h > r.height {
@@ -514,11 +516,8 @@ fn draw_in(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: &
                 for (j, (row, link)) in links.iter().zip(&laid.links).enumerate() {
                     let rr = link.row;
                     if row.shield {
-                        use crate::art::shield;
-                        let slot = lay.icon * s;
-                        let (w, h) = (shield::W * s, shield::H * s);
-                        let at = (rr.x * s + (slot - w) / 2, rr.y * s + (slot - h) / 2);
-                        c.blit_over(at.0, at.1, &shield::draw(row.enabled, s));
+                        let slot = Rect::new(rr.x, rr.y, lay.icon, lay.icon).scaled(s);
+                        crate::art::shield::draw_in(c, slot, row.enabled, s * p.text.small());
                     } else if let Some(icon) = &row.icon {
                         let slot = lay.icon * s;
                         let (w, h) = (icon.width as i32, icon.height as i32);
@@ -1137,10 +1136,10 @@ mod tests {
     fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, base) in crate::interfaces::every_look() {
+        for (name, base) in crate::interfaces::every_look_and_large() {
             let text = TextRenderer::load(&base.fonts);
             let (px, cm) = (base.fonts.size_px, base.controls());
-            let r = Rect::new(0, 0, 200, 120);
+            let r = base.text.rect(Rect::new(0, 0, 200, 120));
             let pane = |shield: bool| {
                 let row =
                     |label: &str, enabled: bool| Row { enabled, shield, ..Row::new(label, None) };

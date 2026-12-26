@@ -327,11 +327,12 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
     use crate::classic::widgets::SHIELD_LEAD;
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (name, base) in crate::interfaces::every_look() {
+    for (name, base) in crate::interfaces::every_look_and_large() {
         for s in [1, 2] {
             let theme = base.scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
+            let (len, g) = (|v| base.text.len(v) * s, s * base.text.small());
             let shot = |shield: bool, enabled: bool| {
                 let link = Item::task_at("add", 10, 10, 160, "Add an account");
                 let mut form = Form::new(vec![if shield { link.shielded() } else { link }]);
@@ -339,29 +340,29 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                 let tall = if shield { crate::art::shield::H } else { LINE_H };
                 assert_eq!(form.rect("add").map(|r| r.height), Some(tall));
                 let mut c =
-                    Canvas::new((200 * s) as u32, (40 * s) as u32).filled(theme.colors.button_face);
+                    Canvas::new(len(200) as u32, len(40) as u32).filled(theme.colors.button_face);
                 draw(&mut c, &text, &p, &form, false, theme.fonts.size_px);
                 c
             };
             for enabled in [true, false] {
                 let (plain, shielded) = (shot(false, enabled), shot(true, enabled));
-                let lead = SHIELD_LEAD * s;
-                for y in 0..40 * s {
-                    for x in 0..(150 - SHIELD_LEAD) * s {
+                let lead = SHIELD_LEAD * g;
+                for y in 0..len(40) {
+                    for x in 0..len(150) - lead {
                         assert_eq!(
-                            shielded.get(10 * s + lead + x, y),
-                            plain.get(10 * s + x, y),
+                            shielded.get(len(10) + lead + x, y),
+                            plain.get(len(10) + x, y),
                             "{name} {s} enabled={enabled}: the text moves one lead on at ({x}, {y})"
                         );
                     }
                 }
                 let ground = theme.colors.button_face.argb();
-                let shield = Rect::new(10 * s, 0, crate::art::shield::W * s, 40 * s);
+                let shield = Rect::new(len(10), 0, crate::art::shield::W * g, len(40));
                 let inked = (shield.x..shield.right())
                     .flat_map(|x| (0..shield.height).map(move |y| (x, y)))
                     .any(|(x, y)| shielded.get(x, y) != ground);
                 assert!(inked, "{name} {s} enabled={enabled}: the shield is drawn");
-                let (top, h) = (10 * s, crate::art::shield::H * s);
+                let (top, h) = (len(10), crate::art::shield::H * g);
                 let past = (shield.x..shield.right())
                     .flat_map(|x| [(x, top - 1), (x, top + h)])
                     .any(|(x, y)| shielded.get(x, y) != ground);

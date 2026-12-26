@@ -239,7 +239,8 @@ pub fn height(cm: &ControlMetrics) -> i32 {
 
 fn item_width(item: &Item, text: &TextRenderer, px: u32, cm: &ControlMetrics) -> (i32, i32) {
     let u = cm.text;
-    let label = text.measure(&item.label, false, px) + i32::from(item.shield) * u.len(SHIELD_LEAD);
+    let lead = i32::from(item.shield) * SHIELD_LEAD * u.small();
+    let label = lead + text.measure(&item.label, false, px);
     let arrow = u.len(ARROW_GAP) + u.len(ARROW_W);
     match item.drop {
         Drop::None => (2 * u.len(PAD) + label, 0),
@@ -467,9 +468,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         let lead = match item.shield {
             true => {
                 use crate::art::shield;
-                let y = main.y + (main.height - shield::H * s) / 2;
-                c.blit_over(main.x + pad, y, &shield::draw(item.enabled, s));
-                p.text.len(SHIELD_LEAD) * s
+                let g = s * p.text.small();
+                let slot = Rect::new(main.x + pad, main.y, shield::W * g, main.height);
+                shield::draw_in(c, slot, item.enabled, g);
+                SHIELD_LEAD * g
             }
             false => 0,
         };
@@ -1050,10 +1052,10 @@ mod tests {
     fn a_shielded_command_pins_its_pixels_in_every_look() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, base) in crate::interfaces::every_look() {
+        for (name, base) in crate::interfaces::every_look_and_large() {
             let one = TextRenderer::load(&base.fonts);
             let cm = base.controls();
-            let r = Rect::new(0, 0, 700, height(&cm));
+            let r = Rect::new(0, 0, cm.text.len(700), height(&cm));
             let (on, off) = (printer_tasks(true), printer_tasks(false));
             let l = layout(&on, r, &one, base.fonts.size_px, &cm);
             let plain_l = layout(&off, r, &one, base.fonts.size_px, &cm);
@@ -1068,7 +1070,8 @@ mod tests {
                 let (c, plain) = (drawn(&on, &l), drawn(&off, &plain_l));
                 let lead = |l: &Layout, i: usize| {
                     let m = l.items[i].main;
-                    Rect::new(m.x + cm.text.len(PAD), m.y, shield::W, m.height).scaled(s)
+                    let w = shield::W * cm.text.small();
+                    Rect::new(m.x + cm.text.len(PAD), m.y, w, m.height).scaled(s)
                 };
                 for i in [1, 2] {
                     let (at, was) = (lead(&l, i), lead(&plain_l, i));

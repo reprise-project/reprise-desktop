@@ -234,7 +234,7 @@ impl Form {
                         fit::Kind::Text { need: measure_label(it, text) + lead(it, text) }
                     }
                     Control::Link { label, .. } => {
-                        fit::Kind::Text { need: ink(label) + i32::from(it.shield) * SHIELD_LEAD }
+                        fit::Kind::Text { need: ink(label) + shield_lead(it, u) }
                     }
                     Control::Label { text, align: Align::Right, .. } => {
                         fit::Kind::TextRight { need: measure_label(it, text) }
@@ -266,9 +266,7 @@ impl Form {
                     | Control::TrackBar(_)
                     | Control::Memo(_) => fit::Kind::Stretch { need: 0 },
                     Control::Button { label, .. } if !it.nav_back => fit::Kind::Button {
-                        need: measure(label)
-                            + 2 * fit::BUTTON_PAD
-                            + i32::from(it.shield) * SHIELD_LEAD,
+                        need: measure(label) + 2 * fit::BUTTON_PAD + shield_lead(it, u),
                     },
                     Control::Group { .. } => fit::Kind::Group,
                     Control::GroupTitle(_)
@@ -374,7 +372,7 @@ impl Form {
                     measure(item_text(text, it), label) - r.width
                 }
                 (Control::Link { label, .. }, _) => {
-                    text.ink_width(label, false, px) + i32::from(it.shield) * SHIELD_LEAD - r.width
+                    text.ink_width(label, false, px) + shield_lead(it, u) - r.width
                 }
                 (Control::Combo(_), fit::Kind::Stretch { need }) => need - r.width,
                 (Control::Check { label, .. }, _) => {
@@ -463,6 +461,10 @@ impl Form {
     }
 }
 
+fn shield_lead(it: &Item, u: TextUnits) -> i32 {
+    i32::from(it.shield) * SHIELD_LEAD * u.small()
+}
+
 /// The cells grow with the text when the item [`Item::grows`].
 pub(super) fn icon_list_layout(
     flow: iconlist::Flow,
@@ -518,7 +520,7 @@ pub(super) fn place(
         Control::Rule => Rect { height: rect.height, ..u.rect(rect) },
         Control::Link { .. } if it.shield => {
             let r = u.rect(rect);
-            Rect { height: r.height.max(shield::H), ..r }
+            Rect { height: r.height.max(shield::H * u.small()), ..r }
         }
         _ => u.rect(rect),
     };
