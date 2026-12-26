@@ -186,7 +186,7 @@ impl Removing {
                 self.batch.extend(stand);
                 // A Cancel that put every name back is no failure.
                 if let Some((from, e)) = failed
-                    && !(self.batch.is_empty() && self.progress.meter.cancelled())
+                    && e.kind() != std::io::ErrorKind::Interrupted
                 {
                     let name = from.file_name().unwrap_or_default().to_string_lossy();
                     let text = reprisefs::names::failed_text(&name, &e);
