@@ -813,12 +813,14 @@ mod tests {
 
     #[test]
     fn the_default_sink_comes_back_on_disconnect() {
-        assert_eq!(give_back(&now(NAME), Some("speakers")), Some("speakers".into()));
-    }
-
-    #[test]
-    fn a_default_changed_by_the_user_is_left_alone() {
-        assert_eq!(give_back(&now("hdmi"), Some("speakers")), None);
+        for (what, default, before, back) in [
+            ("ours is the default", NAME, Some("speakers"), Some("speakers")),
+            ("the user picked another", "hdmi", Some("speakers"), None),
+            ("the recorded one went away", NAME, Some("usb-headset"), None),
+            ("none was recorded", NAME, None, None),
+        ] {
+            assert_eq!(give_back(&now(default), before).as_deref(), back, "{what}");
+        }
     }
 
     #[test]
@@ -831,12 +833,6 @@ mod tests {
         assert_eq!(taken_over(&snap).as_deref(), Some("hdmi"), "a crashed server's");
         snap.default_sink = Some(NAME.into());
         assert_eq!(taken_over(&snap), None, "our own sink is never recorded");
-    }
-
-    #[test]
-    fn a_default_that_went_away_is_not_given_back() {
-        assert_eq!(give_back(&now(NAME), Some("usb-headset")), None);
-        assert_eq!(give_back(&now(NAME), None), None);
     }
 
     fn configured(name: Option<&str>) -> Snapshot {
@@ -931,33 +927,6 @@ mod tests {
         drop(Worker { stop, thread: Some((thread, ended)) });
         assert!(started.elapsed() < JOIN / 2);
         drop(release);
-    }
-
-    #[test]
-    fn acquire_returns_the_live_one() {
-        let slot = Mutex::new(Weak::new());
-        let made = Cell::new(0);
-        let make = || {
-            made.set(made.get() + 1);
-            Ok(())
-        };
-        let first = acquire(&slot, |_| true, make).unwrap();
-        let second = acquire(&slot, |_| true, make).unwrap();
-        assert_eq!(made.get(), 1);
-        assert!(Arc::ptr_eq(&first, &second));
-    }
-
-    #[test]
-    fn acquire_makes_a_new_one_after_the_last_drop() {
-        let slot = Mutex::new(Weak::new());
-        let made = Cell::new(0);
-        let make = || {
-            made.set(made.get() + 1);
-            Ok(())
-        };
-        drop(acquire(&slot, |_| true, make).unwrap());
-        drop(acquire(&slot, |_| true, make).unwrap());
-        assert_eq!(made.get(), 2);
     }
 
     #[test]

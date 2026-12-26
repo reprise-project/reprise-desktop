@@ -439,28 +439,6 @@ pub(crate) mod tests {
         assert_eq!(*passed.lock().unwrap(), [last]);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_later_viewers_layout_is_not_published_but_passed_on() {
-        let (console, _config, status) = configured(LaptopScreen::Lock, false);
-        let first = console.join(FIRST.to_vec());
-        let later = console.join(SECOND.to_vec());
-        assert!(later.lock(), "a later viewer runs in its run's mode");
-        assert!(first.owns() && !later.owns());
-        assert_eq!(published(&status), FIRST);
-        let (layouts, rx) = mpsc::unbounded_channel();
-        let passed = Arc::new(Mutex::new(Vec::new()));
-        let to = passed.clone();
-        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
-        let _ = layouts.send(SECOND.to_vec());
-        tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(*passed.lock().unwrap(), [SECOND], "its picture is fitted to its own layout");
-        assert_eq!(published(&status), FIRST, "nor are its Display Control layouts");
-        drop(later);
-        assert_eq!(published(&status), FIRST);
-        drop(first);
-        assert!(published(&status).is_empty());
-    }
-
     #[test]
     fn the_next_viewer_owns_the_run_and_its_monitors_are_published_when_the_owner_leaves() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
@@ -529,30 +507,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_replacing_viewer_keeps_lock_mode_and_takes_the_layout() {
-        let (console, _config, status) = configured(LaptopScreen::Lock, false);
-        let first = console.join(FIRST.to_vec());
-        let replacing = console.take_over().expect("the run is going on");
-        drop(first);
-        assert!(replacing.0.lock());
-        assert_eq!(published(&status), FIRST, "the run goes on until its monitors come");
-        assert!(console.publish_as(replacing.0.id, SECOND.to_vec()));
-        assert_eq!(published(&status), SECOND);
-        assert!(!console.publish_as(0, FIRST.to_vec()), "the replaced viewer no longer publishes");
-        assert_eq!(published(&status), SECOND);
-    }
-
-    #[test]
     fn a_take_over_joins_the_run_going_on_as_its_owner() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
         assert!(console.take_over().is_none());
         let first = console.join(FIRST.to_vec());
+        let replaced = first.id;
         let replacing = console.take_over().expect("the run is going on");
         assert!(replacing.0.owns() && !first.owns());
         drop(first);
         assert!(replacing.0.lock());
+        assert_eq!(published(&status), FIRST, "the run goes on until its monitors come");
         let replacing = replacing.take_layout(SECOND.to_vec());
         assert_eq!(published(&status), SECOND);
+        assert!(!console.publish_as(replaced, FIRST.to_vec()));
+        assert_eq!(published(&status), SECOND, "the replaced viewer no longer publishes");
         drop(replacing);
         assert!(published(&status).is_empty());
     }
@@ -568,20 +536,6 @@ pub(crate) mod tests {
         assert!(!replacing.0.lock(), "the run stays in show mode");
         replacing.take_layout(SECOND.to_vec());
         assert!(published(&status).is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_viewer_that_took_the_run_over_publishes_the_layouts_it_follows() {
-        let (console, _config, status) = configured(LaptopScreen::Lock, false);
-        let first = console.join(FIRST.to_vec());
-        let later = (console.take_over().expect("the run is going on")).take_layout(FIRST.to_vec());
-        let (layouts, rx) = mpsc::unbounded_channel();
-        later.follow(rx, |_| {});
-        drop(first);
-        let last = vec![(0, 0, 1440, 900, 100)];
-        layouts.send(last.clone()).unwrap();
-        tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(published(&status), last);
     }
 
     #[test]

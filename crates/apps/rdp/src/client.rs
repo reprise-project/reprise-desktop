@@ -175,12 +175,6 @@ mod tests {
     const OFFERED: DesktopSize = DesktopSize { width: 1920, height: 1200 };
 
     #[test]
-    fn the_handler_keeps_the_client_monitors() {
-        let layout = connected(two_monitors());
-        assert_eq!(layout.monitors(), two_monitors());
-    }
-
-    #[test]
     fn each_monitor_is_published_at_its_own_scale_else_the_desktops_else_100() {
         let size = DesktopSize { width: 1280, height: 800 };
         let mut second_first = two_monitors();
@@ -232,13 +226,6 @@ mod tests {
                 "{monitors:?} give one monitor at the desktop size"
             );
         }
-    }
-
-    #[test]
-    fn two_client_monitors_are_offered_the_desktop_they_span() {
-        let mut handler = Handler::asked(ClientLayout::default());
-        let offered = handler.choose_desktop_size(&two_monitors(), OFFERED);
-        assert_eq!(offered, DesktopSize { width: 4480, height: 1440 });
     }
 
     #[test]

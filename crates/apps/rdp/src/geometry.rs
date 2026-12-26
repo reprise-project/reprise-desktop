@@ -26,8 +26,13 @@ mod tests {
     const RIGHT_OF_A_LAPTOP: Region = Region { x: 1920, y: 0, width: 1920, height: 1080 };
 
     #[test]
-    fn a_scale_2_output_maps_to_logical() {
-        assert_eq!(to_logical((1000, 500), (3840, 2160), RIGHT_OF_A_LAPTOP), (2420.0, 250.0));
+    fn a_point_maps_to_logical_at_the_outputs_scale() {
+        let right = RIGHT_OF_A_LAPTOP;
+        for (scale, stream, logical) in
+            [(1, (1920, 1080), (2920.0, 500.0)), (2, (3840, 2160), (2420.0, 250.0))]
+        {
+            assert_eq!(to_logical((1000, 500), stream, right), logical, "scale {scale}");
+        }
     }
 
     #[test]
@@ -36,12 +41,5 @@ mod tests {
         assert!(x < 3840.0 && y < 1080.0, "({x}, {y}) is inside (3840, 1080)");
         let (x, y) = to_logical((5000, 3000), (3840, 2160), RIGHT_OF_A_LAPTOP);
         assert!(x < 3840.0 && y < 1080.0, "({x}, {y}) past the edge clamps inside");
-    }
-
-    #[test]
-    fn a_size_change_maps_with_the_new_size() {
-        let region = Region { x: 0, y: 0, width: 1920, height: 1080 };
-        assert_eq!(to_logical((1000, 500), (1920, 1080), region), (1000.0, 500.0));
-        assert_eq!(to_logical((1000, 500), (3840, 2160), region), (500.0, 250.0));
     }
 }
