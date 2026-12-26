@@ -2148,7 +2148,7 @@ mod tests {
         app.event(first, Event::CloseRequest, &mut ctx);
         let (text, second) = shown(&app).expect("the queued notice");
         assert_eq!(text, "second");
-        assert_ne!(second, first, "a fresh window");
+        assert_ne!(second, first);
         app.event(second, Event::CloseRequest, &mut ctx);
         assert!(app.notices.is_empty());
     }
@@ -2210,7 +2210,7 @@ mod tests {
 
         let sheet = app.vpn_opened;
         app.open_browse(Browse::Ovpn { field: "ca", sheet }, u);
-        assert_eq!(app.parent(IMPORT), Some(VPN), "Browse covers its sheet");
+        assert_eq!(app.parent(IMPORT), Some(VPN));
         let odd: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(b"/certs/caf\xe9.crt");
         app.picked(Some(odd.into()));
         assert_eq!(ca_of(&app), None, "a name that no field can hold");
@@ -2392,7 +2392,7 @@ mod tests {
         let edited = title(&app);
         assert_ne!(edited.as_deref(), Some("lab Properties"), "the name took the paste");
         let r = loaded(&mut app, &tx, "/conn/office");
-        assert_eq!(r.raise, Some(VPN), "the edited sheet comes forward");
+        assert_eq!(r.raise, Some(VPN));
         assert_eq!(title(&app), edited, "with its edit");
     }
 
@@ -2639,7 +2639,7 @@ mod tests {
         })
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert!(app.props.is_none(), "saved closes the sheet");
+        assert!(app.props.is_none());
         let (text, win) = shown(&app).expect("where the key went is told");
         assert_eq!(text, "In the keyfile.");
         assert_eq!(app.parent(win), Some(CHOOSER));
@@ -2815,7 +2815,7 @@ mod tests {
         );
         app.event(STATUS_BOX, enter(), &mut ctx);
         assert!(app.status_box.is_none(), "OK with nothing changed closes");
-        assert!(next_cmd(&sent).is_err(), "and saves nothing");
+        assert!(next_cmd(&sent).is_err());
 
         app.status_outcome(status::Outcome::Properties);
         let Some(StatusBox::Ip4(p)) = app.status_box.as_mut() else {
@@ -2860,7 +2860,7 @@ mod tests {
         assert_eq!(next_cmd(&sent), Ok(save("/dev/7")), "typed while it waited: gone");
         tx.send(nm::NmMsg::Ip4Saved { uuid: "uuid-1".into(), why: None }).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert!(app.status_box.is_none(), "saved closes the sheet");
+        assert!(app.status_box.is_none());
         app.status_outcome(status::Outcome::Close);
         assert!(app.status.is_none());
     }
@@ -3145,16 +3145,16 @@ mod tests {
             needs_key: true,
         };
         app.chooser_outcome(connect(nm::Security::Psk));
-        assert_eq!(app.parent(KEY), Some(CHOOSER), "the key prompt covers the chooser");
+        assert_eq!(app.parent(KEY), Some(CHOOSER));
         app.event(KEY, Event::CloseRequest, &mut ctx);
         app.chooser_outcome(connect(nm::Security::Enterprise));
-        assert_eq!(app.parent(EAP), Some(CHOOSER), "the login dialog covers the chooser");
+        assert_eq!(app.parent(EAP), Some(CHOOSER));
         app.open_browse(Browse::Eap("ca"), ctx.theme.text);
-        assert_eq!(app.parent(IMPORT), Some(EAP), "Browse covers the login dialog");
+        assert_eq!(app.parent(IMPORT), Some(EAP));
 
         app.event(CHOOSER, Event::CloseRequest, &mut ctx);
-        assert!(app.eap.is_none(), "the login dialog left with the chooser");
-        assert!(app.import.is_none(), "Browse left with the login dialog");
+        assert!(app.eap.is_none());
+        assert!(app.import.is_none());
     }
 
     fn with_radios(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
@@ -3237,7 +3237,7 @@ mod tests {
         focus(&mut app, "password");
         typed_in(&mut app, &mut ctx, EAP, "ter22");
         to(&mut app, &mut ctx, EAP, enter());
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(sent.try_recv().is_err());
         let d = app.eap.as_ref().unwrap();
         assert_eq!(d.form.edit_text("password"), "");
         assert_eq!(d.form.edit_text("user"), "alice", "only the secrets are cleared");
@@ -3249,16 +3249,12 @@ mod tests {
 
         typed_in(&mut app, &mut ctx, EAP, "hunter22");
         to(&mut app, &mut ctx, EAP, enter());
-        assert!(
-            matches!(
-                sent.try_recv(),
-                Ok(nm::Cmd::Connect { key: Some(nm::Key::Enterprise(_)), .. })
-            ),
-            "the retyped login dials"
-        );
+        assert!(matches!(
+            sent.try_recv(),
+            Ok(nm::Cmd::Connect { key: Some(nm::Key::Enterprise(_)), .. })
+        ));
     }
 
-    /// Still waiting, and after an Enter that followed dropped keys.
     #[test]
     fn the_armed_login_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
@@ -3300,7 +3296,7 @@ mod tests {
         key_ready(&mut app);
         typed(&mut app, &mut ctx, "ter22");
         to_key(&mut app, &mut ctx, enter());
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(sent.try_recv().is_err());
         let k = app.key.as_ref().unwrap();
         assert_eq!(k.form.edit_text("key"), "");
         let status = match k.form.item("status").map(|i| &i.control) {
@@ -3393,16 +3389,16 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "hunter22");
         view(&mut app, "/dev/2");
-        assert!(app.key.is_none(), "the key prompt left with radio 1");
-        assert!(next_cmd(&sent).is_err(), "nothing dialled");
+        assert!(app.key.is_none());
+        assert!(next_cmd(&sent).is_err());
 
         view(&mut app, "/dev/1");
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
         app.open_browse(Browse::Eap("ca"), ctx.theme.text);
         view(&mut app, "/dev/2");
-        assert!(app.eap.is_none(), "the login dialog left with radio 1");
-        assert!(app.import.is_none(), "Browse left with the login dialog");
-        assert!(next_cmd(&sent).is_err(), "nothing dialled");
+        assert!(app.eap.is_none());
+        assert!(app.import.is_none());
+        assert!(next_cmd(&sent).is_err());
 
         app.chooser_outcome(needs_key("/ap/2", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "radio2key");
@@ -3441,7 +3437,7 @@ mod tests {
         type_key(&mut app, &mut ctx, "hunter22");
         assert_eq!(view(&mut app, "/dev/1"), Some(CHOOSER));
         let typed = app.key.as_ref().map(|k| k.form.edit_text("key").to_string());
-        assert_eq!(typed.as_deref(), Some("hunter22"), "the prompt stays with its key");
+        assert_eq!(typed.as_deref(), Some("hunter22"));
         app.chooser.as_mut().unwrap().list.select_row(Some(0));
         app.event(KEY, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
@@ -3514,7 +3510,7 @@ mod tests {
         app.chooser_outcome(chooser::Outcome::Hidden);
         scanned(&mut app, scanning(&[]));
         assert!(app.key.is_some(), "a hidden network is in no scan");
-        assert!(next_cmd(&sent).is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err());
     }
 
     #[test]
@@ -3540,7 +3536,7 @@ mod tests {
         scanned(&mut app, radios(&[]));
         assert!(app.eap.is_none(), "the login dialog left with its radio");
         assert!(app.import.is_none(), "Browse left with the login dialog");
-        assert!(next_cmd(&sent).is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err());
     }
 
     #[test]
@@ -3587,7 +3583,7 @@ mod tests {
         let sheet = app.vpn_opened;
         app.open_browse(Browse::Ovpn { field: "ca", sheet }, Theme::default().text);
         loaded(&mut app, &tx, "/conn/b");
-        assert!(app.notices.is_empty(), "the notice left with a's sheet");
+        assert!(app.notices.is_empty());
         assert!(app.import.is_none(), "Browse left with a's sheet");
     }
 
@@ -3857,7 +3853,7 @@ mod tests {
         };
         assert_eq!(create(&mut app, &ctx, "/dev/1"), None);
         assert_eq!(create(&mut app, &ctx, "/dev/2"), Some(HOTSPOT));
-        assert_eq!(dialog(&app).0, "/dev/2", "an untouched dialog is replaced");
+        assert_eq!(dialog(&app).0, "/dev/2");
 
         app.hotspot.as_mut().unwrap().form.focus_id("ssid");
         app.event(HOTSPOT, ctrl_v(), &mut ctx);
@@ -3865,7 +3861,7 @@ mod tests {
         let typed = dialog(&app);
         assert_ne!(typed.1, hotspot::default_ssid(), "the name took the paste");
         assert_eq!(create(&mut app, &ctx, "/dev/1"), Some(HOTSPOT));
-        assert_eq!(dialog(&app), typed, "the typed dialog stays with its name");
+        assert_eq!(dialog(&app), typed);
         tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Hotspot), Some(handoff.clone())))
             .unwrap();
         assert_eq!(app.wake().activate, Some((HOTSPOT, handoff)));

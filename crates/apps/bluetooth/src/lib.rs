@@ -1526,7 +1526,7 @@ mod tests {
         a.toggle("/a/cans");
         assert_eq!(connects(&rx), 1, "the second waits on the first");
         a.connected("/a/cans".into(), None);
-        assert!(!a.error.is_shown(), "a Connect that went through shows no box");
+        assert!(!a.error.is_shown());
         a.toggle("/a/cans");
         assert_eq!(connects(&rx), 1, "finished, so the next one is sent");
     }
@@ -1547,11 +1547,7 @@ mod tests {
         a.snapshot_in(snap(true));
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("timed out".into()));
-        assert_eq!(
-            a.error.shown().map(|b| b.title.as_str()),
-            Some("Could not connect"),
-            "a Connect failing on its own shows a box"
-        );
+        assert_eq!(a.error.shown().map(|b| b.title.as_str()), Some("Could not connect"));
     }
 
     #[test]
@@ -1601,10 +1597,10 @@ mod tests {
 
         let mut ctx = test_ctx();
         a.event(PROPS, Event::CloseRequest, &mut ctx);
-        assert!(!a.error.is_shown(), "the box left with the sheet");
+        assert!(!a.error.is_shown());
         bus_says(&mut a, [failed(search())]);
         a.event(WIZARD, Event::CloseRequest, &mut ctx);
-        assert!(!a.error.is_shown(), "the box left with the wizard");
+        assert!(!a.error.is_shown());
     }
 
     fn rename_to_mine(a: &mut BtApp, ctx: &mut Ctx) -> bz::Cmd {
@@ -1655,12 +1651,12 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(keysym::RETURN, false), &mut ctx);
         assert_eq!(rx.try_recv().ok(), Some(alias.clone()));
-        assert!(a.props.is_some(), "the sheet waits for BlueZ");
+        assert!(a.props.is_some());
         assert!(!sheet_button_enabled(&a, form::OK));
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
 
         bus_says(&mut a, [ran(alias)]);
-        assert!(a.props.is_none(), "the sheet closes once BlueZ answers");
+        assert!(a.props.is_none());
     }
 
     #[test]
@@ -1709,13 +1705,13 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
         assert_eq!(rx.try_recv().ok(), Some(alias.clone()));
-        assert!(!sheet_button_enabled(&a, form::OK), "OK greys while the rename waits");
+        assert!(!sheet_button_enabled(&a, form::OK));
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
         let p = a.props.as_mut().unwrap();
         assert_eq!(p.event(propsheet::Event::Ok), props::Outcome::None);
 
         bus_says(&mut a, [ran(alias)]);
-        assert!(sheet_button_enabled(&a, form::OK), "OK is back once BlueZ answers");
+        assert!(sheet_button_enabled(&a, form::OK));
         assert!(!sheet_button_enabled(&a, propsheet::APPLY), "nothing left to apply");
         repriseapp::check_bar_room_for_tests(&mut a, PROPS, &mut ctx);
     }
@@ -1829,7 +1825,7 @@ mod tests {
             }
         }
         a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
-        assert!(!a.asking.is_empty(), "a bare Delete asks to remove the device");
+        assert!(!a.asking.is_empty());
     }
 
     #[test]
@@ -1976,7 +1972,7 @@ mod tests {
         let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
         assert!(a.wizard_event(ptr(release), &ctx).redraw);
         assert!(a.wizard_event(ptr(PointerInput::Leave), &ctx).redraw);
-        assert_eq!(lit(&a), None, "nothing stays lit");
+        assert_eq!(lit(&a), None);
         let (down, top) = ((x, sb.bottom() - 3), |a: &BtApp| a.wizard.as_ref().unwrap().list.top);
         repriseapp::hold_arrow_for_tests(&mut a, WIZARD, down, &mut ctx, top);
     }
@@ -2025,10 +2021,10 @@ mod tests {
         let wheel = PointerInput::Scroll { x: bar.x + 2, y: bar.y + bar.height / 2, rows: 3 };
         a.event(MAIN, Event::Pointer(wheel), &mut ctx);
         let (_, dy) = a.devices.sheet.page_offset();
-        assert!(dy < 0, "the page scrolled");
+        assert!(dy < 0);
         assert_eq!(a.devices.list_rect().y, devices::LIST.y + dy);
         let clip = a.devices.sheet.page_clip(&ctx.text, px).unwrap();
-        assert!(a.devices.list_rect().y < clip.y, "the list runs above the page");
+        assert!(a.devices.list_rect().y < clip.y);
 
         let draw = |a: &mut BtApp| {
             let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -2239,7 +2235,7 @@ mod tests {
         while !ran.exists() && std::time::Instant::now() < end {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(ran.exists(), "the file it showed starts");
+        assert!(ran.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2252,13 +2248,13 @@ mod tests {
         assert!(a.children(&ctx).iter().any(|c| c.id == OFFER));
         armed_offer(&mut a);
         a.offer_event(key(keysym::RETURN, false));
-        assert_eq!(wait.try_recv(), Ok(false), "Enter declines");
+        assert_eq!(wait.try_recv(), Ok(false));
         assert!(a.offer.is_none());
         let (o, wait) = offer("/t/1");
         a.offer_in(o);
         armed_offer(&mut a);
         a.offer_event(key(u32::from('a'), true));
-        assert_eq!(wait.try_recv(), Ok(true), "Alt+A accepts");
+        assert_eq!(wait.try_recv(), Ok(true));
     }
 
     #[test]
@@ -2312,7 +2308,7 @@ mod tests {
         a.offer_in(second);
         armed_offer(&mut a);
         a.offer_event(key(u32::from('d'), true));
-        assert_eq!(w1.try_recv(), Ok(false), "Alt+D declines the first");
+        assert_eq!(w1.try_recv(), Ok(false));
         a.offer_event(key(u32::from('a'), true));
         assert!(w2.try_recv().is_err(), "the second ignores Alt+A at once");
         let Event::Key(k) = key(u32::from('a'), true) else { unreachable!() };
@@ -2420,7 +2416,7 @@ mod tests {
         let ok = a.devices.event(propsheet::Event::Ok);
         let reply = a.outcome(ok);
         reprisefs::configfile::set_path(None);
-        assert!(!reply.quit && !a.hidden, "the window stays");
+        assert!(!reply.quit && !a.hidden);
         assert!(a.error.is_shown());
         assert!(matches!(
             a.devices.event(propsheet::Event::Ok),

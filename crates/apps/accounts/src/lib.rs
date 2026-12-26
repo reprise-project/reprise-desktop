@@ -1897,7 +1897,7 @@ mod tests {
         let ok = centre(app.keep_files.as_ref().unwrap().form.item("ok").unwrap().rect);
         app.keep_files_event(press(ok, 1000), &ctx);
         app.keep_files_event(release(ok), &ctx);
-        assert!(app.keep_files.is_none(), "OK closes the box");
+        assert!(app.keep_files.is_none());
         assert_eq!(APPLIED.take().pop(), sent(acct::Files::Keep));
 
         let mut app = opened();
@@ -2664,7 +2664,7 @@ mod tests {
         tx.send(acct::Told::Accounts).unwrap();
         app.event(MAIN, Event::Wake, &mut ctx);
         app.event(MAIN, Event::Wake, &mut ctx);
-        assert!(app.user(1001).is_some(), "al is listed");
+        assert!(app.user(1001).is_some());
 
         let (job_tx, job_rx) = channel();
         app.job = Some((job_rx, After::Read));

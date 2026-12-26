@@ -1292,7 +1292,7 @@ mod tests {
         app.event(WIZARD, Event::Blink, &mut ctx);
         let page = &app.wizard.as_ref().unwrap().page;
         assert_eq!(page.fit.client(), (994, 470), "the resize refit the page");
-        assert_eq!(page.fit.offset().1, 0, "the refit keeps the body at its top");
+        assert_eq!(page.fit.offset().1, 0);
 
         let w = app.wizard.as_mut().unwrap();
         w.say("A printer named Office_Jet already exists.".into());
@@ -1447,12 +1447,12 @@ mod tests {
         ctx.theme = ctx.theme.with_text_size(200);
         app.follow_scale(MAIN, 1, &mut ctx);
         let field = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text) as u32;
-        assert_eq!(row(&app), Some(32), "the rows grow with the text");
-        assert_eq!(crumb(&app), Some(field), "the crumbs' icon grows with its field");
+        assert_eq!(row(&app), Some(32));
+        assert_eq!(crumb(&app), Some(field));
         ctx.icons.set_scale(2);
         app.follow_scale(MAIN, 2, &mut ctx);
         let scale = app.folder.list.view.rows[0].icon.as_ref().map(|c| c.scale());
-        assert_eq!(scale, Some(2), "fetched again at the new scale");
+        assert_eq!(scale, Some(2));
     }
 
     #[test]
@@ -1645,7 +1645,7 @@ mod tests {
         assert_eq!(again, sheet);
         let ids: Vec<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 3);
-        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 3, "every window has its own id");
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 3);
     }
 
     #[test]
@@ -1809,7 +1809,7 @@ mod tests {
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
         sent();
         app.event(win, enter(), &mut ctx);
-        assert!(matches!(&sent()[..], [Cmd::Delete(p)] if p == "Laser"), "Yes deletes Laser alone");
+        assert!(matches!(&sent()[..], [Cmd::Delete(p)] if p == "Laser"));
 
         let (ask, win) = question(&app).expect("Rename is up after Delete's answer");
         assert!(matches!(ask, Ask::Rename { old, new, .. } if old == "Inkjet" && new == "Office"));
@@ -1948,14 +1948,14 @@ mod tests {
         app.rx = Some(rx);
         let r = app.wake();
         let boxes = app.children(&ctx).into_iter().filter(|c| c.modal).count();
-        assert_eq!(boxes, 1, "one box");
+        assert_eq!(boxes, 1);
         let shown = app.note.shown().expect("the box is up");
         assert_eq!(shown.title, "Could not print drop");
         assert_eq!(shown.fields.text, "drop is not a regular file, and only files print.");
         assert!(shown.fields.icon.is_some(), "the warning icon");
-        assert_eq!(notice_over(&app), Some(MAIN), "over the folder");
-        assert!(r.raise.is_some(), "the box takes the keyboard");
-        assert_eq!(r.raise, app.note.win(), "the box is the window raised");
+        assert_eq!(notice_over(&app), Some(MAIN));
+        assert!(r.raise.is_some());
+        assert_eq!(r.raise, app.note.win());
     }
 
     #[test]
@@ -1984,7 +1984,7 @@ mod tests {
         let sheet = app.open_props("Laser", props::GENERAL).unwrap().id();
         worker_says(&mut app, [Msg::TestPage("Laser".into())]);
         app.event(sheet, Event::CloseRequest, &mut ctx);
-        assert!(!app.note.is_shown(), "closed with its sheet");
+        assert!(!app.note.is_shown());
 
         app.open_props("Laser", props::GENERAL);
         let queue = app.open_queue("Inkjet").id();
@@ -2036,7 +2036,7 @@ mod tests {
         let laser = app.props.of("Laser").expect("Laser's sheet opened");
         app.folder_outcome(folder::Outcome::Properties("Inkjet".into()));
         let inkjet = app.props.of("Inkjet").expect("Inkjet's sheet opened");
-        assert_eq!(app.parent(laser), Some(laser_queue), "the queue window it opened from");
+        assert_eq!(app.parent(laser), Some(laser_queue));
         assert_eq!(app.parent(inkjet), Some(MAIN), "opened from the folder");
         assert_eq!(app.parent(laser_queue), Some(MAIN), "a queue window is the folder's");
 
@@ -2051,9 +2051,9 @@ mod tests {
         repriseapp::check_bar_room_for_tests(&mut app, inkjet, &mut ctx);
 
         worker_says(&mut app, [Msg::TestPage("Laser".into())]);
-        assert_eq!(notice_over(&app), Some(laser), "the notice covers the sheet");
+        assert_eq!(notice_over(&app), Some(laser));
         app.event(laser_queue, Event::CloseRequest, &mut ctx);
-        assert_eq!(app.props.of("Laser"), None, "left with its queue window");
+        assert_eq!(app.props.of("Laser"), None);
         assert!(!app.note.is_shown(), "the notice left with the sheet");
         app.event(inkjet_queue, Event::CloseRequest, &mut ctx);
         assert_eq!(app.props.of("Inkjet"), Some(inkjet), "the folder's stays");
