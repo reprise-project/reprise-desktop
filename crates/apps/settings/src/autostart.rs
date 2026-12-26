@@ -19,8 +19,7 @@ pub fn user_dir(config_home: &Path) -> PathBuf {
 }
 
 /// Unchecking hides `e`, or deletes its override when the system entry does not start here anyway.
-/// Checking deletes a stand-in for one that does, else leaves a file that admits `desktops`. An
-/// override that is the user's own is neither deleted nor replaced.
+/// Checking deletes a stand-in for one that does, else leaves a file that admits `desktops`.
 pub fn set_enabled(
     dir: &Path,
     e: &Entry,
@@ -31,8 +30,8 @@ pub fn set_enabled(
     let path = dir.join(format!("{}.desktop", e.id));
     let system = autostart::system_entry(config_dirs, &e.id);
     let system_runs = system.as_ref().map(|(s, _)| s.runs_on(desktops));
-    // An override with no system entry behind it, or with another command than the entry of another
-    // desktop that it copies, is the user's own.
+    // Neither deleted nor replaced: also an override that no system entry is behind, or whose
+    // command is another than that of the other desktop's entry.
     let own = |text: &str| {
         !autostart::is_override(text)
             || system.as_ref().is_none_or(|(s, _)| {
