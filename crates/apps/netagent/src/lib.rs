@@ -39,6 +39,7 @@ use std::time::Instant;
 
 use repriseapp::keys::dialog_input;
 use repriseapp::{App, Caption, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
+use reprisefs::names::shown_line;
 use reprisekit::access::Tree;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -49,25 +50,14 @@ use need::Asked;
 use secretbox::{Outcome, SecretBox};
 
 /// Plain text of at most `max` characters, ending in "..." when cut. Control characters become
-/// spaces, except newlines with `lines`, and invisible ones are dropped.
+/// spaces, except newlines with `lines`.
 pub(crate) fn shown(s: &str, max: usize, lines: bool) -> String {
-    let plain: String = s
-        .chars()
-        .filter(|c| !reprisekit::text::invisible(*c))
-        .map(|c| match c {
-            '\n' if lines => '\n',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect();
-    let plain = plain.trim();
-    match plain.char_indices().nth(max) {
-        None => plain.to_owned(),
-        Some(_) => {
-            let kept: String = plain.chars().take(max - 3).collect();
-            format!("{}...", kept.trim_end())
-        }
-    }
+    let line = |s: &str| shown_line(&s.replace(char::is_control, " "), usize::MAX);
+    let plain = match lines {
+        true => s.split('\n').map(line).collect::<Vec<_>>().join("\n"),
+        false => line(s),
+    };
+    reprisekit::elide::shorten(plain.trim().into(), max)
 }
 
 const INTRO_LINES: usize = 6;
