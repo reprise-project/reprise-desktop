@@ -18,7 +18,7 @@ use smithay::wayland::selection::{SelectionTarget, data_device::data_device_sele
 
 use crate::clipboard::{Offer, TEXT_MIMES};
 use crate::compositor::State;
-use reprisefs::dropdata::{Mark, is_mark};
+use reprisefs::dropdata::{Mark, document_root, is_mark};
 use reprisefs::names::shown_line;
 use reprisefs::pipe::{self, PasteBuf};
 
@@ -204,6 +204,9 @@ fn shown_name(path: &Path) -> String {
 
 fn files_label(paths: &[PathBuf], twin: bool, fits: impl Fn(&str) -> bool) -> String {
     let names: Vec<String> = paths.iter().take(NAMES).map(|p| shown_name(p)).collect();
+    // A file lent by the document portal lies in a folder named by an id.
+    let lent = paths[0].parent().and_then(Path::parent) == Some(&document_root());
+    let twin = twin && !lent;
     let folder = match twin {
         true => shown_line(&reprisefs::launcher::folder_name(&paths[0]), NAME_MAX),
         false => String::new(),
@@ -831,9 +834,14 @@ mod tests {
         copy("file:///d/1\r\nfile:///d/2\r\nfile:///d/3\r\nfile:///d/4\r\nfile:///d/5\r\n");
         copy("file:///home/u/Backup/one.jpg\r\n");
         copy("https://example.org/\r\n");
+        let lent = document_root().display().to_string();
+        copy(&format!("file://{lent}/QZ4Pn/one.jpg\r\n"));
+        copy(&format!("file://{lent}/QZ4Pn/Trip/one.jpg\r\n"));
         assert_eq!(
             labels(&h),
             [
+                "one.jpg in Trip",
+                "one.jpg",
                 "/paths",
                 "one.jpg in Backup",
                 "1, 2, 3 and 2 more",
