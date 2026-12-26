@@ -399,7 +399,7 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
     }
     if mapped && !was_mapped {
         if let Some(pid) = state.surface_pid(&wl) {
-            crate::startfail::showed(pid);
+            crate::startfail::showed(pid, None);
         }
         if matches!(now.layer, Layer::Top | Layer::Overlay) {
             let zone = now.placement.clamped(state.layout_box(Some(&output))).zone;

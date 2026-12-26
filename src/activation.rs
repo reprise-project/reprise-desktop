@@ -1339,7 +1339,7 @@ impl State {
         let entry = (app.as_ref().filter(|_| start.entry)).and_then(|a| self.bus_entry(a));
         let app = app.or_else(|| start.argv.first().and_then(|p| crate::spawn::program_app(p)));
         let launch = launch.map(|launch| crate::spawn::Launch {
-            tells: Some(self.start_name(app.as_ref(), &start.argv)),
+            tells: Some(self.told(app.as_ref(), &start.argv, start.dir.as_deref())),
             ..launch
         });
         let (env, terminal) = (self.env.clone(), self.config.terminal.clone());
@@ -1435,10 +1435,6 @@ impl State {
         dir: Option<&std::path::Path>,
         launch: &crate::spawn::Launch,
     ) {
-        let launch = crate::spawn::Launch {
-            tells: Some(self.start_name(Some(app), argv)),
-            ..launch.clone()
-        };
         let entry = app.clone();
         let no_folder = move |state: &mut State, dir: std::path::PathBuf| {
             let name = reprisefs::apps::entry_for_app_id(&state.app_index, &entry, |_| true)
@@ -1448,7 +1444,7 @@ impl State {
                 why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
             });
         };
-        self.spawn_in_folder(argv, Some(app), dir, &launch, no_folder);
+        self.spawn_in_folder(argv, Some(app), dir, launch, no_folder);
     }
 
     /// [`crate::spawn::spawn_argv_in`], off the loop where the exec waits on a mount. `no_folder`
@@ -1464,7 +1460,10 @@ impl State {
         use reprisefs::deadline::Landing;
         // A start with no token is the session's own: nobody waits for it.
         let (by_hand, turns) = (launch.token.is_some(), launch.turns);
-        let name = by_hand.then(|| self.start_name(app, argv));
+        let program = argv.first().and_then(|p| crate::spawn::program_app(p));
+        let told = by_hand.then(|| self.told(app.or(program.as_ref()), argv, dir));
+        let name = told.as_ref().map(|t| t.name.clone());
+        let launch = crate::spawn::Launch { tells: told, ..launch.clone() };
         let tell = move |state: &mut State, text: &dyn Fn(&str) -> String| {
             if let Some(name) = name {
                 state.tell_start_failed(&name, text(&name), turns);
@@ -1475,14 +1474,14 @@ impl State {
             move |name: &str| reprisekit::tr!("start-refused", name = name, why = why.as_str())
         };
         if dir.is_none() && !crate::spawn::waits_on_program(argv, app) {
-            if let Err(e) = crate::spawn::spawn_argv_in(argv, app, None, &self.env, Some(launch)) {
+            if let Err(e) = crate::spawn::spawn_argv_in(argv, app, None, &self.env, Some(&launch)) {
                 tell(self, &refused(&e));
             }
             return;
         }
         let dir = dir.map(std::path::Path::to_path_buf);
         let (argv, app) = (argv.to_vec(), app.cloned());
-        let (env, launch) = (self.env.clone(), launch.clone());
+        let env = self.env.clone();
         let program = argv.first().cloned();
         let gate = crate::fsjobs::Gate::default();
         self.fsjobs.drop_unwanted();
