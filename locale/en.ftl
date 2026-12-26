@@ -26,6 +26,9 @@ pow-critical-waits = { $action ->
     [sleep] The battery is almost empty, so the computer goes to sleep by itself once nothing prevents it. Plug it in to keep it on.
    *[turnoff] The battery is almost empty, so the computer turns off by itself once nothing prevents it, unless it goes to sleep first. Plug it in to keep it on.
 }
+# The notice when a charger is plugged in while a critical battery's Turn Off closes the programs.
+pow-stays-on = The computer stays on
+pow-stays-on-plugged-in = The battery was almost empty, but the charger was plugged in, so the computer does not turn off.
 pow-late = It had not happened after { $minutes } minutes.
 pow-internal = An error in Reprise stopped it.
 pow-updates-stay = Updates will install the next time the computer starts.
