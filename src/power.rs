@@ -36,8 +36,8 @@ const DM_NAME: &str = "org.freedesktop.DisplayManager";
 const DM_SEAT: &str = "org.freedesktop.DisplayManager.Seat";
 /// Well under logind's `InhibitDelayMaxSec` (5 s by default).
 const COVER_WAIT: Duration = Duration::from_millis(2000);
-/// How long after a refused sleep delay inhibitor it is asked for again.
-const DELAY_RETRY: Duration = Duration::from_secs(30);
+/// How long after a question that logind or UPower did not answer it is asked again.
+pub(crate) const DELAY_RETRY: Duration = Duration::from_secs(30);
 /// How long after logind refused a hint it is sent again.
 const HINT_RETRY: Duration = Duration::from_secs(5);
 /// How long a closed lid with no external output waits before its action when closing didn't cause
@@ -184,7 +184,7 @@ fn remote_held(state: &State) -> bool {
     state.remote_controlled() || state.power.remote_elsewhere
 }
 
-async fn login1(conn: &Connection) -> Proxy<'static> {
+pub(crate) async fn login1(conn: &Connection) -> Proxy<'static> {
     let login1 = Proxy::new(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await;
     login1.expect("constant names")
 }
@@ -202,69 +202,97 @@ async fn run(
             return;
         }
     };
-    let seat = match seat_path {
-        Some(path) => greeter_seat(&conn, &path).await,
-        None => None,
-    };
     let login1 = login1(&conn).await;
-    let what = "handle-lid-switch:handle-power-key:handle-suspend-key";
-    match login1
-        .call_method(
-            "Inhibit",
-            &(what, "reprise", "the compositor handles the lid and the buttons", "block"),
-        )
-        .await
-    {
-        Ok(reply) => match reply.body().deserialize::<ZOwnedFd>() {
-            Ok(fd) => {
-                let _ = reports.send(Report::Inhibitor(fd.into()));
-            }
-            Err(e) => log::warn!("logind's Inhibit answered oddly: {e}"),
-        },
-        Err(e) => {
-            log::info!("no logind inhibitor ({e}); logind keeps the lid and buttons")
-        }
-    }
-    match session_path(&login1).await {
-        // Uncached: logind sends no change signal for `State`.
-        Ok(path) => {
+    let (session_login1, session_reports) = (login1.clone(), reports.clone());
+    reprisebus::thread::start("power-session", move || {
+        zbus::block_on(async move {
+            let path =
+                answered("session", DELAY_RETRY, async || session_path(&session_login1).await);
+            let path = path.await;
+            let conn = session_login1.connection();
+            let seat = match seat_path {
+                Some(path) => greeter_seat(conn, &path).await,
+                None => None,
+            };
+            // Uncached: logind sends no change signal for `State`.
             let session =
-                reprisebus::uncached(&conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await;
+                reprisebus::uncached(conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await;
             let session = session.expect("a path of the bus's own type");
-            let watch =
-                watch_session(conn.clone(), session, seat, calls, reports.clone(), HINT_RETRY);
-            std::thread::Builder::new()
-                .name("power-session".into())
-                .spawn(move || zbus::block_on(watch))
-                .ok();
-        }
-        Err(e) => log::info!("no logind session ({e}); no lock-session, no hints"),
-    }
+            watch_session(conn.clone(), session, seat, calls, session_reports, HINT_RETRY).await;
+        });
+    });
     spawn_inhibitor_watch(reports.clone());
-    let sleep = watch_sleep(login1, reports.clone(), DELAY_RETRY);
+    let sleep = watch_sleep(login1.clone(), reports.clone(), DELAY_RETRY);
     std::thread::Builder::new()
         .name("power-sleep".into())
         .spawn(move || zbus::block_on(sleep))
         .ok();
-    let upower = Proxy::new(&conn, UPOWER_NAME, UPOWER_PATH, UPOWER_NAME).await;
+    let keys = async {
+        let what = "handle-lid-switch:handle-power-key:handle-suspend-key";
+        let why = "the compositor handles the lid and the buttons";
+        let _ = reports.send(Report::Inhibitor(hold(&login1, what, why, DELAY_RETRY).await));
+    };
+    futures_lite::future::zip(keys, watch_battery(&conn, &reports, DELAY_RETRY)).await;
+}
+
+/// What `ask` gives once logind answers it, asked again every `retry`.
+async fn answered<T>(what: &str, retry: Duration, ask: impl AsyncFn() -> zbus::Result<T>) -> T {
+    let mut level = log::Level::Info;
+    loop {
+        match ask().await {
+            Ok(answer) => return answer,
+            Err(e) => log::log!(level, "{what}: {e}; logind is asked again in {retry:?}"),
+        }
+        level = log::Level::Debug;
+        async_io::Timer::after(retry).await;
+    }
+}
+
+/// logind's block inhibitor of `what`, asked for every `retry` until it gives one. Until then
+/// logind acts on those keys itself.
+pub(crate) async fn hold(login1: &Proxy<'_>, what: &str, why: &str, retry: Duration) -> OwnedFd {
+    answered(what, retry, async || inhibit(login1, what, why, "block").await).await
+}
+
+async fn inhibit(login1: &Proxy<'_>, what: &str, why: &str, mode: &str) -> zbus::Result<OwnedFd> {
+    let reply = login1.call_method("Inhibit", &(what, "reprise", why, mode)).await?;
+    Ok(reply.body().deserialize::<ZOwnedFd>()?.into())
+}
+
+/// Reports `OnBattery` at the start, on each change and when UPower comes to the bus late or
+/// again. As plugged in until UPower answers; while it is there and does not, asked every `retry`.
+async fn watch_battery(conn: &Connection, reports: &Sender<Report>, retry: Duration) {
+    use futures_util::stream::StreamExt;
+    let upower = reprisebus::uncached(conn, UPOWER_NAME, UPOWER_PATH, UPOWER_NAME).await;
     let upower = upower.expect("constant names");
     // Subscribe before the first read so a flip in between is not lost. Only
     // UPower's own broadcasts get through (see `reprisebus::signals`).
     let on = On::changed(UPOWER_PATH, UPOWER_NAME);
-    let mut changes = reprisebus::signals(&conn, UPOWER_NAME, &[on]).await;
-    match upower.get_property::<bool>("OnBattery").await {
-        Ok(v) => {
-            let _ = reports.send(Report::OnBattery(v));
-        }
-        Err(e) => {
-            log::info!("power: UPower unavailable ({e}); always plugged in");
-            return;
-        }
-    }
-    use futures_util::stream::StreamExt;
-    while let Some(sig) = changes.next().await {
-        let reprisebus::Signal::Message(msg) = sig else {
-            continue;
+    let mut changes = reprisebus::signals(conn, UPOWER_NAME, &[on]).await;
+    let mut ask_again = !read_battery(&upower, reports).await;
+    loop {
+        let wait = async {
+            async_io::Timer::after(retry).await;
+            None
+        };
+        // The first read starts UPower. Later ones never do, as someone may have stopped it.
+        let there = ask_again && reprisebus::on_bus(conn, UPOWER_NAME).await == Some(true);
+        let next = match there {
+            true => futures_lite::future::or(async { Some(changes.next().await) }, wait).await,
+            false => Some(changes.next().await),
+        };
+        let msg = match next {
+            Some(None) => return,
+            Some(Some(reprisebus::Signal::Message(msg))) => msg,
+            None => {
+                ask_again = !read_battery(&upower, reports).await;
+                continue;
+            }
+            Some(Some(reprisebus::Signal::OwnerChanged)) => {
+                let there = reprisebus::on_bus(conn, UPOWER_NAME).await == Some(true);
+                ask_again = there && !read_battery(&upower, reports).await;
+                continue;
+            }
         };
         let Ok((iface, changed, _invalidated)) = msg.body().deserialize::<(
             String,
@@ -278,6 +306,20 @@ async fn run(
         }
         if let Some(v) = changed.get("OnBattery").and_then(|v| bool::try_from(v.clone()).ok()) {
             let _ = reports.send(Report::OnBattery(v));
+        }
+    }
+}
+
+/// Whether UPower answered.
+async fn read_battery(upower: &Proxy<'_>, reports: &Sender<Report>) -> bool {
+    match upower.get_property::<bool>("OnBattery").await {
+        Ok(on) => {
+            let _ = reports.send(Report::OnBattery(on));
+            true
+        }
+        Err(e) => {
+            log::info!("UPower does not answer ({e}); as plugged in");
+            false
         }
     }
 }
@@ -461,18 +503,9 @@ async fn watch_session(
     futures_lite::future::zip(signals, setter).await;
 }
 
-async fn sleep_delay(login1: &Proxy<'_>) -> Result<OwnedFd, String> {
-    let reply = login1
-        .call_method("Inhibit", &("sleep", "reprise", "locking the screen before sleep", "delay"))
-        .await
-        .map_err(|e| e.to_string())?;
-    let fd = reply.body().deserialize::<ZOwnedFd>().map_err(|e| e.to_string())?;
-    Ok(fd.into())
-}
-
 /// Whether the delay inhibitor was taken; a refusal logs at info when `loud`, else at debug.
 async fn take_sleep_delay(login1: &Proxy<'_>, reports: &Sender<Report>, loud: bool) -> bool {
-    match sleep_delay(login1).await {
+    match inhibit(login1, "sleep", "locking the screen before sleep", "delay").await {
         Ok(fd) => {
             let _ = reports.send(Report::SleepDelay(fd));
             true
@@ -884,16 +917,8 @@ async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Cal
             continue;
         }
         let why = "a remote client is connected; a shut lid darkens the panel";
-        let taken = login1
-            .call_method("Inhibit", &("handle-lid-switch", "reprise", why, "block"))
-            .await
-            .and_then(|reply| reply.body().deserialize::<ZOwnedFd>());
-        match taken {
-            Ok(fd) => {
-                let _ = reports.send(Report::LidHold(fd.into()));
-            }
-            Err(e) => log::warn!("power: no lid inhibitor for the login screen: {e}"),
-        }
+        let fd = hold(&login1, "handle-lid-switch", why, DELAY_RETRY).await;
+        let _ = reports.send(Report::LidHold(fd));
     }
 }
 
@@ -1334,8 +1359,8 @@ mod tests {
 
         use super::super::{
             Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_SESSION, Report,
-            SYSTEMD_NAME, SYSTEMD_PATH, greeter_seat, preparing, shutdown_queued, watch_session,
-            watch_sleep,
+            SYSTEMD_NAME, SYSTEMD_PATH, UPOWER_NAME, UPOWER_PATH, greeter_seat, hold, login1,
+            preparing, shutdown_queued, watch_battery, watch_session, watch_sleep,
         };
 
         /// Says `PreparingForShutdown` is what `preparing` holds.
@@ -1462,6 +1487,60 @@ mod tests {
                 matches!(rx.try_recv(), Ok(Report::SleepDelay(_)))
             });
             assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the delay");
+        }
+
+        #[test]
+        fn a_refused_hold_of_the_power_key_is_asked_for_again() {
+            let bus = bus();
+            let asked = Arc::new(AtomicU32::new(0));
+            let fake = FakeManager { refusals: Arc::new(AtomicU32::new(2)), asked: asked.clone() };
+            zbus::block_on(async {
+                let logind = service(&bus.1, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
+                let ours = connect(&bus.1).await;
+                let retry = Duration::from_millis(20);
+                hold(&login1(&ours).await, "handle-power-key", "a test", retry).await;
+                drop(logind);
+            });
+            assert_eq!(asked.load(Ordering::SeqCst), 3, "two refusals, then the hold");
+        }
+
+        /// Refuses `OnBattery` while `refusals` lasts, then says true.
+        struct FakeUpower(Arc<AtomicU32>);
+
+        #[zbus::interface(name = "org.freedesktop.UPower")]
+        impl FakeUpower {
+            #[zbus(property)]
+            fn on_battery(&self) -> zbus::fdo::Result<bool> {
+                if self.0.load(Ordering::SeqCst) > 0 {
+                    self.0.fetch_sub(1, Ordering::SeqCst);
+                    return Err(zbus::fdo::Error::Failed("not now".into()));
+                }
+                Ok(true)
+            }
+        }
+
+        #[test]
+        fn a_upower_that_refuses_at_first_or_comes_back_is_read_again() {
+            let bus = bus();
+            let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
+            let refusals = Arc::new(AtomicU32::new(2));
+            let upower = || {
+                let fake = FakeUpower(refusals.clone());
+                zbus::block_on(service(&bus.1, UPOWER_NAME, |b| b.serve_at(UPOWER_PATH, fake)))
+            };
+            let told = || matches!(rx.try_recv(), Ok(Report::OnBattery(true)));
+            let first = upower();
+            let address = bus.1.clone();
+            std::thread::spawn(move || {
+                zbus::block_on(async move {
+                    watch_battery(&connect(&address).await, &tx, Duration::from_millis(20)).await;
+                });
+            });
+            until("the battery is told after two refusals", told);
+            assert_eq!(refusals.load(Ordering::SeqCst), 0);
+            drop(first);
+            let _again = upower();
+            until("the UPower that came back is read", told);
         }
 
         /// Refuses `SetLockedHint` while `refusals` lasts and keeps each value it took.

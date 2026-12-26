@@ -110,30 +110,17 @@ fn display(
 fn hold_power_keys() {
     static HELD: OnceLock<OwnedFd> = OnceLock::new();
     reprisebus::thread::start("greeter-keys", || {
-        let taken = zbus::block_on(async {
-            let conn = zbus::Connection::system().await?;
-            let reply = conn
-                .call_method(
-                    Some("org.freedesktop.login1"),
-                    "/org/freedesktop/login1",
-                    Some("org.freedesktop.login1.Manager"),
-                    "Inhibit",
-                    &(
-                        "handle-power-key:handle-suspend-key:handle-hibernate-key",
-                        "reprise",
-                        "the login screen asks before turning off",
-                        "block",
-                    ),
-                )
-                .await?;
-            reply.body().deserialize::<zbus::OwnedFd>()
+        zbus::block_on(async {
+            let conn = match zbus::Connection::system().await {
+                Ok(conn) => conn,
+                Err(e) => return log::info!("logind keeps the power keys: {e}"),
+            };
+            let what = "handle-power-key:handle-suspend-key:handle-hibernate-key";
+            let why = "the login screen asks before turning off";
+            let login1 = crate::power::login1(&conn).await;
+            let held = crate::power::hold(&login1, what, why, crate::power::DELAY_RETRY).await;
+            let _ = HELD.set(held);
         });
-        match taken {
-            Ok(fd) => {
-                let _ = HELD.set(fd.into());
-            }
-            Err(e) => log::info!("greeter: logind keeps the power keys: {e}"),
-        }
     });
 }
 
