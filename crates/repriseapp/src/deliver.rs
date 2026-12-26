@@ -408,11 +408,8 @@ impl Host {
             let size = bounded(s.fit.picked, s.fit.bounds);
             if s.fit.size != size {
                 resized = true;
-                s.fit.left = Some(s.fit.size);
                 s.fit.size = size;
-                s.buffers = [None, None];
-                s.pool = None;
-                s.dirty = true;
+                s.sized();
                 if fixed && let Some(w) = s.window.toplevel() {
                     let (w_, h_) = (size.0 as u32, size.1 as u32);
                     w.set_min_size(Some((w_, h_)));
