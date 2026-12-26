@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+pub use repriseconfine::helper::die_with_thread_by;
+
 const POLL: Duration = Duration::from_millis(20);
 /// For the pipes to reach their end after the kill, so output written just before is still read.
 const DRAIN: Duration = Duration::from_millis(250);
@@ -41,7 +43,7 @@ impl std::fmt::Display for Error {
     }
 }
 
-/// SIGKILL when the spawning thread or the process ends. A set-id program drops the signal at exec.
+/// [`die_with_thread_by`] SIGKILL.
 pub fn die_with_thread(cmd: &mut Command) {
     die_with_thread_by(cmd, libc::SIGKILL);
 }
@@ -54,24 +56,6 @@ pub fn keep_open(cmd: &mut Command, fd: std::os::fd::RawFd) {
         cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
             -1 => Err(std::io::Error::last_os_error()),
             _ => Ok(()),
-        });
-    }
-}
-
-/// [`die_with_thread`] by another signal.
-pub fn die_with_thread_by(cmd: &mut Command, signal: libc::c_int) {
-    let parent = std::process::id() as libc::pid_t;
-    // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
-    // exec. A parent gone before prctl leaves the child reparented, which getppid catches.
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, signal) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
         });
     }
 }
