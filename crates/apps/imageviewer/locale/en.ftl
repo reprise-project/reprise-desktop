@@ -131,6 +131,8 @@ title-about = About Image Viewer
 no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
 too-large = This picture is too large to show.
+# why has no full stop, as in "Access is denied".
+unread = Image Viewer can't read this picture: { $why }.
 # The shown picture's place in its folder; both are plain digits.
 position = { $at } of { $count }
 # Width and height in pixels, plain digits.
