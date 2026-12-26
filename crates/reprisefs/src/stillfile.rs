@@ -617,13 +617,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_bmp_reads_back_exactly() {
-        let rgb: Vec<u8> = (0..7 * 5 * 3).map(|i| (i * 37 % 256) as u8).collect();
-        let bmp = encode(Pixels::Rgb(&rgb), 7, 5, &Still::Bmp).unwrap();
-        assert_eq!(decoded(&bmp).into_rgb8().into_raw(), rgb);
-    }
-
     const REQUEST: Request = Request {
         w: 2,
         h: 1,

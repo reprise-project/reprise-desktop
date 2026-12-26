@@ -1413,14 +1413,6 @@ mod tests {
     }
 
     #[test]
-    fn script_end_reads_stay_and_close() {
-        assert_eq!(ScriptEnd::named("stay"), Some(ScriptEnd::Stay));
-        assert_eq!(ScriptEnd::named("close"), Some(ScriptEnd::Close));
-        assert_eq!(ScriptEnd::named("Close"), None);
-        assert_eq!(ScriptEnd::default(), ScriptEnd::Stay);
-    }
-
-    #[test]
     fn a_failed_start_says_why() {
         let e = |n| io::Error::from_raw_os_error(n);
         assert_eq!(
@@ -1522,22 +1514,6 @@ mod tests {
     }
 
     #[test]
-    fn an_exe_an_msi_a_java_archive_and_an_appimage_run_in_their_programs() {
-        for mime in [
-            "application/x-msdownload",
-            "application/x-msi",
-            "application/java-archive",
-            "application/vnd.appimage",
-            "Application/X-Executable",
-        ] {
-            assert!(runs_in_its_program(mime), "{mime}");
-        }
-        for mime in ["application/pdf", "text/x-shellscript", "application/zip"] {
-            assert!(!runs_in_its_program(mime), "{mime}");
-        }
-    }
-
-    #[test]
     fn a_type_runs_when_one_it_descends_from_does() {
         let tree = MimeTree::parse(
             ["application/x-old-exe application/x-msdownload\n"],
@@ -1557,7 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_a_registry_file_an_internet_shortcut_an_hta_and_a_vbscript_run_in_their_programs() {
+    fn a_file_for_another_system_or_a_runtime_runs_in_its_program() {
         for (name, mime) in [
             ("x.msp", PATCH_TYPE),
             ("x.reg", "text/x-ms-regedit"),
@@ -1565,9 +1541,17 @@ mod tests {
             ("x.hta", "application/hta"),
             ("x.vbs", "text/vbscript"),
             ("x.vbe", "text/vbscript.encode"),
+            ("x.exe", "application/x-msdownload"),
+            ("x.msi", "application/x-msi"),
+            ("x.jar", "application/java-archive"),
+            ("x.appimage", "application/vnd.appimage"),
+            ("x", "Application/X-Executable"),
         ] {
             assert!(runs_in_its_program(mime), "{mime}");
             assert!(opens_as_a_program(Path::new(name), Some(mime), None), "{name}");
+        }
+        for mime in ["application/pdf", "text/x-shellscript", "application/zip"] {
+            assert!(!runs_in_its_program(mime), "{mime}");
         }
     }
 

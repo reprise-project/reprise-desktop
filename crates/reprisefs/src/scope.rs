@@ -546,22 +546,13 @@ mod tests {
     }
 
     #[test]
-    fn launch_scopes_get_distinct_suffixes() {
-        assert_ne!(unit_suffix(), unit_suffix());
-    }
-
-    #[test]
-    fn two_processes_never_share_a_scope_suffix() {
-        assert_ne!(suffix(None, 0x1a, 0x5, 0x23), suffix(None, 0x1a2, 0x5, 0x3));
+    fn no_two_launches_share_a_scope_suffix() {
+        assert_ne!(unit_suffix(), unit_suffix(), "one process");
+        assert_ne!(suffix(None, 0x1a, 0x5, 0x23), suffix(None, 0x1a2, 0x5, 0x3), "two processes");
         assert_eq!(suffix(None, 0x1a, 0x5, 0x23), "1ax5x23");
-    }
-
-    #[test]
-    fn a_process_restarted_under_its_pid_never_reuses_a_scope_suffix() {
         let run = |start| (0..64).map(move |n| suffix(None, 0x1a, start, n));
         let first: std::collections::HashSet<_> = run(0x10).collect();
-        assert!(run(0x11).all(|s| !first.contains(&s)));
-        assert!(run(0x100).all(|s| !first.contains(&s)));
+        assert!(run(0x11).chain(run(0x100)).all(|s| !first.contains(&s)), "one pid, a later start");
         assert!(monotonic_us() > 0);
         let unit = format!("{}.scope", unit_name(&id("syncthing"), &unit_suffix()));
         assert!(is_app_scope(&unit, &id("syncthing")), "{unit}");

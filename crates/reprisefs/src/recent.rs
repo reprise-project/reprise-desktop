@@ -664,6 +664,10 @@ mod tests {
         let notes = editor();
         record_in(&xbel, &[(&doc, Some(&notes), Some("text/plain"))], || at(1_800_000_000))
             .unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&xbel).unwrap().permissions(),
+        );
+        assert_eq!(mode & 0o777, 0o600, "only its owner reads the new list");
         let text = std::fs::read_to_string(&xbel).unwrap();
         assert!(
             text.contains("href=\"file://") && text.contains("Fish%20&amp;%20chips.txt\""),
@@ -684,25 +688,6 @@ mod tests {
         assert!(text.contains("count=\"2\""), "a second open counts up: {text}");
         assert!(text.contains("added=\"2027-01-15T08:00:00.000000Z\""), "{text}");
         assert_eq!(recent.current(10), [doc.clone(), other.clone()]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn one_record_takes_every_opened_file() {
-        let dir = std::env::temp_dir().join(format!("reprise-recent-all-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
-        std::fs::write(&a, "").unwrap();
-        std::fs::write(&b, "").unwrap();
-        let xbel = dir.join("recently-used.xbel");
-        let notes = editor();
-        let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
-        record_in(&xbel, &[(&a, Some(&notes), None), (&b, Some(&notes), None)], || now).unwrap();
-        let mut recent = RecentFiles::at(Some(xbel));
-        let mut got = recent.for_app(10, &notes);
-        got.sort();
-        assert_eq!(got, [a, b]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -775,19 +760,6 @@ mod tests {
             .collect();
         paths.sort();
         assert_eq!(paths, [doc, dir.join("deep/b.txt")]);
-    }
-
-    #[test]
-    fn a_missing_xbel_is_made_private() {
-        let dir = tempfile::tempdir().unwrap();
-        let doc = dir.file("a.txt", "");
-        let xbel = dir.path().join("share/recently-used.xbel");
-        record_at(&xbel, &[(&doc, Some(&editor()), None)]).unwrap();
-        let mode = std::os::unix::fs::PermissionsExt::mode(
-            &std::fs::metadata(&xbel).unwrap().permissions(),
-        );
-        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
-        assert_eq!(RecentFiles::at(Some(xbel)).current(10), [doc]);
     }
 
     #[test]

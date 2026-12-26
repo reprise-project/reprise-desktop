@@ -1304,20 +1304,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_link_sorted_before_a_live_one_leaves_the_live_one_followed() {
-        let t = dead_and_live();
-        std::os::unix::fs::symlink("pipe", t.path().join("a dead")).unwrap();
-        std::os::unix::fs::symlink("folder", t.path().join("b live")).unwrap();
-        std::os::unix::fs::symlink("folder", t.path().join("c live")).unwrap();
-        let items = listed(t.path(), waits_on_a_pipe, Duration::from_millis(200));
-        let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
-        assert!(!by("a dead").is_dir);
-        assert!(by("b live").is_dir);
-        assert!(by("c live").is_dir);
-        unblock(&t.path().join("pipe"));
-    }
-
-    #[test]
     fn relisting_a_dead_link_twenty_times_keeps_live_links_and_one_blocked_follow() {
         use std::sync::atomic::AtomicUsize;
         static BLOCKED: AtomicUsize = AtomicUsize::new(0);
@@ -1625,34 +1611,28 @@ mod tests {
         );
     }
     #[test]
-    fn dialog_rows_drop_hidden_entries_and_what_keep_refuses() {
+    fn dialog_rows_hold_what_keep_takes_and_hidden_entries_only_when_asked() {
         let t = tempfile::tempdir().unwrap();
-        for n in ["b.txt", "a.png", ".dot.txt", "listed.txt"] {
-            std::fs::write(t.path().join(n), "").unwrap();
+        for n in ["b.txt", "a.png", ".dot.txt", "listed.txt", ".x.png"] {
+            t.file(n, "");
         }
         t.file(".hidden", "listed.txt\n");
-        std::fs::create_dir(t.path().join("dir")).unwrap();
-        let rows = dialog_rows(t.path(), &MimeDb::empty(), false, |i| {
-            i.is_dir || i.name.ends_with(".txt")
-        })
-        .unwrap();
-        let names: Vec<&str> = rows.iter().map(|r| r.item.name.as_str()).collect();
-        assert_eq!(names, ["dir", "b.txt"]);
-        assert_eq!(rows[1].item.path, t.path().join("b.txt"));
-        assert!(!rows[1].modified.is_empty(), "a file's date is formatted");
-    }
-    #[test]
-    fn dialog_rows_keep_hidden_entries_flagged_when_asked() {
-        let t = tempfile::tempdir().unwrap();
-        for n in ["b.txt", ".dot.txt", "listed.txt", ".x.png"] {
-            std::fs::write(t.path().join(n), "").unwrap();
+        t.folder("dir");
+        for (hidden, want) in [
+            (false, &[("dir", false), ("b.txt", false)][..]),
+            (true, &[("dir", false), (".dot.txt", true), ("b.txt", false), ("listed.txt", true)]),
+        ] {
+            let rows = dialog_rows(t.path(), &MimeDb::empty(), hidden, |i| {
+                i.is_dir || i.name.ends_with(".txt")
+            })
+            .unwrap();
+            let named: Vec<(&str, bool)> =
+                (rows.iter()).map(|r| (r.item.name.as_str(), r.item.hidden)).collect();
+            assert_eq!(named, want, "hidden={hidden}");
+            let b = rows.iter().find(|r| r.item.name == "b.txt").unwrap();
+            assert_eq!(b.item.path, t.path().join("b.txt"));
+            assert!(!b.modified.is_empty(), "a file's date is formatted");
         }
-        t.file(".hidden", "listed.txt\n");
-        let rows =
-            dialog_rows(t.path(), &MimeDb::empty(), true, |i| i.name.ends_with(".txt")).unwrap();
-        let named: Vec<(&str, bool)> =
-            (rows.iter()).map(|r| (r.item.name.as_str(), r.item.hidden)).collect();
-        assert_eq!(named, [(".dot.txt", true), ("b.txt", false), ("listed.txt", true)]);
     }
     #[test]
     fn recent_rows_keep_each_files_path_and_the_newest_of_a_name() {

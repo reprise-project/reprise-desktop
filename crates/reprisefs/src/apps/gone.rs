@@ -251,11 +251,9 @@ mod tests {
         std::fs::remove_file(&icon).unwrap();
         crate::apps::write_launcher(&icon, &text("Zilla (FTP)", "zilla")).unwrap();
         let found = Copies::among(&installed, Some(&quick), Some(&desktop)).unwrap();
-        if crate::apps::read_trusted(&icon).is_some() {
-            assert_eq!(found.files, [button.clone(), icon.clone()]);
-        }
+        assert_eq!(found.files, [button.clone(), icon.clone()]);
         found.delete();
-        assert!(!button.exists());
+        assert!(!button.exists() && !icon.exists());
         assert!(quick.join("ftp.desktop").exists() && installed.exists());
     }
 }

@@ -241,7 +241,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     fn os(s: &str) -> &OsStr {
         OsStr::new(s)
@@ -279,10 +279,10 @@ mod tests {
         let file = t.file(FILE, "zeta\n\nalpha\nmid\n");
         edit(t.path(), &[os("new"), os("alpha"), os("new")], &[os("mid")]).unwrap();
         assert_eq!(read(t.path()), "zeta\n\nalpha\nnew\n");
-        let before = std::fs::metadata(&file).unwrap().modified().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        let ino = || std::fs::metadata(&file).unwrap().ino();
+        let before = ino();
         edit(t.path(), &[os("zeta")], &[os("gone")]).unwrap();
-        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before);
+        assert_eq!(ino(), before, "nothing to write");
         edit(t.path(), &[os("a\nb")], &[]).unwrap();
         assert_eq!(read(t.path()), "zeta\n\nalpha\nnew\n", "a name with a newline");
         let names: Vec<_> = std::fs::read_dir(t.path()).unwrap().flatten().collect();

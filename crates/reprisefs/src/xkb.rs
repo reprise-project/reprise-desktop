@@ -293,10 +293,10 @@ mod tests {
 
     #[test]
     fn the_installed_registry_knows_us_and_hu() {
-        let reg = load();
-        if reg.is_empty() {
-            return;
+        if !registry_path().exists() {
+            return reprisebus::testbus::skipped("no keyboard registry is installed");
         }
+        let reg = load();
         assert_eq!(describe(&reg, "us", "").short, "EN");
         assert_eq!(describe(&reg, "hu", "").description, "Hungarian");
     }

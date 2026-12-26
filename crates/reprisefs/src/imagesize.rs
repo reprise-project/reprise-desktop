@@ -532,22 +532,11 @@ mod tests {
     }
 
     #[test]
-    fn an_avif_states_its_primary_items_size() {
-        assert_eq!(dimensions(&avif_head(4032, 3024)), Some((4032, 3024)));
-        let head = avif_head(800, 600);
-        assert_eq!(dimensions(&head[..40]), None, "cut short before its ispe");
-        assert_eq!(
-            dimensions(&avif_with(800, 600, &[], false)),
-            None,
-            "no ipma, no ispe for the primary item"
-        );
-    }
-
-    #[test]
     fn an_avif_states_its_size_turned_by_its_irot() {
         let irot = |q: u8| heif_box(b"irot", &[q]);
         let imir = |m: u8| heif_box(b"imir", &[m]);
         let cases = [
+            (vec![], (800, 600)),
             (vec![irot(0)], (800, 600)),
             (vec![irot(1)], (600, 800)),
             (vec![irot(2)], (800, 600)),
@@ -565,6 +554,9 @@ mod tests {
             None,
             "an irot without its angle"
         );
+        assert_eq!(dimensions(&avif_head(800, 600)[..40]), None, "cut short before its ispe");
+        let no_ipma = avif_with(800, 600, &[], false);
+        assert_eq!(dimensions(&no_ipma), None, "no ispe for the primary item");
     }
 
     /// Every cut and every byte of `head` set to 0, 0xff and flipped at its top bit.
@@ -829,11 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn a_png_states_its_size_in_ihdr() {
-        assert_eq!(dimensions(&png_head(800, 600)), Some((800, 600)));
-    }
-
-    #[test]
     fn a_jpeg_is_scanned_past_its_app_segments_to_the_frame() {
         assert_eq!(dimensions(&jpeg_head(0xc0, 40, 800, 600)), Some((800, 600)));
         // A progressive frame, behind a full-size 64 KiB Exif segment.
@@ -869,13 +856,6 @@ mod tests {
         assert_eq!(held(&scan(even, 3)), Some(2 * 3 * 128), "every part at full size");
         assert_eq!(held(&png_head(16_384, 16_384)), Some(0), "no JPEG");
         assert_eq!(held(&[0xff, 0xd8, 0xff, 0xda, 0, 8]), None, "no frame header");
-    }
-
-    #[test]
-    fn a_jpeg_without_a_frame_before_its_scan_has_no_size() {
-        let mut v = vec![0xff, 0xd8, 0xff, 0xc4, 0x00, 0x04, 0, 0];
-        v.extend([0xff, 0xda, 0x00, 0x08]);
-        assert_eq!(dimensions(&v), None);
     }
 
     #[test]
@@ -967,7 +947,7 @@ mod tests {
 
     #[test]
     fn a_cut_short_or_foreign_head_has_no_size() {
-        let cases: [Vec<u8>; 7] = [
+        let cases: [Vec<u8>; 8] = [
             Vec::new(),
             png_head(800, 600)[..20].to_vec(),
             // The frame header lies past the end of what was read.
@@ -976,6 +956,8 @@ mod tests {
             b"GIF89a\x40".to_vec(),
             b"not an image at all, only some text".to_vec(),
             png_head(0, 600),
+            // The scan comes before any frame.
+            [&[0xff, 0xd8, 0xff, 0xc4, 0, 4, 0, 0][..], &[0xff, 0xda, 0, 8]].concat(),
         ];
         for head in cases {
             assert_eq!(dimensions(&head), None, "{head:?}");

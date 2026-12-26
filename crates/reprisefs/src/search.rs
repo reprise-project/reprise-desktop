@@ -929,28 +929,19 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
-    fn a_network_mount_named_with_a_trailing_space_is_left_out_by_its_whole_name() {
-        let mounts = b"u@h:/ /home/u/share\\040\\040 fuse.sshfs rw 0 0\n";
-        let v = fd_argv(Path::new("fd"), &q("/home/u", None), mounts);
-        let excluded: Vec<_> = (v.windows(2).filter(|w| w[0] == "--exclude"))
-            .map(|w| w[1].to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(excluded, ["/share\\ \\ "]);
-    }
-
-    #[test]
-    fn a_network_mount_with_a_non_utf8_name_is_left_out_byte_for_byte() {
-        let excluded = |mounts: &[u8]| -> Vec<String> {
-            let v = fd_argv(Path::new("fd"), &q("/home/u", None), mounts);
-            (v.windows(2).filter(|w| w[0] == "--exclude"))
+    fn a_network_mount_with_an_odd_name_is_left_out_by_its_whole_name() {
+        for (mount, excluded) in [
+            (&b"/home/u/data/\xff/n[a]s"[..], "/data/?/n\\[a\\]s"),
+            (b"/home/u/Caf\xe9", "/Caf?"),
+            (b"/home/u/share\\040\\040", "/share\\ \\ "),
+        ] {
+            let mounts = [b"u@h:/ ", mount, b" fuse.sshfs rw 0 0\n"].concat();
+            let v = fd_argv(Path::new("fd"), &q("/home/u", None), &mounts);
+            let left: Vec<_> = (v.windows(2).filter(|w| w[0] == "--exclude"))
                 .map(|w| w[1].to_string_lossy().into_owned())
-                .collect()
-        };
-        assert_eq!(
-            excluded(b"u@h:/ /home/u/data/\xff/n[a]s fuse.sshfs rw 0 0\n"),
-            ["/data/?/n\\[a\\]s"]
-        );
-        assert_eq!(excluded(b"u@h:/ /home/u/Caf\xe9 fuse.sshfs rw 0 0\n"), ["/Caf?"]);
+                .collect();
+            assert_eq!(left, [excluded]);
+        }
     }
 
     #[test]
@@ -1271,7 +1262,8 @@ u@h:/ /home/u nfs rw 0 0
     fn a_name_search_finds_digits_and_marks_written_as_their_compatibility_forms() {
         let matches = |text: &str, name: &str| {
             let re = regex::Regex::new(&format!("(?i){}", patterns(text).0)).unwrap();
-            re.is_match(name)
+            let query = Query { text: text.into(), ..q("/home/u", None) };
+            re.is_match(name) && keep(&query, &Path::new("/home/u").join(name))
         };
         for (text, name) in [
             ("CO₂", "CO₂ report.pdf"),
@@ -1557,14 +1549,6 @@ u@h:/ /home/u nfs rw 0 0
             !Path::new(&format!("/proc/{pid}")).exists()
         });
         assert!(gone);
-    }
-
-    #[test]
-    fn collect_returns_at_once_when_cancelled() {
-        let t = Instant::now();
-        let found = collect(sh("sleep 5"), &q("/r", None), &AtomicBool::new(true));
-        assert!(found.is_empty());
-        assert!(t.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

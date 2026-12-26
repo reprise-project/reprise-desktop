@@ -146,33 +146,29 @@ fn a_profile_without_a_vcgt_has_no_curves_and_input_profiles_are_not_displays() 
 
 #[test]
 fn broken_profiles_are_refused() {
-    let good = profile(2, b"mntr", &[(b"vcgt", table(3, 2, &[0; 6]))]);
-    let mut b = good.clone();
-    b[36] = b'x';
-    assert!(parse(&b).is_err(), "no acsp");
-    let mut b = good.clone();
-    b[8] = 3;
-    assert!(parse(&b).is_err(), "version 3");
-    let mut b = good.clone();
-    b[HEADER..HEADER + 4].copy_from_slice(&(MAX_TAGS + 1).to_be_bytes());
-    assert!(parse(&b).is_err(), "too many tags");
-    assert!(parse(&good[..good.len() - 1]).is_err(), "table cut short");
-    assert!(parse(&good[..100]).is_err(), "header cut short");
-    let odd = profile(2, b"mntr", &[(b"vcgt", table(2, 2, &[0; 4]))]);
-    assert!(parse(&odd).is_err(), "two channels");
-    let wide = profile(2, b"mntr", &[(b"vcgt", table(3, 4, &[0; 6]))]);
-    assert!(parse(&wide).is_err(), "four-byte entries");
+    let vcgt = |table: Vec<u8>| profile(2, b"mntr", &[(b"vcgt", table)]);
+    let good = vcgt(table(3, 2, &[0; 6]));
+    assert!(parse(&good).is_ok());
+    let with = |at: usize, bytes: &[u8]| {
+        let mut b = good.clone();
+        b[at..at + bytes.len()].copy_from_slice(bytes);
+        b
+    };
     let mut huge = table(3, 2, &[0; 6]);
     huge.resize(MAX_VCGT as usize + 1, 0);
-    assert!(parse(&profile(2, b"mntr", &[(b"vcgt", huge)])).is_err());
-}
-
-#[test]
-fn a_tag_past_the_profiles_end_is_refused() {
-    let mut b = profile(2, b"mntr", &[(b"vcgt", table(3, 2, &[0; 6]))]);
-    let entry = HEADER + 4;
-    b[entry + 8..entry + 12].copy_from_slice(&u32::MAX.to_be_bytes());
-    assert!(parse(&b).is_err());
+    for (what, bytes) in [
+        ("no acsp", with(36, b"x")),
+        ("version 3", with(8, &[3])),
+        ("too many tags", with(HEADER, &(MAX_TAGS + 1).to_be_bytes())),
+        ("a tag past the end", with(HEADER + 12, &u32::MAX.to_be_bytes())),
+        ("table cut short", good[..good.len() - 1].to_vec()),
+        ("header cut short", good[..100].to_vec()),
+        ("two channels", vcgt(table(2, 2, &[0; 4]))),
+        ("four-byte entries", vcgt(table(3, 4, &[0; 6]))),
+        ("a table past its most", vcgt(huge)),
+    ] {
+        assert!(parse(&bytes).is_err(), "{what}");
+    }
 }
 
 #[test]

@@ -782,10 +782,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_link_is_read_before_a_uri_list_and_plain_text_is_refused() {
-        assert_eq!(pick_mime(&["text/plain", URI_LIST, MOZ_URL, HTML]), Some(MOZ_URL));
-        assert_eq!(pick_mime(&["text/plain", MOZ_URL]), Some(MOZ_URL));
-        assert_eq!(pick_mime(&["text/plain", URI_LIST]), Some(URI_LIST));
-        assert_eq!(pick_mime(&["text/plain;charset=utf-8", "UTF8_STRING"]), None);
+        for (offered, picked, what) in [
+            (&["text/plain", URI_LIST, MOZ_URL, HTML][..], Some(MOZ_URL), "a page's link"),
+            (&[MOZ_URL, "text/x-moz-url-data", URI_LIST, HTML], Some(MOZ_URL), "a page's link"),
+            (&["text/plain", MOZ_URL], Some(MOZ_URL), "a link alone"),
+            (&["text/plain", URI_LIST], Some(URI_LIST), "files"),
+            (&[URI_LIST, MOZ_URL, "text/plain"], Some(URI_LIST), "no markup: files from a browser"),
+            (&["text/plain;charset=utf-8", "UTF8_STRING"], None, "text"),
+        ] {
+            assert_eq!(pick_mime(offered), picked, "{what}: {offered:?}");
+        }
         assert!(is_link_mime(MOZ_URL) && !is_link_mime(URI_LIST));
     }
 
@@ -797,15 +803,6 @@ pub(crate) mod tests {
         assert_eq!(bytes, encode_files(&paths, URI_LIST).unwrap());
         assert_eq!(decode(BIN_FILES, &bytes), [Dropped::File(paths[0].clone())]);
         assert!(names_files(&[BIN_FILES]), "held to the sandbox rules");
-    }
-
-    #[test]
-    fn a_uri_list_with_a_moz_url_but_no_markup_is_a_file_drag() {
-        assert_eq!(pick_mime(&[URI_LIST, MOZ_URL, "text/plain"]), Some(URI_LIST));
-        assert_eq!(
-            pick_mime(&[MOZ_URL, "text/x-moz-url-data", URI_LIST, HTML, "text/plain"]),
-            Some(MOZ_URL)
-        );
     }
 
     #[test]

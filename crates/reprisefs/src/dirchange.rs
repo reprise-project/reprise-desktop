@@ -254,6 +254,7 @@ fn watch(
 mod tests {
     use super::*;
     use reprisebus::testbus::{CEILING, until};
+    use reprisebus::testsession::TestDir as _;
     use std::sync::mpsc;
 
     /// Waits until an inotify watch of this process is on `dir`.
@@ -273,20 +274,12 @@ mod tests {
     #[test]
     fn a_file_made_in_a_watched_directory_ends_the_wait() {
         let dir = tempfile::tempdir().unwrap();
-        let sub = dir.path().join("48x48/apps");
-        std::fs::create_dir_all(&sub).unwrap();
+        let sub = dir.folder("48x48/apps");
         let dirs = vec![dir.path().to_path_buf(), sub.clone()];
         let (stop, stopped) = stop().unwrap();
         let waiting = std::thread::spawn(move || wait(&dirs, Duration::from_millis(50), &stopped));
-        // The watches go in after the thread starts: write, slower than the settle, until the
-        // wait sees one.
-        for i in 0..50 {
-            std::fs::write(sub.join(format!("{i}.png")), b"").unwrap();
-            std::thread::sleep(Duration::from_millis(200));
-            if waiting.is_finished() {
-                break;
-            }
-        }
+        armed(&sub);
+        sub.file("a.png", "");
         assert_eq!(waiting.join().unwrap().unwrap(), Woke::Changed);
         drop(stop);
     }
@@ -364,8 +357,7 @@ mod tests {
         std::thread::spawn(move || {
             tx.send(wait(&dirs, Duration::from_millis(50), &stopped).unwrap())
         });
-        // Give the thread time to watch; whichever step it watches from, only the last counts.
-        std::thread::sleep(Duration::from_millis(200));
+        armed(home.path());
         std::fs::write(home.path().join("notes.txt"), b"").unwrap();
         std::fs::create_dir(home.path().join(".cache")).unwrap();
         std::fs::create_dir_all(home.path().join(".local/share/applications")).unwrap();

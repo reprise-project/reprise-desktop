@@ -409,6 +409,7 @@ pub fn icon_names(apps: &[crate::apps::AppEntry], has: impl Fn(&str) -> bool) ->
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::MetadataExt;
 
     fn at(path: &Path) -> Option<Launcher> {
         let db = crate::apps::MimeDb::empty();
@@ -546,9 +547,10 @@ Exec=firefox --new-window %u
         assert!(text.contains("Comment[de]=Im Internet surfen\n"));
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o750);
-        let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let ino = || std::fs::metadata(&path).unwrap().ino();
+        let before = ino();
         write_keys(&path, &[(Key::Path, "/srv")]).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), before);
+        assert_eq!(ino(), before, "nothing to write");
         assert_eq!(
             std::fs::read_dir(dir.path()).unwrap().count(),
             1,

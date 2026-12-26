@@ -460,14 +460,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_peer_gets_it_all() {
-        let (read, write) = pipe();
-        let big: Arc<[u8]> = vec![b'y'; 1 << 20].into();
-        write_detached(write, big.clone());
-        assert_eq!(read_all(read), &big[..]);
-    }
-
-    #[test]
     fn seventeen_stalled_readers_hold_back_neither_the_last_nor_another() {
         let big: Arc<[u8]> = vec![b'z'; 1 << 20].into();
         let stalled: Vec<OwnedFd> = (0..17)
@@ -479,7 +471,7 @@ mod tests {
             .collect();
         let (other, write) = pipe();
         write_detached(write, big.clone());
-        assert_eq!(read_all(other).len(), big.len());
+        assert!(read_all(other) == big[..]);
         let last = stalled.into_iter().last().unwrap();
         assert_eq!(read_all(last).len(), big.len());
     }
@@ -506,55 +498,26 @@ mod tests {
         assert_eq!(read_all(read), b"again");
     }
 
-    #[test]
-    fn past_the_job_cap_the_oldest_readers_are_closed() {
-        let start = Instant::now();
-        let mut reads = Vec::new();
-        let mut jobs: Vec<Job> = (0..MAX_JOBS + 10)
-            .map(|i| {
-                let (read, write) = pipe();
-                reads.push(read);
-                Job {
-                    fd: write,
-                    bytes: b"x"[..].into(),
-                    sent: 0,
-                    deadline: start + Duration::from_millis(i as u64),
-                }
-            })
-            .collect();
-        jobs.swap(0, MAX_JOBS + 9);
-        cap_jobs(&mut jobs);
-        assert_eq!(jobs.len(), MAX_JOBS);
-        let oldest = start + Duration::from_millis(10);
-        assert!(
-            jobs.iter().all(|j| j.deadline >= oldest),
-            "the 10 earliest deadlines are the ones closed"
-        );
-        for read in reads.drain(..10) {
-            assert_eq!(read_all(read), b"", "a closed reader sees EOF");
-        }
-        cap_jobs(&mut jobs);
-        assert_eq!(jobs.len(), MAX_JOBS, "under the cap nothing more is closed");
-    }
-
     /// Whether `read`'s writer closed within `wait`, data still unread or not.
     fn hung_up(read: &OwnedFd, wait: Duration) -> bool {
         reprisebus::ready(read, 0, Some(wait)).unwrap() & libc::POLLHUP != 0
     }
 
     #[test]
-    fn the_writer_closes_the_oldest_readers_past_the_job_cap() {
+    fn the_writer_closes_the_readers_with_the_earliest_deadlines_past_the_job_cap() {
         let big: Arc<[u8]> = vec![b'c'; 1 << 20].into();
-        // A deadline earlier than the other tests' keeps their readers out of the cut.
+        // Not the first ones to come. Every deadline is earlier than the other tests', which keeps
+        // their readers out of the cut.
+        let earliest = |i: usize| i < 20 && i % 2 == 1;
         let reads: Vec<OwnedFd> = (0..MAX_JOBS + 10)
-            .map(|_| {
+            .map(|i| {
                 let (read, write) = pipe();
-                submit(write, big.clone(), Duration::from_secs(20));
+                submit(write, big.clone(), Duration::from_secs(if earliest(i) { 15 } else { 20 }));
                 read
             })
             .collect();
-        for (i, read) in reads[..10].iter().enumerate() {
-            assert!(hung_up(read, Duration::from_secs(1)), "reader {i} of the 10 oldest is closed");
+        for i in (0..20).filter(|&i| earliest(i)) {
+            assert!(hung_up(&reads[i], Duration::from_secs(1)), "reader {i} is closed");
         }
         assert!(!hung_up(reads.last().unwrap(), Duration::ZERO), "the newest reader stays open");
     }

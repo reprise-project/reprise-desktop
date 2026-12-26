@@ -644,6 +644,14 @@ pub(crate) mod tests {
         proc_showing(&[("root/.flatpak-info", "[Application]\nname=x\n")])
     }
 
+    #[test]
+    fn the_app_is_named_in_the_application_group() {
+        let info =
+            "[Application]\nname=org.example.Sync\nruntime=runtime/x\n\n[Instance]\nname=other\n";
+        assert_eq!(app_of_flatpak_info(info).as_deref(), Some("org.example.Sync"));
+        assert_eq!(app_of_flatpak_info("[Instance]\nname=x\n"), None);
+    }
+
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
 
     /// A `proc` folder where this process runs and shows `files`: paths under `/proc/<pid>`, texts.

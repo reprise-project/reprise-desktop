@@ -408,6 +408,8 @@ mod tests {
 
     #[test]
     fn a_monitors_volumes_list_as_devices_named_and_iconed_by_it() {
+        let mut locked = volume("Pixel 7", "phone", "mtp://P/", "f");
+        locked.6 = false;
         let got = devices(vec![
             volume(
                 "\u{202e}Pixel 7\n",
@@ -416,6 +418,8 @@ mod tests {
                 "b",
             ),
             volume("\u{200f}", "phone", "mtp://Nameless/", "d"),
+            volume("", "phone", "mtp://Q/", "e"),
+            locked,
             volume("Canon EOS 250D", "camera-photo", "gphoto2://%5Busb%3A001%2C005%5D/", "a"),
             volume("Some Disk", "drive-harddisk", "file:///run/media/u/X", "c"),
         ]);
@@ -436,13 +440,6 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn a_volume_that_cannot_mount_or_has_no_name_is_left_out() {
-        let mut locked = volume("Pixel 7", "phone", "mtp://P/", "");
-        locked.6 = false;
-        assert!(devices(vec![locked, volume("", "phone", "mtp://Q/", "")]).is_empty());
     }
 
     #[test]
