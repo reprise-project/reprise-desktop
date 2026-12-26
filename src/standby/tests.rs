@@ -37,13 +37,13 @@ fn turning_remote_desktop_on_with_no_monitor_adds_the_standby_and_off_removes_it
     assert!(crate::backend::is_virtual(&o));
     assert_eq!(o.current_mode().map(|m| m.size), Some((1920, 1080).into()));
     assert_eq!(h.state.layout_box(Some(&o)).x, 0);
-    assert!(!h.state.bars.is_empty(), "the standby has a taskbar");
+    assert!(!h.state.bars.is_empty());
     rdp_changed(&mut h.state, true);
     h.dispatch();
     assert_eq!(h.state.scene.outputs(), [o], "told again, it stays");
     rdp_changed(&mut h.state, false);
     h.dispatch();
-    assert!(names(&h).is_empty(), "no output once Remote Desktop is off");
+    assert!(names(&h).is_empty());
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn a_monitor_coming_in_replaces_the_standby_and_windows_keep_their_place() {
     h.state.move_to(t.id, 640, 360);
     let before = h.state.win(t.id).unwrap().frame_rect();
     h.output("DP-1", 1920, 1080);
-    assert_eq!(names(&h), ["DP-1"], "the monitor alone, no standby beside it");
+    assert_eq!(names(&h), ["DP-1"]);
     let after = h.state.win(t.id).unwrap().frame_rect();
     assert_eq!((after.x, after.y), (before.x, before.y));
     let dp = h.state.scene.outputs()[0].clone();

@@ -457,8 +457,8 @@ mod tests {
         );
         crate::animclock::pass(u64::from(SLIDE_MS) / 2);
         crate::animclock::step(&mut h.state, crate::animclock::now());
-        assert!(!h.state.anim_clock.running(Anim::TrayReveal), "the run settles at its end");
-        assert_eq!(drawn(&h), full, "the bar draws the whole run at its end");
+        assert!(!h.state.anim_clock.running(Anim::TrayReveal));
+        assert_eq!(drawn(&h), full);
         crate::backend::take_asks();
         crate::animclock::step(&mut h.state, crate::animclock::now());
         assert_eq!(crate::backend::take_asks(), []);
@@ -478,7 +478,7 @@ mod tests {
         assert!(x2 < x, "the run is open already");
         h.click(x2, y);
         assert!(!open(&h, tree));
-        assert_eq!(reveal(&h).x(now), 0, "shut at once");
+        assert_eq!(reveal(&h).x(now), 0);
     }
 
     #[test]
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(look(&h, tree), (true, true), "back on: held again");
         h.pointer_to(x, y - 200.0);
         h.button(LEFT, false);
-        assert!(!open(&h, tree), "a release off the arrow opens nothing");
+        assert!(!open(&h, tree));
         h.click(x, y);
         h.button(LEFT, true);
         h.run_for(u64::from(SLIDE_MS) + 50);
@@ -558,7 +558,7 @@ mod tests {
         assert!(open(&h, tree), "the pointer on the area holds the run");
         h.pointer_to(x, y - 200.0);
         h.run_for(IDLE_MS + 100);
-        assert!(!open(&h, tree), "the idle time shut it");
+        assert!(!open(&h, tree));
         assert!(!armed(&h, tree));
     }
 

@@ -603,7 +603,7 @@ mod tests {
         let s = (64, 36);
         assert_eq!(draw_wanted(&mut d, &[s, s]), [s], "one render for both");
         assert_eq!(d.pictures.len(), 1);
-        assert!(d.want(&[s, s]).is_empty(), "nothing drawn again");
+        assert!(d.want(&[s, s]).is_empty());
     }
 
     #[test]
@@ -634,7 +634,7 @@ mod tests {
         let s = (16, 9);
         draw_wanted(&mut d, &[s]);
         d.release();
-        assert!(d.get(s).is_none(), "its pixels are let go");
+        assert!(d.get(s).is_none());
         assert!(d.has(s) && d.drew_any());
         assert!(d.want(&[s]).is_empty(), "a refit does not draw it again by itself");
         assert!(d.redraw(s), "a fit that needs its pixels draws it again");

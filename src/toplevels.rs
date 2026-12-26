@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(h.state.toplevels.refreshes, 0);
         h.state.set_maximized(t.id, true);
         h.dispatch();
-        assert_eq!(h.state.toplevels.refreshes, 1, "a maximize refreshes once");
+        assert_eq!(h.state.toplevels.refreshes, 1);
         assert_eq!(
             h.state.toplevels.wlr.windows[&t.id].shown.states,
             vec![S::Maximized as u32, S::Activated as u32]
@@ -586,7 +586,7 @@ mod tests {
         h.state.toplevels.refreshes = 0;
         h.state.set_maximized(t.id, false);
         h.dispatch();
-        assert_eq!(h.state.toplevels.refreshes, 0, "nothing to refresh");
+        assert_eq!(h.state.toplevels.refreshes, 0);
         let mut again = h.connect();
         let _manager = again.watch_toplevels();
         h.roundtrip(&mut again);

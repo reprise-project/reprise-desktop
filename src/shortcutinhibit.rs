@@ -438,7 +438,7 @@ mod tests {
         assert!(!r.h.state.key_input.inhibit.active(), "the new window's");
         r.a.destroy(second);
         r.h.roundtrip(&mut r.a);
-        assert_eq!(r.h.state.focused, Some(r.game.id), "back to the game");
+        assert_eq!(r.h.state.focused, Some(r.game.id));
         assert!(!r.h.state.key_input.inhibit.active(), "the game's again");
     }
 
@@ -473,11 +473,11 @@ mod tests {
         r.h.state.pressed_into(None);
         let mut agent = r.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = r.h.map_toplevel(&mut agent, "reprise.polkit", 300, 150);
-        assert_eq!(r.h.state.focused, Some(prompt.id), "the prompt");
+        assert_eq!(r.h.state.focused, Some(prompt.id));
         agent.destroy(prompt);
         r.h.roundtrip(&mut agent);
         r.h.roundtrip(&mut r.a);
-        assert_eq!(r.h.state.focused, Some(r.game.id), "back to the game");
+        assert_eq!(r.h.state.focused, Some(r.game.id));
         assert!(!r.h.state.key_input.inhibit.active(), "the game's again");
     }
 
@@ -507,12 +507,12 @@ mod tests {
         let mut r = released();
         let mut agent = r.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = r.h.map_toplevel(&mut agent, "reprise.polkit", 300, 150);
-        assert_eq!(r.h.state.focused, Some(prompt.id), "the prompt");
+        assert_eq!(r.h.state.focused, Some(prompt.id));
         press_chord(&mut r.h, &[KEY_A]);
         agent.destroy(prompt);
         r.h.roundtrip(&mut agent);
         r.h.roundtrip(&mut r.a);
-        assert_eq!(r.h.state.focused, Some(r.game.id), "back to the game");
+        assert_eq!(r.h.state.focused, Some(r.game.id));
         assert!(!r.h.state.key_input.inhibit.active(), "no input since");
         press_chord(&mut r.h, &[KEY_A]);
         assert!(r.h.state.key_input.inhibit.active(), "a key into the game");
@@ -532,7 +532,7 @@ mod tests {
         r.h.roundtrip(&mut locker);
         r.h.roundtrip(&mut r.a);
         assert!(!r.h.state.desktop_locked());
-        assert_eq!(r.h.state.focused, Some(r.game.id), "back to the game");
+        assert_eq!(r.h.state.focused, Some(r.game.id));
         press_chord(&mut r.h, &[KEY_A]);
         assert!(!r.h.state.key_input.inhibit.active(), "a key into the game after the lock");
     }

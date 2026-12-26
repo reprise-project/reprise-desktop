@@ -49,12 +49,9 @@ mod tests {
         drop(renderer);
         assert!(display.upgrade().is_some());
         let again = super::renderer();
-        assert!(
-            Arc::ptr_eq(
-                &display.upgrade().unwrap(),
-                &again.egl_context().display().get_display_handle()
-            ),
-            "the second renderer is on the same display"
-        );
+        assert!(Arc::ptr_eq(
+            &display.upgrade().unwrap(),
+            &again.egl_context().display().get_display_handle()
+        ));
     }
 }

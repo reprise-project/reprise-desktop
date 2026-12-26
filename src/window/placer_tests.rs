@@ -306,7 +306,7 @@ fn a_client_with_a_minimum_above_the_room_keeps_its_buttons_on_and_regrows() {
     let v2 = output(&h, "V-2");
     let (b, area) = (h.state.layout_box(Some(&v2)), h.state.usable_area(Some(&v2)));
     let r = frame(&h, t);
-    assert_eq!((r.right(), r.y), (area.right(), area.y), "its right and top edges meet the room's");
+    assert_eq!((r.right(), r.y), (area.right(), area.y));
     let (x, y) = buttons(&h, t);
     assert!(b.contains(x, y), "its buttons ({x}, {y}) are on V-2 {b:?}");
     reload(&mut h, &mut c, &v2_scale("1.5"));
@@ -327,7 +327,7 @@ fn a_client_that_takes_more_than_it_is_asked_hears_the_ask_once() {
         h.state.refit_maximized();
         h.roundtrip(&mut c);
     }
-    assert_eq!(c.side.shells[t.shell].configures, heard, "no ask repeats");
+    assert_eq!(c.side.shells[t.shell].configures, heard);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     let (x, y) = buttons(&h, t);
     assert!(area.contains(x, y), "its buttons ({x}, {y}) lie in the work area {area:?}");
@@ -357,7 +357,7 @@ fn windows_wider_than_their_room_that_draw_their_minimum_settle_in_one_pass() {
     assert!(held(&h), "their right edges meet A-1's work area's");
     assert_apart(&h, &ts);
     plug(&mut h, &mut c, "Z-1", (1920, 1080), Some((-1920, 0)));
-    assert_eq!(h.state.usable_area(Some(&a)), area, "A-1's work area stays");
+    assert_eq!(h.state.usable_area(Some(&a)), area);
     assert!(held(&h), "no window hangs further onto Z-1");
     assert_apart(&h, &ts);
 }
@@ -422,10 +422,10 @@ fn a_maximized_window_at_its_largest_size_restores_with_its_buttons_on_a_screen_
     let v1 = h.state.layout_box(Some(&output(&h, "V-1")));
     let (x, y) = buttons(&h, t);
     assert!(v1.contains(x, y), "its buttons ({x}, {y}) are on V-1 {v1:?}");
-    assert_eq!(frame(&h, t).y, was.y, "restored at its own height");
+    assert_eq!(frame(&h, t).y, was.y);
     assert_settled(&mut h, &mut c);
     replug_v2(&mut h, &mut c);
-    assert_eq!(frame(&h, t), was, "back at its place once V-2 returns");
+    assert_eq!(frame(&h, t), was);
     assert_eq!(h.state.win(t.id).unwrap().way, None);
     assert_settled(&mut h, &mut c);
 }
@@ -625,7 +625,7 @@ fn a_tab_group_on_a_scaled_screen_stays_one_frame() {
     h.roundtrip(&mut c);
     reload(&mut h, &mut c, &v2_scale("2"));
     let (ra, rb) = (frame(&h, a), frame(&h, b));
-    assert_eq!((ra.x, ra.y), (rb.x, rb.y), "both tabs share one origin");
+    assert_eq!((ra.x, ra.y), (rb.x, rb.y));
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     let (x, y) = buttons(&h, a);
     assert!(area.contains(x, y), "the group's buttons lie in the work area {area:?}");
@@ -638,7 +638,7 @@ fn a_tab_shown_after_a_scale_pressed_its_group_goes_back_with_the_group() {
     let b = open(&mut h, &mut c, 400, 300, (2000, 100));
     h.state.join_tabs(b.id, a.id, 1, false);
     h.roundtrip(&mut c);
-    assert!(h.state.tabs.groups.is_hidden(a.id), "a is the hidden tab");
+    assert!(h.state.tabs.groups.is_hidden(a.id));
     let put = frame(&h, b);
     reload(&mut h, &mut c, &v2_scale("2"));
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
@@ -720,7 +720,7 @@ fn a_window_a_larger_text_size_cut_takes_the_users_size_back_when_the_text_size_
     // A program grows with the larger text; back at 100% it takes the user's size again.
     h.resize_self(&mut c, t, cut.0 + 40, cut.1);
     reload(&mut h, &mut c, "");
-    assert_eq!(frame(&h, t), before, "back at text 100%: place and size");
+    assert_eq!(frame(&h, t), before);
 }
 
 fn title(h: &Harness, t: Toplevel) -> (f64, f64) {
@@ -737,11 +737,11 @@ fn a_click_on_a_displaced_windows_title_keeps_its_way_back() {
     let before = frame(&h, t);
     reload(&mut h, &mut c, &v2_scale("2"));
     let displaced = frame(&h, t);
-    assert_ne!(displaced, before, "displaced at 200%");
+    assert_ne!(displaced, before);
     let (x, y) = title(&h, t);
     h.click(x, y);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t), displaced, "the click moved nothing");
+    assert_eq!(frame(&h, t), displaced);
     reload(&mut h, &mut c, "");
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
@@ -765,7 +765,7 @@ fn a_click_on_a_displaced_windows_border_keeps_its_way_back() {
     h.button(LEFT, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t), displaced, "the click sized nothing");
+    assert_eq!(frame(&h, t), displaced);
     reload(&mut h, &mut c, "");
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
@@ -804,11 +804,7 @@ fn a_title_click_on_a_displaced_window_answering_another_size_keeps_its_way_back
     answer_under_the_press(&mut h, &mut c, t, at);
     h.button(LEFT, false);
     h.roundtrip(&mut c);
-    assert_eq!(
-        (frame(&h, t).x, frame(&h, t).y),
-        (displaced.x, displaced.y),
-        "the click moved nothing"
-    );
+    assert_eq!((frame(&h, t).x, frame(&h, t).y), (displaced.x, displaced.y));
     reload(&mut h, &mut c, "");
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
@@ -826,11 +822,7 @@ fn a_border_click_on_a_displaced_window_answering_another_size_keeps_its_way_bac
     h.button(LEFT, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut c);
-    assert_eq!(
-        (frame(&h, t).x, frame(&h, t).y),
-        (displaced.x, displaced.y),
-        "the click moved nothing"
-    );
+    assert_eq!((frame(&h, t).x, frame(&h, t).y), (displaced.x, displaced.y));
     reload(&mut h, &mut c, "");
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
@@ -947,7 +939,7 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     h.resize_self(&mut c, t, 900, 600);
     let grown = frame(&h, t);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert!(grown.width > area.width, "it grew past V-2's work area");
+    assert!(grown.width > area.width);
     reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
     assert_eq!(c.side.shells[t.shell].size, (900, 600));
     assert_eq!(frame(&h, t), grown, "and its place");
@@ -982,7 +974,7 @@ fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_u
     unplug(&mut h, &mut c, &v2);
     assert!(centred_on(&h, t, "V-1"), "lodged on V-1");
     plug(&mut h, &mut c, "V-2", (1440, 900), Some((240, -900)));
-    assert_eq!(frame(&h, t), user, "back at its place once V-2 returns");
+    assert_eq!(frame(&h, t), user);
     assert_eq!(h.state.win(t.id).unwrap().way, None);
 }
 
@@ -1034,11 +1026,11 @@ fn a_lone_snapped_window_moves_with_its_screen_when_the_screen_left_of_it_scales
     let t = open(&mut h, &mut c, 400, 300, (2100, 200));
     h.state.snap_to_zone(t.id, left_half(&h, "V-2"));
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_of(t.id), None, "in no snap group");
+    assert_eq!(h.state.wm.snap.group_of(t.id), None);
     reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
     assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 960);
-    assert_eq!(frame(&h, t), left_half(&h, "V-2"), "its zone on V-2");
-    assert!(h.state.win(t.id).unwrap().snapped.is_some(), "still snapped");
+    assert_eq!(frame(&h, t), left_half(&h, "V-2"));
+    assert!(h.state.win(t.id).unwrap().snapped.is_some());
 }
 
 #[test]
@@ -1107,8 +1099,8 @@ fn a_lone_snapped_window_carried_off_its_zone_stays_on_the_screen_it_went_to() {
     h.state.move_to_output(t.id, &output(&h, "V-2"));
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).unwrap();
-    assert!(w.snapped.is_some(), "still snapped");
-    assert_eq!(h.state.wm.snap.group_of(t.id), None, "in no zone on V-2");
+    assert!(w.snapped.is_some());
+    assert_eq!(h.state.wm.snap.group_of(t.id), None);
     assert!(centred_on(&h, t, "V-2"), "carried to V-2");
     change_v1_work_area(&mut h, &mut c);
     assert!(centred_on(&h, t, "V-2"), "still on V-2: {:?}", frame(&h, t));
@@ -1155,7 +1147,7 @@ fn a_snapped_window_restored_off_its_zone_moves_with_its_screen_when_the_screen_
     h.roundtrip(&mut c);
     h.state.key_snap(crate::snap::Dir::Down);
     h.roundtrip(&mut c);
-    assert!(h.state.win(t.id).unwrap().snapped.is_some(), "snapped");
+    assert!(h.state.win(t.id).unwrap().snapped.is_some());
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
     let before = frame(&h, t);
     reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
@@ -1185,7 +1177,7 @@ fn a_window_snapped_by_keys_carried_maximized_and_restored_stays_when_the_screen
     h.roundtrip(&mut c);
     h.state.key_snap(crate::snap::Dir::Down);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_of(t.id), None, "out of its group on V-1");
+    assert_eq!(h.state.wm.snap.group_of(t.id), None);
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
     let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
@@ -1205,14 +1197,14 @@ fn a_window_snapped_by_keys_carried_full_screen_and_restored_stays_when_the_scre
     h.state.focus_window(t.id);
     h.state.key_snap(crate::snap::Dir::Left);
     h.roundtrip(&mut c);
-    assert!(h.state.wm.snap.group_of(t.id).is_some(), "in a group on V-1");
+    assert!(h.state.wm.snap.group_of(t.id).is_some());
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
     h.state.move_to_output(t.id, &output(&h, "V-2"));
     h.roundtrip(&mut c);
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_of(t.id), None, "out of its group on V-1");
+    assert_eq!(h.state.wm.snap.group_of(t.id), None);
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
     let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
@@ -1234,7 +1226,7 @@ fn a_lone_snapped_window_carried_maximized_stays_on_the_screen_it_went_to() {
     h.state.key_snap(crate::snap::Dir::Down);
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).unwrap();
-    assert!(!w.maximized && w.snapped.is_some(), "restored, its snap kept");
+    assert!(!w.maximized && w.snapped.is_some());
     assert!(centred_on(&h, t, "V-2"), "restored on V-2");
     change_v1_work_area(&mut h, &mut c);
     assert!(centred_on(&h, t, "V-2"), "still on V-2: {:?}", frame(&h, t));
@@ -1253,7 +1245,7 @@ fn super_left_up_right_down_restores_the_window_to_its_own_place() {
     }
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).unwrap();
-    assert!(!w.maximized && w.snapped.is_none(), "restored");
+    assert!(!w.maximized && w.snapped.is_none());
     assert_eq!(frame(&h, t), before, "back at 300,200");
 }
 
@@ -1265,7 +1257,7 @@ fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
     let b = open(&mut h, &mut c, 500, 300, (2420, 40));
     reload(&mut h, &mut c, &v2_scale("2"));
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(frame(&h, a).right(), area.right(), "pushed against the right edge");
+    assert_eq!(frame(&h, a).right(), area.right());
     assert_apart(&h, &[a, b]);
     for t in [a, b] {
         assert_eq!(c.side.shells[t.shell].size, (500, 300), "moved, not cut");
@@ -1459,7 +1451,7 @@ fn a_window_held_against_the_right_edge_stays_when_another_is_dropped_on_its_but
     reload(&mut h, &mut c, &v2_scale("2"));
     let held = frame(&h, a);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!(held.right(), area.right(), "pushed against the right edge");
+    assert_eq!(held.right(), area.right());
     h.state.move_to(b.id, held.x, held.y);
     h.roundtrip(&mut c);
     let dropped = frame(&h, b);
@@ -1551,7 +1543,7 @@ fn a_drag_a_scale_change_met_that_joins_a_tab_group_leaves_the_group_where_it_is
     });
     h.button(LEFT, false);
     h.roundtrip(&mut c);
-    assert!(h.state.tabs.groups.group_of(t.id).is_some(), "joined");
+    assert!(h.state.tabs.groups.group_of(t.id).is_some());
     let joined = (frame(&h, t), frame(&h, b));
     reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
     assert_eq!((frame(&h, t), frame(&h, b)), joined, "another setting leaves the group there");
@@ -1827,14 +1819,14 @@ fn a_window_that_opened_larger_than_its_work_area_keeps_its_top_left_corner_at_a
     let t = opened_large(&mut h, &mut c);
     let opened = frame(&h, t);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
-    assert_eq!((opened.x, opened.y), (area.x, area.y), "opened at its top left");
+    assert_eq!((opened.x, opened.y), (area.x, area.y));
     reload(&mut h, &mut c, &v2_scale("2"));
     let r = frame(&h, t);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     assert!(r.width > area.width, "{r:?} is wider than {area:?}");
     assert_eq!((r.x, r.y), (area.x, area.y));
     reload(&mut h, &mut c, &v2_scale("1.5"));
-    assert_eq!(frame(&h, t), opened, "back where it opened");
+    assert_eq!(frame(&h, t), opened);
 }
 
 #[test]

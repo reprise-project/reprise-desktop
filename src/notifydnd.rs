@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(h.state.notify.log.dnd_until, Some(until));
         pick(&mut h.state, Row::Off);
         assert!(!h.state.notify.log.dnd);
-        assert_eq!(h.state.notify.log.dnd_until, None, "turned off early");
+        assert_eq!(h.state.notify.log.dnd_until, None);
         let past = crate::nightlight::now() - 1;
         crate::notifyview::set_dnd_until(&mut h.state, true, Some(past));
         h.run_for(50);

@@ -1685,10 +1685,7 @@ fn a_body_of_newlines_keeps_only_its_shown_length() {
     let bus = reprisebus::testbus::bus();
     let long_name = "a".repeat(1 << 20);
     let (n, senders) = notified_with_body(&bus, None, &long_name, "", &"\n".repeat(16 << 20));
-    assert!(
-        n.body.chars().count() <= crate::tray::BODY_CHARS,
-        "at most BODY_CHARS chars of a body are kept"
-    );
+    assert!(n.body.chars().count() <= crate::tray::BODY_CHARS);
     assert!(n.body.capacity() < 1024, "under 1 KiB kept for the body, not {}", n.body.capacity());
     assert!(n.key.capacity() < 1024, "under 1 KiB kept for the key, not {}", n.key.capacity());
     let (_, app, _) = &senders.0[&n.id];
@@ -1912,7 +1909,7 @@ fn a_flood_of_icon_decodes_runs_at_most_six_at_once() {
         }
     });
     let done = zbus::block_on(futures_util::future::join_all(runs));
-    assert!(done.iter().all(Option::is_some), "every queued decode finishes");
+    assert!(done.iter().all(Option::is_some));
     assert!(most.load(SeqCst) <= 6, "{} decodes ran at once", most.load(SeqCst));
 }
 
@@ -1964,7 +1961,7 @@ fn one_apps_flood_of_decodes_gets_its_own_share_and_another_apps_runs() {
     };
     let (flood, other) =
         zbus::block_on(async { futures_util::join!(futures_util::future::join_all(flood), other) });
-    assert_eq!(other, Some(7), "another app's decode runs while the flood's hang");
+    assert_eq!(other, Some(7));
     assert_eq!(flood.iter().filter(|d| d.is_some()).count(), 4, "the flooding app's share");
 }
 
@@ -1988,7 +1985,7 @@ fn a_decode_gets_its_whole_time_once_a_place_is_free() {
     };
     let (_, (second, took), ()) = zbus::block_on(async { futures_util::join!(held, second, free) });
     assert!(took > within, "it waited {took:?} for the place");
-    assert_eq!(second, Some(7), "and still ran");
+    assert_eq!(second, Some(7));
 }
 
 #[test]
@@ -2138,7 +2135,7 @@ fn an_item_flooding_change_signals_is_dropped_at_the_bus_until_it_is_heard_again
         futures_lite::future::or(script, run).await
     });
     assert!(muted, "the flood's match rules are dropped");
-    assert!(heard, "and come back once it is heard again");
+    assert!(heard);
 }
 
 #[test]
@@ -2175,10 +2172,7 @@ fn a_read_whose_names_werent_decoded_keeps_the_icons_shown_and_reads_once_more()
     });
     assert_eq!(named, picture);
     assert_eq!(reads, 2, "one read, then one read again");
-    assert!(
-        events.try_iter().all(|e| !matches!(e, TrayEvent::Updated(_))),
-        "nothing changed for the compositor"
-    );
+    assert!(events.try_iter().all(|e| !matches!(e, TrayEvent::Updated(_))));
 }
 
 #[test]
@@ -2212,7 +2206,7 @@ fn a_read_whose_new_name_wasnt_decoded_shows_no_icon_of_the_old_name() {
         }
         (lp.items[&key].icon.named.clone(), reads)
     });
-    assert!(named.is_empty(), "the old name's icon is not shown");
+    assert!(named.is_empty());
     assert_eq!(reads, 2, "one read, then one read again");
 }
 
@@ -2564,7 +2558,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
         back
     });
     let serving = tray.stop();
-    assert!(serving, "the tray still serves");
+    assert!(serving);
     assert!(back.is_some(), "and hosts notifications again");
 }
 

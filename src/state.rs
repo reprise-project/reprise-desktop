@@ -805,7 +805,7 @@ title = "secret page"
             &back.launches,
             back.start_browser_unpinned,
         );
-        assert_eq!(again, l, "the ids load back as saved");
+        assert_eq!(again, l);
         assert_eq!(back.run_history, ["calc"]);
     }
 

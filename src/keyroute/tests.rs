@@ -714,8 +714,7 @@ fn the_touchpad_keys_work_bare_and_with_the_firmwares_ctrl_super() {
     let locked = Modes { locked: true, ..Modes::default() };
     assert_eq!(
         r(&locked, &press(KEY_XF86TouchpadToggle, 0)),
-        KeyRoute::Media(Action::Touchpad(None)),
-        "the touchpad key works at the lock"
+        KeyRoute::Media(Action::Touchpad(None))
     );
     assert_eq!(r(&m, &press(KEY_XF86AudioMute, MOD_CTRL | MOD_LOGO)), KeyRoute::Client);
     assert!(machine_key(&[KEY_XF86TouchpadToggle]));

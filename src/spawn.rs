@@ -2450,7 +2450,7 @@ mod tests {
             assert!(!end_signal_pending());
             libc::raise(libc::SIGINT);
             assert!(end_signal_pending());
-            assert!(end_signal_pending(), "still pending");
+            assert!(end_signal_pending());
             let zero = libc::timespec { tv_sec: 0, tv_nsec: 0 };
             assert_eq!(libc::sigtimedwait(&set, std::ptr::null_mut(), &zero), libc::SIGINT);
             libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
@@ -2994,7 +2994,7 @@ mod tests {
             start(c, "systemctl", None, None, None)
         }));
         assert!(started.is_err(), "the guard panics");
-        assert_eq!(refused_user_manager().len(), 1, "and lists the command");
+        assert_eq!(refused_user_manager().len(), 1);
     }
 
     #[test]
@@ -4008,7 +4008,7 @@ mod tests {
         let sid: libc::pid_t = lines.next().unwrap().parse().unwrap();
         // SAFETY: getsid(0) only reads the calling process's session id.
         let ours = unsafe { libc::getsid(0) };
-        assert_ne!(sid, ours, "the child's session is not the test's");
+        assert_ne!(sid, ours);
         assert_eq!(lines.next(), Some("/dev/null"));
         let ignored = u64::from_str_radix(lines.next().unwrap(), 16).unwrap();
         assert_eq!(ignored & (1 << (libc::SIGINT - 1)), 0);
@@ -4045,8 +4045,8 @@ mod tests {
         let sid: libc::pid_t = lines.next().unwrap().parse().unwrap();
         // SAFETY: getsid(0) only reads the calling process's session id.
         let ours = unsafe { libc::getsid(0) };
-        assert_ne!(sid, ours, "the child's session is not the test's");
-        assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
+        assert_ne!(sid, ours);
+        assert_eq!(lines.next(), Some("/dev/null"));
         assert_eq!(lines.next(), Some("yes unset"), "LAUNCHED set, HOME removed");
         assert_eq!(lines.next(), Some("/"));
     }
@@ -4072,7 +4072,7 @@ mod tests {
             let line = out.lines().find(|l| l.starts_with(key)).unwrap();
             u64::from_str_radix(line[key.len()..].trim(), 16).unwrap()
         };
-        assert_eq!(mask("SigBlk:"), 0, "no signal is blocked");
+        assert_eq!(mask("SigBlk:"), 0);
         assert_eq!(mask("SigIgn:") & (1 << (libc::SIGINT - 1)), 0);
     }
 

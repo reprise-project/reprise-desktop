@@ -1643,11 +1643,7 @@ mod tests {
         h.key(KEY_LEFTALT, true);
         h.key(GRAVE, true);
         let panel = h.state.switcher.panel.as_ref().expect("the panel opens");
-        assert_eq!(
-            panel.entries,
-            [n3, n2, n1].map(super::Entry::Window),
-            "the note windows alone, most recently focused first"
-        );
+        assert_eq!(panel.entries, [n3, n2, n1].map(super::Entry::Window));
         assert_eq!(panel.selected, 1);
         h.key(GRAVE, false);
         h.key(KEY_LEFTALT, false);
@@ -1694,7 +1690,7 @@ mod tests {
         h.dispatch();
         h.key(KEY_LEFTALT, true);
         h.key(GRAVE, true);
-        assert!(h.state.switcher.panel.is_none(), "no panel for one window");
+        assert!(h.state.switcher.panel.is_none());
         h.key(GRAVE, false);
         h.key(KEY_LEFTALT, false);
         assert_eq!(h.state.focused, Some(note));

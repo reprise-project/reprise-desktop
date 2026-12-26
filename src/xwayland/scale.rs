@@ -1254,11 +1254,7 @@ mod tests {
         dark.dark = true;
         crate::configwatch::reload(&mut h.state, dark);
         let dark = Some("Adwaita-dark".to_string());
-        assert_eq!(
-            x_answer(&mut h, &x, &dark, theme),
-            dark,
-            "dark mode reaches running X11 programs"
-        );
+        assert_eq!(x_answer(&mut h, &x, &dark, theme), dark);
     }
 
     /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`, applied when it returns:

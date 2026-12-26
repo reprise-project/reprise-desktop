@@ -43,7 +43,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.state.move_to(t.id, 2100, 200);
     h.state.enter_keyboard(Some(s));
     h.roundtrip(&mut c);
-    assert!(c.side.enter_keys.is_empty(), "the window enters with no key held");
+    assert!(c.side.enter_keys.is_empty());
     c.side.key_log.clear();
     h.key(KEY_LEFTSHIFT, false);
     h.remote_key(KEY_A, true);
@@ -102,7 +102,7 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
     h.roundtrip(&mut c);
     assert_eq!(c.keys_heard(), [], "the remote side's lock holds it back");
     let remote = h.state.lock.remote.as_ref().expect("the remote side is locked");
-    assert_eq!(remote.input(), "", "and its screen hears nothing");
+    assert_eq!(remote.input(), "");
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn remote_activity_does_not_wake_the_physical_monitors_in_lock_mode() {
     assert!(!h.state.idle.steps.screen_off, "the remote screens wake");
     assert!(crate::idle::console_dark(&h.state), "the panel stays off");
     h.from(InputSource::Physical, crate::idle::notify_activity);
-    assert!(!crate::idle::console_dark(&h.state), "the computer's input wakes it");
+    assert!(!crate::idle::console_dark(&h.state));
 }
 
 #[test]

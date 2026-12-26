@@ -293,7 +293,7 @@ mod tests {
         let before = live(&mut r);
         drop(dropped);
         free_dropped(&mut r).unwrap();
-        assert_eq!(live(&mut r), before - 1, "the dropped one goes");
+        assert_eq!(live(&mut r), before - 1);
     }
 
     #[test]

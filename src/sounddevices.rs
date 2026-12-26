@@ -582,7 +582,7 @@ mod tests {
         let snap = nodes.changed().expect("the defaults are news");
         assert_eq!(snap.default_sink.as_deref(), Some("speakers"));
         assert!(snap.sinks.is_empty(), "no Props yet");
-        assert_eq!(nodes.changed(), None, "nothing new");
+        assert_eq!(nodes.changed(), None);
         nodes.props(5, &props_pod(&[0.125], None, false));
         assert_eq!(nodes.changed().unwrap().sinks[0].name, "speakers");
         nodes.metadata(None, None);

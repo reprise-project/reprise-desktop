@@ -1142,15 +1142,15 @@ mod tests {
         assert!(h.state.hang.focused.is_some(), "the focus starts the slow ping");
         let target = h.state.ping_target(t.id).expect("ping target");
         h.state.input_reached(t.id);
-        assert!(h.state.hang.pings.contains_key(&target), "input pings it");
+        assert!(h.state.hang.pings.contains_key(&target));
         assert!(!h.state.is_hung(t.id), "not hung while the ping is out");
         h.state.ping_timed_out(target);
         let win = h.state.win(t.id).unwrap();
         let marked = "Notes (Not Responding)";
         assert_eq!(win.shown_title(), marked, "the caption");
-        assert_eq!(crate::taskbar::task_title(&[], win), marked, "the task button");
+        assert_eq!(crate::taskbar::task_title(&[], win), marked);
         let entry = crate::switcherview::Entry::Window(t.id);
-        assert_eq!(h.state.entry_title(entry), marked, "the switcher");
+        assert_eq!(h.state.entry_title(entry), marked);
         assert_eq!(win.title(), "Notes", "the client's own title is untouched");
         let veil = reprisekit::look::hung_veil(&h.state.config.theme).premultiplied();
         assert!(h.state.scene.enabled(win.dim));
@@ -1292,7 +1292,7 @@ mod tests {
         h.map_toplevel(&mut other, "app", 200, 100);
         let pids: Vec<i32> =
             (h.state.windows_by_app().iter()).map(|w| i32::try_from(w.pid).unwrap()).collect();
-        assert_eq!(pids, [PID, PID, OTHER], "each window is listed with its pid");
+        assert_eq!(pids, [PID, PID, OTHER]);
         assert_eq!(h.state.end_task_windows(&[PID, 1], None), 2);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
@@ -1465,9 +1465,9 @@ mod tests {
         assert_eq!(state(&h, b.id), (true, false));
         assert!(h.state.task_window(idb, WindowAct::Activate, None));
         assert_eq!(state(&h, b.id), (false, false), "b is restored");
-        assert_eq!(h.state.focused, Some(b.id), "b has the focus");
+        assert_eq!(h.state.focused, Some(b.id));
         assert!(h.state.task_window(ida, WindowAct::Activate, None));
-        assert_eq!(h.state.focused, Some(a.id), "a has the focus");
+        assert_eq!(h.state.focused, Some(a.id));
         assert!(h.state.task_window(idb, WindowAct::Minimize, None));
         assert!(h.state.task_window(idb, WindowAct::Maximize, None));
         assert_eq!(state(&h, b.id), (false, true), "a minimized b comes back maximized");
@@ -1765,7 +1765,7 @@ mod tests {
             h.state.ping_timed_out(target);
         }
         assert!(!up(&h, BY_ID) && !up(&h, BY_PID), "Task Manager offers End Now itself");
-        assert!(h.state.windows_by_app().iter().all(|w| w.hung), "both are listed as hung");
+        assert!(h.state.windows_by_app().iter().all(|w| w.hung));
         assert!(h.state.task_window(ta.id.raw(), WindowAct::Close, None));
         assert!(up(&h, BY_ID));
     }

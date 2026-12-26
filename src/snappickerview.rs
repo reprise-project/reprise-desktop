@@ -427,7 +427,7 @@ mod tests {
         );
         let own = [thirds.clone()];
         let (picks, _) = cells(Vec::new(), &own, || unreachable!(), work, title);
-        assert_eq!(picks, vec![PickCell::Layout(thirds)], "no built-in ones");
+        assert_eq!(picks, vec![PickCell::Layout(thirds)]);
     }
 
     #[test]

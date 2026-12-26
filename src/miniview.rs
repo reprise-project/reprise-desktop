@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(r.height, 6 + 236, "the window's 4:3 picture");
         let m = h.state.mini_views.get(id).unwrap();
         assert_eq!(h.state.scene.parent(m.tree), Some(h.state.layers.minis));
-        assert!(m.thumb.is_some(), "a live picture");
+        assert!(m.thumb.is_some());
         super::toggle(&mut h.state, t.id);
         assert_eq!(h.state.mini_views.of(t.id), None);
     }
@@ -521,7 +521,7 @@ mod tests {
         let id = open(&mut h, t);
         let r = h.state.mini_views.rect(id).unwrap();
         let work = h.state.usable_area(h.state.scene.outputs().first());
-        assert_eq!(r.height, work.height - 2 * 16, "as tall as the area allows");
+        assert_eq!(r.height, work.height - 2 * 16);
         let inside = r.x >= work.x
             && r.y >= work.y
             && r.right() <= work.right()
@@ -560,7 +560,7 @@ mod tests {
         assert!(suspended(&h, t), "closing the Mini View suspends it");
         let id2 = open(&mut h, t);
         assert_ne!(id, id2);
-        assert!(!suspended(&h, t), "a new Mini View wakes it");
+        assert!(!suspended(&h, t));
         h.state.set_minimized(t.id, false);
         assert!(!suspended(&h, t));
     }

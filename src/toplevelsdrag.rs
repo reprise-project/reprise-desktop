@@ -290,7 +290,7 @@ mod tests {
 
         h.button(BTN_LEFT, false);
         h.roundtrip(&mut c);
-        assert!(!h.state.dnd.running(), "the drop ended the drag");
+        assert!(!h.state.dnd.running());
         assert_eq!(
             c.side.source_ends,
             [true],

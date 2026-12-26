@@ -559,7 +559,7 @@ mod tests {
         let timer = h.state.osd.timer;
         assert!(timer.is_some());
         h.state.redraw_osd();
-        assert_eq!(h.state.osd.timer, timer, "the same hide timer");
+        assert_eq!(h.state.osd.timer, timer);
         assert_eq!(h.state.osd.showing, Some(Shown::Report(report)));
         assert!(h.state.osd.is_up());
         h.run_for(HOLD.as_millis() as u64 + 100);
@@ -578,7 +578,7 @@ mod tests {
 
         h.state.show_osd(&Report::RotationLock { locked: true });
         let first = tree(&h);
-        assert_eq!(at(&h, first), Some(0.0), "it starts unseen");
+        assert_eq!(at(&h, first), Some(0.0));
         let t = t0 + Duration::from_millis(75);
         crate::animclock::step(&mut h.state, t);
         let half = at(&h, first).unwrap();

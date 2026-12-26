@@ -519,7 +519,7 @@ mod tests {
             return;
         }
         assert!(!uploads.refused.load(Ordering::Relaxed));
-        assert!(uploads.fill(&Canvas::new(8, 8)).is_some(), "the next picture fills");
+        assert!(uploads.fill(&Canvas::new(8, 8)).is_some());
     }
 
     #[test]

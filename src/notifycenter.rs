@@ -708,7 +708,7 @@ mod tests {
         close(&mut h.state);
         crate::notifyview::show(&mut h.state, mail(2));
         assert!(!crate::notifyview::balloon_up(&h.state));
-        assert!(h.state.notify.log.get(2).is_some(), "it is in the history");
+        assert!(h.state.notify.log.get(2).is_some());
     }
 
     #[test]

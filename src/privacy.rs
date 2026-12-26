@@ -1227,7 +1227,7 @@ mod tests {
         assert_eq!(waits, [RETRY, RETRY * 2, RETRY * 4, RETRY * 8]);
         while b.after(quick) < RETRY_MAX {}
         assert_eq!(b.after(quick), RETRY_MAX);
-        assert_eq!(b.after(RETRY_MAX), RETRY, "a lasting run starts over");
+        assert_eq!(b.after(RETRY_MAX), RETRY);
     }
 
     #[test]
@@ -1361,11 +1361,7 @@ mod tests {
         assert!(g.filming().is_empty(), "no cast is a camera");
         let mut h = crate::harness::Harness::new();
         apps_changed(&mut h.state, g.report());
-        assert_eq!(
-            h.state.privacy.share_apps,
-            ["Brave", "Remote Desktop", "Screen Recorder"],
-            "the tooltip names all three"
-        );
+        assert_eq!(h.state.privacy.share_apps, ["Brave", "Remote Desktop", "Screen Recorder"]);
         let share = Share {
             sharer: Sharer::App(String::new()),
             screen: true,
@@ -1523,8 +1519,8 @@ mod tests {
             c.ext_frame(&mut h, &mut s);
             c.ext_end(&mut h, s);
         }
-        assert!(!h.state.privacy.sharing_shown(), "no sharing");
-        assert!(h.state.privacy.dot_shown(), "each one shows the dot for a moment");
+        assert!(!h.state.privacy.sharing_shown());
+        assert!(h.state.privacy.dot_shown());
         assert!(crate::captureborder::ongoing(&h.state).is_empty());
         crate::notifyview::show(&mut h.state, note(1));
         assert!(crate::notifyview::balloon_up(&h.state));
@@ -1636,10 +1632,7 @@ mod tests {
         run_until(&mut h, ended.1, 0.4);
         screenshot(&mut h);
         dot_goes_hold_after(&mut h, ended);
-        assert!(
-            crate::notifyview::balloon_up(&h.state),
-            "the held balloon shows once the dot goes"
-        );
+        assert!(crate::notifyview::balloon_up(&h.state));
     }
 
     #[test]
@@ -1766,7 +1759,7 @@ mod tests {
         let left =
             (last + STILL_HOLD.mul_f32(1.3)).saturating_duration_since(std::time::Instant::now());
         h.run_for(left.as_millis() as u64);
-        assert_eq!(dot(&h), None, "the dot goes once they stop");
+        assert_eq!(dot(&h), None);
     }
 
     #[test]
@@ -1845,7 +1838,7 @@ mod tests {
             run_until(&mut h, ended, 0.4 * k as f32);
             screenshot(&mut h);
         }
-        assert!(!h.state.privacy.sharing_shown(), "no sharing");
+        assert!(!h.state.privacy.sharing_shown());
         assert!(crate::notifyview::balloon_up(&h.state));
     }
 }

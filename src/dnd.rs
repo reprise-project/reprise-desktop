@@ -2190,7 +2190,7 @@ mod spring_tests {
         h.pointer_to(x, y);
         rest(&mut h);
         h.settle_animations();
-        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        assert!(h.state.task_preview.is_shown());
         let (x, y) = button_centre(&h, solo.id);
         h.pointer_to(x, y);
         h.settle_animations();
@@ -2203,7 +2203,7 @@ mod spring_tests {
         );
         assert!(h.state.task_preview.is_shown());
         rest(&mut h);
-        assert_eq!(h.state.focused, Some(solo.id), "its window came forward");
+        assert_eq!(h.state.focused, Some(solo.id));
         assert!(h.state.drag_running());
     }
 
@@ -2238,7 +2238,7 @@ mod spring_tests {
         h.pointer_to(x, y);
         rest(&mut h);
         h.settle_animations();
-        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        assert!(h.state.task_preview.is_shown());
         let bar = &h.state.bars[0];
         let (tree, origin) = (bar.tree, h.state.bar_drawn(&bar.output).shown);
         let gi = (bar.slots.iter().position(|s| s.windows.len() == 2)).expect("the group's button");
@@ -2246,14 +2246,11 @@ mod spring_tests {
         let (si, s) = (bar.layout.tasks.iter().enumerate())
             .find(|(_, r)| r.y < g.y && r.x < g.right() && g.x < r.right())
             .expect("a button in the row above the group's");
-        assert_eq!(bar.slots[si].windows.len(), 1, "a one-window button");
+        assert_eq!(bar.slots[si].windows.len(), 1);
         let x = f64::from(origin.x + (s.x.max(g.x) + s.right().min(g.right())) / 2);
         let y = f64::from(origin.y + s.y + s.height / 2);
         let hit = h.state.scene_hit(Point::from((x, y)));
-        assert!(
-            matches!(hit, Hit::Taskbar { hit: TaskbarHit::Task(k), .. } if k == si),
-            "the drag crosses the one-window button"
-        );
+        assert!(matches!(hit, Hit::Taskbar { hit: TaskbarHit::Task(k), .. } if k == si));
         h.pointer_to(x, y);
         h.settle_animations();
         assert_eq!(crate::taskpreview::armed_for(&h.state), Some((tree, gi)));
@@ -2311,7 +2308,7 @@ mod spring_tests {
         let (x, y) = button_centre(&h, under.id);
         h.pointer_to(x, y);
         rest(&mut h);
-        assert!(!h.state.win(under.id).unwrap().minimized, "it came back");
+        assert!(!h.state.win(under.id).unwrap().minimized);
         assert_eq!(h.state.focused, Some(under.id));
         assert!(h.state.drag_running());
     }

@@ -1460,7 +1460,7 @@ mod tests {
         let (si, s) = (bar.layout.tasks.iter().enumerate())
             .find(|(_, r)| r.y < g.y && r.x < g.right() && g.x < r.right())
             .expect("a button in the row above the group's");
-        assert_eq!(bar.slots[si].windows.len(), 1, "a one-window button");
+        assert_eq!(bar.slots[si].windows.len(), 1);
         let x = (s.x.max(g.x) + s.right().min(g.right())) / 2;
         let (x, y) = on_bar(&h, x, s.y + s.height / 2);
         let hit = h.state.scene_hit(smithay::utils::Point::from((x, y)));
@@ -1507,7 +1507,7 @@ mod tests {
             p.layout.grid,
             reprisekit::glass::preview::onyx_grid(Some((frame.width, frame.height)))
         );
-        assert!(p.tip.is_none(), "no title tip as the panel opens");
+        assert!(p.tip.is_none());
         h.run_for(TITLE_TIP_MS + 100);
         let p = h.state.task_preview.shown.as_ref().expect("the panel stays");
         assert!(p.tip.is_some());
@@ -1623,7 +1623,7 @@ mod tests {
         let start = Instant::now();
         hide(&mut h.state);
         let hidden_at = Instant::now();
-        assert!(h.state.task_preview.shown.is_none(), "it is down at once");
+        assert!(h.state.task_preview.shown.is_none());
         let mid = smithay::utils::Point::from((
             f64::from(rect.x + rect.width / 2),
             f64::from(rect.y + rect.height / 2),
@@ -1632,7 +1632,7 @@ mod tests {
         assert!(h.state.live_previews.shows(a.id));
         let (from, end) = (start + out_ms / 2, hidden_at + out_ms);
         assert_steps_until(&mut h.state, Anim::PreviewFade, &["TEST-1"], from, end);
-        assert!(h.state.scene.extents(tree).is_none(), "gone once faded");
+        assert!(h.state.scene.extents(tree).is_none());
         assert!(!h.state.live_previews.shows(a.id), "with its picture");
     }
 
@@ -1901,7 +1901,7 @@ mod tests {
             t + ms(FADE_OUT_MS),
         );
         let v = &h.state.task_preview;
-        assert!(v.frame.is_none() && v.leaving.is_empty(), "all gone");
+        assert!(v.frame.is_none() && v.leaving.is_empty());
         for tree in trees {
             assert!(h.state.scene.extents(tree).is_none(), "off the scene");
         }
@@ -2008,7 +2008,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.dispatch();
         let retitled = drawn(&h);
-        assert!(retitled != before, "the panel redrew");
+        assert!(retitled != before);
         show(&mut h.state, tree, i);
         assert!(retitled == drawn(&h));
     }
@@ -2162,7 +2162,7 @@ mod tests {
         assert_eq!(hot_window(&h.state), Some(b.id));
         h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
-        assert_eq!(c.side.closes, [b.shell], "asked to close");
+        assert_eq!(c.side.closes, [b.shell]);
         assert!(has_keys(&h.state), "the panel stays while the window goes");
         c.destroy(b);
         h.roundtrip(&mut c);
@@ -2177,7 +2177,7 @@ mod tests {
         assert_eq!(h.state.focused, None);
         h.tap_key(KEY_RIGHT);
         let at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(at, Some(TaskbarHit::Task(i + 1)), "Right moves along");
+        assert_eq!(at, Some(TaskbarHit::Task(i + 1)));
         h.roundtrip(&mut c);
         assert_eq!(c.side.keyboard_focus, None);
         assert!(c.side.keys.is_empty(), "no window hears the arrows");
@@ -2209,11 +2209,11 @@ mod tests {
         assert_eq!(hot_window(&h.state), Some(b.id));
         h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
-        assert_eq!(c.side.closes, [b.shell], "asked to close");
+        assert_eq!(c.side.closes, [b.shell]);
         assert!(h.state.win(b.id).expect("the window").minimized, "down until it answers");
         assert!(h.state.task_preview.is_shown(), "the panel waits on the close");
         let prompt = h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
-        assert!(!h.state.win(b.id).expect("the window").minimized, "restored");
+        assert!(!h.state.win(b.id).expect("the window").minimized);
         assert!(!h.state.task_preview.is_shown());
         let tree = h.state.win(prompt.id).expect("the prompt").tree;
         assert!(h.state.scene.enabled(tree));
@@ -2400,13 +2400,13 @@ mod tests {
             f64::from(r.y + close.y + close.height / 2),
         );
         h.roundtrip(&mut c);
-        assert_eq!(c.side.closes, [b.shell], "asked to close");
+        assert_eq!(c.side.closes, [b.shell]);
         assert!(on(&h.state, i), "the panel stays while the window goes");
         c.destroy(b);
         h.roundtrip(&mut c);
         let p = h.state.task_preview.shown.as_ref().expect("the panel stays");
         assert_eq!(p.windows.len(), 2);
-        assert!(p.windows.contains(&a.id) && p.windows.contains(&g.id), "the other two show");
+        assert!(p.windows.contains(&a.id) && p.windows.contains(&g.id));
         assert!(!p.keys, "the pointer gave it no keys");
         let at = h.state.pointer_location();
         let under = hit(&h.state, at.x, at.y);

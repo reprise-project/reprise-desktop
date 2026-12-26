@@ -867,7 +867,7 @@ fn a_held_picture_keeps_its_blur_until_an_update_that_does_not_hold() {
     let (p, drew) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(!drew, "a held picture redraws no glass");
     assert_eq!(p.at(80, 60), first.at(80, 60), "a held picture keeps its blur");
-    assert!(picture.is_stale(), "and says so");
+    assert!(picture.is_stale());
 
     let src = blur_into(&mut r, &mut picture, &white, &[], &s, Quality::Full, false);
     let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };

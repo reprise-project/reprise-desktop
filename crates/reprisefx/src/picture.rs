@@ -551,7 +551,7 @@ mod tests {
         p.reads = Some(vec![read]);
         p.pending = (0..12).flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)]).collect();
         let kept = p.pending.clone();
-        assert!(!p.is_stale(), "no change lies where a needed texel reads");
+        assert!(!p.is_stale());
         for _ in 0..3 {
             p.compact();
             assert!(!p.is_stale(), "{:?}", p.pending);

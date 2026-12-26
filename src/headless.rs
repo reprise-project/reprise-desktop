@@ -69,7 +69,7 @@ mod tests {
         assert!(crate::backend::is_virtual(&output));
         assert_eq!(h.state.scene.outputs().to_vec(), vec![output.clone()]);
         let (mut c, top) = h.client("reprise-notepad", 300, 200);
-        assert!(h.state.win(top.id).is_some_and(|w| w.mapped), "the window maps");
+        assert!(h.state.win(top.id).is_some_and(|w| w.mapped));
         let ticked = crate::virtualout::last_tick(&h.state, &output);
         let surface = c.side.shells[top.shell].surface.clone();
         let done = c.frame(&surface);

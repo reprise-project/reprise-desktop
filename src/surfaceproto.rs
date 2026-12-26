@@ -879,11 +879,7 @@ mod tests {
         let last = fresh_tick(&mut h, &output);
         draw_overdue(&mut h, &mut c, t, 0xff00_0080);
         let ticked = tick_after(&mut h, &output, last);
-        assert_eq!(
-            armed_for(&h, &output),
-            None,
-            "no clock stays armed after the frame that showed the commit"
-        );
+        assert_eq!(armed_for(&h, &output), None);
         h.run_for(1100);
         assert_eq!(
             crate::virtualout::last_tick(&h.state, &output),
@@ -1299,7 +1295,7 @@ mod tests {
         assert_eq!(sources(&live), 10, "kept while the client is connected");
         h.state.drop_client(c.server.id());
         h.dispatch();
-        assert_eq!(sources(&live), 0, "the gone client's sources are removed");
+        assert_eq!(sources(&live), 0);
         assert!(h.state.sync_sources.by_client.is_empty());
     }
 
@@ -1340,7 +1336,7 @@ mod tests {
         assert_eq!(count.load(Ordering::Relaxed), 0);
         h.dispatch();
         assert!(!connected(&h, &c), "disconnected past the cap");
-        assert_eq!(sources(&live), 0, "the gone client's sources are removed");
+        assert_eq!(sources(&live), 0);
         if let Some(guard) = c.queue.prepare_read() {
             let _ = guard.read();
         }

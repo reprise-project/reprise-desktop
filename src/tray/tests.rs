@@ -51,7 +51,7 @@ fn a_text_size_or_scale_change_sends_the_new_icon_sizes() {
             .collect::<Vec<_>>()
     };
     crate::configwatch::redraw_for_scale(&mut h.state);
-    assert!(sizes().is_empty(), "nothing sent while the sizes stand");
+    assert!(sizes().is_empty());
 
     let large = crate::config::Config::parse("[accessibility]\ntext_size = 150\n").unwrap();
     crate::configwatch::reload(&mut h.state, large);
@@ -131,14 +131,14 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface_and_a_landed_f
     icons.put_file(file, 16, Some(Canvas::new(16, 16)));
     repicture(&mut t, live, &choices, &mut icons, Interface::Glass);
     let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
-    assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
+    assert_eq!(*t.entries[1].icon, glass[..]);
     assert_eq!(t.entries[0].icon, live_icon);
     assert!(t.entries[2].icon.is_empty());
     icons.put_file(kept, 16, Some(Canvas::new(16, 16)));
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
     let classic = past_art(Interface::Classic, &phone, list).expect("Classic draws the phone");
     assert_ne!(classic, glass);
-    assert_eq!(*t.entries[1].icon, classic[..], "Classic's picture");
+    assert_eq!(*t.entries[1].icon, classic[..]);
     let widths: Vec<u32> = t.entries[2].icon.iter().map(|s| s.width).collect();
     assert_eq!(widths, [16], "the file that landed");
 }
@@ -295,13 +295,10 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
             other => panic!("{want:?}: a click at (1849, 1050), not {other:?}"),
         }
     }
-    assert!(
-        matches!(
-            click_command("a".into(), (1849, 1050), BTN_RIGHT, true, false, || "t".into()),
-            Some(TrayCommand::GetLayout { parent: 0, .. })
-        ),
-        "a right click on an item with a menu asks for the menu's layout"
-    );
+    assert!(matches!(
+        click_command("a".into(), (1849, 1050), BTN_RIGHT, true, false, || "t".into()),
+        Some(TrayCommand::GetLayout { parent: 0, .. })
+    ));
     assert!(
         click_command("a".into(), (1849, 1050), 0x113, false, false, || "t".into()).is_none(),
         "a side button asks nothing"
@@ -657,7 +654,7 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     let customize = h.state.dialogs.views.last().expect("Customize").id;
     h.state.apply_dialog(Outcome::TraySystemIcons);
     let list = h.state.dialogs.views.last_mut().expect("the list");
-    assert_eq!(list.parent, Some(customize), "the list is Customize's child");
+    assert_eq!(list.parent, Some(customize));
     let t = list.dialog.tray_mut().expect("the system icons' list");
     let row = (t.entries.iter_mut()).find(|e| e.key == "volume").unwrap();
     row.behaviour = Behaviour::Hide;
@@ -723,7 +720,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
     assert_eq!(choices["gone"].behaviour, Behaviour::Mute);
     assert_eq!(choices["gone"].name, "Old Applet", "a past item keeps its name");
     remember(&mut choices, &[("gone".into(), Behaviour::Auto)], &[]);
-    assert!(!choices.contains_key("gone"), "back to Auto: forgotten");
+    assert!(!choices.contains_key("gone"));
     assert!(!choices.contains_key("other"));
 }
 
@@ -923,7 +920,7 @@ fn a_moved_item_that_comes_back_takes_its_moved_place() {
     bar.retain(|i| i.id != "c");
     merge_in(&mut bar, &mut hidden, &mut order, item("d", false));
     merge_in(&mut bar, &mut hidden, &mut order, item("c", false));
-    assert_eq!(ids(&bar), ["c", "a", "b", "d"], "c is first again");
+    assert_eq!(ids(&bar), ["c", "a", "b", "d"]);
 }
 
 fn strings(keys: &[&str]) -> Vec<String> {

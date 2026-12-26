@@ -1284,7 +1284,7 @@ mod tests {
         assert!(relay.forward().unwrap());
         let (n, fds) = recv_with_fds(&client);
         assert_eq!(n, 1);
-        assert_eq!(fds.len(), 1, "one fd arrives with the byte");
+        assert_eq!(fds.len(), 1);
     }
 
     #[test]
@@ -1565,7 +1565,7 @@ mod tests {
         h.roundtrip(&mut c);
         let panel = h.state.start_panel.as_ref().expect("Start is open");
         assert_eq!(panel.model.query(), "café");
-        assert_eq!(c.side.keys, [], "the window behind hears nothing");
+        assert_eq!(c.side.keys, []);
     }
 
     fn resumed<I: reis::ei::Interface>(peer: &crate::harness::EiPeer) -> reis::event::Device {
@@ -1710,7 +1710,7 @@ mod tests {
         c.side.keys.clear();
         send_keysym(&mut h, &peer, &keyboard, 'a' as u32);
         h.roundtrip(&mut c);
-        assert_eq!(c.side.keys, [], "the locker hears nothing");
+        assert_eq!(c.side.keys, []);
     }
 
     #[test]
@@ -1732,8 +1732,8 @@ mod tests {
         h.state.keys_pointer(keys, Pointer::Button(0x110, false));
         h.roundtrip(&mut c);
         assert_eq!(h.state.pointer_location(), before);
-        assert_eq!(c.side.buttons, [], "no click reaches the lock");
-        assert_eq!(c.side.keys, [], "no key reaches the lock");
+        assert_eq!(c.side.buttons, []);
+        assert_eq!(c.side.keys, []);
     }
 
     #[test]
@@ -1903,9 +1903,9 @@ mod tests {
             let m = h.state.keyboard().modifier_state();
             (m.shift, m.ctrl)
         };
-        assert_eq!(mods(&h), (true, true), "both held");
+        assert_eq!(mods(&h), (true, true));
         crate::lockview::engage(&mut h.state);
-        assert_eq!(mods(&h), (false, false), "the lock lets both go");
+        assert_eq!(mods(&h), (false, false));
         send_key(&mut h, &peer, &keyboard, KEY_LEFTSHIFT, false);
         h.state.keys_key(keys, KEY_LEFTCTRL, false);
         assert_eq!(mods(&h), (false, false));

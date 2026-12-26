@@ -485,7 +485,7 @@ mod tests {
         x.drag_text(xid);
         h.x11_handled(&x, source, "dragging");
         h.finger_to(0, sx + 20.0, sy);
-        assert!(h.state.x11_drag_running(), "the drag started");
+        assert!(h.state.x11_drag_running());
         assert!(h.state.drag_finger().is_some());
         h.finger_to(0, tx - 20.0, ty);
         h.finger_to(0, tx, ty);

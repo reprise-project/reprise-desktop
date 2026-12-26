@@ -1413,7 +1413,7 @@ mod tests {
         p.pending = Some(Picture::Texture(texture.clone()));
         p.import_pending(&mut renderer).unwrap();
         let shown = p.texture.as_ref().expect("the pane's picture");
-        assert_eq!(shown.tex_id(), texture.tex_id(), "the wallpaper's own texture");
+        assert_eq!(shown.tex_id(), texture.tex_id());
         assert!(p.pending.is_none());
     }
 

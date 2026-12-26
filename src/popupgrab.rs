@@ -550,11 +550,7 @@ mod tests {
 
         let menu = h.map_popup(&mut other, behind, 100, 80);
         h.roundtrip(&mut c);
-        assert_eq!(
-            other.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the menu is dismissed"
-        );
+        assert_eq!(other.side.popups_done, std::slice::from_ref(&menu.popup));
         assert!(!open(&h.state));
         h.tap_key(KEY_A);
         h.roundtrip(&mut c);

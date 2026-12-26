@@ -851,7 +851,7 @@ mod tests {
         assert!(h.state.state_read().is_some());
         assert!(!h.state.bar_shared.locked);
         assert_eq!(h.state.dialogs.run_history, ["calc"]);
-        assert!(h.state.session.held.is_none(), "the held restore ran");
+        assert!(h.state.session.held.is_none());
         assert!(h.state.session.started);
     }
 }

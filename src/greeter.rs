@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(kept.color_scheme.as_deref(), Some("Brick"));
         let glass = config_from(&switched(I::Glass, Some("High Contrast White"), false));
         assert_eq!(glass.glass.contrast, None);
-        assert!(glass.wallpaper.image.is_some(), "Glass's wallpaper is back");
+        assert!(glass.wallpaper.image.is_some());
     }
 
     #[test]

@@ -444,7 +444,7 @@ mod tests {
         crate::animclock::hold_clock_at(t0);
         open(&mut h.state, out.clone());
         let tree = view(&mut h.state).expect("the flyout is open").tree;
-        assert_eq!(h.state.scene.opacity(tree), Some(0.0), "it starts unseen");
+        assert_eq!(h.state.scene.opacity(tree), Some(0.0));
         let t = t0 + std::time::Duration::from_millis(75);
         crate::animclock::step(&mut h.state, t);
         let half = h.state.scene.opacity(tree).unwrap();

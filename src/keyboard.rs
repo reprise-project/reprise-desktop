@@ -1934,7 +1934,7 @@ mod tests {
         let steps = move |s: &State| (s.pointer_location().x - from) as i32 / KEY_STEP;
         hold(&mut h, KEY_RIGHT, |s| steps(s) >= 4);
         h.run_for(200);
-        assert_eq!(steps(&h.state), 4, "the release ends it");
+        assert_eq!(steps(&h.state), 4);
         h.state.settle_moves();
         let r = h.state.win(t.id).expect("the window").frame_rect();
         assert_eq!(r.x, 100 + 4 * KEY_STEP);
@@ -1990,7 +1990,7 @@ mod tests {
         h.state.config.keyboard.repeat_delay = 60_000;
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
         h.key(KEY_SPACE, true);
-        assert!(h.state.key_input.field_repeat.is_some(), "Space repeats");
+        assert!(h.state.key_input.field_repeat.is_some());
         crate::consent::tests::open_location_prompt(&mut h);
         crate::consent::tests::arm(&mut h);
         for _ in 0..3 {
@@ -2060,10 +2060,7 @@ mod tests {
         h.roundtrip(&mut v);
         let keys = heard(&mut h, &mut c);
         assert!(!keys.iter().any(|&(k, _)| k == KEY_LEFT), "Super+Left is the snap bind: {keys:?}");
-        assert!(
-            h.state.win(t.id).is_some_and(|w| w.snapped.is_some()),
-            "the bind snapped the window"
-        );
+        assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_some()));
     }
 
     #[test]
@@ -2074,10 +2071,7 @@ mod tests {
         h.key(KEY_LEFTMETA, false);
         let keys = heard(&mut h, &mut c);
         assert!(!keys.iter().any(|&(k, _)| k == KEY_LEFT), "Super+Left is the snap bind: {keys:?}");
-        assert!(
-            h.state.win(t.id).is_some_and(|w| w.snapped.is_some()),
-            "the bind snapped the window"
-        );
+        assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_some()));
         assert!(h.state.key_input.held.is_empty(), "every taken key came up");
     }
 
@@ -2105,7 +2099,7 @@ mod tests {
     fn a_super_tap_opens_the_start_menu_and_a_second_shuts_it() {
         let (mut h, _c, _) = focused_client();
         h.tap_key(KEY_LEFTMETA);
-        assert_eq!(h.state.menus.len(), 1, "the Start menu");
+        assert_eq!(h.state.menus.len(), 1);
         h.tap_key(KEY_LEFTMETA);
         assert!(h.state.menus.is_empty());
         h.key(KEY_LEFTMETA, true);

@@ -101,7 +101,7 @@ fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
     h.roundtrip(&mut c);
     c.start_touch_text_drag(source.shell);
     h.roundtrip(&mut c);
-    assert!(h.state.drag_finger().is_some(), "the finger's drag started");
+    assert!(h.state.drag_finger().is_some());
     let bar = &h.state.bars[0];
     let r = bar.layout.tasks[0];
     let s = h.state.bar_drawn(&bar.output).shown;
@@ -129,7 +129,7 @@ fn a_redraw_from_elsewhere_that_draws_a_fading_spot_arms_the_tick() {
 #[test]
 fn hover_in_ms_0_lights_the_spot_at_once() {
     let (h, _c) = glass_button_entered("hover_in_ms = 0\n");
-    assert!(!h.state.bars[0].spot_fading, "the first draw shows the spot whole");
+    assert!(!h.state.bars[0].spot_fading);
 }
 
 #[test]
@@ -869,7 +869,7 @@ fn a_button_that_becomes_a_group_while_held_opens_no_list_on_the_release() {
     let at = centre(h.state.task_button_rect(one).expect("the group's button"));
     h.pointer_to(at.0, at.1);
     h.button(crate::harness::LEFT, false);
-    assert!(h.state.menus.is_empty(), "no window list opens");
+    assert!(h.state.menus.is_empty());
 }
 
 #[test]
@@ -1108,7 +1108,7 @@ fn a_pinned_drag_dropped_on_a_pager_number_leaves_every_desktops_order_as_it_was
     assert_eq!(drawn_pager_drop(&h), Some(2));
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
-    assert_eq!(h.state.win(far).unwrap().desktop, 2, "dropped");
+    assert_eq!(h.state.win(far).unwrap().desktop, 2);
     assert_eq!(boxed(&h), box_place);
     h.state.move_to_desktop(&[far, away], 0);
     h.state.finish_window_anims();
@@ -1143,7 +1143,7 @@ fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
     assert_eq!(drawn_pager_drop(&h), Some(2));
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
-    assert_eq!(h.state.win(pad.id).unwrap().desktop, 2, "dropped");
+    assert_eq!(h.state.win(pad.id).unwrap().desktop, 2);
     assert_eq!(pins(&h), ["keep.desktop", "pad.desktop"]);
 }
 
@@ -1159,7 +1159,7 @@ fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
     let slots = &h.state.bars[0].slots;
     let held = (slots.iter()).filter(|s| s.windows.contains(&term.id));
     assert_eq!(held.map(|s| s.pin).collect::<Vec<_>>(), [Some(0)]);
-    assert_eq!(slots.iter().filter(|s| s.pin == Some(0)).count(), 1, "one button");
+    assert_eq!(slots.iter().filter(|s| s.pin == Some(0)).count(), 1);
 }
 
 #[test]
@@ -1345,15 +1345,11 @@ fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_ther
     let (mut h, _c, [a, b, o], i, (x, y)) = labelled_group();
     h.pointer_to(x, y);
     h.button(crate::harness::LEFT, true);
-    assert_eq!(
-        h.state.menu_root(),
-        Some(MenuRoot::WindowList(h.state.bars[0].tree, i)),
-        "the press lists the group's windows"
-    );
+    assert_eq!(h.state.menu_root(), Some(MenuRoot::WindowList(h.state.bars[0].tree, i)));
     h.pointer_to(x - 6.0, y);
     let to = pager_centre(&h, 2);
     h.pointer_to(to.0, to.1);
-    assert_eq!(drawn_pager_drop(&h), Some(2), "the number under the group lights");
+    assert_eq!(drawn_pager_drop(&h), Some(2));
     assert_eq!(h.state.menu_root(), None, "the list goes once a number lights");
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
@@ -1375,11 +1371,7 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
     h.pointer_to(rx, ry);
     assert_eq!(h.state.menus[0].hovered, Some(1));
     h.button(crate::harness::LEFT, false);
-    assert_eq!(
-        h.state.menu_root(),
-        Some(MenuRoot::WindowList(h.state.bars[0].tree, i)),
-        "the release leaves the list open"
-    );
+    assert_eq!(h.state.menu_root(), Some(MenuRoot::WindowList(h.state.bars[0].tree, i)));
 }
 
 #[test]
@@ -1483,10 +1475,10 @@ fn a_task_button_dropped_on_another_screens_pager_moves_its_window_there() {
     assert_eq!(lit, want, "only the other screen's number lights");
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
-    assert_eq!(h.state.win(two.id).unwrap().desktop, 2, "moved");
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 2);
     assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "the other stays");
     assert_eq!(h.state.desktops.current, 0, "no switch");
-    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()), "unlit");
+    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()));
 }
 
 #[test]
@@ -1500,8 +1492,8 @@ fn a_labelled_group_held_across_one_number_to_the_next_lights_only_the_drop_targ
         h.pointer_to(to.0, to.1);
     }
     assert_eq!(drawn_pager_drop(&h), Some(2));
-    assert_eq!(h.state.bars[0].pager_hot, None, "no number keeps a hover");
-    assert!(!h.state.tooltip.up_or_waiting(), "no tip shows or waits");
+    assert_eq!(h.state.bars[0].pager_hot, None);
+    assert!(!h.state.tooltip.up_or_waiting());
     h.button(crate::harness::LEFT, false);
 }
 
@@ -1554,10 +1546,10 @@ fn a_pager_under_a_fullscreen_window_takes_no_drop() {
     h.button(crate::harness::LEFT, true);
     h.pointer_to(x - 6.0, y);
     h.pointer_to(to.0, to.1);
-    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()), "unlit");
+    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()));
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
-    assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "stays");
+    assert_eq!(h.state.win(one.id).unwrap().desktop, 0);
 }
 
 #[test]

@@ -304,7 +304,7 @@ fn load_unreadable_file_gives_defaults_and_a_notice() {
     let dir = std::env::temp_dir();
     let (c, notice, _) = Config::load(Some(&dir));
     assert_eq!(c, Config::default());
-    assert!(notice.is_some(), "a path that cannot be read gets a notice");
+    assert!(notice.is_some());
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_reload_drops_only_the_keys_that_fail_and_names_them() {
     let Read::Parsed(c, notice, _) = read else {
         panic!("the file reloads, got {read:?}");
     };
-    assert_eq!(c.terminal, "foot", "the keys that parse apply");
+    assert_eq!(c.terminal, "foot");
     let notice = notice.expect("the dropped key gets a notice").body;
     assert!(notice.contains("future_key"), "{notice}");
     assert!(

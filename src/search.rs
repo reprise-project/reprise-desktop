@@ -1335,7 +1335,7 @@ mod tests {
         assert_eq!(found("movie"), ["mpv"], "an editor plays none");
         assert_eq!(found("music"), ["mpv"]);
         assert_eq!(found("letter"), ["Writer"]);
-        assert!(rank_settings("letter", &[], &[], 8).is_empty(), "no settings page");
+        assert!(rank_settings("letter", &[], &[], 8).is_empty());
         let email = rank_settings("email", &[], &[], 8);
         assert_eq!(email.first(), Some(&Setting::Page(Page::DefaultPrograms)));
     }

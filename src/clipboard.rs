@@ -835,7 +835,7 @@ mod tests {
         let offers = file_offers(&clip).expect("one path");
         assert_eq!(answer(&offers, KDE_CUT).map(|b| &b[..]), Some(&b"1"[..]));
         assert_eq!(own_files(&offers), Some(clip));
-        assert_eq!(file_offers(&FileClip::default()), None, "nothing to offer");
+        assert_eq!(file_offers(&FileClip::default()), None);
     }
 
     fn recorded(h: &mut crate::harness::Harness, owner: &mut crate::harness::TestClient) {
@@ -869,7 +869,7 @@ mod tests {
 
         c.copy(&["text/uri-list"], b"file:///tmp/a\r\n");
         h.roundtrip(&mut c);
-        assert!(h.state.clip_has_files(), "the client's files are pastable");
+        assert!(h.state.clip_has_files());
         c.hang_up();
         h.run_for(50);
         assert!(!h.state.clip_has_files(), "a gone client offers no files");
@@ -908,9 +908,9 @@ mod tests {
             (0..1000).map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes())).collect();
         recorded(&mut h, &mut c);
         h.run_for(50);
-        assert_eq!(h.state.clip.relayouts - before, 1, "one relayout");
+        assert_eq!(h.state.clip.relayouts - before, 1);
         let entries: Vec<_> = h.state.panels.history.history.entries().collect();
-        assert_eq!(entries.len(), 1, "one history entry");
+        assert_eq!(entries.len(), 1);
         assert_eq!(
             answer(&entries[0].offers, "text/plain").map(|b| &b[..]),
             Some(&b"copy 999"[..])
@@ -1427,7 +1427,7 @@ mod tests {
         let window = h.map_toplevel(&mut c, "test.app", 200, 150).id;
         let r = h.state.win(window).expect("the window").frame_rect();
         h.click(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        assert_eq!(h.state.focused, Some(window), "the click focuses the window");
+        assert_eq!(h.state.focused, Some(window));
         h.key(KEY_LEFTSHIFT, false);
         let v = &h.state.dialogs.views[0];
         let (id, caption) = (v.id, v.layout.caption);
@@ -1467,8 +1467,7 @@ mod tests {
         h.state.toggle_start_panel_from_keys();
         assert_eq!(
             h.state.focused_paste_target().map(|t| matches!(t, PasteTarget::StartPanel(_))),
-            Some(true),
-            "the Start menu's search has the keys",
+            Some(true)
         );
         h.state.clip_offer_primary("cd");
         let d = &h.state.dialogs.views[0].dialog;
@@ -1572,7 +1571,7 @@ mod tests {
         a.data_device().start_drag(Some(&source), &surface, None, serial);
         source.offer("application/x-later".into());
         h.roundtrip(&mut a);
-        assert!(h.state.drag_running(), "the drag started");
+        assert!(h.state.drag_running());
 
         let (tx, ty) = h.centre(target.id);
         h.pointer_to(tx, ty);

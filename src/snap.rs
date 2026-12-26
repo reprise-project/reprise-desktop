@@ -785,7 +785,7 @@ mod tests {
         assert_eq!(output_toward(&row, 0, Dir::Right), Some(2));
         assert_eq!(output_toward(&row, 2, Dir::Right), Some(1), "past the last, the first");
         assert_eq!(output_toward(&row, 1, Dir::Left), Some(2), "before the first, the last");
-        assert_eq!(output_toward(&row, 0, Dir::Up), None, "nothing above");
+        assert_eq!(output_toward(&row, 0, Dir::Up), None);
         assert_eq!(output_toward(&row[..1], 0, Dir::Right), None, "a lone output");
         let stacked = [Rect::new(0, 0, 1280, 720), Rect::new(71, 720, 1440, 900)];
         assert_eq!(output_toward(&stacked, 1, Dir::Up), Some(0));
@@ -1459,7 +1459,7 @@ mod tests {
         }
         assert_eq!(r.iter().count(), RECENTS_MAX);
         let kept: Vec<u64> = r.iter().map(|a| a.group).collect();
-        assert_eq!(kept, (12..20).rev().collect::<Vec<_>>(), "the oldest go");
+        assert_eq!(kept, (12..20).rev().collect::<Vec<_>>());
     }
 
     #[test]

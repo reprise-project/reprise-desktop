@@ -858,9 +858,9 @@ mod tests {
     fn an_x11_window_of_the_focused_process_takes_focus() {
         let focused = Some(Holder { client: None, pid: Some(700), owns: false });
         let dialog = Arrival { lineage: &[700], ..Arrival::default() };
-        assert!(takes_focus(&dialog, focused), "expected focus");
+        assert!(takes_focus(&dialog, focused));
         let stranger = Arrival { lineage: &[701], ..Arrival::default() };
-        assert!(!takes_focus(&stranger, focused), "expected no focus");
+        assert!(!takes_focus(&stranger, focused));
     }
 
     #[test]
@@ -1074,9 +1074,9 @@ mod tests {
     fn a_dialog_the_focused_window_owns_takes_focus_from_another_program() {
         let dialog = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         let owner = editor_focused().map(|h| Holder { owns: true, ..h });
-        assert!(takes_focus(&dialog, owner), "expected focus");
+        assert!(takes_focus(&dialog, owner));
         let held = holder(true, owner);
-        assert!(!takes_focus(&dialog, held), "expected no focus");
+        assert!(!takes_focus(&dialog, held));
     }
 
     #[test]
@@ -1118,9 +1118,9 @@ mod tests {
     fn a_window_maps_behind_a_dialog_with_the_keyboard() {
         let held = holder(true, None);
         let stranger = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
-        assert!(!takes_focus(&stranger, held), "expected no focus");
+        assert!(!takes_focus(&stranger, held));
         let launched = Arrival { launched: true, ..stranger };
-        assert!(takes_focus(&launched, held), "expected focus");
+        assert!(takes_focus(&launched, held));
         assert!(takes_focus(&stranger, holder(false, None)), "expected focus with no dialog");
     }
 
@@ -1223,7 +1223,7 @@ mod tests {
         let t0 = Instant::now();
         let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
         let late = t0 + LAUNCH_GRACE;
-        assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None, "expected expiry");
+        assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None);
         assert!(v.is_empty());
     }
 
@@ -1431,7 +1431,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(editor.id), "the prompt maps behind another program");
         withdraw(&mut h, serial);
         h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.closes, [unlock.shell], "its withdrawal closes it");
+        assert_eq!(gcr.side.closes, [unlock.shell]);
         h.state.unmap_window(unlock.id);
         assert_eq!(h.state.focused, Some(editor.id));
     }
@@ -1534,7 +1534,7 @@ mod tests {
         h.tap_key(30);
         h.roundtrip(&mut c);
         h.resize_self(&mut kio, login, 300, 200);
-        assert_eq!(h.state.focused, Some(login.id), "it takes the keyboard back");
+        assert_eq!(h.state.focused, Some(login.id));
         assert!(
             h.state.keyring_grant.arm_of(login.id).is_some(),
             "keys reach it only after its arm delay"
@@ -1547,7 +1547,7 @@ mod tests {
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
         h.state.turns.age_client_input(PROMPT_INPUT);
         h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(h.state.focused, Some(editor), "the box maps behind the editor");
+        assert_eq!(h.state.focused, Some(editor));
     }
 
     #[test]
@@ -1597,7 +1597,7 @@ mod tests {
         let (editor, _clients) = typed_into_editor(&mut h);
         let mut app = h.connect_sandboxed_as(TEST_LISTED_PROMPT_PID);
         h.map_modal_of(&mut app, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(h.state.focused, Some(editor), "the box maps behind the editor");
+        assert_eq!(h.state.focused, Some(editor));
     }
 
     #[test]
@@ -1622,7 +1622,7 @@ mod tests {
         h.state.keyring_grant.arm(Instant::now());
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(h.state.focused, Some(prompt.id), "the keyring prompt has the keyboard");
+        assert_eq!(h.state.focused, Some(prompt.id));
         let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         assert_eq!(h.state.focused, Some(prompt.id), "the login box waits for the keyboard");

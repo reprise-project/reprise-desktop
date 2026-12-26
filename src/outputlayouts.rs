@@ -864,11 +864,7 @@ mod tests {
         layouts.put(Layout::new(vec![(ids[0].clone(), saved("1280x800@60", 0))]), &start, &start);
         std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
         h.state.layouts_landed();
-        assert_eq!(
-            h.state.saved_layout_of(&out).map(|m| m.transform),
-            Some(T::Rotate90),
-            "the saved layout is in force"
-        );
+        assert_eq!(h.state.saved_layout_of(&out).map(|m| m.transform), Some(T::Rotate90));
         assert!(!h.state.saved_layouts.owed);
     }
 
@@ -1111,7 +1107,7 @@ mod tests {
         h.state.set_in_layout(&panel, true);
         h.state.set_in_layout(&monitor, true);
         let rect = |o: &Output| reprisescene::output_rect(o);
-        assert_eq!(rect(&panel).size.w, rect(&monitor).loc.x, "no gap");
+        assert_eq!(rect(&panel).size.w, rect(&monitor).loc.x);
     }
 
     #[test]
@@ -1148,11 +1144,11 @@ mod tests {
         assert_eq!(h.state.test_layouts, [set_of(&h)], "one layout, B's");
         let names: Vec<String> =
             (crate::backend::heads(&h.state).iter()).map(|h| h.output.name()).collect();
-        assert_eq!(names, ["DP-1"], "one output on the connector");
+        assert_eq!(names, ["DP-1"]);
         assert!(h.state.scene.outputs().contains(&b));
         assert!(!h.state.scene.outputs().contains(&a));
         assert_eq!(b.current_scale().fractional_scale(), 1.5, "B's saved scale");
-        assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+        assert!(h.state.test_mode_retries.is_empty());
     }
 
     #[test]
@@ -1176,7 +1172,7 @@ mod tests {
         assert_eq!(h.state.test_layouts, [set_of(&h)], "one layout, the final set's");
         assert_eq!(a_on_2.current_location().x, 0, "A stays left on DP-2");
         assert_eq!(b_on_1.current_location().x, 1920, "B stays right on DP-1");
-        assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+        assert!(h.state.test_mode_retries.is_empty());
     }
 
     /// The desktop shown on `only` alone, which is head `k`.

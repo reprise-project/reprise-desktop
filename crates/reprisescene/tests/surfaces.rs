@@ -429,7 +429,7 @@ fn a_surface_enters_and_leaves_outputs_as_it_moves_hides_and_goes() {
     scene.set_enabled(s, true);
     assert_eq!(w.rendered(&mut scene), ["enter R"]);
     scene.destroy(s);
-    assert_eq!(w.events(), ["leave R"], "destroying the node leaves");
+    assert_eq!(w.events(), ["leave R"]);
 }
 
 /// The `Debug` form is the only way to read them.
@@ -493,7 +493,7 @@ fn a_surface_is_shown_by_the_outputs_it_overlaps_and_those_it_was_last_drawn_on(
     assert_eq!(scene.outputs_showing(&surface), Some(vec![w.right.clone()]));
     scene.set_enabled(s, false);
     w.rendered(&mut scene);
-    assert_eq!(scene.outputs_showing(&surface), Some(vec![]), "hidden");
+    assert_eq!(scene.outputs_showing(&surface), Some(vec![]));
     assert_eq!(scene.outputs_showing(&other), None);
 }
 
@@ -558,7 +558,7 @@ fn a_surface_hidden_on_an_output_is_not_shown_by_it_and_takes_no_frames_from_it(
     assert_eq!(w.rendered(&mut scene), [] as [String; 0]);
     let at = Duration::from_millis(16);
     scene.send_frames(&scene.surface_pass(&w.left), at, None);
-    assert_eq!(w.events(), [] as [String; 0], "no frame from the left");
+    assert_eq!(w.events(), [] as [String; 0]);
     scene.send_frames(&scene.surface_pass(&w.right), at, None);
     assert_eq!(w.events(), ["frame"]);
     scene.set_hidden_in(t, None);
@@ -634,7 +634,7 @@ fn a_surface_under_opaque_leaves_is_not_shown_by_that_output_and_takes_no_frames
     assert_eq!(scene.primary_output(s), None);
     assert_eq!(w.rendered(&mut scene), [] as [String; 0], "it stays entered");
     scene.send_frames(&scene.surface_pass(&left), Duration::from_millis(16), None);
-    assert_eq!(w.events(), [] as [String; 0], "no frame under the cover");
+    assert_eq!(w.events(), [] as [String; 0]);
 
     let shown = Some(vec![left.clone()]);
     scene.set_opacity(cover, 0.9);
@@ -1216,7 +1216,7 @@ fn a_surface_across_two_outputs_takes_points_by_each_output_s_own_pixels() {
     let s = scene.surface_create(root, parent.clone());
     scene.set_position(s, 41, 3);
     let (l, r) = (View::of(&left), View::of(&right));
-    assert_eq!(r.area.loc.x, l.area.size.w, "side by side");
+    assert_eq!(r.area.loc.x, l.area.size.w);
     let on_left = geometry_of(&scene, &l, &parent);
     let on_right = geometry_of(&scene, &r, &parent);
     let sub = geometry_of(&scene, &r, &child);

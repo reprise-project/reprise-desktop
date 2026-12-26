@@ -45,7 +45,7 @@ fn welcome_panels_take_the_panels_layout() {
     );
     let grown = Theme::default().with_text_size(200);
     let g = DialogLayout::compute(&grown, &turn_off);
-    assert_eq!(g.size, (628, 400), "the panel grows with the text");
+    assert_eq!(g.size, (628, 400));
 }
 
 #[test]

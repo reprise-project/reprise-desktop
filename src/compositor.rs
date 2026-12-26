@@ -1866,7 +1866,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         assert!(!reprisekit::text::families().is_empty(), "the system's fonts");
         let cache = reprisexdg::cache_home().expect("a cache home");
-        assert!(!cache.join("reprise/fonts").exists(), "no font cache is written");
+        assert!(!cache.join("reprise/fonts").exists());
         drop(stopped);
     }
 }

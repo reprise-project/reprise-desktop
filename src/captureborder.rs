@@ -554,7 +554,7 @@ mod tests {
         rdp.ext_frame(&mut h, &mut s);
         rdp.ext_frame(&mut h, &mut s);
         assert!(h.state.privacy.sharing_shown(), "the Sharing icon shows");
-        assert!(current_edges(&h.state).is_empty(), "no border");
+        assert!(current_edges(&h.state).is_empty());
         h.state.config.remote_desktop.capture_border = true;
         assert_eq!(current_edges(&h.state), screen, "bordered when set");
         h.state.config.remote_desktop.capture_border = false;

@@ -215,11 +215,7 @@ fn run_writes_a_completed_name_with_a_space_escaped_and_runs_it_as_one_word() {
     let mut d = run(&[]);
     typed(&mut d, "~/My");
     list(&mut d, &[("My Album", true)]);
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::Run("~/My\\ Album/".into()),
-        "the completed folder runs as one word"
-    );
+    assert_eq!(d.key(Key::Enter), Outcome::Run("~/My\\ Album/".into()));
 }
 
 #[test]

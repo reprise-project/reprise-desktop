@@ -2232,11 +2232,8 @@ pub(crate) mod tests {
         m.click_other();
         let token = m.token.clone();
         m.present(&token, m.sheet);
-        assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
-        assert!(
-            (m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()),
-            "the sheet asks for attention"
-        );
+        assert_eq!(m.h.state.focused, Some(m.other.id));
+        assert!((m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -2264,11 +2261,8 @@ pub(crate) mod tests {
         let (_p, prompt) = m.prompt_maps();
         let token = m.token.clone();
         m.present(&token, m.sheet);
-        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
-        assert!(
-            (m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()),
-            "the sheet asks for attention"
-        );
+        assert_eq!(m.h.state.focused, Some(prompt.id));
+        assert!((m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -2278,7 +2272,7 @@ pub(crate) mod tests {
         let new = m.h.open_toplevel(&mut m.a, "test.new", |_| {});
         let token = m.token.clone();
         map_with_token(&mut m.h, &mut m.a, &token, new);
-        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
+        assert_eq!(m.h.state.focused, Some(prompt.id));
     }
 
     #[test]
@@ -2288,7 +2282,7 @@ pub(crate) mod tests {
         let mut launched = m.h.connect_as(i32::MAX - 403);
         let new = m.h.open_toplevel(&mut launched, "test.new", |_| {});
         map_with_token(&mut m.h, &mut launched, &m.token, new);
-        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
+        assert_eq!(m.h.state.focused, Some(prompt.id));
         assert_eq!(launched.side.enters, 0);
         assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
         p.destroy(prompt);
@@ -2330,7 +2324,7 @@ pub(crate) mod tests {
     #[test]
     fn a_raise_granted_before_a_prompt_took_the_keyboard_yields_to_it() {
         let (h, chat, prompt) = granted_around_a_prompt(i32::MAX - 402, true);
-        assert_eq!(h.state.focused, Some(prompt.id), "the box keeps it");
+        assert_eq!(h.state.focused, Some(prompt.id));
         assert!((h.state.win(chat.id)).is_some_and(|w| w.attention.is_some()));
     }
 
@@ -2449,7 +2443,7 @@ pub(crate) mod tests {
         l.hide_folder();
         let folder = l.folder;
         map_with_token(&mut l.h, &mut l.a, &l.token, folder);
-        assert_eq!(l.h.state.focused, Some(l.b.1.id), "the other keeps it");
+        assert_eq!(l.h.state.focused, Some(l.b.1.id));
     }
 
     #[test]
@@ -2474,7 +2468,7 @@ pub(crate) mod tests {
         ask_with_token(&mut l.h, &mut l.a, &l.token, folder);
         l.turn_away();
         l.h.resize_self(&mut l.a, folder, 300, 200);
-        assert_eq!(l.h.state.focused, Some(l.b.1.id), "the other keeps it");
+        assert_eq!(l.h.state.focused, Some(l.b.1.id));
     }
 
     /// Program `a`'s `folder` holds the keyboard, `b`'s `other` behind it.
@@ -2609,7 +2603,7 @@ pub(crate) mod tests {
         assert_eq!(l.h.state.turns.count(), turns);
         assert_eq!(l.h.state.focused, Some(third.id));
         let folder = l.h.state.win(l.folder.id).expect("folder");
-        assert!(folder.attention.is_some(), "it flashes");
+        assert!(folder.attention.is_some());
     }
 
     impl Left {
@@ -2700,7 +2694,7 @@ pub(crate) mod tests {
         let again = l.h.map_toplevel(b, "test.other", 300, 200);
         assert_eq!(l.h.state.focused, Some(l.folder.id));
         let again = l.h.state.win(again.id).expect("again");
-        assert!(again.attention.is_none(), "no flash");
+        assert!(again.attention.is_none());
     }
 
     #[test]
@@ -2719,9 +2713,9 @@ pub(crate) mod tests {
         h.tap_key(KEY_A);
         h.roundtrip(&mut b);
         let next = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
-        assert_eq!(h.state.focused, Some(other.id), "the other keeps it");
+        assert_eq!(h.state.focused, Some(other.id));
         let next = h.state.win(next.id).expect("the next box");
-        assert!(next.attention.is_some(), "it flashes");
+        assert!(next.attention.is_some());
     }
 
     #[test]
@@ -2831,7 +2825,7 @@ pub(crate) mod tests {
         win.activate_on_map =
             (win.activate_on_map).map(|a| Ask { made: a.made - TOKEN_LIFETIME, ..a });
         m.h.resize_self(&mut c, new, 300, 200);
-        assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
+        assert_eq!(m.h.state.focused, Some(m.other.id));
         assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
     }
 
@@ -3097,9 +3091,9 @@ pub(crate) mod tests {
         let busy = b.busy.1;
         user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
         let new = b.h.map_toplevel(&mut b.app, "test.new", 300, 200);
-        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(b.h.state.focused, Some(busy.id));
         let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
-        assert!(flashing, "the new window's task button flashes");
+        assert!(flashing);
     }
 
     /// Another program's `busy` holds the keyboard after the user clicked it; from here on starts
@@ -3256,7 +3250,7 @@ pub(crate) mod tests {
         assert_eq!(renaming(&h).as_deref(), Some("New Folder"), "naming begins");
         let mut c = h.connect_as(i32::MAX - 968);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
-        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        assert_eq!(h.state.focused, None);
         assert!(h.state.win(new.id).is_some_and(|w| w.attention.is_some()));
         tap(&mut h, KEY_A);
         h.dispatch();
@@ -3277,7 +3271,7 @@ pub(crate) mod tests {
         assert_ne!(h.state.focused, Some(new.id));
         click_ok(&mut h);
         assert!(h.state.dialogs.views.is_empty());
-        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        assert_eq!(h.state.focused, None);
     }
 
     #[test]
@@ -3293,7 +3287,7 @@ pub(crate) mod tests {
         let boxed = h.map_toplevel_after(&mut a, "test.owner", 120, 60, |_, c, t| {
             c.side.shells[t.shell].toplevel.set_parent(Some(&parent));
         });
-        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        assert_eq!(h.state.focused, None);
         let trees = h.state.scene.children(h.state.layers.windows).to_vec();
         let at = |t: Toplevel| {
             let tree = h.state.win(t.id).unwrap().tree.node();
@@ -3311,8 +3305,8 @@ pub(crate) mod tests {
         h.state.set_minimized(w.id, true);
         click_desktop(&mut h);
         h.state.restore_on_request(w.id);
-        assert!(h.state.win(w.id).is_some_and(|x| !x.minimized), "restored");
-        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        assert!(h.state.win(w.id).is_some_and(|x| !x.minimized));
+        assert_eq!(h.state.focused, None);
     }
 
     #[test]
@@ -3370,7 +3364,7 @@ pub(crate) mod tests {
         user_click(&mut h, &mut a, only, Corner::BottomRight);
         a.destroy(only);
         h.roundtrip(&mut a);
-        assert_eq!(h.state.focused, None, "the keyboard falls nowhere");
+        assert_eq!(h.state.focused, None);
         let mut c = h.connect_as(i32::MAX - 955);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
         assert_eq!(h.state.focused, Some(new.id), "no window and no click on the desktop");
@@ -3413,7 +3407,7 @@ pub(crate) mod tests {
         let (mut h, (mut other, busy)) = run_by_enter(PID);
         user_click(&mut h, &mut other, busy, Corner::BottomRight);
         assert!(!first_window_focused(&mut h, PID));
-        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(h.state.focused, Some(busy.id));
     }
 
     #[test]
@@ -3582,7 +3576,7 @@ pub(crate) mod tests {
         assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
         let before = h.state.turns.count();
         crate::tray::show_run(&mut h.state, None);
-        assert_eq!(h.state.dialogs.views.len(), 1, "Run opens");
+        assert_eq!(h.state.dialogs.views.len(), 1);
         assert_eq!(h.state.turns.count(), before);
         let taken = crate::mapfocus::take_recorded_launch(&[PID], None, None, before);
         assert!(taken.is_some(), "the launch is still good");
@@ -3655,7 +3649,7 @@ pub(crate) mod tests {
         explorer_starts(&mut h, own_pid());
         user_click(&mut h, &mut other, busy, Corner::BottomRight);
         assert!(!first_window_focused(&mut h, PID));
-        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(h.state.focused, Some(busy.id));
     }
 
     #[test]
@@ -3689,7 +3683,7 @@ pub(crate) mod tests {
         user_click(&mut h, &mut dock, bar, Corner::TopLeft);
         h.state.focus_window(busy.id);
         h.roundtrip(&mut other);
-        assert_eq!(h.state.turns.last_pid(), Some(DOCK), "the dock heard the last press");
+        assert_eq!(h.state.turns.last_pid(), Some(DOCK));
         explorer_starts_in(&mut h, vec![own_pid(), DOCK]);
         assert!(!first_window_focused(&mut h, PID));
     }
@@ -3860,7 +3854,7 @@ pub(crate) mod tests {
         h.state.launch_entry(&entry);
         h.until("the box", |s| !s.dialogs.views.is_empty());
         let shown = &h.state.dialogs.views[0].dialog.title;
-        assert_eq!(shown, "reprise-test-gone-folder-entry entry", "titled by the entry");
+        assert_eq!(shown, "reprise-test-gone-folder-entry entry");
         h.until("the start thread ends", |s| s.fsjobs.idle(Queue::FolderStarts));
         assert!(!crate::spawn::refused(&entry.id.app_id().to_string()), "nothing started");
     }
@@ -4008,9 +4002,9 @@ pub(crate) mod tests {
         user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
         let new = b.h.open_toplevel(&mut b.app, "test.new", |_| {});
         map_with_token(&mut b.h, &mut b.app, &tray_token, new);
-        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(b.h.state.focused, Some(busy.id));
         let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
-        assert!(flashing, "the new window's task button flashes");
+        assert!(flashing);
     }
 
     const FLATPAK: &str = "org.example.Chat";
@@ -4055,9 +4049,9 @@ pub(crate) mod tests {
         let busy = b.busy.1;
         user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
         let new = open_on_own_token(&mut b);
-        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(b.h.state.focused, Some(busy.id));
         let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
-        assert!(flashing, "the new window's task button flashes");
+        assert!(flashing);
     }
 
     #[test]
@@ -4075,7 +4069,7 @@ pub(crate) mod tests {
         let mut b = own_token_behind(PID, false);
         click_tray_item(&mut b.h, PID);
         let busy = b.busy.1;
-        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        assert_eq!(b.h.state.focused, Some(busy.id));
         user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
         b.present();
         assert!(b.flashed());
@@ -4283,7 +4277,7 @@ pub(crate) mod tests {
         let token = l.app.side.tokens.last().expect("a token").clone();
         l.app.activate(&token, l.target);
         l.h.roundtrip(&mut l.app);
-        assert_eq!(l.h.state.focused, Some(l.busy.1.id), "busy keeps the keyboard");
+        assert_eq!(l.h.state.focused, Some(l.busy.1.id));
     }
 
     #[test]
@@ -4433,10 +4427,7 @@ pub(crate) mod tests {
         l.h.state.focus_window(l.busy.1.id);
         l.present(&token);
         assert!(l.keyboard_on_busy());
-        assert!(
-            l.h.state.win(l.target.id).is_some_and(|w| w.attention.is_some()),
-            "the window asks for attention"
-        );
+        assert!(l.h.state.win(l.target.id).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -4595,7 +4586,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters + 1, "the keyboard comes back to the folder");
         raise_on(&mut h, &mut c, pick, folder, sheet);
-        assert_eq!(h.state.focused, Some(sheet.id), "the sheet takes the keyboard");
+        assert_eq!(h.state.focused, Some(sheet.id));
     }
 
     #[test]
@@ -4606,9 +4597,9 @@ pub(crate) mod tests {
         let ok = click_on(&mut h, &mut c, dialog);
         c.destroy(dialog);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.focused, Some(folder.id), "the keyboard is back on the folder");
+        assert_eq!(h.state.focused, Some(folder.id));
         raise_on(&mut h, &mut c, ok, folder, sheet);
-        assert_eq!(h.state.focused, Some(sheet.id), "the sheet takes the keyboard");
+        assert_eq!(h.state.focused, Some(sheet.id));
     }
 
     #[test]
@@ -4623,11 +4614,8 @@ pub(crate) mod tests {
         h.dispatch();
         c.activate(&token, sheet);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.focused, Some(folder.id), "the folder stays active");
-        assert!(
-            h.state.win(sheet.id).is_some_and(|w| w.attention.is_some()),
-            "the sheet asks for attention"
-        );
+        assert_eq!(h.state.focused, Some(folder.id));
+        assert!(h.state.win(sheet.id).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -5267,7 +5255,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut b);
         type_into(&mut h, &mut a);
         h.resize_self(&mut b, new, 300, 200);
-        assert_eq!(h.state.focused, source, "the source keeps the keyboard");
+        assert_eq!(h.state.focused, source);
     }
 
     #[test]

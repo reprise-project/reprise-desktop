@@ -1812,7 +1812,7 @@ pub(crate) mod tests {
         let splash = h.map_x11_override(&x, 200, 100, None);
         h.state.focus_window(splash);
         h.hide_x11(&x, splash);
-        assert_eq!(h.state.focused, Some(heir), "the keyboard falls");
+        assert_eq!(h.state.focused, Some(heir));
         h.map_x11(&x, "setup.exe", 300, 200);
         assert_eq!(h.state.focused, Some(heir));
     }

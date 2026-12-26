@@ -120,9 +120,9 @@ fn a_wheel_notch_that_wakes_the_screen_runs_no_bind() {
     });
     h.roundtrip(&mut c);
     assert_eq!(h.state.desktops.current, 0);
-    assert_eq!(c.side.axes, [], "and scrolls nothing");
+    assert_eq!(c.side.axes, []);
     turn(&mut h, AxisSource::Wheel, 120);
-    assert_eq!(h.state.desktops.current, 1, "the next notch switches");
+    assert_eq!(h.state.desktops.current, 1);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_high_resolution_wheel_switches_once_per_whole_notch() {
     turn(&mut h, AxisSource::Wheel, 90);
     assert_eq!(h.state.desktops.current, 2, "the 30 carried");
     h.roundtrip(&mut c);
-    assert_eq!(c.side.axes, [], "no part notch reaches the window");
+    assert_eq!(c.side.axes, []);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_touchpad_scroll_never_fires_a_mouse_bind() {
     }
     h.roundtrip(&mut c);
     assert_eq!(h.state.desktops.current, 0);
-    assert!(!c.side.axes.is_empty(), "the window scrolls");
+    assert!(!c.side.axes.is_empty());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn a_bound_button_takes_its_press_and_release_from_the_window() {
     h.key(KEY_LEFTMETA, false);
     h.button(BACK, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.buttons, [], "neither the press nor its release");
+    assert_eq!(c.side.buttons, []);
     assert!(!h.state.key_input.super_tap_armed, "Super's release opens no Start menu");
     h.state.switch_desktop(0);
     h.button(BACK, true);
@@ -263,7 +263,7 @@ fn a_sticky_chord_holds_through_a_high_resolution_notch() {
     assert_eq!(h.state.desktops.current, 1);
     assert_eq!(h.state.held_mods(), 0, "the notch used the latch up");
     h.roundtrip(&mut c);
-    assert_eq!(c.side.axes, [], "no part notch reaches the window");
+    assert_eq!(c.side.axes, []);
 }
 
 #[test]

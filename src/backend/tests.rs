@@ -228,8 +228,8 @@ fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
 #[test]
 fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
     let a = asked(&[Ask::Glass]);
-    assert!(a.redraw && !a.pointer_only, "a whole frame");
-    assert_eq!(a.backdrop, crate::glass::Under::Nothing, "nothing new under glass");
+    assert!(a.redraw && !a.pointer_only);
+    assert_eq!(a.backdrop, crate::glass::Under::Nothing);
     assert!(!a.scene);
     let cap = Some(Duration::from_millis(33));
     let content_only = !a.scene && !a.catch_up;

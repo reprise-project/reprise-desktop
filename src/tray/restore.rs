@@ -406,7 +406,7 @@ mod tests {
             };
             click_on(&mut h, item);
             wait_out(&mut h);
-            assert!(minimized(&h, impostor), "the unsandboxed window stays down");
+            assert!(minimized(&h, impostor));
             assert!(!minimized(&h, chat));
         }
 

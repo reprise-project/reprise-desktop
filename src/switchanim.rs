@@ -587,7 +587,7 @@ mod tests {
             h.state.switch_anim.drag = Some((1, 0.4));
             crate::lockview::lock(&mut h.state);
             assert!(h.state.pointers.swipe.is_none());
-            assert_eq!(h.state.switch_anim.drag, None, "and its slide");
+            assert_eq!(h.state.switch_anim.drag, None);
             assert_eq!(h.state.switch_anim.tree, None, "with the slide's stills");
         });
         assert_eq!(h.state.desktops.current, 0, "the lift switches nothing");

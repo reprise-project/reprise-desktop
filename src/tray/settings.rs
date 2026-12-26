@@ -669,7 +669,7 @@ mod tests {
             ],
             "the accent, icons, cursor and font stay"
         );
-        assert!(changed(&dark, &dark).is_empty(), "nothing moved, nothing signalled");
+        assert!(changed(&dark, &dark).is_empty());
     }
 
     #[test]

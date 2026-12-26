@@ -435,7 +435,7 @@ mod tests {
             c.on_reply(error(ErrorKind::Auth, "Authentication failure")),
             vec![Step::Fail(Failure::Incorrect)]
         );
-        assert!(c.idle(), "the conversation is back to idle");
+        assert!(c.idle());
         assert_eq!(
             c.on_reply(prompt(AuthKind::Secret, "Password:")),
             vec![],
@@ -697,8 +697,8 @@ mod tests {
         s.typed("hunter2");
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "Password:"));
-        assert_eq!(s.reply(GreeterReply::Success), vec![], "no StartSession");
-        assert!(s.m.busy, "the form stays busy");
+        assert_eq!(s.reply(GreeterReply::Success), vec![]);
+        assert!(s.m.busy);
         assert_eq!(s.m.busy_text(), kit_tr!("logon-shutting-down"));
         assert!(!s.c.idle(), "no login starts while the computer goes down");
         assert_eq!(s.c.power(PowerAction::Reboot), vec![]);
@@ -734,7 +734,7 @@ mod tests {
         let mut s = admin_answered();
         s.reply(GreeterReply::Success);
         assert_eq!(s.reply(error(ErrorKind::Failed, "org.freedesktop.login1 failed")), vec![]);
-        assert!(s.c.idle(), "the conversation is over");
+        assert!(s.c.idle());
         assert!(!s.m.busy, "the form takes input again");
         assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
         assert_eq!(s.m.busy_text(), kit_tr!("logon-verifying"));

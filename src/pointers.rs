@@ -663,7 +663,7 @@ mod tests {
         h.state.set_touchpad(None);
         assert!(!h.state.config.touchpad.enabled, "the toggle turns it off");
         h.state.set_touchpad(Some(false));
-        assert!(!h.state.config.touchpad.enabled, "off stays off");
+        assert!(!h.state.config.touchpad.enabled);
         h.state.set_touchpad(None);
         assert!(h.state.config.touchpad.enabled, "the toggle turns it back on");
         h.state.set_touchpad(Some(true));

@@ -1176,7 +1176,7 @@ mod tests {
         assert_eq!(h.state.idle.inhibitors.len(), 1);
         bare.destroy();
         h.roundtrip(&mut c);
-        assert!(h.state.idle.inhibitors.is_empty(), "the surface's entry goes with it");
+        assert!(h.state.idle.inhibitors.is_empty());
         assert!(!h.state.idle.inhibitors_changed, "the turn applied it");
         assert!(!h.state.idle.was_inhibited);
     }
@@ -1342,8 +1342,8 @@ mod tests {
             let peer = h.ei_remote_session();
             crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 5000);
-            assert!(!h.state.idle.steps.screen_off, "the outputs stay powered");
-            assert!(!h.state.idle.steps.suspended, "no standby");
+            assert!(!h.state.idle.steps.screen_off);
+            assert!(!h.state.idle.steps.suspended);
 
             crate::lockview::lock(&mut h.state);
             crate::idle::notify_activity(&mut h.state);
@@ -1397,7 +1397,7 @@ mod tests {
             crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 3500);
             assert!(h.state.idle.steps.screen_off, "this console's outputs go off");
-            assert!(!h.state.idle.steps.suspended, "no standby");
+            assert!(!h.state.idle.steps.suspended);
 
             crate::power::remote_elsewhere_changed(&mut h.state, false);
             h.run_for(100);
@@ -1413,13 +1413,10 @@ mod tests {
             assert!(!h.state.idle.steps.suspended, "no standby before 3 s");
 
             let _peer = h.ei_remote_session();
-            assert!(
-                !h.state.idle.steps.screen_off,
-                "the outputs come back on as the session starts"
-            );
+            assert!(!h.state.idle.steps.screen_off);
             idle(&mut h, 5000);
-            assert!(!h.state.idle.steps.screen_off, "the outputs stay powered");
-            assert!(!h.state.idle.steps.suspended, "no standby");
+            assert!(!h.state.idle.steps.screen_off);
+            assert!(!h.state.idle.steps.suspended);
         }
 
         #[test]
@@ -1428,8 +1425,8 @@ mod tests {
             let _peer = h.ei_keyboard(Kind::Sender);
             crate::idle::notify_activity(&mut h.state);
             idle(&mut h, 5000);
-            assert!(h.state.idle.steps.screen_off, "the outputs go off");
-            assert!(h.state.idle.steps.suspended, "standby");
+            assert!(h.state.idle.steps.screen_off);
+            assert!(h.state.idle.steps.suspended);
         }
 
         #[test]
@@ -1475,7 +1472,7 @@ mod tests {
         fn the_idle_lock_returns_after_an_unlock_without_input() {
             let mut h = locks_after_a_minute(0, 0);
             idle(&mut h, 61);
-            assert!(h.state.console_locked(), "locked after 61 s idle");
+            assert!(h.state.console_locked());
             crate::lockview::unlock(&mut h.state);
             assert!(!h.state.console_locked());
             idle(&mut h, 30);
@@ -1569,13 +1566,13 @@ mod tests {
             h.state.test_power.push((out.clone(), true));
             idle(&mut h, 91);
             assert!(h.state.console_locked());
-            assert!(crate::saverview::running(&h.state), "the saver runs");
+            assert!(crate::saverview::running(&h.state));
             assert_eq!(crate::backend::output_power(&h.state, &out), Some(false));
             crate::lockview::unlock(&mut h.state);
-            assert!(!crate::saverview::running(&h.state), "the saver stops");
+            assert!(!crate::saverview::running(&h.state));
             assert!(!h.state.idle.steps.screen_off);
             assert_eq!(crate::backend::output_power(&h.state, &out), Some(true));
-            assert!(!h.state.idle.steps.is_idle(), "no idle step stays fired");
+            assert!(!h.state.idle.steps.is_idle());
         }
 
         const POWER: u32 = 116 + 8;

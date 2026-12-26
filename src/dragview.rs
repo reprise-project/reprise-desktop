@@ -1416,10 +1416,7 @@ mod tests {
         };
         arm(&mut h);
         h.pointer_to(x + 30.0, y);
-        assert!(
-            matches!(h.state.interaction, Interaction::Drag { started: true, .. }),
-            "the drag started"
-        );
+        assert!(matches!(h.state.interaction, Interaction::Drag { started: true, .. }));
         assert_eq!(h.state.menus.len(), 3);
         h.state.drag_finish();
         assert_eq!(h.state.menus.len(), 3);
@@ -1441,7 +1438,7 @@ mod tests {
         let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
         h.state.arm_drag(vec![DragSource::App { entry: entry.into(), file }], BTN_LEFT, row);
         h.pointer_to(x + 30.0, y);
-        assert!(h.state.own_menu_drag(), "the drag stayed Reprise's own");
+        assert!(h.state.own_menu_drag());
         h.tap_key(KEY_ENTER);
         assert_eq!(h.state.menus.len(), 3, "Enter launches nothing");
         assert!(h.state.own_menu_drag(), "the drag runs on");
@@ -1473,7 +1470,7 @@ mod tests {
         };
         drag(&mut h);
         h.tap_key(KEY_ESC);
-        assert!(!h.state.drag_running(), "one Escape cancels the drag");
+        assert!(!h.state.drag_running());
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.menus.len(), 3, "a cancelled drag leaves the menus");
 

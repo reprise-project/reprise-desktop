@@ -1436,7 +1436,7 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
     frame(&mut renderer, &live, l.material);
     assert_eq!(live.ctx.beneath.borrow().len(), covered, "kept unused while rendering");
     live.ctx.output_stopped(&output);
-    assert!(live.ctx.beneath.borrow().is_empty(), "dropped once its output stops");
+    assert!(live.ctx.beneath.borrow().is_empty());
 }
 
 #[test]
@@ -1654,7 +1654,7 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
     let picture = shown_picture(&ctx);
     scene.set_enabled(spot, true);
     let late = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &at);
-    assert!(late.late, "a drag's frame trails");
+    assert!(late.late);
     assert_eq!(late.red, first.red);
     assert!(late.changed, "the update after it blurred the spot");
     assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the spot is in the backdrop");
@@ -1662,7 +1662,7 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
     assert!(next.red[0] < first.red[0], "the next frame shows it: {:?}", next.red);
     assert!(!next.changed, "nothing changed since: no frame is asked");
     assert_eq!(ctx.backdrops.borrow()["test"].texture.tex_id(), texture);
-    assert_eq!(shown_picture(&ctx), picture, "and glass its picture");
+    assert_eq!(shown_picture(&ctx), picture);
 }
 
 #[test]
@@ -1701,9 +1701,9 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
     scene.set_position(window, 40, 28);
     scene.set_enabled(spot, true);
     let last = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &points);
-    assert!(last.late, "the drag's next frame trails");
+    assert!(last.late);
     let ended = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &points);
-    assert!(!ended.late, "the frame after the drag draws its glass first");
+    assert!(!ended.late);
     let fresh_ctx = GlassCtx::new();
     let (mut fresh, spot, window, _glass) = spot_under_glass(&fresh_ctx);
     fresh.set_position(window, 40, 28);
@@ -1818,7 +1818,7 @@ fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
     let texture = private(&ctx);
     capture_update(&mut renderer, &ctx, &scene, &output);
     let next = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(next.late, "the frame after the capture trails");
+    assert!(next.late);
     assert!(!next.changed, "the capture read what the screen reads: no frame is asked");
     assert_eq!(private(&ctx), texture, "the lower glass keeps its private backdrop");
 }
@@ -2006,7 +2006,7 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
     let version = ctx.source.borrow().as_ref().map(Source::version);
     scene.set_position(beside, reach + 4, 50);
     let late = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(late.late, "the frame trails");
+    assert!(late.late);
     assert!(
         backdrop_red(&mut renderer, &ctx, (reach + 8, 64)) < 20,
         "the late update draws the change past the glass's reach"

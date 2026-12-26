@@ -466,11 +466,7 @@ mod tests {
         assert_eq!(o.current_mode().map(|m| m.size), Some((2560, 1440).into()));
         assert_eq!(o.current_scale().fractional_scale(), 1.5);
         assert_eq!(o.modes().len(), 1, "a resized screen lists its one mode");
-        assert_eq!(
-            client.buffer_sizes().last(),
-            Some(&(2560, 1440)),
-            "the capture gets a 2560x1440 buffer"
-        );
+        assert_eq!(client.buffer_sizes().last(), Some(&(2560, 1440)));
     }
 
     #[test]
@@ -482,7 +478,7 @@ mod tests {
         resize(&mut h.state, &o, (1920, 1080), 1.0);
         h.state.update_layout();
         client.roundtrip(&mut h);
-        assert_eq!(client.buffer_sizes(), [(1920, 1080)], "one buffer size, sent once");
+        assert_eq!(client.buffer_sizes(), [(1920, 1080)]);
     }
 
     #[test]

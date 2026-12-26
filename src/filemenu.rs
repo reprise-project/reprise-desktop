@@ -249,7 +249,7 @@ mod tests {
             .filter(|c| **c != Some(DesktopCommand::OpenFileLocation))
             .cloned()
             .collect();
-        assert_eq!(without_location, icon_commands, "the icon menu's rows");
+        assert_eq!(without_location, icon_commands);
         let greyed: Vec<String> =
             labels(&items).into_iter().filter(|(_, on)| !on).map(|(l, _)| l).collect();
         assert_eq!(greyed, ["Rename"]);

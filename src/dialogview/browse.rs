@@ -299,7 +299,7 @@ mod tests {
 
         h.tap_key(ESCAPE);
         assert!(h.state.dialogs.views.is_empty());
-        assert!(h.state.dialogs.browsing.is_empty(), "and lets the child go");
+        assert!(h.state.dialogs.browsing.is_empty());
 
         let (mut h, _) = run_with_a_child_starting("true");
         click_button(&mut h, 1);
@@ -314,7 +314,7 @@ mod tests {
         h.state.move_to(t.id, 600, 450);
         click_button(&mut h, 1);
         assert!(h.state.dialogs.views.is_empty());
-        assert!(h.state.dialogs.browsing.is_empty(), "its child is let go");
+        assert!(h.state.dialogs.browsing.is_empty());
         assert_eq!(h.state.win(t.id).and_then(|w| w.over_dialog), None);
     }
 
@@ -412,7 +412,7 @@ mod tests {
         h.until("the child is tracked", |s| !s.dialogs.browsing.is_empty() && starts() > 0);
         h.run_for(300);
         assert_eq!(starts(), 1, "one file dialog starts");
-        assert_eq!(h.state.dialogs.browsing.len(), 1, "one child is tracked");
+        assert_eq!(h.state.dialogs.browsing.len(), 1);
 
         h.state.close_all_dialogs();
         assert!(h.state.dialogs.browsing.is_empty());

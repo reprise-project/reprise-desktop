@@ -40,12 +40,12 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
     keys(&mut h, &[(KEY_LEFTALT, true), (KEY_TAB, true), (KEY_TAB, false)]);
     settle(&mut h, &mut c);
     assert!(h.state.switcher.is_open());
-    assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
+    assert_eq!(c.side.keyboard_focus, None);
     assert_eq!(seat_focus(&h), held);
     c.side.key_log.clear();
     keys(&mut h, &[(KEY_A, true), (KEY_A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(c.side.key_log, [], "no key or modifier reaches the window");
+    assert_eq!(c.side.key_log, []);
 
     let enters = c.side.enters;
     keys(&mut h, &[(KEY_ESC, true), (KEY_ESC, false), (KEY_LEFTALT, false)]);
@@ -53,13 +53,13 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
     assert!(!h.state.switcher.is_open());
     assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
     assert_eq!(c.side.enters, enters + 1, "one enter when the switcher closes");
-    assert!(c.side.enter_keys.is_empty(), "it enters with no key held");
+    assert!(c.side.enter_keys.is_empty());
     assert_eq!(last_mods(&c), Some(0), "Alt is up once it is released");
 
     c.side.key_log.clear();
     keys(&mut h, &[(KEY_A, true), (KEY_A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)], "typing reaches it again");
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
 
     keys(&mut h, &[(KEY_ESC, true), (KEY_ESC, false)]);
     settle(&mut h, &mut c);
-    assert!(c.side.keyboard_focus.is_some(), "the client has the keyboard back");
+    assert!(c.side.keyboard_focus.is_some());
     c.side.key_log.clear();
     keys(&mut h, &[(KEY_A, true), (KEY_A, false)]);
     settle(&mut h, &mut c);
@@ -483,7 +483,7 @@ fn the_caption_draws_inactive_while_a_layer_surface_holds_the_keys() {
     let mut flyout = h.connect();
     let (s, layer) = h.map_exclusive_layer_on(&mut flyout, None, Layer::Top);
     settle(&mut h, &mut c);
-    assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
+    assert_eq!(c.side.keyboard_focus, None);
     assert_eq!(h.state.focused, Some(t.id));
     assert!(!h.state.draws_active(t.id));
     assert_ne!(caption(&h, t.id), active, "redrawn inactive");
@@ -492,9 +492,9 @@ fn the_caption_draws_inactive_while_a_layer_surface_holds_the_keys() {
     s.destroy();
     h.roundtrip(&mut flyout);
     settle(&mut h, &mut c);
-    assert!(c.side.keyboard_focus.is_some(), "the window has the keys back");
+    assert!(c.side.keyboard_focus.is_some());
     assert!(h.state.draws_active(t.id));
-    assert_eq!(caption(&h, t.id), active, "redrawn active");
+    assert_eq!(caption(&h, t.id), active);
 }
 
 #[test]
@@ -516,7 +516,7 @@ fn a_window_focused_under_a_menu_draws_active_once_the_menu_gives_the_keys_back(
     h.state.close_menu();
     settle(&mut h, &mut c);
     assert!(h.state.draws_active(a.id));
-    assert_eq!(caption(&h, a.id), a_active, "redrawn active");
+    assert_eq!(caption(&h, a.id), a_active);
 }
 
 #[test]

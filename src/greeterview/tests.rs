@@ -44,9 +44,9 @@ fn keybinds_never_fire_in_the_greeter() {
     chord(&mut h, &[LEFTMETA, KEY_ENTER]);
     chord(&mut h, &[LEFTCTRL, LEFTALT, DELETE]);
     assert!(h.state.menus.is_empty(), "no Start menu");
-    assert!(h.state.start_panel.is_none(), "no Start panel");
+    assert!(h.state.start_panel.is_none());
     assert!(h.state.dialogs.views.is_empty(), "no Run dialog");
-    assert!(h.state.launcher.is_none(), "no launcher");
+    assert!(h.state.launcher.is_none());
     let keys = h.state.greeter.heard.iter().filter(|e| matches!(e, Heard::Key(_))).count();
     assert_eq!(keys, 8, "the login screen hears every press");
     assert!(
@@ -148,7 +148,7 @@ fn alt_on_the_login_screen_underlines_the_labels_and_types_nothing() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     assert!(!model(&h).underlined);
     tap(&mut h, &[LEFTALT]);
-    assert!(model(&h).underlined, "Alt brings out the underlines");
+    assert!(model(&h).underlined);
     assert_eq!(model(&h).name.text(), "");
 }
 
@@ -450,7 +450,7 @@ fn presses_beside_the_turn_off_dialog_do_nothing() {
         .expect("a part beside the dialog");
     let before = format!("{:?}", model(&h));
     h.click(x, y);
-    assert_eq!(format!("{:?}", model(&h)), before, "the screen is untouched");
+    assert_eq!(format!("{:?}", model(&h)), before);
     assert_eq!(h.state.dialogs.views.len(), 1, "only the Turn Off dialog");
 }
 
@@ -459,9 +459,9 @@ fn a_swipe_neither_opens_the_overview_nor_steps_desktops() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     let desktop = h.state.desktops.current;
     h.swipe(3, &[(0.0, -60.0); 6]);
-    assert!(h.state.overview.view.is_none(), "no overview");
+    assert!(h.state.overview.view.is_none());
     h.swipe(3, &[(-60.0, 0.0); 6]);
-    assert_eq!(h.state.desktops.current, desktop, "the same desktop");
+    assert_eq!(h.state.desktops.current, desktop);
 }
 
 #[test]
@@ -478,7 +478,7 @@ fn the_lid_is_left_to_logind() {
 fn the_power_key_opens_turn_off() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[POWER]);
-    assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
+    assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn space_on_a_focused_shut_down_opens_turn_off() {
     tap(&mut h, &[KEY_TAB, KEY_TAB, KEY_TAB, KEY_TAB, KEY_TAB]);
     assert_eq!(model(&h).focus, Part::Power);
     tap(&mut h, &[KEY_SPACE]);
-    assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
+    assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
 #[test]
@@ -515,7 +515,7 @@ fn switch_user_empties_the_classic_name_the_last_user_left() {
 fn glass_power_menu_restarts() {
     let (mut h, mut d) = login_with(repriselogin::Interface::Glass, vec![user("anna")], |_| {});
     click_part(&mut h, Part::PowerMenu);
-    assert_eq!(h.state.menus.len(), 1, "the power menu");
+    assert_eq!(h.state.menus.len(), 1);
     tap(&mut h, &[KEY_DOWN, KEY_ENTER]);
     assert_eq!(
         d.heard(),
@@ -546,7 +546,7 @@ fn a_held_backspace_repeats() {
         assert_eq!(model(&h).name.text(), left);
     }
     h.key(KEY_BACKSPACE, false);
-    assert!(h.state.key_input.field_repeat.is_none(), "the release ends it");
+    assert!(h.state.key_input.field_repeat.is_none());
 }
 
 #[test]
@@ -573,7 +573,7 @@ fn every_output_is_covered_and_only_the_first_has_the_screen() {
 fn the_login_screen_has_no_taskbar_and_the_whole_output_to_itself() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     h.output("TEST-2", 800, 600);
-    assert!(h.state.bars.is_empty(), "no taskbar on any output");
+    assert!(h.state.bars.is_empty());
     for o in h.state.scene.outputs().to_vec() {
         assert_eq!(h.state.usable_area(Some(&o)), h.state.layout_box(Some(&o)));
     }
@@ -1138,7 +1138,7 @@ fn a_settled_transition_asks_no_more_frames() {
     assert!(shown(&mut h) != at_rest(&mut h), "mid-pick is between the screens");
     let ms = play_ms(&mut h);
     next_frame(&mut h, Some(ms + 1));
-    assert!(view(&mut h).play.is_none(), "the pick ended");
+    assert!(view(&mut h).play.is_none());
     assert!(shown(&mut h) == at_rest(&mut h), "the end is the screen at rest");
     assert_eq!(next_frame(&mut h, None), Vec::<String>::new());
 }
@@ -1336,7 +1336,7 @@ fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
 }
 
 #[test]
-fn a_user_picture_over_256_px_a_side_is_kept_at_256_square_and_a_small_one_as_it_is() {
+fn a_large_user_picture_is_kept_at_256_px_square_and_a_small_one_as_it_is() {
     let dir = crate::harness::scratch_dir("greeter-picture");
     let mut users = vec![];
     for (name, w, h) in [("ann", 600, 300), ("bob", 100, 100), ("cy", 600, 100)] {
@@ -1459,7 +1459,7 @@ fn blue_switched_to_high_contrast_becomes_classic_and_back() {
     assert!(model(&h).offers_ease_of_access());
     assert!(crate::highcontrast::is_on(&h.state.config));
     let covers = |h: &Harness| h.state.greeter.login.as_ref().unwrap().view.covers.len();
-    assert_eq!(covers(&h), 1, "the screen keeps its one cover");
+    assert_eq!(covers(&h), 1);
     d.says(&mut h, greeting(None));
     assert_eq!(h.state.config.interface, Interface::Blue);
     assert_eq!((model(&h).interface, model(&h).focus), (Interface::Blue, Part::Tile(1)));

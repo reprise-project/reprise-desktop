@@ -151,7 +151,7 @@ mod tests {
             [(KEY_LEFTCTRL, true), (KEY_LEFTCTRL, false), (KEY_S, true), (KEY_S, false)],
             "Ctrl reaches the window, Ctrl+S does not, a plain s does"
         );
-        assert_eq!(heard(&reports), typed, "the reader hears every key");
+        assert_eq!(heard(&reports), typed);
     }
 
     #[test]

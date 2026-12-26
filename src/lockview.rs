@@ -2040,7 +2040,7 @@ mod tests {
         h.tap_key(DEAD_CIRCUMFLEX);
         alt(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "", "^ then Alt+E");
-        assert!(console(&mut h).view.model.underlined, "Alt brings out the underlines");
+        assert!(console(&mut h).view.model.underlined);
         h.tap_key(KEY_E);
         assert_eq!(console(&mut h).input(), "ê", "the dead key still waits for a plain E");
         alt(&mut h, DEAD_CIRCUMFLEX);
@@ -2053,7 +2053,7 @@ mod tests {
         let mut h = german_lock();
         let before = console(&mut h).view.model.clone();
         h.tap_key(DEAD_CIRCUMFLEX);
-        assert!(console(&mut h).view.model == before, "the screen stays");
+        assert!(console(&mut h).view.model == before);
         h.tap_key(KEY_T);
         assert_eq!(console(&mut h).input(), "^t");
         h.tap_key(DEAD_CIRCUMFLEX);
@@ -2062,7 +2062,7 @@ mod tests {
         h.tap_key(DEAD_CIRCUMFLEX);
         h.tap_key(KEY_TAB);
         assert_eq!(console(&mut h).input(), "^t^");
-        assert_ne!(console(&mut h).view.model.focus, before.focus, "and Tab");
+        assert_ne!(console(&mut h).view.model.focus, before.focus);
     }
 
     #[test]
@@ -2123,11 +2123,7 @@ mod tests {
         let m = &h.state.lock.console.as_ref().unwrap().view.model;
         assert_eq!(m.users.len(), 1);
         assert_eq!(m.users[0].name, lock::current_user());
-        assert_eq!(
-            m.users[0].real_name,
-            reprisefs::sysinfo::own_name().unwrap_or_default(),
-            "the tile shows the account's own name"
-        );
+        assert_eq!(m.users[0].real_name, reprisefs::sysinfo::own_name().unwrap_or_default());
         assert!(m.name.is_read_only());
         assert!(m.unlocking());
     }
@@ -2450,7 +2446,7 @@ mod tests {
         );
         lock(&mut h.state);
         h.state.settle_moves();
-        assert_eq!(h.state.interaction, Interaction::Idle, "the move ends");
+        assert_eq!(h.state.interaction, Interaction::Idle);
         assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), start);
     }
 
@@ -2474,13 +2470,13 @@ mod tests {
         let held = h.state.win(t.id).expect("the window").frame_rect();
         lock(&mut h.state);
         assert_eq!(h.state.interaction, Interaction::Idle);
-        assert_eq!(h.state.buttons_down, 0, "no button counts as down");
+        assert_eq!(h.state.buttons_down, 0);
         let focus = h.state.pointer().current_focus();
         assert!(focus.is_none_or(|f| f.surface().is_none()), "no client has the pointer");
         h.button(LEFT, false);
         h.state.settle_moves();
         h.roundtrip(&mut c);
-        assert!(c.side.buttons.is_empty(), "the window hears no button");
+        assert!(c.side.buttons.is_empty());
         assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), held);
     }
 }

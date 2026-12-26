@@ -863,7 +863,7 @@ pub(crate) mod tests {
             );
         }
         assert!(refused(&"n".repeat(256)).starts_with("Cannot rename a: "));
-        assert!(dir.join("a").is_file(), "a stays where it was");
+        assert!(dir.join("a").is_file());
         assert!(!dir.join("sub/x").exists());
     }
 
@@ -1113,7 +1113,7 @@ pub(crate) mod tests {
         let list = scan(&dir.join("desk"), &apps::MimeDb::empty(), names::Extensions::Hide, false);
         let by = |n: &str| list.iter().find(|e| e.name == n).cloned().unwrap();
         assert_eq!(by("Music").icon, "folder-music");
-        assert!(!by("app.desktop").allow_launching, "Allow Launching never applies to a symlink");
+        assert!(!by("app.desktop").allow_launching);
     }
 
     #[test]
@@ -1238,10 +1238,7 @@ pub(crate) mod tests {
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["web.desktop", "hidden.desktop", "link.desktop"]);
-        assert!(
-            list[1..].iter().all(|e| matches!(e.target, Target::Open(_)) && !e.shortcut),
-            "both open with xdg-open, neither is a shortcut"
-        );
+        assert!(list[1..].iter().all(|e| matches!(e.target, Target::Open(_)) && !e.shortcut));
         let web = &list[0];
         assert_eq!(web.label, "Example");
         assert_eq!(web.icon, "text-html");
@@ -1425,10 +1422,7 @@ pub(crate) mod tests {
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["big.desktop", "pipe.desktop"]);
-        assert!(
-            list.iter().all(|e| matches!(e.target, Target::Open(_))),
-            "both open with xdg-open"
-        );
+        assert!(list.iter().all(|e| matches!(e.target, Target::Open(_))));
     }
 
     #[test]

@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(items[0].entry.label, "Invoice.desktop");
         crate::harness::trust_launcher(&invoice);
         let file = add_from(&dir, &invoice, &[apps_dir]).unwrap();
-        assert_eq!(file, "Invoice.desktop", "an allowed launcher is copied");
+        assert_eq!(file, "Invoice.desktop");
         assert!(apps::read_trusted(&dir.join(&file)).is_some(), "with its marker");
         let copied = scan(&dir, "foot").items;
         let copied = copied.iter().find(|i| i.file == file).unwrap();

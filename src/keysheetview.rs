@@ -426,7 +426,7 @@ mod tests {
     fn a_super_tap_still_opens_start_and_shows_no_sheet() {
         let mut h = harness(true);
         h.tap_key(KEY_LEFTMETA);
-        assert_eq!(h.state.menus.len(), 1, "the Start menu");
+        assert_eq!(h.state.menus.len(), 1);
         h.run_for(80);
         assert!(!h.state.key_sheet_shown(), "the timer is gone");
     }

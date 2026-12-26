@@ -336,7 +336,7 @@ mod tests {
         h.state.move_to(prompt.id, 20, 40);
         h.dispatch();
         let after = h.state.prompt_notice.up.as_ref().unwrap().panel.unwrap().1;
-        assert_ne!(before, after, "it moves with the prompt");
+        assert_ne!(before, after);
         let surface = p.side.shells[prompt.shell].surface.clone();
         surface.attach(None, 0, 0);
         surface.commit();
@@ -359,7 +359,7 @@ mod tests {
         assert!(up.panel.unwrap().1.intersect(&r).is_empty());
         h.state.close_dialog_at(0);
         h.dispatch();
-        assert!(!is_up(&h.state), "the prompt closed");
+        assert!(!is_up(&h.state));
 
         let mut portal = h.connect_portal();
         let (_pick, _log) = portal.pick_area("Paint");
