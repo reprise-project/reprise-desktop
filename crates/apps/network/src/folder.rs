@@ -453,12 +453,6 @@ impl Folder {
         self.filter(s);
     }
 
-    /// The host calls it after [`Folder::refresh`], which has no [`Ctx`].
-    pub fn follow(&mut self, ctx: &Ctx) {
-        let (_, list_r) = self.layout(ctx);
-        self.list.follow(list_r, ctx);
-    }
-
     /// Device Name gets what the body has left. The host calls it on resize.
     pub fn fit_columns(&mut self, ctx: &Ctx) {
         let (_, list_r) = self.layout(ctx);
@@ -698,6 +692,8 @@ impl Folder {
     }
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        let (pane_r, list_r) = self.layout(ctx);
+        self.list.settle(list_r, ctx);
         let sl = self.shell_layout(ctx);
         // The selection greys while the keyboard is off the list or a command's menu is open.
         self.list.view.inactive = match sl {
@@ -711,7 +707,6 @@ impl Folder {
             }
             return;
         }
-        let (pane_r, list_r) = self.layout(ctx);
         let cs = &ctx.theme.colors;
         let px = ctx.theme.fonts.size_px;
         // The band behind both is `window`: white either side of the

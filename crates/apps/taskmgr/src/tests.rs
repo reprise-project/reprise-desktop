@@ -3358,6 +3358,32 @@ pub(crate) fn services_mgr(ctx: &mut Ctx) -> TaskMgr {
     t
 }
 
+#[test]
+fn a_services_list_read_again_stays_where_it_was_scrolled() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    let mut read = |t: &mut TaskMgr| {
+        let unit = |i| format!("unit{i}.service");
+        let rows = (0..60)
+            .map(|i| {
+                service(
+                    &unit(i),
+                    Manager::User,
+                    services::Status::Running,
+                    services::Startup::Automatic,
+                )
+            })
+            .collect();
+        list_services(t, &mut ctx, rows, true);
+        pages::follow_form(t, &ctx);
+    };
+    read(&mut t);
+    t.svc.list.view.selection.set_only(Some(0));
+    t.svc.list.view.top = 30;
+    read(&mut t);
+    assert_eq!(t.svc.list.view.top, 30);
+}
+
 fn job(manager: Manager, name: &str, verb: Verb) -> services::Job {
     services::Job { manager, name: name.into(), verb }
 }

@@ -476,7 +476,6 @@ impl Folder {
     pub fn fit_columns(&mut self, ctx: &Ctx) {
         let (_, r) = self.layout(ctx);
         self.list.fit_last(r, ctx);
-        self.list.follow(r, ctx);
     }
 
     fn pane_layout(&self, ctx: &Ctx) -> taskpane::Layout {
@@ -826,6 +825,8 @@ impl Folder {
     }
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        let (pane_r, list_r) = self.layout(ctx);
+        self.list.settle(list_r, ctx);
         let sl = self.shell_layout(ctx);
         // The selection greys while the keyboard is off the list or a command's menu is open.
         self.list.view.inactive = match sl {
@@ -839,7 +840,6 @@ impl Folder {
             }
             return;
         }
-        let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), ctx.theme.colors.window);
         let pl = self.pane_layout(ctx);
         let paint = ctx.theme.paint();

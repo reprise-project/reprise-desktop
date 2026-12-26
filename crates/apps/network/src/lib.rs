@@ -286,7 +286,7 @@ struct NetApp {
     vpn_icon: Option<Canvas>,
     /// The rows' icon edge and the scale; 0 before the first fetch.
     icons_at: (i32, i32),
-    /// The rows changed: the folder's next draw fits its last column and shows the selection.
+    /// The rows changed: the folder's next draw fits its last column.
     refit: bool,
     hidden: bool,
 }
@@ -793,13 +793,17 @@ impl NetApp {
 
     /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
+        let mut redraw_wins = Vec::new();
         while let Some((at, c)) = self.speed.as_ref().and_then(|t| t.rx.try_recv().ok()) {
             if let Some(s) = &mut self.status {
                 s.counters(at, c);
+                redraw_wins = vec![STATUS];
             }
         }
+        let mut redraw_all = self.importing.is_some();
         let (mut latest, mut raise) = (None, self.imported());
         while let Some(msg) = self.nm_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            redraw_all |= !matches!(msg, nm::NmMsg::Snapshot(_));
             match msg {
                 nm::NmMsg::Snapshot(s) => {
                     self.announce(&s);
@@ -856,32 +860,20 @@ impl NetApp {
                 }
             }
         }
-        match latest {
-            Some(mut s) => {
-                for d in &mut s.devices {
-                    d.hotspot_clients = hotspot_clients(d);
-                }
-                self.snapshot_in(s);
-            }
-            None if self
-                .snapshot
-                .devices
-                .iter()
-                .any(|d| hotspot_clients(d) != d.hotspot_clients) =>
-            {
-                let mut s = self.snapshot.clone();
-                for d in &mut s.devices {
-                    d.hotspot_clients = hotspot_clients(d);
-                }
-                self.snapshot_in(s);
-            }
-            None => {}
+        let mut s = latest.unwrap_or_else(|| self.snapshot.clone());
+        for d in &mut s.devices {
+            d.hotspot_clients = hotspot_clients(d);
+        }
+        if s != self.snapshot {
+            self.snapshot_in(s);
+            redraw_all = true;
         }
         let mut activate = None;
         while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(msg) = tray::translate(raw, &tray::menu_shape(&self.snapshot)) else {
                 continue;
             };
+            redraw_all = true;
             let mut shown = None;
             match msg {
                 tray::TrayMsg::Exit => return Reply::quit(),
@@ -935,7 +927,7 @@ impl NetApp {
             }
             activate = shown.zip(handoff).or(activate);
         }
-        Reply { activate, raise, ..Reply::redraw_all() }
+        Reply { activate, raise, redraw_all, redraw_wins, ..Reply::none() }
     }
 
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -1834,14 +1826,13 @@ impl App for NetApp {
             }
             w if self.notices.owns(w) => self.notices.draw(c, &ctx.forms(), &ctx.text),
             // Only the folder's own draw has a `Ctx` that means its window, for its last column's
-            // width and whether the selection is in view.
+            // width.
             _ => {
                 if self.folder.follow_look(&self.snapshot, ctx) {
                     self.refit = true;
                 }
                 if std::mem::take(&mut self.refit) {
                     self.folder.fit_columns(ctx);
-                    self.folder.follow(ctx);
                 }
                 self.folder.draw(c, ctx);
             }
@@ -3871,6 +3862,43 @@ mod tests {
             nm_running: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_wake_draws_what_it_changed_and_the_list_stays_where_it_was_scrolled() {
+        let mut ctx = test_ctx((420, 200));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
+        let mut s = radios(&["/dev/1"]);
+        s.devices[0].iface = "lo".into();
+        s.vpns = (0..40)
+            .map(|i| nm::Vpn { conn_path: format!("/settings/{i}"), ..Default::default() })
+            .collect();
+        let mut drawn = |app: &mut NetApp, s: &nm::Snapshot| {
+            tx.send(nm::NmMsg::Snapshot(s.clone())).unwrap();
+            let all = app.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw_all;
+            app.draw(repriseapp::MAIN, &mut Canvas::new(420, 200), &ctx);
+            all
+        };
+        assert!(drawn(&mut app, &s));
+        app.folder.list.view.selection.set_only(Some(0));
+        app.folder.wheel(40, &test_ctx((420, 200)));
+        let top = app.folder.list.view.top;
+        assert!(top > 20);
+        assert!(!drawn(&mut app, &s), "nothing in it changed");
+        s.devices[0].wifi.as_mut().unwrap().strength = 40;
+        assert!(drawn(&mut app, &s));
+        assert_eq!(app.folder.list.view.top, top);
+
+        app.waker = Some(repriseapp::waker());
+        app.open_status("/dev/1");
+        let rx = &app.speed.as_ref().expect("the counters are read").rx;
+        let tick = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+        let (again, rx) = std::sync::mpsc::channel();
+        again.send(tick).unwrap();
+        app.speed.as_mut().unwrap().rx = rx;
+        let reply = app.wake();
+        assert_eq!((reply.redraw_all, reply.redraw_wins), (false, vec![STATUS]));
     }
 
     #[test]
