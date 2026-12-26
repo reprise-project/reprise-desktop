@@ -256,7 +256,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             active_title: Color::rgb(0, 0, 255),
             gradient_active_title: Color::rgb(0, 0, 255),
             inactive_title: Color::rgb(0, 255, 255),
-            gradient_inactive_title: Color::rgb(0, 0, 0),
+            gradient_inactive_title: Color::rgb(0, 255, 255),
             title_text: Color::rgb(255, 255, 255),
             inactive_title_text: Color::rgb(0, 0, 0),
             button_face: Color::rgb(0, 0, 0),
@@ -1059,6 +1059,17 @@ mod tests {
             let least = if name.starts_with("High Contrast") { 7.0 } else { 4.5 };
             for (what, ratio) in text_pairs(cs) {
                 assert!(ratio >= least, "{name}: {what} is {least}:1 on its fill, got {ratio:.2}");
+            }
+            if !name.starts_with("High Contrast") {
+                continue;
+            }
+            for (what, ink, bar) in [
+                ("title", cs.title_text, cs.gradient_active_title),
+                ("inactive title", cs.inactive_title_text, cs.inactive_title),
+                ("inactive title", cs.inactive_title_text, cs.gradient_inactive_title),
+            ] {
+                let ratio = ink.contrast(bar);
+                assert!(ratio >= 4.5, "{name}: {what} is 4.5:1 on {bar:?}, got {ratio:.2}");
             }
         }
     }
