@@ -204,17 +204,25 @@ impl State {
         jobs.any(|j| Some(j.pid as i32) == pid)
     }
 
+    /// Whether a window that `is_it`, given its process, came to the front.
+    pub(crate) fn bring_up_of(
+        &mut self,
+        is_it: impl Fn(&crate::window::Window, i32) -> bool,
+    ) -> bool {
+        let shown = (self.windows.iter())
+            .find(|w| w.mapped && self.client_pid(w.id).is_some_and(|pid| is_it(w, pid)))
+            .map(|w| w.id);
+        if let Some(w) = shown {
+            self.bring_up(w);
+        }
+        shown.is_some()
+    }
+
     /// One that already runs comes to the front instead.
     pub fn empty_bin(&mut self) {
         let running = self.filejobs.running().find(|j| j.what == What::Empty);
         if let Some(pid) = running.map(|j| j.pid as i32) {
-            let shown = (self.windows.iter())
-                .filter(|w| w.mapped)
-                .map(|w| w.id)
-                .find(|&w| self.client_pid(w) == Some(pid));
-            if let Some(w) = shown {
-                self.bring_up(w);
-            }
+            self.bring_up_of(|_, p| p == pid);
             return;
         }
         self.file_job(What::Empty, vec!["--empty-bin".into()], Vec::new(), Vec::new());
