@@ -1675,6 +1675,7 @@ filesheet-customize-restore-defaults = &Restore Defaults
 polkit-gave-up = The password prompt was open too long, so the change may not have been made. Check it and try again.
 polkit-timed-out = The password prompt was open too long, so nothing was changed. Try again.
 polkit-not-allowed = You are not allowed to make this change.
+polkit-no-service = The system service that does this is not running. Start the service or restart the computer, then try again.
 thunderbolt-device = Thunderbolt device
 
 ## What a reader adds to a push button with the administrator shield

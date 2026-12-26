@@ -78,6 +78,10 @@ fn common_network_manager_errors_read_as_sentences() {
         clean("org.freedesktop.DBus.Error.AccessDenied: Rejected send message"),
         Failure::Text(not_allowed)
     );
+    assert_eq!(
+        clean("org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable"),
+        Failure::Text(reprisekit::kit_tr!("polkit-no-service"))
+    );
 }
 
 /// None if it is still running.
