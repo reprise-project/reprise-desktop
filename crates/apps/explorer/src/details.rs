@@ -78,10 +78,10 @@ impl Explorer {
         Facts {
             icon: icon.map(|ic| (*ic).clone()),
             title: self.title_of(&self.place),
-            subtitle: match self.search.running() {
-                true => tr!("search-running"),
-                false if self.uncounted() => String::new(),
-                false => tr!("details-pane-items", count = self.items.len()),
+            subtitle: match self.search.said(self.items.len()) {
+                Some(text) => text,
+                None if self.uncounted() => String::new(),
+                None => tr!("details-pane-items", count = self.items.len()),
             },
             rows,
         }

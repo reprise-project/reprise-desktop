@@ -631,6 +631,8 @@ search-again-computer = Search &Computer
 search-again-home = Search H&ome
 # The folder view's note when typing in the Search field leaves none of the folder's own items; Enter searches the subfolders too.
 search-no-match-here = Nothing in this folder matches; press Enter to search its subfolders too.
+# The status bar, or Glass's details pane, when a search found more than a window lists; up to about 45 characters.
+search-only-first = Only the first { $objects } matches are shown
 # The status bar, or Glass's details pane, while Enter's search below the folder runs, and the folder view's note in place of the one above.
 search-running = Searching...
 # The folder view's note when Enter's search below the folder finds nothing; the search matches names and the kind, size and date terms, never what files hold.

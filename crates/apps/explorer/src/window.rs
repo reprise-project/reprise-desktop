@@ -12,6 +12,7 @@ use repriseapp::Ctx;
 use repriseapp::iconjobs::IconWaits;
 use reprisefs::launcher::Launcher;
 use reprisefs::listing::Item;
+use reprisekit::access::accesskit::{Live, NodeId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::FIELD_PAD;
 use reprisekit::controls::droplist;
@@ -502,6 +503,17 @@ fn rename_balloon<'a>(
     Some((title, body, at, stem))
 }
 
+/// A reader speaks `line`, the outcome of a search, as it comes: the focus is in the field.
+fn speak_outcome(ex: &Explorer, tree: &mut Tree, line: NodeId) {
+    let told = !ex.search.running() && ex.sv.selection.set.is_empty();
+    if told
+        && ex.search.said(ex.items.len()).is_some()
+        && let Some(n) = tree.get_mut(line)
+    {
+        n.set_live(Live::Polite);
+    }
+}
+
 /// Focus goes to an open popup, else the menus while they hold the keyboard, else `ex.focus`.
 pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     if let Some(sl) = ex.shell_layout(ctx) {
@@ -555,7 +567,8 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     let name = ex.view_name();
     let view = shellview::access(&ex.sv, &sl, &ctx.text, px, tree, ROOT, "view", &name);
     if let Some(r) = lay.status {
-        statusbar::access(&ex.status, r, ctx.theme.text, tree, ROOT);
+        let status = statusbar::access(&ex.status, r, ctx.theme.text, tree, ROOT);
+        speak_outcome(ex, tree, Tree::id_of(status, 0_usize));
     }
     if let Some((title, body, at, _)) = rename_balloon(ex, &sl, ctx) {
         tooltip::access_balloon_tip("rename", at, &title, body, tree, ROOT);
@@ -601,7 +614,8 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     }
     if let Some(r) = sl.details {
         let dl = detailspane::layout(&ex.details, &ctx.text, px, r, &cm);
-        detailspane::access(&ex.details, &dl, tree, ROOT);
+        let pane = detailspane::access(&ex.details, &dl, tree, ROOT);
+        speak_outcome(ex, tree, Tree::id_of(pane, "subtitle"));
     }
     if let Some(r) = sl.preview {
         ex.access_pane(tree, r);
