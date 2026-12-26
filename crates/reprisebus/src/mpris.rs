@@ -59,8 +59,8 @@ pub struct Player {
     can_next: bool,
     can_play: bool,
     can_pause: bool,
-    /// When it last started playing, or was found: bigger is later.
-    pub active: u64,
+    /// When it last started playing, 0 while it never did, then when it was found: bigger is later.
+    pub active: (u64, u64),
 }
 
 /// Who a player is beyond its properties: read once, when it comes on the bus.
@@ -155,8 +155,8 @@ impl Players {
             can_control: true,
             ..Player::default()
         };
-        p.apply(props);
-        p.active = self.tick();
+        let now = self.tick();
+        p.active = (if p.apply(props) { now } else { 0 }, now);
         self.players.insert(name.to_string(), p);
     }
 
@@ -167,7 +167,7 @@ impl Players {
             return false;
         };
         if p.apply(props) {
-            p.active = now;
+            p.active.0 = now;
             self.clock = now;
         }
         true
@@ -489,6 +489,8 @@ mod tests {
         p.changed("org.mpris.MediaPlayer2.a", &status("Playing"));
         p.changed("org.mpris.MediaPlayer2.a", &status("Paused"));
         p.changed("org.mpris.MediaPlayer2.b", &status("Paused"));
+        p.add("org.mpris.MediaPlayer2.z", &status("Paused"), About::default());
+        p.add("org.mpris.MediaPlayer2.d", &status("Paused"), About::default());
         assert_eq!(
             newest(&p).as_deref(),
             Some("org.mpris.MediaPlayer2.a"),
@@ -497,6 +499,9 @@ mod tests {
         p.remove("org.mpris.MediaPlayer2.a");
         assert_eq!(newest(&p).as_deref(), Some("org.mpris.MediaPlayer2.b"));
         p.remove("org.mpris.MediaPlayer2.b");
+        assert_eq!(newest(&p).as_deref(), Some("org.mpris.MediaPlayer2.d"), "neither played");
+        p.remove("org.mpris.MediaPlayer2.d");
+        p.remove("org.mpris.MediaPlayer2.z");
         assert_eq!(newest(&p), None, "a stopped player is not shown");
         assert_eq!(
             p.target().map(|(n, _)| n),
