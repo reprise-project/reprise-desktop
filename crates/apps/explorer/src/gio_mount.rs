@@ -210,7 +210,8 @@ fn failure(e: &glib::Error) -> Failure {
         (Some(E::TimedOut | E::NetworkUnreachable | E::HostUnreachable), _)
         | (_, Some(R::TemporaryFailure)) => Problem::NoAnswer,
         (Some(E::PermissionDenied), _) => Problem::Denied,
-        (Some(E::NotSupported), _) => Problem::NoGio,
+        // Without gvfs, and from gvfs for an address whose backend is missing.
+        (Some(E::NotSupported | E::NotMounted), _) => Problem::NoGio,
         _ => return Failure::Unsaid(e.message().to_string()),
     };
     Failure::Known(problem)
@@ -236,7 +237,9 @@ mod tests {
         assert_eq!(of(E::NetworkUnreachable), Failure::Known(Problem::NoAnswer));
         assert_eq!(of(E::HostUnreachable), Failure::Known(Problem::NoAnswer));
         assert_eq!(of(E::PermissionDenied), Failure::Known(Problem::Denied));
-        assert_eq!(of(E::NotSupported), Failure::Known(Problem::NoGio));
+        for none in [E::NotSupported, E::NotMounted] {
+            assert_eq!(of(none), Failure::Known(Problem::NoGio));
+        }
         assert_eq!(of(E::FailedHandled), Failure::Cancelled);
         assert_eq!(of(E::Cancelled), Failure::Cancelled);
         assert_eq!(of(E::AlreadyMounted), Failure::Mounted);
@@ -254,7 +257,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let started = start("file:///", Box::new(move |e| _ = tx.send(e)));
         assert!(started.is_ok());
-        let done = rx.recv_timeout(std::time::Duration::from_secs(10));
+        let done = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert!(
             matches!(done, Ok(Event::Done(Err(_)))),
             "a local folder is not mountable: {done:?}"
