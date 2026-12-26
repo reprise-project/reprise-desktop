@@ -72,12 +72,11 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
                 return Vec::new();
             };
             let (live, p) = (d.managed, || path.clone());
-            let toggle = match live {
-                true => tr!("folder-cmd-disable"),
-                false => tr!("folder-cmd-enable"),
-            };
             let mut c = vec![
-                cmd(toggle, Some(Outcome::Toggle(p()))),
+                match live {
+                    true => cmd(tr!("folder-cmd-disable"), Some(Outcome::Disable(p()))),
+                    false => cmd(tr!("folder-cmd-enable"), Some(Outcome::Enable(p()))),
+                },
                 cmd(tr!("folder-cmd-status"), on(live, Outcome::OpenStatus(p()))),
                 cmd(tr!("folder-cmd-repair"), on(live, Outcome::Repair(p()))),
             ];

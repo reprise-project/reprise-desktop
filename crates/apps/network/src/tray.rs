@@ -12,14 +12,15 @@ pub const BUS_NAME: &str = "reprise.network";
 
 pub const TAG_PORTAL: u32 = 1;
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     /// By [`vpn_key`]: connect, or disconnect when up.
     Vpn(u64),
     Hotspot,
     SignIn,
-    /// The app decides from `managed` whether it disables or enables.
-    Toggle,
+    /// The primary device, by its path, as the menu showed it.
+    Disable(String),
+    Enable(String),
     Status,
     Repair,
     Wireless,
@@ -37,10 +38,9 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuShape {
-    /// The primary device's; the first row disables a managed one, else enables it.
-    pub managed: bool,
+    /// The primary device's path, and whether NetworkManager manages it.
+    pub device: Option<(String, bool)>,
     pub has_wifi: bool,
-    pub has_device: bool,
     pub hotspot_on: bool,
     /// [`vpn_key`], name, whether it is up.
     pub vpns: Vec<(u64, String, bool)>,
@@ -52,13 +52,12 @@ pub struct MenuShape {
 pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     let row = |label: String| move |id| Node::row(id, label).marked();
-    if shape.has_device {
-        let toggle = match shape.managed {
-            true => tr!("status-disable"),
-            false => tr!("tray-enable"),
+    if let Some((path, managed)) = &shape.device {
+        match managed {
+            true => rows.add(TrayMsg::Disable(path.clone()), row(tr!("status-disable"))),
+            false => rows.add(TrayMsg::Enable(path.clone()), row(tr!("tray-enable"))),
         };
-        rows.add(TrayMsg::Toggle, row(toggle))
-            .add(TrayMsg::Status, |id| Node::row(id, tr!("tray-status")).marked().as_default())
+        rows.add(TrayMsg::Status, |id| Node::row(id, tr!("tray-status")).marked().as_default())
             .add(TrayMsg::Repair, row(tr!("tray-repair")))
             .separator();
     }
@@ -106,11 +105,9 @@ pub fn menu_nodes(shape: &MenuShape) -> Vec<Node> {
 
 /// The per-device rows go with the primary device, the wireless row with any radio.
 pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
-    let primary = primary(s);
     MenuShape {
-        managed: primary.is_none_or(|d| d.managed),
+        device: primary(s).map(|d| (d.path.clone(), d.managed)),
         has_wifi: wifi_device(s).is_some(),
-        has_device: primary.is_some(),
         hotspot_on: wifi_device(s).is_some_and(|d| d.hotspot.is_some()),
         vpns: (s.vpns.iter()).map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.live())).collect(),
         airplane: s.airplane,
@@ -438,19 +435,13 @@ mod tests {
 
     #[test]
     fn the_menu_follows_the_primary_device() {
-        assert_eq!(
-            menu_shape(&snap(vec![])),
-            MenuShape { managed: true, has_wifi: false, has_device: false, ..MenuShape::default() }
-        );
+        assert_eq!(menu_shape(&snap(vec![])), MenuShape::default());
         let wire = snap(vec![wired(nm::State::Connected, true, 1000)]);
-        assert_eq!(
-            menu_shape(&wire),
-            MenuShape { managed: true, has_wifi: false, has_device: true, ..MenuShape::default() }
-        );
+        assert_eq!(menu_shape(&wire), MenuShape { device: device(true), ..MenuShape::default() });
         assert!(wifi_device(&wire).is_none());
         let mut off = wired(nm::State::Unmanaged, true, 0);
         off.managed = false;
-        assert!(!menu_shape(&snap(vec![off])).managed);
+        assert_eq!(menu_shape(&snap(vec![off])).device, device(false));
         let both = snap(vec![
             wired(nm::State::Connected, true, 1000),
             wifi(nm::State::Disconnected, None, 0),
@@ -540,6 +531,11 @@ mod tests {
         assert_eq!(signal_word(0), "Very Low");
     }
 
+    /// [`wired`]'s.
+    fn device(managed: bool) -> Option<(String, bool)> {
+        Some(("/dev/1".into(), managed))
+    }
+
     fn rows(shape: MenuShape) -> Vec<(Option<TrayMsg>, String, bool)> {
         let menu = menu(&shape);
         menu.nodes()
@@ -550,9 +546,8 @@ mod tests {
 
     fn full() -> MenuShape {
         MenuShape {
-            managed: true,
+            device: device(true),
             has_wifi: true,
-            has_device: true,
             vpns: vec![(1, "Away".into(), true), (2, "Work".into(), false)],
             ..MenuShape::default()
         }
@@ -568,7 +563,10 @@ mod tests {
         let bold: Vec<i32> =
             (menu_nodes(&full()).iter().filter(|n| n.default)).map(|n| n.id).collect();
         assert_eq!(bold, [Rows::id(&TrayMsg::Status)], "the row a double-click runs");
-        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Toggle)), Some(TrayMsg::Toggle));
+        let disable = || TrayMsg::Disable("/dev/1".into());
+        assert_eq!(translate_full(Rows::clicked(&disable())), Some(disable()));
+        let disabled = MenuShape { device: device(false), ..full() };
+        assert_eq!(translate(Rows::clicked(&disable()), &disabled), None, "disabled since");
         assert_eq!(translate_full(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
         assert_eq!(translate_full(Msg::Clicked(menu_nodes(&full())[3].id)), None);
         assert_eq!(translate_full(Msg::Scroll(1)), None);
@@ -579,14 +577,9 @@ mod tests {
         let row = |row, label: &str| (Some(row), label.to_string(), false);
         let sep = || (None, String::new(), true);
         assert_eq!(
-            rows(MenuShape {
-                managed: true,
-                has_wifi: true,
-                has_device: true,
-                ..MenuShape::default()
-            }),
+            rows(MenuShape { device: device(true), has_wifi: true, ..MenuShape::default() }),
             vec![
-                row(TrayMsg::Toggle, "Disable"),
+                row(TrayMsg::Disable("/dev/1".into()), "Disable"),
                 row(TrayMsg::Status, "Status"),
                 row(TrayMsg::Repair, "Repair"),
                 sep(),
@@ -598,14 +591,9 @@ mod tests {
         );
         // The wireless row's separator goes with it, so two separators never meet.
         assert_eq!(
-            rows(MenuShape {
-                managed: false,
-                has_wifi: false,
-                has_device: true,
-                ..MenuShape::default()
-            }),
+            rows(MenuShape { device: device(false), ..MenuShape::default() }),
             vec![
-                row(TrayMsg::Toggle, "Enable"),
+                row(TrayMsg::Enable("/dev/1".into()), "Enable"),
                 row(TrayMsg::Status, "Status"),
                 row(TrayMsg::Repair, "Repair"),
                 sep(),

@@ -9,10 +9,10 @@ use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::taskpane::{self, Section, TaskPane};
+use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::controls::tilelist::{self, Press, TileList};
 use reprisekit::look::Paint;
-use reprisekit::pointer::Click;
+use reprisekit::pointer::{Click, DoubleClick};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::Align;
 use reprisekit::textedit::keysym::{self, SPACE};
@@ -20,6 +20,7 @@ use reprisekit::theme::{Color, TextUnits};
 use reprisekit::tr;
 
 use crate::nm;
+use crate::tray::signal_word;
 
 pub const CLIENT: (i32, i32) = (600, 440);
 pub const ROW_H: i32 = 52;
@@ -90,6 +91,9 @@ pub enum Outcome {
     Forget(nm::Ssid),
     Properties(nm::Ssid),
     Rescan,
+    CreateHotspot,
+    /// Show the Network Connections folder.
+    Connections,
     Close,
 }
 
@@ -220,6 +224,8 @@ pub struct Chooser {
     /// The network the last press in the list landed on (None: the hidden-network row): a
     /// double-click joins only when its second press lands on the same one.
     pressed: Option<Option<nm::Ssid>>,
+    /// Of the button: the network can be up by the second press of a double click on Connect.
+    clicks: DoubleClick<()>,
     /// None once it left the window and its row menu.
     pointer: Option<(i32, i32)>,
     /// The radio's `LastScan` at the last refresh. NetworkManager drops a network it has not
@@ -235,7 +241,7 @@ impl Chooser {
         let mut c = Chooser {
             device_path: d.path.clone(),
             name: d.shell_name.clone(),
-            pane: TaskPane { sections: pane_sections(), ..Default::default() },
+            pane: TaskPane { sections: pane_sections(d), ..Default::default() },
             rows: Vec::new(),
             list: TileList::new(ROW_H),
             connecting: None,
@@ -258,6 +264,7 @@ impl Chooser {
             popup: None,
             held: false,
             pressed: None,
+            clicks: DoubleClick::default(),
             pointer: None,
             scan: None,
             kept_since: HashMap::new(),
@@ -272,6 +279,10 @@ impl Chooser {
 
     fn refresh_at(&mut self, d: &nm::Device, now: Instant) {
         self.name.clone_from(&d.shell_name);
+        if let Some(tasks) = self.pane.sections.first_mut() {
+            tasks.body = Body::Links(task_links(d));
+        }
+        self.pane.settle_focus();
         if matches!(d.state, nm::State::Connected | nm::State::Failed) {
             self.connecting = None;
         }
@@ -353,6 +364,12 @@ impl Chooser {
         self.list.selected_row() == Some(self.rows.len())
     }
 
+    fn pane_layout(&self, ctx: &Ctx) -> taskpane::Layout {
+        let (r, _) = self.layout(ctx);
+        let px = ctx.theme.fonts.size_px;
+        taskpane::layout(&self.pane, &ctx.text, px, r, &ctx.theme.controls())
+    }
+
     pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
         let pane = Rect::new(0, 0, self.units.len(PANE_W), ctx.size.1);
         (pane, self.list_r())
@@ -405,29 +422,25 @@ impl Chooser {
         }
         let (pane_r, list_r) = self.layout(ctx);
         if let Some(hit) = self.button.hit(x, y, &ctx.text, ctx.theme.fonts.size_px) {
+            let twice = self.clicks.press((), at);
             // A form acts on the release, which this window has no handler for.
             return match self.button.items[hit.item].control {
-                Control::Button { enabled: true, .. } => self.activate(),
+                Control::Button { enabled: true, .. } if !twice => self.activate(),
                 _ => Outcome::None,
             };
         }
         if list_r.contains(x, y) {
-            return self.press_list(at, list_r, &ctx.theme.controls());
+            let let_go = self.pane.focus.take().is_some();
+            self.sync_button();
+            return match self.press_list(at, list_r, &ctx.theme.controls()) {
+                Outcome::None if let_go => Outcome::Redraw,
+                out => out,
+            };
         }
         if pane_r.contains(x, y) {
-            let lay = taskpane::layout(
-                &self.pane,
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                pane_r,
-                &ctx.theme.controls(),
-            );
-            let hit = taskpane::hit(&lay, x, y);
-            return match self.pane.click(hit, &lay) {
-                taskpane::Event::Row(0, 0) => Outcome::Rescan,
-                taskpane::Event::None => Outcome::None,
-                _ => Outcome::Redraw,
-            };
+            let lay = self.pane_layout(ctx);
+            let ev = self.pane.click(taskpane::hit(&lay, x, y), &lay);
+            return pane_event(ev);
         }
         Outcome::None
     }
@@ -440,7 +453,8 @@ impl Chooser {
                 self.sync_button();
                 let on = Some(self.rows.get(row).map(|r| r.ap.ssid.clone()));
                 let same = std::mem::replace(&mut self.pressed, on.clone()) == on;
-                if activate && same {
+                let joined = self.selected().is_some_and(|r| r.ap.active);
+                if activate && same && !joined {
                     self.activate()
                 } else if changed {
                     Outcome::Redraw
@@ -460,6 +474,7 @@ impl Chooser {
             return Outcome::None;
         }
         self.list.select_row(Some(i));
+        self.pane.focus = None;
         self.sync_button();
         self.open_menu(x, y, ctx, false);
         Outcome::Redraw
@@ -491,8 +506,8 @@ impl Chooser {
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
     }
 
-    /// Acts on the picked network as it is now, which a refresh may have changed since the menu
-    /// opened. A closed menu holds the rows only while the pointer is over the list.
+    /// A verb that a refresh made wrong for the picked network only closes the menu. A closed menu
+    /// holds the rows only while the pointer is over the list.
     fn popup_step(&mut self, step: Step<RowAct>) -> Outcome {
         if matches!(step, Step::Chosen(_) | Step::Closed) {
             let over = self.pointer.is_some_and(|(x, y)| self.list_r().contains(x, y));
@@ -501,17 +516,14 @@ impl Chooser {
         match step {
             Step::Chosen(act) => {
                 self.popup = None;
-                match act {
-                    Some(RowAct::Button) => self.activate(),
-                    Some(RowAct::Forget) => match self.selected() {
-                        Some(row) if row.ap.known => Outcome::Forget(row.ap.ssid.clone()),
-                        _ => Outcome::Redraw,
-                    },
-                    Some(RowAct::Properties) => match self.selected() {
-                        Some(row) if row.ap.known => Outcome::Properties(row.ap.ssid.clone()),
-                        _ => Outcome::Redraw,
-                    },
-                    None => Outcome::Redraw,
+                match act.zip(self.selected().map(|r| &r.ap)) {
+                    Some((RowAct::Connect, ap)) if !ap.active => self.activate(),
+                    Some((RowAct::Disconnect, ap)) if ap.active => Outcome::Disconnect,
+                    Some((RowAct::Forget, ap)) if ap.known => Outcome::Forget(ap.ssid.clone()),
+                    Some((RowAct::Properties, ap)) if ap.known => {
+                        Outcome::Properties(ap.ssid.clone())
+                    }
+                    _ => Outcome::Redraw,
                 }
             }
             Step::Closed => {
@@ -523,7 +535,16 @@ impl Chooser {
         }
     }
 
-    pub fn key(&mut self, k: &KeyInput, cm: &ControlMetrics) -> Outcome {
+    pub fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Outcome {
+        match k.sym {
+            keysym::ESCAPE => return Outcome::Close,
+            keysym::F5 => return Outcome::Rescan,
+            _ => {}
+        }
+        if let Some(out) = self.pane_key(k, ctx) {
+            return out;
+        }
+        let cm = &ctx.theme.controls();
         match k.sym {
             keysym::UP | keysym::KP_UP => self.step(-1, cm),
             keysym::DOWN | keysym::KP_DOWN => self.step(1, cm),
@@ -531,11 +552,27 @@ impl Chooser {
             keysym::END | keysym::KP_END => self.step(i32::MAX / 2, cm),
             keysym::PAGE_UP => self.step(-self.page(), cm),
             keysym::PAGE_DOWN => self.step(self.page(), cm),
-            keysym::ESCAPE => Outcome::Close,
             keysym::RETURN | keysym::KP_ENTER => self.button_key(form::Key::Enter),
             SPACE => self.button_key(form::Key::Space),
             _ => Outcome::None,
         }
+    }
+
+    /// `None` for the list's keys, of which a held link takes none.
+    fn pane_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
+        let ev = match self.pane.tab_key(k.sym, k.mods.shift) {
+            true => taskpane::Event::Redraw,
+            false if self.pane.focus.is_some() => {
+                self.pane.key(k.sym).unwrap_or(taskpane::Event::None)
+            }
+            false => return None,
+        };
+        if ev == taskpane::Event::Redraw {
+            let lay = self.pane_layout(ctx);
+            self.pane.reveal(&lay);
+        }
+        self.sync_button();
+        Some(pane_event(ev))
     }
 
     fn button_key(&mut self, key: form::Key) -> Outcome {
@@ -647,7 +684,8 @@ impl Chooser {
         };
         self.button.set_text("connect", &word);
         self.button.set_enabled("connect", live);
-        self.button.set_focus(live.then_some(0));
+        let keyed = live && self.pane.focus.is_none();
+        self.button.set_focus(keyed.then_some(0));
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -655,7 +693,7 @@ impl Chooser {
         let px = ctx.theme.fonts.size_px;
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), cs.window);
-        let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
+        let pl = self.pane_layout(ctx);
         let paint = ctx.theme.paint();
         taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
         taskpane::draw_gap(
@@ -693,9 +731,8 @@ impl Chooser {
 impl Chooser {
     pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
         let px = ctx.theme.fonts.size_px;
-        let (pane_r, list_r) = self.layout(ctx);
-        let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        taskpane::access(&self.pane, &pl, tree, ROOT);
+        let (_, list_r) = self.layout(ctx);
+        let pane = taskpane::access(&self.pane, &self.pane_layout(ctx), tree, ROOT);
         let u = self.units;
         let head = access::heading(
             u.rect(Rect::new(BODY_X, HEAD_Y, body_w(self.client), LINE_H)),
@@ -711,10 +748,17 @@ impl Chooser {
                 let Some(r) = self.rows.get(i) else {
                     return (hidden_row(), String::new());
                 };
-                let mut about = caption(r.ap.security, r.joinable());
-                if !r.tag.is_empty() {
-                    about = format!("{about}, {}", r.tag);
-                }
+                let security = caption(r.ap.security, r.joinable());
+                let signal = signal_word(r.ap.strength);
+                let about = match r.tag.as_str() {
+                    "" => tr!("chooser-row-about", security = security, signal = signal),
+                    tag => tr!(
+                        "chooser-row-about-tagged",
+                        security = security,
+                        signal = signal,
+                        tag = tag
+                    ),
+                };
                 (r.ap.ssid.to_string(), about)
             },
             tree,
@@ -724,22 +768,25 @@ impl Chooser {
         );
         self.button.access(tree, ROOT, &ctx.text, px);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
-        tree.set_focus(popup.unwrap_or(row));
+        tree.set_focus(popup.or(pane).unwrap_or(row));
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAct {
-    /// Connect, or Disconnect on the joined network.
-    Button,
+    Connect,
+    Disconnect,
     Forget,
     Properties,
 }
 
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
-    let word = if row.ap.active { tr!("folder-disconnect") } else { tr!("folder-connect") };
+    let (word, act) = match row.ap.active {
+        true => (tr!("folder-disconnect"), RowAct::Disconnect),
+        false => (tr!("folder-connect"), RowAct::Connect),
+    };
     vec![
-        (ctxmenu::item(&word, live), live.then_some(RowAct::Button)),
+        (ctxmenu::item(&word, live), live.then_some(act)),
         (MenuItem::Separator, None),
         (
             ctxmenu::item(&tr!("chooser-forget"), row.ap.known),
@@ -842,25 +889,31 @@ fn sprite(c: &mut Canvas, x: i32, y: i32, map: &[&str], ink: Color, k: i32) {
     }
 }
 
-fn pane_sections() -> Vec<Section> {
-    let link = |text: &str, enabled: bool| taskpane::Row {
-        icon: None,
-        text: text.into(),
-        enabled,
-        shield: false,
+fn pane_event(ev: taskpane::Event) -> Outcome {
+    match ev {
+        taskpane::Event::Row(0, 0) => Outcome::Rescan,
+        taskpane::Event::Row(0, _) => Outcome::CreateHotspot,
+        taskpane::Event::Row(..) => Outcome::Connections,
+        taskpane::Event::None => Outcome::None,
+        _ => Outcome::Redraw,
+    }
+}
+
+fn task_links(d: &nm::Device) -> Vec<taskpane::Row> {
+    let hotspot = taskpane::Row {
+        enabled: d.managed && d.hotspot.is_none(),
+        ..taskpane::Row::new(tr!("folder-task-hotspot"), None)
     };
+    vec![taskpane::Row::new(tr!("chooser-refresh"), None), hotspot]
+}
+
+fn pane_sections(d: &nm::Device) -> Vec<Section> {
+    let learn = taskpane::Row { enabled: false, ..taskpane::Row::new(tr!("chooser-learn"), None) };
     vec![
-        Section::links(
-            tr!("folder-tasks"),
-            vec![link(&tr!("chooser-refresh"), true), link(&tr!("chooser-set-up"), false)],
-        ),
+        Section::links(tr!("folder-tasks"), task_links(d)),
         Section::links(
             tr!("chooser-related"),
-            vec![
-                link(&tr!("chooser-learn"), false),
-                link(&tr!("chooser-order"), false),
-                link(&tr!("chooser-advanced"), false),
-            ],
+            vec![learn, taskpane::Row::new(tr!("chooser-advanced"), None)],
         ),
     ]
 }
@@ -868,6 +921,7 @@ fn pane_sections() -> Vec<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::access::accesskit::Role;
 
     fn one(x: i32, y: i32) -> Click {
         Click { x, y, time: 0, double_ms: 0 }
@@ -1324,11 +1378,6 @@ mod tests {
         assert!(btn.y > list_r.bottom(), "the button clears the list");
         assert_eq!(list_r.right(), btn.right(), "both end on one column");
         assert_eq!(c.page(), 6);
-        assert_eq!(c.pane.sections.len(), 2);
-        let taskpane::Body::Links(rows) = &c.pane.sections[0].body else {
-            panic!("Network Tasks has links")
-        };
-        assert!(rows[0].enabled && !rows[1].enabled);
     }
 
     /// Such a profile keeps its key in another desktop's wallet, and a key typed here would go into
@@ -1677,6 +1726,7 @@ mod tests {
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(0));
         assert_eq!(label(&c), ("&Disconnect".into(), true));
+        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None, "a double click stays on");
         let btn = c.button.item("connect").unwrap().rect;
         assert_eq!(c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx), Outcome::Disconnect);
         let (x, y) = slot_point(&ctx, &c, 3);
@@ -1702,6 +1752,7 @@ mod tests {
             },
             "an open network needs no key"
         );
+        assert_eq!(c.press(two(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx), Outcome::None);
         let (x, y) = slot_point(&ctx, &c, 1);
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::Redraw);
         assert_eq!(label(&c), ("&Connect".into(), true));
@@ -1727,9 +1778,16 @@ mod tests {
         let row = lay.sections[0].links[0].row;
         assert_eq!(c.motion(row.x + 2, row.y + 2, &ctx), Outcome::Redraw, "the link lights");
         assert_eq!(c.leave(&ctx), Outcome::Redraw);
-        assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::Rescan);
-        let row = lay.sections[0].links[1].row;
-        assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::None);
+        let click = |c: &mut Chooser, section: usize, link: usize| {
+            let r = lay.sections[section].links[link].row;
+            c.press(one(r.x + 2, r.y + 2), BTN_LEFT, &ctx)
+        };
+        assert_eq!(click(&mut c, 0, 0), Outcome::Rescan);
+        assert_eq!(click(&mut c, 0, 1), Outcome::CreateHotspot);
+        assert_eq!(click(&mut c, 1, 0), Outcome::None, "Learn has no help to open");
+        assert_eq!(click(&mut c, 1, 1), Outcome::Connections);
+        c.refresh(&nm::Device { hotspot: Some("Desk".into()), ..device() });
+        assert_eq!(click(&mut c, 0, 1), Outcome::None, "one hotspot at a time");
 
         ctx.size.1 = 150;
         let sb = pane(&c, &ctx).scrollbar.expect("the tasks do not fit");
@@ -1744,25 +1802,22 @@ mod tests {
 
     #[test]
     fn keys_walk_the_list_and_work_the_button() {
+        let ctx = ctx();
         let mut c = chooser();
-        assert_eq!(c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC), Outcome::Redraw);
+        assert_eq!(c.key(&key(keysym::DOWN), &ctx), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(0), "the first key picks the first row");
-        assert_eq!(c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC), Outcome::Redraw);
+        assert_eq!(c.key(&key(keysym::DOWN), &ctx), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(1));
-        assert_eq!(c.key(&key(keysym::END), &ControlMetrics::CLASSIC), Outcome::Redraw);
+        assert_eq!(c.key(&key(keysym::END), &ctx), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(4), "the hidden-network row");
-        assert_eq!(
-            c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC),
-            Outcome::None,
-            "already last"
-        );
-        assert_eq!(c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC), Outcome::Hidden);
-        assert_eq!(c.key(&key(keysym::HOME), &ControlMetrics::CLASSIC), Outcome::Redraw);
+        assert_eq!(c.key(&key(keysym::DOWN), &ctx), Outcome::None, "already last");
+        assert_eq!(c.key(&key(keysym::RETURN), &ctx), Outcome::Hidden);
+        assert_eq!(c.key(&key(keysym::HOME), &ctx), Outcome::Redraw);
         assert_eq!(c.list.selected_row(), Some(0));
-        assert_eq!(c.key(&key(keysym::RETURN), &ControlMetrics::CLASSIC), Outcome::Disconnect);
-        assert_eq!(c.key(&key(SPACE), &ControlMetrics::CLASSIC), Outcome::Disconnect);
-        assert_eq!(c.key(&key(keysym::ESCAPE), &ControlMetrics::CLASSIC), Outcome::Close);
-        assert_eq!(c.key(&key(keysym::DELETE), &ControlMetrics::CLASSIC), Outcome::None);
+        assert_eq!(c.key(&key(keysym::RETURN), &ctx), Outcome::Disconnect);
+        assert_eq!(c.key(&key(SPACE), &ctx), Outcome::Disconnect);
+        assert_eq!(c.key(&key(keysym::ESCAPE), &ctx), Outcome::Close);
+        assert_eq!(c.key(&key(keysym::DELETE), &ctx), Outcome::None);
     }
 
     #[test]
@@ -1820,7 +1875,7 @@ mod tests {
         assert_eq!(c.motion(thumb.x + 2, parts.track.bottom(), &ctx), Outcome::None);
         assert_eq!(c.list.top, 0, "released: motion no longer scrolls");
         for _ in 0..7 {
-            c.key(&key(keysym::DOWN), &ControlMetrics::CLASSIC);
+            c.key(&key(keysym::DOWN), &ctx);
         }
         assert_eq!(c.list.selected_row(), Some(6));
         assert_eq!(c.list.top, 1);
@@ -1994,6 +2049,67 @@ mod tests {
         c.refresh(&nm::Device { wifi: None, ..device() });
         assert!(c.rows.is_empty());
         assert_eq!(c.device_path, "/dev/2");
+    }
+
+    #[test]
+    fn a_menu_verb_that_no_longer_fits_the_network_only_closes_the_menu() {
+        let ctx = ctx();
+        let mut w = wifi();
+        w.aps[1].active = false;
+        let idle = nm::Device { state: nm::State::Disconnected, wifi: Some(w), ..device() };
+        for (opened, now) in [(&idle, &device()), (&device(), &idle)] {
+            let mut c = Chooser::new(opened, TextUnits::ONE);
+            c.list.select_row(Some(0));
+            c.menu_key(&key(keysym::MENU), &ctx);
+            c.refresh(now);
+            assert_eq!(c.menu_key(&key(keysym::RETURN), &ctx), Some(Outcome::Redraw));
+            assert!(c.popup.is_none());
+        }
+    }
+
+    #[test]
+    fn f5_scans_and_tab_or_f6_trades_the_keyboard_with_the_links() {
+        let ctx = ctx();
+        let focused = |c: &Chooser| {
+            let mut tree = Tree::window("chooser", CLIENT);
+            c.access(&mut tree, &ctx);
+            tree.get(tree.focus()).expect("a focused node").role()
+        };
+        let mut c = chooser();
+        assert_eq!(c.key(&key(keysym::F5), &ctx), Outcome::Rescan);
+        for swap in [keysym::TAB, keysym::F6] {
+            c.key(&key(keysym::HOME), &ctx);
+            c.key(&key(swap), &ctx);
+            c.key(&key(keysym::DOWN), &ctx);
+            assert_eq!(focused(&c), Role::Link);
+            assert_eq!(c.button.focus(), None, "one focus mark at a time");
+            assert_eq!(c.key(&key(keysym::RETURN), &ctx), Outcome::Rescan);
+            assert_eq!(c.key(&key(keysym::END), &ctx), Outcome::None);
+            assert_eq!(c.list.selected_row(), Some(0), "the links keep the list's keys");
+            let (x, y) = slot_point(&ctx, &c, 0);
+            assert_eq!(
+                c.press(one(x, y), BTN_LEFT, &ctx),
+                Outcome::Redraw,
+                "a press takes it back"
+            );
+            assert_eq!(focused(&c), Role::ListBoxOption);
+            assert_eq!(c.key(&key(keysym::DOWN), &ctx), Outcome::Redraw);
+            assert_eq!(c.list.selected_row(), Some(1));
+        }
+    }
+
+    #[test]
+    fn a_reader_hears_the_security_the_signal_and_the_tag_of_a_network() {
+        let mut tree = Tree::window("chooser", CLIENT);
+        chooser().access(&mut tree, &ctx());
+        let about = |name: &str| {
+            let row = tree.find(Role::ListBoxOption, name).and_then(|id| tree.get(id));
+            row.and_then(|n| n.description()).map(str::to_owned)
+        };
+        let home = "Security-enabled wireless network (WPA2), signal strength Very Good, Connected";
+        assert_eq!(about("Home").as_deref(), Some(home));
+        let cafe = "Unsecured wireless network, signal strength Excellent";
+        assert_eq!(about("Cafe").as_deref(), Some(cafe));
     }
 
     #[test]

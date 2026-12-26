@@ -51,6 +51,9 @@ chooser-intro =
 chooser-heading = Choose a wireless network
 # The network list, as a screen reader calls it
 chooser-list = Wireless networks
+# A network of the list, as a screen reader tells of it after its name: $security is one of the chooser-security-* lines, $signal one of the tray-signal-* words, $tag "Connected", "Connecting", "Automatic" or "Manual".
+chooser-row-about = { $security }, signal strength { $signal }
+chooser-row-about-tagged = { $security }, signal strength { $signal }, { $tag }
 chooser-automatic = Automatic
 chooser-manual = Manual
 chooser-security-open = Unsecured wireless network
@@ -77,10 +80,8 @@ chooser-forget-ask =
             }
     }
 chooser-refresh = Refresh network list
-chooser-set-up = Set up a wireless network for a home or small office
 chooser-related = Related Tasks
 chooser-learn = Learn about wireless networking
-chooser-order = Change the order of preferred networks
 chooser-advanced = Change advanced settings
 
 ## Network Connections folder
