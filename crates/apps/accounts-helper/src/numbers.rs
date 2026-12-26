@@ -1,5 +1,6 @@
 //! The highest uid or gid a person's account or group ever had here. useradd and adduser give the
-//! last deleted account's number out again, and with it whatever files that account left.
+//! last deleted account's number out again, and with it whatever files that account left. The
+//! subordinate ids of rootless containers are not counted: a new account can get a deleted one's.
 
 use std::ffi::CStr;
 use std::fs::File;
