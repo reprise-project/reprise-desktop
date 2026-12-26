@@ -450,7 +450,8 @@ impl State {
             meter: crate::netspeed::lines(self),
         };
         let layout = bar.layout.scaled(scale);
-        let (text, start_text) = (self.text.for_target(target), self.start_text.for_target(target));
+        let start_text = self.start_text.as_ref().unwrap_or(&self.text).for_target(target);
+        let text = self.text.for_target(target);
         // The orb's rows past the bar, and while held the whole orb, which then stands over the
         // menu unless a fullscreen window covers the bar.
         let draw_orb = |state: &TaskbarState| {
