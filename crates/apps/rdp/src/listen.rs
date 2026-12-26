@@ -579,7 +579,7 @@ async fn run<L: Leave + 'static, C: Login, S>(
         if shown(on_shown).await && !arrived.get() {
             arrive();
         }
-        std::future::pending::<Infallible>().await
+        shared.console.seat_lost().await;
     };
     let told = server.error_info_disconnect_handle();
     let mut stopped = false;
@@ -628,7 +628,11 @@ async fn run<L: Leave + 'static, C: Login, S>(
                 }
             }
         }
-        never = present => match never {},
+        () = present => {
+            // Told nothing, so the client connects again and gets lock mode's screens.
+            log::info!("{peer}: disconnected; this computer switched to another login");
+            None
+        }
         }
     };
     shared.forget(id, peer);
