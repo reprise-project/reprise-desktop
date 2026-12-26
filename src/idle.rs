@@ -1084,9 +1084,7 @@ mod tests {
 
     #[test]
     fn an_inhibitor_counts_only_on_a_surface_that_shows() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let bare = h.bare_surface_drawn(&mut c, 10, 10);
         assert!(!shows(&h.state, &bare), "a surface with no role shows nowhere");
         let flyout = h.map_flyout(&mut c);
@@ -1100,9 +1098,7 @@ mod tests {
 
     #[test]
     fn a_full_screen_windows_inhibitor_rests_while_its_tab_is_hidden_or_it_is_minimized() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let [t, u] = ["a", "b"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
         h.state.join_tabs(u.id, t.id, 1, false);
         h.state.select_tab(t.id);
@@ -1130,9 +1126,7 @@ mod tests {
     #[test]
     fn ten_thousand_inhibitors_scan_once_per_turn() {
         use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let bare = h.bare_client_surface(&mut c);
         let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
         h.roundtrip(&mut c);
@@ -1184,9 +1178,7 @@ mod tests {
     #[test]
     fn a_destroyed_surface_drops_its_live_inhibitors() {
         use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let bare = h.bare_client_surface(&mut c);
         let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
         let _held: Vec<_> = (0..3).map(|_| manager.create_inhibitor(&bare, &c.qh(), ())).collect();
@@ -1484,8 +1476,7 @@ mod tests {
         #[test]
         fn a_full_screen_window_closed_with_its_picture_up_lifts_what_it_held() {
             let mut h = locks_after_a_minute(30, 0);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut c, t) = h.client("test.app", 300, 200);
             h.state.set_fullscreen(t.id, true);
             h.roundtrip(&mut c);
             let surface = h.state.win(t.id).unwrap().wl_surface().clone();
@@ -1699,6 +1690,7 @@ mod tests {
     }
 
     mod fade {
+        use crate::harness::keys::*;
         use std::time::Duration;
 
         use crate::config::Config;
@@ -1742,7 +1734,6 @@ mod tests {
 
         #[test]
         fn a_prompt_opened_under_the_grey_waits_for_the_picture_once_the_grey_lifts() {
-            const KEY_ESC: u32 = 1;
             let mut h = fading(600);
             let out = h.state.scene.outputs()[0].clone();
             h.state.test_power.push((out.clone(), true));
@@ -1752,15 +1743,13 @@ mod tests {
             crate::idle::inhibition_changed(&mut h.state);
             assert_lifted(&h);
             assert!(crate::wake::awaits_picture(&h.state));
-            h.key(KEY_ESC, true);
-            h.key(KEY_ESC, false);
+            h.tap_key(KEY_ESC);
             assert_eq!(h.state.dialogs.views.len(), 1, "no key answers it yet");
             crate::wake::rendered(&mut h.state, &out, true, false);
             crate::wake::presented(&mut h.state, &out);
             h.dispatch();
             assert!(!crate::wake::awaits_picture(&h.state));
-            h.key(KEY_ESC, true);
-            h.key(KEY_ESC, false);
+            h.tap_key(KEY_ESC);
             assert_eq!(h.state.dialogs.views.len(), 1, "its arm delay starts again");
         }
 

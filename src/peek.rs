@@ -599,6 +599,7 @@ pub fn show_desktop_hover(state: &mut State, on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::window::SheetNodes;
 
     /// The `n`th of ten window ids, the same for a whole test.
@@ -621,8 +622,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "a", 300, 200);
+        let (mut c, a) = h.client("a", 300, 200);
         let b = h.map_toplevel(&mut c, "b", 300, 200);
         for t in [a.id, b.id] {
             let tree = h.state.win(t).expect("the window").tree;
@@ -655,19 +655,16 @@ mod tests {
 
     #[test]
     fn holding_the_peek_bind_hides_every_window_until_a_key_comes_up() {
-        const SUPER: u32 = 125;
         const COMMA: u32 = 51;
         for (text, peeks) in [
             ("[appearance]\ninterface = \"glass\"\n", true),
             ("[taskbar]\npeek = true\n", true),
             ("", false),
         ] {
-            let mut h = crate::harness::Harness::with_config(Config::parse(text).unwrap());
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "a", 300, 200);
+            let (mut h, _c, a) =
+                crate::harness::Harness::with_toml(text).screen_and_window("a", 300, 200);
             let content = h.state.win(a.id).expect("the window").content;
-            h.key(SUPER, true);
+            h.key(KEY_LEFTMETA, true);
             h.key(COMMA, true);
             assert_eq!(h.state.peek.active(), peeks, "{text:?}: peeks at once");
             settle(&mut h);
@@ -675,7 +672,7 @@ mod tests {
             h.key(COMMA, false);
             assert!(!h.state.peek.active(), "{text:?}: the release ends it");
             assert!(h.state.scene.enabled(content), "{text:?}: the window is back");
-            h.key(SUPER, false);
+            h.key(KEY_LEFTMETA, false);
         }
     }
 
@@ -831,9 +828,7 @@ mod tests {
         let config =
             crate::config::Config::parse(&format!("[appearance]\ninterface = \"glass\"\n{more}"))
                 .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let below = h.map_toplevel(&mut c, "below.app", 300, 200).id;
         let above = h.map_toplevel(&mut c, "above.app", 300, 200).id;
         h.state.move_to(below, 100, 100);
@@ -971,11 +966,9 @@ mod tests {
 
     #[test]
     fn the_peeked_windows_menu_takes_the_point_over_a_sheet_above_it() {
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let below = h.map_toplevel(&mut c, "below.app", 300, 200);
+        let (mut h, mut c, below) =
+            crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n")
+                .screen_and_window("below.app", 300, 200);
         let menu = (h.map_dialog(&mut c, "below.app", Some(below), "menu", (80, 60))).id;
         let above = h.map_toplevel(&mut c, "above.app", 300, 200).id;
         h.state.move_to(below.id, 100, 100);
@@ -1030,9 +1023,7 @@ mod tests {
     #[test]
     fn the_pointer_follows_the_peek_from_the_first_frame_of_its_fade() {
         for text in ["[appearance]\ninterface = \"glass\"\n", "[taskbar]\npeek = true\n"] {
-            let mut h = crate::harness::Harness::with_config(Config::parse(text).unwrap());
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) = crate::harness::Harness::with_toml(text).screen_and_client();
             let below = h.map_toplevel(&mut c, "below.app", 300, 200).id;
             let above = h.map_toplevel(&mut c, "above.app", 300, 200).id;
             h.state.move_to(below, 100, 100);

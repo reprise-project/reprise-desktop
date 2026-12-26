@@ -13,12 +13,6 @@ fn output_names(h: &Harness) -> Vec<String> {
     h.state.scene.outputs().iter().map(|o| o.name()).collect()
 }
 
-fn unplug(h: &mut Harness, o: &Output) {
-    h.state.scene.remove_output(o);
-    h.state.output_removed(o);
-    h.dispatch();
-}
-
 fn size_and_scale(o: &Output) -> ((i32, i32), f64) {
     let mode = o.current_mode().expect("a mode");
     ((mode.size.w, mode.size.h), o.current_scale().fractional_scale())
@@ -156,8 +150,7 @@ fn a_toplevel_asking_to_open_maximized_in_lock_mode_fills_the_remote_screens_wor
 fn fullscreen_on_a_console_output_in_lock_mode_fills_the_remote_screen() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "asker", 300, 200);
+    let (mut c, t) = h.client("asker", 300, 200);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     let edp = c.outputs()[0].clone();
     c.side.shells[t.shell].toplevel.set_fullscreen(Some(&edp));
@@ -174,8 +167,7 @@ fn a_monitor_hotplug_during_lock_mode_keeps_the_remote_screens_and_adds_no_stand
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     crate::standby::rdp_changed(&mut h.state, true);
-    let mut app = h.connect();
-    let t = h.map_toplevel(&mut app, "test.app", 400, 300);
+    let (_app, t) = h.client("test.app", 400, 300);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
     let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
     let at = |h: &Harness| {
@@ -189,8 +181,8 @@ fn a_monitor_hotplug_during_lock_mode_keeps_the_remote_screens_and_adds_no_stand
     h.dispatch();
     assert_eq!(remote_names(&h), ["REMOTE-1"]);
     assert_eq!(at(&h), before, "the window stays put on its remote screen");
-    unplug(&mut h, &dp);
-    unplug(&mut h, &edp);
+    h.unplug(&dp);
+    h.unplug(&edp);
     assert_eq!(output_names(&h), ["REMOTE-1"], "no standby screen");
     assert_eq!(at(&h), before);
     assert!(remote_side(&h.state));
@@ -240,7 +232,7 @@ fn the_standby_comes_back_when_lock_mode_ends_with_no_monitor() {
     let edp = h.output("eDP-1", 1920, 1080);
     crate::standby::rdp_changed(&mut h.state, true);
     let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1920, 1080, 100)]);
-    unplug(&mut h, &edp);
+    h.unplug(&edp);
     assert_eq!(output_names(&h), ["REMOTE-1"]);
     lock.object.destroy();
     h.roundtrip(&mut portal);
@@ -474,8 +466,7 @@ fn in_lock_mode_a_capture_of_a_remote_output_shows_the_desktop() {
 #[test]
 fn in_lock_mode_a_window_capture_is_not_blank() {
     let (mut h, _portal, _lock) = in_lock_mode();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     h.dispatch();
     assert!(!h.state.window_locked(t.id), "a window on REMOTE-1 is shown");
@@ -487,8 +478,7 @@ fn in_lock_mode_a_window_capture_is_not_blank() {
 #[test]
 fn in_lock_mode_the_remote_focus_moves_while_the_console_stays_locked() {
     let (mut h, _portal, _lock) = in_lock_mode();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
@@ -511,8 +501,7 @@ fn the_lock_confirmation_waits_for_physical_outputs_only() {
 fn outside_lock_mode_every_check_is_as_before() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, t) = h.client("test.app", 400, 300);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     type Probe = fn(&mut Harness, WindowId, &WlSurface) -> bool;
     let rows: [(&str, Probe); 6] = [
@@ -567,8 +556,7 @@ pub(crate) fn click_lock_cancel(h: &mut Harness) {
 #[test]
 fn in_lock_mode_a_click_with_the_overview_open_goes_to_the_lock() {
     let (mut h, _portal, _lock) = in_lock_mode();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     h.state.open_overview();
     assert!(h.state.overview.view.is_some(), "the overview opens");
@@ -594,8 +582,7 @@ fn in_lock_mode_a_press_does_not_dismiss_x11_menus() {
 #[test]
 fn leaving_lock_mode_while_locked_closes_what_the_remote_opened() {
     let (mut h, mut portal, lock) = in_lock_mode();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
@@ -694,8 +681,7 @@ fn in_lock_mode_a_remote_window_opening_and_closing_asks_no_frame_of_the_locked_
     h.remote_pointer_to(2300.0, 300.0);
     h.run_for(600);
     crate::backend::take_asks();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     assert_eq!(
         crate::backend::take_scene_outputs(),
         ["REMOTE-1", "REMOTE-2"],
@@ -719,8 +705,7 @@ fn in_lock_mode_a_remote_window_opening_and_closing_asks_no_frame_of_the_locked_
 fn lock_mode_wakes_the_windows_the_console_lock_suspended_until_it_ends() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, t) = h.client("app", 300, 200);
     crate::lockview::lock(&mut h.state);
     h.roundtrip(&mut c);
     assert!(c.heard_suspended(t), "the console's lock covers it");

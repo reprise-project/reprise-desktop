@@ -62,9 +62,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_x11_windows_stream_wears_its_entrys_icon() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let w = h.map_titled(&mut c, "love", "Level 3", (300, 200)).id;
         let id = "giraffe_giraffe.desktop".parse().unwrap();
         let icon = "/srv/icons/giraffe.png";

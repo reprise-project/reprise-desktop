@@ -284,8 +284,7 @@ mod tests {
         let mut h = Harness::new();
         h.head("DP-1", 1920, 1080);
         h.head("DP-2", 1280, 720);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "a", 1000, 600);
+        let (mut c, a) = h.client("a", 1000, 600);
         h.state.move_to(a.id, 1920 + 140, 60);
         h.pointer_to(1920.0 + 640.0, 360.0);
         bind(&mut h.state, keys::MOD_LOGO);

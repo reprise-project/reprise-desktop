@@ -1193,15 +1193,14 @@ fn x11_key(pid: i32) -> usize {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     #[test]
     fn a_box_a_panel_and_a_pressed_desktop_keep_the_keyboard_from_the_next_window() {
         use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
         for holder in ["a box", "a panel", "the desktop"] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.next", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.next", 300, 200);
             let top = h.map_toplevel(&mut c, "test.top", 300, 200);
             match holder {
                 "a box" => h.state.open_dialog(crate::dialog::Dialog::run(&[])),
@@ -1221,10 +1220,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_token_for_the_focus_holder_raises_another_programs_window_until_the_user_moves_on() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let explorer = h.map_toplevel(&mut c, "explorer", 300, 200);
+        let (mut h, mut c, explorer) =
+            crate::harness::Harness::new().screen_and_window("explorer", 300, 200);
         let browser = h.map_toplevel(&mut c, "browser", 300, 200);
         assert_eq!(h.state.focused, Some(browser.id));
         let ask = |h: &mut crate::harness::Harness, pid: i32| {
@@ -1258,14 +1255,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_closing_under_start_leaves_the_desktop_the_keyboard() {
-        const KEY_ESC: u32 = 1;
         for style in ["classic", "glass"] {
             let toml = format!("startmenu_style = \"{style}\"\n");
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.a", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::with_toml(&toml).screen_and_window("test.a", 300, 200);
             let b = h.map_toplevel(&mut c, "test.b", 300, 200);
             h.click(900.0, 600.0);
             assert_eq!(h.state.focused, None, "{style:?}: the desktop has it");
@@ -1275,8 +1268,7 @@ pub(crate) mod tests {
             c.destroy(b);
             h.roundtrip(&mut c);
             assert!(open(&h.state), "{style:?}: Start stays open");
-            h.key(KEY_ESC, true);
-            h.key(KEY_ESC, false);
+            h.tap_key(KEY_ESC);
             assert!(!open(&h.state), "{style:?}: Escape closes Start");
             assert_eq!(h.state.focused, None, "{style:?}: the desktop keeps it");
         }
@@ -1297,11 +1289,9 @@ pub(crate) mod tests {
         }
 
         fn with(config: &str) -> TwoScreens {
-            let config = crate::config::Config::parse(config).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(config);
             let outputs = ["TEST-1", "TEST-2"].map(|name| h.output(name, 1024, 768));
-            let mut c = h.connect();
-            let show = h.map_toplevel(&mut c, "show", 300, 200);
+            let (mut c, show) = h.client("show", 300, 200);
             h.state.move_to_output(show.id, &outputs[0]);
             h.state.set_fullscreen(show.id, true);
             h.roundtrip(&mut c);
@@ -2428,13 +2418,11 @@ pub(crate) mod tests {
 
     #[test]
     fn an_x11_programs_next_window_maps_behind_late_after_input_or_for_another_program() {
-        const KEY_A: u32 = 30;
         type Between = fn(&mut crate::harness::Harness, WindowId);
         let cases: [(&str, Option<i32>, Between); 5] = [
             ("another program's box closed", Some(JOB), |_, _| {}),
             ("a key into the heir", None, |h, _| {
-                h.key(KEY_A, true);
-                h.key(KEY_A, false);
+                h.tap_key(KEY_A);
             }),
             ("a click into the heir", None, click_middle),
             ("input to Reprise", None, |h, _| h.state.input_to_reprise()),
@@ -2478,7 +2466,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_drops_box_maps_behind_after_a_turn_a_key_elsewhere_or_the_grace() {
-        const KEY_A: u32 = 30;
         let behind =
             |moved_on: &dyn Fn(&mut crate::harness::Harness, &mut crate::harness::TestClient),
              why: &str| {
@@ -2492,8 +2479,7 @@ pub(crate) mod tests {
         behind(&|h, _| h.state.turns.input_to(None), "a turn");
         behind(
             &|h, a| {
-                h.key(KEY_A, true);
-                h.key(KEY_A, false);
+                h.tap_key(KEY_A);
                 h.roundtrip(a);
             },
             "typing on into the source",

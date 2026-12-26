@@ -5,6 +5,7 @@ use super::icons::pixmap_to_source;
 use super::menu::{SubmenuRequest, menu_items, split_mnemonic};
 use super::place::{Change, Order, Place, arrange, merge_item, muted, placement, shows_chevron};
 use super::pointer::click_command;
+use crate::harness::keys::*;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::raster::{Canvas, Rect};
@@ -768,8 +769,7 @@ fn one_decode_of_an_items_names_reads_at_most_its_byte_budget() {
 fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
     // A 1x1 #ff0000 PNG.
     const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVQI12P4z8AAAAMBAQAY3Y2wAAAAAElFTkSuQmCC";
-    let dir = crate::harness::scratch().join("tray-embedded");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("tray-embedded");
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="16" fill="#00f"/><image x="8" width="8" height="16" href="data:image/png;base64,{DOT}"/></svg>"##
     );
@@ -1288,8 +1288,7 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
 fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harness, usize)) -> bool {
     let mut h = crate::harness::Harness::new();
     let output = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let window = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (_c, window) = h.client("test.app", 300, 200);
     assert_eq!(h.state.focused, Some(window.id));
     let (_, heard) = headless(&mut h.state);
     let mut chat = item("chat", false);
@@ -1347,9 +1346,7 @@ fn a_submenu_with_no_rows_says_that_it_is_empty_and_one_not_read_stays_shut() {
 }
 
 fn type_a(h: &mut crate::harness::Harness) {
-    const KEY_A: u32 = 30;
-    h.key(KEY_A, true);
-    h.key(KEY_A, false);
+    h.tap_key(KEY_A);
 }
 
 #[test]

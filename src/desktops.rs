@@ -444,10 +444,8 @@ mod tests {
             base: repriseconf::config::Config { workspaces: 2, ..Default::default() },
             ..Default::default()
         };
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.a", 500, 300);
         let b = h.map_toplevel(&mut c, "test.b", 500, 300);
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.roundtrip(&mut c);

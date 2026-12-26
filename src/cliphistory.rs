@@ -1046,10 +1046,8 @@ mod tests {
             ("GTK 4", GTK4, "", false),
             ("a value of its own", QT, "private", false),
         ] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             copy_hinted(&mut c, mimes, b"hunter2", hint.as_bytes(), control);
             read_over(&mut h, &mut c);
             assert_eq!(c.side.source_sends, [HINT], "{who}: only the hint is read");
@@ -1062,10 +1060,8 @@ mod tests {
 
     #[test]
     fn a_copy_whose_hint_is_public_is_recorded() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         copy_hinted(&mut c, QT, b"alice", b"public", false);
         read_over(&mut h, &mut c);
         assert_eq!(labels(&h.state.panels.history.history), ["alice"]);
@@ -1132,10 +1128,8 @@ mod tests {
             (["text/plain", HINT], HINT, late, false),
             (["text/plain", HINT], "text/plain", large, false),
         ] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             copy_hinted(&mut c, &mimes, b"text", b"public", false);
             c.queue.flush().expect("client flush");
             h.until("the history reads", |s| s.panels.history.reading().is_some());

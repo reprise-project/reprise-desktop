@@ -370,15 +370,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use super::grab_holds;
     use crate::harness::{Harness, TestClient, Toplevel};
     use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
     use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1;
 
-    const KEY_ESC: u32 = 1;
-    const KEY_A: u32 = 30;
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_LEFTMETA: u32 = 125;
     const OTHER_PID: i32 = i32::MAX - 400;
 
     fn press_chord(h: &mut Harness, codes: &[u32]) {
@@ -420,8 +417,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut b = h.connect_as(OTHER_PID);
         let other = h.map_toplevel(&mut b, "test.other", 300, 200);
-        let mut a = h.connect();
-        let game = h.map_toplevel(&mut a, "test.game", 300, 200);
+        let (mut a, game) = h.client("test.game", 300, 200);
         click_corner(&mut h, &mut a, game, false);
         let inhibitor = a.inhibit_shortcuts(game);
         h.roundtrip(&mut a);

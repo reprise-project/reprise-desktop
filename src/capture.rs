@@ -2226,8 +2226,7 @@ mod tests {
         let mut renderer = reprisefx::headless::renderer();
         let mut h = Harness::new();
         let output = h.output("TEST-1", 1280, 720);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (_c, t) = h.client("test.app", 200, 100);
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
         let mut d = SessionDamage::<u32>::default();
@@ -2696,8 +2695,7 @@ mod tests {
         land(&mut h);
         client.ext_frame(&mut h, &mut s);
         assert_eq!(h.state.captures.waiting.len(), 1, "the next frame waits");
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 20, 20);
+        let (_c, _) = h.client("test.app", 20, 20);
         let owed = frame_ended(&mut h.state, &output, false, Ended::Lost(Drew::Scene));
         assert!(owed, "a lost scene frame leaves the captures owed the scene");
         assert_eq!(h.state.captures.waiting.len(), 1, "the frame waits on");
@@ -2726,8 +2724,7 @@ mod tests {
             "the output drew nothing the capture shows, and its buffer holds the latest picture"
         );
         assert!(h.state.captures.drawing.is_empty(), "nothing is drawn");
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 20, 20);
+        let (_c, _) = h.client("test.app", 20, 20);
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
         assert!(h.state.captures.waiting.is_empty(), "a change it shows fills it");
     }
@@ -2779,8 +2776,7 @@ mod tests {
         let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 1;
         let o = remote_screen(&mut h);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 20, 20);
+        let (mut c, t) = h.client("fifo", 20, 20);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
         for _ in 0..3 {
@@ -2894,8 +2890,7 @@ mod tests {
         let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "timed", 20, 20);
+        let (mut c, t) = h.client("timed", 20, 20);
         let mut client = h.connect_capture((64, 48));
         for attempt in 0.. {
             assert!(attempt < 10, "a tick within the hold of the recorder's copy");
@@ -2941,8 +2936,7 @@ mod tests {
     fn a_wlr_recording_stays_bordered_while_its_copy_waits_out_a_still_spell_and_after_it_fills() {
         let mut h = drawing();
         let o = remote_screen(&mut h);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "still", 20, 20);
+        let (mut c, t) = h.client("still", 20, 20);
         let mut client = h.connect_capture((64, 48));
         record_twice(&mut h, &mut client);
         let buffer = client.buffer();
@@ -2969,8 +2963,7 @@ mod tests {
         let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "timed", 20, 20);
+        let (mut c, t) = h.client("timed", 20, 20);
         let mut client = h.connect_capture((64, 48));
         client.wlr_shot(&mut h);
         assert_eq!(
@@ -2992,8 +2985,7 @@ mod tests {
         let mut h = drawing();
         h.state.config.remote_desktop.frame_rate = 30;
         let o = remote_screen(&mut h);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "timed", 20, 20);
+        let (mut c, t) = h.client("timed", 20, 20);
         let mut client = h.connect_capture((64, 48));
         record_twice(&mut h, &mut client);
         client.wlr_destroy_manager(&mut h);
@@ -3039,8 +3031,7 @@ mod tests {
         h.run_for(200);
         client.roundtrip(&mut h);
         assert!(ext_waits(&h) && client.wlr_ready(&copy).is_none(), "they wait on");
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 20, 20);
+        let (_c, _) = h.client("test.app", 20, 20);
         h.run_for(100);
         land(&mut h);
         client.roundtrip(&mut h);
@@ -3148,10 +3139,7 @@ mod tests {
 
     #[test]
     fn a_captured_window_on_another_desktop_stays_awake_until_the_lock_or_the_capture_ends() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 200, 100);
         let size = super::window_size(&h.state, t.id, false).expect("mapped");
         let mut client = h.connect_capture((size.w, size.h));
         let s = client.window_session(&mut h);
@@ -3178,8 +3166,7 @@ mod tests {
     fn a_window_frame_destroyed_while_drawn_leaves_the_next_filled_at_once() {
         let mut h = drawing();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut c, t) = h.client("test.app", 200, 100);
         let size = super::window_size(&h.state, t.id, false).expect("mapped");
         let mut client = h.connect_capture((size.w, size.h));
         let mut s = client.window_session(&mut h);
@@ -3302,8 +3289,7 @@ mod tests {
         let b = h.output("TEST-2", 2048, 1536);
         b.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
         h.state.update_layout();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (_c, t) = h.client("test.app", 200, 100);
         h.state.move_to(t.id, 100, 100);
         let on_1 = super::window_size(&h.state, t.id, false).expect("mapped");
         let b_at = reprisescene::output_rect(&b).loc;
@@ -3340,8 +3326,7 @@ mod tests {
         }
 
         fn on(mut h: Harness) -> WindowStream {
-            let mut app = h.connect();
-            let window = h.map_toplevel(&mut app, "test.app", 200, 100);
+            let (mut app, window) = h.client("test.app", 200, 100);
             h.draw_self(&mut app, window, 0xff20_4060);
             let size = super::window_size(&h.state, window.id, false).expect("mapped");
             let mut client = h.connect_capture((size.w, size.h));
@@ -3474,8 +3459,7 @@ mod tests {
     fn a_window_capture_that_starts_under_the_lock_shows_the_window_as_it_unlocks() {
         let mut h = drawing();
         h.output("TEST-1", 1024, 768);
-        let mut app = h.connect();
-        let window = h.map_toplevel(&mut app, "test.app", 200, 100);
+        let (mut app, window) = h.client("test.app", 200, 100);
         h.draw_self(&mut app, window, 0xff20_4060);
         crate::lockview::lock(&mut h.state);
         let size = super::window_size(&h.state, window.id, false).expect("mapped");
@@ -3495,10 +3479,7 @@ mod tests {
 
     #[test]
     fn a_window_commit_without_a_new_buffer_leaves_its_capture_frame_waiting() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 200, 100);
         let size = super::window_size(&h.state, t.id, false).expect("mapped");
         let mut client = h.connect_capture((size.w, size.h));
         let mut s = client.window_session(&mut h);
@@ -3518,10 +3499,7 @@ mod tests {
 
     #[test]
     fn only_the_portal_gets_framed_sources_and_one_is_the_frames_size() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut h, _c, t) = Harness::new().screen_and_window("test.app", 200, 100);
         let framed = super::window_size(&h.state, t.id, true).expect("mapped");
         let client = super::window_size(&h.state, t.id, false).expect("mapped");
         assert!(
@@ -3543,8 +3521,7 @@ mod tests {
         const UNWRITTEN: u32 = 0xdead_beef;
         let mut h = drawing();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut c, t) = h.client("test.app", 200, 100);
         h.draw_self(&mut c, t, 0xff20_4060);
         let size = super::window_size(&h.state, t.id, true).expect("mapped");
         let win = h.state.win(t.id).expect("mapped");
@@ -3570,8 +3547,7 @@ mod tests {
         h.state.config =
             crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let (mut c, t) = h.client("test.app", 200, 100);
         h.draw_self(&mut c, t, 0xff20_4060);
         assert!(h.state.glass_under(t.id).is_some(), "a see-through frame");
         let size = super::window_size(&h.state, t.id, true).expect("mapped");

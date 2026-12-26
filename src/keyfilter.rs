@@ -1395,8 +1395,7 @@ mod tests {
         h.state.config.accessibility.sticky_keys = true;
         h.state.aids_configured();
         let (_, index) = h.state.xkb_mask();
-        h.key(42, true);
-        h.key(42, false);
+        h.tap_key(42);
         assert_eq!(h.state.xkb_mask().0.latched, 1 << index[0], "Shift latched");
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
@@ -1405,11 +1404,9 @@ mod tests {
     const EV_NUMLOCK: u32 = 69;
 
     fn two_layouts(options: &str) -> crate::harness::Harness {
-        let config = crate::config::Config::parse(&format!(
+        let mut h = crate::harness::Harness::with_toml(&format!(
             "[keyboard]\nlayout = \"us,de\"\noptions = \"{options}\"\n"
-        ))
-        .expect("the config");
-        let mut h = crate::harness::Harness::with_config(config);
+        ));
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h
@@ -1516,8 +1513,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::spawn::record();
         for _ in 0..5 {
-            h.key(EV_LEFTSHIFT, true);
-            h.key(EV_LEFTSHIFT, false);
+            h.tap_key(EV_LEFTSHIFT);
         }
         let top = h.state.dialogs.views.last().expect("the StickyKeys question");
         assert_eq!(top.dialog.title, "StickyKeys");
@@ -1525,8 +1521,7 @@ mod tests {
     }
 
     fn type_s(h: &mut crate::harness::Harness) {
-        h.key(EV_S, true);
-        h.key(EV_S, false);
+        h.tap_key(EV_S);
     }
 
     #[test]
@@ -1571,8 +1566,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.state.aids_configured();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
         h.roundtrip(&mut c);
         c.side.keys.clear();
@@ -1618,14 +1612,12 @@ mod tests {
     #[test]
     fn locking_the_session_drops_a_latched_ctrl() {
         let (mut h, _c) = focused_with(|a| a.sticky_keys = true);
-        h.key(EV_LEFTCTRL, true);
-        h.key(EV_LEFTCTRL, false);
+        h.tap_key(EV_LEFTCTRL);
         assert_eq!(h.state.key_input.aids.filter.latched(), MOD_CTRL);
         crate::lockview::lock(&mut h.state);
         assert_eq!(h.state.key_input.aids.filter.latched(), 0);
         assert_eq!(h.state.xkb_mask().0.latched, 0, "the seat's too");
-        h.key(EV_A, true);
-        h.key(EV_A, false);
+        h.tap_key(EV_A);
         let l = h.state.lock.on(crate::console::Side::Console);
         assert_eq!(l.expect("locked").input(), "a", "the first letter types");
     }

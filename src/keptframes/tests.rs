@@ -171,8 +171,7 @@ fn a_window_that_opened_maximized_at_its_own_request_is_not_kept_at_the_maximize
 #[test]
 fn a_program_reopens_where_and_at_the_size_its_last_window_closed() {
     let mut h = one_screen();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let (mut c, t) = h.client(APP, 300, 200);
     let first = frame_of(&h, t);
     resize(&mut h, &mut c, t, 500, 400);
     let left = frame_of(&h, t);
@@ -423,8 +422,7 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
     use crate::placement::Subject;
     use crate::windowrules::WindowState;
     let mut h = one_screen();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let (mut c, t) = h.client(APP, 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     close(&mut h, &mut c, t);
@@ -515,8 +513,7 @@ fn an_x11_window_shown_again_with_its_dragged_size_as_the_user_size_keeps_the_fi
 fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
     let mut h = one_screen();
     let two = h.output("TEST-2", 1280, 1024);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let (mut c, t) = h.client(APP, 300, 200);
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(t.id, b.x + 50, b.y + 60);
     h.state.set_maximized(t.id, true);
@@ -536,8 +533,7 @@ fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
 #[test]
 fn a_program_closed_while_snapped_reopens_at_its_frame_from_before_the_snap() {
     let mut h = one_screen();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let (mut c, t) = h.client(APP, 300, 200);
     resize(&mut h, &mut c, t, 500, 400);
     h.state.move_to(t.id, 400, 300);
     let before = frame_of(&h, t);
@@ -568,8 +564,7 @@ fn each_set_of_screens_keeps_its_own_place() {
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(t.id, b.x + 100, b.y + 100);
     close(&mut h, &mut c, t);
-    h.state.scene.remove_output(&two);
-    h.state.output_removed(&two);
+    h.unplug(&two);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     assert_eq!((frame_of(&h, t).x, frame_of(&h, t).y), (400, 300));
     close(&mut h, &mut c, t);
@@ -592,8 +587,7 @@ fn a_monitor_back_on_another_connector_keeps_its_programs_places() {
     let b = h.state.layout_box(Some(&dock));
     leave_at(&mut h, &mut c, (b.x + 100, b.y + 80), (500, 400));
     let set = h.state.output_set();
-    h.state.scene.remove_output(&dock);
-    h.state.output_removed(&dock);
+    h.unplug(&dock);
     let dock = h.monitor("DP-7", "dock", 1280, 1024);
     assert_eq!(h.state.output_set(), set, "the same set of monitors");
     let b = h.state.layout_box(Some(&dock));
@@ -647,8 +641,7 @@ fn keep_for(h: &mut Harness, app: &str, output: &str, x: i32, y: i32) {
 #[test]
 fn a_kept_place_off_every_screen_opens_at_the_default_place() {
     let mut h = one_screen();
-    let mut c = h.connect();
-    let fresh = h.map_toplevel(&mut c, "org.example.Other", 300, 200);
+    let (mut c, fresh) = h.client("org.example.Other", 300, 200);
     let default = (frame_of(&h, fresh).x, frame_of(&h, fresh).y);
     close(&mut h, &mut c, fresh);
     for (output, x, y, why) in [
@@ -734,8 +727,7 @@ fn a_start_handed_to_a_running_program_opens_its_window_on_the_starts_screen() {
     crate::spawn::record();
     h.state.launch_entry(&entry);
     h.pointer_to(f64::from(h.state.layout_box(Some(&two)).x + 300), 300.0);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, HANDED, 300, 200);
+    let (_c, t) = h.client(HANDED, 300, 200);
     let a = h.state.layout_box(Some(&one));
     assert_eq!((frame_of(&h, t).x, frame_of(&h, t).y), (a.x + 600, a.y + 500));
 }
@@ -758,8 +750,7 @@ fn a_start_handed_to_a_running_copy_by_its_own_means_opens_on_the_starts_screen_
     assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
     let b = h.state.layout_box(Some(&two));
     h.pointer_to(f64::from(b.x + 300), 300.0);
-    let mut older = h.connect();
-    let t = h.map_toplevel(&mut older, FORWARDED, 300, 200);
+    let (mut older, t) = h.client(FORWARDED, 300, 200);
     let a = h.state.layout_box(Some(&one));
     assert_eq!(
         (frame_of(&h, t).x, frame_of(&h, t).y),
@@ -805,8 +796,7 @@ fn a_file_explorer_opens_with_a_running_copy_opens_on_the_screen_it_was_opened_f
     assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
     let b = h.state.layout_box(Some(&two));
     h.pointer_to(f64::from(b.x + 300), 300.0);
-    let mut older = h.connect();
-    let t = h.map_toplevel(&mut older, FORWARDED, 300, 200);
+    let (_older, t) = h.client(FORWARDED, 300, 200);
     let a = h.state.layout_box(Some(&one));
     assert_eq!(
         (frame_of(&h, t).x, frame_of(&h, t).y),
@@ -848,8 +838,7 @@ fn a_window_rule_for_a_desktop_past_the_last_keeps_the_current_one() {
         let mut h = Harness::with_config(config);
         h.output("TEST-1", 1920, 1080);
         h.state.set_desktop_count(2);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, APP, 300, 200);
+        let (_c, t) = h.client(APP, 300, 200);
         assert_eq!(h.state.desktop_of(t.id), Some(on), "a rule for index {desktop} of 2");
     }
 }
@@ -1006,8 +995,7 @@ fn a_frame_size_from_an_older_file_opens_as_that_frame_once_and_is_kept_as_the_c
     );
     h.state.wm.kept = KeptFrames::parse(h.state.wm.kept.path.clone(), &text);
     assert!(!h.state.wm.kept.get(&set, APP).unwrap().client);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let (mut c, t) = h.client(APP, 300, 200);
     assert_eq!(asked(&h, t), (500, 400), "the old size is the frame's");
     let client = asked_client(&h, t);
     assert!(client.0 < 500 && client.1 < 400, "{client:?} inside the frame");

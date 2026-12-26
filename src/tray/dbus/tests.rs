@@ -152,8 +152,7 @@ fn a_tooltip_keeps_its_lines_and_puts_the_description_below() {
 }
 
 fn blue_svg(tag: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("reprise-notify-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir(&format!("notify-{tag}"));
     let file = dir.join("icon.svg");
     std::fs::write(
         &file,
@@ -221,8 +220,7 @@ fn an_image_path_naming_a_theme_icon_is_the_app_icon_when_there_is_none() {
 
 #[test]
 fn an_image_path_is_the_picture_unless_its_file_is_an_icon() {
-    let dir = crate::harness::scratch().join("notify-image-paths");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("notify-image-paths");
     let orange = |name: &str, width, height| {
         let file = dir.join(name);
         image::RgbImage::from_pixel(width, height, image::Rgb([0xE0, 0x6A, 0x2E]))
@@ -262,7 +260,6 @@ fn an_image_path_is_the_picture_unless_its_file_is_an_icon() {
             "{path}: the cover's orange, opaque: {mid:#010x}"
         );
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -359,8 +356,7 @@ fn the_desktop_entry_icon_stands_in_for_a_missing_app_icon() {
 
 #[test]
 fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
-    let dir = std::env::temp_dir().join(format!("reprise-tray-named-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("tray-named");
     std::fs::write(
         dir.join("peer.svg"),
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#00f"/></svg>"##,
@@ -406,7 +402,6 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     item.icon_name = Some("absent".into());
     decode(&mut item);
     assert!(item.named.is_empty());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// One ARGB colour, as `IconPixmap` sends it.
@@ -1660,7 +1655,7 @@ fn flatpak_sandbox(name: &str, app_id: &str) -> (std::path::PathBuf, std::path::
         std::fs::write(ns.join("mnt"), "").unwrap();
     }
     let ns = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(dir.join("ns/mnt")).unwrap());
-    let runtime = crate::harness::scratch().join(format!("runtime-{name}"));
+    let runtime = crate::harness::scratch_dir(&format!("runtime-{name}"));
     std::fs::create_dir_all(runtime.join(".flatpak/7")).unwrap();
     let pid = std::process::id();
     let json = format!("{{\"child-pid\": {pid}, \"mnt-namespace\": {ns}}}");
@@ -1956,8 +1951,7 @@ fn an_unknown_or_snapped_items_host_path_is_dropped() {
     assert_eq!(item.saved_icon.as_deref(), Some(file));
     assert_eq!(named_colour(&bus, Identities::default(), "x", dir).0, Some(BLUE));
 
-    let unknown = crate::harness::scratch().join("proc-unknown");
-    std::fs::create_dir_all(&unknown).unwrap();
+    let unknown = crate::harness::scratch_dir("proc-unknown");
     let snap = crate::harness::scratch().join("proc-snap");
     let at = snap.join(std::process::id().to_string());
     std::fs::create_dir_all(at.join("attr/apparmor")).unwrap();
@@ -2084,8 +2078,7 @@ fn a_panicking_decode_leaves_its_place_to_the_next() {
 #[test]
 fn a_burst_of_notification_pictures_waits_for_the_decoders_and_each_arrives() {
     use std::sync::atomic::Ordering::SeqCst;
-    let dir = std::env::temp_dir().join(format!("reprise-notify-burst-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("notify-burst");
     let file = dir.join("avatar.png");
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
         .save(&file)
@@ -2121,13 +2114,11 @@ fn a_burst_of_notification_pictures_waits_for_the_decoders_and_each_arrives() {
         let mid = big.pixels[(big.height / 2 * big.width + big.width / 2) as usize];
         assert_eq!(mid, 0xFF20_4080, "the picture's blue, opaque");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free() {
-    let dir = std::env::temp_dir().join(format!("reprise-notify-held-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("notify-held");
     let file = dir.join("cover.png");
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
         .save(&file)
@@ -2150,7 +2141,6 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     assert!(app.is_empty(), "the app icon file waits for a thread");
     assert!(image.sources.is_empty(), "the picture file waits for a thread");
     assert!(took < Duration::from_secs(1), "the handler waited {took:?}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// For reads that need only some answer.
@@ -2808,10 +2798,7 @@ fn task_windows_call(
 #[test]
 fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
     let bus = reprisebus::testbus::bus();
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "org.kde.ark", 300, 200);
+    let (mut h, _c, _) = crate::harness::Harness::new().screen_and_window("org.kde.ark", 300, 200);
     let windows = task_windows_call(&bus, Some(&mut h.state)).unwrap();
     assert_eq!(windows.len(), 1);
     assert_eq!(windows, h.state.windows_by_app());

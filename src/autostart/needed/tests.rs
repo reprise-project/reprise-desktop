@@ -18,8 +18,7 @@ fn ids(entries: &[Entry]) -> Vec<&str> {
 }
 
 fn root(name: &str) -> PathBuf {
-    let root = crate::harness::scratch().join(name);
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::harness::scratch_dir(name);
     std::fs::create_dir_all(root.join("etc")).unwrap();
     root
 }

@@ -272,6 +272,7 @@ pub fn step(state: &mut State, now: Instant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use std::sync::Arc;
 
     fn shape() -> TaskbarShape {
@@ -365,8 +366,6 @@ mod tests {
 
     use crate::harness::{Harness, LEFT};
     use crate::tray::{TrayEvent, TrayItem};
-
-    const KEY_ENTER: u32 = 28;
 
     fn passive(id: &str) -> TrayItem {
         TrayItem {
@@ -531,8 +530,7 @@ mod tests {
         let output = h.state.bars[0].output.clone();
         assert!(h.state.bar_hide.drawn(&output) > 0.0, "the bar hid");
         h.state.focus_bar_item(tree, TaskbarHit::Chevron);
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         assert!(open(&h, tree));
         let keys = h.state.bar_shared.keys.expect("the bar keeps the keyboard");
         assert_eq!(keys.at, TaskbarHit::Chevron);
@@ -547,8 +545,7 @@ mod tests {
             assert!(!armed(&h, tree), "auto-hide {auto_hide}, the pointer on {on:?}: it stays");
         }
         h.state.focus_bar_item(tree, TaskbarHit::Chevron);
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         assert!(!open(&h, tree));
     }
 

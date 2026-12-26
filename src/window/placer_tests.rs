@@ -13,7 +13,7 @@ const WALLPAPER: &str = "[wallpaper]\nposition = \"center\"\n";
 
 /// Glass on V-1 (1920x1080) and V-2 (1440x900) right of it.
 fn glass_two() -> (Harness, TestClient) {
-    let mut h = Harness::with_config(crate::config::Config::parse(GLASS).unwrap());
+    let mut h = Harness::with_toml(GLASS);
     h.head("V-1", 1920, 1080);
     h.head("V-2", 1440, 900);
     let c = h.connect();
@@ -66,8 +66,7 @@ fn assert_settled(h: &mut Harness, c: &mut TestClient) {
 
 /// `o` unplugged and the pass that follows run, then settled.
 fn unplug(h: &mut Harness, c: &mut TestClient, o: &smithay::output::Output) {
-    h.state.scene.remove_output(o);
-    h.state.output_removed(o);
+    h.unplug(o);
     h.roundtrip(c);
     assert_settled(h, c);
 }
@@ -558,7 +557,7 @@ fn a_maximized_window_straddling_the_seam_restores_with_its_title_bar_on_a_scree
 
 #[test]
 fn a_window_whose_buttons_hang_on_a_short_screen_stays_on_its_spot_rather_than_step_them_off_it() {
-    let mut h = Harness::with_config(crate::config::Config::parse(GLASS).unwrap());
+    let mut h = Harness::with_toml(GLASS);
     h.head("V-1", 1920, 1080);
     h.head("V-2", 1440, 100);
     let mut c = h.connect();

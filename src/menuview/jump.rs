@@ -267,8 +267,7 @@ mod tests {
 
     #[test]
     fn a_task_buttons_window_menu_offers_the_programs_pinned_and_recent_files() {
-        let dir = std::env::temp_dir().join(format!("reprise-recent-menu-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("recent-menu");
         let notes = dir.join("notes.txt");
         std::fs::write(&notes, "x").unwrap();
         let xbel = dir.join("recently-used.xbel");
@@ -286,8 +285,7 @@ mod tests {
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
         h.state.refresh_recent();
         h.until("the recent files read", |s| !s.recent.current(10).is_empty());
-        let mut c = h.connect();
-        let mail = h.map_toplevel(&mut c, "mail", 400, 300);
+        let (mut c, mail) = h.client("mail", 400, 300);
         let paint = h.map_toplevel(&mut c, "paint", 400, 300);
         let labels = |m: &crate::menuview::Menu| -> Vec<String> {
             (m.items.iter())
@@ -323,13 +321,11 @@ mod tests {
         assert_eq!(labels(&h.state.menus[0])[0], "Recent Files", "a pinned file alone");
         h.state.open_submenu(0, 0);
         assert_eq!(labels(&h.state.menus[1]), ["Pinned", "plan.txt"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_task_buttons_jump_list_file_pins_unpins_and_leaves_from_its_menu() {
-        let dir = std::env::temp_dir().join(format!("reprise-jump-pin-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("jump-pin");
         let notes = dir.join("notes.txt");
         std::fs::write(&notes, "x").unwrap();
         let xbel = dir.join("recently-used.xbel");
@@ -342,8 +338,7 @@ mod tests {
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
         h.state.refresh_recent();
         h.until("the recent files read", |s| !s.recent.current(10).is_empty());
-        let mut c = h.connect();
-        let w = h.map_toplevel(&mut c, "mail", 400, 300);
+        let (_c, w) = h.client("mail", 400, 300);
         let bar = &h.state.bars[0];
         let i = (bar.slots.iter())
             .position(|s| s.windows == [w.id])
@@ -388,7 +383,6 @@ mod tests {
                 .any(|i| matches!(i, MenuItem::Entry { label, .. } if label == "notes.txt"))
         });
         listed(&h);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -399,8 +393,7 @@ mod tests {
         h.output("o", 1024, 768);
         h.state.app_index =
             vec![reprisefs::apps::parse_desktop(text, &"mail.desktop".parse().unwrap()).unwrap()];
-        let mut c = h.connect();
-        let w = h.map_toplevel(&mut c, "mail", 400, 300);
+        let (_c, w) = h.client("mail", 400, 300);
         let bar = &h.state.bars[0];
         let i = (bar.slots.iter())
             .position(|s| s.windows == [w.id])

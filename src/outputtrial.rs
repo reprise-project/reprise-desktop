@@ -531,8 +531,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(width(&b), 1280);
         h.state.test_heads.retain(|o| *o != a);
-        h.state.scene.remove_output(&a);
-        h.state.output_removed(&a);
+        h.unplug(&a);
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started"], "the trial runs on");
         t.object.revert();

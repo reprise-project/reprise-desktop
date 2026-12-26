@@ -450,6 +450,7 @@ pub(crate) mod answering;
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::harness::keys::*;
     use std::time::Instant;
 
     use reprisekit::controls::form::CONSENT_ARM;
@@ -459,9 +460,6 @@ pub(crate) mod tests {
     use crate::harness::{FocusHeard, Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
 
-    const KEY_ESC: u32 = 1;
-    const KEY_A: u32 = 30;
-    const KEY_ENTER: u32 = 28;
     const LEFT: u32 = 0x110;
 
     /// A consent prompt mapped with the keyboard, and a plain window of another client.
@@ -469,8 +467,7 @@ pub(crate) mod tests {
         h: &mut Harness,
     ) -> ((TestClient, Toplevel), (TestClient, Toplevel)) {
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "app", 300, 150);
+        let (c, app) = h.client("app", 300, 150);
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         assert_eq!(h.state.focused, Some(prompt.id), "the prompt has the keyboard");
@@ -905,8 +902,7 @@ pub(crate) mod tests {
     fn a_consent_prompt_rearm_closes_another_clients_menu_a_drag_holds_and_keeps_the_keyboard() {
         let mut h = Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "app", 300, 150);
+        let (mut c, app) = h.client("app", 300, 150);
         drag_from(&mut h, &mut c, &app);
         let menu = h.map_popup(&mut c, app, 80, 40);
         assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
@@ -955,8 +951,7 @@ pub(crate) mod tests {
     fn a_consent_prompt_that_maps_while_a_drag_holds_another_clients_menu_keeps_the_keyboard() {
         let mut h = Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "app", 300, 150);
+        let (mut c, app) = h.client("app", 300, 150);
         drag_from(&mut h, &mut c, &app);
         let menu = h.map_popup(&mut c, app, 80, 40);
         assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
@@ -980,8 +975,7 @@ pub(crate) mod tests {
         wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     ) {
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "app", 300, 150);
+        let (c, _) = h.client("app", 300, 150);
         let mut bar = h.connect();
         let panel = h.map_panel(&mut bar);
         (c, bar, panel)
@@ -1156,8 +1150,7 @@ pub(crate) mod tests {
         let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
         assert!(matches!(h.state.scene_hit(at), crate::input::Hit::Dialog { .. }));
         assert!(!h.state.consent_refuses_press(at), "armed with the keyboard");
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "app", 100, 100);
+        let (_c, app) = h.client("app", 100, 100);
         h.state.focus_window(app.id);
         h.dispatch();
         assert_eq!(h.state.active_dialog_id(), None);
@@ -1275,7 +1268,6 @@ pub(crate) mod tests {
     #[test]
     fn the_keyring_prompt_a_grant_focused_ignores_typing_right_after_it_opens() {
         const FIRST_OF_A_MADE_KEYMAP: u32 = 1;
-        const KEY_V: u32 = 47;
         type Way = fn(&mut Harness);
         let ways: [(&str, u32, Way); 3] = [
             ("a key", KEY_A, |h| tap(h, InputSource::Physical, KEY_A)),
@@ -1383,8 +1375,7 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         let (mut gcr, prompt) = granted_prompt(&mut h);
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 60, 40);
+        let (_c, editor) = h.client("editor", 60, 40);
         h.state.focus_window(editor.id);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);
@@ -1473,8 +1464,7 @@ pub(crate) mod tests {
     /// keyboard.
     pub(crate) fn under_input_method(h: &mut Harness) -> (TestClient, usize) {
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "app", 300, 150);
+        let (_c, _) = h.client("app", 300, 150);
         let mut ime = h.connect();
         ime.input_method();
         h.roundtrip(&mut ime);
@@ -1593,8 +1583,7 @@ pub(crate) mod tests {
         answer(&mut h, &mut ime);
         h.roundtrip(&mut p);
         assert_eq!(p.side.keys, [], "the answer to the app's key");
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         answer(&mut h, &mut ime);
         h.roundtrip(&mut p);
         assert_eq!(
@@ -1634,8 +1623,7 @@ pub(crate) mod tests {
         im_text(&mut h, &mut ime, &mut p, "x");
         im_text(&mut h, &mut ime, &mut p, "y");
         assert!(p.side.text_commits.is_empty(), "the answer to the app's key, in two commits");
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         im_text(&mut h, &mut ime, &mut p, "z");
         assert_eq!(p.side.text_commits, ["z"], "the answer to the person's key");
     }
@@ -1693,8 +1681,7 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         let (mut ime, vk) = under_input_method(&mut h);
         app_key(&mut h, true);
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         ime.release_grab(0);
         h.roundtrip(&mut ime);
         let mut p = consent_prompt(&mut h);
@@ -1837,8 +1824,7 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         let (mut gcr, prompt) = granted_prompt(&mut h);
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 300, 150);
+        let (_c, editor) = h.client("editor", 300, 150);
         h.state.focus_window(editor.id);
         h.state.focus_window(prompt.id);
         tap(&mut h, InputSource::Physical, KEY_A);

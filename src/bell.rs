@@ -92,10 +92,7 @@ mod tests {
 
     #[test]
     fn a_ring_flags_its_unfocused_window_and_not_the_focused_one() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.dispatch();
         assert_eq!(h.state.focused, Some(b.id));
@@ -109,10 +106,7 @@ mod tests {
 
     #[test]
     fn with_the_bell_off_a_ring_is_silent_and_still_flags_its_window() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         h.map_toplevel(&mut c, "test.b", 300, 200);
         h.dispatch();
         h.state.config.sounds.bell = false;
@@ -123,10 +117,7 @@ mod tests {
 
     #[test]
     fn a_ring_while_its_button_flashes_asks_nothing_and_one_after_flashes_again() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         h.map_toplevel(&mut c, "test.b", 300, 200);
         h.dispatch();
         let sa = h.state.win(a.id).unwrap().wl_surface().clone();

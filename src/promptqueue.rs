@@ -428,6 +428,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use reprisebus::asker::Asker;
     use reprisescene::TreeId;
     use smithay::backend::input::InputTime;
@@ -446,9 +447,6 @@ mod tests {
     const DRIVES: &str = "reprise.drives";
     /// The process of a second app.
     const OTHER_APP: i32 = i32::MAX - 40;
-    const KEY_ALT: u32 = 56;
-    const KEY_D: u32 = 32;
-    const KEY_ENTER: u32 = 28;
 
     fn desk() -> Harness {
         let mut h = Harness::new();
@@ -464,8 +462,7 @@ mod tests {
     }
 
     fn app(h: &mut Harness) -> (TestClient, Toplevel) {
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "app", 400, 300);
+        let (c, t) = h.client("app", 400, 300);
         (c, t)
     }
 
@@ -547,13 +544,13 @@ mod tests {
         let mut h = desk();
         let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
         let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
-        key(&mut h, KEY_ALT, true);
+        key(&mut h, KEY_LEFTALT, true);
         key(&mut h, KEY_D, true);
         close(&mut h, &mut a, one);
         h.roundtrip(&mut b);
         assert_eq!(h.state.focused, Some(two.id));
         key(&mut h, KEY_D, false);
-        key(&mut h, KEY_ALT, false);
+        key(&mut h, KEY_LEFTALT, false);
         h.roundtrip(&mut b);
         assert!(b.side.keys.iter().all(|&(_, down)| !down), "{:?}", b.side.keys);
     }
@@ -1364,8 +1361,7 @@ mod tests {
             let mut h = desk();
             let mut net = h.connect_as(TEST_NETWORK_PID);
             let list = h.map_toplevel(&mut net, "reprise.network", 300, 200);
-            let mut c = h.connect();
-            let w = h.map_toplevel(&mut c, "app", 400, 300);
+            let (_c, w) = h.client("app", 400, 300);
             h.state.focus_window(if in_front { list.id } else { w.id });
             let tag = format!("{} password-box", crate::window::DEVICE_PROMPT_TAG);
             let mut agent = h.connect_as(TEST_NETAGENT_PID);

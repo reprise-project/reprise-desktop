@@ -723,8 +723,7 @@ mod tests {
         assert!(!h.state.tooltip.holds_back(Target::Desktop(0)), "not another");
         assert!(!h.state.tooltip.holds_back(button), "nor it after that");
 
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, _) = h.client("test.app", 300, 200);
         let on_window = (0..768)
             .step_by(8)
             .flat_map(|y| (0..1024).step_by(8).map(move |x| (f64::from(x), f64::from(y))))
@@ -770,8 +769,7 @@ mod tests {
     fn the_strip_has_a_tip_only_while_peek_is_off() {
         for (peek, tip) in [(true, false), (false, true)] {
             let text = format!("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = {peek}\n");
-            let mut h =
-                crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+            let mut h = crate::harness::Harness::with_toml(&text);
             h.output("TEST-1", 1024, 768);
             let bar = h.state.bars[0].tree;
             hover(&mut h.state, bar, TaskbarHit::ShowDesktop);
@@ -919,8 +917,7 @@ mod tests {
         use smithay::output::Scale;
         for text_size in [100, 200] {
             let toml = format!("[accessibility]\ntext_size = {text_size}\n");
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(&toml);
             let out = h.output("TEST-1", 1024, 768);
             out.change_current_state(None, None, Some(Scale::Integer(2)), None);
             h.state.update_layout();

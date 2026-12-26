@@ -50,9 +50,7 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
 /// A Glass bar with the pointer just moved onto its one task button.
 fn glass_button_entered(effects: &str) -> (crate::harness::Harness, crate::harness::TestClient) {
     let text = format!("[appearance]\ninterface = \"glass\"\n[effects]\n{effects}");
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_toml(&text).screen_and_client();
     h.map_titled(&mut c, "editor", "one", (300, 200));
     h.run_for(50);
     let bar = &h.state.bars[0];
@@ -88,10 +86,9 @@ fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
 
 #[test]
 fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
-    let text = "[appearance]\ninterface = \"glass\"\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n")
+            .screen_and_client();
     h.map_titled(&mut c, "test.target", "Target", (300, 200));
     let source = h.map_titled(&mut c, "test.source", "Source", (300, 200));
     h.run_for(50);
@@ -180,8 +177,7 @@ fn an_untitled_windows_button_reads_its_apps_name() {
         origin: None,
         added_from: None,
     }];
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "gcr-prompter", 300, 200);
+    let (mut c, _) = h.client("gcr-prompter", 300, 200);
     h.map_toplevel(&mut c, "org.example.Tool", 300, 200);
     h.map_titled(&mut c, "editor", "notes.txt", (300, 200));
     h.dispatch();
@@ -305,7 +301,7 @@ mod per_bar {
     /// Side by side, with a window titled "one" on TEST-1.
     fn two_outputs(config: &str) -> (Harness, TestClient, Toplevel) {
         let config = format!("{config}\n[effects]\nwindow_animation = false\n");
-        let mut h = Harness::with_config(crate::config::Config::parse(&config).unwrap());
+        let mut h = Harness::with_toml(&config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
@@ -547,10 +543,7 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
         let toml = format!(
             "[appearance]\ninterface = \"{interface}\"\n[effects]\ntask_button_slide = false\n"
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_toml(&toml).screen_and_client();
         let one = h.map_titled(&mut c, "editor", "one", (300, 200));
         h.map_titled(&mut c, "other", "two", (300, 200));
         h.dispatch();
@@ -604,10 +597,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
             "[appearance]\ninterface = \"{interface}\"\n[workspaces]\ncount = 2\n\
              [effects]\ntask_button_slide = false\n"
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_toml(&toml).screen_and_client();
         h.map_titled(&mut c, "editor", "one", (300, 200));
         h.map_titled(&mut c, "other", "two", (300, 200));
         let three = h.map_titled(&mut c, "third", "three", (300, 200));
@@ -669,9 +659,7 @@ fn a_resume_redraws_the_clock_and_sets_its_minute_timer_again() {
 #[test]
 fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_family() {
     use crate::window::{HELP_DIALOG_TAG, PROMPT_TAG};
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut job = h.connect();
+    let (mut h, mut job) = crate::harness::Harness::new().screen_and_client();
     let progress = h.map_dialog(&mut job, "explorer", None, PROMPT_TAG, (300, 120));
     let failed = h.map_modal(&mut job, "explorer", progress, (200, 100));
     assert_eq!(
@@ -683,8 +671,7 @@ fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_fami
     let sheet = h.map_dialog(&mut sheet_only, "explorer", None, HELP_DIALOG_TAG, (300, 400));
     assert!(h.state.task_windows().contains(&sheet.id), "the sheet has one");
 
-    let mut editor = h.connect();
-    let doc = h.map_toplevel(&mut editor, "notepad", 400, 300);
+    let (mut editor, doc) = h.client("notepad", 400, 300);
     let save = h.map_dialog(&mut editor, "notepad", None, PROMPT_TAG, (250, 100));
     let help = h.map_dialog(&mut editor, "notepad", None, HELP_DIALOG_TAG, (250, 100));
     let shown = h.state.task_windows();
@@ -727,10 +714,8 @@ fn a_task_button_draws_active_while_a_box_of_its_window_has_the_keyboard() {
         let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
         let mut config = crate::config::Config::parse(&toml).unwrap();
         config.remember_windows = false;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let sibling = h.map_toplevel(&mut c, "explorer", 400, 300);
+        let (mut h, mut c, sibling) =
+            crate::harness::Harness::with_config(config).screen_and_window("explorer", 400, 300);
         let folder = h.map_toplevel(&mut c, "explorer", 400, 300);
         let other = h.map_toplevel(&mut c, "notepad", 300, 200);
         let sheet = h.map_dialog(&mut c, "explorer", Some(folder), "", (300, 200));
@@ -755,10 +740,8 @@ fn a_task_button_draws_active_while_a_box_of_its_window_has_the_keyboard() {
 fn a_combined_button_clicked_while_a_box_of_one_window_has_the_keyboard_brings_up_the_next() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     config.remember_windows = false;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "explorer", 400, 300);
+    let (mut h, mut c, one) =
+        crate::harness::Harness::with_config(config).screen_and_window("explorer", 400, 300);
     let two = h.map_toplevel(&mut c, "explorer", 400, 300);
     let advanced = h.map_modal(&mut c, "explorer", two, (120, 60));
     assert_eq!(h.state.focused, Some(advanced.id));
@@ -774,10 +757,8 @@ fn a_combined_button_clicked_while_a_box_of_one_window_has_the_keyboard_brings_u
 
 #[test]
 fn the_pager_underlines_the_desktops_holding_windows_and_its_tip_names_them() {
-    let config = crate::config::Config::parse("[workspaces]\ncount = 3").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[workspaces]\ncount = 3").screen_and_client();
     let one = h.map_titled(&mut c, "editor", "Notes", (300, 200));
     let two = h.map_titled(&mut c, "calc", "Calculator", (300, 200));
     h.dispatch();
@@ -804,8 +785,7 @@ fn the_pager_underlines_the_desktops_holding_windows_and_its_tip_names_them() {
 fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_its_menu_row() {
     use reprisekit::access::accesskit::Role;
     use reprisekit::taskbar::Attention;
-    let config = crate::config::Config::parse("[taskbar]\nbuttons = \"never\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[taskbar]\nbuttons = \"never\"\n");
     h.output("TEST-1", 640, 480);
     let mut c = h.connect();
     for i in 0..12 {
@@ -867,9 +847,7 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
 /// The font changes no state, which is what a redraw goes by.
 #[test]
 fn a_font_landing_draws_the_whole_bar_again() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     h.map_titled(&mut c, "editor", "one", (300, 200));
     h.dispatch();
     h.state.redraw_taskbars();
@@ -890,9 +868,7 @@ fn a_button_that_becomes_a_group_while_held_opens_no_list_on_the_release() {
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
     config.remember_windows = false;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
     let one = h.map_toplevel(&mut c, "test.app", 300, 200).id;
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
@@ -917,9 +893,7 @@ fn a_button_that_becomes_a_group_while_held_opens_no_list_on_the_release() {
 fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     config.remember_windows = false;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
     let one = h.map_toplevel(&mut c, "one", 300, 200).id;
     let two = h.map_toplevel(&mut c, "two", 300, 200).id;
     h.state.finish_window_anims();
@@ -956,8 +930,7 @@ fn a_task_button_drags_only_with_pins_once_moved_and_until_it_is_let_go() {
         let mut h = crate::harness::Harness::new();
         h.state.config.taskbar.pinned = pinned;
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "two", 300, 200);
+        let (mut c, _) = h.client("two", 300, 200);
         let w = h.map_toplevel(&mut c, "one", 300, 200).id;
         h.state.finish_window_anims();
         h.state.redraw_taskbars();
@@ -976,9 +949,9 @@ fn a_task_button_drags_only_with_pins_once_moved_and_until_it_is_let_go() {
 
 #[test]
 fn the_orb_goes_with_its_bar_as_it_hides() {
-    let config = "[appearance]\ninterface = \"glass\"\n[taskbar]\nauto_hide = true\n";
-    let config = crate::config::Config::parse(config).unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml(
+        "[appearance]\ninterface = \"glass\"\n[taskbar]\nauto_hide = true\n",
+    );
     let output = h.output("TEST-1", 1024, 768);
     let orb = |h: &crate::harness::Harness| {
         let (scene, b) = (&h.state.scene, &h.state.bars[0]);
@@ -1016,10 +989,8 @@ fn pager_desk(
     let mut config = crate::config::Config::parse(&text).unwrap();
     config.remember_windows = false;
     config.taskbar.pinned = pinned;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let (mut h, mut c, one) =
+        crate::harness::Harness::with_config(config).screen_and_window("one", 300, 200);
     let two = h.map_toplevel(&mut c, "two", 300, 200);
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
@@ -1316,9 +1287,7 @@ fn labelled_group() -> (
     config.remember_windows = false;
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
     let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
     let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
     let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
@@ -1479,8 +1448,7 @@ fn a_task_button_dropped_on_another_screens_pager_moves_its_window_there() {
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let (mut c, one) = h.client("one", 300, 200);
     let two = h.map_toplevel(&mut c, "two", 300, 200);
     h.state.finish_window_anims();
     h.state.redraw_taskbars();
@@ -1544,8 +1512,7 @@ fn a_pager_under_a_fullscreen_window_takes_no_drop() {
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let (mut c, one) = h.client("one", 300, 200);
     let full = h.map_toplevel(&mut c, "full", 300, 200);
     h.state.set_fullscreen(full.id, true);
     h.roundtrip(&mut c);
@@ -1605,8 +1572,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
         for scale in [Scale::Integer(1), Scale::Fractional(1.25), Scale::Integer(2)] {
             let toml =
                 format!("[appearance]\ninterface = \"{look}\"\n[effects]\nhover_fade = true\n");
-            let mut h =
-                crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            let mut h = crate::harness::Harness::with_toml(&toml);
             let o = h.output("TEST-1", 1600, 900);
             o.change_current_state(None, None, Some(scale), None);
             h.state.update_layout();

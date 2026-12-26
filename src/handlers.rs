@@ -824,26 +824,20 @@ mod tests {
     #[test]
     fn subsurfaces_nest_32_levels_under_a_toplevel_and_no_deeper() {
         for levels in [MAX_NESTING, MAX_NESTING + 1] {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "nest", 200, 150);
+            let (mut h, mut c, t) = Harness::new().screen_and_window("nest", 200, 150);
             let mut chain = vec![c.side.shells[t.shell].surface.clone()];
             chain.extend(surfaces(&mut h, &mut c, levels));
             nest(&c, &chain);
             chain[0].commit();
             let expected = (levels > MAX_NESTING).then(bad_parent).flatten();
             assert_eq!(error_of(&mut h, &mut c, &chain[0]), expected, "{levels} levels");
-            let mut other = h.connect();
-            h.map_toplevel(&mut other, "other", 100, 100);
+            let (_other, _) = h.client("other", 100, 100);
         }
     }
 
     #[test]
     fn a_subsurface_tree_hung_under_another_counts_both_depths() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let upper = surfaces(&mut h, &mut c, 20);
         let lower = surfaces(&mut h, &mut c, 20);
         nest(&c, &upper);
@@ -856,10 +850,7 @@ mod tests {
     #[test]
     fn popups_nest_32_deep_and_a_deeper_one_ends_the_client() {
         for levels in [MAX_NESTING, MAX_NESTING + 1] {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "menus", 300, 200);
+            let (mut h, mut c, t) = Harness::new().screen_and_window("menus", 300, 200);
             let mut parent = c.side.shells[t.shell].xdg.clone();
             let mut chain = Vec::new();
             for _ in 0..levels {
@@ -881,8 +872,7 @@ mod tests {
                     );
                 }
             }
-            let mut other = h.connect();
-            h.map_toplevel(&mut other, "other", 100, 100);
+            let (_other, _) = h.client("other", 100, 100);
         }
     }
 }

@@ -297,9 +297,7 @@ mod tests {
 
     #[test]
     fn a_found_file_compresses_and_a_found_disk_image_mounts() {
-        let dir = crate::harness::scratch().join("filemenu-compress");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("filemenu-compress");
         let iso = dir.join("disk.iso");
         std::fs::write(&iso, "x").unwrap();
         std::fs::write(dir.join("disk.zip"), "x").unwrap();
@@ -320,14 +318,11 @@ mod tests {
         let (_, commands) = split(menu(Some("application/zip")));
         assert!(!commands.contains(&Some(Item(Verb::Compress))), "a zip already");
         assert!(!commands.contains(&Some(Item(Verb::Mount))));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_found_untrusted_desktop_file_gets_allow_launching_until_it_is_a_launcher() {
-        let dir = std::env::temp_dir().join(format!("reprise-filemenu-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("filemenu");
         let path = dir.join("tool.desktop");
         std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n").unwrap();
         let rows = |path: &Path| {
@@ -360,6 +355,5 @@ mod tests {
         std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n")
             .unwrap();
         assert!(!rows(&link).1.contains(&Some(Item(Verb::AllowLaunching))));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -896,8 +896,7 @@ mod tests {
     fn a_saved_recording_goes_in_the_recent_files_unless_they_are_off() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = crate::harness::scratch().join("recording-recent");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("recording-recent");
         let xbel = dir.join("recently-used.xbel");
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
         let listed = |name: &str| std::fs::read_to_string(&xbel).is_ok_and(|t| t.contains(name));
@@ -1073,8 +1072,7 @@ mod tests {
 
     #[test]
     fn a_recorder_that_says_it_closes_its_file_keeps_its_reason_as_the_last_line() {
-        let dir = std::env::temp_dir().join(format!("reprise-record-says-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-says");
         let file = std::fs::File::create(dir.join("a.mp4")).unwrap();
         let child = std::process::Command::new("sh")
             .args(["-c", &format!("echo why >&2; echo {CLOSING} >&2")])
@@ -1088,7 +1086,6 @@ mod tests {
         };
         assert_eq!(last_line, "why");
         assert!(closing.load(Ordering::SeqCst));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1116,8 +1113,7 @@ mod tests {
     fn a_recorder_killed_while_finishing_keeps_its_file_and_says_so() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = std::env::temp_dir().join(format!("reprise-record-cut-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-cut");
         let path = dir.join("Screencast.mp4");
         std::fs::write(&path, "ftyp").unwrap();
         let file = std::fs::File::open(&path).unwrap();
@@ -1137,15 +1133,13 @@ mod tests {
             n.body,
             "Screencast.mp4\nIt was stopped while it closed the file and may be incomplete."
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_recording_stopped_before_anything_was_written_leaves_no_file_and_no_notice() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = std::env::temp_dir().join(format!("reprise-record-none-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-none");
         let path = dir.join("Screencast.mp4");
         let file = std::fs::File::create(&path).unwrap();
         let ended = Ended::Exited {
@@ -1159,7 +1153,6 @@ mod tests {
         h.state.recording_ended(None, ended);
         h.until("the file removed", |_| !path.exists());
         assert!(h.state.notify.log.get(crate::notifyview::last_own(&h.state)).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1177,8 +1170,7 @@ mod tests {
     fn a_recorder_that_failed_or_died_leaves_a_file_with_pictures_and_removes_an_empty_one() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = std::env::temp_dir().join(format!("reprise-record-early-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-early");
         let path = dir.join("Screencast.mp4");
         let changed = "The screen changed size or format.";
         let killed = "The recorder was killed.";
@@ -1220,15 +1212,13 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_recording_whose_sound_or_microphone_stopped_is_saved_and_says_why() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = std::env::temp_dir().join(format!("reprise-record-sound-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-sound");
         let path = dir.join("Screencast.mp4");
         for note in [
             "The sound stopped: The sink went away.",
@@ -1252,7 +1242,6 @@ mod tests {
             assert_eq!(n.body, format!("Screencast.mp4\n{note}"));
             assert!(n.actions.iter().any(|(key, _)| key == "folder"));
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1346,8 +1335,7 @@ mod tests {
 
     #[test]
     fn a_file_holds_no_picture_with_a_header_alone_and_only_while_it_is_the_one_made() {
-        let dir = std::env::temp_dir().join(format!("reprise-record-blank-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-blank");
         let path = dir.join("a.mp4");
         let boxes = |names: &[&[u8; 4]]| -> Vec<u8> {
             (names.iter()).flat_map(|n| [&[0, 0, 0, 12][..], *n, &[7; 4]].concat()).collect()
@@ -1374,13 +1362,11 @@ mod tests {
         std::fs::rename(&path, dir.join("b.mp4")).unwrap();
         std::os::unix::fs::symlink(dir.join("b.mp4"), &path).unwrap();
         assert_eq!(made.held(), Pictures, "a link swapped in");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_failed_recording_removes_its_own_file_but_not_a_name_swapped_in() {
-        let dir = std::env::temp_dir().join(format!("reprise-record-made-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("record-made");
         let (name, victim) = (dir.join("a.mp4"), dir.join("victim"));
         std::fs::write(&victim, "keep").unwrap();
         let (file, made) = reprisefs::ops::create_new_numbered(&dir, "a.mp4").unwrap();
@@ -1394,7 +1380,6 @@ mod tests {
         let (file, made) = reprisefs::ops::create_new_numbered(&dir, "a.mp4").unwrap();
         Made::of(&file, made).unwrap().remove();
         assert!(!name.exists(), "its own file goes");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

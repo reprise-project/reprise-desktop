@@ -155,8 +155,7 @@ mod tests {
         let out = h.output("TEST-1", 1024, 768);
         h.state.config.taskbar.network_meter = true;
         sync(&mut h.state);
-        h.state.scene.remove_output(&out);
-        h.state.output_removed(&out);
+        h.unplug(&out);
         h.run_for(1100);
         assert!(h.state.netspeed.timer.is_none());
         h.output("TEST-1", 1024, 768);

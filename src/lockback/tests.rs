@@ -6,9 +6,7 @@ use crate::lockview;
 
 /// `toml` as login.toml and a 4x4 red PNG as the background picture.
 fn scratch(name: &str, toml: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("reprise-lockback-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir(&format!("lockback-{name}"));
     std::fs::write(dir.join("login.toml"), toml).unwrap();
     image::RgbImage::from_pixel(4, 4, image::Rgb([255, 0, 0]))
         .save_with_format(dir.join("background"), image::ImageFormat::Png)
@@ -29,7 +27,7 @@ fn locked_with(
     linked: bool,
 ) -> (Harness, Option<UnixStream>) {
     let config = format!("[appearance]\ninterface = \"{interface}\"\n{extra}");
-    let mut h = Harness::with_config(crate::config::Config::parse(&config).unwrap());
+    let mut h = Harness::with_toml(&config);
     h.output("TEST-1", 64, 48);
     h.state.lock.helpers.finger = |_| None;
     h.state.lock.back.config = dir.join("login.toml");

@@ -1149,11 +1149,11 @@ fn a_capture_holds_what_a_held_frame_left_under_other_glass_and_draws_what_it_le
 
 #[test]
 fn a_maximized_windows_commit_reaches_the_taskbars_glass_only_beside_it() {
-    let text = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml(
+        "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
+    );
     let o = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "notes", 300, 200);
+    let (mut c, t) = h.client("notes", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     h.settle_animations();

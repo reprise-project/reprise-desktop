@@ -1505,6 +1505,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::editkeys::tests::on_layout;
+    use crate::harness::keys::*;
 
     fn route_on(
         state: &xkb::State,
@@ -1754,19 +1755,10 @@ mod tests {
         assert!(!Interaction::Idle.is_keyboard());
     }
 
-    const KEY_A: u32 = 30;
-    const KEY_LEFT: u32 = 105;
-    const KEY_RIGHT: u32 = 106;
-    const KEY_DOWN: u32 = 108;
-    const KEY_LEFTMETA: u32 = 125;
-
     /// A harness with one output and a focused toplevel, and its client.
     fn focused_client()
     -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (h, c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
         (h, c, t)
     }
@@ -1778,8 +1770,6 @@ mod tests {
         h.roundtrip(c);
         std::mem::take(&mut c.side.keys)
     }
-
-    const KEY_BACKSPACE: u32 = 14;
 
     fn run_box_text(s: &State) -> String {
         let d = &s.dialogs.views[0].dialog;
@@ -1795,16 +1785,10 @@ mod tests {
     }
 
     const DEAD_CIRCUMFLEX: u32 = 41;
-    const KEY_E: u32 = 18;
-    const KEY_T: u32 = 20;
-    const KEY_X: u32 = 45;
-    const KEY_LEFTCTRL: u32 = 29;
-    const KEY_LEFTALT: u32 = 56;
 
     /// The German desktop with the Run box open, where a dead ^ then e is "ê".
     fn german_run_box() -> crate::harness::Harness {
-        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[keyboard]\nlayout = \"de\"\n");
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h.state.compose = Some(crate::compose::table_of("<dead_circumflex> <e> : \"ê\"\n"));
@@ -1853,9 +1837,6 @@ mod tests {
 
     #[test]
     fn a_modifier_with_no_key_leaves_an_accent_waiting_in_the_run_box() {
-        const KEY_LEFTSHIFT: u32 = 42;
-        const KEY_RIGHTALT: u32 = 100;
-        const KEY_CAPSLOCK: u32 = 58;
         let mut h = german_run_box();
         tap(&mut h, DEAD_CIRCUMFLEX);
         for modifier in
@@ -1872,7 +1853,6 @@ mod tests {
 
     #[test]
     fn arrows_escape_and_a_click_treat_a_waiting_accent_in_the_run_box_each_their_way() {
-        const KEY_ESC: u32 = 1;
         let mut h = german_run_box();
         for key in [DEAD_CIRCUMFLEX, KEY_LEFT, KEY_E] {
             tap(&mut h, key);
@@ -1950,10 +1930,8 @@ mod tests {
 
     #[test]
     fn a_held_arrow_walks_a_menu_until_released_and_a_held_letter_acts_once() {
-        const KEY_Z: u32 = 44;
         let mut h = quick_repeat();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         h.state.open_window_menu(t.id, (100, 100), false);
         hold(&mut h, KEY_DOWN, |s| s.menus[0].hovered == Some(3));
         assert!(h.state.key_input.field_repeat.is_none());
@@ -1967,8 +1945,7 @@ mod tests {
     #[test]
     fn a_held_arrow_moves_a_window_in_steps_until_released() {
         let mut h = quick_repeat();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         h.state.move_to(t.id, 100, 100);
         h.state.begin_key_move(t.id);
         let from = h.state.pointer_location().x;
@@ -1983,7 +1960,6 @@ mod tests {
 
     #[test]
     fn tab_held_from_the_first_alt_tab_steps_the_switcher_until_released() {
-        const KEY_TAB: u32 = 15;
         let mut h = quick_repeat();
         let mut c = h.connect();
         for app in ["test.a", "test.b", "test.c", "test.d", "test.e"] {
@@ -2026,7 +2002,6 @@ mod tests {
 
     #[test]
     fn a_held_key_does_not_repeat_into_a_new_consent_form() {
-        const KEY_SPACE: u32 = 57;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         // The delay outlasts the test, so only the ticks driven here repeat.
@@ -2113,8 +2088,7 @@ mod tests {
     fn a_binds_key_reaches_no_client_down_or_up() {
         let (mut h, mut c, t) = focused_client();
         h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFT, true);
-        h.key(KEY_LEFT, false);
+        h.tap_key(KEY_LEFT);
         h.key(KEY_LEFTMETA, false);
         let keys = heard(&mut h, &mut c);
         assert!(!keys.iter().any(|&(k, _)| k == KEY_LEFT), "Super+Left is the snap bind: {keys:?}");
@@ -2137,8 +2111,7 @@ mod tests {
             !keys.iter().any(|&(k, _)| k == KEY_LEFT),
             "a bare Left release still follows its press: {keys:?}"
         );
-        h.key(KEY_LEFT, true);
-        h.key(KEY_LEFT, false);
+        h.tap_key(KEY_LEFT);
         assert_eq!(
             heard(&mut h, &mut c),
             [(KEY_LEFT, true), (KEY_LEFT, false)],
@@ -2149,15 +2122,12 @@ mod tests {
     #[test]
     fn a_super_tap_opens_the_start_menu_and_a_second_shuts_it() {
         let (mut h, _c, _) = focused_client();
-        h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFTMETA, false);
+        h.tap_key(KEY_LEFTMETA);
         assert_eq!(h.state.menus.len(), 1, "the Start menu");
-        h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFTMETA, false);
+        h.tap_key(KEY_LEFTMETA);
         assert!(h.state.menus.is_empty());
         h.key(KEY_LEFTMETA, true);
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.key(KEY_LEFTMETA, false);
         assert!(h.state.menus.is_empty());
     }

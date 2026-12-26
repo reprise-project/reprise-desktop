@@ -280,9 +280,7 @@ mod tests {
 
     #[test]
     fn the_zoomed_view_holds_the_focused_control_a_program_reports() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
         let t = h.map_toplevel(&mut c, "test.app", 600, 500);
         h.pointer_to(900.0, 700.0);
@@ -308,9 +306,7 @@ mod tests {
 
     #[test]
     fn an_open_menu_popup_holds_the_report_of_its_toplevel() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
         let t = h.map_toplevel(&mut c, "test.app", 600, 500);
         h.pointer_to(900.0, 700.0);
@@ -331,9 +327,7 @@ mod tests {
     /// `binds`: the client binds `reprise_focus_v1`. Returns the window's frame and its program's
     /// pid too.
     fn zoomed_window(binds: bool) -> (Harness, crate::harness::TestClient, Rect, u32) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         if binds {
             let _: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
         }
@@ -532,9 +526,7 @@ mod tests {
     #[test]
     fn a_report_holds_only_while_zoomed_and_following_the_focus() {
         use repriseconf::config::Follow;
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
         let t = h.map_toplevel(&mut c, "test.app", 600, 500);
         let surface = c.side.shells[t.shell].surface.clone();

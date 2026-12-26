@@ -417,8 +417,7 @@ mod tests {
     fn a_panel_draws_its_text_per_subpixel_once_its_outputs_target_has_an_order() {
         use crate::harness::Harness;
         use reprisekit::raster::{Lcd, Order, Subpixel};
-        let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+        let mut h = Harness::with_toml("[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n");
         let out = h.output("TEST-1", 1024, 768);
         crate::output::set_panel_order(&out, Order::Rgb);
         h.state.config.debug.overlay = true;

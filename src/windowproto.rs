@@ -293,8 +293,7 @@ mod tests {
     fn a_sandboxed_client_claiming_the_portals_pid_draws_no_consent_prompt() {
         let mut h = Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "app", 400, 300);
+        let (_c, app) = h.client("app", 400, 300);
         let mut boxed = h.connect_sandboxed_as(crate::mapfocus::TEST_PROMPT_PID);
         let fake = h.map_toplevel(&mut boxed, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         let w = h.state.win(fake.id).unwrap();
@@ -307,9 +306,7 @@ mod tests {
 
     #[test]
     fn a_bare_caption_draws_no_title_and_follows_each_set() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let m = c.bind_window();
         let t = h.map_toplevel_after(&mut c, "ed", 300, 200, |h, c, t| {
             let top = &c.side.shells[t.shell].toplevel;
@@ -341,9 +338,7 @@ mod tests {
     #[test]
     fn a_bare_captions_icon_place_moves_the_window_like_the_rest() {
         use reprisekit::frame::FrameHit;
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let m = c.bind_window();
         let t = h.map_toplevel(&mut c, "ed", 300, 200);
         let hit = |h: &Harness| {
@@ -360,9 +355,7 @@ mod tests {
 
     #[test]
     fn a_window_keeps_the_argument_its_client_names_and_drops_a_bad_one() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let m = c.bind_window();
         let t = h.map_toplevel_after(&mut c, "ed", 300, 200, |h, c, t| {
             m.set_reopen(&c.side.shells[t.shell].toplevel, Some("/d/a.txt".into()));
@@ -481,8 +474,7 @@ mod tests {
         h.output("o", 1024, 768);
         let mut c = h.connect();
         let _m = c.bind_window();
-        let mut other = h.connect();
-        let theirs = h.map_toplevel(&mut other, "other.app", 400, 300);
+        let (_other, theirs) = h.client("other.app", 400, 300);
         let tool =
             h.map_dialog(&mut c, "test.app", None, crate::window::TOOL_WINDOW_TAG, (200, 80));
         let parent = h.state.win(theirs.id).unwrap().wl_surface().clone();

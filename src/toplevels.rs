@@ -548,8 +548,7 @@ mod tests {
     fn idle_turns_with_a_manager_bound_do_no_refresh_work() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "app", 200, 100);
+        let (mut c, t) = h.client("app", 200, 100);
         let _manager = c.watch_toplevels();
         h.roundtrip(&mut c);
         assert!(
@@ -574,8 +573,7 @@ mod tests {
     fn once_the_last_manager_goes_a_change_refreshes_nothing() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "app", 200, 100);
+        let (_c, t) = h.client("app", 200, 100);
         let mut dock = h.connect();
         let _manager = dock.watch_toplevels();
         h.roundtrip(&mut dock);
@@ -602,8 +600,7 @@ mod tests {
     fn a_dock_hears_which_window_a_dialog_belongs_to() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+        let (mut c, owner) = h.client("owner", 300, 200);
         let dialog = h.map_dialog(&mut c, "dialog", Some(owner), "", (200, 100));
         let mut dock = h.connect();
         let _managers = [dock.watch_toplevels(), dock.watch_toplevels()];
@@ -682,8 +679,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "app", 300, 200);
+        let (mut c, a) = h.client("app", 300, 200);
         let b = h.map_toplevel(&mut c, "app", 300, 200);
         h.state.move_to(a.id, 50, 50);
         h.state.move_to(b.id, 500, 50);

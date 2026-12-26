@@ -242,9 +242,7 @@ mod tests {
 
     #[test]
     fn only_a_camera_node_calls_for_a_scan() {
-        let dir = std::env::temp_dir().join(format!("reprise-camdev-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("camdev");
         std::fs::write(dir.join("loop0"), "").unwrap();
         let (mut nodes, any) = Nodes::new(&dir).unwrap();
         assert!(!any, "no camera");
@@ -256,7 +254,6 @@ mod tests {
         drop(std::fs::File::open(&camera).unwrap());
         assert!(nodes.wait().unwrap(), "it was opened");
         assert!(Nodes::new(&dir).unwrap().1, "a camera at the start");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -315,10 +312,7 @@ mod tests {
     }
 
     fn root(tag: &str) -> std::path::PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("reprise-camdev-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        root
+        crate::harness::scratch_dir(&format!("camdev-{tag}"))
     }
 
     /// video0 is on USB, video9 a loopback node.

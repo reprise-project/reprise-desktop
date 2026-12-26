@@ -256,8 +256,7 @@ mod tests {
 
     #[test]
     fn the_login_screen_starts_its_reader_with_one_wayland_connection_and_stops_it() {
-        let dir = crate::harness::scratch().join("greeter-reader");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("greeter-reader");
         let reader = dir.join("reader");
         std::fs::write(
             &reader,

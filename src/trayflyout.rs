@@ -466,8 +466,7 @@ mod tests {
 
     #[test]
     fn a_resting_pointer_brings_up_a_hidden_icons_tip_until_the_flyout_closes() {
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let out = h.output("TEST-1", 1024, 768);
         let _tray = passive_items(&mut h);
         let tray = h.state.tray.as_mut().expect("the tray");
@@ -484,8 +483,7 @@ mod tests {
     #[test]
     fn the_keyboard_keeps_its_stop_when_the_hidden_items_change() {
         use crate::tray::{TrayEvent, TrayItem};
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let out = h.output("TEST-1", 1024, 768);
         let (events, _heard) = passive_items(&mut h);
         open(&mut h.state, out);
@@ -522,8 +520,7 @@ mod tests {
 
     #[test]
     fn a_flyout_at_the_outputs_bottom_edge_keeps_its_shadow_off_the_output_below() {
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let top = h.output("TEST-1", 1024, 768);
         let below = h.output("TEST-2", 1024, 768);
         below.change_current_state(None, None, None, Some((0, 768).into()));

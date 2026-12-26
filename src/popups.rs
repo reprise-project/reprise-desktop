@@ -212,6 +212,7 @@ impl Popup {
 mod tests {
     use super::*;
     use crate::compositor::SceneOwner;
+    use crate::harness::keys::*;
 
     /// Exhaustive, so a new owner must be placed here.
     fn of(owner: SceneOwner) -> Option<Popup> {
@@ -312,8 +313,7 @@ mod tests {
     fn two_windows_on_two(
         config: &str,
     ) -> (crate::harness::Harness, crate::harness::TestClient, Output, impl Sized + use<>) {
-        let config = crate::config::Config::parse(config).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(config);
         h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
         let r = h.state.layout_box(Some(&two));
@@ -391,15 +391,12 @@ mod tests {
             } else {
                 assert_eq!(p.output(&h.state).as_ref(), Some(&two), "{p:?} is on TEST-2");
             }
-            h.state.scene.remove_output(&two);
-            h.state.output_removed(&two);
-            h.dispatch();
+            h.unplug(&two);
             assert!(!p.is_open(&h.state), "{p:?} closed with TEST-2");
             assert_eq!(p.output(&h.state), None, "{p:?} keeps no output");
             h.roundtrip(&mut c);
             c.side.keys.clear();
-            h.key(30, true);
-            h.key(30, false);
+            h.tap_key(30);
             h.roundtrip(&mut c);
             assert_eq!(c.side.keys, [(30, true), (30, false)], "after {p:?}: the window hears A");
         }
@@ -409,8 +406,7 @@ mod tests {
     fn keys_on_one_pointer_on_two(
         config: &str,
     ) -> (crate::harness::Harness, crate::harness::TestClient, Output, Output) {
-        let config = crate::config::Config::parse(config).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(config);
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
@@ -429,12 +425,6 @@ mod tests {
 
     #[test]
     fn a_keyboard_bind_opens_its_popup_on_the_active_windows_screen_not_the_pointers() {
-        const KEY_LEFTMETA: u32 = 125;
-        const KEY_LEFTALT: u32 = 56;
-        const KEY_TAB: u32 = 15;
-        const KEY_SPACE: u32 = 57;
-        const KEY_V: u32 = 47;
-        const KEY_DOT: u32 = 52;
         let binds: [(Popup, u32, u32, &str); 5] = [
             (Popup::Launcher, KEY_LEFTMETA, KEY_SPACE, "classic"),
             (Popup::ClipView, KEY_LEFTMETA, KEY_V, "classic"),
@@ -446,8 +436,7 @@ mod tests {
             let config = format!("[appearance]\ninterface = \"{interface}\"\n");
             let (mut h, _c, one, _) = keys_on_one_pointer_on_two(&config);
             h.key(held, true);
-            h.key(key, true);
-            h.key(key, false);
+            h.tap_key(key);
             h.dispatch();
             assert_eq!(
                 p.output(&h.state),
@@ -480,8 +469,7 @@ mod tests {
     }
 
     fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
         h.dispatch();
     }
 
@@ -491,7 +479,6 @@ mod tests {
 
     #[test]
     fn a_super_tap_leaves_start_alone_open_and_nothing_over_the_security_page() {
-        const KEY_LEFTMETA: u32 = 125;
         // A switcher keeps Super for its own bind.
         for p in Popup::ALL.into_iter().filter(|p| *p != Popup::Switcher) {
             let (mut h, _c, two, _tray) =
@@ -513,8 +500,6 @@ mod tests {
 
     #[test]
     fn a_shortcut_closes_the_popup_with_the_keys_and_the_layout_switch_leaves_it() {
-        const KEY_LEFTCTRL: u32 = 29;
-        const KEY_LEFTMETA: u32 = 125;
         for (over, action, left) in [
             (Popup::Menu, "launcher", Some(Popup::Launcher)),
             (Popup::Menu, "next-layout", Some(Popup::Menu)),
@@ -528,8 +513,7 @@ mod tests {
             open_on(&mut h, over, &two);
             assert_eq!(open_now(&h), [over]);
             h.key(KEY_LEFTCTRL, true);
-            h.key(KEY_LEFTMETA, true);
-            h.key(KEY_LEFTMETA, false);
+            h.tap_key(KEY_LEFTMETA);
             h.key(KEY_LEFTCTRL, false);
             h.dispatch();
             assert_eq!(open_now(&h), Vec::from_iter(left), "{action} over {over:?}");
@@ -538,7 +522,6 @@ mod tests {
 
     #[test]
     fn the_overview_opens_alone_and_one_escape_closes_it() {
-        const KEY_ESC: u32 = 1;
         let kept = [Popup::Switcher, Popup::Overview, Popup::Security];
         for p in Popup::ALL.into_iter().filter(|p| !kept.contains(p)) {
             let (mut h, _c, two, _tray) = two_windows_on_two("");
@@ -554,7 +537,6 @@ mod tests {
 
     #[test]
     fn a_letter_over_the_overview_reaches_it_with_a_menu_open_before() {
-        const KEY_A: u32 = 30;
         let (mut h, _c, two, _tray) = two_windows_on_two("");
         open_on(&mut h, Popup::Menu, &two);
         h.state.open_overview();

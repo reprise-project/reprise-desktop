@@ -507,9 +507,7 @@ mod tests {
         crate::standby::rdp_changed(&mut h.state, true);
         h.dispatch();
         remote(&mut h, (1920, 1080), 1.0, (0, 0));
-        h.state.scene.remove_output(&dp);
-        h.state.output_removed(&dp);
-        h.dispatch();
+        h.unplug(&dp);
         assert_eq!(names(&h), ["REMOTE-1"]);
     }
 
@@ -529,8 +527,7 @@ mod tests {
         let mut h = Harness::new();
         crate::standby::rdp_changed(&mut h.state, true);
         h.dispatch();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.run_for(1100);
         let surface = c.side.shells[t.shell].surface.clone();
         let feedback = c.presentation_feedback(&surface);

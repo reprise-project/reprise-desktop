@@ -1536,10 +1536,8 @@ mod tests {
 
     #[test]
     fn a_popup_grab_a_drag_holds_never_takes_the_keyboard_under_the_lock() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (client, x, y) = (w.geom.client, w.x, w.y);
         h.pointer_to(
@@ -1577,8 +1575,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (client, x, y) = (w.geom.client, w.x, w.y);
         let (px, py) = (
@@ -1808,8 +1805,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut sandboxed = h.connect_sandboxed();
         let impostor = h.map_toplevel(&mut sandboxed, BUTTON_DROP_APP, 300, 200);
-        let mut host = h.connect();
-        let printers = h.map_toplevel(&mut host, BUTTON_DROP_APP, 300, 200);
+        let (_host, printers) = h.client(BUTTON_DROP_APP, 300, 200);
         let of = |t: &crate::harness::Toplevel| ButtonWindow::of(h.state.win(t.id).unwrap());
         assert!(!of(&impostor).host, "a sandboxed client's window");
         assert_eq!(of(&impostor).app, BUTTON_DROP_APP);
@@ -1955,9 +1951,7 @@ mod spring_tests {
 
     /// `covered` mapped first and `source` over it, both at the same place.
     fn covered(config: &str, covered: &str, source: &str) -> (Harness, TestClient, [Toplevel; 2]) {
-        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::with_toml(config).screen_and_client();
         let under = h.map_titled(&mut c, covered, "Under", (300, 200));
         let over = h.map_titled(&mut c, source, "Over", (300, 200));
         h.state.move_to(under.id, 100, 100);
@@ -2002,13 +1996,11 @@ mod spring_tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.add_touchscreen();
-        let mut b = h.connect();
-        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
+        let (mut b, target) = h.client("target.app", 300, 200);
         b.side.takes_drags = true;
         b.data_device();
         h.roundtrip(&mut b);
-        let mut a = h.connect();
-        let source = h.map_toplevel(&mut a, "source.app", 300, 200);
+        let (mut a, source) = h.client("source.app", 300, 200);
         a.bind_touch();
         h.roundtrip(&mut a);
         h.state.move_to(source.id, 40, 40);
@@ -2231,10 +2223,8 @@ mod spring_tests {
 
     #[test]
     fn a_drag_onto_a_one_window_button_hands_a_shown_panel_over_to_it() {
-        let config = "[taskbar]\nbuttons = \"combine\"\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            Harness::with_toml("[taskbar]\nbuttons = \"combine\"\n").screen_and_client();
         let solo = h.map_titled(&mut c, "test.solo", "Solo", (300, 200));
         let group = ["One", "Two"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
         h.dispatch();
@@ -2262,10 +2252,8 @@ mod spring_tests {
 
     #[test]
     fn a_drag_crossing_a_one_window_button_between_a_group_and_its_panel_keeps_the_panel() {
-        let config = "[taskbar]\nbuttons = \"combine\"\nrows = 2\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            Harness::with_toml("[taskbar]\nbuttons = \"combine\"\nrows = 2\n").screen_and_client();
         let solos: Vec<Toplevel> = (0..40)
             .map(|k| h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200)))
             .collect();
@@ -2331,10 +2319,7 @@ mod spring_tests {
 
     #[test]
     fn a_drag_over_the_desktop_reads_each_windows_tree_once_a_motion() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         h.state.move_to(t.id, 100, 100);
         h.map_toplevel(&mut c, "other.app", 300, 200);
         drag_from(&mut h, &mut c, &t);

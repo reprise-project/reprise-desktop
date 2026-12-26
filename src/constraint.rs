@@ -362,6 +362,7 @@ pub fn confine(
 mod tests {
     use super::*;
     use crate::harness::Harness;
+    use crate::harness::keys::*;
     use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::ZwpLockedPointerV1;
 
     fn add(x: i32, y: i32, w: i32, h: i32) -> (RectangleKind, Rectangle<i32, Logical>) {
@@ -494,10 +495,7 @@ mod tests {
 
     #[test]
     fn a_region_reaching_past_i32_max_holds_the_pointer_inside_the_surface() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         let (x, y) = h.state.win(t.id).unwrap().surface_origin();
         h.pointer_to(f64::from(x + 50), f64::from(y + 50));
         h.confine_pointer_in(&mut c, t, Some((1, 1, i32::MAX, i32::MAX)));
@@ -523,7 +521,6 @@ mod tests {
 
     #[test]
     fn a_confined_pointer_goes_free_under_the_calendar_and_the_overview() {
-        const KEY_ESC: u32 = 1;
         let opens: [fn(&mut Harness); 2] = [
             |h| {
                 let bar = h.state.bars[0].tree;
@@ -532,10 +529,7 @@ mod tests {
             |h| h.state.open_overview(),
         ];
         for open in opens {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
             let (x, y) = h.state.win(t.id).unwrap().surface_origin();
             h.pointer_to(f64::from(x + 50), f64::from(y + 50));
             h.confine_pointer(&mut c, t);
@@ -548,8 +542,7 @@ mod tests {
             h.state.refresh_constraint();
             assert_eq!(h.state.pointers.constrained, None, "free while it is open");
 
-            h.key(KEY_ESC, true);
-            h.key(KEY_ESC, false);
+            h.tap_key(KEY_ESC);
             h.run_for(20);
             h.state.refresh_constraint();
             assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main), "confined again");
@@ -579,10 +572,7 @@ mod tests {
             ("the program", program, false, (120.0, 80.0), (120, 80)),
             ("the program", program, false, (400.0, 80.0), (50, 50)),
         ] {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let over = h.map_toplevel(&mut c, "other.app", 300, 200);
+            let (mut h, mut c, over) = Harness::new().screen_and_window("other.app", 300, 200);
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
             h.state.move_to(t.id, 100, 100);
             h.state.move_to(over.id, 300, 100);
@@ -609,10 +599,7 @@ mod tests {
 
     #[test]
     fn a_pointer_lock_that_never_held_the_pointer_moves_nothing_as_it_ends() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         h.pointer_to(5.0, 5.0);
         let lock = h.lock_pointer(&mut c, t, false, (120.0, 80.0));
         assert_eq!(h.state.pointers.constrained, None, "the pointer is not on the window");

@@ -130,10 +130,7 @@ fn requests_a_pointer_move_and_a_pixel_commit_walk_no_windows() {
 fn glass_keeps_the_bar_glass() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     config.remember_windows = false;
-    let mut h = Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+    let (mut h, mut c, t) = Harness::with_config(config).screen_and_window("notepad", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     assert_eq!(opaque(&mut h), one(false));

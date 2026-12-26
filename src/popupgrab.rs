@@ -383,6 +383,7 @@ impl PointerGrab<State> for PopupPointer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     fn s(n: u32) -> Serial {
         Serial::from(n)
@@ -450,15 +451,10 @@ mod tests {
         assert!(joins(s(7), Some(s(7)), s(15), s(7)));
     }
 
-    const KEY_ESC: u32 = 1;
-    const KEY_A: u32 = 30;
-
     #[test]
     fn a_window_a_program_switches_to_from_its_own_menu_gets_the_keyboard() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let other = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, other) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         let menu = h.map_popup(&mut c, t, 100, 80);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
@@ -509,10 +505,8 @@ mod tests {
 
     #[test]
     fn a_click_on_the_desktop_closes_the_menu_and_takes_the_keyboard_from_its_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.state.move_to(t.id, 20, 20);
         let menu = h.map_popup(&mut c, t, 100, 80);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
@@ -524,10 +518,8 @@ mod tests {
 
     #[test]
     fn a_menu_its_client_hides_on_escape_gives_the_keyboard_back_to_its_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let window = c.side.shells[t.shell].surface.clone();
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
         let menu = h.map_popup(&mut c, t, 100, 80);
@@ -542,8 +534,7 @@ mod tests {
             "the keyboard is back on the window before the Escape comes up"
         );
         h.key(KEY_ESC, false);
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
@@ -555,8 +546,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut other = h.connect_sandboxed();
         let behind = h.map_toplevel(&mut other, "other.app", 200, 150);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         let window = c.side.shells[t.shell].surface.clone();
         h.roundtrip(&mut other);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
@@ -570,8 +560,7 @@ mod tests {
             "the menu is dismissed"
         );
         assert!(!open(&h.state), "no popup grab is open");
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
@@ -582,10 +571,8 @@ mod tests {
 
     #[test]
     fn a_panel_without_the_keyboard_opens_its_menu_with_the_press_it_heard() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let mut bar = h.connect();
         let panel = h.map_panel(&mut bar);
         h.click(20.0, 10.0);
@@ -626,17 +613,14 @@ mod tests {
 
     #[test]
     fn a_press_ends_its_menu_rights_once_the_user_types_into_another_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let window = c.side.shells[t.shell].surface.clone();
         let mut bar = h.connect();
         let panel = h.map_panel(&mut bar);
         h.click(20.0, 10.0);
         h.roundtrip(&mut bar);
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
@@ -678,8 +662,7 @@ mod tests {
     #[test]
     fn a_drop_ends_its_menu_rights_once_the_user_types_into_another_window() {
         let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut a);
         assert!(a.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
         let menu = h.map_popup(&mut b, target, 100, 80);
@@ -734,10 +717,8 @@ mod tests {
 
     #[test]
     fn a_menu_closed_under_another_keyboard_grab_still_gives_the_keyboard_back() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let window = c.side.shells[t.shell].surface.clone();
         let menu = h.map_popup(&mut c, t, 100, 80);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
@@ -746,8 +727,7 @@ mod tests {
         kb.set_grab(&mut h.state, grab, SERIAL_COUNTER.next_serial());
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));

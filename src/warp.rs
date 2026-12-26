@@ -164,10 +164,8 @@ mod tests {
 
     #[test]
     fn a_warp_moves_the_pointer_within_the_window_under_it_only() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let behind = h.map_toplevel(&mut c, "test.behind", 300, 200);
+        let (mut h, mut c, behind) =
+            crate::harness::Harness::new().screen_and_window("test.behind", 300, 200);
         let front = h.map_toplevel(&mut c, "test.front", 300, 200);
         let w = h.state.win(front.id).expect("the window");
         let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
@@ -196,8 +194,7 @@ mod tests {
         let fractional = smithay::output::Scale::Fractional(1.5);
         o.change_current_state(None, None, Some(fractional), None);
         h.state.update_layout();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.warp", 300, 200);
+        let (_c, t) = h.client("test.warp", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (x, y) = (w.x, w.y);
         if w.surface_origin().0 % 2 == 0 {

@@ -214,20 +214,11 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let p = std::env::temp_dir()
-                .join(format!("reprise-toolkits-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            Scratch(p)
+            Scratch(crate::harness::scratch_dir(&format!("toolkits-{name}")))
         }
 
         fn path(&self) -> &Path {
             &self.0
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 

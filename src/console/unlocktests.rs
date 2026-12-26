@@ -1,8 +1,9 @@
+use crate::harness::keys::*;
 use reis::event::EiEvent;
 use smithay::backend::input::{ButtonState, InputTime};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
-use super::locktests::{ENTER, HUNTER2, hunter2, settle, sh, tap};
+use super::locktests::{HUNTER2, hunter2, settle, sh, tap};
 use super::remote_side;
 use super::tests::lock_input;
 use crate::config::{Action, Config};
@@ -14,10 +15,6 @@ use crate::inputproto::proto::reprise_lock_screen_v1::Reason;
 use crate::raster::Rect;
 use crate::window::WindowId;
 
-const BACKSPACE: u32 = 14;
-const SHIFT: u32 = 42;
-const A: u32 = 30;
-const B: u32 = 48;
 const EDP: Rect = Rect::new(0, 0, 1920, 1080);
 
 /// eDP-1 with the password "hunter2" and no fingerprint conversation.
@@ -30,7 +27,7 @@ fn computer() -> Harness {
 
 fn unlock_at_the_computer(h: &mut Harness) {
     tap(h, &HUNTER2);
-    tap(h, &[ENTER]);
+    tap(h, &[KEY_ENTER]);
     settle(h);
 }
 
@@ -83,7 +80,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert!(!on_edp(&h, t.id), "the window is on REMOTE-1");
     let (x, y) = centre(&h, t.id);
     h.remote_click(x, y);
-    h.remote_key(A, true);
+    h.remote_key(KEY_A, true);
     let w = h.state.win(t.id).unwrap();
     let (cap, wx, wy) = (w.geom.caption, w.x, w.y);
     let (cx, cy) = (f64::from(wx + cap.x + cap.width / 2), f64::from(wy + cap.y + cap.height / 2));
@@ -103,7 +100,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert_eq!(ended(&lock), [Reason::ConsoleUnlocked as u32]);
     assert!(matches!(h.state.interaction, Interaction::Idle), "the move is cancelled");
     assert!(on_edp(&h, t.id), "the window is back on eDP-1");
-    assert_eq!(c.keys_heard(), [(A, false)], "the remote's key is released");
+    assert_eq!(c.keys_heard(), [(KEY_A, false)], "the remote's key is released");
     let keyboard = h.state.keyboard();
     assert!(keyboard.pressed_keys().is_empty(), "the seat holds no key");
     assert!(h.state.key_input.held.is_empty(), "no key is held back");
@@ -147,9 +144,9 @@ fn after_a_console_unlock_the_console_keyboard_reaches_windows_again() {
     assert_eq!(keyboard_window(&h), Some(t.id));
     h.roundtrip(&mut c);
     c.side.key_log.clear();
-    tap(&mut h, &[A]);
+    tap(&mut h, &[KEY_A]);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
 }
 
 fn finger_at_the_computer(h: &mut Harness) {
@@ -208,15 +205,15 @@ fn keys_held_at_the_computer_across_a_console_unlock_reach_no_client() {
     let t = mapped(&mut h, &mut c, 100, 100);
     h.state.focus_window(t.id);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-    h.key(SHIFT, true);
+    h.key(KEY_LEFTSHIFT, true);
     crate::lockview::unlock(&mut h.state);
     assert_eq!(keyboard_window(&h), Some(t.id));
     h.roundtrip(&mut c);
     c.side.key_log.clear();
-    h.key(SHIFT, false);
-    tap(&mut h, &[A]);
+    h.key(KEY_LEFTSHIFT, false);
+    tap(&mut h, &[KEY_A]);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)], "no stray Shift release");
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)], "no stray Shift release");
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift is stuck: {:?}",
@@ -237,13 +234,13 @@ fn a_key_held_through_a_console_unlock_is_not_reported_at_its_release() {
     let (&last, typed) = HUNTER2.split_last().expect("a password");
     tap(&mut h, typed);
     h.key(last, true);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the password ends lock mode");
     h.key(last, false);
-    tap(&mut h, &[A]);
+    tap(&mut h, &[KEY_A]);
     let heard: Vec<_> = (reports.try_iter()).map(|r| (r.key.keycode - 8, r.key.pressed)).collect();
-    assert_eq!(heard, [(A, true), (A, false)], "only the key after unlock");
+    assert_eq!(heard, [(KEY_A, true), (KEY_A, false)], "only the key after unlock");
 }
 
 #[test]
@@ -289,20 +286,20 @@ fn a_remote_client_types_into_the_window_that_was_active_until_the_console_unloc
         if locked_before {
             crate::lockview::lock(&mut h.state);
         }
-        h.key(SHIFT, true);
+        h.key(KEY_LEFTSHIFT, true);
         h.roundtrip(&mut c);
         c.side.key_log.clear();
         let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         assert_eq!(keyboard_window(&h), Some(a.id), "locked before {locked_before}");
-        h.remote_key(A, true);
-        h.remote_key(A, false);
-        h.key(SHIFT, false);
-        tap(&mut h, &[B]);
+        h.remote_key(KEY_A, true);
+        h.remote_key(KEY_A, false);
+        h.key(KEY_LEFTSHIFT, false);
+        tap(&mut h, &[KEY_B]);
         h.roundtrip(&mut c);
         assert!(c.side.enter_keys.is_empty(), "a key held at the computer reaches no window");
-        assert_eq!(c.keys_heard(), [(A, true), (A, false)], "nor does one pressed there");
+        assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)], "nor does one pressed there");
         assert_eq!(lock_input(&h), "b", "the remote side's key reaches no console screen");
-        tap(&mut h, &[BACKSPACE]);
+        tap(&mut h, &[KEY_BACKSPACE]);
         unlock_at_the_computer(&mut h);
         assert_eq!(keyboard_window(&h), Some(a.id));
     }
@@ -384,10 +381,10 @@ fn an_unlock_after_the_client_left_focuses_the_window_it_used_last() {
         h.roundtrip(&mut c);
         c.side.key_log.clear();
         assert_eq!(keyboard_window(&h), None, "nothing has the keyboard yet");
-        tap(&mut h, &[A]);
+        tap(&mut h, &[KEY_A]);
         h.roundtrip(&mut c);
         assert!(c.keys_heard().is_empty(), "a key goes to the lock alone");
-        tap(&mut h, &[BACKSPACE]);
+        tap(&mut h, &[KEY_BACKSPACE]);
         unlock_at_the_computer(&mut h);
         assert!(!h.state.console_locked());
         assert_eq!(keyboard_window(&h), Some(b.id), "locked {remote_locks}");
@@ -450,8 +447,8 @@ fn ei_type_and_click(h: &mut Harness, peer: &EiPeer, x: f32, y: f32) {
     for d in devices {
         d.device().start_emulating(0, 0);
         if let Some(k) = d.interface::<ei::Keyboard>() {
-            k.key(A, ei::keyboard::KeyState::Press);
-            k.key(A, ei::keyboard::KeyState::Released);
+            k.key(KEY_A, ei::keyboard::KeyState::Press);
+            k.key(KEY_A, ei::keyboard::KeyState::Released);
         }
         if let Some(p) = d.interface::<ei::PointerAbsolute>() {
             p.motion_absolute(x, y);
@@ -478,7 +475,7 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     let keys = h.state.keys_create(None);
     let (x, y) = centre(&h, t.id);
     h.remote_click(x, y);
-    h.state.keys_key(keys, SHIFT, true);
+    h.state.keys_key(keys, KEY_LEFTSHIFT, true);
     unlock_at_the_computer(&mut h);
     assert_lock_mode_over(&h);
     assert!(h.state.inputproto.eis.get(peer.id).is_none(), "the session's EIS client is gone");
@@ -494,9 +491,9 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     let pointer = h.state.pointer_location();
     let (x, y) = centre(&h, t.id);
     ei_type_and_click(&mut h, &peer, x as f32, y as f32);
-    h.state.keys_key(keys, SHIFT, false);
-    h.state.keys_key(keys, A, true);
-    h.state.keys_key(keys, A, false);
+    h.state.keys_key(keys, KEY_LEFTSHIFT, false);
+    h.state.keys_key(keys, KEY_A, true);
+    h.state.keys_key(keys, KEY_A, false);
     h.roundtrip(&mut c);
     assert_eq!(c.keys_heard(), [], "no remote key reaches the window");
     assert_eq!(c.side.buttons, [], "no remote click reaches the window");
@@ -635,8 +632,7 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
     crate::loginlink::install(&mut h.state, crate::loginlink::LoginLink::from_stream(ours));
     let edp = h.state.first_output().expect("eDP-1");
     let home_area = h.state.usable_area(Some(&edp));
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", home_area.width / 2, home_area.height / 2);
+    let (mut c, t) = h.client("test.app", home_area.width / 2, home_area.height / 2);
     let (x, y) = (home_area.width / 4, home_area.height / 4);
     h.state.move_to(t.id, home_area.x + x, home_area.y + y);
     h.roundtrip(&mut c);

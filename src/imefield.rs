@@ -705,15 +705,12 @@ mod tests {
 #[cfg(test)]
 mod harness_tests {
     use crate::caret::Editor;
+    use crate::harness::keys::*;
     use crate::harness::{Harness, ImHeard, TestClient};
-
-    const KEY_A: u32 = 30;
 
     /// A harness with one output, no window, and an input method client.
     fn with_input_method() -> (Harness, TestClient) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut m = h.connect();
+        let (mut h, mut m) = Harness::new().screen_and_client();
         m.input_method();
         h.roundtrip(&mut m);
         (h, m)
@@ -742,7 +739,6 @@ mod harness_tests {
 
     #[test]
     fn the_run_box_over_a_window_takes_the_input_method_and_escape_gives_it_back_to_the_window() {
-        const KEY_ESC: u32 = 1;
         let (mut h, mut m) = with_input_method();
         let mut c = h.connect();
         let ti = c.text_input();
@@ -764,8 +760,7 @@ mod harness_tests {
         assert!(h.state.ime.field.active(), "the Run box's field has it");
         assert!(m.side.ims[0].active());
 
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         h.run_for(20);
         h.roundtrip(&mut c);
         assert!(c.side.text_input_entered[ti], "entered again");
@@ -776,15 +771,10 @@ mod harness_tests {
 
     #[test]
     fn the_run_box_over_a_desktop_rename_composes_and_gives_the_rename_the_input_method_back() {
-        const KEY_ESC: u32 = 1;
-        const KEY_F2: u32 = 60;
-        const KEY_R: u32 = 19;
-        const KEY_LEFTMETA: u32 = 125;
         let (mut h, mut m) = with_input_method();
         crate::fsjobs::setup(&mut h.state);
         h.state.focus_desktop();
-        let desk = crate::harness::scratch().join("rename-under-run");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir("rename-under-run");
         std::fs::write(desk.join("a.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
         h.state.rescan_desktop();
@@ -796,8 +786,7 @@ mod harness_tests {
                 h.roundtrip(m);
             }
         };
-        h.key(KEY_F2, true);
-        h.key(KEY_F2, false);
+        h.tap_key(KEY_F2);
         settle(&mut h, &mut m);
         assert_eq!(h.state.editor(), Some(Editor::Rename));
         m.grab_keyboard(0);
@@ -824,16 +813,14 @@ mod harness_tests {
         assert!(m.side.ims[0].active(), "{:?}", m.side.ims[0].events);
         assert!(h.state.ime_takes_field_keys(), "the Run box has it");
         m.side.ims[0].grab_keys.clear();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut m);
         assert_eq!(m.side.ims[0].grab_keys, [(KEY_A, true), (KEY_A, false)]);
         m.im_preedit_string(0, "ni");
         settle(&mut h, &mut m);
         assert_eq!(h.state.ime_field_preedit(Editor::Dialog).map(|p| p.text), Some("ni".into()));
 
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         h.state.close_all_dialogs();
         settle(&mut h, &mut m);
         assert_eq!(h.state.editor(), Some(Editor::Rename));
@@ -842,7 +829,6 @@ mod harness_tests {
 
     #[test]
     fn a_pick_through_the_input_methods_grab_reaches_the_window_and_leaves_it_the_input_method() {
-        const KEY_ENTER: u32 = 28;
         for clip in [false, true] {
             let (mut h, mut m) = with_input_method();
             let mut c = h.connect();
@@ -879,8 +865,7 @@ mod harness_tests {
             assert!(h.state.ime_takes_field_keys(), "clip {clip}: the field has it");
 
             c.side.keys.clear();
-            h.key(KEY_ENTER, true);
-            h.key(KEY_ENTER, false);
+            h.tap_key(KEY_ENTER);
             h.roundtrip(&mut m);
             m.vk_key(vk, KEY_ENTER, true);
             m.vk_key(vk, KEY_ENTER, false);
@@ -938,8 +923,7 @@ mod harness_tests {
         h.roundtrip(&mut m);
         assert!(h.state.ime_takes_field_keys());
         let query = |h: &Harness| h.state.launcher.as_ref().unwrap().model.query().to_string();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut m);
         assert_eq!(
             m.side.ims[0].grab_keys,

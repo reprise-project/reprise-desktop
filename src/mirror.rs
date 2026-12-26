@@ -453,9 +453,7 @@ mod tests {
 
     /// DP-1, connected first, copies the primary DP-2.
     fn copy_first() -> (Harness, Output, Output) {
-        let text = "[[outputs]]\nname = \"DP-2\"\nprimary = true\n";
-        let config = crate::config::Config::parse(text).unwrap();
-        let mut h = Harness::with_config(config);
+        let mut h = Harness::with_toml("[[outputs]]\nname = \"DP-2\"\nprimary = true\n");
         let copy = h.head("DP-1", 1920, 1080);
         let own = h.head("DP-2", 1920, 1080);
         at(&mut h, &copy, (0, 0));
@@ -468,8 +466,7 @@ mod tests {
     #[test]
     fn a_window_over_a_fullscreen_one_shows_when_the_copy_comes_first() {
         let (mut h, _, own) = copy_first();
-        let mut c = h.connect();
-        let full = h.map_toplevel(&mut c, "show", 300, 200);
+        let (mut c, full) = h.client("show", 300, 200);
         h.state.set_fullscreen(full.id, true);
         h.roundtrip(&mut c);
         assert_eq!(h.state.fit_output(full.id), Some(own));

@@ -353,6 +353,7 @@ fn key_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::harness::Harness;
+    use crate::harness::keys::*;
 
     const LEFT: u32 = 0x110;
 
@@ -380,12 +381,10 @@ mod tests {
 
     #[test]
     fn a_wheel_turned_without_end_steps_down_to_the_last_desktop() {
-        const CTRL: u32 = 29;
-        const SUPER: u32 = 125;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let keys = h.state.keys_create(Some(String::new()));
-        for code in [CTRL, SUPER] {
+        for code in [KEY_LEFTCTRL, KEY_LEFTMETA] {
             h.state.keys_key(keys, code, true);
         }
         h.state.keys_pointer(keys, Pointer::Wheel(0, i32::MAX));
@@ -394,9 +393,7 @@ mod tests {
 
     #[test]
     fn a_keys_object_lets_go_of_its_buttons_when_destroyed() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         let server = h.state.keys_create(None);
         h.state.keys_pointer(server, Pointer::MotionAbsolute("TEST-1".into(), 500.0, 400.0));

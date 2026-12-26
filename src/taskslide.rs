@@ -419,8 +419,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "a.app", 300, 200);
+        let (mut c, _) = h.client("a.app", 300, 200);
         h.map_toplevel(&mut c, "b.app", 300, 200);
         let tree = h.state.bars[0].tree;
         let output = h.state.bars[0].output.name();
@@ -437,8 +436,7 @@ mod tests {
 
     #[test]
     fn a_float_pushed_behind_the_overflow_cell_is_dropped() {
-        let config = crate::config::Config::parse("[taskbar]\nbuttons = \"never\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[taskbar]\nbuttons = \"never\"\n");
         h.output("TEST-1", 640, 480);
         let mut c = h.connect();
         for i in 0..12 {
@@ -478,9 +476,7 @@ mod tests {
     ) -> (crate::harness::Harness, crate::harness::TestClient, String, Vec<crate::harness::Toplevel>)
     {
         crate::animclock::hold_clock();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let tops =
             ["a.app", "b.app", "c.app"].map(|app| h.map_toplevel(&mut c, app, 300, 200)).into();
         settle(&mut h);

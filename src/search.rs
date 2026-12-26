@@ -1416,9 +1416,7 @@ mod tests {
         use reprisekit::controls::form::Key;
         for look in ["classic", "blue", "glass"] {
             let config = format!("[appearance]\ninterface = \"{look}\"\n");
-            let mut h = crate::harness::Harness::with_config(
-                crate::config::Config::parse(&config).unwrap(),
-            );
+            let mut h = crate::harness::Harness::with_toml(&config);
             h.output("TEST-1", 1024, 768);
             let power = h.state.config.power.clone();
             for (act, does) in [

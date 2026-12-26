@@ -1869,6 +1869,7 @@ const PROGRAM_TYPES: [&str; 5] = [
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use smithay::reexports::wayland_server::Display;
 
     fn two_clients() -> (ClientId, ClientId) {
@@ -2177,13 +2178,9 @@ pub(crate) mod tests {
     }
 
     fn minted() -> Minted {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut a = h.connect();
-        let sheet = h.map_toplevel(&mut a, "test.sheet", 300, 200);
+        let (mut h, mut a, sheet) = Harness::new().screen_and_window("test.sheet", 300, 200);
         let folder = h.map_toplevel(&mut a, "test.folder", 300, 200);
-        let mut b = h.connect();
-        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let (b, other) = h.client("test.other", 300, 200);
         let click = click_on(&mut h, &mut a, folder);
         a.token_on(click, folder);
         h.roundtrip(&mut a);
@@ -2566,7 +2563,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_shown_again_at_once_after_a_key_reprise_kept_flashes() {
-        const KEY_PAUSE: u32 = 119;
         let mut l = holding(i32::MAX - 944, i32::MAX - 945);
         let (mods, keysym) = crate::config::parse_keybind("Pause").expect("a key");
         let bind = crate::config::Keybind {
@@ -2706,8 +2702,7 @@ pub(crate) mod tests {
         job.destroy(first);
         h.roundtrip(&mut job);
         assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut b);
         let next = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
         assert_eq!(h.state.focused, Some(other.id), "the other keeps it");
@@ -2854,8 +2849,6 @@ pub(crate) mod tests {
         assert_eq!(m.h.state.focused, Some(running.id));
     }
 
-    const KEY_A: u32 = 30;
-
     impl Minted {
         /// The sheet stayed behind and asks for attention.
         fn sheet_flashed(&self) -> bool {
@@ -2971,8 +2964,7 @@ pub(crate) mod tests {
     /// `app`'s window `app_id` behind another program's, `busy`, which holds the keyboard.
     fn behind(mut h: Harness, mut app: TestClient, app_id: &str) -> Behind {
         let chat = h.map_toplevel(&mut app, app_id, 300, 200);
-        let mut other = h.connect();
-        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        let (mut other, busy) = h.client("test.busy", 300, 200);
         click_on(&mut h, &mut other, busy);
         let serial = app.side.button_serial;
         app.token_on(serial, chat);
@@ -3120,12 +3112,10 @@ pub(crate) mod tests {
 
     /// [`busy_then_record`] under `config`, the pointer resting over `busy`.
     fn busy_under(pid: i32, config: &str) -> (Harness, (TestClient, Toplevel)) {
-        let config = crate::config::Config::parse(config).expect("the config");
-        let mut h = Harness::with_config(config);
+        let mut h = Harness::with_toml(config);
         crate::fsjobs::setup(&mut h.state);
         h.output("TEST-1", 1024, 768);
-        let mut other = h.connect();
-        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        let (mut other, busy) = h.client("test.busy", 300, 200);
         user_click(&mut h, &mut other, busy, Corner::BottomRight);
         crate::spawn::record_as(pid);
         (h, (other, busy))
@@ -3135,7 +3125,7 @@ pub(crate) mod tests {
     fn run_by_enter(pid: i32) -> (Harness, (TestClient, Toplevel)) {
         let (mut h, busy) = busy_then_record(pid);
         h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
         (h, busy)
     }
@@ -3178,7 +3168,7 @@ pub(crate) mod tests {
         let (mut h, _busy) = busy_then_record(PID);
         click_desktop(&mut h);
         h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
         assert!(first_window_focused(&mut h, PID));
     }
@@ -3255,10 +3245,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_mapping_while_a_new_folder_is_named_leaves_the_keys_in_the_name() {
-        const A: u32 = 30;
         let mut h = desk();
-        let dir = crate::harness::scratch().join("desktop-hold-new-folder");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("desktop-hold-new-folder");
         crate::desktopview::create(&mut h.state, dir, Default::default(), None);
         right_click_desktop(&mut h);
         pick_row(&mut h, 0, "New");
@@ -3272,7 +3260,7 @@ pub(crate) mod tests {
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
         assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
         assert!(h.state.win(new.id).is_some_and(|w| w.attention.is_some()));
-        tap(&mut h, A);
+        tap(&mut h, KEY_A);
         h.dispatch();
         assert_eq!(renaming(&h).as_deref(), Some("a"), "the key went into the name");
     }
@@ -3447,7 +3435,7 @@ pub(crate) mod tests {
         const PID: i32 = i32::MAX - 903;
         let (mut h, _busy) = busy_then_record(PID);
         h.key(KEY_LEFTMETA, true);
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.key(KEY_LEFTMETA, false);
         assert_eq!(crate::spawn::recorded(), ["reprise-terminal"], "Super+Return");
         assert!(first_window_focused(&mut h, PID));
@@ -3463,14 +3451,12 @@ pub(crate) mod tests {
         }
     }
 
-    const KEY_LEFTMETA: u32 = 125;
-
     #[test]
     fn a_program_run_starts_maps_behind_after_a_click_while_its_line_is_checked() {
         const PID: i32 = i32::MAX - 913;
         let (mut h, (mut other, busy)) = busy_then_record(PID);
         h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         assert!(!h.state.dialogs.checking.is_empty(), "the line is checked");
         click_unturned(&mut h, busy);
         h.roundtrip(&mut other);
@@ -3492,7 +3478,7 @@ pub(crate) mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
         assert_eq!(h.state.focused, Some(prompt.id), "the box takes the keyboard");
-        tap(h, ENTER);
+        tap(h, KEY_ENTER);
         p.destroy(prompt);
         h.roundtrip(&mut p);
         go
@@ -3558,15 +3544,13 @@ pub(crate) mod tests {
     #[test]
     fn typing_on_into_the_window_kept_after_a_launch_is_a_turn() {
         const PID: i32 = i32::MAX - 909;
-        const KEY_LEFTSHIFT: u32 = 42;
-        const KEY_LEFTALT: u32 = 56;
         const BTN_BACK: u32 = 0x113;
         let bind = |keys| format!("[[keybinds]]\nkeys = \"{keys}\"\naction = \"terminal\"\n");
         type Way = fn(&mut Harness);
         let starts: [(&str, String, Way); 4] = [
             ("Super+Enter", String::new(), |h| {
                 h.key(KEY_LEFTMETA, true);
-                tap(h, ENTER);
+                tap(h, KEY_ENTER);
                 h.key(KEY_LEFTMETA, false);
             }),
             ("a chord of modifiers", bind("Shift+Alt_L"), |h| {
@@ -3611,13 +3595,11 @@ pub(crate) mod tests {
     /// program's larger `busy` and heard a key; starts stand for process `pid`. Jobs run on the
     /// loop, so `Launch`'s start is recorded.
     fn explorer_then_record(pid: i32) -> (Harness, (TestClient, Toplevel), (TestClient, Toplevel)) {
-        const KEY_A: u32 = 30;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut other = h.connect_as(i32::MAX - 925);
         let busy = h.map_toplevel(&mut other, "test.busy", 500, 400);
-        let mut ex = h.connect();
-        let explorer = h.map_toplevel(&mut ex, "reprise-explorer", 300, 200);
+        let (mut ex, explorer) = h.client("reprise-explorer", 300, 200);
         h.state.focus_window(explorer.id);
         h.roundtrip(&mut ex);
         tap(&mut h, KEY_A);
@@ -3733,10 +3715,7 @@ pub(crate) mod tests {
 
     /// The desktop's Play over `busy`: Explorer runs as `asker` and shows no window.
     fn desktop_plays_as(asker: i32, player: i32) -> (Harness, (TestClient, Toplevel)) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut other = h.connect();
-        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        let (mut h, mut other, busy) = Harness::new().screen_and_window("test.busy", 300, 200);
         user_click(&mut h, &mut other, busy, Corner::BottomRight);
         crate::spawn::record_as(asker);
         h.state.input_to_reprise();
@@ -3938,8 +3917,7 @@ pub(crate) mod tests {
         ) {
             return;
         }
-        let bin = crate::harness::scratch().join("late-bin");
-        std::fs::create_dir_all(&bin).unwrap();
+        let bin = crate::harness::scratch_dir("late-bin");
         let path = std::env::var_os("PATH").unwrap();
         let dirs = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
         // SAFETY: the child runs this test alone, before any thread of it reads the environment.
@@ -4224,10 +4202,8 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.add_touchscreen();
-        let mut app = h.connect();
-        let target = h.map_toplevel(&mut app, "test.app", 300, 200);
-        let mut other = h.connect();
-        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        let (app, target) = h.client("test.app", 300, 200);
+        let (mut other, busy) = h.client("test.busy", 300, 200);
         let mut launcher = h.connect();
         h.map_panel(&mut launcher);
         launcher.bind_touch();
@@ -4498,10 +4474,8 @@ pub(crate) mod tests {
         h.output("eDP-1", 1920, 1080);
         let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         h.remote_pointer_to(2400.0, 400.0);
-        let mut app = h.connect();
-        let target = h.map_toplevel(&mut app, "test.app", 300, 200);
-        let mut other = h.connect();
-        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        let (mut app, target) = h.client("test.app", 300, 200);
+        let (mut other, busy) = h.client("test.busy", 300, 200);
         let mut launcher = h.connect();
         h.map_panel(&mut launcher);
         h.state.focus_window(busy.id);
@@ -4581,10 +4555,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_programs_activation_gives_the_keyboard_to_the_window_it_names_not_to_its_find_box() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
+        let (mut h, mut c, folder) = Harness::new().screen_and_window("test.folder", 300, 200);
         let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
         let find = h.map_dialog(&mut c, "test.sheet", Some(sheet), "", (200, 100));
         let go = click_on(&mut h, &mut c, find);
@@ -4628,10 +4599,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_pick_from_a_programs_menu_raises_another_of_its_windows_after_the_menu_closes() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
+        let (mut h, mut c, sheet) = Harness::new().screen_and_window("test.sheet", 300, 200);
         let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
         click_on(&mut h, &mut c, folder);
         let menu = h.map_popup(&mut c, folder, 100, 80);
@@ -4651,10 +4619,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_click_in_a_programs_dialog_raises_another_of_its_windows_after_the_dialog_closes() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
+        let (mut h, mut c, sheet) = Harness::new().screen_and_window("test.sheet", 300, 200);
         let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
         let dialog = h.map_dialog(&mut c, "test.folder", Some(folder), "", (200, 100));
         let ok = click_on(&mut h, &mut c, dialog);
@@ -4667,10 +4632,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_token_minted_before_the_lock_raises_nothing_under_it() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
+        let (mut h, mut c, sheet) = Harness::new().screen_and_window("test.sheet", 300, 200);
         let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
         let pick = click_on(&mut h, &mut c, folder);
         c.token_on(pick, folder);
@@ -4689,13 +4651,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_without_the_keyboard_raises_nothing_on_a_serial_as_new_as_the_focused_ones() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut other = h.connect();
-        let behind = h.map_toplevel(&mut other, "test.other", 300, 200);
+        let (mut h, mut other, behind) = Harness::new().screen_and_window("test.other", 300, 200);
         let second = h.map_toplevel(&mut other, "test.other", 300, 200);
-        let mut c = h.connect();
-        let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
+        let (mut c, folder) = h.client("test.folder", 300, 200);
         let click = click_on(&mut h, &mut c, folder);
         raise_on(&mut h, &mut other, click, behind, second);
         assert_eq!(h.state.focused, Some(folder.id), "the folder keeps the keyboard");
@@ -4704,12 +4662,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_serial_from_before_the_keyboard_went_elsewhere_raises_nothing() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut other = h.connect();
-        let elsewhere = h.map_toplevel(&mut other, "test.other", 300, 200);
-        let mut c = h.connect();
-        let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
+        let (mut h, mut other, elsewhere) =
+            Harness::new().screen_and_window("test.other", 300, 200);
+        let (mut c, sheet) = h.client("test.sheet", 300, 200);
         let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
         let before = click_on(&mut h, &mut c, folder);
         click_on(&mut h, &mut other, elsewhere);
@@ -4748,8 +4703,7 @@ pub(crate) mod tests {
         assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "nothing runs");
         h.state.close_all_dialogs();
 
-        let dir = crate::harness::scratch().join("run-line");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("run-line");
         let doc = dir.join("notes.txt");
         std::fs::write(&doc, "").unwrap();
         std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -4789,7 +4743,7 @@ pub(crate) mod tests {
         std::os::unix::fs::symlink("a loop", dir.join("a loop")).unwrap();
         let run = |line: String| {
             let mut h = run_box(&line);
-            tap(&mut h, ENTER);
+            tap(&mut h, KEY_ENTER);
             h.until("the line is checked", |s| s.dialogs.checking.is_empty());
             let last = h.state.dialogs.views.last();
             let said = last.map(|v| v.dialog.text.clone());
@@ -4819,14 +4773,14 @@ pub(crate) mod tests {
     #[test]
     fn a_run_line_opens_a_file_address_as_its_path_and_a_quoted_program_takes_arguments() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = crate::harness::scratch().join("run-address");
+        let dir = crate::harness::scratch_dir("run-address");
         std::fs::create_dir_all(dir.join("my notes")).unwrap();
         let tool = dir.join("my tool");
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = |line: String| {
             let mut h = run_box(&line);
-            tap(&mut h, ENTER);
+            tap(&mut h, KEY_ENTER);
             h.until("the line is checked", |s| s.dialogs.checking.is_empty());
             let said = h.state.dialogs.views.last().map(|v| v.dialog.text.clone());
             (crate::spawn::recorded(), said.unwrap_or_default())
@@ -4994,7 +4948,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_that_names_a_file_of_the_home_folder_is_no_address() {
-        let home = crate::harness::scratch().join("run-files");
+        let home = crate::harness::scratch_dir("run-files");
         std::fs::create_dir_all(home.join("my.project")).unwrap();
         for f in ["Site.org", "my.project/run.sh", "setup.local"] {
             std::fs::write(home.join(f), "").unwrap();
@@ -5025,7 +4979,7 @@ pub(crate) mod tests {
     fn the_run_history_keeps_a_server_address_without_its_password() {
         for line in ["smb://bob:pw@nas/a", "'smb://bob:pw@nas/a'"] {
             let mut h = run_box(line);
-            tap(&mut h, ENTER);
+            tap(&mut h, KEY_ENTER);
             assert_eq!(crate::spawn::recorded(), ["reprise-explorer"], "{line}");
             assert_eq!(h.state.dialogs.run_history, ["smb://bob@nas/a"]);
         }
@@ -5034,8 +4988,7 @@ pub(crate) mod tests {
     #[test]
     fn a_run_line_in_quotes_or_with_spaces_never_runs_the_lines_of_a_document() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = crate::harness::scratch().join("run-document");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("run-document");
         for name in ["my notes.txt", "notes.txt"] {
             let doc = dir.join(name);
             std::fs::write(&doc, "touch ran\n").unwrap();
@@ -5053,7 +5006,7 @@ pub(crate) mod tests {
         ] {
             let mut h = run_box(&line);
             h.state.app_index = notepad.clone();
-            tap(&mut h, ENTER);
+            tap(&mut h, KEY_ENTER);
             h.until("it opens", |_| !crate::spawn::recorded().is_empty());
             assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "{line}");
         }
@@ -5062,7 +5015,7 @@ pub(crate) mod tests {
     #[test]
     fn a_line_that_starts_with_a_programs_path_stays_a_command() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = crate::harness::scratch().join("run-command");
+        let dir = crate::harness::scratch_dir("run-command");
         std::fs::create_dir_all(dir.join("tool data")).unwrap();
         let tool = dir.join("tool");
         std::fs::write(&tool, "#!/bin/sh\n").unwrap();
@@ -5085,13 +5038,11 @@ pub(crate) mod tests {
         }
     }
 
-    const ENTER: u32 = 28;
-
     #[test]
     fn enter_twice_in_run_before_its_line_is_checked_runs_it_once() {
         let mut h = run_box("true");
-        tap(&mut h, ENTER);
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded().len(), 1, "the line runs once");
         assert!(h.state.dialogs.views.is_empty(), "Run closes");
@@ -5100,7 +5051,7 @@ pub(crate) mod tests {
     #[test]
     fn a_name_typed_from_habit_runs_its_reprise_program() {
         let mut h = run_box("mspaint");
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded(), ["reprise-paint"]);
         assert!(h.state.dialogs.views.is_empty(), "Run closes");
@@ -5182,7 +5133,7 @@ pub(crate) mod tests {
             origin: None,
             added_from: None,
         }];
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded(), ["reprise-test-thing-program"]);
         assert!(h.state.dialogs.views.is_empty(), "Run closes");
@@ -5192,7 +5143,7 @@ pub(crate) mod tests {
     fn a_run_line_of_a_bus_entry_no_instance_takes_starts_once_as_the_entry() {
         let mut h = run_box("true");
         h.state.app_index = vec![bus_editor()];
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the start", |_| !crate::spawn::recorded().is_empty());
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(
@@ -5206,7 +5157,7 @@ pub(crate) mod tests {
     fn a_run_line_of_a_bus_entry_with_a_file_runs_through_the_shell() {
         let mut h = run_box("true /tmp/a.txt");
         h.state.app_index = vec![bus_editor()];
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         h.until("the start", |_| !crate::spawn::recorded().is_empty());
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(
@@ -5251,7 +5202,7 @@ pub(crate) mod tests {
     fn a_line_checked_after_run_closed_runs_nothing() {
         const ESCAPE: u32 = 1;
         let mut h = run_box("true");
-        tap(&mut h, ENTER);
+        tap(&mut h, KEY_ENTER);
         tap(&mut h, ESCAPE);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes Run");
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
@@ -5261,8 +5212,7 @@ pub(crate) mod tests {
     #[test]
     fn a_run_line_records_a_document_but_not_a_program() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("reprise-run-line-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("run-line");
         let (doc, prog) = (dir.join("notes.txt"), dir.join("backup.sh"));
         std::fs::write(&doc, "").unwrap();
         std::fs::write(&prog, "").unwrap();
@@ -5289,7 +5239,6 @@ pub(crate) mod tests {
             "a 0777 document where modes are fixed, as on vfat, is recorded"
         );
         assert!(!names_a_document(&meta(&dir), Some("text/plain"), true), "a folder is not");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -5324,8 +5273,7 @@ pub(crate) mod tests {
     }
 
     fn type_into(h: &mut Harness, c: &mut TestClient) {
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(c);
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
     }

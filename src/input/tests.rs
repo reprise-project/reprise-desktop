@@ -77,10 +77,7 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
 
 #[test]
 fn a_right_press_ends_the_move_the_left_button_holds_before_its_menu_opens() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, _c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     let frame = |h: &crate::harness::Harness| h.state.win(a.id).unwrap().frame_rect();
@@ -189,8 +186,7 @@ fn held_close() -> (crate::harness::Harness, crate::harness::TestClient, WindowI
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (c, t) = h.client("test.app", 300, 200);
     let w = h.state.win(t.id).expect("the window");
     let b = w.geom.button_rect(CaptionButton::Close);
     let (x, y) = (w.x + b.x + b.width / 2, w.y + b.y + b.height / 2);
@@ -238,8 +234,7 @@ fn a_session_pause_or_the_lock_lets_go_of_the_mouse_keys_button_and_a_pause_stop
         h.output("TEST-1", 1024, 768);
         h.state.mousekeys_configured();
         h.pointer_to(500.0, 400.0);
-        h.key(KP0, true);
-        h.key(KP0, false);
+        h.tap_key(KP0);
         assert!(h.state.key_input.mouse_keys.model.held().is_some(), "{name}");
         h.key(KP6, true);
         stop(&mut h.state);
@@ -259,10 +254,7 @@ fn letting_go_of_every_button_ends_the_held_move_and_tells_the_client() {
         ("session pause", crate::backend::pause_session),
     ];
     for (name, stop) in stops {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (cap, x, y) = (w.geom.caption, w.x, w.y);
         h.pointer_to(f64::from(x + cap.x + cap.width / 2), f64::from(y + cap.y + cap.height / 2));
@@ -272,10 +264,8 @@ fn letting_go_of_every_button_ends_the_held_move_and_tells_the_client() {
         assert_eq!(h.state.interaction, Interaction::Idle, "{name}");
         assert_eq!(h.state.buttons_down, 0, "{name}");
 
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (client, x, y) = (w.geom.client, w.x, w.y);
         h.pointer_to(
@@ -318,8 +308,7 @@ fn centre(h: &crate::harness::Harness, w: WindowId) -> (f64, f64) {
 #[test]
 fn a_click_on_a_window_asks_only_the_outputs_it_changes() {
     let mut h = two_outputs(glass(""));
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, a) = h.client("app", 300, 200);
     let b = h.map_toplevel(&mut c, "app", 300, 200);
     h.state.move_to(a.id, 50, 50);
     h.state.move_to(b.id, 500, 50);
@@ -359,8 +348,7 @@ fn a_focus_change_asks_the_outputs_of_the_shades_it_moves() {
         let mut h = two_outputs(glass(&format!(
             "[windows]\ndim_inactive = {dim}\n[effects]\nwindow_animation = false\n"
         )));
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "app", 300, 200);
+        let (mut c, a) = h.client("app", 300, 200);
         let b = h.map_toplevel(&mut c, "app", 300, 200);
         let d = h.map_dialog(&mut c, "app", Some(b), "", (120, 80));
         h.state.move_to(a.id, 50, 50);
@@ -389,8 +377,7 @@ fn caption_drag_asks(two_scale: f64) -> (Vec<String>, Vec<String>) {
     let scale = smithay::output::Scale::Fractional(two_scale);
     two.change_current_state(None, None, Some(scale), None);
     h.state.update_layout();
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (_c, a) = h.client("a", 300, 200);
     h.state.move_to(a.id, 50, 50);
     h.run_for(600);
     let r = h.state.win(a.id).expect("a").frame_rect();
@@ -423,8 +410,7 @@ fn a_caption_drag_asks_no_frame_of_an_output_whose_full_blur_is_already_coarse()
 #[test]
 fn an_arrow_in_a_keyboard_move_asks_only_the_output_the_window_moves_on() {
     let mut h = two_outputs(crate::config::Config::default());
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (_c, a) = h.client("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     h.state.begin_key_move(a.id);
@@ -441,16 +427,12 @@ fn an_arrow_in_a_keyboard_move_asks_only_the_output_the_window_moves_on() {
 
 #[test]
 fn the_window_menu_spells_a_rebound_close_as_the_key_sheet_does() {
-    let config = crate::config::Config::parse(
+    let (mut h, _c, a) = crate::harness::Harness::with_toml(
         "[[keybinds]]\nkeys = \"Alt+F4\"\naction = \"none\"\n\
          [[keybinds]]\nkeys = \"Super+q\"\naction = \"none\"\n\
          [[keybinds]]\nkeys = \"Shift+Super+Prior\"\naction = \"close\"\n",
     )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    .screen_and_window("a", 300, 200);
     h.state.open_window_menu(a.id, (100, 100), false);
     h.dispatch();
     let close = (h.state.menus[0].items.iter()).find_map(|i| match i {
@@ -495,10 +477,7 @@ fn click_window_menu_row(
 
 #[test]
 fn a_move_picked_from_the_window_menu_follows_the_pointer_until_the_next_click() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     click_window_menu_row(&mut h, a.id, (500, 500), "Move");
@@ -525,10 +504,7 @@ fn a_move_picked_from_the_window_menu_follows_the_pointer_until_the_next_click()
 
 #[test]
 fn a_size_picked_from_the_window_menu_follows_the_pointer_until_the_next_click() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     click_window_menu_row(&mut h, a.id, (500, 500), "Size");
@@ -570,10 +546,7 @@ fn a_motion_over_water_looks_under_the_pointer_once() {
 #[test]
 fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
     use smithay::input::pointer::{CursorIcon, CursorImageStatus};
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, _c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 400, 300);
     h.dispatch();
     let w = h.state.win(a.id).expect("a");
@@ -614,8 +587,7 @@ fn gl_at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer()
         let fractional = smithay::output::Scale::Fractional(scale);
         o.change_current_state(None, None, Some(fractional), None);
         h.state.update_layout();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.grid", 61, 41);
+        let (mut c, t) = h.client("test.grid", 61, 41);
         let (sub, _) = h.map_subsurface(&mut c, t, (7, 5), (11, 9), 0xff00_ff00);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
         h.state.move_to(t.id, 101, 51);
@@ -686,8 +658,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
             let fractional = smithay::output::Scale::Fractional(scale);
             o.change_current_state(None, None, Some(fractional), None);
             h.state.update_layout();
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
+            let (mut c, t) = h.client("test.confine", 101, 103);
             let main = h.state.win(t.id).expect("the window").wl_surface().clone();
             let win = h.state.win(t.id).expect("the window");
             let (dx, dy) = (win.surface_origin().0 - win.x, win.surface_origin().1 - win.y);
@@ -733,8 +704,7 @@ fn at_a_fractional_scale_a_drag_from_a_window_s_last_column_is_sent_from_its_dev
         let fractional = smithay::output::Scale::Fractional(scale);
         o.change_current_state(None, None, Some(fractional), None);
         h.state.update_layout();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.drag", 61, 41);
+        let (mut c, t) = h.client("test.drag", 61, 41);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
         let view = reprisescene::View::of(&o);
         let past = |sx: i32| {
@@ -797,8 +767,7 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     let fractional = smithay::output::Scale::Fractional(scale);
     o.change_current_state(None, None, Some(fractional), None);
     h.state.update_layout();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
+    let (mut c, t) = h.client("test.confine", 101, 103);
     let view = reprisescene::View::of(&o);
     let drawn = (101.0 * scale).round() as i32;
     let (sx, sy, boxed) = (100..104)
@@ -857,10 +826,7 @@ fn client_move_after_lag(
 
 #[test]
 fn a_client_move_asked_after_its_drag_threshold_follows_the_pointer_from_the_press() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     assert_eq!(
@@ -872,10 +838,7 @@ fn a_client_move_asked_after_its_drag_threshold_follows_the_pointer_from_the_pre
 
 #[test]
 fn a_client_move_of_a_window_the_press_missed_grabs_where_the_pointer_is() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     h.state.move_to(b.id, 500, 400);
@@ -889,10 +852,7 @@ fn a_client_move_of_a_window_the_press_missed_grabs_where_the_pointer_is() {
 
 #[test]
 fn a_client_move_of_a_window_its_client_moved_since_the_press_grabs_where_the_pointer_is() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     h.pointer_to(250.0, 200.0);
@@ -918,8 +878,7 @@ fn a_client_move_of_a_window_its_client_moved_since_the_press_grabs_where_the_po
 fn a_client_move_of_a_maximized_window_restores_it_under_the_pointer_where_the_restore_grabs() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut c, a) = h.client("a", 300, 200);
     h.state.move_to(a.id, 100, 100);
     h.state.set_maximized(a.id, true);
     h.roundtrip(&mut c);
@@ -948,10 +907,7 @@ fn a_client_move_of_a_maximized_window_restores_it_under_the_pointer_where_the_r
 
 #[test]
 fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_under_it() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 700, 500);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 700, 500);
     h.state.move_to(a.id, 100, 100);
     h.dispatch();
     let at = (200, 250);
@@ -995,8 +951,7 @@ fn sizing(
 ) {
     let mut h = crate::harness::Harness::new();
     let o = captured_screen(&mut h);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 300, 100);
     crate::virtualout::tick_now(&mut h.state, &o);
     h.roundtrip(&mut c);
@@ -1079,10 +1034,7 @@ fn a_resize_that_ends_between_frames_sends_its_last_size() {
 
 #[test]
 fn a_resize_sends_each_size_where_no_frame_will_come() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.state.move_to(t.id, 300, 100);
     let r = h.state.win(t.id).expect("window").frame_rect();
     h.pointer_to(f64::from(r.right() - 1), 200.0);
@@ -1102,10 +1054,7 @@ fn a_resize_sends_each_size_where_no_frame_will_come() {
 
 #[test]
 fn a_size_starts_from_the_size_a_program_took_while_a_configure_was_on_its_way() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.state.request_size(t.id, 320, 220);
     h.roundtrip(&mut c);
     // The bar's new bounds go out as the program grows for a new text size.
@@ -1126,8 +1075,7 @@ fn a_keyboard_size_sends_each_step_before_a_frame() {
     use crate::keys::KEY_Right;
     let mut h = crate::harness::Harness::new();
     let o = captured_screen(&mut h);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 300, 100);
     crate::virtualout::tick_now(&mut h.state, &o);
     h.state.begin_key_size(t.id);

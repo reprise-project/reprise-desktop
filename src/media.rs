@@ -1078,8 +1078,7 @@ Invalid display
         let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
         h.output("TEST-1", 1024, 768);
         let jobs = h.state.key_input.media.capture();
-        h.key(RFKILL, true);
-        h.key(RFKILL, false);
+        h.tap_key(RFKILL);
         assert_eq!(jobs.try_iter().collect::<Vec<_>>(), [Job::Airplane]);
     }
 
@@ -1109,8 +1108,7 @@ Invalid display
         (h.state.key_input.media.devices).take(&snap, 1, std::time::Instant::now());
         let jobs = h.state.key_input.media.capture();
         for _ in 0..2 {
-            h.key(MICMUTE, true);
-            h.key(MICMUTE, false);
+            h.tap_key(MICMUTE);
         }
         let toggle = Job::MicMute(Some(repriseaudio::monitor_id(5)));
         assert_eq!(jobs.try_iter().collect::<Vec<_>>(), [toggle.clone(), toggle]);

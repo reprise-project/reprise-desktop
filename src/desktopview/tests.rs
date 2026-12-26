@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -24,9 +25,7 @@ use reprisekit::controls::copyprogress::Rekey;
 
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
-    let data = std::env::temp_dir().join(format!("reprise-bin-watch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&data);
-    std::fs::create_dir_all(&data).unwrap();
+    let data = crate::harness::scratch_dir("bin-watch");
     let root = data.join("Trash");
     let mut w = DirWatch::new().unwrap();
     w.sync(&home_trash_wants(&root));
@@ -48,8 +47,6 @@ fn the_home_trash_watch_follows_its_folder() {
     w.sync(&home_trash_wants(&root));
     std::fs::remove_file(root.join("files/a.txt")).unwrap();
     assert!(w.drain(), "the bin emptied: rescan");
-
-    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[test]
@@ -163,8 +160,7 @@ fn file(name: &str) -> DesktopEntry {
 /// So drops, menus and the first draw ask neither the folders nor the files again.
 #[test]
 fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
-    let dir = std::env::temp_dir().join(format!("reprise-desk-read-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::harness::scratch_dir("desk-read");
     std::fs::create_dir_all(dir.join("Art")).unwrap();
     std::fs::write(dir.join("notes.txt"), "").unwrap();
     std::os::unix::fs::symlink(dir.join("Art"), dir.join("Art link")).unwrap();
@@ -184,7 +180,6 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     assert_eq!(dirs, [("Art", true), ("Art link", true), ("notes.txt", false)]);
     let icons: Vec<&str> = entries[..2].iter().map(|e| e.icon.as_str()).collect();
     assert_eq!(icons, [pic.to_str().unwrap(); 2]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -234,8 +229,7 @@ fn a_stamped_picture_is_watched_for_its_file_alone() {
 
 #[test]
 fn a_drive_bin_read_watches_the_bins_there_and_says_whether_one_holds_something() {
-    let t = std::env::temp_dir().join(format!("reprise-drive-bins-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&t);
+    let t = crate::harness::scratch_dir("drive-bins");
     let (stick, card) = (t.join("STICK"), t.join("CARD"));
     std::fs::create_dir_all(&card).unwrap();
     let bins = reprisefs::trash::Bins::new(t.join("home"), vec![stick.clone(), card.clone()]);
@@ -252,13 +246,11 @@ fn a_drive_bin_read_watches_the_bins_there_and_says_whether_one_holds_something(
     assert_eq!((dirs, full), (vec![card], false), "CARD has no bin");
     std::fs::remove_file(bin.join("files/a.txt")).unwrap();
     assert!(!read_drive_bin(&bins, &stick).1, "STICK's bin is empty");
-    let _ = std::fs::remove_dir_all(&t);
 }
 
 #[test]
 fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again() {
-    let t = std::env::temp_dir().join(format!("reprise-drive-bin-gap-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&t);
+    let t = crate::harness::scratch_dir("drive-bin-gap");
     let stick = t.join("STICK");
     let bins = reprisefs::trash::Bins::new(t.join("home"), vec![stick.clone()]);
     let bin = stick.join(format!(".Trash-{}", bins.uid));
@@ -286,7 +278,6 @@ fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again(
     let (wants, full) = read_drive_bin(&bins, &stick);
     assert!(drives.land_drive(stick, id, wants, full), "the read again changes the bins");
     assert!(drives.full, "a.txt is in STICK's bin");
-    let _ = std::fs::remove_dir_all(&t);
 }
 
 #[test]
@@ -520,8 +511,7 @@ fn an_answer_lands_in_the_column_and_row_it_was_asked_for_after_the_grid_grew() 
 /// key is written next to the old one.
 #[test]
 fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
-    let dir = crate::harness::scratch().join("desktop-old-cells");
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::harness::scratch_dir("desktop-old-cells");
     std::fs::create_dir_all(dir.join("Desktop")).unwrap();
     let state = dir.join("state.toml");
     crate::state::OWN_PATH.set(Some(state.clone()));
@@ -532,8 +522,7 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
         old += &format!("\"{n}\" = [0, {r}]\n");
     }
     std::fs::write(&state, &old).unwrap();
-    let config = crate::config::Config::parse("[accessibility]\ntext_size = 150\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[accessibility]\ntext_size = 150\n");
     h.output("TEST-1", 1024, 768);
     let grid = h.state.desktop_grid();
     assert_eq!((grid.w, grid.h), (116, 95));
@@ -558,13 +547,11 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
         Some(crate::state::positions_stamp(&back.desktop_positions))
     );
     crate::state::OWN_PATH.set(None);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn icons_past_the_edge_are_told_once_until_all_fit() {
-    let dir = crate::harness::scratch().join("desktop-full");
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::harness::scratch_dir("desktop-full");
     std::fs::create_dir_all(dir.join("Desktop")).unwrap();
     crate::state::OWN_PATH.set(Some(dir.join("state.toml")));
     let file = |i: usize| dir.join("Desktop").join(format!("{i:02}.txt"));
@@ -592,8 +579,7 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     h.state.rescan_desktop();
     h.run_for(10);
     assert_eq!(told(&h), None, "told once");
-    h.state.scene.remove_output(&only);
-    h.state.output_removed(&only);
+    h.unplug(&only);
     h.run_for(10);
     h.output("TEST-1", 400, 300);
     h.run_for(10);
@@ -613,19 +599,15 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     assert!(told(&h).is_some(), "it filled up again");
     assert_eq!(crate::notifyview::last_own(&h.state), first);
     crate::state::OWN_PATH.set(None);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// It goes ahead of an older icon saved in another 100% cell that converts into the same one.
 #[test]
 fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
-    let desk = crate::harness::scratch().join("desktop-early-answer");
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-early-answer");
     std::fs::write(desk.join("x.txt"), "").unwrap();
     std::fs::write(desk.join("old.txt"), "").unwrap();
-    let config = crate::config::Config::parse("[accessibility]\ntext_size = 200\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[accessibility]\ntext_size = 200\n");
     h.output("TEST-1", 1024, 768);
     let grid = h.state.desktop_grid();
     let asked = desktop::to_saved(grid, (3, 2));
@@ -649,7 +631,6 @@ fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
     };
     assert_eq!(at("x.txt"), (3, 2));
     assert_ne!(at("old.txt"), (3, 2), "the older icon gives the cell up");
-    std::fs::remove_dir_all(&desk).unwrap();
 }
 
 #[test]
@@ -1325,8 +1306,7 @@ fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
 fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
     for look in ["classic", "glass"] {
         let text = format!("[appearance]\ninterface = \"{look}\"\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
@@ -1398,8 +1378,7 @@ fn a_lone_folder_pins_or_unpins_from_its_menu() {
 #[test]
 fn documents_and_home_pin_and_unpin_from_their_menus() {
     use DesktopCommand::*;
-    let dir = std::env::temp_dir().join(format!("reprise-desk-pins-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::harness::scratch_dir("desk-pins");
     let marks = dir.join("gtk-3.0/bookmarks");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1463,7 +1442,6 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
     h.state.desktop_command(Item(Verb::Pin(true)), Some(home));
     let text = h.state.dialogs.views.last().expect("a box").dialog.text.clone();
     assert!(text.starts_with("Cannot save the pinned folders: "), "{text}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -1476,8 +1454,7 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-image");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-image");
     let img = dir.join("stick.img");
     std::fs::write(&img, [0u8; 4096]).unwrap();
     h.state.open_document(&img, None, Confirm::Ask, true);
@@ -1494,8 +1471,7 @@ fn opening_a_file_no_program_takes_starts_explorers_open_with() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-unknown");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-unknown");
     let data = dir.join("data.qqz");
     std::fs::write(&data, [0u8, 0xff, 7, 0x80]).unwrap();
     h.state.open_document(&data, None, Confirm::Ask, true);
@@ -1524,8 +1500,7 @@ fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
     use std::os::unix::fs::PermissionsExt;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-unmarked");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-unmarked");
     let tool = dir.join("tool");
     std::fs::write(&tool, std::fs::read("/usr/bin/true").unwrap()).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -1561,8 +1536,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     use reprisefs::program::{Asked, Confirm, Program, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-document");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-document");
     let elf = dir.join("invoice.pdf");
     std::fs::copy("/usr/bin/true", &elf).unwrap();
     h.state.open_recent_with(None, &elf);
@@ -1613,8 +1587,7 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
     use reprisekit::controls::form::Key;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-wine-types");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-wine-types");
     for (name, want) in [
         ("x.msp", reprisefs::program::PATCH_TYPE),
         ("x.reg", "text/x-ms-regedit"),
@@ -1650,8 +1623,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-launcher");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-launcher");
     let path = dir.join("i22calc.desktop");
     let entry =
         |exec: &str| format!("[Desktop Entry]\nType=Application\nName=I22 Calc\nExec={exec}\n");
@@ -1726,8 +1698,7 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("menu-launcher");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("menu-launcher");
     let path = dir.join("tool.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
     std::fs::write(&path, text).unwrap();
@@ -1766,8 +1737,7 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
     use DesktopCommand::*;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("menu-compress");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("menu-compress");
     create(&mut h.state, dir.clone(), Default::default(), None);
     for name in ["notes.txt", "notes.zip"] {
         let mut icon = file(name);
@@ -1805,8 +1775,7 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
 fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("menu-rotate");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("menu-rotate");
     create(&mut h.state, dir.clone(), Default::default(), None);
     for (name, rotates) in [("a.jpg", true), ("b.png", true), ("c.svg", false), ("d.txt", false)] {
         let mut icon = file(name);
@@ -1920,7 +1889,6 @@ fn open_with_and_edit_start_a_program_that_takes_a_list_once_for_all_files() {
 #[test]
 fn more_than_ten_icons_open_only_after_a_yes() {
     use reprisefs::program::{OPEN_UNASKED, ScriptOpen};
-    const ENTER: u32 = 28;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("open-many", &[]);
     let tool = desk.join("tool.sh");
@@ -1951,7 +1919,7 @@ fn more_than_ten_icons_open_only_after_a_yes() {
         asked(h)
     };
     run(&mut h);
-    chord(&mut h, &[], ENTER);
+    chord(&mut h, &[], KEY_ENTER);
     assert!(h.state.dialogs.views.is_empty());
     let yes = run(&mut h).swap_remove(0);
     h.state.apply_dialog(yes);
@@ -2221,12 +2189,10 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     let file = apps.join("wine/Programs/Npp.desktop");
     std::fs::write(&file, text("Npp")).unwrap();
     std::fs::write(apps.join("own-npp.desktop"), text("Own")).unwrap();
-    let shared = crate::harness::scratch().join("srv-apps");
-    std::fs::create_dir_all(&shared).unwrap();
+    let shared = crate::harness::scratch_dir("srv-apps");
     std::fs::write(shared.join("all.desktop"), text("Shared")).unwrap();
     std::os::unix::fs::symlink(&shared, apps.join("wine/shared")).unwrap();
-    let packaged = crate::harness::scratch().join("usr-apps");
-    std::fs::create_dir_all(&packaged).unwrap();
+    let packaged = crate::harness::scratch_dir("usr-apps");
     std::fs::write(packaged.join("tool.desktop"), text("Tool")).unwrap();
     std::fs::write(apps.join("tool.desktop"), text("My Tool")).unwrap();
     let (index, files) = reprisefs::apps::scan_files(&[apps.clone(), packaged]);
@@ -2402,8 +2368,7 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-launcher-link");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-launcher-link");
     let target = dir.join("target.txt");
     std::fs::write(&target, "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -2429,8 +2394,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("open-launcher-long");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("open-launcher-long");
     let path = dir.join("long.desktop");
     let exec = format!("true{}", " --flag".repeat(100));
     let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
@@ -2494,8 +2458,7 @@ fn a_new_item_the_desktop_refuses_says_why_in_an_error_box() {
     use std::os::unix::fs::PermissionsExt;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-new-refused");
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-new-refused");
     crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
     std::fs::set_permissions(&desk, std::fs::Permissions::from_mode(0o555)).unwrap();
     for (cmd, title) in [
@@ -2530,7 +2493,7 @@ fn new_compressed_folder_makes_an_empty_zip_past_a_taken_name_and_begins_its_ren
 fn a_new_folder_takes_the_next_name_when_a_stale_listing_missed_one() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-new-stale");
+    let desk = crate::harness::scratch_dir("desktop-new-stale");
     std::fs::create_dir_all(desk.join("New Folder")).unwrap();
     crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
     h.state.desktop_command(DesktopCommand::NewFolder, None);
@@ -2542,8 +2505,7 @@ fn a_new_folder_takes_the_next_name_when_a_stale_listing_missed_one() {
 fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-new-rename");
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-new-rename");
     create(&mut h.state, desk.clone(), Default::default(), None);
     h.state.desktop_command(DesktopCommand::NewFolder, None);
 
@@ -2576,18 +2538,12 @@ fn ctrl_z(h: &mut crate::harness::Harness) {
 
 /// Evdev codes of the keys the desktop key tests press.
 const CTRL: u32 = 29;
-const SHIFT: u32 = 42;
-const SPACE: u32 = 57;
-const DOWN: u32 = 108;
-const T: u32 = 20;
-const O: u32 = 24;
 
 fn chord(h: &mut crate::harness::Harness, mods: &[u32], code: u32) {
     for &m in mods {
         h.key(m, true);
     }
-    h.key(code, true);
-    h.key(code, false);
+    h.tap_key(code);
     for &m in mods.iter().rev() {
         h.key(m, false);
     }
@@ -2605,24 +2561,24 @@ fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_ico
         .map(|(name, row)| (name.to_string(), (3, row)));
     let (mut h, _desk) = desktop_saved("desktop-shift-arrows", &files, cells.into());
     h.state.select_icon(Some(icon(&h, "a.txt")));
-    chord(&mut h, &[SHIFT], DOWN);
-    chord(&mut h, &[SHIFT], DOWN);
+    chord(&mut h, &[KEY_LEFTSHIFT], KEY_DOWN);
+    chord(&mut h, &[KEY_LEFTSHIFT], KEY_DOWN);
     assert_eq!(
         selected_names(&h),
         ["a.txt", "c.txt", "d.txt"],
         "the range runs down the column, not by name"
     );
 
-    chord(&mut h, &[CTRL], DOWN);
+    chord(&mut h, &[CTRL], KEY_DOWN);
     assert_eq!(selected_names(&h), ["a.txt", "c.txt", "d.txt"], "Ctrl+Down moves the focus alone");
     let focus = h.state.desktop.as_ref().unwrap().selection.focus;
     assert_eq!(focus, Some(icon(&h, "b.txt")));
-    chord(&mut h, &[CTRL], SPACE);
+    chord(&mut h, &[CTRL], KEY_SPACE);
     assert_eq!(selected_names(&h), files);
-    chord(&mut h, &[CTRL], SPACE);
+    chord(&mut h, &[CTRL], KEY_SPACE);
     assert_eq!(selected_names(&h), ["a.txt", "c.txt", "d.txt"]);
 
-    chord(&mut h, &[], DOWN);
+    chord(&mut h, &[], KEY_DOWN);
     assert_eq!(selected_names(&h).len(), 1, "a plain arrow selects one icon");
 }
 
@@ -2634,7 +2590,7 @@ fn ctrl_space_with_no_focus_flips_the_first_icon_down_the_columns() {
     h.state.select_icon(None);
     assert_eq!(h.state.desktop.as_ref().unwrap().selection.focus, None);
     assert_ne!(icon(&h, "b.txt"), 0, "the first on screen is not the first entry");
-    chord(&mut h, &[CTRL], SPACE);
+    chord(&mut h, &[CTRL], KEY_SPACE);
     assert_eq!(selected_names(&h), ["b.txt"]);
 }
 
@@ -2643,11 +2599,11 @@ fn typing_on_the_desktop_selects_the_next_icon_whose_label_starts_with_it() {
     let files = ["alpha.txt", "tea.txt", "todo.txt", "zebra.txt"];
     let (mut h, _desk) = desktop_in("desktop-type-ahead", &files);
     h.state.select_icon(Some(icon(&h, "zebra.txt")));
-    chord(&mut h, &[SHIFT], T);
+    chord(&mut h, &[KEY_LEFTSHIFT], KEY_T);
     assert_eq!(selected_names(&h), ["tea.txt"], "the search wraps and ignores case");
-    chord(&mut h, &[], O);
+    chord(&mut h, &[], KEY_O);
     assert_eq!(selected_names(&h), ["todo.txt"], "a prefix narrows it");
-    chord(&mut h, &[CTRL], T);
+    chord(&mut h, &[CTRL], KEY_T);
     assert_eq!(selected_names(&h), ["todo.txt"], "Ctrl+T is no letter");
 }
 
@@ -2687,9 +2643,7 @@ fn desktop_on(
     };
     h.output("TEST-1", 1024, 768);
     prep(&mut h);
-    let desk = crate::harness::scratch().join(name);
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir(name);
     for f in files {
         std::fs::write(desk.join(f), "").unwrap();
     }
@@ -2966,8 +2920,7 @@ fn a_paste_on_the_desktop_takes_a_link_whose_target_is_gone_and_skips_a_file_tha
     use crate::clipboard::FileClip;
     crate::spawn::record();
     let (mut h, _desk) = desktop_in("desktop-paste-link", &[]);
-    let from = crate::harness::scratch().join("desktop-paste-link-from");
-    std::fs::create_dir_all(&from).unwrap();
+    let from = crate::harness::scratch_dir("desktop-paste-link-from");
     let [text, link, gone] = ["a.txt", "link", "gone"].map(|n| from.join(n));
     std::fs::write(&text, "").unwrap();
     std::os::unix::fs::symlink(&gone, &link).unwrap();
@@ -3059,8 +3012,7 @@ fn desktop_unread(
 ) -> (crate::harness::Harness, std::path::PathBuf) {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join(name);
-    let _ = std::fs::remove_dir_all(&desk);
+    let desk = crate::harness::scratch_dir(name).join("desk");
     let persisted = crate::state::Persisted {
         desktop_cells: Some(positions),
         desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
@@ -3295,9 +3247,7 @@ fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_n
 #[test]
 fn while_pictures_rotate_ctrl_z_says_so_and_the_undo_row_greys() {
     let (mut h, desk) = desktop_in("desktop-undo-rotate", &[]);
-    let runtime = crate::harness::scratch().join("desktop-undo-rotate-runtime");
-    let _ = std::fs::remove_dir_all(&runtime);
-    std::fs::create_dir_all(&runtime).unwrap();
+    let runtime = crate::harness::scratch_dir("desktop-undo-rotate-runtime");
     let history = reprisefs::undo::SharedUndo::at(runtime.join("reprise-undo"));
     h.state.desktop.as_mut().unwrap().undos = history.clone();
     h.state.desktop_command(DesktopCommand::NewFolder, None);
@@ -3413,8 +3363,7 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-drop-cell");
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-drop-cell");
     create(&mut h.state, desk.clone(), Default::default(), None);
     let report = PathBuf::from("/srv/report.txt");
     let none = crate::dragview::Found::default();
@@ -3503,8 +3452,7 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     // A program that is there, so the drop launches it and no box covers the next case.
-    let bin = crate::harness::scratch().join("launcher-web-drop");
-    std::fs::create_dir_all(&bin).unwrap();
+    let bin = crate::harness::scratch_dir("launcher-web-drop");
     let editor = bin.join("editor");
     std::fs::write(&editor, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3524,8 +3472,7 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     let cell = h.state.desktop.as_ref().unwrap().cells[0];
     let at = (f64::from(cell.x + cell.width / 2), f64::from(cell.y + cell.height / 2));
     let lit = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().drop_hilite;
-    let mut c = h.connect();
-    let from = h.map_toplevel(&mut c, "test.links", 300, 200);
+    let (mut c, from) = h.client("test.links", 300, 200);
     h.state.move_to(from.id, 500, 300);
     let cases: [(&[&str], &str, Option<bool>); 3] = [
         (&[URI_LIST, MOZ_URL], "https://a.test/", Some(false)),
@@ -3577,8 +3524,7 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
     use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
-    let bin = crate::harness::scratch().join("launcher-drop");
-    std::fs::create_dir_all(&bin).unwrap();
+    let bin = crate::harness::scratch_dir("launcher-drop");
     let editor = bin.join("editor");
     std::fs::write(&editor, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3724,8 +3670,7 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-paste-selects");
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-paste-selects");
     let a = desk.join("a.txt");
     std::fs::write(&a, "").unwrap();
     std::fs::write(desk.join("Copy of a.txt"), "").unwrap();
@@ -3915,8 +3860,7 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let root = crate::harness::scratch().join("desktop-move-cut");
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::harness::scratch_dir("desktop-move-cut");
     std::fs::create_dir_all(root.join("dest")).unwrap();
     let (moved, kept) = (root.join("a.txt"), root.join("b.txt"));
     std::fs::write(&moved, "a").unwrap();
@@ -4097,8 +4041,7 @@ fn single_click_selects_the_icon_the_pointer_rests_on() {
 #[test]
 fn a_boxing_look_marks_the_icon_under_the_pointer_and_the_keyboard_on_the_desktop() {
     for (config, boxed) in [("[appearance]\ninterface = \"glass\"\n", true), ("", false)] {
-        let config = crate::config::Config::parse(config).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(config);
         h.output("TEST-1", 1024, 768);
         create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
         h.state.desktop.as_mut().unwrap().entries = vec![file("a.txt"), file("b.txt")];
@@ -4124,8 +4067,7 @@ fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
     h.state.commit_rename();
     h.until("the question", |s| !s.dialogs.views.is_empty());
     assert!(desk.join("a.txt").exists(), "not renamed yet");
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    let (_c, other) = h.client("test.other", 300, 200);
     h.state.focus_window(other.id);
     let no = h.state.dialogs.views[0].dialog.dismiss();
     h.state.apply_dialog(no);
@@ -4147,8 +4089,7 @@ fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
 /// F2 on the desktop: the icon whose rename it began.
 fn f2(h: &mut crate::harness::Harness) -> Option<usize> {
     const F2: u32 = 60;
-    h.key(F2, true);
-    h.key(F2, false);
+    h.tap_key(F2);
     h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0)
 }
 
@@ -4256,9 +4197,7 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
     use reprisefs::stillfile::{Pixels, PngLevel, Still};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-paste-picture");
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-paste-picture");
     create(&mut h.state, desk.clone(), Default::default(), None);
     h.state.config.screenshot.format = repriseconf::config::ShotFormat::Jpg;
     let png = reprisefs::stillfile::encode(
@@ -4289,9 +4228,7 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch().join("desktop-new-shortcut");
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desktop-new-shortcut");
     create(&mut h.state, desk.clone(), Default::default(), None);
 
     h.state.desktop_command(DesktopCommand::NewShortcut, None);
@@ -4378,8 +4315,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.config.confirm_scripts = false;
-    let dir = crate::harness::scratch().join("doc-shortcut");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("doc-shortcut");
     let notes = dir.join("Notes.desktop");
     std::fs::write(&notes, "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n").unwrap();
     let quick = dir.join("quick");
@@ -4459,8 +4395,7 @@ fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("menu-doc");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("menu-doc");
     let tool = dir.join("tool");
     std::fs::write(&tool, b"\x7fELF\x02\x01\x01").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -4495,7 +4430,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     crate::harness::stand_in_xdg_open();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let dir = crate::harness::scratch().join("folder-doc");
+    let dir = crate::harness::scratch_dir("folder-doc");
     // What xdg-open reads `file://x/usr` as in this folder.
     std::fs::create_dir_all(dir.join("x")).unwrap();
     std::fs::write(dir.join("x/usr"), "MZ").unwrap();
@@ -4673,8 +4608,7 @@ fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
     }
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
-    let folder = crate::harness::scratch().join("no-thread-config");
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = crate::harness::scratch_dir("no-thread-config");
     let config = folder.join("config.toml");
     h.state.config_path = config.clone();
     crate::configwatch::setup(&mut h.state, crate::configwatch::stamp(&config));
@@ -4723,9 +4657,7 @@ fn escape_ends_a_marquee_and_brings_back_the_selection_the_press_cleared() {
     h.state.drag_marquee(f64::from(x), f64::from(y));
     assert_eq!(picked_names(&h), ["d.txt"]);
     land_first(&mut h, &desk, "a.txt");
-    const KEY_ESC: u32 = 1;
-    h.key(KEY_ESC, true);
-    h.key(KEY_ESC, false);
+    h.tap_key(KEY_ESC);
     assert_eq!(picked_names(&h), ["b.txt", "c.txt"]);
     h.state.drag_marquee(f64::from(x), f64::from(y));
     assert_eq!(picked_names(&h), ["b.txt", "c.txt"], "the box is gone");
@@ -4740,9 +4672,7 @@ fn an_arrow_key_after_a_click_on_the_empty_desktop_goes_on_from_the_last_icon() 
     h.state.desktop_press(None, (900, 600), 0, Mods::default());
     h.state.end_marquee();
     assert_eq!(picked_names(&h), Vec::<String>::new());
-    const KEY_DOWN: u32 = 108;
-    h.key(KEY_DOWN, true);
-    h.key(KEY_DOWN, false);
+    h.tap_key(KEY_DOWN);
     assert_eq!(picked_names(&h), ["c.txt"]);
 }
 
@@ -4753,7 +4683,7 @@ fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the
     ) {
         return;
     }
-    let drive = crate::harness::scratch().join("stopped-places");
+    let drive = crate::harness::scratch_dir("stopped-places");
     for dir in ["Documents", "Templates"] {
         std::fs::create_dir_all(drive.join(dir)).unwrap();
     }
@@ -4882,8 +4812,7 @@ fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_o
     let (mut h, desk) =
         desktop_on(harness, "desktop-stopped-path", &["a.txt"], BTreeMap::new(), |_| {});
     crate::fsjobs::setup(&mut h.state);
-    let bin = crate::harness::scratch().join("stopped-bin");
-    std::fs::create_dir_all(&bin).unwrap();
+    let bin = crate::harness::scratch_dir("stopped-bin");
     let path = std::env::var_os("PATH").unwrap();
     let dirs = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
     // SAFETY: the child runs this test alone, before any thread of it reads the environment.
@@ -4987,7 +4916,6 @@ fn the_menu_key_opens_an_icons_menu_and_the_desktops_with_the_first_row_lit() {
 
 #[test]
 fn a_picked_emoji_or_clipboard_entry_goes_into_the_name_being_typed() {
-    const ENTER: u32 = 28;
     let (mut h, _) = desktop_in("desktop-rename-pick", &["report.pdf"]);
     h.state.config.clipboard.history = true;
     let two: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"two"[..]);
@@ -5001,13 +4929,11 @@ fn a_picked_emoji_or_clipboard_entry_goes_into_the_name_being_typed() {
     h.state.rename_edit(crate::textedit::EditKey::End { select: false });
     h.state.toggle_emoji();
     h.until("the emoji picker", |s| s.panels.emojiview.is_some());
-    h.key(ENTER, true);
-    h.key(ENTER, false);
+    h.tap_key(KEY_ENTER);
     let picked = name(&h.state).expect("the name is still typed");
     assert!(picked.strip_prefix("report.pdf").is_some_and(|e| !e.is_ascii()), "{picked}");
     h.state.toggle_clipview();
     h.until("the clipboard history", |s| s.panels.clipview.is_some());
-    h.key(ENTER, true);
-    h.key(ENTER, false);
+    h.tap_key(KEY_ENTER);
     h.until("the paste", |s| name(s) == Some(format!("{picked}two")));
 }

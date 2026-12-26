@@ -11,6 +11,7 @@ use super::stack::{
 use super::warm::land_warm;
 use super::*;
 use crate::config::EffectsConfig;
+use crate::harness::keys::*;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 use crate::tray::NoticeIcon;
@@ -252,11 +253,8 @@ fn a_balloon_without_buttons_counts_down_while_the_user_is_idle() {
 #[test]
 fn a_focused_full_screen_window_holds_balloons_unless_auto_dnd_is_off() {
     for (config, shown) in [("", false), ("[notifications]\nauto_dnd = false\n", true)] {
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "video", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::with_toml(config).screen_and_window("video", 300, 200);
         h.state.set_fullscreen(t.id, true);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(t.id));
@@ -289,8 +287,7 @@ fn a_full_screen_window_on_another_screen_holds_balloons_until_it_goes() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let second = h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let full = h.map_toplevel(&mut c, "video", 300, 200);
+    let (mut c, full) = h.client("video", 300, 200);
     h.state.set_fullscreen(full.id, true);
     let work = h.map_toplevel(&mut c, "editor", 300, 200);
     h.state.move_to_output(work.id, &second);
@@ -313,10 +310,7 @@ fn a_full_screen_window_on_another_screen_holds_balloons_until_it_goes() {
 
 #[test]
 fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "video", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("video", 300, 200);
     h.roundtrip(&mut c);
     show(&mut h.state, note(1, "Mail"));
     show(&mut h.state, note(2, "Chat"));
@@ -343,10 +337,8 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
 #[test]
 fn shortcut_and_accessibility_notices_show_over_a_full_screen_window_and_time_out() {
     for kind in [Own::Shortcuts, Own::Accessibility] {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "viewer", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("viewer", 300, 200);
         h.state.set_fullscreen(t.id, true);
         h.roundtrip(&mut c);
         suppress_changed(&mut h.state);
@@ -395,8 +387,7 @@ fn do_not_disturb_turned_on_by_hand_holds_the_shortcuts_notice() {
 
 #[test]
 fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stays() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     let mut crit = note(1, "Power");
     crit.urgency = Urgency::Critical;
@@ -429,10 +420,7 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
 
 #[test]
 fn a_balloon_arriving_over_a_focused_modal_dialog_waits_until_it_loses_the_focus() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "paint", 400, 300);
+    let (mut h, mut c, paint) = crate::harness::Harness::new().screen_and_window("paint", 400, 300);
     let other = h.map_toplevel(&mut c, "notepad", 300, 200);
     let save = h.map_modal(&mut c, "paint", paint, (300, 200));
     assert_eq!(h.state.focused, Some(save.id));
@@ -452,10 +440,7 @@ fn a_balloon_arriving_over_a_focused_modal_dialog_waits_until_it_loses_the_focus
 
 #[test]
 fn over_a_focused_modal_dialog_queued_balloons_wait_and_a_shown_one_updates_in_place() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "paint", 400, 300);
+    let (mut h, mut c, paint) = crate::harness::Harness::new().screen_and_window("paint", 400, 300);
     let other = h.map_toplevel(&mut c, "notepad", 300, 200);
     let full = cap(&h.state) as u32;
     for id in 1..=full + 1 {
@@ -703,17 +688,7 @@ fn reply_brings_back_its_notifications_draft_focused() {
 
 #[test]
 fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_takes_the_keyboard() {
-    const ESC: u32 = 1;
-    const TAB: u32 = 15;
-    const A: u32 = 30;
-    const B: u32 = 48;
-    const SHIFT: u32 = 42;
-    const ALT: u32 = 56;
-    const HOME: u32 = 102;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut h, mut c, _) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
     h.map_toplevel(&mut c, "test.b", 300, 200);
     h.dispatch();
     let mut n = note(1, "Chat");
@@ -726,36 +701,33 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     invoke(&mut h.state, 1, INLINE_REPLY);
     let keyed = |s: &State| s.notify.reply_keyed;
     h.until("drawn with the keyboard", keyed);
-    for (code, pressed) in [(A, true), (A, false), (SHIFT, true), (HOME, true)] {
+    for (code, pressed) in [(KEY_A, true), (KEY_A, false), (KEY_LEFTSHIFT, true), (KEY_HOME, true)]
+    {
         h.key(code, pressed);
     }
-    h.key(HOME, false);
-    h.key(SHIFT, false);
+    h.key(KEY_HOME, false);
+    h.key(KEY_LEFTSHIFT, false);
     let selected = |s: &State| reply_edit(s).map(|e| e.selected_text().to_string());
     assert_eq!(selected(&h.state).as_deref(), Some("a"));
 
-    h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_TAB);
     assert!(h.state.switcher.is_open());
     h.until("drawn unlit under the switcher", |s| !keyed(s));
     assert!(reply_focused(&h.state), "the field keeps the keyboard");
-    h.key(ESC, true);
-    h.key(ESC, false);
-    h.key(ALT, false);
+    h.tap_key(KEY_ESC);
+    h.key(KEY_LEFTALT, false);
     assert!(!h.state.switcher.is_open());
     h.until("lit again once the switcher closes unpicked", keyed);
     assert_eq!(selected(&h.state).as_deref(), Some("a"), "the selection waits");
 
-    h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_TAB);
+    h.key(KEY_LEFTALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
     assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
-    h.key(B, true);
-    h.key(B, false);
+    h.tap_key(KEY_B);
     let v = &h.state.notify;
     let typed = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(typed, Some("a"), "the reply row stays open, its text untouched");
@@ -763,16 +735,9 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
 
 #[test]
 fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_keyboard() {
-    const ESC: u32 = 1;
-    const TAB: u32 = 15;
-    const A: u32 = 30;
-    const B: u32 = 48;
-    const SUPER: u32 = 125;
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut h, mut c, _) =
+        crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n")
+            .screen_and_window("test.a", 300, 200);
     h.map_toplevel(&mut c, "test.b", 300, 200);
     h.dispatch();
     let mut n = note(1, "Chat");
@@ -785,34 +750,29 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     invoke(&mut h.state, 1, INLINE_REPLY);
     let keyed = |s: &State| s.notify.reply_keyed;
     h.until("drawn with the keyboard", keyed);
-    h.key(A, true);
-    h.key(A, false);
+    h.tap_key(KEY_A);
     let typed = |s: &State| reply_edit(s).map(|e| e.text().to_string());
 
-    h.key(SUPER, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.key(KEY_LEFTMETA, true);
+    h.tap_key(KEY_TAB);
     assert!(h.state.switcher.stack.is_some(), "Super+Tab opens the stack");
     assert_eq!(typed(&h.state).as_deref(), Some("a"), "the Tab is not typed");
     h.until("drawn unlit under the stack", |s| !keyed(s));
-    h.key(ESC, true);
-    h.key(ESC, false);
-    h.key(SUPER, false);
+    h.tap_key(KEY_ESC);
+    h.key(KEY_LEFTMETA, false);
     assert!(h.state.switcher.stack.is_none());
     assert!(reply_focused(&h.state), "Escape leaves the row open and focused");
     h.until("lit again once the stack closes unpicked", keyed);
 
-    h.key(SUPER, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.key(KEY_LEFTMETA, true);
+    h.tap_key(KEY_TAB);
     let shown = |s: &State| s.switcher.stack.as_ref().is_some_and(|st| st.revealed());
     h.until("the stack shows", shown);
-    h.key(SUPER, false);
+    h.key(KEY_LEFTMETA, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
     assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
-    h.key(B, true);
-    h.key(B, false);
+    h.tap_key(KEY_B);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
@@ -820,12 +780,7 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
 
 #[test]
 fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
-    const A: u32 = 30;
-    const B: u32 = 48;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut h, mut c, _) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
     h.dispatch();
     let mut n = note(1, "Chat");
     n.actions = vec![(INLINE_REPLY.into(), "Reply".into())];
@@ -837,16 +792,14 @@ fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
     invoke(&mut h.state, 1, INLINE_REPLY);
     let keyed = |s: &State| s.notify.reply_keyed;
     h.until("drawn with the keyboard", keyed);
-    h.key(A, true);
-    h.key(A, false);
+    h.tap_key(KEY_A);
 
     let dialog = h.map_toplevel(&mut c, "test.a", 200, 100);
     h.dispatch();
     assert_eq!(h.state.focused, Some(dialog.id), "the focused program's window takes the focus");
     assert!(!reply_focused(&h.state), "and the keyboard");
     h.until("drawn unlit under the window", |s| !keyed(s));
-    h.key(B, true);
-    h.key(B, false);
+    h.tap_key(KEY_B);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
@@ -890,7 +843,6 @@ fn signals_to(heard: &async_channel::Receiver<crate::tray::TrayCommand>, id: u32
 
 #[test]
 fn a_half_typed_reply_comes_back_whatever_took_its_balloon_down() {
-    const A: u32 = 30;
     type Down = fn(&mut crate::harness::Harness, &smithay::output::Output);
     let ways: [(&str, Down); 3] = [
         ("the history", |h, o| {
@@ -898,9 +850,7 @@ fn a_half_typed_reply_comes_back_whatever_took_its_balloon_down() {
         }),
         ("Do Not Disturb", |h, _| set_dnd(&mut h.state, true)),
         ("the last monitor", |h, o| {
-            h.state.scene.remove_output(o);
-            h.state.output_removed(o);
-            h.dispatch();
+            h.unplug(o);
             h.output("TEST-2", 1024, 768);
         }),
     ];
@@ -909,8 +859,7 @@ fn a_half_typed_reply_comes_back_whatever_took_its_balloon_down() {
         let o = h.output("TEST-1", 1024, 768);
         show(&mut h.state, reply_note(1, "Chat"));
         invoke(&mut h.state, 1, INLINE_REPLY);
-        h.key(A, true);
-        h.key(A, false);
+        h.tap_key(KEY_A);
         down(&mut h, &o);
         assert!(!balloon_up(&h.state), "{way}");
         invoke(&mut h.state, 1, INLINE_REPLY);
@@ -923,8 +872,7 @@ fn a_transient_balloon_pushed_out_as_the_held_ones_come_back_closes_for_its_send
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (_, heard) = crate::tray::headless(&mut h.state);
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "paint", 400, 300);
+    let (mut c, paint) = h.client("paint", 400, 300);
     let other = h.map_toplevel(&mut c, "notepad", 300, 200);
     show(&mut h.state, note(1, "Shot"));
     h.map_modal(&mut c, "paint", paint, (300, 200));
@@ -939,8 +887,6 @@ fn a_transient_balloon_pushed_out_as_the_held_ones_come_back_closes_for_its_send
 
 #[test]
 fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
-    const A: u32 = 30;
-    const ENTER: u32 = 28;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (_, heard) = crate::tray::headless(&mut h.state);
@@ -955,9 +901,8 @@ fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
     h.click(x, y);
     assert!(reply_focused(&h.state), "Reply opens the focused field");
     assert_eq!(signals_to(&heard, 2), Vec::<String>::new());
-    for code in [A, ENTER] {
-        h.key(code, true);
-        h.key(code, false);
+    for code in [KEY_A, KEY_ENTER] {
+        h.tap_key(code);
     }
     assert!(h.state.notify.stack.is_empty() && !reply_focused(&h.state));
     assert_eq!(signals_to(&heard, 2), ["replied a", "closed 2"]);
@@ -1239,8 +1184,7 @@ fn the_chip_says_how_many_more_wait() {
 
 #[test]
 fn glass_counts_what_waits_on_a_chip_and_hiding_takes_leaving_sheets_down_too() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "One"));
     assert!(h.state.notify.chip.is_none());
@@ -1258,8 +1202,7 @@ fn glass_counts_what_waits_on_a_chip_and_hiding_takes_leaving_sheets_down_too() 
 #[test]
 fn a_droplet_with_an_open_reply_stays_open_without_the_pointer() {
     let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
-    let config = crate::config::Config::parse(&config).unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml(&config);
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, reply_note(1, "Chat"));
     assert_eq!(h.state.notify.stack[0].motion.open.target(), 0.0);
@@ -2071,8 +2014,7 @@ fn raised_by_the_clicks_token(pid: i32, turned: bool) -> bool {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (events, heard) = crate::tray::headless(&mut h.state);
-    let mut c = h.connect();
-    let mail = h.map_toplevel(&mut c, "mail", 300, 200);
+    let (mut c, mail) = h.client("mail", 300, 200);
     let other = h.map_toplevel(&mut c, "other", 300, 200);
     assert_eq!(h.state.focused, Some(other.id));
 
@@ -2134,8 +2076,7 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
         added_from: None,
     }];
     let (events, _heard) = crate::tray::headless(&mut h.state);
-    let mut c = h.connect();
-    let mail = h.map_toplevel(&mut c, app_id, 300, 200);
+    let (mut c, mail) = h.client(app_id, 300, 200);
     let other = h.map_toplevel(&mut c, "other", 300, 200);
     let mut n = note(7, &crate::tray::notify::program_key(Some(hint), "Mail"));
     n.actions = vec![("default".into(), "Open".into())];
@@ -2182,8 +2123,7 @@ fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
     let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect_as(pid);
     let chat = h.map_toplevel(&mut c, "org.example.Mail", 300, 200);
-    let mut other = h.connect();
-    let busy = h.map_toplevel(&mut other, "busy", 300, 200);
+    let (mut other, busy) = h.client("busy", 300, 200);
     h.state.focus_window(busy.id);
     h.roundtrip(&mut other);
     let id = n.id;
@@ -2235,8 +2175,7 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (events, _heard) = crate::tray::headless(&mut h.state);
-    let mut editor = h.connect();
-    let typing = h.map_toplevel(&mut editor, "editor", 300, 200);
+    let (_editor, typing) = h.client("editor", 300, 200);
     let mut stranger = h.connect_as(STRANGER);
     h.map_toplevel(&mut stranger, "stranger", 300, 200);
     assert_eq!(
@@ -2268,8 +2207,7 @@ fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewh
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (events, _heard) = crate::tray::headless(&mut h.state);
-    let mut editor = h.connect();
-    let typing = h.map_toplevel(&mut editor, "editor", 300, 200);
+    let (mut editor, typing) = h.client("editor", 300, 200);
     let mut n = note(8, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
     n.pid = Some(SENDER);
@@ -2288,8 +2226,7 @@ fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewh
 
 #[test]
 fn a_sheet_draws_and_asks_for_frames_only_on_its_output() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     let a = h.output("TEST-1", 1024, 768);
     let b = h.output("TEST-2", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
@@ -2344,8 +2281,7 @@ fn a_program_with_sounds_off_is_silent_even_when_critical() {
 
 #[test]
 fn a_program_with_balloons_off_goes_to_the_history_and_its_critical_ones_show() {
-    let config = "[notifications]\nno_balloons = [\"Mail\"]\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[notifications]\nno_balloons = [\"Mail\"]\n");
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
     assert!(!balloon_up(&h.state), "no balloon for Mail");
@@ -2361,8 +2297,7 @@ fn a_program_with_balloons_off_goes_to_the_history_and_its_critical_ones_show() 
 
 #[test]
 fn a_burst_counts_only_the_balloons_shown() {
-    let config = "[notifications]\nno_balloons = [\"Mail\"]\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[notifications]\nno_balloons = [\"Mail\"]\n");
     h.output("TEST-1", 1024, 768);
     for id in 1..=6 {
         show(&mut h.state, note(id, "Mail"));
@@ -2388,8 +2323,7 @@ fn the_minute_timer_runs_only_while_quiet_hours_are_set() {
 /// no icon of its own shown.
 fn shown_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Harness {
     use reprisekit::icontheme::{IconCache, IconTheme};
-    let config = crate::config::Config::parse(config).unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml(config);
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
     h.state.icons = IconCache::new(IconTheme::load("test", &[root.to_path_buf()]));
@@ -2459,8 +2393,7 @@ fn a_cold_information_icon_lands_on_an_open_sheet() {
 /// A harness on `root`'s icons showing a critical note with no icon of its own, its icons landed.
 fn critical_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Harness {
     use reprisekit::icontheme::{IconCache, IconTheme};
-    let config = crate::config::Config::parse(config).unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml(config);
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
     h.state.icons = IconCache::new(IconTheme::load("test", &[root.to_path_buf()]));
@@ -2654,11 +2587,9 @@ fn a_flood_from_the_bus_paints_the_stack_and_the_bar_once_per_wake() {
 #[test]
 fn an_arriving_sheet_steps_on_its_outputs_frames_until_it_rests() {
     // The longest arrival, so a slow host still paints the sheet before it would rest.
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "[appearance]\ninterface = \"glass\"\n[effects]\nwindow_open_ms = 2000\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
     let from = Instant::now();
@@ -2775,9 +2706,7 @@ fn a_balloon_carried_to_another_output_takes_its_order() {
     h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
     assert_eq!(h.state.first_output(), Some(rgb.clone()));
     assert_eq!(h.state.notify.stack[0].target.lcd(), Some(Lcd::Rgb));
-    h.state.scene.remove_output(&rgb);
-    h.state.output_removed(&rgb);
-    h.dispatch();
+    h.unplug(&rgb);
     assert_eq!(h.state.first_output(), Some(bgr));
     assert_eq!(h.state.notify.stack[0].target.lcd(), Some(Lcd::Bgr));
 }
@@ -2802,8 +2731,7 @@ fn a_balloon_draws_grey_while_its_output_is_magnified() {
 #[test]
 fn a_droplet_at_rest_opens_from_the_layers_its_job_painted() {
     let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
-    let mut h =
-        crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+    let mut h = crate::harness::Harness::with_toml(&config);
     h.output("TEST-1", 1024, 768);
     let Item::Note(n) = droplet_note() else { unreachable!() };
     show(&mut h.state, n);
@@ -2874,13 +2802,13 @@ fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
 #[test]
 fn an_emoji_clicked_over_a_reply_goes_into_it() {
     use reprisekit::controls::emojipicker::Hit;
-    const PERIOD: u32 = 52;
-    const SUPER: u32 = 125;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, reply_note(1, "Chat"));
     invoke(&mut h.state, 1, INLINE_REPLY);
-    for (code, pressed) in [(SUPER, true), (PERIOD, true), (PERIOD, false), (SUPER, false)] {
+    for (code, pressed) in
+        [(KEY_LEFTMETA, true), (KEY_DOT, true), (KEY_DOT, false), (KEY_LEFTMETA, false)]
+    {
         h.key(code, pressed);
     }
     h.until("the picker", |s| s.panels.emojiview.is_some());

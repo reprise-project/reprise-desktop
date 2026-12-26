@@ -1433,8 +1433,7 @@ mod tests {
         end_task(&mut h, &mut editor, false);
         h.state.focus_window(elsewhere.id);
         h.roundtrip(&mut other);
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.state.focus_window(tm.id);
         h.roundtrip(&mut taskmgr);
         let save = h.map_modal(&mut editor, "notepad", main, (200, 100));

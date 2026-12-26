@@ -816,6 +816,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use reprisefs::dropdata::{FILE_TRANSFER, GNOME_FILES, URI_LIST};
 
     fn strs(v: &[&str]) -> Vec<String> {
@@ -883,10 +884,8 @@ mod tests {
 
     #[test]
     fn a_destroyed_source_leaves_its_recorded_copy_and_paste_greys_without_one() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let source = c.copy(&["text/plain"], b"kept");
         recorded(&mut h, &mut c);
         source.destroy();
@@ -917,10 +916,8 @@ mod tests {
 
     #[test]
     fn a_held_selection_is_never_sent_a_probe_and_a_destroyed_one_offers_nothing() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let source = c.copy(&["", "text/plain"], b"");
         h.roundtrip(&mut c);
         h.run_for(20);
@@ -941,10 +938,8 @@ mod tests {
 
     #[test]
     fn a_thousand_copies_in_one_roundtrip_relayout_and_record_once() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.run_for(20);
         let before = h.state.clip.relayouts;
         let _sources: Vec<_> =
@@ -995,8 +990,7 @@ mod tests {
             files_from(h.state.clip_offered(), h.state.clip.mark.sandboxed()),
             Some(Files::Portal)
         );
-        let mut host_client = h.connect();
-        h.map_toplevel(&mut host_client, "host.app", 300, 200);
+        let (mut host_client, _) = h.client("host.app", 300, 200);
         host_client.copy(&[URI_LIST], uri.as_bytes());
         h.roundtrip(&mut host_client);
         assert!(h.state.clip_has_files(), "a host program's list is pastable");
@@ -1095,8 +1089,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut manager = h.connect_in_flatpak("org.example.ClipManager");
-        let mut host = h.connect();
-        h.map_toplevel(&mut host, "host.app", 300, 200);
+        let (_host, _) = h.client("host.app", 300, 200);
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
         h.roundtrip(&mut manager);
         assert!(h.state.clip.mark.sandboxed(), "the selection is the sandboxed manager's");
@@ -1105,9 +1098,7 @@ mod tests {
 
     #[test]
     fn a_host_clipboard_managers_files_are_taken_while_a_sandboxed_window_has_focus() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut manager = h.connect();
+        let (mut h, mut manager) = crate::harness::Harness::new().screen_and_client();
         let mut app = h.connect_sandboxed();
         h.map_toplevel(&mut app, "test.app", 300, 200);
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
@@ -1162,11 +1153,8 @@ mod tests {
         const UTF8: &str = "text/plain;charset=utf-8";
         for history in [true, false] {
             let text = if history { "" } else { "[clipboard]\nhistory = false\n" };
-            let config = crate::config::Config::parse(text).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut a = h.connect();
-            h.map_toplevel(&mut a, "test.a", 300, 200);
+            let (mut h, mut a, _) =
+                crate::harness::Harness::with_toml(text).screen_and_window("test.a", 300, 200);
             a.copy(&[UTF8], b"from a");
             h.roundtrip(&mut a);
             if history {
@@ -1242,8 +1230,7 @@ mod tests {
         open: impl FnOnce(&mut State),
         reopen: impl FnOnce(&mut State),
     ) -> crate::harness::TestClient {
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, _) = h.client("test.app", 300, 200);
         c.copy(&["text/plain"], b"late");
         h.roundtrip(&mut c);
         recorded(h, &mut c);
@@ -1331,8 +1318,7 @@ mod tests {
     fn a_paste_answered_after_its_rename_ended_stays_out_of_the_next_rename_there() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let desk = crate::harness::scratch().join("late-rename-paste");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir("late-rename-paste");
         std::fs::write(desk.join("notes"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         h.state.rescan_desktop();
@@ -1390,15 +1376,6 @@ mod tests {
         assert_eq!(typed, Some(""), "notification 2's reply field");
     }
 
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_LEFT: u32 = 105;
-    const KEY_END: u32 = 107;
-
-    fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
-    }
-
     fn run_text(h: &crate::harness::Harness) -> String {
         let d = &h.state.dialogs.views[0].dialog;
         let edit = d.field_edit().expect("Run's field");
@@ -1420,10 +1397,10 @@ mod tests {
         let mut c = h.connect();
         c.control_device();
         h.roundtrip(&mut c);
-        tap(&mut h, KEY_END);
+        h.tap_key(KEY_END);
         h.key(KEY_LEFTSHIFT, true);
         for _ in 0..5 {
-            tap(&mut h, KEY_LEFT);
+            h.tap_key(KEY_LEFT);
         }
         h.roundtrip(&mut c);
         assert!(c.side.primary.is_none(), "nothing offered while Shift is held");
@@ -1459,10 +1436,10 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
-        tap(&mut h, KEY_END);
+        h.tap_key(KEY_END);
         h.key(KEY_LEFTSHIFT, true);
         for _ in 0..5 {
-            tap(&mut h, KEY_LEFT);
+            h.tap_key(KEY_LEFT);
         }
         h
     }
@@ -1498,10 +1475,8 @@ mod tests {
 
     #[test]
     fn a_middle_click_on_a_gone_primary_selection_leaves_the_clipboard_paste_under_way() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         c.copy(&["text/plain"], b"late");
         let primary = c.control_primary(&["text/plain;charset=utf-8"], b"gone");
         h.roundtrip(&mut c);
@@ -1552,13 +1527,10 @@ mod tests {
 
     #[test]
     fn a_huge_offer_list_does_not_disconnect_the_next_program() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut next = h.connect();
+        let (mut h, mut next) = crate::harness::Harness::new().screen_and_client();
         next.data_device();
         let next_window = h.map_toplevel(&mut next, "test.next", 300, 200);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, _) = h.client("test.app", 300, 200);
         let source = c.data_source(&["text/plain"], b"x");
         let long = "x".repeat(990);
         for i in 0..10_000 {
@@ -1585,10 +1557,8 @@ mod tests {
 
     #[test]
     fn a_source_set_as_the_selection_takes_no_more_types() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let source = c.copy(&["text/plain"], b"x");
         h.roundtrip(&mut c);
         source.offer("application/x-later".into());
@@ -1603,9 +1573,7 @@ mod tests {
 
     #[test]
     fn a_primary_selection_set_through_data_control_takes_no_more_types() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let source = c.control_primary(&["text/plain"], b"x");
         h.roundtrip(&mut c);
         source.offer("application/x-later".into());
@@ -1619,14 +1587,11 @@ mod tests {
 
     #[test]
     fn a_drag_source_offers_at_most_64_types_and_none_once_dragged() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut b = h.connect();
-        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
+        let (mut h, mut b, target) =
+            crate::harness::Harness::new().screen_and_window("target.app", 300, 200);
         b.data_device();
         h.roundtrip(&mut b);
-        let mut a = h.connect();
-        let origin = h.map_toplevel(&mut a, "source.app", 300, 200);
+        let (mut a, origin) = h.client("source.app", 300, 200);
         h.state.move_to(origin.id, 40, 40);
         h.state.move_to(target.id, 600, 400);
         let centre = |h: &crate::harness::Harness, id| {

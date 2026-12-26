@@ -319,6 +319,7 @@ mod tests {
     use super::*;
     use crate::consent::answering::Portal;
     use crate::harness::Harness;
+    use crate::harness::keys::*;
     use reprisekit::textedit::keysym;
 
     fn flat(logical: (i32, i32), argb: u32) -> Still {
@@ -404,7 +405,6 @@ mod tests {
         use crate::consent::answering::Portal;
         use crate::inputproto::InputSource;
 
-        const KEY_RIGHT: u32 = 106;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = Portal::new(&mut h);
@@ -451,10 +451,7 @@ mod tests {
         use crate::harness::LEFT;
         use crate::input::Interaction;
         for (what, picker) in [("the region overlay", false), ("the colour picker", true)] {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
             let w = h.state.win(t.id).expect("the window");
             let (client, cap, x, y) = (w.geom.client, w.geom.caption, w.x, w.y);
             let mid =

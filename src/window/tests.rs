@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 #[test]
 fn a_batch_draws_each_frame_once_at_the_outer_end() {
     use super::{FrameBatch, WindowId};
@@ -14,10 +15,7 @@ fn a_batch_draws_each_frame_once_at_the_outer_end() {
 
 #[test]
 fn a_covered_windows_own_resize_asks_for_its_frame_sticking_out() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let w = h.map_toplevel(&mut c, "behind", 300, 200);
+    let (mut h, mut c, w) = crate::harness::Harness::new().screen_and_window("behind", 300, 200);
     let cov = h.map_toplevel(&mut c, "cover", 300, 200);
     h.state.set_csd(cov.id, true);
     h.roundtrip(&mut c);
@@ -199,8 +197,7 @@ fn a_window_wider_than_the_layout_draws_its_whole_caption_across_two_outputs() {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.add_output("TEST-2", 800, 600, Some((1024, 0)));
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut c, t) = h.client("test.app", 400, 300);
         h.resize_self(&mut c, t, 2600, 300);
         h.state.move_to(t.id, -1200, 100);
         let strip = h.state.win(t.id).unwrap().geom.strips()[0];
@@ -527,10 +524,8 @@ fn a_tool_window_of_a_maximized_owner_opens_in_its_client_area_below_the_caption
             crate::config::Config::parse(&format!("[appearance]\ninterface = \"{look}\"\n"))
                 .unwrap();
         config.remember_windows = false;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut h, mut c, paint) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 400, 300);
         h.state.set_maximized(paint.id, true);
         h.roundtrip(&mut c);
         let (tool, (right, top)) = map_tool_window(&mut h, &mut c, paint, (300, 80));
@@ -543,8 +538,7 @@ fn a_tool_window_of_a_maximized_owner_opens_in_its_client_area_below_the_caption
 #[test]
 fn a_tool_window_of_a_maximized_owner_drawing_its_own_frame_opens_below_its_header_bar() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, owner) = h.client("test.app", 400, 300);
     h.state.set_csd(owner.id, true);
     h.state.set_maximized(owner.id, true);
     h.roundtrip(&mut c);
@@ -562,8 +556,7 @@ fn a_tool_window_of_a_maximized_owner_drawing_its_own_frame_opens_below_its_head
 #[test]
 fn a_tool_window_of_a_minimized_owner_opens_beside_its_last_frame() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, paint) = h.client("test.app", 400, 300);
     h.state.move_to(paint.id, 100, 100);
     let last = frame(&h, paint.id);
     h.state.set_minimized(paint.id, true);
@@ -658,8 +651,7 @@ fn menu_by_the_bar(
     config.taskbar.position = edge;
     let mut h = crate::harness::Harness::with_config(config);
     let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let area = h.state.usable_area(Some(&out));
     let win = h.state.win(t.id).unwrap();
     let (cx, cy) = win.client_origin();
@@ -709,8 +701,7 @@ fn a_menu_anchored_on_the_part_of_a_window_over_the_next_screen_opens_there() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let right = h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let win = h.state.win(t.id).unwrap();
     let (cx, cy) = win.client_origin();
     let (fx, fy) = (win.x, win.y);
@@ -767,8 +758,7 @@ fn a_menu_opening_onto_a_left_taskbar_stays_right_of_it() {
 fn a_window_as_large_as_its_bounds_opens_wholly_inside_the_work_area() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1280, 720);
-    let mut c = h.connect();
-    let first = h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut c, first) = h.client("test.a", 300, 200);
     let (bw, bh) = c.side.shells[first.shell].bounds;
     let area = h.state.usable_area(Some(&out));
     for app in ["test.b", "test.c"] {
@@ -792,10 +782,7 @@ fn behind_the_desktop(
     crate::harness::Toplevel,
     crate::harness::Toplevel,
 ) {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
     let b = h.map_toplevel(&mut c, "test.b", 100, 80);
     h.state.focus_desktop();
     assert_eq!(h.state.focused, None);
@@ -835,8 +822,7 @@ fn a_child_hears_the_bounds_of_its_owners_output() {
     let mut h = crate::harness::Harness::new();
     let small = h.output("TEST-1", 1366, 768);
     let large = h.output("TEST-2", 2560, 1440);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, owner) = h.client("test.app", 400, 300);
     let area = h.state.usable_area(Some(&small));
     assert!(area.contains(frame(&h, owner.id).x, frame(&h, owner.id).y));
     let b = h.state.layout_box(Some(&large));
@@ -855,8 +841,7 @@ fn a_window_moved_to_an_output_with_another_work_area_hears_its_bounds() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.roundtrip(&mut c);
     let first = c.side.shells[t.shell].bounds;
     assert!(first.0 > 0 && first.0 < 1024, "bounds on the first output: {first:?}");
@@ -873,10 +858,7 @@ fn a_window_moved_to_an_output_with_another_work_area_hears_its_bounds() {
 
 #[test]
 fn a_window_hears_new_bounds_when_the_taskbar_moves_or_hides() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.roundtrip(&mut c);
     let bottom = c.side.shells[t.shell].bounds;
     let mut cfg = h.state.config.clone();
@@ -904,8 +886,7 @@ fn filling_the_bounds()
 -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.roundtrip(&mut c);
     let most = c.side.shells[t.shell].bounds.1;
     h.resize_self(&mut c, t, 1000, most);
@@ -963,8 +944,7 @@ fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
     use smithay::output::{Mode, Scale};
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.roundtrip(&mut c);
     let first = c.side.shells[t.shell].bounds;
     let mode = Mode { size: (1920, 1080).into(), refresh: 60_000 };
@@ -996,8 +976,7 @@ fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_clie
     h.state.update_layout();
     let b_at = reprisescene::output_rect(&b).loc;
     assert_eq!((b_at.x, b_at.y), (1024, 0), "TEST-2 right of TEST-1");
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     let mut moved = |h: &mut crate::harness::Harness, x: i32, y: i32| {
         h.state.move_to(t.id, x, y);
         h.show_frames();
@@ -1021,10 +1000,7 @@ fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_clie
 
 #[test]
 fn a_window_that_sized_itself_keeps_that_size_when_restored() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.state.request_size(t.id, 400, 300);
     h.roundtrip(&mut c);
     assert_eq!(c.side.shells[t.shell].size, (400, 300), "the asked size");
@@ -1389,8 +1365,7 @@ fn fullscreen_on_an_output_that_went_fills_the_windows_own_output() {
     let (mut h, mut c) = screens_bound();
     let t = h.map_toplevel(&mut c, "asker", 300, 200);
     let two = h.state.scene.outputs()[1].clone();
-    h.state.scene.remove_output(&two);
-    h.state.output_removed(&two);
+    h.unplug(&two);
     let second = c.outputs()[1].clone();
     c.side.shells[t.shell].toplevel.set_fullscreen(Some(&second));
     h.roundtrip(&mut c);
@@ -1414,8 +1389,7 @@ fn unmap_self(
 #[test]
 fn a_window_that_hides_and_shows_again_comes_back_where_it_was() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 317, 211);
     unmap_self(&mut h, &mut c, t);
     assert!(!h.state.win(t.id).unwrap().mapped, "a null buffer unmaps");
@@ -1429,8 +1403,7 @@ fn a_window_that_hides_and_shows_again_comes_back_where_it_was() {
 fn a_window_shown_again_on_another_desktop_takes_its_open_dialog_there() {
     let mut h = forgetful();
     h.state.set_desktop_count(3);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, owner) = h.client("test.app", 300, 200);
     let d = h.map_dialog(&mut c, "test.app", Some(owner), "", (200, 100));
     h.state.move_to_desktop(&[owner.id], 2);
     unmap_self(&mut h, &mut c, owner);
@@ -1445,13 +1418,11 @@ fn a_window_shown_again_on_another_desktop_takes_its_open_dialog_there() {
 fn a_window_hidden_on_an_output_that_goes_comes_back_on_one_that_stays() {
     let mut h = forgetful();
     let two = h.output("TEST-2", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(t.id, b.x + 400, b.y + 300);
     unmap_self(&mut h, &mut c, t);
-    h.state.scene.remove_output(&two);
-    h.state.output_removed(&two);
+    h.unplug(&two);
     h.resize_self(&mut c, t, 300, 200);
     let one = h.state.scene.outputs()[0].clone();
     let area = h.state.usable_area(Some(&one));
@@ -1466,16 +1437,14 @@ fn a_window_hidden_on_an_output_that_goes_comes_back_on_one_that_stays() {
 fn a_maximized_window_hidden_on_a_larger_output_that_goes_restores_to_a_frame_that_fits() {
     let mut h = forgetful();
     let two = h.output("TEST-2", 2560, 1440);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.resize_self(&mut c, t, 1800, 1100);
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(t.id, b.x + 100, b.y + 100);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     unmap_self(&mut h, &mut c, t);
-    h.state.scene.remove_output(&two);
-    h.state.output_removed(&two);
+    h.unplug(&two);
     h.resize_self(&mut c, t, 300, 200);
     h.roundtrip(&mut c);
     let one = h.state.scene.outputs()[0].clone();
@@ -1497,8 +1466,7 @@ fn a_maximized_window_hidden_while_its_output_shrinks_restores_to_a_frame_that_f
     let mode = |w: i32, h: i32| Mode { size: (w, h).into(), refresh: 60_000 };
     o.change_current_state(Some(mode(3840, 2160)), None, None, None);
     h.state.update_layout();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.resize_self(&mut c, t, 2500, 1500);
     h.state.move_to(t.id, 100, 100);
     h.state.set_maximized(t.id, true);
@@ -1523,8 +1491,7 @@ fn undocking_rescues_a_window_whose_centre_was_on_the_gone_screen() {
     let mut h = crate::harness::Harness::new();
     let a = h.output("A-1", 1920, 1080);
     let b = h.output("B-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 1000, 400);
+    let (mut c, t) = h.client("test.app", 1000, 400);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     h.state.set_maximized(t.id, false);
@@ -1532,8 +1499,7 @@ fn undocking_rescues_a_window_whose_centre_was_on_the_gone_screen() {
     assert!(h.state.win(t.id).unwrap().size_serial.is_some());
     h.state.move_to(t.id, 1910, 300);
     h.roundtrip(&mut c);
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
+    h.unplug(&b);
     h.roundtrip(&mut c);
     let r = h.state.win(t.id).unwrap().frame_rect();
     let area = h.state.layout_box(Some(&a));
@@ -1603,8 +1569,7 @@ fn released_border_clears_the_anchor(x11: bool) {
     h.button(LEFT, false);
     h.roundtrip(&mut c);
     assert_eq!(h.state.win(t).unwrap().resize_anchor, None);
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
+    h.unplug(&b);
     h.roundtrip(&mut c);
     let r = h.state.win(t).unwrap().frame_rect();
     let area = h.state.layout_box(Some(&a));
@@ -1626,8 +1591,7 @@ fn placed(
     if two {
         h.output("TEST-2", 1920, 1080);
     }
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.roundtrip(&mut c);
     h.resize_self(&mut c, t, size.0, size.1);
     h.state.move_to(t.id, at.0, at.1);
@@ -1749,8 +1713,7 @@ fn a_maximized_window_on_a_shrunk_rightmost_screen_stays_on_it() {
     let mut h = crate::harness::Harness::new();
     h.output("A-1", 1920, 1080);
     let b = h.output("B-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     let bb = h.state.layout_box(Some(&b));
     h.state.move_to(t.id, bb.x + 100, bb.y + 100);
     h.state.set_maximized(t.id, true);
@@ -1769,8 +1732,7 @@ fn a_maximized_window_on_a_shrunk_rightmost_screen_stays_on_it() {
 #[test]
 fn a_maximized_window_that_hides_and_shows_again_comes_back_maximized() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 317, 211);
     let normal = h.state.win(t.id).unwrap().frame_rect();
     h.state.set_maximized(t.id, true);
@@ -1785,10 +1747,7 @@ fn a_maximized_window_that_hides_and_shows_again_comes_back_maximized() {
 
 #[test]
 fn a_window_flickering_between_null_and_real_buffers_keeps_its_frame_and_writes_once() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let focused = h.state.focused;
     let queued = || crate::state::QUEUED.with(|n| n.get());
     let weighed = || crate::focus::WEIGHED.with(|n| n.get());
@@ -1905,10 +1864,8 @@ fn state_faults(h: &crate::harness::Harness, w: super::WindowId) -> Vec<&'static
 fn every_pair_of_window_states_keeps_the_state_invariants() {
     for from in SHOWN {
         for to in SHOWN {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, t) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             h.state.move_to(t.id, 200, 150);
             h.roundtrip(&mut c);
             let normal = h.state.win(t.id).unwrap().frame_rect();
@@ -1933,10 +1890,7 @@ fn every_pair_of_window_states_keeps_the_state_invariants() {
 
 fn shade_setup() -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel)
 {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.roundtrip(&mut c);
     (h, c, t)
 }
@@ -2076,8 +2030,7 @@ fn a_minimize_asks_only_the_outputs_it_changes() {
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, a) = h.client("app", 300, 200);
     let b = h.map_toplevel(&mut c, "app", 300, 200);
     h.state.move_to(a.id, 50, 50);
     h.state.move_to(b.id, 500, 50);
@@ -2203,8 +2156,7 @@ fn a_window_framed_by_its_client_without_a_button_unmapping_by_a_null_buffer_ask
 fn a_window_framed_by_its_client_without_a_button_whose_client_exits_asks_its_output() {
     let (mut h, c, t) = framed_by_client_without_a_button();
     // Another program's window keeps desktop 2 held, so no pager changes as the client's go.
-    let mut other = h.connect();
-    let keep = h.map_toplevel(&mut other, "other", 300, 200);
+    let (_other, keep) = h.client("other", 300, 200);
     h.state.move_to(keep.id, 1200, 50);
     h.state.move_to_desktop(&[keep.id], 1);
     h.run_for(600);
@@ -2271,8 +2223,7 @@ fn a_closed_menu_asks_for_frames_only_on_its_output() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let menu = h.map_popup(&mut c, t, 100, 80);
     assert_eq!(h.state.win(t.id).unwrap().popups.len(), 1, "the menu shows");
     h.settle_animations();
@@ -2324,9 +2275,7 @@ fn a_client_destroying_its_decoration_takes_its_own_frame_at_the_next_commit() {
     use wayland_protocols::xdg::decoration::zv1::client::{
         zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
     };
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let mut decoration = None;
     let t = h.map_toplevel_after(&mut c, "app", 300, 200, |h, c, t| {
@@ -2348,9 +2297,7 @@ fn a_client_destroying_its_decoration_takes_its_own_frame_at_the_next_commit() {
 
 #[test]
 fn a_toplevel_that_negotiates_nothing_and_draws_its_own_shadow_maps_unframed() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let shadowed = h.map_toplevel_after(&mut c, "adw", 350, 250, |h, c, t| {
         c.side.shells[t.shell].xdg.set_window_geometry(25, 25, 300, 200);
         h.roundtrip(c);
@@ -2376,9 +2323,7 @@ fn a_toplevel_asking_for_the_frame_keeps_it_though_its_geometry_is_inset() {
     use wayland_protocols::xdg::decoration::zv1::client::{
         zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
     };
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let t = h.map_toplevel_after(&mut c, "app", 350, 250, |h, c, t| {
         let shell = &c.side.shells[t.shell];
@@ -2396,9 +2341,7 @@ fn a_decoration_made_again_without_a_mode_hands_the_frame_back_to_reprise() {
     use wayland_protocols::xdg::decoration::zv1::client::{
         zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
     };
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let mut decoration = None;
     let t = h.map_toplevel_after(&mut c, "app", 300, 200, |h, c, t| {
@@ -2476,8 +2419,7 @@ fn can_minimize(h: &crate::harness::Harness, w: super::WindowId) -> bool {
 #[test]
 fn a_child_whose_parent_is_unmapped_gets_a_task_button_until_the_parent_shows() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, main) = h.client("test.app", 300, 200);
     let d = h.map_dialog(&mut c, "test.app", Some(main), "", (200, 100));
     assert_eq!(listed(&h, d.id), (false, false), "owned: no task button");
     assert!(!can_minimize(&h, d.id));
@@ -2494,8 +2436,7 @@ fn a_child_whose_parent_is_unmapped_gets_a_task_button_until_the_parent_shows() 
 fn a_dialog_that_maps_before_its_owner_is_taken_over_it_unless_it_moved() {
     for moved in [false, true] {
         let mut h = forgetful();
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 600, 400);
+        let (mut c, main) = h.client("test.app", 600, 400);
         unmap_self(&mut h, &mut c, main);
         let d = h.map_dialog(&mut c, "test.app", Some(main), "", (200, 100));
         if moved {
@@ -2511,8 +2452,7 @@ fn a_dialog_that_maps_before_its_owner_is_taken_over_it_unless_it_moved() {
 #[test]
 fn a_child_whose_parent_is_gone_gets_a_task_button() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, main) = h.client("test.app", 300, 200);
     let d = h.map_dialog(&mut c, "test.app", Some(main), "", (200, 100));
     c.destroy(main);
     h.roundtrip(&mut c);
@@ -2589,8 +2529,7 @@ fn an_unowned_prompt_refuses_minimize_and_maximize_requests_and_the_minimize_key
 #[test]
 fn an_x11_parent_reprise_does_not_manage_owns_nothing() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (_c, main) = h.client("test.app", 300, 200);
     let leader = super::Handle::X11(0x40_0001);
     assert_eq!(h.state.owner_from(Some(leader)), None);
     let handle = h.state.win(main.id).unwrap().handle();
@@ -2634,17 +2573,14 @@ fn task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
 fn enter_on_task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
     use crate::menuview::MenuKind;
     use crate::taskbar::WindowListRow;
-    const ENTER: u32 = 28;
     let bar = &h.state.bars[0];
     let i =
         (bar.slots.iter()).position(|s| s.windows.contains(&w)).expect("the window's task button");
     let tree = bar.tree;
     (h.state).focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
-    h.key(ENTER, true);
-    h.key(ENTER, false);
+    h.tap_key(KEY_ENTER);
     if crate::taskpreview::has_keys(&h.state) {
-        h.key(ENTER, true);
-        h.key(ENTER, false);
+        h.tap_key(KEY_ENTER);
     }
     let row = h.state.menus.first().map(|m| match &m.kind {
         MenuKind::WindowList { windows, rows, .. } => (rows.iter())
@@ -2658,19 +2594,15 @@ fn enter_on_task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
 }
 
 fn alt_tab(h: &mut crate::harness::Harness) {
-    const ALT: u32 = 56;
-    const TAB: u32 = 15;
-    h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_TAB);
+    h.key(KEY_LEFTALT, false);
 }
 
 #[test]
 fn a_click_on_a_window_a_modal_box_covers_leaves_the_box_on_top_with_the_keyboard() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let failed = h.map_modal(&mut c, "test.app", folder, (120, 60));
     assert_eq!(h.state.focused, Some(failed.id));
@@ -2690,8 +2622,7 @@ fn a_click_on_a_window_a_modal_box_covers_leaves_the_box_on_top_with_the_keyboar
 #[test]
 fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let progress = h.map_dialog(&mut c, "test.app", Some(folder), PROMPT_TAG, (300, 200));
     let failed = h.map_modal(&mut c, "test.app", folder, (120, 60));
     assert_eq!(h.state.focused, Some(failed.id));
@@ -2719,8 +2650,7 @@ fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
 #[test]
 fn a_task_button_or_alt_tab_brings_a_family_up_with_its_modal_box_on_top() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let advanced = h.map_modal(&mut c, "test.app", sheet, (120, 60));
     let other = h.map_toplevel(&mut c, "test.other", 500, 400);
@@ -2769,8 +2699,7 @@ const PICKS: [(&str, Pick); 8] = [
 #[test]
 fn a_window_picked_from_outside_hands_the_keyboard_to_its_dialog_that_had_it_last() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     let question = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     let details = h.map_dialog(&mut c, "test.app", Some(question), "", (120, 60));
@@ -2797,8 +2726,7 @@ fn a_window_picked_from_outside_hands_the_keyboard_to_its_dialog_that_had_it_las
 #[test]
 fn a_click_in_a_window_takes_the_keyboard_from_its_find_box_and_a_pick_leaves_it_there() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     assert_eq!(h.state.focused, Some(find.id));
     click_in(&mut h, editor.id);
@@ -2820,8 +2748,7 @@ fn a_click_in_a_window_takes_the_keyboard_from_its_find_box_and_a_pick_leaves_it
 #[test]
 fn a_picked_window_keeps_the_keyboard_from_a_dialog_that_cannot_take_it_back() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let rolled = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     let away = h.map_toplevel(&mut c, "test.app", 200, 100);
     h.state.set_shaded(rolled.id, true);
@@ -2840,8 +2767,7 @@ fn a_picked_window_keeps_the_keyboard_from_a_dialog_that_cannot_take_it_back() {
 #[test]
 fn a_modal_box_covers_the_dialog_that_had_the_keyboard_last_but_not_one_of_its_own() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let save = h.map_modal(&mut c, "test.app", editor, (200, 100));
     let details = h.map_dialog(&mut c, "test.app", Some(save), "", (120, 60));
     h.map_toplevel(&mut c, "test.other", 500, 400);
@@ -2865,8 +2791,7 @@ fn a_modal_box_covers_the_dialog_that_had_the_keyboard_last_but_not_one_of_its_o
 fn a_window_picked_on_another_desktop_hands_the_keyboard_to_its_dialog() {
     let mut h = forgetful();
     h.state.set_desktop_count(2);
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let question = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     let other = h.map_toplevel(&mut c, "test.other", 500, 400);
     h.state.move_to_desktop(&[editor.id], 1);
@@ -2889,8 +2814,7 @@ fn an_x11_window_picked_from_outside_hands_the_keyboard_to_its_question() {
     let owner = h.x11_id(writer);
     let question = h.map_x11_owned_set(&x, "writer", (200, 100), owner, ("_NET_WM_DESKTOP", &[0]));
     h.state.focus_window(question);
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "test.other", 500, 400);
+    let (_c, other) = h.client("test.other", 500, 400);
     for (how, pick) in PICKS {
         h.state.focus_window(other.id);
         pick(&mut h, writer);
@@ -2916,20 +2840,16 @@ fn an_x11_window_picked_from_outside_hands_the_keyboard_to_its_question() {
 #[test]
 fn a_pick_of_the_window_whose_own_box_has_the_keyboard_leads_back_to_the_window() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
     h.map_toplevel(&mut c, "test.other", 500, 400);
     let ways: [(&str, Pick); 2] = [
         ("Alt+Tab round to its own entry", |h, _| {
-            const ALT: u32 = 56;
-            const TAB: u32 = 15;
-            h.key(ALT, true);
+            h.key(KEY_LEFTALT, true);
             for _ in 0..2 {
-                h.key(TAB, true);
-                h.key(TAB, false);
+                h.tap_key(KEY_TAB);
             }
-            h.key(ALT, false);
+            h.key(KEY_LEFTALT, false);
         }),
         ("Enter on its task button", enter_on_task_button),
     ];
@@ -2965,9 +2885,7 @@ fn enter_on_a_task_button_goes_back_and_forth_between_a_window_and_its_newest_bo
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = pinned;
         config.taskbar.buttons = TaskbarButtons::Combine;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         if group {
             h.map_toplevel(&mut c, "test.app", 300, 200);
         }
@@ -2987,8 +2905,7 @@ fn enter_on_a_task_button_goes_back_and_forth_between_a_window_and_its_newest_bo
 #[test]
 fn enter_on_a_task_button_reaches_a_box_that_never_had_the_keyboard_past_one_that_cannot() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, editor) = h.client("test.app", 400, 300);
     let mut b = h.connect_as(i32::MAX - 816);
     let other = h.map_toplevel(&mut b, "test.other", 300, 200);
     h.state.focus_window(other.id);
@@ -3011,10 +2928,8 @@ fn enter_on_a_task_button_reaches_a_box_that_never_had_the_keyboard_past_one_tha
 #[test]
 fn a_tab_picked_from_outside_hands_the_keyboard_to_its_question() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let one = h.map_toplevel(&mut c, "test.one", 400, 300);
-    let mut b = h.connect();
-    let two = h.map_toplevel(&mut b, "test.two", 400, 300);
+    let (mut c, one) = h.client("test.one", 400, 300);
+    let (mut b, two) = h.client("test.two", 400, 300);
     h.state.join_tabs(two.id, one.id, usize::MAX, false);
     let ask_two = h.map_dialog(&mut b, "test.two", Some(two), "", (200, 100));
     h.state.select_tab(one.id);
@@ -3055,8 +2970,7 @@ fn a_tab_picked_from_outside_hands_the_keyboard_to_its_question() {
 #[test]
 fn a_modal_box_mapped_beside_a_modal_dialog_comes_up_over_it_with_the_keyboard() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, paint) = h.client("test.app", 400, 300);
     let save_as = h.map_modal(&mut c, "test.app", paint, (300, 200));
     let replace = h.map_modal(&mut c, "test.app", paint, (120, 60));
     assert_eq!(h.state.focused, Some(replace.id), "the box takes the keyboard");
@@ -3074,8 +2988,7 @@ fn a_modal_box_mapped_beside_a_modal_dialog_comes_up_over_it_with_the_keyboard()
 #[test]
 fn a_modal_dialog_shown_again_comes_up_over_a_sibling_mapped_while_it_was_hidden() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, paint) = h.client("test.app", 400, 300);
     let save_as = h.map_modal(&mut c, "test.app", paint, (300, 200));
     unmap_self(&mut h, &mut c, save_as);
     let attributes = h.map_modal(&mut c, "test.app", paint, (200, 150));
@@ -3090,8 +3003,7 @@ fn a_modal_dialog_shown_again_comes_up_over_a_sibling_mapped_while_it_was_hidden
 #[test]
 fn a_modal_box_whose_role_was_made_before_its_sibling_comes_up_over_it_when_mapped_after() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, paint) = h.client("test.app", 400, 300);
     let mut save_as = None;
     let replace = h.map_toplevel_after(&mut c, "test.app", 120, 60, |hs, c, t| {
         use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
@@ -3113,8 +3025,7 @@ fn a_modal_box_whose_role_was_made_before_its_sibling_comes_up_over_it_when_mapp
 #[test]
 fn a_modal_dialog_remapped_over_a_sibling_brings_its_own_box_up_over_both() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, main) = h.client("test.app", 400, 300);
     let options = h.map_modal(&mut c, "test.app", main, (300, 200));
     let confirm = h.map_modal(&mut c, "test.app", options, (120, 60));
     unmap_self(&mut h, &mut c, options);
@@ -3173,8 +3084,7 @@ fn answerable(
 #[test]
 fn a_consent_prompt_keeps_the_keyboard_over_a_modal_box_its_app_maps_after_it() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, app) = h.client("test.app", 400, 300);
     let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt = map_consent_over(&mut h, &mut p, app);
     assert!(h.state.win(prompt.id).is_some_and(|w| w.consent));
@@ -3186,8 +3096,7 @@ fn a_consent_prompt_keeps_the_keyboard_over_a_modal_box_its_app_maps_after_it() 
 #[test]
 fn a_consent_prompt_takes_the_keyboard_from_its_apps_modal_box() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, app) = h.client("test.app", 400, 300);
     let properties = h.map_modal(&mut c, "test.app", app, (120, 60));
     assert_eq!(h.state.focused, Some(properties.id));
     let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
@@ -3198,8 +3107,7 @@ fn a_consent_prompt_takes_the_keyboard_from_its_apps_modal_box() {
 #[test]
 fn two_consent_prompts_of_one_app_keep_their_boxes_and_the_app_leads_to_the_older() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, app) = h.client("test.app", 400, 300);
     let mut p1 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt1 = map_consent_over(&mut h, &mut p1, app);
     let box1 = h.map_modal(&mut p1, "test.prompter", prompt1, (120, 60));
@@ -3217,8 +3125,7 @@ fn two_consent_prompts_of_one_app_keep_their_boxes_and_the_app_leads_to_the_olde
 #[test]
 fn a_file_dialog_keeps_the_keyboard_from_a_consent_prompt_of_the_same_app() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (_c, app) = h.client("test.app", 400, 300);
     let mut p1 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let chooser = h.map_modal_of(&mut p1, "test.app", None, (300, 200));
     let owner = h.state.win(app.id).unwrap().wl_surface().clone();
@@ -3243,8 +3150,7 @@ fn a_file_dialog_keeps_the_keyboard_from_a_consent_prompt_of_the_same_app() {
 #[test]
 fn a_focused_modal_box_stacks_over_an_on_top_window_until_the_focus_leaves() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let pinned = h.map_toplevel(&mut c, "test.pinned", 500, 400);
+    let (mut c, pinned) = h.client("test.pinned", 500, 400);
     h.state.set_on_top(pinned.id, true);
     let notes = h.map_toplevel(&mut c, "test.app", 400, 300);
     let font = h.map_modal(&mut c, "test.app", notes, (300, 200));
@@ -3288,8 +3194,7 @@ fn a_box_answering_end_task_stacks_over_an_on_top_task_manager_while_it_has_the_
 #[test]
 fn an_x11_popup_stays_over_the_focused_modal_box_it_belongs_to() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let pinned = h.map_toplevel(&mut c, "test.pinned", 500, 400);
+    let (mut c, pinned) = h.client("test.pinned", 500, 400);
     h.state.set_on_top(pinned.id, true);
     let main = h.map_toplevel(&mut c, "test.app", 400, 300);
     let dialog = h.map_modal(&mut c, "test.app", main, (300, 200));
@@ -3308,11 +3213,9 @@ fn an_x11_popup_stays_over_the_focused_modal_box_it_belongs_to() {
 #[test]
 fn another_programs_popup_stays_under_a_focused_on_top_window() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let pinned = h.map_toplevel(&mut c, "test.pinned", 500, 400);
+    let (_c, pinned) = h.client("test.pinned", 500, 400);
     h.state.set_on_top(pinned.id, true);
-    let mut game = h.connect();
-    let splash = h.map_toplevel(&mut game, "test.game", 1024, 768);
+    let (_game, splash) = h.client("test.game", 1024, 768);
     if let Some(w) = h.state.win_mut(splash.id) {
         w.override_redirect = true;
     }
@@ -3330,8 +3233,7 @@ fn another_programs_popup_stays_under_a_focused_on_top_window() {
 #[test]
 fn a_lifted_modal_box_drops_back_when_a_layer_surface_keeps_the_keyboard() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let pinned = h.map_toplevel(&mut c, "test.pinned", 500, 400);
+    let (mut c, pinned) = h.client("test.pinned", 500, 400);
     h.state.set_on_top(pinned.id, true);
     let main = h.map_toplevel(&mut c, "test.app", 400, 300);
     let dialog = h.map_modal(&mut c, "test.app", main, (300, 200));
@@ -3350,8 +3252,7 @@ fn a_lifted_modal_box_drops_back_when_a_layer_surface_keeps_the_keyboard() {
 #[test]
 fn closing_a_modal_box_gives_the_keyboard_to_its_parent() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let sibling = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let failed = h.map_modal(&mut c, "test.app", folder, (120, 60));
     let other = h.map_toplevel(&mut c, "test.other", 100, 80);
@@ -3383,8 +3284,7 @@ fn closing_a_modal_box_gives_the_keyboard_to_its_parent() {
 #[test]
 fn focusing_an_owned_window_of_a_program_behind_another_brings_its_owner_up_next_in_line() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, paint) = h.client("test.app", 400, 300);
     let recovered = h.map_modal(&mut c, "test.app", paint, (120, 60));
     let notepad = h.map_toplevel(&mut c, "test.other", 100, 80);
     h.state.move_to(notepad.id, 900, 650);
@@ -3411,8 +3311,7 @@ fn focusing_an_owned_window_of_a_program_behind_another_brings_its_owner_up_next
 fn a_family_alt_tab_hides_for_the_desktop_takes_the_keyboard_off_its_box() {
     let mut h = forgetful();
     h.state.config.switcher.desktop = true;
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let advanced = h.map_modal(&mut c, "test.app", sheet, (120, 60));
     let keyboard = |h: &crate::harness::Harness| {
@@ -3432,8 +3331,7 @@ fn a_family_alt_tab_hides_for_the_desktop_takes_the_keyboard_off_its_box() {
 #[test]
 fn a_task_button_whose_box_has_the_keyboard_minimizes_the_family_and_brings_it_back_to_the_box() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    let (mut c, other) = h.client("test.other", 300, 200);
     let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
     let sheet = h.map_dialog(&mut c, "test.app", Some(folder), "", (300, 200));
     let advanced = h.map_modal(&mut c, "test.app", sheet, (120, 60));
@@ -3487,8 +3385,7 @@ fn set_parent(
 fn a_modal_box_given_a_parent_over_the_focused_window_comes_up_with_the_keyboard() {
     for box_first in [true, false] {
         let mut h = forgetful();
-        let mut c = h.connect();
-        let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+        let (mut c, other) = h.client("test.other", 300, 200);
         let (main, b) = if box_first {
             let b = map_loose_modal(&mut h, &mut c);
             (h.map_toplevel(&mut c, "test.app", 400, 300), b)
@@ -3513,8 +3410,7 @@ fn a_modal_box_given_a_parent_over_the_focused_window_comes_up_with_the_keyboard
 #[test]
 fn a_sheet_given_a_parent_brings_the_box_over_it_up_over_the_new_owner() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let queue = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, queue) = h.client("test.app", 300, 200);
     let sheet = h.map_dialog(&mut c, "test.app", Some(queue), "", (250, 150));
     let test_page = h.map_modal(&mut c, "test.app", sheet, (120, 60));
     let main = h.map_toplevel(&mut c, "test.app", 400, 300);
@@ -3534,8 +3430,7 @@ fn a_sheet_given_a_parent_brings_the_box_over_it_up_over_the_new_owner() {
 fn two_windows_given_one_owner_in_turn_stand_over_it_in_the_order_they_opened() {
     for behind in [false, true] {
         let mut h = forgetful();
-        let mut c = h.connect();
-        let queue = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, queue) = h.client("test.app", 300, 200);
         let sheet = h.map_dialog(&mut c, "test.app", None, "", (250, 150));
         let main = h.map_toplevel(&mut c, "test.app", 400, 300);
         let other = behind.then(|| h.map_toplevel(&mut c, "test.other", 300, 200));
@@ -3571,8 +3466,7 @@ fn a_parent_set_behind_another_program_stacks_the_family_in_its_place() {
 #[test]
 fn a_parent_set_leaves_a_progress_box_over_the_modal_box_beside_it() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let loose = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, loose) = h.client("test.app", 300, 200);
     let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
     let progress = h.map_dialog(&mut c, "test.app", Some(folder), PROMPT_TAG, (300, 200));
     let failed = h.map_modal(&mut c, "test.app", folder, (120, 60));
@@ -3626,8 +3520,7 @@ fn stale_frames(h: &mut crate::harness::Harness, ws: &[WindowId]) -> Vec<WindowI
 #[test]
 fn a_progress_box_that_had_the_keyboard_draws_inactive_once_its_family_comes_back_to_the_box() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let folder = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, folder) = h.client("test.app", 400, 300);
     let progress = h.map_dialog(&mut c, "test.app", Some(folder), PROMPT_TAG, (300, 200));
     let failed = h.map_modal(&mut c, "test.app", folder, (120, 60));
     click_in(&mut h, progress.id);
@@ -3665,8 +3558,7 @@ fn inside(r: Rect, area: Rect) -> bool {
 #[test]
 fn a_dialog_maps_over_its_owner_on_the_owners_output_with_the_pointer_on_the_other() {
     let (mut h, one, two) = two_screens();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, main) = h.client("test.app", 400, 300);
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(main.id, b.x + 600, b.y + 500);
     let a = h.state.layout_box(Some(&one));
@@ -3678,8 +3570,7 @@ fn a_dialog_maps_over_its_owner_on_the_owners_output_with_the_pointer_on_the_oth
 #[test]
 fn a_box_over_a_dialog_maps_over_the_dialog_inside_the_owners_output() {
     let (mut h, one, two) = two_screens();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, main) = h.client("test.app", 400, 300);
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(main.id, b.x - 100, b.y + 200);
     let a = h.state.layout_box(Some(&one));
@@ -3698,8 +3589,7 @@ fn a_box_over_a_dialog_maps_over_the_dialog_inside_the_owners_output() {
 #[test]
 fn a_window_without_an_owner_opens_on_the_pointers_output() {
     let (mut h, _, two) = two_screens();
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, _) = h.client("test.app", 400, 300);
     let area = h.state.usable_area(Some(&two));
     h.pointer_to(f64::from(area.x + 10), f64::from(area.y + 10));
     let w = h.map_toplevel(&mut c, "test.other", 300, 200);
@@ -3760,10 +3650,7 @@ fn an_ask_with_bounds_caps_an_xdg_clients_limits_and_keeps_an_x11_windows() {
 
 #[test]
 fn the_lock_suspends_every_window_until_unlock_and_asks_no_new_size() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     let b = h.map_toplevel(&mut c, "b", 400, 300);
     h.roundtrip(&mut c);
     let asked = |c: &crate::harness::TestClient| [a, b].map(|t| c.side.shells[t.shell].asked());
@@ -3780,10 +3667,7 @@ fn the_lock_suspends_every_window_until_unlock_and_asks_no_new_size() {
 
 #[test]
 fn a_window_minimized_under_the_lock_stays_suspended_after_unlock() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     h.state.set_minimized(a.id, true);
     crate::lockview::lock(&mut h.state);
@@ -3797,10 +3681,7 @@ fn a_window_minimized_under_the_lock_stays_suspended_after_unlock() {
 
 #[test]
 fn a_window_on_another_desktop_is_suspended_until_it_shows() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     h.state.set_desktop_count(2);
     h.state.move_to_desktop(&[a.id], 1);
@@ -3825,8 +3706,7 @@ fn a_window_on_another_desktop_is_suspended_until_it_shows() {
 fn a_window_is_suspended_while_nobody_can_see_a_screen() {
     let mut h = crate::harness::Harness::new();
     let outs = ["TEST-1", "TEST-2"].map(|name| h.output(name, 1024, 768));
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, t) = h.client("app", 300, 200);
     let mut suspended = |h: &mut crate::harness::Harness, lit: [bool; 2]| {
         h.state.test_power = outs.iter().cloned().zip(lit).collect();
         h.roundtrip(&mut c);
@@ -3843,10 +3723,7 @@ fn a_window_is_suspended_while_nobody_can_see_a_screen() {
 
 #[test]
 fn a_recheck_with_nothing_changed_sends_no_configure() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 300, 200);
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     h.state.set_minimized(a.id, true);
     h.roundtrip(&mut c);
@@ -3859,10 +3736,7 @@ fn a_recheck_with_nothing_changed_sends_no_configure() {
 
 #[test]
 fn every_maximize_request_gets_one_configure() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "dialog", Some(owner), "", (200, 100));
     for (t, maximizes) in [(dialog, false), (owner, true), (owner, true)] {
         let before = c.side.shells[t.shell].configures;
@@ -3875,10 +3749,7 @@ fn every_maximize_request_gets_one_configure() {
 
 #[test]
 fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let (mut h, mut c, other) = crate::harness::Harness::new().screen_and_window("other", 300, 200);
     let owner = h.map_toplevel(&mut c, "owner", 300, 200);
     let dialog = h.map_toplevel(&mut c, "dialog", 200, 100);
     h.state.set_desktop_count(2);
@@ -3898,10 +3769,7 @@ fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
 
 #[test]
 fn a_dialog_of_a_minimized_owner_hides_and_suspends_with_it() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
     h.state.set_minimized(owner.id, true);
     h.roundtrip(&mut c);
@@ -3916,10 +3784,7 @@ fn a_dialog_of_a_minimized_owner_hides_and_suspends_with_it() {
 
 #[test]
 fn a_dialog_mapping_over_a_minimized_owner_waits_hidden_while_the_owner_asks_for_attention() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let (mut h, mut c, other) = crate::harness::Harness::new().screen_and_window("other", 300, 200);
     let owner = h.map_toplevel(&mut c, "owner", 300, 200);
     h.state.set_minimized(owner.id, true);
     h.roundtrip(&mut c);
@@ -3938,10 +3803,7 @@ fn a_dialog_mapping_over_a_minimized_owner_waits_hidden_while_the_owner_asks_for
 
 #[test]
 fn focusing_a_dialog_of_a_minimized_owner_restores_the_owner() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
     h.state.set_minimized(owner.id, true);
     h.state.focus_window(dialog.id);
@@ -3954,10 +3816,7 @@ fn focusing_a_dialog_of_a_minimized_owner_restores_the_owner() {
 
 #[test]
 fn a_dialog_mapping_with_a_trusted_activation_brings_its_minimized_owner_up() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     h.state.set_minimized(owner.id, true);
     h.roundtrip(&mut c);
     let dialog = h.map_toplevel_after(&mut c, "owner", 200, 100, |hs, c, t| {
@@ -3977,10 +3836,7 @@ fn a_dialog_mapping_with_a_trusted_activation_brings_its_minimized_owner_up() {
 
 #[test]
 fn a_dialog_of_a_minimized_owner_shows_once_the_owner_is_destroyed() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
     h.state.set_minimized(owner.id, true);
     h.roundtrip(&mut c);
@@ -3992,10 +3848,7 @@ fn a_dialog_of_a_minimized_owner_shows_once_the_owner_is_destroyed() {
 
 #[test]
 fn a_dialog_of_a_minimized_owner_shows_once_the_owner_unmaps() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
     h.state.set_minimized(owner.id, true);
     h.roundtrip(&mut c);
@@ -4006,10 +3859,7 @@ fn a_dialog_of_a_minimized_owner_shows_once_the_owner_unmaps() {
 
 #[test]
 fn focusing_a_dialog_restores_its_owner_without_its_attention() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let (mut h, mut c, owner) = crate::harness::Harness::new().screen_and_window("owner", 300, 200);
     let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
     h.state.set_minimized(owner.id, true);
     h.state.ask_attention(owner.id);
@@ -4020,10 +3870,7 @@ fn focusing_a_dialog_restores_its_owner_without_its_attention() {
 
 #[test]
 fn a_focused_window_given_a_minimized_owner_hides_with_it() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let (mut h, mut c, other) = crate::harness::Harness::new().screen_and_window("other", 300, 200);
     let owner = h.map_toplevel(&mut c, "owner", 300, 200);
     let dialog = h.map_toplevel(&mut c, "dialog", 200, 100);
     h.state.set_minimized(owner.id, true);
@@ -4056,8 +3903,7 @@ fn frame_after_switching_frames(
 #[test]
 fn a_maximized_frame_switch_keeps_the_usable_area() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     let asked = c.side.shells[t.shell].asked();
@@ -4071,8 +3917,7 @@ fn a_maximized_frame_switch_keeps_the_usable_area() {
 #[test]
 fn a_half_snapped_frame_switch_keeps_its_zone() {
     let mut h = forgetful();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let area = h.state.usable_area_for_window(t.id);
     let half = crate::raster::Rect::new(area.x, area.y, area.width / 2, area.height);
     h.state.snap_to_zone(t.id, half);
@@ -4152,9 +3997,7 @@ fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
     let mut config = crate::config::Config::default();
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
     let ws = [0; 3].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
     let other = h.map_toplevel(&mut c, "test.other", 300, 200);
     for w in ws {
@@ -4184,10 +4027,7 @@ fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
 #[test]
 fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
     use reprisebus::tray::WindowAct;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
     let b = h.map_toplevel(&mut c, "test.b", 500, 300);
     h.state.join_tabs(b.id, a.id, usize::MAX, false);
     h.state.select_tab(a.id);
@@ -4208,10 +4048,8 @@ fn a_hidden_tab_closed_on_the_strip_comes_up_when_its_save_box_maps() {
     use crate::harness::LEFT;
     use crate::input::BTN_MIDDLE;
     for (button, on_close_box) in [(LEFT, true), (BTN_MIDDLE, false)] {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
         let b = h.map_toplevel(&mut c, "test.b", 500, 300);
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.state.select_tab(a.id);
@@ -4342,7 +4180,6 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
     use reprisebus::tray::WindowAct;
     use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server as wlr;
     use wlr::zwlr_foreign_toplevel_handle_v1::Request;
-    const KEY_A: u32 = 30;
     type Way = (&'static str, fn(&mut crate::compositor::State, super::WindowId));
     let ways: [Way; 3] = [
         ("Close", |s, w| assert!(s.task_window(w.raw(), WindowAct::Close, None))),
@@ -4350,17 +4187,14 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
         ("a taskbar's Close", |s, w| s.wlr_toplevel_request(w, Request::Close)),
     ];
     for (way, close) in ways {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
         let b = h.map_toplevel(&mut c, "test.b", 500, 300);
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.state.select_tab(a.id);
         h.roundtrip(&mut c);
         let typed = |h: &mut crate::harness::Harness| {
-            h.key(KEY_A, true);
-            h.key(KEY_A, false);
+            h.tap_key(KEY_A);
         };
         typed(&mut h);
         close(&mut h.state, b.id);
@@ -4377,11 +4211,7 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
 #[test]
 fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
     use reprisebus::tray::WindowAct;
-    const KEY_A: u32 = 30;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
     let b = h.map_toplevel(&mut c, "test.b", 500, 300);
     h.state.join_tabs(b.id, a.id, usize::MAX, false);
     h.state.select_tab(a.id);
@@ -4389,8 +4219,7 @@ fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
     assert_eq!(h.state.focused, Some(a.id));
     assert!(h.state.task_window(b.id.raw(), WindowAct::Close, None));
     h.roundtrip(&mut c);
-    h.key(KEY_A, true);
-    h.key(KEY_A, false);
+    h.tap_key(KEY_A);
     let save = h.map_modal(&mut c, "test.b", b, (200, 100));
     assert_eq!(h.state.focused, Some(a.id), "the tab typed in keeps the keyboard");
     assert!(!h.state.win(a.id).expect("the tab").tab_hidden, "and stays shown");
@@ -4418,9 +4247,7 @@ fn close_group_of_minimized<const N: usize>()
     let mut config = crate::config::Config::default();
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
     let ws = [0; N].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
     let other = h.map_toplevel(&mut c, "test.other", 300, 200);
     for w in ws {
@@ -4510,8 +4337,7 @@ fn the_save_box_of_a_minimized_window_on_another_desktop_brings_it_up_there() {
 fn a_window_mapping_taller_than_the_work_area_is_asked_to_fit_it_and_keeps_its_width() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 868, 1300);
+    let (mut c, t) = h.client("test.app", 868, 1300);
     h.roundtrip(&mut c);
     let area = h.state.usable_area(Some(&out));
     let win = h.state.win(t.id).expect("window");
@@ -4771,10 +4597,8 @@ fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_no
     use smithay::wayland::compositor::with_states;
     use std::sync::Arc;
     struct Marker(#[allow(dead_code)] Arc<()>);
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut h, mut c, main) =
+        crate::harness::Harness::new().screen_and_window("test.app", 400, 300);
     let modal = h.map_modal(&mut c, "test.app", main, (300, 200));
     let marker = Arc::new(());
     let freed = Arc::downgrade(&marker);
@@ -4789,9 +4613,8 @@ fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_no
 
 /// A 300x200 window under Glass with a 30-row blur band.
 fn band_window() -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
-    let mut h = crate::harness::Harness::with_config(glass_config("glass"));
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_config(glass_config("glass")).screen_and_client();
     let w = h.map_toplevel(&mut c, "test.app", 300, 200).id;
     h.state.win_mut(w).unwrap().blur = vec![Rect::new(0, 0, 300, 30)];
     h.state.redraw_frame(w);
@@ -4875,8 +4698,7 @@ fn an_x11_window_that_asks_to_start_minimized_does_unless_a_rule_names_a_state()
     const ICONIC: Option<u32> = Some(3);
     for (rule, minimized) in [("", true), ("state = \"normal\"", false)] {
         let rules = format!("[[window_rules]]\napp_id = \"iconic\"\n{rule}\n");
-        let config = crate::config::Config::parse(&rules).expect("config");
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(&rules);
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
         let front = h.map_x11(&x, "front", 300, 200);

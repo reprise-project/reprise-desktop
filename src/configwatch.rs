@@ -859,9 +859,7 @@ mod tests {
     /// A save by rename leaves the path missing for a moment, so a read then is silent.
     #[test]
     fn only_a_file_that_stays_unreadable_gets_a_notice() {
-        let dir = crate::harness::scratch().join("configwatch-unreadable");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("configwatch-unreadable");
         let path = dir.join("config.toml");
         std::fs::write(&path, "terminal = \"foot\"\n").unwrap();
         std::fs::rename(&path, dir.join("config.toml~")).unwrap();
@@ -974,8 +972,7 @@ mod tests {
 
     #[test]
     fn a_save_through_a_symlinked_config_is_seen() {
-        let root = std::env::temp_dir().join(format!("reprise-configwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::harness::scratch_dir("configwatch");
         for d in ["conf", "dotfiles", "other"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
@@ -1005,8 +1002,6 @@ mod tests {
         w.sync(&wants(&link));
         repriseconf::write_atomic(&link, "").unwrap();
         assert!(w.drain(), "a save through a link to a file beside it: reload");
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1257,8 +1257,7 @@ mod tests {
     fn a_bluetooth_device_s_prompt_takes_focus_and_its_other_windows_do_not() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        let (_c, editor) = h.client("editor", 400, 300);
         h.state.focus_window(editor.id);
         let mut bt = h.connect_as(TEST_BLUETOOTH_PID);
         h.map_titled(&mut bt, "reprise.bluetooth", "Bluetooth Devices", (300, 200));
@@ -1291,8 +1290,7 @@ mod tests {
     fn the_keyring_prompt_takes_focus_only_through_an_armed_grant_from_the_network_program() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        let (_c, editor) = h.client("editor", 400, 300);
         let mut net = h.connect_as(TEST_NETWORK_PID);
         h.state.focus_window(editor.id);
         let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
@@ -1435,8 +1433,7 @@ mod tests {
     fn a_withdrawn_keyring_prompt_that_mapped_without_the_keyboard_closes() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        let (_c, editor) = h.client("editor", 400, 300);
         h.state.focus_window(editor.id);
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let serial = arm(&mut h);
@@ -1453,8 +1450,7 @@ mod tests {
     fn keys_after_a_focused_keyring_prompt_closes_go_nowhere() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let terminal = h.map_toplevel(&mut c, "terminal", 400, 300);
+        let (mut c, terminal) = h.client("terminal", 400, 300);
         let other = h.map_toplevel(&mut c, "editor", 400, 300);
         h.state.focus_window(terminal.id);
         h.state.focus_window(other.id);
@@ -1536,10 +1532,8 @@ mod tests {
         h: &mut crate::harness::Harness,
     ) -> (WindowId, [crate::harness::TestClient; 2]) {
         h.output("o", 800, 600);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
-        h.key(30, true);
-        h.key(30, false);
+        let (c, editor) = h.client("editor", 400, 300);
+        h.tap_key(30);
         assert_eq!(h.state.focused, Some(editor.id));
         (editor.id, [c, h.connect_as(TEST_LISTED_PROMPT_PID)])
     }
@@ -1551,8 +1545,7 @@ mod tests {
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         crate::activation::tests::hide(&mut h, &mut kio, login);
         assert_eq!(h.state.focused, Some(editor), "the keyboard falls");
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.roundtrip(&mut c);
         h.resize_self(&mut kio, login, 300, 200);
         assert_eq!(h.state.focused, Some(login.id), "it takes the keyboard back");
@@ -1602,14 +1595,12 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let (_, [_c, mut kio]) = typed_into_editor(&mut h);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.roundtrip(&mut kio);
         assert_eq!(kio.side.keys, [], "a key 0.1 s in reaches nothing");
         let arm = h.state.keyring_grant.arm_of(login.id).unwrap();
         arm.focused(Instant::now() - CONSENT_ARM);
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.roundtrip(&mut kio);
         assert_eq!(kio.side.keys, [(30, true), (30, false)], "a key after the arm types");
     }
@@ -1641,8 +1632,7 @@ mod tests {
         h.output("o", 800, 600);
         let mut net = h.connect_as(TEST_NETWORK_PID);
         h.map_toplevel(&mut net, "reprise.network", 600, 440);
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.state.keyring_grant.arm(Instant::now());
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);

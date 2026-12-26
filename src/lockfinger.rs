@@ -685,8 +685,7 @@ pub(crate) mod tests {
 
     #[test]
     fn dropping_interrupts_the_child_without_waiting_and_reap_ended_reaps_it() {
-        let dir = std::env::temp_dir().join(format!("reprise-finger-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("finger");
         let (mark, go) = (dir.join("released"), dir.join("go"));
         let mut c = sh(&format!(
             "trap 'while [ ! -e {go} ]; do sleep 0.01; done; echo released > {mark}; exit 0' INT; \
@@ -707,7 +706,6 @@ pub(crate) mod tests {
             // SAFETY: signal 0 only checks that the pid exists.
             unsafe { libc::kill(pid, 0) == -1 }
         });
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

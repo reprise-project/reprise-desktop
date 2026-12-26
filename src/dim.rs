@@ -177,10 +177,7 @@ mod tests {
 
     #[test]
     fn every_window_but_the_focused_family_takes_the_shade() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "a", 200, 100);
+        let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("a", 200, 100);
         let b = h.map_toplevel(&mut c, "b", 300, 150);
         let d = h.map_dialog(&mut c, "b", Some(b), "", (120, 80));
         h.state.focus_window(a.id);

@@ -425,12 +425,8 @@ mod tests {
     }
 
     fn two_windows() -> (Harness, TestClient, Toplevel, TestClient, Toplevel) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut app = h.connect();
-        let main = h.map_toplevel(&mut app, "test.app", 400, 300);
-        let mut portal = h.connect();
-        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+        let (mut h, app, main) = Harness::new().screen_and_window("test.app", 400, 300);
+        let (portal, dialog) = h.client("test.portal", 200, 150);
         (h, app, main, portal, dialog)
     }
 

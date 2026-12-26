@@ -1599,8 +1599,7 @@ mod tests {
     fn a_commit_that_only_redraws_a_window_asks_with_the_box_it_drew_and_its_window() {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "video", 200, 100);
+        let (mut c, t) = h.client("video", 200, 100);
         h.settle_animations();
         let w = h.state.win(t.id).expect("the window");
         let (client, tree) = (w.surface, w.tree);
@@ -1642,8 +1641,7 @@ mod tests {
         }
         let mut h = Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut c, t) = h.client("printer", 200, 100);
         h.settle_animations();
         let windows = h.state.layers.windows;
         assert!(asks(&mut h, &mut c, t));
@@ -1665,8 +1663,7 @@ mod tests {
                 .unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let video = h.map_toplevel(&mut c, "video", 200, 100);
+        let (mut c, video) = h.client("video", 200, 100);
         let cover = h.map_toplevel(&mut c, "cover", 400, 300);
         h.draw_opaque(&mut c, cover, 0xff00_0000);
         h.state.move_to(cover.id, 100, 100);
@@ -1699,10 +1696,7 @@ mod tests {
             h.draw_self(c, t, 0xff40_4040);
             !crate::backend::take_asks().is_empty()
         }
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("printer", 200, 100);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
@@ -1723,10 +1717,8 @@ mod tests {
 
     #[test]
     fn a_subsurface_destroyed_without_a_commit_asks_a_frame() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "player", 200, 100);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("player", 200, 100);
         let (_, sub) = h.map_subsurface(&mut c, t, (10, 10), (50, 50), 0xff00_ff00);
         crate::backend::take_asked_outputs();
         h.roundtrip(&mut c);
@@ -1739,10 +1731,8 @@ mod tests {
     #[test]
     fn a_synchronized_subsurface_that_shrinks_asks_with_all_it_covered() {
         use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "player", 200, 100);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("player", 200, 100);
         let parent = c.side.shells[t.shell].surface.clone();
         let part = h.bare_client_surface(&mut c);
         let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
@@ -1768,10 +1758,7 @@ mod tests {
     #[test]
     fn a_commit_that_only_changes_the_alpha_multiplier_asks_a_frame() {
         use crate::harness::Harness;
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("printer", 200, 100);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
@@ -1800,9 +1787,7 @@ mod tests {
 
     #[test]
     fn a_commit_on_a_surface_with_no_role_asks_for_no_frame() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let surface = h.bare_client_surface(&mut c);
         crate::backend::take_asks();
         surface.commit();
@@ -1818,8 +1803,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let out = h.output("TEST-1", 1024, 768);
         out.change_current_state(None, Some(Transform::_90), Some(Scale::Integer(2)), None);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "app", 300, 200);
+        let (mut c, _) = h.client("app", 300, 200);
         h.show_frames();
         h.roundtrip(&mut c);
         assert_eq!(c.side.preferred_scales, [2]);
@@ -1833,14 +1817,12 @@ mod tests {
         let out = h.output("TEST-1", 1024, 768);
         // Its `Debug` form is the only way to read the surfaces an output holds as entered.
         let entered = || format!("{out:?}").matches("wl_surface@").count();
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "stays", 300, 200);
+        let (_c, _) = h.client("stays", 300, 200);
         h.show_frames();
         h.dispatch();
         let before = entered();
         for exits in [false, true] {
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "goes", 300, 200);
+            let (mut c, t) = h.client("goes", 300, 200);
             h.map_subsurface(&mut c, t, (10, 10), (50, 50), 0xff00_ff00);
             h.show_frames();
             h.dispatch();

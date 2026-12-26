@@ -14,7 +14,7 @@ struct Rest {
 
 impl Rest {
     fn new(config: &str) -> Rest {
-        let mut h = Harness::with_config(crate::config::Config::parse(config).expect("config"));
+        let mut h = Harness::with_toml(config);
         h.output("TEST-1", 1024, 768);
         let (mut ca, mut cb) = (h.connect(), h.connect());
         let b = h.map_toplevel(&mut cb, "b", 600, 400);
