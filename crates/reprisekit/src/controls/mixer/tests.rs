@@ -765,7 +765,7 @@ fn a_readers_click_picks_each_row_of_an_open_output_combo() {
 }
 
 fn glass_themes() -> [(&'static str, Theme); 2] {
-    let dark = crate::pins::glass(crate::glass::Mode::Dark);
+    let dark = crate::glass::in_mode(crate::glass::Mode::Dark);
     [("light", theme_for(Interface::Glass)), ("dark", crate::interfaces::glass(&dark))]
 }
 

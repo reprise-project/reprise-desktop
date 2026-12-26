@@ -1399,7 +1399,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     let r = Rect::new(0, 0, 300, 120);
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let theme = crate::pins::glass_theme(mode);
+        let theme = crate::interfaces::glass_theme(mode);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let lay = layout(&lv, r, &p.look.controls_at_100());
@@ -2024,7 +2024,7 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
         (crate::glass::Mode::Light, None),
         (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let theme = crate::pins::glass_theme(mode);
+        let theme = crate::interfaces::glass_theme(mode);
         let lay = layout(&lv, r, &theme.look.controls_at_100());
         lv.select(Some(0), &lay);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {

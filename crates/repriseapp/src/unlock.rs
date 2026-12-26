@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn under_glass_the_buttons_sit_on_a_band() {
         use reprisekit::glass::Mode;
-        let dark = reprisekit::pins::glass(Mode::Dark);
+        let dark = reprisekit::glass::in_mode(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
             ("glass dark", reprisekit::interfaces::glass(&dark)),

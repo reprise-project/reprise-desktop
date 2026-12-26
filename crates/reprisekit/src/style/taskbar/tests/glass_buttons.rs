@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
-    let theme = crate::pins::glass_theme(crate::glass::Mode::Dark);
+    let theme = crate::interfaces::glass_theme(crate::glass::Mode::Dark);
     let glyph = icon::chrome_fallback(&theme, 16);
     assert_eq!(glyph.get(8, 10) & 0xFF_FFFF, 0xFF_FFFF, "the white body");
     assert_eq!(glyph.get(1, 8) & 0xFF_FFFF, 0xEF_EEEF, "the EFEEEF frame");

@@ -1,7 +1,5 @@
 //! Pinned image hashes in `tests/pins/<name>.txt`, drawn with [`fonts`]. CONTRIBUTING.md covers
 //! blessing them, `scripts/pin-env` and `REPRISE_TEST_STRICT`.
-use crate::glass::{Mode, Settings};
-use crate::theme::Theme;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -240,15 +238,6 @@ pub fn check_list(path: &Path, found: &[(String, String)], what: &str) {
     );
 }
 
-/// Glass at its defaults in `mode`.
-pub fn glass(mode: Mode) -> Settings {
-    Settings { mode, ..Settings::default() }
-}
-
-pub fn glass_theme(mode: Mode) -> Theme {
-    crate::interfaces::glass(&glass(mode))
-}
-
 const STRAYS_KEPT: usize = 16;
 
 /// The `scripts/test-fonts.sh` directory. Panics without it, and on any glyph this thread draws,
@@ -377,7 +366,8 @@ pub fn crate_dir(compiled: &str) -> PathBuf {
 macro_rules! check_pins {
     ($name:expr, $got:expr) => {
         $crate::pins::check_file(
-            &$crate::crate_dir!().join(format!("tests/pins/{}.txt", $name)),
+            &$crate::pins::crate_dir(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("tests/pins/{}.txt", $name)),
             $got,
         )
     };

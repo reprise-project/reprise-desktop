@@ -1087,7 +1087,7 @@ mod tests {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
 
         crate::pins::fonts();
-        let dark = crate::pins::glass(crate::glass::Mode::Dark);
+        let dark = crate::glass::in_mode(crate::glass::Mode::Dark);
         let looks = [
             ("blue dark", crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true)),
             ("glass dark", crate::interfaces::glass(&dark)),

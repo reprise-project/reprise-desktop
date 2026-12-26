@@ -596,7 +596,7 @@ mod tests {
         use crate::glass::Mode;
         use crate::interface::Interface;
         use crate::interfaces::theme_for;
-        let dark = crate::pins::glass(Mode::Dark);
+        let dark = crate::glass::in_mode(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
             ("glass dark", crate::interfaces::glass(&dark)),

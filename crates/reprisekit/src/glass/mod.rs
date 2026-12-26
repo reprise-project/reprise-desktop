@@ -222,6 +222,10 @@ impl Default for Settings {
     }
 }
 
+pub fn in_mode(mode: Mode) -> Settings {
+    Settings { mode, ..Settings::default() }
+}
+
 impl Settings {
     pub fn see_through(&self) -> bool {
         self.transparency && self.contrast.is_none()
@@ -1007,7 +1011,6 @@ pub const SMALL_ORB_RISE: OrbRise = OrbRise { rise: 5, diameter: 36, reach: 13, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pins::glass;
 
     #[test]
     fn dark_greyed_text_reads_at_3_to_1_on_the_dark_face() {
@@ -1079,12 +1082,12 @@ mod tests {
 
     #[test]
     fn dark_glass_is_a_look_of_its_own() {
-        assert_eq!(style(&glass(Mode::Dark)).name, "glass-dark");
+        assert_eq!(style(&in_mode(Mode::Dark)).name, "glass-dark");
         assert_eq!(style(&Settings::default()).name, "glass");
-        assert_eq!(small_bar_style(&glass(Mode::Dark)).name, "glass-dark");
+        assert_eq!(small_bar_style(&in_mode(Mode::Dark)).name, "glass-dark");
         assert_eq!(
-            small_bar_style(&glass(Mode::Dark)).colors,
-            style(&glass(Mode::Dark)).colors,
+            small_bar_style(&in_mode(Mode::Dark)).colors,
+            style(&in_mode(Mode::Dark)).colors,
             "the small bar keeps the dark scheme"
         );
     }
@@ -1106,7 +1109,7 @@ mod tests {
 
     #[test]
     fn dark_faces_are_the_light_faces_remapped() {
-        let st = style(&glass(Mode::Dark));
+        let st = style(&in_mode(Mode::Dark));
         let cs = &st.colors;
         let face = dark::remap_color(DIALOG_FACE);
         assert_eq!(cs.button_face, face, "the dark face is EFEEEF remapped");
@@ -1263,7 +1266,7 @@ mod tests {
 
     #[test]
     fn dark_glass_remaps_every_control_part_but_the_fill_the_field_and_no_chrome() {
-        let (light, dimmed) = (style(&Settings::default()), style(&glass(Mode::Dark)));
+        let (light, dimmed) = (style(&Settings::default()), style(&in_mode(Mode::Dark)));
         let controls = controls::parts(1)
             .into_iter()
             .map(|(p, _)| p)
@@ -1314,7 +1317,7 @@ mod tests {
 
     #[test]
     fn a_dark_caption_title_is_white_over_a_tight_dark_edge() {
-        let st = style(&glass(Mode::Dark));
+        let st = style(&in_mode(Mode::Dark));
         assert_eq!(st.caption_text.color, Color::rgb(0xFF, 0xFF, 0xFF));
         assert_eq!(st.caption_text.inactive, Color::rgb(0xDE, 0xDF, 0xDF));
         let glow = st.caption_title.glow.expect("and an edge");

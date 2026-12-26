@@ -2310,7 +2310,7 @@ mod glass {
         for mode in reprisekit::glass::Mode::ALL {
             for s in [1, 2] {
                 let mut ctx = glass_ctx();
-                ctx.theme = reprisekit::pins::glass_theme(mode);
+                ctx.theme = reprisekit::interfaces::glass_theme(mode);
                 let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
                 let at = command_at(&v, 1, &ctx);
                 motion(&mut v, at, &mut ctx);

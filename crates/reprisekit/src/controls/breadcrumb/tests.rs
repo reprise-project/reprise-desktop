@@ -32,7 +32,7 @@ fn home_music() -> Breadcrumb {
 }
 
 fn cm() -> ControlMetrics {
-    crate::pins::glass_theme(crate::glass::Mode::Light)
+    crate::interfaces::glass_theme(crate::glass::Mode::Light)
         .look
         .controls_at_100()
         .grown(TextUnits::default())
@@ -392,7 +392,7 @@ fn breadcrumb_states_pin_in_glass_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let theme = crate::pins::glass_theme(mode);
+        let theme = crate::interfaces::glass_theme(mode);
         for (state, b) in states() {
             for s in [1, 2] {
                 got.push((format!("{mode:?} {state} {s}"), fnv(&drawn(&theme, &b, FIELD, s))));

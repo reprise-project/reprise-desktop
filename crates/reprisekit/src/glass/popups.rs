@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn the_glass_popup_parts_double_at_scale_2() {
         for theme in
-            [theme_for(Interface::Glass), crate::pins::glass_theme(crate::glass::Mode::Dark)]
+            [theme_for(Interface::Glass), crate::interfaces::glass_theme(crate::glass::Mode::Dark)]
         {
             let draw = |s: i32| {
                 let p = crate::look::Paint { s, ..theme.paint() };

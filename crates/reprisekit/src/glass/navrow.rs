@@ -570,7 +570,7 @@ mod tests {
     use crate::raster::Rect;
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {
-        let s = crate::pins::glass(mode);
+        let s = crate::glass::in_mode(mode);
         frame_in(&s, part, state, d)
     }
 

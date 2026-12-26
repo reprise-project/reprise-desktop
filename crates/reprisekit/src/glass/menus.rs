@@ -439,7 +439,7 @@ mod tests {
     }
 
     fn popup_theme(mode: super::Mode, scale: i32) -> Theme {
-        let theme = crate::pins::glass_theme(mode);
+        let theme = crate::interfaces::glass_theme(mode);
         theme.scaled(scale).for_start_popup()
     }
 
@@ -607,7 +607,7 @@ mod tests {
             ("no underlines", None, None, true, false, false),
             ("banded", None, Some(1), true, true, true),
         ];
-        let glass = |mode| crate::pins::glass_theme(mode);
+        let glass = |mode| crate::interfaces::glass_theme(mode);
         let mut looks = vec![("Classic".to_string(), Interface::Classic, Theme::default())];
         looks.extend(
             Variant::ALL

@@ -432,7 +432,7 @@ mod tests {
         edit.set_selection(0, 0);
         let (pen, top) = (r.x + at::TYPED_PEN, r.y + at::CARET.1);
         for mode in Mode::ALL {
-            let st = crate::glass::style(&crate::pins::glass(mode));
+            let st = crate::glass::style(&crate::glass::in_mode(mode));
             let draw = |caret| {
                 let mut c = Canvas::new(240, 32);
                 field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), true, caret, Grow::at(1));

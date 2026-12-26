@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn glass_dark_takes_its_face_for_header_bars() {
-        let cs = crate::pins::glass_theme(glass::Mode::Dark).colors;
+        let cs = crate::interfaces::glass_theme(glass::Mode::Dark).colors;
         assert!(cs.is_dark());
         let at = |n| get(&cs, Interface::Glass, n);
         assert_eq!(at("window_bg_color"), cs.button_face);
@@ -433,7 +433,7 @@ mod tests {
             looks.push((v.name().into(), interfaces::blue_theme(v).colors, Interface::Blue));
         }
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let cs = crate::pins::glass_theme(mode);
+            let cs = crate::interfaces::glass_theme(mode);
             looks.push((format!("Glass {mode:?}"), cs.colors, Interface::Glass));
         }
         looks

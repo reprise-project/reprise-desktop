@@ -153,7 +153,7 @@ mod tests {
     const H: i32 = 60;
 
     fn themes() -> [(&'static str, Theme); 4] {
-        let dark = crate::pins::glass(crate::glass::Mode::Dark);
+        let dark = crate::glass::in_mode(crate::glass::Mode::Dark);
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),

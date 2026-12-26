@@ -13,7 +13,7 @@ pub fn inks(mode: Mode) -> [Color; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pins::glass_theme;
+    use crate::interfaces::glass_theme;
 
     use crate::look::widgets::draw_workspace;
     use crate::pins::fnv;
