@@ -91,7 +91,6 @@ struct State {
     /// Filled by [`Wayland::numbered_outputs`].
     heads: Vec<(ZwlrOutputHeadV1, Head)>,
     toplevels: Vec<(ExtForeignToplevelHandleV1, ToplevelInfo)>,
-    toplevels_done: bool,
     synced: bool,
     pointer: Option<wl_pointer::WlPointer>,
     main: SessionState,
@@ -140,7 +139,6 @@ impl State {
             outputs: Vec::new(),
             heads: Vec::new(),
             toplevels: Vec::new(),
-            toplevels_done: false,
             synced: false,
             pointer: None,
             main: SessionState::default(),
@@ -731,27 +729,13 @@ pub struct Gbm {
 }
 
 impl Gbm {
-    /// Either node type: the compositor names the primary node of a GPU without a render node. A
-    /// render node wins, as it needs no DRM master.
+    /// Either node type: the compositor names the primary node of a GPU without a render node.
     pub fn open(dev: libc::dev_t) -> Result<Gbm, String> {
         use std::os::unix::fs::MetadataExt;
         let dir = std::fs::read_dir("/dev/dri").map_err(|e| format!("/dev/dri: {e}"))?;
-        let mut found: Option<std::path::PathBuf> = None;
-        for entry in dir.flatten() {
-            let path = entry.path();
-            let Ok(md) = std::fs::metadata(&path) else {
-                continue;
-            };
-            if md.rdev() != dev {
-                continue;
-            }
-            let render =
-                path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("renderD"));
-            if render || found.is_none() {
-                found = Some(path);
-            }
-        }
-        let path = found.ok_or_else(|| format!("no DRM node with dev {dev:#x}"))?;
+        let path = (dir.flatten().map(|e| e.path()))
+            .find(|p| std::fs::metadata(p).is_ok_and(|m| m.rdev() == dev))
+            .ok_or_else(|| format!("no DRM node with dev {dev:#x}"))?;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -954,18 +938,6 @@ impl ShmBuffer {
     pub fn map(&self) -> Result<Mmap, String> {
         map_memfd(self.fd.as_fd(), self.size)
     }
-
-    pub fn read(&self) -> Result<Vec<u8>, String> {
-        read_fd(self.fd.as_fd(), self.size)
-    }
-}
-
-fn read_fd(fd: BorrowedFd<'_>, size: usize) -> Result<Vec<u8>, String> {
-    use std::os::unix::fs::FileExt;
-    let file = std::fs::File::from(fd.try_clone_to_owned().map_err(|e| format!("dup: {e}"))?);
-    let mut out = vec![0u8; size];
-    file.read_exact_at(&mut out, 0).map_err(|e| format!("reading the capture buffer: {e}"))?;
-    Ok(out)
 }
 
 fn memfd(size: usize) -> Result<OwnedFd, String> {
@@ -1087,22 +1059,13 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) else {
+            return;
+        };
         match event {
-            zwlr_output_head_v1::Event::Name { name } => {
-                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
-                    h.name = name;
-                }
-            }
-            zwlr_output_head_v1::Event::Make { make } => {
-                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
-                    h.make = make;
-                }
-            }
-            zwlr_output_head_v1::Event::Model { model } => {
-                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
-                    h.model = model;
-                }
-            }
+            zwlr_output_head_v1::Event::Name { name } => h.name = name,
+            zwlr_output_head_v1::Event::Make { make } => h.make = make,
+            zwlr_output_head_v1::Event::Model { model } => h.model = model,
             zwlr_output_head_v1::Event::Finished => state.heads.retain(|(h, _)| h != head),
             _ => {}
         }
@@ -1148,12 +1111,8 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } => {
-                state.toplevels.push((toplevel, ToplevelInfo::default()));
-            }
-            ext_foreign_toplevel_list_v1::Event::Finished => state.toplevels_done = true,
-            _ => {}
+        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
+            state.toplevels.push((toplevel, ToplevelInfo::default()));
         }
     }
     event_created_child!(State, ExtForeignToplevelListV1, [
@@ -1504,13 +1463,6 @@ mod tests {
         assert!(shm_layout(40_000, 40_000).is_err(), "6.4 GB wraps u32");
         assert!(shm_layout(30_000, 20_000).is_err(), "2.4 GB wraps i32");
         assert!(shm_layout(u32::MAX, 1).is_err(), "the width alone wraps");
-    }
-
-    #[test]
-    fn reading_past_the_end_of_the_memfd_fails() {
-        let fd = memfd(4096).expect("memfd");
-        assert_eq!(read_fd(fd.as_fd(), 4096).map(|v| v.len()), Ok(4096));
-        assert!(read_fd(fd.as_fd(), 8192).is_err(), "a short read is an error");
     }
 
     #[test]
