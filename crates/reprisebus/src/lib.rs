@@ -19,6 +19,7 @@ pub mod bluez;
 pub mod bolt;
 pub mod bounded;
 pub mod charge;
+pub mod cmdline;
 pub mod colord;
 pub mod eds;
 pub mod error;
