@@ -980,6 +980,49 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     assert_eq!(h.state.active_task_window(), Some(two));
 }
 
+#[test]
+fn a_task_button_drags_only_with_pins_once_moved_and_until_it_is_let_go() {
+    for (pinned, path, clicks) in
+        [(true, &[1.0][..], true), (true, &[-60.0, 0.0], false), (false, &[-60.0, 0.0], true)]
+    {
+        let mut h = crate::harness::Harness::new();
+        h.state.config.taskbar.pinned = pinned;
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "two", 300, 200);
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.finish_window_anims();
+        h.state.redraw_taskbars();
+        let r = h.state.task_button_rect(w).expect("its button");
+        let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        h.pointer_to(x, y);
+        h.button(crate::harness::LEFT, true);
+        for dx in path {
+            h.pointer_to(x + dx, y);
+        }
+        h.button(crate::harness::LEFT, false);
+        assert_eq!(h.state.win(w).unwrap().minimized, clicks, "pins {pinned}, {path:?}");
+        assert_eq!(h.state.task_button_rect(w), Some(r), "pins {pinned}: back where it began");
+    }
+}
+
+#[test]
+fn the_orb_goes_with_its_bar_as_it_hides() {
+    let config = "[appearance]\ninterface = \"glass\"\n[taskbar]\nauto_hide = true\n";
+    let config = crate::config::Config::parse(config).unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    let output = h.output("TEST-1", 1024, 768);
+    let orb = |h: &crate::harness::Harness| {
+        let (scene, b) = (&h.state.scene, &h.state.bars[0]);
+        (scene.enabled(b.start_above), scene.opacity(b.start_above))
+    };
+    assert_eq!(orb(&h), (true, Some(1.0)), "over the shown bar");
+    h.pointer_to(512.0, 300.0);
+    h.run_for(crate::autohide::HIDE_DELAY.as_millis() as u64 + 400);
+    assert_eq!(h.state.bar_hide.drawn(&output), 1.0, "the bar hid");
+    assert_eq!(orb(&h), (false, Some(0.0)));
+}
+
 fn pager_centre(h: &crate::harness::Harness, n: usize) -> (f64, f64) {
     pager_centre_on(h, 0, n)
 }
@@ -1441,6 +1484,17 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
         Some(MenuRoot::WindowList(i)),
         "the release leaves the list open"
     );
+}
+
+#[test]
+fn with_pins_a_group_acts_on_the_release() {
+    let (mut h, _c, [_, _, other], _, (x, y)) = labelled_group();
+    h.state.config.taskbar.pinned = true;
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    assert_eq!(h.state.active_task_window(), Some(other.id), "the press leaves the windows be");
+    h.button(crate::harness::LEFT, false);
+    assert_ne!(h.state.active_task_window(), Some(other.id));
 }
 
 #[test]

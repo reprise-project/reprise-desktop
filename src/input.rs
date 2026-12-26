@@ -229,8 +229,8 @@ pub enum Interaction {
         close: bool,
         press: (f64, f64),
     },
-    /// A task button held down (`taskbar::press_timing`), by window or pin so a relayout does not
-    /// hand the release another button.
+    /// A task button held down, by window or pin so a relayout does not hand the release another
+    /// button.
     TaskPress {
         bar: TreeId,
         key: TaskKey<WindowId>,

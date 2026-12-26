@@ -37,29 +37,11 @@ fn date_text_names_the_weekday_and_the_month_where_its_pattern_does() {
 use reprisekit::taskbar::TASK_GAP;
 
 #[test]
-fn spot_redraw_waits_for_the_tick() {
-    assert_eq!(spot_due(Some(10), Some(10), false, false), SpotStep::Nothing, "same x");
-    assert_eq!(spot_due(Some(10), Some(11), false, false), SpotStep::Arm, "first move arms");
-    assert_eq!(
-        spot_due(Some(10), Some(12), false, true),
-        SpotStep::Wait,
-        "armed: the tick draws it"
-    );
-    assert_eq!(
-        spot_due(None, Some(12), false, false),
-        SpotStep::Nothing,
-        "a new hot button redraws anyway"
-    );
-    assert_eq!(
-        spot_due(Some(10), Some(10), true, false),
-        SpotStep::Arm,
-        "a still pointer over a fading spot arms"
-    );
-    assert_eq!(
-        spot_due(Some(10), Some(10), true, true),
-        SpotStep::Wait,
-        "armed: the tick draws the next step"
-    );
+fn a_glow_that_fades_or_lags_the_pointer_wants_a_redraw() {
+    assert!(!spot_due(Some(10), Some(10), false), "same x");
+    assert!(spot_due(Some(10), Some(11), false), "moved");
+    assert!(!spot_due(None, Some(12), false), "a new hot button redraws anyway");
+    assert!(spot_due(Some(10), Some(10), true), "a still pointer over a fading spot");
 }
 
 #[test]
@@ -899,14 +881,6 @@ fn a_pin_added_after_a_drag_joins_the_pins() {
 }
 
 #[test]
-fn a_task_button_acts_on_release_and_only_an_unpinned_group_on_press() {
-    assert_eq!(press_timing(true, false), PressTiming::OnRelease);
-    assert_eq!(press_timing(true, true), PressTiming::OnRelease);
-    assert_eq!(press_timing(false, false), PressTiming::OnRelease);
-    assert_eq!(press_timing(false, true), PressTiming::OnPress);
-}
-
-#[test]
 fn a_held_task_button_is_found_again_after_the_row_changes() {
     let buttons = vec![vec![10], vec![20], vec![]];
     let pins = vec![None, None, Some(3)];
@@ -1222,14 +1196,6 @@ fn a_dialogs_button_draws_as_a_task_button() {
     let c = draw(false);
     assert_eq!(px(&c, 0, 10), cs.button_hilight.argb(), "raised");
     assert_eq!(px(&c, 4, 3), cs.button_dk_shadow.argb(), "the glyph at (4, 3)");
-}
-
-#[test]
-fn with_pins_any_task_button_drags_once_moved() {
-    assert!(press_drags(true, false, true));
-    assert!(!press_drags(true, false, false), "not moved yet");
-    assert!(press_drags(true, true, false), "a drag stays one");
-    assert!(!press_drags(false, false, true), "no drag without pins");
 }
 
 #[test]
