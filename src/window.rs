@@ -44,8 +44,8 @@ use crate::windowrules::Want;
 use draw::ShadowKey;
 pub use draw::{FrameBatch, ShadowCache};
 pub use geometry::SizeLimits;
-use geometry::client_extent;
 pub(crate) use geometry::client_limits;
+use geometry::{FAR, client_rect};
 pub use place::{
     CSD_HEADER, Carried, ResizeAnchor, anchored_position, area_client, below_top_bar, beside,
     cascade_from, cascade_position, centre_on, first_configure_size, fit_size, landing,
@@ -725,26 +725,26 @@ impl Window {
         true
     }
 
-    /// Client size from the xdg geometry (surface size before one is set), clamped by
-    /// `client_extent`.
+    /// Client size from the xdg geometry (surface size before one is set).
     pub fn client_size(&self) -> (i32, i32) {
         let g = self.geometry();
-        client_extent(g.size.w, g.size.h)
+        (g.size.w, g.size.h)
     }
 
     fn geometry(&self) -> Rectangle<i32, Logical> {
         let set = with_states(self.wl_surface(), |s| {
             s.cached_state.get::<SurfaceCachedState>().current().geometry
         });
-        set.filter(|g| g.size.w > 0 && g.size.h > 0)
-            .unwrap_or_else(|| bbox_from_surface_tree(self.wl_surface(), (0, 0)))
+        let g = set
+            .filter(|g| g.size.w > 0 && g.size.h > 0)
+            .unwrap_or_else(|| bbox_from_surface_tree(self.wl_surface(), (0, 0)));
+        client_rect(g)
     }
 
     /// An xdg toplevel's surface takes the pointer only inside its window geometry on its `tiled`
     /// sides, subsurfaces included, so a shadow margin there leaves a neighbour's border alone.
     /// The picture of an X11 program's drag takes none: it lies under the pointer, over the target.
     pub(crate) fn surface_input(&self, tiled: Edges) -> reprisescene::Input {
-        const FAR: i32 = 1 << 20;
         let kind = (self.x11().filter(|_| self.override_redirect)).and_then(|x| x.window_type());
         if kind == Some(WmWindowType::Dnd) {
             return reprisescene::Input::Passthrough;
@@ -755,7 +755,7 @@ impl Window {
         let set = with_states(self.wl_surface(), |s| {
             s.cached_state.get::<SurfaceCachedState>().current().geometry
         });
-        let Some(g) = set.filter(|g| g.size.w > 0 && g.size.h > 0) else {
+        let Some(g) = set.filter(|g| g.size.w > 0 && g.size.h > 0).map(client_rect) else {
             return reprisescene::Input::All;
         };
         let cut = |side: Edges, at: i32, open: i32| if tiled.contains(side) { at } else { open };
