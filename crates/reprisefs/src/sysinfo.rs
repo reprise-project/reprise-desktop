@@ -1,6 +1,7 @@
 //! What the About boxes say about the machine, and account names through NSS.
 
 use reprisebus::mutex::lock;
+use reprisebus::nss::look_up;
 
 pub const RENDERER_ENV: &str = "REPRISE_RENDERER";
 /// Unset or empty before the compositor has a GL renderer.
@@ -422,28 +423,26 @@ pub fn account(uid: u32) -> Option<(String, String)> {
 }
 
 pub fn group_name(gid: u32) -> Option<String> {
-    let mut buf = vec![0u8; 4096];
-    loop {
+    look_up(
         // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
-        let mut group: libc::group = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::group = std::ptr::null_mut();
-        // SAFETY: getgrgid_r writes only through the pointers, each to a live local; `buf`
-        // outlives the read of `group.gr_name` below, which points into it.
-        let rc = unsafe {
-            libc::getgrgid_r(gid, &mut group, buf.as_mut_ptr().cast(), buf.len(), &mut result)
-        };
-        // A group's members fill the buffer too.
-        if rc == libc::ERANGE && buf.len() < 1 << 22 {
-            buf.resize(buf.len() * 4, 0);
-            continue;
-        }
-        if rc != 0 || result.is_null() || group.gr_name.is_null() {
-            return None;
-        }
-        // SAFETY: the call succeeded, so the name is a NUL-terminated string in `buf`.
-        let name = unsafe { std::ffi::CStr::from_ptr(group.gr_name) };
-        return Some(name.to_string_lossy().into_owned()).filter(|n| !n.is_empty());
-    }
+        unsafe { std::mem::zeroed::<libc::group>() },
+        // SAFETY: getgrgid_r writes only through the pointers passed, which point at live locals
+        // and `buf`, `buf.len()` bytes long.
+        |group, buf, result| unsafe {
+            libc::getgrgid_r(gid, group, buf.as_mut_ptr().cast(), buf.len(), result)
+        },
+        // SAFETY: a found entry's name is null or NUL-terminated in the live buffer.
+        |group| unsafe { text(group.gr_name) },
+    )
+    .ok()??
+    .filter(|n| !n.is_empty())
+}
+
+/// # Safety
+/// `p` is null or points at a NUL-terminated string.
+unsafe fn text(p: *const libc::c_char) -> Option<String> {
+    // SAFETY: the caller's promise.
+    (!p.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned())
 }
 
 /// Whether `gid` is the group of `uid` alone: named as the user, with no other member, and nobody
@@ -488,37 +487,19 @@ struct Passwd {
 }
 
 fn passwd(uid: u32) -> Option<Passwd> {
-    use std::ffi::CStr;
-    let mut buf = vec![0u8; 1024];
-    loop {
-        // SAFETY: `libc::passwd` is a plain C struct; all zeroes is a
-        // valid value.
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r writes only through the three pointers, each
-        // to a live local; `buf` outlives the reads of `pwd` below, whose
-        // strings point into it.
-        let rc = unsafe {
-            libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr().cast(), buf.len(), &mut result)
-        };
-        if rc == libc::ERANGE && buf.len() < 64 * 1024 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 || result.is_null() {
-            return None;
-        }
-        let text = |p: *const libc::c_char| {
-            // SAFETY: the call succeeded, so a non-null field is a
-            // NUL-terminated string in `buf`, still in scope.
-            (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
-        };
-        return Some(Passwd {
-            name: text(pwd.pw_name),
-            gecos: text(pwd.pw_gecos),
-            dir: text(pwd.pw_dir),
-        });
-    }
+    look_up(
+        // SAFETY: `libc::passwd` is a plain C struct; all zeroes is a valid value.
+        unsafe { std::mem::zeroed::<libc::passwd>() },
+        // SAFETY: as for getgrgid_r above.
+        |pwd, buf, result| unsafe {
+            libc::getpwuid_r(uid, pwd, buf.as_mut_ptr().cast(), buf.len(), result)
+        },
+        // SAFETY: a found entry's strings are null or NUL-terminated in the live buffer.
+        |pwd| unsafe {
+            Passwd { name: text(pwd.pw_name), gecos: text(pwd.pw_gecos), dir: text(pwd.pw_dir) }
+        },
+    )
+    .ok()?
 }
 
 pub fn display_name(login: &str, gecos: &str) -> Option<String> {

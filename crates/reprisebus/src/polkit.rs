@@ -506,29 +506,24 @@ pub fn is_admin() -> bool {
     if rustix::process::geteuid().as_raw() == 0 {
         return true;
     }
-    let mut gids = vec![0 as libc::gid_t; 256];
-    // SAFETY: getgroups writes at most `gids.len()` entries into `gids`.
-    let n = unsafe { libc::getgroups(gids.len() as libc::c_int, gids.as_mut_ptr()) };
-    let Ok(n) = usize::try_from(n) else {
-        return false;
-    };
-    gids.truncate(n);
-    // SAFETY: getegid has no failure case.
-    gids.push(unsafe { libc::getegid() });
-    ADMIN_GROUPS.iter().filter_map(|name| group_id(name)).any(|g| gids.contains(&g))
+    let mut mine = rustix::process::getgroups().unwrap_or_default();
+    mine.push(rustix::process::getegid());
+    ADMIN_GROUPS.iter().filter_map(|name| group_id(name)).any(|g| mine.contains(&g))
 }
 
-fn group_id(name: &str) -> Option<libc::gid_t> {
+fn group_id(name: &str) -> Option<rustix::process::Gid> {
     let name = std::ffi::CString::new(name).ok()?;
-    let mut buf = vec![0u8; 16 << 10];
-    // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
-    let mut grp: libc::group = unsafe { std::mem::zeroed() };
-    let mut found: *mut libc::group = std::ptr::null_mut();
-    // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals.
-    let rc = unsafe {
-        libc::getgrnam_r(name.as_ptr(), &mut grp, buf.as_mut_ptr().cast(), buf.len(), &mut found)
-    };
-    (rc == 0 && !found.is_null()).then_some(grp.gr_gid)
+    crate::nss::look_up(
+        // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
+        unsafe { std::mem::zeroed::<libc::group>() },
+        // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals
+        // and `buf`, `buf.len()` bytes long; `name` is NUL-terminated.
+        |group, buf, result| unsafe {
+            libc::getgrnam_r(name.as_ptr(), group, buf.as_mut_ptr().cast(), buf.len(), result)
+        },
+        |group| rustix::process::Gid::from_raw(group.gr_gid),
+    )
+    .ok()?
 }
 
 /// polkit's `CheckAuthorization` for the owner of `conn`, without interaction. None when polkit
@@ -602,6 +597,48 @@ mod tests {
         assert_eq!(zbus::block_on(host_owner_by(&caller, name, all_sandboxed)).unwrap(), None);
         let unowned = "reprise.polkit.session8";
         zbus::block_on(host_owner_by(&caller, unowned, &judge)).unwrap_err();
+    }
+
+    #[test]
+    fn an_administrator_is_known_however_many_share_the_group() {
+        const WANT: &str = "REPRISE_TEST_ADMIN";
+        if let Ok(want) = std::env::var(WANT) {
+            assert_eq!(is_admin().to_string(), want);
+            return;
+        }
+        let bwrap = |args: &[&str]| {
+            let mut c = std::process::Command::new("bwrap");
+            // The caches of nscd and systemd answer in place of the file from /run.
+            c.args(["--unshare-user", "--uid", "1234", "--gid", "4321", "--dev-bind", "/", "/"]);
+            c.args(["--tmpfs", "/run"]).args(args);
+            c
+        };
+        if !bwrap(&["true"]).status().expect("bubblewrap").success() {
+            return crate::testbus::skipped("bubblewrap does not run here");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("group");
+        let crowd = (0..20_000).map(|n| format!("person{n}")).collect::<Vec<_>>().join(",");
+        let test = std::env::current_exe().unwrap();
+        for (group, members, want) in [
+            ("wheel:x:4321", "", true),
+            ("sudo:x:4321", &*crowd, true),
+            ("wheel:x:4322", &*crowd, false),
+            ("users:x:4321", &*crowd, false),
+        ] {
+            std::fs::write(&file, format!("{group}:{members}\n")).unwrap();
+            let out = bwrap(&["--ro-bind", file.to_str().unwrap(), "/etc/group"])
+                .arg(&test)
+                .args([
+                    "--exact",
+                    "polkit::tests::an_administrator_is_known_however_many_share_the_group",
+                ])
+                .env(WANT, want.to_string())
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{group}: {said}");
+        }
     }
 
     fn error(name: &str) -> zbus::Error {
