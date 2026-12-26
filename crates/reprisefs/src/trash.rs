@@ -96,7 +96,7 @@ impl Trashing {
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
-        Ok(trashed)
+        crate::ops::sync_renamed(&trashed.files).map(|()| trashed)
     }
 }
 
@@ -424,7 +424,7 @@ impl Bins {
         let t = self.trash_only(path, known)?;
         filled.deleted(&t.files);
         self.history.make_room(self, filled);
-        Ok(t)
+        crate::ops::sync_renamed(&t.files).map(|()| t)
     }
 
     /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
@@ -5436,6 +5436,26 @@ mod tests {
         assert_eq!(moved.unwrap_err().raw_os_error(), Some(libc::EIO));
         assert_eq!(std::fs::read_to_string(from.join("a.txt")).unwrap(), "a");
         assert!(!to.exists(), "no copy is left");
+    }
+
+    #[test]
+    fn one_rename_or_delete_on_fat_waits_for_the_item_under_its_new_name() {
+        type Way = fn(&Path, Bins) -> bool;
+        let ways: [(&str, Way); 3] = [
+            ("rename", |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok()),
+            ("delete", |at, bins| bins.trash(at, None).is_ok()),
+            ("delete of several", |at, bins| Trashing::into(Some(bins)).trash(at, None).is_ok()),
+        ];
+        for (way, run) in ways {
+            for (fs, passes) in [(0x4d44, false), (0xef53, true)] {
+                let t = tempfile::tempdir().unwrap();
+                let at = t.path().join("a.txt");
+                std::fs::write(&at, "a").unwrap();
+                let bins = Bins::new(t.path().join("Trash"), Vec::new());
+                let done = crate::testfs::unflushable(fs, || run(&at, bins));
+                assert_eq!((done, at.exists()), (passes, false), "{way} {fs:x}");
+            }
+        }
     }
 
     #[test]
