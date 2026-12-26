@@ -1,4 +1,5 @@
 use super::*;
+use crate::access::accesskit::Role;
 use crate::controls::addressbar;
 use crate::controls::breadcrumb::{self, Crumb};
 use crate::controls::navbuttons;
@@ -292,6 +293,24 @@ fn esc_in_the_address_hands_the_keyboard_to_the_page() {
 }
 
 #[test]
+fn a_reader_takes_the_keyboard_from_the_address_to_the_page() {
+    let theme = glass_theme(glass::Mode::Light);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut s = row_sheet(&theme);
+    s.row_key(keysym::F4, false, false, false);
+    s.set_page(0, check_page("&Dim the screen"));
+    assert_eq!(focused(&s), None, "the page is built again under the edit");
+    let r = s.open().rect("check").unwrap();
+    assert_eq!(s.focus_at(r.x + 4, r.y + 4, &text, 11), Event::Redraw);
+    assert!(!s.editing_address());
+    let mut t = crate::access::Tree::window("Settings", s.client());
+    let (_, focus) = s.access(&mut t, crate::access::ROOT, &text, 11);
+    assert_eq!(focus, t.find(Role::CheckBox, "Dim the screen"));
+    s.key(form::Key::Space, None);
+    assert_eq!(s.open().checked("check"), Some(true));
+}
+
+#[test]
 fn esc_in_the_address_under_a_picked_link_hands_the_keyboard_to_ok() {
     let theme = glass_theme(glass::Mode::Light);
     let mut s = row_sheet(&theme);
@@ -332,7 +351,6 @@ fn ctrl_e_takes_the_search_field_and_esc_leaves_it() {
 
 #[test]
 fn the_rows_parts_are_named_for_a_reader() {
-    use crate::access::accesskit::Role;
     let theme = glass_theme(glass::Mode::Light);
     let text = TextRenderer::load(&theme.fonts);
     let s = row_sheet(&theme);

@@ -356,7 +356,7 @@ impl PropSheet {
             true => self.pages[i].carry_place(&old),
             false => self.pages[i].carry_pointer(&old),
         }
-        if (self.tabs.focused || self.search_focused) && i == self.tabs.open {
+        if self.off_page() && i == self.tabs.open {
             self.pages[i].set_focus(None);
         }
     }
