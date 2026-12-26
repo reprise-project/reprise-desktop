@@ -4346,6 +4346,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     s.helper_lost = true;
     t.take(s, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off, "a helper that ended unchecks it");
+    assert!(t.errors.shown().is_some(), "and is said");
     for failure in [
         elevated::Failure::NotAllowed,
         elevated::Failure::Other("not the helper of this build".into()),

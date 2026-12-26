@@ -54,6 +54,7 @@ menu-view = &View
 menu-new-task = &New Task (Run...)
 menu-all-details = Show &details for all processes
 all-details-failed = The details of all processes cannot be shown. If Reprise was updated while Task Manager was open, close Task Manager and start it again.
+all-details-stopped = Task Manager can no longer show the details of all processes, because the program that reads them stopped. To start it again, click Show details for all processes in the File menu.
 menu-exit = E&xit Task Manager
 menu-always-on-top = &Always On Top
 menu-refresh = &Refresh Now
