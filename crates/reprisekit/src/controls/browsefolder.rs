@@ -12,7 +12,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_dialog_band, draw_size_grip, item};
 use crate::pointer::{Click, Pointer};
 use crate::raster::{Canvas, Rect};
-use crate::text::{self, Align, TextRenderer};
+use crate::text::{self, Align, TextRenderer, access_key};
 use crate::textedit::{EditKey, FieldPress, TextEdit};
 use crate::theme::ColorScheme;
 
@@ -521,7 +521,7 @@ impl BrowseFolder {
                 };
             }
             Key::Space => return self.press(self.focus),
-            Key::Access(c) if c.eq_ignore_ascii_case(&'m') => {
+            Key::Access(c) if c.to_lowercase().next() == access_key(&new_folder_label()) => {
                 return self.press(Focus::NewFolder);
             }
             _ => {}

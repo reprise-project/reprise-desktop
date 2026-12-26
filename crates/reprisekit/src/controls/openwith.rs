@@ -17,7 +17,7 @@ use crate::look::widgets::{
 use crate::pointer::{Axis, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::style::Part;
-use crate::text::{Align, TextRenderer, split_mnemonic, wrap_capped};
+use crate::text::{Align, TextRenderer, access_key, split_mnemonic, wrap_capped};
 
 const ICON_AT: Rect = Rect::new(11, 11, 32, 32);
 const ICON_GAP: i32 = 4;
@@ -387,15 +387,19 @@ impl OpenWith {
                 self.type_ahead(' ')
             }
             Key::Space => self.press(self.focus),
-            Key::Access(c) => match c.to_ascii_lowercase() {
-                'a' => self.press(Focus::Always),
-                'b' => self.press(Focus::Browse),
-                'p' => {
+            Key::Access(c) => {
+                let c = c.to_lowercase().next();
+                if c == access_key(&always(self.target)) {
+                    self.press(Focus::Always)
+                } else if c == access_key(&browse()) {
+                    self.press(Focus::Browse)
+                } else if c == access_key(&group()) {
                     self.focus = Focus::List;
                     Event::Redraw
+                } else {
+                    Event::None
                 }
-                _ => Event::None,
-            },
+            }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End
                 if self.focus == Focus::List =>
             {
