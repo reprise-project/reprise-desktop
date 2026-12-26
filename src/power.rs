@@ -19,7 +19,6 @@ use crate::compositor::State;
 use crate::config::PowerAction;
 use crate::fsjobs::on_loop;
 use crate::lockview::Origin;
-use crate::media::Value;
 use crate::sessionlock::CoverWait;
 
 const UPOWER_NAME: &str = "org.freedesktop.UPower";
@@ -1049,20 +1048,20 @@ fn held_lid(state: &mut State) {
 fn darken_panels(state: &mut State) {
     let panels: Vec<(String, u8)> = (state.displays.list.iter())
         .filter(|d| d.internal && !state.power.darkened.iter().any(|(c, _)| *c == d.connector))
-        .filter_map(|d| match d.level(Value::Brightness) {
+        .filter_map(|d| match d.level {
             Level::At(level) if level > 0 => Some((d.connector.clone(), level)),
             _ => None,
         })
         .collect();
     for (connector, level) in panels {
-        crate::displays::darken(state, &connector, Value::Brightness);
+        crate::displays::darken(state, &connector);
         state.power.darkened.push((connector, level));
     }
 }
 
 fn restore_panels(state: &mut State) {
     for (connector, level) in std::mem::take(&mut state.power.darkened) {
-        crate::displays::set(state, &connector, Value::Brightness, level);
+        crate::displays::set(state, &connector, level);
     }
 }
 
@@ -1070,11 +1069,11 @@ fn restore_panels(state: &mut State) {
 fn light_panels(state: &mut State) {
     restore_panels(state);
     let dark: Vec<String> = (state.displays.list.iter())
-        .filter(|d| d.internal && d.level(Value::Brightness) == Level::At(0))
+        .filter(|d| d.internal && d.level == Level::At(0))
         .map(|d| d.connector.clone())
         .collect();
     for connector in dark {
-        crate::displays::set(state, &connector, Value::Brightness, 50);
+        crate::displays::set(state, &connector, 50);
     }
 }
 
@@ -1764,7 +1763,7 @@ mod tests {
 
         use crate::config::{Config, PowerAction};
         use crate::harness::Harness;
-        use crate::media::{DisplayJob, DisplayReport, Job, Outcome, Reading, Value};
+        use crate::media::{DisplayJob, DisplayReport, Job, Outcome, Reading};
 
         /// One laptop panel at 60% brightness, a lid that locks, and the media worker's jobs.
         fn laptop() -> (Harness, Receiver<Job>) {
@@ -1782,9 +1781,9 @@ mod tests {
             h.output("eDP-1", 800, 600);
             let asked: Vec<Job> = jobs.try_iter().collect();
             for job in asked {
-                if let Job::Display(DisplayJob::Read { display, value, seq }) = job {
+                if let Job::Display(DisplayJob::Read { display, seq }) = job {
                     let outcome = Outcome::Read(Some(Reading { level, floor: 1 }));
-                    let r = DisplayReport { display, value, seq, outcome };
+                    let r = DisplayReport { display, seq, outcome };
                     crate::displays::report(&mut h.state, r);
                 }
             }
@@ -1795,12 +1794,9 @@ mod tests {
         fn panel_sets(jobs: &Receiver<Job>) -> Vec<u8> {
             jobs.try_iter()
                 .filter_map(|j| match j {
-                    Job::Display(DisplayJob::Set {
-                        display,
-                        value: Value::Brightness,
-                        level,
-                        ..
-                    }) if display == "eDP-1" => Some(level),
+                    Job::Display(DisplayJob::Set { display, level, .. }) if display == "eDP-1" => {
+                        Some(level)
+                    }
                     _ => None,
                 })
                 .collect()

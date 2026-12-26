@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
-use reprisekit::tr;
 use reprisexdg::worker::Queue;
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, channel, generic::Generic, timer::TimeoutAction,
@@ -76,21 +75,6 @@ pub enum Report {
     Display(DisplayReport),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Value {
-    Brightness,
-}
-
-impl Value {
-    pub const ALL: [Value; 1] = [Value::Brightness];
-
-    pub fn title(self) -> String {
-        match self {
-            Value::Brightness => tr!("media-brightness"),
-        }
-    }
-}
-
 /// In percent, with the lowest a step may reach (1 for a backlight, 0 over DDC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
@@ -101,8 +85,8 @@ pub struct Reading {
 /// Named by connector; `seq` comes back in the report so replies apply in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayJob {
-    Read { display: String, value: Value, seq: u64 },
-    Set { display: String, value: Value, level: u8, seq: u64 },
+    Read { display: String, seq: u64 },
+    Set { display: String, level: u8, seq: u64 },
 }
 
 impl DisplayJob {
@@ -115,12 +99,6 @@ impl DisplayJob {
     pub fn seq(&self) -> u64 {
         match self {
             DisplayJob::Read { seq, .. } | DisplayJob::Set { seq, .. } => *seq,
-        }
-    }
-
-    fn value(&self) -> Value {
-        match self {
-            DisplayJob::Read { value, .. } | DisplayJob::Set { value, .. } => *value,
         }
     }
 }
@@ -136,15 +114,13 @@ pub enum Outcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayReport {
     pub display: String,
-    pub value: Value,
     pub seq: u64,
     pub outcome: Outcome,
 }
 
-/// Keep only the latest read and the latest set of each display and value, in queue order: a write lands on the last level asked for.
+/// Keep only the latest read and the latest set of each display, in queue order: a write lands on the last level asked for.
 pub fn fold_display(jobs: Vec<DisplayJob>) -> Vec<DisplayJob> {
-    let key =
-        |j: &DisplayJob| (j.display().to_owned(), j.value(), matches!(j, DisplayJob::Set { .. }));
+    let key = |j: &DisplayJob| (j.display().to_owned(), matches!(j, DisplayJob::Set { .. }));
     let keys: Vec<_> = jobs.iter().map(key).collect();
     jobs.into_iter()
         .enumerate()
@@ -155,11 +131,11 @@ pub fn fold_display(jobs: Vec<DisplayJob>) -> Vec<DisplayJob> {
 
 /// No reading, or a set that failed.
 fn not_answering(job: &DisplayJob) -> DisplayReport {
-    let (outcome, value) = match job {
-        DisplayJob::Read { value, .. } => (Outcome::Read(None), *value),
-        DisplayJob::Set { value, .. } => (Outcome::Failed(None), *value),
+    let outcome = match job {
+        DisplayJob::Read { .. } => Outcome::Read(None),
+        DisplayJob::Set { .. } => Outcome::Failed(None),
     };
-    DisplayReport { display: job.display().to_owned(), value, seq: job.seq(), outcome }
+    DisplayReport { display: job.display().to_owned(), seq: job.seq(), outcome }
 }
 
 /// Folds a burst: consecutive volume and keyboard backlight steps add up, anything else keeps its
@@ -562,7 +538,7 @@ async fn perform_display(
             }
         }
     };
-    DisplayReport { display: job.display().to_owned(), value: job.value(), seq: job.seq(), outcome }
+    DisplayReport { display: job.display().to_owned(), seq: job.seq(), outcome }
 }
 
 const PLAYER_NAME_MAX: usize = 64;
@@ -940,8 +916,8 @@ impl State {
             Action::MicMute => Job::MicMute(self.key_input.media.devices.input_monitor()),
             Action::BrightnessUp | Action::BrightnessDown => {
                 let steps = if *a == Action::BrightnessUp { 1 } else { -1 };
-                crate::displays::step(self, None, Value::Brightness, steps);
-                self.show_display_osd(Value::Brightness);
+                crate::displays::step(self, None, steps);
+                self.show_display_osd();
                 return;
             }
             Action::KbdBrightnessUp => Job::Kbd(1),
@@ -1254,11 +1230,11 @@ Invalid display
     }
 
     fn read(display: &str, seq: u64) -> DisplayJob {
-        DisplayJob::Read { display: display.into(), value: Value::Brightness, seq }
+        DisplayJob::Read { display: display.into(), seq }
     }
 
     fn set(display: &str, level: u8, seq: u64) -> DisplayJob {
-        DisplayJob::Set { display: display.into(), value: Value::Brightness, level, seq }
+        DisplayJob::Set { display: display.into(), level, seq }
     }
 
     #[test]
@@ -1404,12 +1380,7 @@ esac"#,
         let started = std::time::Instant::now();
         run_lane(rx, &sysfs, lane, Duration::from_millis(200), |r| tx.send(r).unwrap());
         assert!(started.elapsed() < Duration::from_secs(2));
-        let report = |seq, outcome| DisplayReport {
-            display: "DP-2".into(),
-            value: Value::Brightness,
-            seq,
-            outcome,
-        };
+        let report = |seq, outcome| DisplayReport { display: "DP-2".into(), seq, outcome };
         assert_eq!(
             reports.try_iter().collect::<Vec<_>>(),
             [report(7, Outcome::Read(None)), report(9, Outcome::Failed(None))]

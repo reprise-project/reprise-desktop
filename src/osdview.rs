@@ -18,9 +18,9 @@ use smithay::reexports::calloop::RegistrationToken;
 use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
-use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::glass::Backdrop;
 use crate::icon::IconWaiter;
-use crate::media::{Report, Value};
+use crate::media::Report;
 use crate::output::upload_scaled;
 use crate::popupfade::PopupKey;
 use crate::raster::{Canvas, Rect};
@@ -41,8 +41,8 @@ pub struct OsdView {
 pub enum Shown {
     Report(Report),
     LockKey(LockKey, bool),
-    /// One line per display for the value.
-    Lines(Value),
+    /// One line per display for its brightness.
+    Lines,
 }
 
 impl OsdView {
@@ -57,7 +57,7 @@ impl OsdView {
     /// level that a held key moves would never end.
     pub fn spoken(&self) -> Option<String> {
         match self.showing.as_ref()? {
-            Shown::LockKey(..) | Shown::Lines(_) => None,
+            Shown::LockKey(..) | Shown::Lines => None,
             Shown::Report(r) => match r {
                 Report::Layout(name) => Some(tr!("osd-layout-access", name = name.as_str())),
                 Report::Volume { turned: true, muted: false, .. } => Some(tr!("osd-sound-on")),
@@ -245,14 +245,14 @@ impl State {
     }
 
     /// One line per display.
-    pub fn show_display_osd(&mut self, value: Value) {
-        self.show_panel(Shown::Lines(value));
+    pub fn show_display_osd(&mut self) {
+        self.show_panel(Shown::Lines);
     }
 
     /// In place, keeping the hide timer.
     pub fn update_display_osd(&mut self) {
-        if let Some(lines @ Shown::Lines(_)) = self.osd.showing.clone() {
-            self.draw_panel(&lines, false);
+        if matches!(self.osd.showing, Some(Shown::Lines)) {
+            self.draw_panel(&Shown::Lines, false);
         }
     }
 
@@ -302,8 +302,8 @@ impl State {
             Shown::LockKey(key, on) => {
                 (osd::draw_lock_key(&theme, text, *key, *on), osd::size(theme.text, false))
             }
-            Shown::Lines(value) => {
-                let lines = self.displays.lines(*value);
+            Shown::Lines => {
+                let lines = self.displays.lines();
                 let size = osd::lines_size(lines.lines.len(), theme.text);
                 (osd::draw_lines(&theme, text, &lines), size)
             }
@@ -333,20 +333,7 @@ impl State {
         // The canvas reaches past the panel by the glass shadow, if any.
         let m = panel::margin(&self.config.theme);
         let at = panel_origin(self.usable_area(Some(&out)), size);
-        let pane = match self.config.theme.glass() {
-            Some(g) if crate::glass::wanted(&self.config) => Some(Pane {
-                shapes: vec![PaneShape {
-                    rect: Rect::new(0, 0, size.0, size.1),
-                    corner: g.panel.corner,
-                    square_bottom: false,
-                    square_top: false,
-                    square_left: false,
-                    square_right: false,
-                }],
-                holes: Vec::new(),
-            }),
-            _ => None,
-        };
+        let pane = crate::glass::panel_pane(&self.config, size);
 
         let scene = &mut self.scene;
         let tree = scene.tree_create(self.layers.overlay);

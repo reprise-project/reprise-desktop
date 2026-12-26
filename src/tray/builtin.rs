@@ -2,7 +2,6 @@
 
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_RIGHT};
-use crate::media::Value;
 use crate::notifylog::Suppress;
 use crate::raster::{Canvas, Rect};
 use reprisekit::classic::indicator;
@@ -245,8 +244,8 @@ pub fn scroll(state: &mut State, b: Builtin, horizontal: bool, discrete: i32, co
     }
     let steps = -state.displays.wheel.notches(discrete, continuous);
     if steps != 0 {
-        crate::displays::step(state, None, Value::Brightness, steps);
-        state.show_display_osd(Value::Brightness);
+        crate::displays::step(state, None, steps);
+        state.show_display_osd();
     }
 }
 
