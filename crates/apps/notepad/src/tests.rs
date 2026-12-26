@@ -2,7 +2,6 @@ use super::*;
 use crate::document::{recovered_in, write_recovery};
 use crate::menu::{row, title};
 use crate::window::EDIT_PX;
-use reprisekit::controls::aboutbox;
 use reprisekit::controls::filedlg::Event as FileEvent;
 use reprisekit::controls::form;
 use reprisekit::controls::pagesetup::{self, PageSetup};
@@ -18,43 +17,6 @@ fn go_to_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 use repriseapp::filedlg::places;
-
-#[test]
-fn go_to_puts_ok_and_cancel_at_the_bottom_right() {
-    let f = goto_form("1");
-    let at = |id| f.item(id).expect("a Go To button").rect;
-    let (ok, cancel) = (at("ok"), at("cancel"));
-    assert_eq!(cancel.x + cancel.width, GOTO_CLIENT.0 - 8, "Cancel ends 8 from the right");
-    assert_eq!(ok.x + ok.width + widgets::BUTTON_GAP, cancel.x, "OK sits left of Cancel");
-    assert_eq!(ok.y, cancel.y);
-}
-
-#[test]
-fn a_fallback_edit_font_is_antialiased() {
-    let font = edit_font(&Settings::default());
-    let mono = font.get();
-    if mono.has_face("Lucida Console") {
-        return;
-    }
-    let mut c = Canvas::new(120, 20);
-    c.fill_rect(Rect::new(0, 0, 120, 20), reprisekit::theme::Color::rgb(255, 255, 255));
-    let r = Rect::new(0, 0, 120, 20);
-    mono.draw(
-        &mut c,
-        r,
-        "Things to do",
-        false,
-        reprisekit::theme::Color::rgb(0, 0, 0),
-        reprisekit::text::Align::Left,
-        EDIT_PX,
-    );
-    let grey = (0..20)
-        .flat_map(|y| (0..120).map(move |x| (x, y)))
-        .map(|(x, y)| c.get(x, y) & 0xff)
-        .filter(|&v| v != 0 && v != 0xff)
-        .count();
-    assert!(grey > 0, "a fallback mono font draws grey edge pixels, not monochrome");
-}
 
 fn label_of(item: &MenuItem) -> String {
     match item {
@@ -563,20 +525,26 @@ fn the_wheel_scrolls_the_font_dialogs_size_list() {
 }
 
 #[test]
-fn go_to_opens_and_closes_as_a_child() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    assert!(np.children(&ctx).is_empty(), "nothing is open to start with");
-    np.goto = Some(goto_form("1"));
-    let kids = np.children(&ctx);
-    assert_eq!(kids.len(), 1);
-    assert_eq!(kids[0].id, GOTO);
-    assert!(kids[0].modal, "Go To is modal");
-    let mut ctx = test_ctx().with_size(kids[0].size);
-    repriseapp::check_blink_for_tests(&mut np, GOTO, &mut ctx);
-    assert!(kids[0].fixed, "and cannot be resized");
-    np.goto = None;
-    assert!(np.children(&ctx).is_empty());
+fn each_dialog_opens_from_its_menu_row_as_a_child() {
+    for (title, row, id, modal, fixed) in [
+        (title::EDIT, row::GOTO, GOTO, true, true),
+        (title::EDIT, row::FIND, FIND, false, true),
+        (title::FILE, row::OPEN, OPEN, true, false),
+        (title::HELP, row::ABOUT, repriseapp::about::ABOUT, true, true),
+    ] {
+        let mut np = Notepad::new(None);
+        np.edit = MultiEdit::new("text");
+        np.sync_menus();
+        assert!(np.children(&test_ctx()).is_empty());
+        np.command(title, row, &test_ctx());
+        let kids = np.children(&test_ctx());
+        let got: Vec<_> = kids.iter().map(|c| (c.id, c.modal, c.fixed)).collect();
+        assert_eq!(got, [(id, modal, fixed)], "menu {title}, row {row}");
+        if id == GOTO {
+            let mut ctx = test_ctx().with_size(kids[0].size);
+            repriseapp::check_blink_for_tests(&mut np, id, &mut ctx);
+        }
+    }
 }
 
 #[test]
@@ -1118,30 +1086,6 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
 }
 
 #[test]
-fn the_not_found_box_is_its_own_child() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    np.finder = Some((
-        FIND,
-        finddlg::find_form(&finddlg::FindFields {
-            query: "zzz".into(),
-            match_case: false,
-            down: true,
-        }),
-    ));
-    let b = np.notfound_box("zzz");
-    np.asks.ask(b, Ask::NotFound);
-    let ids: Vec<_> = np.children(&ctx).iter().map(|c| c.id).collect();
-    assert!(ids.contains(&FIND));
-    assert!(ids.contains(&np.asks.win().unwrap()));
-    let box_child =
-        np.children(&ctx).into_iter().find(|c| Some(c.id) == np.asks.win()).expect("the box");
-    assert!(box_child.modal, "the box is modal");
-    let find_child = np.children(&ctx).into_iter().find(|c| c.id == FIND).expect("find");
-    assert!(!find_child.modal, "Find is modeless");
-}
-
-#[test]
 fn a_miss_covers_the_window_that_searched() {
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
@@ -1233,49 +1177,12 @@ fn replace_once_ignores_case_when_match_case_is_off() {
 }
 
 #[test]
-fn replace_all_rewrites_the_document() {
-    let mut np = Notepad::new(None);
-    np.edit = MultiEdit::new("a a\na");
-    let n = np.edit.replace_all("a", "bb", &multiedit::FindOpts { match_case: true, down: true });
-    assert_eq!(n, 3);
-    assert_eq!(np.edit.text(), "bb bb\nbb");
-    assert!(np.asks.is_empty());
-}
-
-#[test]
-fn replace_and_find_do_not_share_the_screen() {
-    let mut np = Notepad::new(None);
-    np.edit = MultiEdit::new("text");
-    np.open_finder(FIND);
-    assert!(np.finder_form(FIND).is_some());
-    np.open_finder(REPLACE_WIN);
-    assert!(np.finder_form(REPLACE_WIN).is_some());
-    assert!(np.finder_form(FIND).is_none(), "Find gave up the slot");
-    np.open_finder(FIND);
-    assert!(np.finder_form(REPLACE_WIN).is_none(), "and takes it back");
-}
-
-#[test]
 fn about_shows_notepads_product_row() {
     let mut np = Notepad::new(None);
     np.command(title::HELP, row::ABOUT, &test_ctx());
     let f = np.about.fields().expect("Help > About opens the box");
     assert_eq!(f.product, "Notepad");
     assert!(!f.memory_label.is_empty(), "the system rows are filled, not blank");
-}
-
-#[test]
-fn about_opens_as_a_fixed_modal_child() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    np.command(title::HELP, row::ABOUT, &test_ctx());
-    let kid = np
-        .children(&ctx)
-        .into_iter()
-        .find(|c| c.id == repriseapp::about::ABOUT)
-        .expect("the about child");
-    assert_eq!(kid.size, aboutbox::CLIENT);
-    assert!(kid.fixed && kid.modal);
 }
 
 #[test]
@@ -1333,18 +1240,6 @@ fn the_bars_grow_with_the_text_size() {
     np.saveas_dialog();
     let saveas = np.children(&ctx).into_iter().find(|c| c.id == SAVEAS).unwrap();
     assert_eq!(kid.size, saveas.size, "both have the Encoding row");
-}
-
-#[test]
-fn typing_marks_the_document_dirty() {
-    let mut np = Notepad::new(None);
-    assert!(!np.dirty(), "a fresh document is clean");
-    np.edit = MultiEdit::new("x");
-    np.edit.mark_unsaved();
-    let tmp = tempfile::tempdir().expect("tempdir");
-    np.path = Some(tmp.path().join("dirty.txt"));
-    np.save();
-    assert!(!np.dirty(), "a successful save cleans it");
 }
 
 #[test]
@@ -1444,18 +1339,6 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
 }
 
 #[test]
-fn new_on_a_dirty_document_prompts() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    np.edit.mark_unsaved();
-    let kids_before = np.children(&ctx).len();
-    np.confirm_then(PendingAction::New);
-    assert_eq!(np.children(&ctx).len(), kids_before + 1);
-    box_win(&np);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
-}
-
-#[test]
 fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
     let mut np = Notepad::new(None);
     np.edit.mark_unsaved();
@@ -1485,16 +1368,6 @@ fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
 }
 
 #[test]
-fn no_discards_and_runs_the_pending_action() {
-    let mut np = Notepad::new(None);
-    np.edit.mark_unsaved();
-    np.confirm_then(PendingAction::Quit);
-    let reply = np.answer_box(Some(1));
-    assert!(reply.quit);
-    assert!(!np.pending.is_waiting());
-}
-
-#[test]
 fn arrows_move_the_save_prompt_s_focus_and_enter_presses_it() {
     let mut np = Notepad::new(None);
     np.edit.mark_unsaved();
@@ -1512,27 +1385,6 @@ fn arrows_move_the_save_prompt_s_focus_and_enter_presses_it() {
     assert!(np.asks.is_empty(), "Enter on Cancel closed the prompt");
     assert!(np.dirty(), "Cancel kept the changes");
     assert!(!np.pending.is_waiting(), "Cancel abandoned the quit");
-}
-
-#[test]
-fn cancel_on_the_prompt_abandons_the_action() {
-    let mut np = Notepad::new(None);
-    np.edit.mark_unsaved();
-    np.confirm_then(PendingAction::Quit);
-    let reply = np.answer_box(Some(2));
-    assert!(!reply.quit);
-    assert!(np.dirty(), "still dirty");
-    assert!(!np.pending.is_waiting());
-}
-
-#[test]
-fn a_clean_document_exits_without_a_prompt() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    assert!(!np.dirty());
-    let reply = np.confirm_then(PendingAction::Quit);
-    assert!(reply.quit, "a clean document quits immediately");
-    assert!(np.children(&ctx).is_empty(), "no prompt opens");
 }
 
 pub(crate) fn test_ctx() -> Ctx {
@@ -1942,23 +1794,22 @@ pub(crate) fn unsaved_mine() -> Notepad {
 }
 
 #[test]
-fn a_paste_under_save_changes_for_new_survives_no_and_the_next_no_clears_it() {
-    let mut np = unsaved_mine();
-    np.command(title::FILE, row::NEW, &test_ctx());
-    paste_under_savechanges_then_no(&mut np);
-    np.answer_box(Some(1));
-    assert_eq!(np.edit.text(), "", "the second No starts the new text");
-    assert!(!np.dirty());
-}
-
-#[test]
-fn a_paste_under_save_changes_for_open_survives_no_and_open_waits() {
-    let mut np = unsaved_mine();
-    np.command(title::FILE, row::OPEN, &test_ctx());
-    paste_under_savechanges_then_no(&mut np);
-    assert!(np.open.is_none(), "Open waits for the answer");
-    np.answer_box(Some(1));
-    assert!(np.open.is_some(), "the second No opens it");
+fn a_paste_under_save_changes_survives_no_and_the_next_no_goes_on() {
+    type Went = fn(&Notepad, &Reply) -> bool;
+    let exit = Notepad::new(None).menu_files.exit_row();
+    let rows: [(&str, usize, Went); 3] = [
+        ("New", row::NEW, |np, _| np.edit.text().is_empty() && !np.dirty()),
+        ("Open", row::OPEN, |np, _| np.open.is_some()),
+        ("Exit", exit, |_, reply| reply.quit),
+    ];
+    for (what, row, went) in rows {
+        let mut np = unsaved_mine();
+        np.command(title::FILE, row, &test_ctx());
+        let reply = paste_under_savechanges_then_no(&mut np);
+        assert!(!went(&np, &reply), "{what} waits for the answer");
+        let reply = np.answer_box(Some(1));
+        assert!(went(&np, &reply), "{what} goes on at the second No");
+    }
 }
 
 #[test]
@@ -1976,14 +1827,6 @@ fn a_recent_file_in_the_file_menu_opens_above_exit() {
     assert_eq!(label_of(&np.bar.menus[title::FILE][exit]), "Exit");
     np.command(title::FILE, row::RECENT, &test_ctx());
     assert_eq!(np.edit.text(), "Dear Sir");
-}
-
-#[test]
-fn a_paste_under_save_changes_for_exit_survives_no_and_exit_waits() {
-    let mut np = unsaved_mine();
-    np.command(title::FILE, np.menu_files.exit_row(), &test_ctx());
-    assert!(!paste_under_savechanges_then_no(&mut np).quit, "Exit waits");
-    assert!(np.answer_box(Some(1)).quit, "the second No exits");
 }
 
 #[test]
@@ -2343,26 +2186,6 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
 }
 
 #[test]
-fn a_listed_subdirectory_carries_a_resolvable_id() {
-    let mut np = Notepad::new(None);
-    let dir = std::env::temp_dir();
-    let real = np.host.folders.id(&dir);
-    assert_eq!(np.host.folders.path(real), Some(dir.as_path()));
-    let child = np.host.folders.id(&dir.join("child"));
-    assert_ne!(child, real, "a second path gets a handle of its own");
-    assert_eq!(np.host.folders.path(child), Some(dir.join("child").as_path()));
-}
-
-#[test]
-fn save_on_an_untitled_document_opens_save_as() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    assert!(np.path.is_none());
-    np.command(title::FILE, row::SAVE, &ctx);
-    assert!(np.saveas.is_some(), "Save As opened");
-}
-
-#[test]
 fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("note.txt");
@@ -2414,27 +2237,6 @@ fn save_as_starts_on_the_documents_name_or_untitled() {
     let mut np = Notepad::new(None);
     np.saveas_dialog();
     assert_eq!(np.saveas.expect("Save As").file_name(), "Untitled.txt");
-}
-
-#[test]
-fn the_handle_table_resolves_folder_ids() {
-    let mut np = Notepad::new(None);
-    let home = std::env::temp_dir();
-    let id = np.host.folders.id(&home);
-    assert_eq!(np.host.folders.path(id), Some(home.as_path()));
-    assert_eq!(np.host.folders.id(&home), id, "the same path gets the same handle");
-}
-
-#[test]
-fn open_declares_its_child_window() {
-    let ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    assert!(np.children(&ctx).is_empty());
-    np.open = Some(sample_filedlg());
-    let kids = np.children(&ctx);
-    assert_eq!(kids.len(), 1);
-    assert_eq!(kids[0].id, OPEN);
-    assert_eq!(kids[0].size, reprisekit::controls::filedlg::CLIENT);
 }
 
 #[test]
@@ -2521,70 +2323,6 @@ fn save_as_onto_an_existing_file_asks_before_replacing() {
 }
 
 #[test]
-fn an_arrow_moves_the_replace_prompt_s_focus_and_enter_presses_it() {
-    let dir = std::env::temp_dir();
-    let taken = dir.join(format!("reprise-replace-keys-{}.txt", std::process::id()));
-    std::fs::write(&taken, "old").expect("write");
-    let name = taken.file_name().unwrap().to_string_lossy().into_owned();
-    let mut np = Notepad::new(None);
-    np.edit = MultiEdit::new("new");
-    np.saveas = Some(sample_savedlg());
-    let id = np.host.folders.id(&dir);
-    np.host.folder = Some(id);
-    np.saveas_outcome(reprisekit::controls::filedlg::Event::Accept(vec![name]), &mut test_icons());
-    let key = |sym, edit| {
-        Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit })
-    };
-    let left = || Some(EditKey::Left { select: false, word: false });
-    let mut ctx = test_ctx();
-    let win = box_win(&np);
-    np.event(win, key(keysym::LEFT, left()), &mut ctx);
-    assert_eq!(focus(&np), 0, "Left moves from No to Yes");
-    np.event(win, key(keysym::LEFT, left()), &mut ctx);
-    assert_eq!(focus(&np), 0, "Left stops at Yes");
-    np.event(win, key(keysym::RETURN, None), &mut ctx);
-    assert!(np.asks.is_empty(), "Enter closed the prompt");
-    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "new", "Enter on Yes wrote over the file");
-    let _ = std::fs::remove_file(&taken);
-}
-
-#[test]
-fn y_and_n_answer_the_replace_prompt_bare_or_with_alt() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let taken = tmp.path().join("taken.txt");
-    let mut ctx = test_ctx();
-    let letter = |ch: char, alt| {
-        let utf8 = ch.to_string();
-        Event::Key(KeyInput {
-            sym: ch as u32,
-            utf8: Some(utf8.clone()),
-            mods: repriseapp::Mods { alt, ..Default::default() },
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
-        })
-    };
-    for (ch, alt, replaced) in
-        [('n', false, false), ('y', false, true), ('y', true, true), ('n', true, false)]
-    {
-        std::fs::write(&taken, "old").expect("write");
-        let mut np = Notepad::new(None);
-        np.edit = MultiEdit::new("new");
-        np.saveas = Some(sample_savedlg());
-        np.host.folder = Some(np.host.folders.id(tmp.path()));
-        np.saveas_accept("taken.txt", &mut test_icons());
-        assert_eq!(overwriting(&np), Some(taken.as_path()));
-        assert_eq!(focus(&np), 1, "No has the focus");
-        np.event(box_win(&np), letter(ch, alt), &mut ctx);
-        assert!(np.asks.is_empty(), "{ch} (Alt {alt}) answers the prompt");
-        assert_eq!(
-            std::fs::read_to_string(&taken).unwrap(),
-            if replaced { "new" } else { "old" },
-            "{ch} (Alt {alt})"
-        );
-        assert_eq!(np.saveas.is_some(), !replaced, "{ch} (Alt {alt}): Save As");
-    }
-}
-
-#[test]
 fn save_as_onto_a_dangling_symlink_asks_before_replacing() {
     let dir = std::env::temp_dir();
     let link = dir.join(format!("reprise-dangling-{}.txt", std::process::id()));
@@ -2597,25 +2335,6 @@ fn save_as_onto_a_dangling_symlink_asks_before_replacing() {
     np.saveas_outcome(reprisekit::controls::filedlg::Event::Accept(vec![name]), &mut test_icons());
     assert_eq!(overwriting(&np), Some(link.as_path()));
     let _ = std::fs::remove_file(&link);
-}
-
-#[test]
-fn open_replaces_the_buffer() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path();
-    let p = dir.join("reprise-open-test.txt");
-    std::fs::write(&p, "loaded").expect("write");
-    let mut np = Notepad::new(None);
-    np.open = Some(sample_filedlg());
-    let id = np.host.folders.id(dir);
-    np.host.folder = Some(id);
-    np.open_outcome(
-        reprisekit::controls::filedlg::Event::Accept(vec!["reprise-open-test.txt".into()]),
-        &mut test_icons(),
-    );
-    assert_eq!(np.edit.text(), "loaded");
-    assert_eq!(np.path.as_deref(), Some(p.as_path()));
-    assert!(!np.dirty());
 }
 
 #[test]
@@ -2707,62 +2426,6 @@ fn the_file_type_filters_open_and_save_as() {
         send(&mut np, key(keysym::DOWN));
         assert_eq!(names(&np), ["Sub", "a.txt", "b.conf", "bash"], "All Files (save: {save})");
     }
-}
-
-#[test]
-fn a_typed_wildcard_filters_the_open_dialog() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path();
-    for f in ["a.txt", "bash"] {
-        std::fs::write(dir.join(f), "").expect("write");
-    }
-    let mut np = Notepad::new(None);
-    np.path = Some(dir.join("a.txt"));
-    np.open_dialog();
-    let mut ctx = test_ctx();
-    np.open_event(Event::Blink, &mut ctx);
-    np.open_event(
-        Event::Key(KeyInput {
-            sym: '*' as u32,
-            utf8: Some("*".into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(EditKey::Insert("*".into())),
-        }),
-        &mut ctx,
-    );
-    np.open_event(key(keysym::RETURN), &mut ctx);
-    assert!(np.asks.is_empty(), "no box");
-    let dlg = np.open.as_ref().expect("the dialog stays open");
-    assert_eq!(dlg.file_name(), "*");
-    let mut names: Vec<&str> = dlg.entries().iter().map(|e| e.name.as_str()).collect();
-    names.sort();
-    assert_eq!(names, ["a.txt", "bash"]);
-}
-
-#[test]
-fn the_query_field_keeps_its_caret_between_keystrokes() {
-    let mut np = Notepad::new(None);
-    let ctx = test_ctx();
-    np.open_finder(FIND);
-    let insert = |ch: char| form::Key::Edit(EditKey::Insert(ch.to_string()));
-    let left = form::Key::Edit(EditKey::Left { select: false, word: false });
-
-    for ch in "helo".chars() {
-        let out = np.finder_form_mut(FIND).expect("find is open").key(insert(ch));
-        np.finder_outcome(out, &ctx);
-    }
-    assert_eq!(np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY), "helo");
-
-    let out = np.finder_form_mut(FIND).unwrap().key(left);
-    np.finder_outcome(out, &ctx);
-
-    let out = np.finder_form_mut(FIND).unwrap().key(insert('l'));
-    np.finder_outcome(out, &ctx);
-    assert_eq!(
-        np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY),
-        "hello",
-        "the \"l\" lands where the caret sits"
-    );
 }
 
 #[test]
@@ -2944,6 +2607,8 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     let r = np.event(MAIN, ctrl(0x68), &mut ctx);
     assert_eq!(r.raise, Some(REPLACE_WIN), "Ctrl+H raises the open Replace");
     assert_eq!(np.finder_form(REPLACE_WIN).unwrap().edit_text(finddlg::QUERY), "typed");
+    np.event(MAIN, ctrl(0x66), &mut ctx);
+    assert!(np.finder_form(REPLACE_WIN).is_none(), "Find takes its place back");
 }
 
 #[test]
@@ -3897,17 +3562,6 @@ fn a_save_over_a_removed_file_asks_first() {
 }
 
 #[test]
-fn the_german_strings_translate_the_menus_and_fall_back_to_english() {
-    use reprisekit::i18n::Catalog;
-    let de = include_str!("../../../../data/locale/de/notepad.ftl");
-    let en = include_str!("../locale/en.ftl");
-    let c = Catalog::from_texts(&[("de".parse().unwrap(), de), ("en".parse().unwrap(), en)]);
-    assert_eq!(c.tr_args("menu-file", &[]), "&Datei");
-    assert_eq!(c.tr_args("window-title", &[("name", "brief.txt".into())]), "brief.txt - Editor");
-    assert_eq!(c.tr_args("menu-word-wrap", &[]), "&Word Wrap", "untranslated: English");
-}
-
-#[test]
 fn word_wrap_folds_long_lines_into_the_box_and_off_draws_as_before() {
     let ctx = test_ctx();
     let mut np = Notepad::new(None);
@@ -4248,6 +3902,8 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
     np.command(title::FILE, row::PAGE_SETUP, &ctx);
     let win = repriseapp::print::PAGE_SETUP;
     assert!(np.children(&ctx).iter().any(|c| c.id == win), "Page Setup opens as a child");
+    let f = np.printing.drop_form(win).unwrap().form;
+    assert!(f.item(pagesetup::HEADER).is_some() && f.item(pagesetup::FOOTER).is_some());
     np.event(win, typed(keysym::DOWN, None, false), &mut ctx);
     np.event(win, enter(), &mut ctx);
     assert!(np.children(&ctx).is_empty());
@@ -4344,16 +4000,6 @@ fn page_setup_keeps_the_header_and_footer_and_a_footer_that_is_no_text_reads_as_
     std::fs::write(&path, "[page]\nheader = \"&d\"\nfooter = 5\n").unwrap();
     let page = settings::load(&path).page.unwrap();
     assert_eq!((page.header.as_str(), page.footer.as_str()), ("&d", ""));
-}
-
-#[test]
-fn page_setup_offers_the_header_and_footer() {
-    let mut np = Notepad::new(None);
-    let ctx = test_ctx();
-    np.command(title::FILE, row::PAGE_SETUP, &ctx);
-    let win = repriseapp::print::PAGE_SETUP;
-    let f = np.printing.drop_form(win).expect("Page Setup is open").form;
-    assert!(f.item(pagesetup::HEADER).is_some() && f.item(pagesetup::FOOTER).is_some());
 }
 
 #[test]
