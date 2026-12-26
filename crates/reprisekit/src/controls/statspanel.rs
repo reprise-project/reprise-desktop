@@ -1,12 +1,10 @@
 //! The debug overlay's panel: a bold title and label/value rows in a box of fixed width, so it
 //! keeps still while numbers change. It takes no clicks.
 
-use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
-use accesskit::{NodeId, Role};
 
 pub const W: i32 = 236;
 const PAD: i32 = 8;
@@ -92,23 +90,6 @@ fn body(
         put(l, &row.label, false);
         put(v, &row.value, false);
     }
-}
-
-pub fn access(
-    p: &StatsPanel,
-    at: (i32, i32),
-    u: TextUnits,
-    tree: &mut Tree,
-    parent: NodeId,
-) -> NodeId {
-    let (w, h) = size(p.rows.len(), u);
-    let r = Rect::new(at.0, at.1, w, h);
-    let id = tree.push(parent, "stats", access::named(Role::Group, r, &p.title));
-    for (i, (row, (l, v))) in p.rows.iter().zip(layout(p, at, u).rows).enumerate() {
-        let line = format!("{}: {}", row.label, row.value);
-        tree.push(id, i, access::static_text(l.union(&v), &line, true));
-    }
-    id
 }
 
 #[cfg(test)]

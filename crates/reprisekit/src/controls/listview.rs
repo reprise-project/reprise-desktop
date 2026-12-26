@@ -1352,17 +1352,6 @@ impl<R: Rows> ListView<R> {
         }
     }
 
-    /// Move column `from` to index `to`, the sort following its column ([`moved_index`]).
-    pub fn move_column(&mut self, from: usize, to: usize) {
-        let n = self.columns.len();
-        if from >= n || to >= n {
-            return;
-        }
-        let col = self.columns.remove(from);
-        self.columns.insert(to, col);
-        self.sort = self.sort.map(|(i, asc)| (moved_index(i, from, to), asc));
-    }
-
     /// Works out the width of each column but those a person gave one: its least or, in `text` at
     /// `px`, its title's. Column `fills` takes its least or what the others leave of `room` px.
     pub fn fit(&mut self, fills: usize, room: i32, text: &TextRenderer, p: &Paint, px: u32) {
