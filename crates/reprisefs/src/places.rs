@@ -629,8 +629,20 @@ fn pulled(dir: &Path) -> bool {
     std::fs::metadata(dir).is_ok_and(|m| {
         let (major, minor) = (libc::major(m.dev()), libc::minor(m.dev()));
         // Major 0: no block device, as for a share or btrfs.
-        major != 0 && !Path::new(&format!("/sys/dev/block/{major}:{minor}")).exists()
+        major != 0 && disk_went(Path::new(&format!("/sys/dev/block/{major}:{minor}")))
     })
+}
+
+/// Whether the disk of `entry`, a block device in /sys, is gone or going: reads fail some 100 ms
+/// before the entry goes, while the disk's state says so or is gone already.
+fn disk_went(entry: &Path) -> bool {
+    let Ok(at) = entry.canonicalize() else { return true };
+    let disk = if at.join("partition").exists() { at.parent().unwrap_or(&at) } else { &at };
+    match std::fs::read_to_string(disk.join("device/state")) {
+        Ok(state) => matches!(state.trim_end(), "cancel" | "deleted" | "offline"),
+        // Only a disk of the SCSI layer, as a USB stick is, always has one.
+        Err(_) => disk.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"sd")),
+    }
 }
 
 /// The folders at and above `dir` that udisks may have mounted a drive on, innermost first.
@@ -1166,6 +1178,28 @@ mod tests {
         assert_eq!(of("/media/nas"), [Path::new("/media/nas")]);
         assert!(of("/run/media").is_empty());
         assert!(of("/home/ann/media/STICK").is_empty());
+    }
+
+    #[test]
+    fn a_disk_went_once_the_kernel_takes_it_out() {
+        for (disk, state, went) in [
+            ("sdb", Some("running\n"), false),
+            ("sdb", Some("cancel\n"), true),
+            ("sdb", None, true),
+            ("nvme0n1", Some("live\n"), false),
+            ("mmcblk0", None, false),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let (at, part) = (t.path().join(disk), t.path().join(disk).join("part1"));
+            std::fs::create_dir_all(at.join("device")).unwrap();
+            std::fs::create_dir(&part).unwrap();
+            std::fs::write(part.join("partition"), "1\n").unwrap();
+            if let Some(state) = state {
+                std::fs::write(at.join("device/state"), state).unwrap();
+            }
+            assert_eq!((disk_went(&at), disk_went(&part)), (went, went), "{disk} {state:?}");
+        }
+        assert!(disk_went(Path::new("/sys/dev/block/no:ne")));
     }
 
     #[test]
