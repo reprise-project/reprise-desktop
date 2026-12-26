@@ -1,11 +1,11 @@
 //! The file dialog's places bar (`reprisefs::places::dialog_places` lists its tiles).
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::draw_disabled_label;
 use crate::classic::widgets::{BarHit, ScrollParts, scrollbar_parts};
 use crate::controls::iconview::wrap_label;
 use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::look::Paint;
+use crate::look::widgets::{draw_disabled_label, draw_focus_ring};
 use crate::metrics::{ControlMetrics, PlacesMetrics};
 use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
@@ -245,7 +245,7 @@ pub fn draw(
                     h + 2 * s,
                 );
                 let band = Rect::new(sr.x, tile_y, band_w, tile_h);
-                crate::look::widgets::draw_focus_ring(c, p, ring.intersect(&band), cs.button_text);
+                draw_focus_ring(c, p, ring.intersect(&band), cs.button_text);
             }
             for (j, line) in lines.iter().enumerate() {
                 let ly = label_y + j as i32 * stride;
@@ -255,7 +255,8 @@ pub fn draw(
                     text.draw(c, lr, line, false, cs.button_text, Align::Center, px);
                 } else {
                     // Etched: gray_text equals this panel's button_shadow fill.
-                    draw_disabled_label(c, text, p, lr, &escape_mnemonic(line), Align::Center, px);
+                    let line = &escape_mnemonic(line);
+                    draw_disabled_label(c, text, p, lr, line, Align::Center, px, None);
                 }
             }
         }

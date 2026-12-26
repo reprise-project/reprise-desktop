@@ -18,13 +18,13 @@
 use crate::access::{self, accesskit};
 use crate::anim::HoverFade;
 use crate::classic::widgets::{self, Axis, ScrollHit, axis_lit};
-use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, draw_focus_ring};
+use crate::classic::widgets::{BarHit, ScrollParts, bar_hit};
 use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::{self, RowScroll};
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
-use crate::look::widgets::{draw_field_frame, draw_hscrollbar, draw_scrollbar};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_hscrollbar, draw_scrollbar};
 use crate::pointer::Lit;
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
@@ -1179,7 +1179,7 @@ pub fn draw_focused(
                 underline(&mut bc, ink);
             }
             if ringed {
-                draw_focus_ring(&mut bc, hl, s, cs.hilight_text);
+                draw_focus_ring(&mut bc, p, hl, cs.hilight_text);
             }
         } else if hot {
             text.draw(&mut bc, tr, &shown, false, cs.hot_light, Align::Left, px);
@@ -1192,7 +1192,7 @@ pub fn draw_focused(
             text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
         }
         if ringed && !selected {
-            draw_focus_ring(&mut bc, band(), s, cs.button_text);
+            draw_focus_ring(&mut bc, p, band(), cs.button_text);
         }
     }
     if let Some(layer) = fading {

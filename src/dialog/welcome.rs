@@ -1,13 +1,13 @@
 use super::*;
 use crate::raster::Canvas;
-use crate::text::{Align, split_mnemonic};
+use crate::text::Align;
 use crate::theme::TextUnits;
-use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, draw_label};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{Event as FormEvent, Form, Key, flat_key};
 use reprisekit::controls::powerbox::{self, Answer};
 use reprisekit::cues::Cues;
 use reprisekit::look::Paint;
-use reprisekit::look::widgets::draw_button;
+use reprisekit::look::widgets::{draw_button, draw_label};
 use reprisekit::pointer::{Interaction, Lit};
 use reprisekit::powerpanel::{self, Event, Part, Updates, UpdatesBox};
 use reprisekit::style::State;
@@ -460,7 +460,7 @@ pub(super) struct IconButton {
     pub(super) focus: bool,
 }
 
-/// `r` is scaled; the label's access key is underlined while `cues` shows the keys.
+/// `r` is scaled.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_icon_button(
     c: &mut Canvas,
@@ -470,7 +470,6 @@ pub(super) fn draw_icon_button(
     r: Rect,
     b: &DialogButton,
     look: IconButton,
-    cues: Cues,
 ) {
     let s = p.s;
     let px = theme.fonts.size_px;
@@ -491,10 +490,5 @@ pub(super) fn draw_icon_button(
         c.blit_over(at.0, at.1, &faded);
     }
     let ink = if b.enabled { p.cs.button_text } else { p.cs.gray_text };
-    if cues.keys {
-        draw_label(c, text, label, &b.label, false, ink, Align::Center, px, s);
-    } else {
-        let plain = split_mnemonic(&b.label).0;
-        text.draw(c, label, &plain, false, ink, Align::Center, px);
-    }
+    draw_label(c, text, p, label, &b.label, ink, Align::Center, px);
 }

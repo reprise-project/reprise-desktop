@@ -4,7 +4,7 @@ use crate::access::{
     self, Tree,
     accesskit::{NodeId, Role},
 };
-use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H, draw_focus_ring, draw_label};
+use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::grouplist::{self, GroupList, Row};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::ThumbDrag;
@@ -12,7 +12,8 @@ use crate::controls::{form, label_rect};
 use crate::cues::Cues;
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label, draw_group_box,
+    draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label, draw_focus_ring,
+    draw_group_box, draw_label,
 };
 use crate::pointer::{Axis, Pointer};
 use crate::raster::{Canvas, Rect};
@@ -753,7 +754,9 @@ impl OpenWith {
             (false, _) => {}
             (true, true) => {
                 draw_checkbox(c, p, b, self.always.on, self.pointer.of(Focus::Always));
-                draw_label(c, text, lr, &always, false, cs.button_text, Align::Left, px, s);
+                // The window hides its own keys as it loses the keyboard; `cues` keeps them.
+                let p = &Paint { access_keys: cues.keys, ..*p };
+                draw_label(c, text, p, lr, &always_text, cs.button_text, Align::Left, px);
             }
             (true, false) => {
                 draw_checkbox_disabled(c, p, b, self.always.on);
@@ -762,7 +765,7 @@ impl OpenWith {
         }
         if self.focus == Focus::Always && dots {
             let ring = Rect::new(lr.x - s, lr.y - s, lr.width + 2 * s, lr.height + 2 * s);
-            draw_focus_ring(c, ring, s, cs.button_text);
+            draw_focus_ring(c, p, ring, cs.button_text);
         }
         let ring = |f: Focus| {
             active

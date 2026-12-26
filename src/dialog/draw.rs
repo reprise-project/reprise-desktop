@@ -97,7 +97,7 @@ pub fn draw_at(
         }
         if b.choice.is_some() {
             let look = IconButton { default: ring && active, ptr, focus };
-            draw_icon_button(&mut c, theme, text, &paint, r.scaled(s), b, look, cues);
+            draw_icon_button(&mut c, theme, text, &paint, r.scaled(s), b, look);
             continue;
         }
         draw_button(

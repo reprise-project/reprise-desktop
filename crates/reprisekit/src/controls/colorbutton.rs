@@ -2,10 +2,9 @@
 //! draws scale it by `s`.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets;
 use crate::gridstep::Step;
 use crate::look::Paint;
-use crate::look::widgets::{draw_button, draw_button_face, draw_focus_ring};
+use crate::look::widgets::{draw_button, draw_button_face, draw_focus_ring, draw_small_arrow};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::TextRenderer;
@@ -175,8 +174,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     let ink = if enabled { cs.button_text } else { cs.button_shadow };
     let g = s * p.small_k();
     let ax = r.right() - u.len(face.arrow_right) * s - 5 * g;
-    let ay = r.y + (r.height - 3 * g) / 2;
-    widgets::draw_small_arrow(c, ax, ay, g, ink);
+    draw_small_arrow(c, g, Rect::new(ax, r.y, 5 * g, r.height), ink);
 }
 
 /// Logical px right and down of the open popup; only a look with its own popup menus casts a

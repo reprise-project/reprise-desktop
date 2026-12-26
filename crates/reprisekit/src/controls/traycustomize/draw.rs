@@ -1,4 +1,4 @@
-use crate::classic::widgets::{LINE_H, draw_focus_ring, draw_focus_ring_screen, draw_label};
+use crate::classic::widgets::{LINE_H, draw_focus_ring_screen};
 use crate::controls::combo::{self, Combo, ComboLit};
 use crate::controls::listview::{draw_group_header, list_rule};
 use crate::controls::shellview::list_icon_px;
@@ -6,7 +6,9 @@ use crate::cues::Cues;
 use crate::icon::IconSource;
 use crate::look::Paint;
 use crate::look::widgets::header as header_widgets;
-use crate::look::widgets::{draw_button, draw_checkbox, draw_field_frame, draw_scrollbar};
+use crate::look::widgets::{
+    draw_button, draw_checkbox, draw_field_frame, draw_focus_ring, draw_label, draw_scrollbar,
+};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::PageInks;
@@ -45,6 +47,7 @@ impl TrayCustomize {
         cues: Cues,
         px: u32,
     ) {
+        let p = &Paint { access_keys: cues.keys, ..*p };
         if self.is_page() {
             let inks = p.look.style().and_then(|st| st.page);
             let inks = inks.unwrap_or(PageInks::LIGHT);
@@ -119,10 +122,9 @@ impl TrayCustomize {
                 }
         };
         let system_text = w.system();
-        let system_label = cues.label(&system_text);
-        let system = lay.system.map(|r| (r, &*system_label, true, Focus::System));
+        let system = lay.system.map(|r| (r, &*system_text, true, Focus::System));
         for (r, label, enabled, f) in system.into_iter().chain([
-            (lay.restore, &*cues.label(&w.restore()), live, Focus::Restore),
+            (lay.restore, &*w.restore(), live, Focus::Restore),
             (lay.ok, "OK", true, Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ]) {
@@ -269,7 +271,7 @@ impl TrayCustomize {
             }
             if self.focus == f && dots {
                 let ring = Rect::new(link.x - s, link.y, link.width + 2 * s, link.height);
-                draw_focus_ring(c, ring, s, cs.window_text);
+                draw_focus_ring(c, p, ring, cs.window_text);
             }
         };
         if let Some(r) = lay.system {
@@ -280,22 +282,11 @@ impl TrayCustomize {
             let (b, lr) = (b.scaled(s), label_rect(l, s));
             let on = self.all_icons == Some(true);
             draw_checkbox(c, p, b, on, self.pointer.of(Focus::AllIcons));
-            let all_icons_text = all_icons();
-            let label = cues.label(&all_icons_text);
-            draw_label(
-                c,
-                text,
-                text.line_box(lr, false, px),
-                &label,
-                false,
-                cs.window_text,
-                Align::Left,
-                px,
-                s,
-            );
+            let at = text.line_box(lr, false, px);
+            draw_label(c, text, p, at, &all_icons(), cs.window_text, Align::Left, px);
             if self.focus == Focus::AllIcons && dots {
                 let ring = Rect::new(lr.x - s, lr.y - s, lr.width + 2 * s, lr.height + 2 * s);
-                draw_focus_ring(c, ring, s, cs.window_text);
+                draw_focus_ring(c, p, ring, cs.window_text);
             }
         }
     }

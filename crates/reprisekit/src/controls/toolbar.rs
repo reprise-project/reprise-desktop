@@ -4,9 +4,9 @@
 //! coordinates; `draw` scales each rect by its `Paint`'s scale.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{self};
+use crate::classic::widgets;
 use crate::look::Paint;
-use crate::look::widgets::toolbar as look;
+use crate::look::widgets::{draw_focus_ring, draw_small_arrow, toolbar as look};
 use crate::metrics::{ButtonPads, ControlMetrics, ToolbarMetrics};
 use crate::raster::{Canvas, Rect};
 use crate::style::State;
@@ -118,7 +118,7 @@ impl ToolBar {
 /// `r` is a button's [`layout`] rect, in logical px.
 pub fn draw_focus(c: &mut Canvas, p: &Paint, r: Rect) {
     let ring = Rect::new(r.x + 3, r.y + 3, r.width - 6, r.height - 6);
-    crate::look::widgets::draw_focus_ring(c, p, ring.scaled(p.s), p.cs.button_text);
+    draw_focus_ring(c, p, ring.scaled(p.s), p.cs.button_text);
 }
 
 fn label_of(item: &Item) -> Option<&str> {
@@ -388,13 +388,6 @@ fn draw_icon(
     }
 }
 
-/// Centred in the drop part, `dy` px below its middle.
-fn draw_big_arrow(c: &mut Canvas, r: Rect, s: i32, dy: i32, color: crate::theme::Color) {
-    let x0 = r.x + (r.width - 5 * s) / 2;
-    let y0 = r.y + (r.height - 3 * s) / 2 + dy * s;
-    widgets::draw_small_arrow(c, x0, y0, s, color);
-}
-
 /// An unlabelled drop button keeps its arrow in one frame.
 fn is_split(item: &Item) -> bool {
     matches!(item, Item::DropButton { label: Some(_), .. })
@@ -518,12 +511,12 @@ fn draw_strip(
             };
             if tb.big {
                 let dy = if split.is_some() { m.split_arrow_dy } else { VIEWS_ARROW_DY };
-                draw_big_arrow(c, arrow_r, s, dy, color);
+                draw_small_arrow(c, s, Rect { y: arrow_r.y + dy * s, ..arrow_r }, color);
             } else {
                 // The 5x3 arrow keeps its px; its centre moves with the grown button.
                 let x0 = sr.right() - (u.len(2 * ARROW_RIGHT - 5) + 5) / 2 * s + off;
                 let y0 = sr.y + (u.len(2 * ARROW_DY + 3) - 3) / 2 * s + off;
-                widgets::draw_small_arrow(c, x0, y0, s, color);
+                draw_small_arrow(c, s, Rect::new(x0, y0, 5 * s, 3 * s), color);
             }
         }
     }

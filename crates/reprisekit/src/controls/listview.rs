@@ -19,7 +19,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
-    Axis, BarHit, ScrollHit, ScrollParts, axis_lit, bar_hit, draw_focus_ring, edit_first_visible,
+    Axis, BarHit, ScrollHit, ScrollParts, axis_lit, bar_hit, edit_first_visible,
 };
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::{self, RowScroll, ThumbDrag};
@@ -28,8 +28,8 @@ use crate::look::Paint;
 use crate::look::widgets::header as header_widgets;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{
-    draw_checkbox, draw_checkbox_disabled, draw_edit, draw_field_frame, draw_hscrollbar,
-    draw_scrollbar, draw_share_bar,
+    draw_checkbox, draw_checkbox_disabled, draw_edit, draw_field_frame, draw_focus_ring,
+    draw_hscrollbar, draw_scrollbar, draw_share_bar,
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect, ReportedTip};
@@ -1793,7 +1793,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 };
                 text.draw(c, tr, &shown, false, ink, align, px);
                 if ring {
-                    draw_focus_ring(c, hl, s, ink);
+                    draw_focus_ring(c, p, hl, ink);
                 }
             } else {
                 let ink = match (lv.rows.greyed(i), boxed && selected) {
