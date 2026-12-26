@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 use reprisekit::tr;
+use reprisexdg::worker::Queue;
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, channel, generic::Generic, timer::TimeoutAction,
 };
@@ -664,13 +665,8 @@ fn caught<T>(job: &dyn std::fmt::Debug, fut: impl Future<Output = T>) -> Option<
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| zbus::block_on(fut)));
     match done {
         Ok(v) => Some(v),
-        Err(p) => {
-            let msg = p
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| p.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "non-string panic".into());
-            log::warn!("media: {job:?} panicked ({msg}); carrying on");
+        Err(_) => {
+            log::warn!("{job:?} panicked; carrying on");
             None
         }
     }
@@ -683,7 +679,12 @@ fn no_buses() -> Buses {
 fn worker(jobs: Receiver<Job>, reports: channel::Sender<Report>, sysfs: Sysfs) {
     let mut buses = no_buses();
     let mut lanes: HashMap<Panel, Sender<DisplayJob>> = HashMap::new();
-    let mut radios: Option<Sender<Job>> = None;
+    let told = reports.clone();
+    let radios = Queue::new("media-radio", move |job: Job| {
+        if let Some(r) = run_radio(&job) {
+            let _ = told.send(r);
+        }
+    });
     while let Ok(first) = jobs.recv() {
         let mut burst = vec![first];
         burst.extend(jobs.try_iter());
@@ -693,7 +694,7 @@ fn worker(jobs: Receiver<Job>, reports: channel::Sender<Report>, sysfs: Sysfs) {
                 continue;
             }
             if let Job::Wifi | Job::Airplane = job {
-                to_radio_lane(&mut radios, &reports, job);
+                let _ = radios.send(job);
                 continue;
             }
             match guarded(&job, JOB_TIMEOUT, perform(&mut buses, job.clone())) {
@@ -711,47 +712,14 @@ fn worker(jobs: Receiver<Job>, reports: channel::Sender<Report>, sysfs: Sysfs) {
 /// libdbus's default reply timeout.
 const RADIO_CALL_TIMEOUT: Duration = Duration::from_secs(25);
 
-/// Starts the lane on first use.
-fn to_radio_lane(lane: &mut Option<Sender<Job>>, reports: &channel::Sender<Report>, job: Job) {
-    if lane.is_none() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let reports = reports.clone();
-        let spawned = std::thread::Builder::new()
-            .name("media-radio".into())
-            .spawn(move || run_radio_lane(rx, |r| drop(reports.send(r))));
-        if spawned.is_err() {
-            log::warn!("media: no radio lane thread; {job:?} dropped");
-            return;
-        }
-        *lane = Some(tx);
-    }
-    if let Some(Err(e)) = lane.as_ref().map(|tx| tx.send(job)) {
-        *lane = None;
-        log::warn!("media: the radio lane stopped; {:?} dropped", e.0);
-    }
-}
-
-/// A job is never cut short: dropping a turn between a radio's soft block and NetworkManager's
-/// switch would leave them disagreeing. A call nothing answers fails after RADIO_CALL_TIMEOUT, a
-/// turn another program holds past reprisebus's lock wait with its BUSY text.
-fn run_radio_lane(jobs: Receiver<Job>, report: impl Fn(Report)) {
-    let mut system: Option<Connection> = None;
-    while let Ok(job) = jobs.recv() {
-        let done = caught(&job, async {
-            if system.is_none() {
-                system = zbus::connection::Builder::system()
-                    .method_timeout(RADIO_CALL_TIMEOUT)
-                    .build()
-                    .await
-                    .ok();
-            }
-            perform_radio(system.as_ref()?, &job).await
-        });
-        match done {
-            Some(Some(r)) => report(r),
-            _ => system = None,
-        }
-    }
+/// Never cut short: dropping a turn between a radio's soft block and NetworkManager's switch would
+/// leave them disagreeing. A call nothing answers fails after [`RADIO_CALL_TIMEOUT`].
+fn run_radio(job: &Job) -> Option<Report> {
+    let done = caught(job, async {
+        let system = zbus::connection::Builder::system().method_timeout(RADIO_CALL_TIMEOUT);
+        perform_radio(&system.build().await.ok()?, job).await
+    });
+    done.flatten()
 }
 
 /// Starts the lane on first use; a display with no device, or a lane that cannot start, reports not

@@ -1,13 +1,14 @@
 //! The thread that samples, and the one that sends window closes and signals in order.
 
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use crate::sample::{Sampler, Snapshot};
 use crate::scopes;
 use reprisebus::tray::WindowAct;
+use reprisexdg::worker::Worker;
 
 pub enum Cmd {
     /// Sample every this long, or (None) not at all.
@@ -117,19 +118,8 @@ fn signal_scope(unit: &str, sig: i32) -> Result<(), String> {
 
 /// Runs `act` on one thread, so the compositor gets the acts in the order they were clicked.
 fn in_order(act: impl FnOnce() + Send + 'static) {
-    type Act = Box<dyn FnOnce() + Send>;
-    static ACTS: OnceLock<Sender<Act>> = OnceLock::new();
-    let tx = ACTS.get_or_init(|| {
-        let (tx, rx) = channel::<Act>();
-        std::thread::spawn(move || {
-            for act in rx {
-                // One act that panics leaves the acts behind it to run.
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act));
-            }
-        });
-        tx
-    });
-    let _ = tx.send(Box::new(act));
+    static ACTS: LazyLock<Worker> = LazyLock::new(|| Worker::new("window-acts"));
+    ACTS.send(act);
 }
 
 /// Told when no word came on the windows [`end_task`] asked to close, and nothing was signalled.
