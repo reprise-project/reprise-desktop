@@ -1085,6 +1085,10 @@ impl repriseapp::Extended for DiskUsage {
         self.closing
     }
 
+    fn follow_scale(&mut self, _win: WinId, _scale: i32, ctx: &mut Ctx) {
+        self.load_icons(ctx);
+    }
+
     fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match win {
             MAIN => Some((550, 240)),
