@@ -1468,6 +1468,9 @@ impl XwmHandler for State {
         _timestamp: u32,
         _active: Option<X11Surface>,
     ) {
+        if let Some(w) = self.mapped_x11(&window) {
+            crate::tray::restore::asked(self, w);
+        }
         if window.user_time() != Some(0) || !self.xwayland.called.insert(window.window_id()) {
             return;
         }
