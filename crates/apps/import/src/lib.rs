@@ -52,8 +52,7 @@ impl ImportApp {
         let s = self.sheet(ctx);
         let input = match *ev {
             Event::Key(ref k) => return s.list_key(&dialog_key(k)?, &ctx.text, &forms),
-            Event::Pointer(ref p) => detailslist::list_input(p)?,
-            _ => return None,
+            _ => detailslist::list_input(ev)?,
         };
         s.list_pointer(input, &ctx.text, &forms)
     }
@@ -127,6 +126,7 @@ impl App for ImportApp {
             s.list.tip = None;
         }
         let mut reply = self.dispatch(ev, ctx);
+        reply.tick |= self.sheet(ctx).list.thumb.ticking();
         if let Some((x, y)) = motion {
             let shape = self.sheet(ctx).list_shape(x, y, &ctx.forms());
             reply.pointer = reply.pointer.or(shape);
@@ -256,6 +256,25 @@ mod tests {
                     .into()
             )
         );
+    }
+
+    #[test]
+    fn a_held_arrow_scrolls_the_changes_on_until_the_release() {
+        let lines = (0..60).map(|i| line(&format!("Setting {i}"), "On", "Off")).collect();
+        let long = Plan { lines, ..plan() };
+        let mut app = ImportApp::new(scratch("held").join("config.toml"), None, vec![long]);
+        let mut ctx = test_ctx(100);
+        let forms = ctx.forms();
+        let x = Sheet::size(ctx.form_units()).0 - 20;
+        let s = app.sheet(&ctx);
+        let is_down = |&y: &i32| {
+            let press = reprisekit::controls::listview::Input::Press(x, y);
+            s.list_pointer(press, &ctx.text, &forms);
+            s.list.thumb.ticking()
+        };
+        let y = (0..400).rev().find(is_down).expect("60 changes overflow the list");
+        let top = |a: &ImportApp| a.sheet.as_ref().unwrap().list.top;
+        repriseapp::hold_arrow_for_tests(&mut app, repriseapp::MAIN, (x, y), &mut ctx, top);
     }
 
     #[test]

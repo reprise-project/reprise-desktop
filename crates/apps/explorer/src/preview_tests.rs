@@ -270,3 +270,20 @@ fn files_passed_while_a_read_is_out_are_not_read() {
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
     assert_eq!((text(&ex).as_deref(), started(&ex)), (Some("e.txt"), 2), "b, then only e");
 }
+
+#[test]
+fn a_held_arrow_scrolls_the_previews_text_on_until_the_release() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer_over(&["a.txt"], &mut ctx);
+    std::fs::write(dir.path().join("a.txt"), "line\n".repeat(200)).expect("write");
+    ex.sv.selection.set_only(Some(0));
+    ex.key(press_space(), &mut ctx);
+    let p = ex.preview.as_ref().expect("a preview");
+    ctx.size = p.size;
+    let r = Rect::new(0, 0, p.size.0, p.size.1);
+    let lay = p.qv.text_layout(&p.mono, &p.metrics, r).expect("text");
+    let sb = lay.vscroll.expect("200 lines overflow the window");
+    let down = (sb.x + 5, sb.bottom() - 3);
+    let top = |ex: &Explorer| ex.preview.as_ref().unwrap().qv.view.top;
+    crate::tests::hold_arrow(ex, PREVIEW, down, &mut ctx, top);
+}

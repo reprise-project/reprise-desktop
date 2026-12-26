@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Menu, Popup};
@@ -631,7 +632,9 @@ impl BtApp {
             Event::Pointer(PointerInput::Motion { y, .. }) => {
                 self.devices.list.drag(list, *y, cm).then_some(devices::Outcome::Redraw)
             }
-
+            Event::Tick if self.devices.list.tick(Instant::now(), list, cm.text) => {
+                Some(devices::Outcome::Redraw)
+            }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) if on_list(*x, *y) => {
                 let live = self.devices.blank_text().is_none();
                 Some(if live && self.devices.list.scroll(*rows, list, cm.text) {
@@ -696,6 +699,7 @@ impl BtApp {
         let lit = self.devices_list_light(&ev, ctx);
         let mut reply = self.main_event_inner(ev, ctx);
         reply.redraw |= lit;
+        reply.tick |= self.devices.list.bar.ticking();
         reply
     }
 
@@ -769,6 +773,7 @@ impl BtApp {
         });
         let mut reply = self.wizard_event_inner(ev, ctx);
         reply.redraw |= lit;
+        reply.tick |= self.wizard.as_ref().is_some_and(|w| w.list.bar.ticking());
         reply
     }
 
@@ -806,6 +811,9 @@ impl BtApp {
             Event::Pointer(PointerInput::Motion { y, .. })
                 if w.list.drag(list, y, &ctx.theme.controls()) =>
             {
+                return Reply::redraw();
+            }
+            Event::Tick if w.list.tick(Instant::now(), list, ctx.theme.text) => {
                 return Reply::redraw();
             }
             Event::Pointer(PointerInput::Scroll { x, y, rows })
@@ -1950,6 +1958,9 @@ mod tests {
         a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx);
         assert!(a.main_event(ptr(PointerInput::Leave), &mut ctx).redraw);
         assert_eq!(a.devices.list.bar_lit(), None, "left the window");
+        let down = (x, sb.bottom() - 3);
+        let main = repriseapp::MAIN;
+        repriseapp::hold_arrow_for_tests(&mut a, main, down, &mut ctx, |a| a.devices.list.top);
     }
 
     #[test]
@@ -1985,6 +1996,8 @@ mod tests {
         assert!(a.wizard_event(ptr(release), &ctx).redraw);
         assert!(a.wizard_event(ptr(PointerInput::Leave), &ctx).redraw);
         assert_eq!(lit(&a), None, "nothing stays lit");
+        let (down, top) = ((x, sb.bottom() - 3), |a: &BtApp| a.wizard.as_ref().unwrap().list.top);
+        repriseapp::hold_arrow_for_tests(&mut a, WIZARD, down, &mut ctx, top);
     }
 
     #[test]

@@ -360,6 +360,11 @@ impl Queue {
         redraw(self.list.leave(ctx) || title)
     }
 
+    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
+        let r = self.list_rect(ctx);
+        redraw(self.list.tick(r, ctx))
+    }
+
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
         let r = self.list_rect(ctx);
         redraw(self.list.wheel(rows, r, ctx))

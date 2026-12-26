@@ -1662,3 +1662,31 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
         "with the default uninstalled, the row's own program"
     );
 }
+
+#[test]
+fn a_held_arrow_scrolls_the_programs_on_until_the_release() {
+    use reprisekit::controls::openwith::Program;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "1").expect("write");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.choose_program_for(&file, None, &mut ctx);
+    let Some(Dialog::ChooseProgram(c)) = ex.dialogs.up_mut() else {
+        panic!("expected the chooser");
+    };
+    let many = (0..40).map(|i| format!("program {i}")).map(|n| Program {
+        id: n.clone(),
+        tell: n.clone(),
+        name: n,
+        icon: None,
+    });
+    c.ow.set_programs(Vec::new(), many.collect());
+    let (px, cm) = (ctx.base_px(), ctx.theme.controls());
+    let sb = c.ow.layout(&ex.dialog_text, px, (0, 0), &cm).list.scrollbar.expect("a bar");
+    let down = (sb.x + 5, sb.bottom() - 3);
+    let top = |ex: &Explorer| match ex.dialog() {
+        Some(Dialog::ChooseProgram(c)) => c.ow.list.top,
+        _ => panic!("the chooser stays"),
+    };
+    crate::tests::hold_arrow(ex, crate::dialogs::DIALOG, down, &mut ctx, top);
+}

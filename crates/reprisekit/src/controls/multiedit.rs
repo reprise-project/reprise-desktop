@@ -1636,6 +1636,8 @@ pub fn drag_bar(
 pub struct BarSpan {
     bar: Axis,
     parts: ScrollParts,
+    /// One arrow press: a character cell on the horizontal bar.
+    line: i64,
     visible: usize,
     total: usize,
 }
@@ -1650,16 +1652,28 @@ pub fn bar_span(
     bar: Axis,
 ) -> Option<BarSpan> {
     let parts = bar_parts(text, m, edit, lay, view, bar)?;
-    let (visible, total) = match bar {
-        Axis::Vertical => vextent(text, m, edit.into(), lay),
-        Axis::Horizontal => hextent(text, m, edit.into(), lay, 1),
+    let (line, (visible, total)) = match bar {
+        Axis::Vertical => (1, vextent(text, m, edit.into(), lay)),
+        Axis::Horizontal => {
+            (text.measure("M", m.bold, m.font_px).max(1), hextent(text, m, edit.into(), lay, 1))
+        }
     };
-    Some(BarSpan { bar, parts, visible, total })
+    Some(BarSpan { bar, parts, line: line.into(), visible, total })
 }
 
 impl BarSpan {
     pub fn axis(&self) -> Axis {
         self.bar
+    }
+
+    /// The view that `by` scrolls `view` to, held to the text's ends.
+    pub fn step(&self, view: View, by: Press) -> View {
+        let by = by.by(self.line, self.visible as i64);
+        let to = |at: i64| (at + by).clamp(0, self.total.saturating_sub(self.visible) as i64);
+        match self.bar {
+            Axis::Vertical => View { top: to(view.top as i64) as usize, ..view },
+            Axis::Horizontal => View { left: to(view.left.into()) as i32, ..view },
+        }
     }
 
     /// The view this bar's thumb, held in `thumb`, scrolls `view` to with the pointer at (`x`,
@@ -1687,22 +1701,7 @@ impl View {
         bar: Axis,
         hit: BarHit,
     ) -> View {
-        let (line, page) = match bar {
-            Axis::Vertical => (1, lay.rows as i32),
-            Axis::Horizontal => (text.measure("M", m.bold, m.font_px).max(1), lay.inner.width),
-        };
-        let by = Press::of(hit).by(line as i64, page as i64) as i32;
-        let mut v = self;
-        match bar {
-            Axis::Vertical => {
-                v.scroll_lines(by as i64, lay);
-            }
-            Axis::Horizontal => {
-                let max = (widest_px(text, m, edit) + 2 - lay.inner.width).max(0);
-                v.left = (v.left + by).clamp(0, max);
-            }
-        }
-        v
+        bar_span(text, m, edit, lay, self, bar).map_or(self, |b| b.step(self, Press::of(hit)))
     }
 
     /// Scroll `by` rows (down positive), held so the last row stays at the bottom of the box; the

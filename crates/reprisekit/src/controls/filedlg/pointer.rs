@@ -19,6 +19,7 @@ use crate::raster::Rect;
 use crate::selection::Mods;
 use crate::text::TextRenderer;
 use crate::textedit::sweep_to;
+use std::time::Instant;
 
 impl FileDlg {
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
@@ -377,11 +378,12 @@ impl FileDlg {
         }
     }
 
-    /// A press on part `hit` of `bar`: on the thumb it holds it for [`FileDlg::drag_thumb`].
+    /// A press on part `hit` of `bar`: the thumb is held for [`FileDlg::drag_thumb`], an arrow for
+    /// [`FileDlg::tick`].
     pub(super) fn press_scrollbar(&mut self, bar: Bar, axis: Axis, hit: BarHit) -> Press {
         let mut thumb = ThumbDrag::default();
         let press = thumb.press(axis, hit);
-        self.thumb = thumb.holding().then_some((bar, thumb));
+        self.thumb = (thumb.holding() || thumb.ticking()).then_some((bar, thumb));
         press
     }
 
@@ -409,18 +411,7 @@ impl FileDlg {
                 let Some(lay) = self.chrome_parts(text, px, r, &cm).tree else {
                     return false;
                 };
-                let tree = &mut self.chrome.tree;
-                match (down, across) {
-                    (Some(grab), _) => {
-                        let to = tree.top_at(&lay, y, grab);
-                        tree.scroll(to as i64 - tree.top as i64, &lay)
-                    }
-                    (_, Some(grab)) => {
-                        let to = tree.left_at(&lay, x, grab);
-                        tree.hscroll(to - tree.left_in(&lay), &lay)
-                    }
-                    _ => false,
-                }
+                self.chrome.tree.drag_bar(&thumb, (x, y), &lay)
             }
             Bar::Places => {
                 let rect = self.places_rect(r, &cm);
@@ -462,18 +453,12 @@ impl FileDlg {
                 }
             }
             shellview::Hit::VBar(b) => {
-                match self.press_scrollbar(Bar::Shell, Axis::Vertical, b) {
-                    Press::Lines(n) => shellview::scroll(&mut self.shell, n as i32, lay),
-                    Press::Pages(n) => shellview::page(&mut self.shell, n as i32, lay),
-                    Press::Grab | Press::Nothing => false,
-                };
+                let by = self.press_scrollbar(Bar::Shell, Axis::Vertical, b);
+                shellview::bar_by(&mut self.shell, Axis::Vertical, by, lay);
             }
             shellview::Hit::HBar(b) => {
-                match self.press_scrollbar(Bar::Shell, Axis::Horizontal, b) {
-                    Press::Lines(n) => shellview::hstep(&mut self.shell, n as i32, lay),
-                    Press::Pages(n) => shellview::hpage(&mut self.shell, n as i32, lay),
-                    Press::Grab | Press::Nothing => false,
-                };
+                let by = self.press_scrollbar(Bar::Shell, Axis::Horizontal, b);
+                shellview::bar_by(&mut self.shell, Axis::Horizontal, by, lay);
             }
             _ => {}
         }
@@ -677,18 +662,33 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// Whether a marquee's pointer is past the list's edge, so a host ticks
-    /// [`FileDlg::marquee_tick`].
-    pub fn marquee_scrolls(&self, r: Rect) -> bool {
+    /// Whether an arrow is held or a marquee's pointer is past the list's edge, so a host ticks
+    /// [`FileDlg::tick`].
+    pub fn ticking(&self, r: Rect) -> bool {
         let Some(m) = &self.marquee else {
-            return false;
+            return self.thumb.is_some_and(|(_, held)| held.ticking());
         };
         let lay = self.shell_layout(r, &self.drawn.controls.get());
         m.edge(&self.shell, &lay).is_some()
     }
 
-    /// Scrolls the list a step toward the pointer. True when it scrolled.
-    pub fn marquee_tick(&mut self, text: &TextRenderer, px: u32, r: Rect) -> bool {
+    /// A held arrow is pressed again while the pointer is on it, or a marquee scrolls the list a
+    /// step toward the pointer. False when neither did.
+    pub fn tick(&mut self, now: Instant, text: &TextRenderer, px: u32, r: Rect) -> bool {
+        if let (Some((_, held)), Some((hit, on))) = (&mut self.thumb, self.pressed) {
+            let again = held.due(now) && on;
+            let held = self.thumb;
+            match hit {
+                _ if !again => {}
+                Hit::NavPane(h) => {
+                    let lay = self.chrome_parts(text, px, r, &self.drawn.controls.get());
+                    self.pane_press(h, &lay);
+                }
+                hit => _ = self.click(r, Some(hit), Mods::default()),
+            }
+            self.thumb = held;
+            return again;
+        }
         let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         let Some(m) = &mut self.marquee else {
@@ -805,6 +805,11 @@ impl FileDlg {
                 true => Event::Redraw,
                 false => Event::None,
             };
+        }
+        if let (Some((_, held)), Some((hit, _))) = (self.thumb, self.pressed)
+            && held.ticking()
+        {
+            self.pressed = Some((hit, self.hit(text, px, r, x, y) == Some(hit)));
         }
         let dragged = (self.thumb).map(|held| self.drag_thumb(held, text, px, r, (x, y)));
         if let Some(moved) = dragged.or_else(|| self.sweep_field(text, px, r, x, y)) {

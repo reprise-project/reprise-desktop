@@ -3040,6 +3040,14 @@ fn press_at(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
 }
 
 #[test]
+fn a_held_arrow_of_the_process_list_goes_on_until_the_release() {
+    let mut ctx = ctx();
+    let (mut t, _, sb) = overflowing_processes(&mut ctx);
+    let down = (sb.x + 3, sb.bottom() - 3);
+    repriseapp::hold_arrow_for_tests(&mut t, MAIN, down, &mut ctx, |t| t.procs.view.top);
+}
+
+#[test]
 fn a_covered_window_lets_go_of_a_held_thumb_and_divider() {
     let mut ctx = ctx();
     let (mut t, (x, y), sb) = overflowing_processes(&mut ctx);

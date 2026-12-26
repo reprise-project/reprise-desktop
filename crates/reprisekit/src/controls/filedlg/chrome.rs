@@ -21,7 +21,6 @@ use crate::controls::commandbar::{self, Commandbar, RightItem};
 use crate::controls::explorerbar::{self, ExplorerBar, NAV_DIVIDER_W};
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
-use crate::controls::listview::NUDGE;
 use crate::controls::menu::{ContextBitmaps, MenuItem, MenuStyle};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow::{self, NavRow};
@@ -936,6 +935,7 @@ impl FileDlg {
         click: Click,
         shift: bool,
     ) -> Option<Event> {
+        self.pressed = hit.map(|h| (h, true));
         if let (None, Some((_, ed)), Some(Hit::Rename(at))) =
             (&self.context, &mut self.shell.edit, hit)
         {
@@ -1147,7 +1147,7 @@ impl FileDlg {
         }
     }
 
-    fn pane_press(&mut self, h: treeview::Hit, lay: &Layout) -> Event {
+    pub(super) fn pane_press(&mut self, h: treeview::Hit, lay: &Layout) -> Event {
         let Some(tl) = lay.tree else {
             return Event::None;
         };
@@ -1169,13 +1169,12 @@ impl FileDlg {
             }
             treeview::Hit::VBar(b) => {
                 let by = self.press_scrollbar(Bar::Pane, Axis::Vertical, b);
-                (self.chrome.tree).scroll(by.by(1, tl.rows as i64), &tl);
+                self.chrome.tree.bar_by(Axis::Vertical, by, &tl);
                 Event::Redraw
             }
             treeview::Hit::HBar(b) => {
                 let by = self.press_scrollbar(Bar::Pane, Axis::Horizontal, b);
-                let by = by.by(NUDGE as i64, tl.body.width as i64);
-                (self.chrome.tree).hscroll(by as i32, &tl);
+                self.chrome.tree.bar_by(Axis::Horizontal, by, &tl);
                 Event::Redraw
             }
             _ => Event::Redraw,

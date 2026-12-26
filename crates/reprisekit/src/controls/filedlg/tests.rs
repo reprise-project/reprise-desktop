@@ -9,6 +9,7 @@ use crate::text::TextRenderer;
 use crate::textedit::EditKey;
 use crate::theme::{ColorScheme, Theme};
 use std::rc::Rc;
+use std::time::Instant;
 
 mod context_menu;
 mod drops;

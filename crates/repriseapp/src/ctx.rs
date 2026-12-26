@@ -111,6 +111,11 @@ impl Ctx {
         }
     }
 
+    /// Asks for the next [`Event::Tick`](crate::Event::Tick) while an arrow of a bar is `held`.
+    pub fn tick_while(&self, held: bool) {
+        self.want_tick.set(self.want_tick.get() || held);
+    }
+
     /// For [`Ctx::main_handle`].
     pub fn export_main(&self) {
         self.want_export.set(true);
@@ -328,4 +333,33 @@ impl<M> Poster<M> {
         }
         kept
     }
+}
+
+/// Presses the scroll arrow at (`x`, `y`) of window `win` and ticks as the run loop does, until
+/// what `pos` reads moves on past the press. Panics when `app` asks for no more ticks before.
+pub fn hold_arrow_for_tests<A: crate::App, T: PartialEq>(
+    app: &mut A,
+    win: WinId,
+    (x, y): (i32, i32),
+    ctx: &mut Ctx,
+    pos: impl Fn(&A) -> T,
+) {
+    use crate::{BTN_LEFT, Event, Mods, PointerInput};
+    let (button, mods) = (BTN_LEFT, Mods::default());
+    let press = PointerInput::Press { x, y, button, time: 0, mods };
+    let mut reply = app.event(win, Event::Pointer(press), ctx);
+    let pressed = pos(app);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while pos(app) == pressed {
+        assert!(std::time::Instant::now() < end, "a held arrow goes on");
+        assert!(ctx.want_tick.take() || reply.tick, "a held arrow asks for a tick");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        reply = app.event(win, Event::Tick, ctx);
+    }
+    let idle = crate::Reply { tick: reply.tick, ..crate::Reply::none() };
+    assert!(reply != idle, "the window draws what scrolled");
+    let release = PointerInput::Release { x, y, button, mods };
+    app.event(win, Event::Pointer(release), ctx);
+    ctx.want_tick.take();
+    assert!(!(app.event(win, Event::Tick, ctx).tick | ctx.want_tick.take()), "let go");
 }

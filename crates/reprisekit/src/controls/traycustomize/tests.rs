@@ -5,6 +5,7 @@ use super::geometry::{CLASSIC_LIST_MIN_H, PAGE_TIP};
 use crate::access::accesskit::{Action, Role};
 use crate::classic::widgets::{BarHit, LINE_H};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::scrollbar::REPEAT_AFTER;
 use crate::controls::shellview::list_icon_px;
 use crate::controls::{combo, form};
 use crate::cues::Cues;
@@ -391,12 +392,20 @@ fn many_rows_bring_the_bar_beside_the_header() {
     let many: Vec<_> = (0..12)
         .map(|i| entry(&format!("k{i}"), &format!("Item {i}"), false, Behaviour::Auto))
         .collect();
-    let t = TrayCustomize::new(Wording::Classic, many, vec![], None, metrics(Wording::Classic));
+    let mut t = TrayCustomize::new(Wording::Classic, many, vec![], None, metrics(Wording::Classic));
     let text = text();
     let l = t.layout(&text, 11, (0, 0));
     assert_eq!(l.vbar, Some(Rect::new(321, 84, 16, 204)));
     assert_eq!(l.body.width, 310);
     assert_eq!(l.page, 1 + 8, "the header and eight whole rows");
+    t.click(Some(Hit::Bar(BarHit::Forward)));
+    let t0 = std::time::Instant::now();
+    assert!(t.ticking());
+    assert_eq!(t.tick(t0), Event::None, "the first tick sets the pause");
+    assert_eq!(t.tick(t0 + REPEAT_AFTER), Event::Redraw);
+    assert_eq!(t.top, 2, "the press and one repeat");
+    t.motion(None);
+    assert_eq!(t.tick(t0 + 2 * REPEAT_AFTER), Event::None, "off the arrow");
 }
 
 #[test]
@@ -797,7 +806,6 @@ fn keyboard_focus_scrolls_the_page_to_show_the_focused_part() {
 
 #[test]
 fn the_page_bar_steps_repeats_and_drags() {
-    use crate::controls::scrollbar::REPEAT_AFTER;
     let (mut t, text) = grown_page(Some((1900, 600)));
     let l = t.layout(&text, 22, (0, 0));
     let bar = l.page_bar.unwrap();

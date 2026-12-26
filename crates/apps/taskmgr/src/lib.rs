@@ -2100,7 +2100,13 @@ impl TaskMgr {
                 Reply::redraw()
             }
             Event::OnTop(on) => self.act(Act::OnTop(on), ctx),
-            Event::Tick => self.tips.tick(),
+            Event::Tick => {
+                let lay = pages::layout(self, ctx);
+                let list =
+                    lay.list.is_some_and(|r| on_list!(self, |l| l.tick(r, ctx)) == Some(true));
+                let perf = lay.perf.is_some_and(|pl| self.perf_tick(&pl, ctx));
+                redraw(list || perf).and(self.tips.tick())
+            }
             Event::Blink if self.filter_focused() => {
                 self.form.blink(ctx.caret_on);
                 Reply::redraw()
@@ -2333,6 +2339,7 @@ impl App for TaskMgr {
             _ => {
                 let mut reply = self.main_event(ev, ctx);
                 reply.redraw |= self.land_list_keys();
+                ctx.tick_while(self.perf.list.bar.ticking() || self.perf.figs.ticking());
                 repriseapp::keys::note_tip(self.form.tip_waiting());
                 reply
             }

@@ -460,7 +460,7 @@ impl SettingsApp {
                         self.sheet.tick(std::time::Instant::now()) == propsheet::Event::Redraw;
                     r.tick = true;
                 }
-                r
+                r.and(self.list_tick(ctx))
             }
             Event::CloseRequest => {
                 self.close_login();

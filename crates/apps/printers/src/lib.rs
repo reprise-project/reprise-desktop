@@ -756,6 +756,7 @@ impl PrintersApp {
             }
             Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => self.folder.release(ctx),
+            Event::Tick => self.folder.tick(ctx),
             Event::Pointer(PointerInput::Leave) => self.folder.leave(ctx),
             Event::Pointer(PointerInput::Scroll { rows, .. }) => self.folder.wheel(rows, ctx),
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
@@ -763,6 +764,7 @@ impl PrintersApp {
             }
             _ => return Reply::none(),
         };
+        ctx.tick_while(self.folder.pane.bar.ticking());
         self.folder_outcome(out)
     }
 
@@ -788,6 +790,7 @@ impl PrintersApp {
             }
             Event::Pointer(PointerInput::Motion { x, y }) => q.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => q.release(ctx),
+            Event::Tick => q.tick(ctx),
             Event::Pointer(PointerInput::Leave) => q.leave(ctx),
             Event::Focus(false) => q.blur(),
             Event::Pointer(PointerInput::Scroll { rows, .. }) => q.wheel(rows, ctx),
@@ -2032,6 +2035,32 @@ mod tests {
         app.event(queue, Event::CloseRequest, &mut ctx);
         assert_eq!(app.note.boxes().count(), 1, "Inkjet's notice left with its queue");
         assert_eq!(notice_over(&app), Some(MAIN), "Office's notice stays");
+    }
+
+    #[test]
+    fn a_held_arrow_goes_on_in_the_folder_its_task_pane_and_a_queue() {
+        use repriseapp::hold_arrow_for_tests as hold;
+        let mut app = two_printers();
+        let mut s = app.snapshot.clone();
+        let one = s.printers[0].clone();
+        s.printers.extend((0..40).map(|i| cups::Printer { name: format!("P{i}"), ..one.clone() }));
+        s.jobs = (0..40)
+            .map(|id| cups::Job { id, printer: "Laser".into(), ..Default::default() })
+            .collect();
+        app.snapshot_in(s);
+        let mut ctx = test_ctx((420, 100));
+        let (pane, list) = app.folder.layout(&ctx);
+        let sb = app.folder.list.layout(list, &ctx).scrollbar.expect("the printers overflow");
+        hold(&mut app, MAIN, (sb.x + 5, sb.bottom() - 5), &mut ctx, |a| a.folder.list.view.top);
+        let down = (pane.right() - 5, pane.bottom() - 5);
+        hold(&mut app, MAIN, down, &mut ctx, |a| a.folder.pane.top);
+        ctx.size = queue::CLIENT;
+        let queue = app.open_queue("Laser").id();
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        app.draw(queue, &mut c, &ctx);
+        let status = reprisekit::controls::statusbar::height(&ctx.theme.controls());
+        let down = (ctx.size.0 - 5, ctx.size.1 - status - 5);
+        hold(&mut app, queue, down, &mut ctx, |a| a.queues.get(queue).unwrap().list.view.top);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::controls::combo::ListItem;
+use crate::controls::scrollbar::REPEAT_AFTER;
 
 fn on_thumb(hit: Option<Hit>) -> bool {
     use crate::controls::treeview;
@@ -13,9 +14,38 @@ fn on_thumb(hit: Option<Hit>) -> bool {
     matches!(bar, BarHit::Thumb(_))
 }
 
-/// Presses the thumb of `bar`, moves past the bar's end and off its side, and lets go, as a host
-/// hands the events on. With the button up the pointer scrolls nothing.
+/// Holds the arrow at the end of `bar` over two ticks, then lets go off it.
+fn hold_arrow(d: &mut FileDlg, t: &TextRenderer, px: u32, r: Rect, bar: Rect) {
+    let at = (bar.right() - 3, bar.bottom() - 3);
+    let hit = d.hit(t, px, r, at.0, at.1);
+    let start = tops(d);
+    if d.press_with(t, px, r, hit, press_at(at), false).is_none() {
+        d.click_at(r, hit, Mods::default(), at);
+    }
+    let (t0, pressed) = (Instant::now(), tops(d));
+    assert!(pressed != start && d.ticking(r), "{hit:?}");
+    assert!(!d.tick(t0, t, px, r), "the first tick sets the pause");
+    assert!(d.tick(t0 + REPEAT_AFTER, t, px, r), "{hit:?}");
+    let again = tops(d);
+    assert_ne!(again, pressed, "{hit:?}");
+    d.motion(t, px, r, 1, 1);
+    assert!(!d.tick(t0 + 2 * REPEAT_AFTER, t, px, r), "{hit:?}: off the arrow");
+    assert_eq!(tops(d), again);
+    d.release_with(t, px, r, 1, 1);
+    assert!(!d.ticking(r));
+}
+
+type Tops = ((usize, i32), usize, usize, i32, (usize, usize));
+
+fn tops(d: &FileDlg) -> Tops {
+    let tree = &d.chrome.tree;
+    (d.shell_offset(), d.places.top, tree.top, tree.left, (d.lookin.top, d.filetype.top))
+}
+
+/// [`hold_arrow`], then drags the thumb of `bar` past the end and off its side, and lets go. With
+/// the button up the pointer scrolls nothing.
 pub(super) fn drag_to_end(d: &mut FileDlg, t: &TextRenderer, px: u32, r: Rect, bar: Rect) {
+    hold_arrow(d, t, px, r, bar);
     let (at, hit) = (bar.y..bar.bottom())
         .flat_map(|y| (bar.x..bar.right()).map(move |x| (x, y)))
         .map(|at| (at, d.hit(t, px, r, at.0, at.1)))
@@ -28,11 +58,6 @@ pub(super) fn drag_to_end(d: &mut FileDlg, t: &TextRenderer, px: u32, r: Rect, b
     let ev = d.motion(t, px, r, end.0, end.1);
     assert!(matches!(ev, Event::Redraw), "{hit:?}: {ev:?}");
     d.release_with(t, px, r, end.0, end.1);
-    let tops = |d: &FileDlg| {
-        let lists = (d.lookin.top, d.filetype.top);
-        let tree = &d.chrome.tree;
-        (d.shell_offset(), d.places.top, tree.top, tree.left, lists)
-    };
     let there = tops(d);
     d.motion(t, px, r, at.0, at.1);
     assert_eq!(tops(d), there, "{hit:?}: the button is up");

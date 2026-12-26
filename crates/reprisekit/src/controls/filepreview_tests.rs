@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::scrollbar::REPEAT_AFTER;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::theme::{FontConfig, Theme};
@@ -202,6 +203,15 @@ fn text_scrolls_by_wheel_page_and_end_but_a_picture_does_not() {
     assert!(!qv.scroll(1, &text, &m, r));
     assert!(qv.page(i64::MIN / 2, &text, &m, r));
     assert_eq!(qv.view.top, 0);
+
+    let sb = qv.text_layout(&text, &m, r).and_then(|l| l.vscroll).expect("a bar");
+    assert!(qv.press((sb.x + 5, sb.bottom() - 3), false, &text, &m, r));
+    let t0 = Instant::now();
+    assert!(!qv.tick(t0, &text, &m, r), "the first tick sets the pause");
+    assert!(qv.tick(t0 + REPEAT_AFTER, &text, &m, r));
+    assert_eq!(qv.view.top, 2, "the press and one repeat");
+    qv.motion((5, 5), &text, &m, r);
+    assert!(!qv.tick(t0 + 2 * REPEAT_AFTER, &text, &m, r), "off the arrow");
 
     qv.set_body(Body::Picture(picture(1)));
     assert!(!qv.scroll(3, &text, &m, r));

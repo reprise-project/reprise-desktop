@@ -11,6 +11,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::tr;
+use std::time::Instant;
 
 /// How many times the pane's size a picture is read at, so a wider pane still draws it whole.
 const READ_ROOM: i32 = 2;
@@ -253,6 +254,14 @@ impl Explorer {
         };
         let (_, body) = split(frame);
         (self.pane.as_mut()).is_some_and(|p| p.qv.motion((x, y), &p.mono, &p.metrics, body))
+    }
+
+    pub(crate) fn pane_tick(&mut self, now: Instant, ctx: &Ctx) -> bool {
+        let Some(frame) = self.shell_layout(ctx).and_then(|sl| sl.preview) else {
+            return false;
+        };
+        let (_, body) = split(frame);
+        (self.pane.as_mut()).is_some_and(|p| p.qv.tick(now, &p.mono, &p.metrics, body))
     }
 
     /// None off the pane.

@@ -132,8 +132,8 @@ impl Host {
             return;
         }
         filedlg::thumbs_on(&mut *self.app, win, &self.ctx.wake);
-        if ev == Event::Tick && filedlg::marquee_tick(&mut *self.app, win, &self.ctx) {
-            let tick = filedlg::marquee_scrolls(&mut *self.app, win);
+        if ev == Event::Tick && filedlg::tick(&mut *self.app, win, &self.ctx) {
+            let tick = filedlg::ticking(&mut *self.app, win);
             let reply = Reply { redraw: true, tick, ..Reply::default() };
             return self.apply(win, reply);
         }
@@ -148,7 +148,7 @@ impl Host {
         FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
         let mut reply =
             self.app.event(win, ev, &mut self.ctx).with_clipboard(keys::take_clipboard());
-        reply.tick |= self.ctx.want_tick.take() || filedlg::marquee_scrolls(&mut *self.app, win);
+        reply.tick |= self.ctx.want_tick.take() || filedlg::ticking(&mut *self.app, win);
         if self.ctx.want_export.take() {
             self.export_main();
         }

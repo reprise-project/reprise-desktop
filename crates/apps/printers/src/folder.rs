@@ -21,6 +21,7 @@ use repriseapp::print::cups::{NoTarget, target};
 use repriseapp::print::login_name;
 use repriseapp::scan::Device;
 use std::ffi::OsString;
+use std::time::Instant;
 
 mod shell;
 pub use shell::{ME, Part};
@@ -697,6 +698,12 @@ impl Folder {
 
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
         redraw(self.list.leave(ctx) | self.pane.leave())
+    }
+
+    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
+        let (_, list_r) = self.layout(ctx);
+        let lay = self.pane_layout(ctx);
+        redraw(self.list.tick(list_r, ctx) | self.pane.tick(Instant::now(), &lay))
     }
 
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {

@@ -486,22 +486,20 @@ pub(crate) fn take_thumbs(
         .collect()
 }
 
-/// Whether the marquee in window `win`'s file dialog is past the list's edge, so the window
-/// ticks ([`marquee_tick`]).
-pub(crate) fn marquee_scrolls(app: &mut dyn crate::App, win: crate::WinId) -> bool {
+/// Whether the file dialog in window `win` scrolls by itself, so the window ticks ([`tick`]).
+pub(crate) fn ticking(app: &mut dyn crate::App, win: crate::WinId) -> bool {
     app.drop_file_dialog(win).is_some_and(|f| {
         let (w, h) = f.dlg.client();
-        f.dlg.marquee_scrolls(Rect::new(0, 0, w, h))
+        f.dlg.ticking(Rect::new(0, 0, w, h))
     })
 }
 
-/// A tick on window `win` while its file dialog's marquee is past the list's edge: the list
-/// scrolls a step. True when the dialog took the tick.
-pub(crate) fn marquee_tick(app: &mut dyn crate::App, win: crate::WinId, ctx: &crate::Ctx) -> bool {
+/// True when the file dialog in window `win` took the tick.
+pub(crate) fn tick(app: &mut dyn crate::App, win: crate::WinId, ctx: &crate::Ctx) -> bool {
     app.drop_file_dialog(win).is_some_and(|f| {
         let (w, h) = f.dlg.client();
         let px = ctx.forms().fonts.size_px;
-        f.dlg.marquee_tick(&ctx.text, px, Rect::new(0, 0, w, h))
+        f.dlg.tick(std::time::Instant::now(), &ctx.text, px, Rect::new(0, 0, w, h))
     })
 }
 

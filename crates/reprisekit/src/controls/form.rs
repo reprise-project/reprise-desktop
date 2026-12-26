@@ -552,6 +552,8 @@ pub enum Light {
     Spin(Arrow),
     Thumb,
     Bar(ScrollHit),
+    /// A memo's bottom bar, which draws no part lit.
+    Across(ScrollHit),
 }
 
 impl Light {
@@ -581,6 +583,7 @@ impl Light {
                         | Control::Memo(_),
                     Light::Bar(_)
                 )
+                | (Control::Memo(_), Light::Across(_))
                 | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))
                 | (Control::TrackBar(_), Light::Thumb)
         )

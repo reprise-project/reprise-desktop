@@ -7,9 +7,10 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
+use repriseapp::detailslist::list_input;
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
-use repriseapp::{App, BTN_LEFT, BTN_RIGHT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, BTN_RIGHT, Caption, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
@@ -209,15 +210,7 @@ impl ProgramList {
         let cm = ctx.theme.controls();
         let input = match *ev {
             Event::Key(ref k) => return self.list_key(&dialog_key(k)?, &cm),
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
-                Input::Press(x, y)
-            }
-            Event::Pointer(PointerInput::Motion { x, y }) => Input::Motion(x, y),
-            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
-                Input::Release(x, y)
-            }
-            Event::Pointer(PointerInput::Scroll { x, y, rows }) => Input::Scroll(x, y, rows),
-            _ => return None,
+            _ => list_input(ev)?,
         };
         let rect = self.list_rect();
         let lay = listview::layout(&self.list, rect, &cm);
@@ -369,6 +362,7 @@ impl App for ProgramList {
         }
         self.sync(ctx);
         let mut reply = self.dispatch(ev, ctx);
+        reply.tick |= self.list.thumb.ticking();
         self.sync(ctx);
         if let Some((x, y)) = motion {
             let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
@@ -439,6 +433,7 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use repriseapp::BTN_LEFT;
     use reprisekit::controls::form::Control;
     use reprisekit::interface::Interface;
     use reprisekit::textedit::keysym;
@@ -672,7 +667,14 @@ mod tests {
                 let cm = ctx.theme.controls();
                 let lay = listview::layout(&app.list, app.list_rect(), &cm);
                 let at = format!("{look:?}, {pct}%");
-                assert!(lay.scrollbar.is_some(), "{at}");
+                let sb = lay.scrollbar.expect(&at);
+                if pct == 100 {
+                    let down = (sb.x + 3, sb.bottom() - 3);
+                    let main = repriseapp::MAIN;
+                    repriseapp::hold_arrow_for_tests(&mut app, main, down, &mut ctx, |a| {
+                        a.list.top
+                    });
+                }
                 let room = lay.body.width - lay.total_w;
                 if lay.hscroll.is_some() || !(0..3).contains(&room) {
                     unfit.push(format!("{at}: {room} px left"));

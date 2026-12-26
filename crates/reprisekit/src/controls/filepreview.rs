@@ -5,6 +5,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::controls::multiedit::{self, Metrics, MultiEdit, View};
 use crate::controls::scrollbar::ThumbDrag;
 use crate::paint::Paint;
+use crate::pointer::{Axis, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect, fit_size};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
@@ -12,6 +13,7 @@ use crate::textedit::keysym;
 use accesskit::{Node, NodeId, Role};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Bytes of a text file read for its preview.
 pub const TEXT_BYTES: usize = 256 << 10;
@@ -170,7 +172,9 @@ pub struct FilePreview {
     pub icon: Option<Rc<Canvas>>,
     body: Body,
     pub view: View,
-    thumb: ThumbDrag,
+    pub thumb: ThumbDrag,
+    /// Follows the pointer only while an arrow is held.
+    bars: Pointer<(Axis, ScrollHit)>,
     /// A press on the text is held.
     selecting: bool,
     /// The picture at the size it last drew at.
@@ -186,6 +190,7 @@ impl FilePreview {
             body: Body::Card,
             view: View::default(),
             thumb: ThumbDrag::default(),
+            bars: Pointer::new(),
             selecting: false,
             fitted: RefCell::new(None),
         }
@@ -279,6 +284,7 @@ impl FilePreview {
         };
         if let Some((bar, hit)) = multiedit::bar_hit(mono, m, edit, &lay, self.view, at.0, at.1) {
             self.thumb.press(bar, hit);
+            self.bars.press_bar(hit.part().map(|p| (bar, p)));
             let to = self.view.press_bar(mono, m, edit, &lay, bar, hit);
             return std::mem::replace(&mut self.view, to) != to;
         }
@@ -292,7 +298,7 @@ impl FilePreview {
 
     /// While the left button is held. True when the thumb or the selection moved.
     pub fn motion(&mut self, at: (i32, i32), mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
-        if !self.thumb.holding() && !self.selecting {
+        if !self.thumb.holding() && !self.thumb.ticking() && !self.selecting {
             return false;
         }
         let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &mut self.body) else {
@@ -303,6 +309,11 @@ impl FilePreview {
             let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, false);
             return step.changed;
         }
+        if self.thumb.ticking() {
+            let over = multiedit::bar_hit(mono, m, edit, &lay, self.view, at.0, at.1);
+            self.bars.motion(over.and_then(|(bar, hit)| Some((bar, hit.part()?))));
+            return false;
+        }
         match multiedit::drag_bar(mono, m, edit, &lay, self.view, &self.thumb, at) {
             Some(v) if v != self.view => {
                 self.view = v;
@@ -310,6 +321,18 @@ impl FilePreview {
             }
             _ => false,
         }
+    }
+
+    /// While `thumb` says that an arrow is held. True when it scrolled.
+    pub fn tick(&mut self, now: Instant, mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
+        let Some((bar, hit)) = self.thumb.tick(now, self.bars.lit()) else {
+            return false;
+        };
+        let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &self.body) else {
+            return false;
+        };
+        let to = self.view.press_bar(mono, m, edit, &lay, bar, hit);
+        std::mem::replace(&mut self.view, to) != to
     }
 
     /// Returns the text a selection drag picked, for the primary selection.

@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Instant;
 
 use repriseapp::detailslist::List;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, Reply};
@@ -1726,6 +1727,14 @@ impl TaskMgr {
             Some(r) if r.contains(x, y) => self.perf.sensors.wheel(rows, r, ctx),
             _ => false,
         }
+    }
+
+    pub(crate) fn perf_tick(&mut self, lay: &Layout, ctx: &Ctx) -> bool {
+        let now = Instant::now();
+        let list = self.perf.list.tick(now, lay.list, ctx.theme.text);
+        let sensors = lay.sensors.is_some_and(|r| self.perf.sensors.tick(r, ctx));
+        let figs = (lay.column.as_ref()).is_some_and(|c| self.perf.figs.tick(&c.frame, now).1 != 0);
+        list || sensors || figs
     }
 
     pub(crate) fn perf_leave(&mut self, ctx: &Ctx) -> bool {

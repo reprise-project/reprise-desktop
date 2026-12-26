@@ -327,6 +327,19 @@ fn browse_state(
     (lay, b.bf.tree.clone())
 }
 
+/// Holds the scroll arrow at `at` of window `win` as the run loop does ([`repriseapp::App`]).
+pub(crate) fn hold_arrow(
+    ex: Explorer,
+    win: WinId,
+    at: (i32, i32),
+    ctx: &mut Ctx,
+    top: impl Fn(&Explorer) -> usize,
+) {
+    let (start, units) = (crate::Start::at(ex.place.clone()), ctx.theme.text);
+    let mut app = crate::Lazy { start, inner: Some(ex), units };
+    repriseapp::hold_arrow_for_tests(&mut app, win, at, ctx, |a| top(a.inner.as_ref().unwrap()));
+}
+
 pub(crate) fn press_input(x: i32, y: i32, time: u32) -> repriseapp::PointerInput {
     let mods = repriseapp::Mods::default();
     repriseapp::PointerInput::Press { x, y, button: BTN_LEFT, time, mods }

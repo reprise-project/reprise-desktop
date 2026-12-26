@@ -15,6 +15,7 @@ use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use reprisekit::trayart::NetIcon;
 use std::ffi::OsString;
+use std::time::Instant;
 
 use crate::nm;
 use crate::status;
@@ -514,6 +515,12 @@ impl Folder {
     #[cfg(test)]
     pub fn row(&self, i: usize) -> Option<&Row> {
         self.rows.get(i)
+    }
+
+    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
+        let (_, list_r) = self.layout(ctx);
+        let lay = self.pane_layout(ctx);
+        redraw(self.list.tick(list_r, ctx) | self.pane.tick(Instant::now(), &lay))
     }
 
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {

@@ -226,9 +226,7 @@ pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<props
     sheet.fit((u.within(ctx.size.0 - ox), h));
     sheet.fit_tabs(&ctx.text, sheet.open().units().px(ctx.base_px()));
     let out = sheet_fed(sheet, ev, ctx);
-    if sheet.ticking() {
-        ctx.want_tick.set(true);
-    }
+    ctx.tick_while(sheet.ticking());
     note_tip(sheet.open().tip_waiting());
     out
 }
@@ -410,9 +408,7 @@ pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event>
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
     // An armed form greys until its wait passes, which a tick notes.
-    if form.arm_waits() || form.ticking() {
-        ctx.want_tick.set(true);
-    }
+    ctx.tick_while(form.arm_waits() || form.ticking());
     out
 }
 

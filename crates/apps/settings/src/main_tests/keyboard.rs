@@ -437,6 +437,10 @@ fn the_shortcut_list_follows_its_thumb_and_the_wheel() {
     let thumb = p.thumb.expect("a thumb");
     let (x, y) = (thumb.x + 2, thumb.y + 3);
 
+    let down = (sb.x + 3, sb.bottom() - 3);
+    let main = repriseapp::MAIN;
+    repriseapp::hold_arrow_for_tests(&mut a, main, down, &mut ctx, |a| a.shortcuts.top);
+    a.side_list().expect("a side list").0.top = 0;
     left_drag(&mut a, &mut ctx, (x, y), Some((x + 40, sb.bottom())));
     let end = top(&mut a);
     assert!(end > lay.rows, "the drag off the bar's side reaches the end");

@@ -227,6 +227,7 @@ impl SettingsApp {
         let activated = list.activated(hit, ctx.theme.metrics.click(x, y, time));
         list.header.press(hit.column(), false);
         let took = list.pointer(listview::Input::Press(x, y), &lay, rect, true);
+        ctx.tick_while(list.thumb.ticking());
         let r = took.map_or_else(Reply::redraw, |t| self.list_took(t));
         match activated {
             Some(_) => self.list_activate().unwrap_or(r),
@@ -247,6 +248,12 @@ impl SettingsApp {
             Took::Moved => Reply::redraw(),
             Took::Same => Reply::none(),
         })
+    }
+
+    pub(crate) fn list_tick(&mut self, ctx: &Ctx) -> Reply {
+        ctx.tick_while(self.side_list_shown().is_some_and(|(l, _)| l.thumb.ticking()));
+        let tick = listview::Input::Tick(std::time::Instant::now());
+        self.list_pointer(tick, &ctx.forms().controls()).unwrap_or_else(Reply::none)
     }
 
     /// Off the page's scrollbars and edges while the page scrolls.

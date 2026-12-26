@@ -769,6 +769,7 @@ impl SchedTasks {
                     }
                     released.redraw
                 }
+                Event::Tick => self.list.tick(self.list_rect(ctx), ctx),
                 _ => false,
             };
         match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {

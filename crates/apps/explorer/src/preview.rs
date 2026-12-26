@@ -15,7 +15,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const PREVIEW: WinId = WinId::named("preview");
 
@@ -314,6 +314,7 @@ impl Explorer {
             Event::Pointer(PointerInput::Scroll { rows, .. }) => {
                 self.with_preview(|p| p.qv.scroll(rows as i64, &p.mono, &p.metrics, r))
             }
+            Event::Tick => self.with_preview(|p| p.qv.tick(Instant::now(), &p.mono, &p.metrics, r)),
             Event::CloseRequest => self.close_preview(),
             _ => Reply::none(),
         }
@@ -397,10 +398,11 @@ impl Explorer {
     }
 
     fn with_preview(&mut self, f: impl FnOnce(&mut Preview) -> bool) -> Reply {
-        match self.preview.as_mut().map(f) {
-            Some(true) => Reply::redraw(),
-            _ => Reply::none(),
-        }
+        let Some(p) = self.preview.as_mut() else {
+            return Reply::none();
+        };
+        let redraw = f(p);
+        Reply { redraw, tick: p.qv.thumb.ticking(), ..Reply::none() }
     }
 }
 

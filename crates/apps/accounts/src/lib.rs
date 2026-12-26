@@ -18,7 +18,7 @@ pub mod welcome;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use repriseapp::asks::{self, Asks};
 use repriseapp::ctxmenu::{self, Menu, Popup};
@@ -918,6 +918,9 @@ impl AccountsApp {
             {
                 users::Outcome::Redraw
             }
+            Event::Tick if self.users.list.tick(Instant::now(), list_r, cm.text) => {
+                users::Outcome::Redraw
+            }
             Event::Pointer(PointerInput::Scroll { rows, .. }) => {
                 if self.users.list.scroll(rows, list_r, cm.text) {
                     users::Outcome::Redraw
@@ -965,6 +968,7 @@ impl AccountsApp {
         };
         let mut reply = self.outcome(out);
         reply.redraw |= lit || nav_lit;
+        reply.tick |= self.users.list.bar.ticking();
         reply
     }
 
@@ -2148,6 +2152,20 @@ mod tests {
             assert_eq!(still, taken, "{login} after the accounts are read again");
             app.close_add();
         }
+    }
+
+    #[test]
+    fn a_held_arrow_scrolls_the_accounts_on_until_the_release() {
+        let rows = (0..30).map(|i| user(1000 + i, "jo", i == 0, true)).collect();
+        let mut app = AccountsApp::new();
+        app.users.refresh(rows, faces(30));
+        let mut ctx = test_ctx();
+        ctx.size = app.users.client();
+        app.users.fit(ctx.size, ctx.forms().text);
+        let lay = tilelist::layout(&app.users.list, app.users.list_rect(), &ctx.theme.controls());
+        let sb = lay.scrollbar.expect("30 accounts overflow the list");
+        let down = (sb.x + 3, sb.bottom() - 3);
+        repriseapp::hold_arrow_for_tests(&mut app, MAIN, down, &mut ctx, |a| a.users.list.top);
     }
 
     #[test]

@@ -397,6 +397,23 @@ fn a_list_on_a_page_cut_short_draws_and_takes_the_pointer_on_the_page_only() {
     };
     assert_eq!(wheel(clip.bottom() + 10), Took::Pass { redraw: false }, "over Close");
     assert_eq!(wheel(clip.bottom() - 10), Took::Taken { redraw: true });
+
+    let list = s.lists.list_mut(Tab::Threads);
+    list.view.top = 9;
+    let sb = list.layout(r, &ctx).scrollbar.expect("40 threads overflow the list");
+    let mods = Mods::default();
+    let press = PointerInput::Press {
+        x: sb.x + 5,
+        y: sb.y + 3,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods,
+    };
+    s.list_input(&Event::Pointer(press), &ctx);
+    reprisebus::testbus::until("the held arrow repeats", || {
+        s.list_input(&Event::Tick, &ctx);
+        s.lists.list_mut(Tab::Threads).view.top == 7
+    });
 }
 
 #[test]
