@@ -74,26 +74,15 @@ impl State {
             {
                 let window = *window;
                 let own = self.fit_output(window);
-                let mut outs = self.carry_outputs();
-                outs.sort_by_key(|o| {
+                let mut outs = self.named_screens();
+                outs.sort_by_key(|(o, ..)| {
                     let r = self.layout_box(Some(o));
                     (r.x, r.y)
                 });
                 let all = self.scene.outputs();
-                let connected = crate::backend::heads(self);
-                // Named among the connected heads, as Display settings names them.
-                let heads: Vec<_> =
-                    (connected.iter()).map(|h| crate::displays::Head::of(&h.output)).collect();
-                let names = crate::displays::labels(&heads);
-                let at =
-                    |o: &smithay::output::Output| connected.iter().position(|h| h.output == *o);
-                let screens = (outs.iter())
-                    .filter(|o| Some(*o) != own.as_ref())
-                    .filter_map(|o| {
-                        let n = at(o);
-                        let label = n.map_or_else(|| o.name(), |n| names[n].clone());
-                        Some((all.iter().position(|a| a == o)?, n.map(|n| n + 1), label))
-                    })
+                let screens = (outs.into_iter())
+                    .filter(|(o, ..)| Some(o) != own.as_ref())
+                    .filter_map(|(o, n, name)| Some((all.iter().position(|a| *a == o)?, n, name)))
                     .collect();
                 let (items, rows) = split(crate::winmenu::move_to_screen_menu(screens));
                 return Some((items, MenuKind::Window { window, rows }, true, RowIcons::default()));
