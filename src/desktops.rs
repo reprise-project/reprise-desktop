@@ -57,24 +57,6 @@ pub fn wheel_target(d: Desktops, steps: i32) -> Option<usize> {
 /// The window titles a pager tip lists at most.
 pub const PAGER_TIP_WINDOWS: usize = 10;
 
-pub fn attention(
-    count: usize,
-    current: usize,
-    windows: impl IntoIterator<Item = (Option<usize>, bool)>,
-) -> Vec<bool> {
-    let mut v = vec![false; count];
-    for (d, asks) in windows {
-        if let Some(d) = d
-            && asks
-            && d != current
-            && let Some(slot) = v.get_mut(d)
-        {
-            *slot = true;
-        }
-    }
-    v
-}
-
 impl State {
     /// The top of `w`'s owner chain, whose desktop a dialog follows; `w` itself without an owner.
     pub fn home(&self, w: WindowId) -> WindowId {
@@ -372,23 +354,31 @@ impl State {
         self.redraw_changed(|s| s.draw_overview_rows());
     }
 
+    /// The desktops but the shown one with a window that asks for attention.
+    pub fn desktops_asking(&self) -> Vec<bool> {
+        let d = self.desktops;
+        let mut asking = vec![false; d.count];
+        for w in self.windows.iter().filter(|w| w.mapped && w.attention.is_some()) {
+            let away = self.desktop_of(w.id).filter(|&n| n != d.current);
+            if let Some(slot) = away.and_then(|n| asking.get_mut(n)) {
+                *slot = true;
+            }
+        }
+        asking
+    }
+
     pub fn pager_buttons(&self) -> Vec<reprisekit::taskbar::PagerButton> {
         let d = self.desktops;
         if !d.enabled() {
             return Vec::new();
         }
-        let asks = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped && w.attention.is_some())
-            .map(|w| (self.desktop_of(w.id), true));
         let mut occupied = vec![false; d.count];
         for w in self.windows.iter().filter(|w| self.has_task_button(w)) {
             if let Some(slot) = self.desktop_of(w.id).and_then(|n| occupied.get_mut(n)) {
                 *slot = true;
             }
         }
-        attention(d.count, d.current, asks)
+        self.desktops_asking()
             .into_iter()
             .zip(occupied)
             .enumerate()
@@ -561,22 +551,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn attention_marks_other_desktops_only() {
-        let flags = attention(
-            4,
-            1,
-            [
-                (Some(0), false),
-                (Some(1), true), // the current desktop: its taskbar shows it
-                (Some(2), true),
-                (None, true), // on every desktop
-                (Some(9), true),
-            ],
-        );
-        assert_eq!(flags, vec![false, false, true, false]);
-    }
-
     /// One output, three desktops, desktop 1 shown, and a Wayland client.
     fn three_desktops() -> (crate::harness::Harness, crate::harness::TestClient) {
         let mut h = crate::harness::Harness::new();
@@ -584,6 +558,22 @@ mod tests {
         h.state.set_desktop_count(3);
         let c = h.connect();
         (h, c)
+    }
+
+    #[test]
+    fn attention_marks_other_desktops_only() {
+        let (mut h, mut c) = three_desktops();
+        let [away, quiet, here, everywhere, active] =
+            [2, 1, 0, 0, 0].map(|n| (h.map_toplevel(&mut c, "test.app", 300, 200).id, n));
+        for (w, n) in [away, quiet] {
+            h.state.move_seen_to_desktop(&[w], n);
+        }
+        h.state.win_mut(everywhere.0).unwrap().sticky = true;
+        h.state.focus_window(active.0);
+        for (w, _) in [away, here, everywhere] {
+            h.state.ask_attention(w);
+        }
+        assert_eq!(h.state.desktops_asking(), [false, false, true]);
     }
 
     #[test]

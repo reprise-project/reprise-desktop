@@ -1140,14 +1140,13 @@ struct Premap {
 impl Premap {
     /// `owned` is [`State::owner`]'s answer for `x`.
     fn of(x: &X11Surface, owned: bool, user_size: Option<(i32, i32)>) -> Premap {
-        let class = x.class();
         let min = x.min_size().unwrap_or_default();
         let max = x.max_size().unwrap_or_default();
         Premap {
             override_redirect: x.is_override_redirect(),
             owned,
             modal: x.is_modal(),
-            app: if class.is_empty() { x.instance() } else { class },
+            app: crate::window::x11_app(x),
             title: x.title(),
             limits: client_limits((min.w, min.h, max.w, max.h)),
             decorated: decorated(&x.motif_hints()),

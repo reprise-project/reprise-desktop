@@ -43,20 +43,14 @@ impl WindowRule {
 
     /// `at` is the normal frame relative to the screen, `monitor`; on top and sticky are set only
     /// if true.
-    pub fn open_here(
-        app_id: &str,
-        monitor: String,
-        at: &Remembered,
-        on_top: bool,
-        sticky: bool,
-    ) -> WindowRule {
+    pub fn open_here(app_id: &str, at: &Remembered, on_top: bool, sticky: bool) -> WindowRule {
         let side = |v: i32| v.clamp(1, 32767);
         let coord = |v: i32| v.clamp(-32768, 32767);
         WindowRule {
             app_id: app_id.into(),
             size: Some((side(at.width), side(at.height))),
             position: Some((coord(at.x), coord(at.y))),
-            output: Some(monitor),
+            output: Some(at.output.0.clone()),
             state: Some(if at.maximized { WindowState::Maximized } else { WindowState::Normal }),
             always_on_top: on_top.then_some(true),
             sticky: sticky.then_some(true),
@@ -432,7 +426,7 @@ mod tests {
     #[test]
     fn always_open_here_pins_the_frame_screen_and_set_flags_only() {
         let at = Remembered {
-            output: "DP-1".into(),
+            output: "Dell|U2720Q|ABC".into(),
             x: 120,
             y: -8,
             width: 700,
@@ -443,7 +437,7 @@ mod tests {
             picked: false,
             asked: None,
         };
-        let r = WindowRule::open_here("foot", "Dell|U2720Q|ABC".into(), &at, false, false);
+        let r = WindowRule::open_here("foot", &at, false, false);
         assert_eq!(
             r,
             WindowRule {
@@ -456,7 +450,7 @@ mod tests {
             }
         );
         let max = Remembered { maximized: true, ..at };
-        let r = WindowRule::open_here("foot", "eDP-1".into(), &max, true, true);
+        let r = WindowRule::open_here("foot", &max, true, true);
         assert_eq!(r.state, Some(WindowState::Maximized));
         assert_eq!(r.size, Some((700, 500)), "the restored size");
         assert_eq!((r.always_on_top, r.sticky), (Some(true), Some(true)));

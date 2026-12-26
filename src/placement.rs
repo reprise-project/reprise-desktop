@@ -619,7 +619,7 @@ impl State {
                 };
                 let (on_top, sticky) =
                     (self.stays_on_top(w), self.win(self.home(w)).is_some_and(|h| h.sticky));
-                Some(WindowRule::open_here(&app, at.output.0.clone(), &at, on_top, sticky))
+                Some(WindowRule::open_here(&app, &at, on_top, sticky))
             }
             OpenHereState::Absent | OpenHereState::Greyed => return,
         };

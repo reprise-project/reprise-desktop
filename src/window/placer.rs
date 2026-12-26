@@ -10,11 +10,6 @@ use super::{Window, WindowId};
 use crate::compositor::State;
 use crate::raster::Rect;
 
-/// A layout or work-area change cuts a frame to the room it leaves (and gives the size back).
-const LAYOUT_CUTS: bool = true;
-/// A program growing past the work area on its own is moved back in, never cut.
-const GROWTH_CUTS: bool = false;
-
 /// What a pass decided for one frame.
 struct Plan {
     frame: Rect,
@@ -329,7 +324,7 @@ impl State {
                     win.snapped = None;
                 }
             }
-            let Some(plan) = self.plan(w, &mut way, &now, &pointer, LAYOUT_CUTS) else {
+            let Some(plan) = self.plan(w, &mut way, &now, &pointer, true) else {
                 // In lock mode a window off the Remote outputs is homes' to move.
                 if lock && let Some(win) = self.win_mut(w) {
                     win.way = None;
@@ -415,7 +410,8 @@ impl State {
         (r.x, r.y)
     }
 
-    /// Where a frame goes for `way` on `now` (`cuts`: may a change of its room cut it).
+    /// Where a frame goes for `way` on `now` (`cuts`: may it be cut to its room, as when
+    /// the layout or work area changes; one that its program grew is moved back in whole).
     fn plan(
         &self,
         w: WindowId,
@@ -882,7 +878,7 @@ impl State {
             way.under = None;
         }
         let pointer = self.lodge_on_unless_locked(&now);
-        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS || kept) {
+        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, kept) {
             self.place_now(w, way, plan);
         }
         // Placed: a later commit at this size is the program's own. An ask already cleared it.
@@ -918,7 +914,7 @@ impl State {
                 }
                 return;
             }
-            if let Some(plan) = self.plan(w, &mut old, &now, &pointer, LAYOUT_CUTS) {
+            if let Some(plan) = self.plan(w, &mut old, &now, &pointer, true) {
                 self.place_now(w, old, plan);
             }
             return;
@@ -943,7 +939,7 @@ impl State {
         }
         // The layout changed under the user's hand: the frame takes the room it has now.
         way.under = None;
-        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, LAYOUT_CUTS) {
+        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, true) {
             self.place_now(w, way, plan);
         }
     }

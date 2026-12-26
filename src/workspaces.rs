@@ -104,12 +104,7 @@ fn states(count: usize, current: usize, attention: &[bool]) -> Vec<ext_workspace
 impl State {
     fn workspace_states(&self) -> Vec<ext_workspace_handle_v1::State> {
         let d = self.desktops;
-        let asks = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped && w.attention.is_some())
-            .map(|w| (self.desktop_of(w.id), true));
-        states(d.count, d.current, &crate::desktops::attention(d.count, d.current, asks))
+        states(d.count, d.current, &self.desktops_asking())
     }
 
     /// Follow a new `desktops.count`: each manager gets handles for the new desktops or loses the
