@@ -376,17 +376,22 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
         }
     }
     type End = fn(&mut State);
-    let ends: [(&str, Option<End>); 3] = [
-        ("none", None),
-        ("quit", Some(crate::sessionend::quit)),
-        ("log-off", Some(|s| crate::sessionend::begin(s, Goal::LogOff, None, Origin::Desktop))),
+    let log_off: End = |s| crate::sessionend::begin(s, Goal::LogOff, None, Origin::Desktop);
+    let critical: End = |s| crate::sessionend::begin_critical(s, crate::sessionend::Act::TurnOff);
+    // Whether a prompt on its way goes too.
+    let ends: [(&str, Option<End>, bool); 4] = [
+        ("none", None, true),
+        ("quit", Some(crate::sessionend::quit), true),
+        ("log-off", Some(log_off), true),
+        ("critical", Some(critical), false),
     ];
-    for (how, end) in ends {
+    for (how, end, ending) in ends {
         let bus = Arc::new(Prompts(Mutex::default(), Default::default()));
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         h.state.offline = Offline::on(bus.clone());
+        h.state.config.power.poweroff = "false".into();
         let ran =
             std::env::temp_dir().join(format!("reprise-given-up-{}-{how}", std::process::id()));
         let _ = std::fs::remove_file(&ran);
@@ -398,7 +403,7 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
             None => bus.withdraw(true),
         }
         h.until("the withdrawal", |_| bus.0.lock().unwrap().is_some());
-        assert_eq!(*bus.0.lock().unwrap(), Some(true), "{how}: a prompt on its way goes too");
+        assert_eq!(*bus.0.lock().unwrap(), Some(ending), "{how}");
         h.until("the attempt's thread", |_| Arc::strong_count(&bus) == 2);
         assert_eq!(ran.exists(), end.is_none(), "{how}: whether the command ran");
         crate::crash::not_ending();
