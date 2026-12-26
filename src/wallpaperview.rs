@@ -2,16 +2,14 @@
 //! drawn off the loop, composed per output into `layers.background`, and the slideshow, whose next
 //! picture a thread picks every `interval` minutes.
 //!
-//! An output with a picture of its own shows it on every desktop, in place of the desktop's own
-//! picture and the slideshow. Outputs placing the same file alike share one decode; under Span they
-//! share one covering their layout box, and each composes its part. A change carries over the
-//! pictures and buffers of the outputs whose picture stays, so only those that change fade.
+//! An output with a picture of its own shows it on every desktop. Outputs placing the same file
+//! alike share one decode; under Span they share one covering their layout box. A change carries
+//! over the pictures and buffers of the outputs whose picture stays, so only the others fade.
 //!
 //! Once every output shows its picture, no fade, decode or drawing runs and Alt+Tab's stills have
-//! landed, the decodes and drawings are let go: the scene keeps the composed copies. A refit to a
-//! new fit, or an Alt+Tab still not kept, gets its picture again with the one shown left up until
-//! it lands. A file that no longer decodes stays as its outputs show it; one that never decoded
-//! shows the desktop colour until an output change or picking it again tries it again.
+//! landed, the pixels are let go: the scene keeps the composed copies, and a new fit or still gets
+//! its picture again. A file that no longer decodes stays as shown. One that never did shows the
+//! desktop colour until an output changes or it is picked again; a slideshow passes over it.
 
 use reprisebus::mutex::lock;
 use std::borrow::Cow;
@@ -525,6 +523,12 @@ pub enum LockWall {
 const FADE: Duration = Duration::from_millis(1200);
 /// A desktop switch's fade to the next desktop's picture when no switch animation is set.
 const DESKTOP_FADE: Duration = Duration::from_millis(250);
+/// Until a slideshow looks again for pictures in an empty folder, whose drive may come later, and
+/// for somebody who can see the desktop.
+const SLIDE_RETRY: Duration = Duration::from_secs(60);
+/// Pictures of a slideshow tried one after another before it waits for its interval: a cloud folder
+/// that is offline lists thousands and reads none.
+const BROKEN_AT_ONCE: usize = 20;
 /// How long after a picture lands Alt+Tab's desktop still is composed: past `FADE`.
 const STILL_WARM_DELAY: Duration = Duration::from_secs(2);
 
@@ -566,9 +570,15 @@ pub struct Slideshow {
     folder: PathBuf,
     timer: Option<RegistrationToken>,
     picking: bool,
-    /// The picture last picked, which every desktop without its own shows; the state file keeps
-    /// it for Settings' preview ([`repriseconf::SLIDESHOW_PICTURE`]).
+    /// Every desktop without its own shows it; the state file keeps it for Settings' preview and
+    /// for the next log on ([`repriseconf::SLIDESHOW_PICTURE`]).
     shown: Option<PathBuf>,
+    /// The next pick goes on after it: `shown`, or an earlier one while the folder is empty.
+    last: Option<PathBuf>,
+    /// Picked since a picture last landed and not decoded: passed over.
+    broken: Vec<PathBuf>,
+    /// The last one that landed.
+    good: Option<PathBuf>,
     /// What `[wallpaper] shuffle` picked this round, for the pick thread.
     order: Arc<Mutex<reprisefs::pictures::Shuffle>>,
 }
@@ -818,8 +828,13 @@ impl State {
             return;
         }
         p.loading = None;
+        let slide = self.slideshow.as_mut().filter(|s| s.shown.as_deref() == Some(path));
         match loaded {
             Some(l) => {
+                if let Some(show) = slide {
+                    show.broken.clear();
+                    show.good = Some(path.to_path_buf());
+                }
                 if !w.land_image(path, position, l) {
                     let mine: Vec<Output> = (w.nodes.iter())
                         .filter(|(o, _)| w.paths.of(&o.name()) == Some(path))
@@ -845,6 +860,16 @@ impl State {
                 p.missing = Some(cut);
                 self.refit_wallpaper();
                 crate::lockview::refit(self);
+            }
+            None if let Some(show) = slide => {
+                // The picture before stays up until the next one lands.
+                show.broken.push(path.to_path_buf());
+                if show.broken.len() < BROKEN_AT_ONCE {
+                    self.next_slide();
+                } else {
+                    let (folder, last) = (show.folder.clone(), show.last.clone());
+                    self.slide_picked(&folder, last, None);
+                }
             }
             None => {
                 p.failed = true;
@@ -1030,23 +1055,25 @@ impl State {
         };
         if self.slideshow.as_ref().is_some_and(|s| s.folder == folder) {
             // The interval may have changed: count it from now.
-            self.arm_slideshow();
+            self.arm_slideshow(self.slide_interval());
             self.follow_desktop_wallpaper(FADE);
             return;
         }
         if let Some(t) = self.slideshow.take().and_then(|s| s.timer) {
             self.handle.remove(t);
         }
-        crate::state::save_slideshow_picture(None);
         self.slideshow = Some(Slideshow {
             folder,
             timer: None,
             picking: false,
             shown: None,
+            last: None,
+            broken: Vec::new(),
+            good: None,
             order: Arc::default(),
         });
-        self.follow_desktop_wallpaper(FADE);
         self.next_slide();
+        self.follow_desktop_wallpaper(FADE);
     }
 
     /// Copy the configured pictures off the loop, so they show on once renamed, moved or deleted.
@@ -1078,14 +1105,15 @@ impl State {
     }
 
     /// The outputs' own pictures, and on the rest the desktop's own, else the slideshow's pick,
-    /// else `[wallpaper] image`. None while a slideshow has picked nothing yet.
+    /// else `[wallpaper] image`. None while a slideshow's first pick is under way.
     fn desktop_paths(&self, n: usize) -> Option<Paths> {
-        let own = self.config.wallpaper.desktop(n);
-        let shared = match (own, &self.slideshow) {
-            (Some(p), _) => Some(p.to_path_buf()),
-            (None, Some(show)) => Some(show.shown.clone()?),
-            (None, None) => self.config.wallpaper.image.clone(),
-        };
+        let own = self.config.wallpaper.desktop(n).map(Path::to_path_buf);
+        let show = self.slideshow.as_ref();
+        let slide = show.and_then(|s| s.shown.clone());
+        if own.is_none() && slide.is_none() && show.is_some_and(|s| s.picking) {
+            return None;
+        }
+        let shared = own.or(slide).or_else(|| self.config.wallpaper.image.clone());
         Some(Paths::with_own(shared, &self.config.wallpaper))
     }
 
@@ -1129,71 +1157,86 @@ impl State {
     /// slideshow or while a pick is under way.
     pub fn next_slide(&mut self) {
         let shuffle = self.config.wallpaper.shuffle;
-        let Some(show) = self.slideshow.as_mut() else {
+        let Some(show) = self.slideshow.as_mut().filter(|s| !s.picking) else {
             return;
         };
-        let current = show.shown.clone();
-        if show.picking {
-            return;
-        }
         show.picking = true;
         let folder = show.folder.clone();
         let order = show.order.clone();
+        let (last, broken) = (show.last.clone(), show.broken.clone());
+        let state_file = crate::state::path();
         let picked_in = folder.clone();
-        let tx = on_loop(&self.handle, "slideshow", move |state, pick| {
-            state.slide_picked(&picked_in, pick)
+        let tx = on_loop(&self.handle, "slideshow", move |state, (last, pick)| {
+            state.slide_picked(&picked_in, last, pick)
         });
         let spawned = std::thread::Builder::new().name("slideshow".into()).spawn(move || {
-            let list = reprisefs::pictures::in_folder(&folder);
-            let current = current.as_deref();
-            let _ = tx.send(if shuffle {
+            let last = last.or_else(|| repriseconf::slideshow_picture(&state_file));
+            let mut list = reprisefs::pictures::in_folder(&folder);
+            // The last one marks the place, broken or not.
+            list.retain(|p| last.as_ref() == Some(p) || !broken.contains(p));
+            let pick = if shuffle {
                 let roll = reprisefs::pictures::roll();
                 let mut order = lock(&order);
-                order.next(&list, current, roll)
+                order.next(&list, last.as_deref(), roll)
             } else {
-                reprisefs::pictures::next(&list, current)
-            });
+                reprisefs::pictures::next(&list, last.as_deref())
+            };
+            let _ = tx.send((last, pick));
         });
         if let Err(e) = spawned {
             log::warn!("slideshow: no thread: {e}");
         }
     }
 
-    /// `pick` is None for an empty folder; one for a folder the slideshow has left is dropped.
-    fn slide_picked(&mut self, folder: &Path, pick: Option<PathBuf>) {
+    /// `last` is what the pick went on after. `pick` is None for an empty folder; one for a folder
+    /// the slideshow has left is dropped.
+    fn slide_picked(&mut self, folder: &Path, last: Option<PathBuf>, pick: Option<PathBuf>) {
+        let interval = self.slide_interval();
         let Some(show) = self.slideshow.as_mut().filter(|s| s.folder == folder) else {
             return;
         };
         show.picking = false;
+        let pick = pick.filter(|p| !show.broken.contains(p));
         crate::state::save_slideshow_picture(pick.as_deref());
-        match pick {
-            Some(p) => {
-                show.shown = Some(p);
-                self.follow_desktop_wallpaper(FADE);
-                self.overview_rows_changed();
+        let wait = match pick.is_none() && show.broken.is_empty() {
+            true => SLIDE_RETRY,
+            false => interval,
+        };
+        show.last = pick.clone().or(last);
+        if pick.is_some() {
+            show.shown = pick;
+        } else {
+            log::debug!("slideshow: no picture to show in {}", folder.display());
+            let broken = std::mem::take(&mut show.broken);
+            if show.shown.as_ref().is_some_and(|p| broken.contains(p)) {
+                show.shown = show.good.clone().filter(|p| !broken.contains(p));
             }
-            None => log::info!("slideshow: no pictures in {}", folder.display()),
         }
-        self.arm_slideshow();
+        self.follow_desktop_wallpaper(FADE);
+        self.overview_rows_changed();
+        self.arm_slideshow(wait);
     }
 
-    fn arm_slideshow(&mut self) {
-        let minutes = self.config.wallpaper.interval as u64;
+    fn slide_interval(&self) -> Duration {
+        Duration::from_secs(u64::from(self.config.wallpaper.interval) * 60)
+    }
+
+    fn arm_slideshow(&mut self, wait: Duration) {
         let Some(show) = self.slideshow.as_mut() else {
             return;
         };
         if let Some(t) = show.timer.take() {
             self.handle.remove(t);
         }
-        let token = crate::timers::once(&self.handle, Duration::from_secs(minutes * 60), |state| {
+        show.timer = Some(crate::timers::once(&self.handle, wait, |state| {
             if let Some(s) = state.slideshow.as_mut() {
                 s.timer = None;
             }
-            state.next_slide();
-        });
-        if let Some(show) = self.slideshow.as_mut() {
-            show.timer = Some(token);
-        }
+            match state.idle.unseen {
+                true => state.arm_slideshow(SLIDE_RETRY),
+                false => state.next_slide(),
+            }
+        }));
     }
 
     fn placement(&self, paths: &Paths, name: &str) -> Position {
@@ -3154,6 +3197,49 @@ mod tests {
     }
 
     #[test]
+    fn a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs() {
+        use crate::harness::{Harness, StoppedMount, in_child_with_mounts, scratch};
+        if !in_child_with_mounts(
+            "wallpaperview::tests::\
+             a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs",
+        ) {
+            return;
+        }
+        let (drive, _) = slides(&scratch(), "stopped-drive", &[]);
+        let (_, p) = slides(&scratch(), "pictures", &["beach.png"]);
+        let stopped = StoppedMount::over(&drive);
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.config.wallpaper.image = Some(drive.join("a.png"));
+        h.state.apply_wallpaper_config();
+        h.add_output("A-1", 320, 200, None);
+        h.until("the first decode hangs on the drive", |_| {
+            (std::fs::read_dir("/proc/self/task").unwrap().flatten())
+                .filter_map(|t| std::fs::read_to_string(t.path().join("stat")).ok())
+                .any(|s| s.contains("(wallpaper)") && crate::harness::proc_state(&s) != Some('R'))
+        });
+        h.state.keep_wallpaper_files(true);
+        h.state.config.wallpaper.image = Some(p[0].clone());
+        h.state.apply_wallpaper_config();
+        h.until("the picture picked next is composed", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| !w.nodes.is_empty())
+        });
+        for _ in 0..crate::fsjobs::MAX_THREADS {
+            h.state.keep_wallpaper_files(true);
+        }
+        let (ran, done) = std::sync::mpsc::channel();
+        h.state.spawn_fs_job(move || {
+            let _ = ran.send(());
+            Box::new(|_| {})
+        });
+        h.until("another file job", |_| done.try_recv().is_ok());
+        let copies = crate::wallpaper::kept_dir();
+        assert!(!copies.exists(), "no second copy job beside the one that hangs");
+        drop(stopped);
+        h.until("the picture's copy", |_| std::fs::read_dir(&copies).is_ok_and(|d| d.count() == 1));
+    }
+
+    #[test]
     fn a_configured_picture_still_loads_once_its_file_is_gone() {
         let dir = std::env::temp_dir().join(format!("reprise-kept-wall-{}", std::process::id()));
         let (_, p) = slides(&dir, "pictures", &["beach.png", "other.png"]);
@@ -3207,49 +3293,6 @@ mod tests {
     }
 
     #[test]
-    fn a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs() {
-        use crate::harness::{Harness, StoppedMount, in_child_with_mounts, scratch};
-        if !in_child_with_mounts(
-            "wallpaperview::tests::\
-             a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs",
-        ) {
-            return;
-        }
-        let (drive, _) = slides(&scratch(), "stopped-drive", &[]);
-        let (_, p) = slides(&scratch(), "pictures", &["beach.png"]);
-        let stopped = StoppedMount::over(&drive);
-        let mut h = Harness::new();
-        crate::fsjobs::setup(&mut h.state);
-        h.state.config.wallpaper.image = Some(drive.join("a.png"));
-        h.state.apply_wallpaper_config();
-        h.add_output("A-1", 320, 200, None);
-        h.until("the first decode hangs on the drive", |_| {
-            (std::fs::read_dir("/proc/self/task").unwrap().flatten())
-                .filter_map(|t| std::fs::read_to_string(t.path().join("stat")).ok())
-                .any(|s| s.contains("(wallpaper)") && crate::harness::proc_state(&s) != Some('R'))
-        });
-        h.state.keep_wallpaper_files(true);
-        h.state.config.wallpaper.image = Some(p[0].clone());
-        h.state.apply_wallpaper_config();
-        h.until("the picture picked next is composed", |s| {
-            settled(s) && s.wallpaper.as_ref().is_some_and(|w| !w.nodes.is_empty())
-        });
-        for _ in 0..crate::fsjobs::MAX_THREADS {
-            h.state.keep_wallpaper_files(true);
-        }
-        let (ran, done) = std::sync::mpsc::channel();
-        h.state.spawn_fs_job(move || {
-            let _ = ran.send(());
-            Box::new(|_| {})
-        });
-        h.until("another file job", |_| done.try_recv().is_ok());
-        let copies = crate::wallpaper::kept_dir();
-        assert!(!copies.exists(), "no second copy job beside the one that hangs");
-        drop(stopped);
-        h.until("the picture's copy", |_| std::fs::read_dir(&copies).is_ok_and(|d| d.count() == 1));
-    }
-
-    #[test]
     fn the_state_file_names_the_slideshows_picture_while_it_runs() {
         let dir = std::env::temp_dir().join(format!("reprise-slides-{}", std::process::id()));
         let (folder, p) = slides(&dir, "show", &["a.png", "b.png"]);
@@ -3263,6 +3306,106 @@ mod tests {
         h.state.apply_wallpaper_config();
         assert_eq!(kept(), None, "no slideshow runs");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_slideshow_passes_over_a_picture_that_does_not_decode_with_the_one_before_left_up() {
+        let (folder, p) =
+            slides(&crate::harness::scratch().join("gap"), "show", &["a.png", "b.png", "c.png"]);
+        std::fs::write(&p[1], b"a download cut short").unwrap();
+        let mut h = slideshow_of(&folder);
+        let shows = |s: &State, slide: &PathBuf| {
+            slide_shown(s) == Some(slide)
+                && settled(s)
+                && s.wallpaper.as_ref().is_some_and(|w| !w.nodes.is_empty())
+        };
+        h.until("the first picture", |s| shows(s, &p[0]));
+        h.state.next_slide();
+        h.until("the third picture", |s| {
+            let w = s.wallpaper.as_ref().unwrap();
+            assert!(!w.fading.is_empty() || w.nodes.iter().any(|(_, n)| n.fit.is_some()), "plain");
+            shows(s, &p[2])
+        });
+        assert_eq!(kept().as_ref(), Some(&p[2]));
+
+        std::fs::write(&p[0], b"cut short too").unwrap();
+        std::fs::write(&p[2], b"cut short too").unwrap();
+        h.state.config.wallpaper.image = Some("reprise:tarn/blue".into());
+        h.state.next_slide();
+        h.until("the configured picture once none decodes", |s| {
+            slide_shown(s).is_none() && settled(s)
+        });
+        assert_eq!(shown(&h), Some(Path::new("reprise:tarn/blue")));
+    }
+
+    #[test]
+    fn a_slideshow_of_many_broken_pictures_rests_and_goes_on_after_the_ones_it_tried() {
+        let (folder, p) = slides(&crate::harness::scratch().join("many"), "show", &["z.png"]);
+        for i in 0..BROKEN_AT_ONCE + 5 {
+            std::fs::write(folder.join(format!("{i:02}.png")), b"not here yet").unwrap();
+        }
+        let mut h = slideshow_of(&folder);
+        h.state.config.wallpaper.image = Some("reprise:tarn/blue".into());
+        h.until("the configured picture", |s| {
+            let show = s.slideshow.as_ref().unwrap();
+            show.last.is_some() && !show.picking && slide_shown(s).is_none() && settled(s)
+        });
+        assert_eq!(shown(&h), Some(Path::new("reprise:tarn/blue")));
+        h.state.next_slide();
+        h.until("the good one behind them", |s| slide_shown(s) == Some(&p[0]) && settled(s));
+        h.state.next_slide();
+        let tried = |s: &State| {
+            let show = s.slideshow.as_ref().unwrap();
+            show.last.as_ref() != Some(&p[0]) && !show.picking && show.broken.is_empty()
+        };
+        h.until("twenty broken ones", |s| tried(s) && settled(s));
+        assert_eq!(shown(&h), Some(&*p[0]), "the good one stays up");
+    }
+
+    #[test]
+    fn an_empty_slideshow_folder_leaves_the_configured_pictures_until_one_comes() {
+        let (folder, _) = slides(&crate::harness::scratch().join("to-come"), "show", &[]);
+        let text = format!(
+            "[workspaces]\ncount = 2\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n\
+             slideshow = {folder:?}\ndesktops = [\"\", \"reprise:tarn/dusk\"]\n\
+             [[outputs]]\nname = \"B-1\"\nwallpaper = \"reprise:fold/sand\"\n"
+        );
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.state.apply_wallpaper_config();
+        h.output("A-1", 320, 200);
+        h.output("B-1", 320, 200);
+        assert_eq!(shown(&h), Some(Path::new("reprise:tarn/blue")));
+        assert!(node_of(&h, "B-1").is_some());
+        h.state.switch_desktop(1);
+        assert_eq!(shown(&h), Some(Path::new("reprise:tarn/dusk")));
+        h.state.switch_desktop(0);
+        assert_eq!(shown(&h), Some(Path::new("reprise:tarn/blue")));
+        let (_, p) = slides(&crate::harness::scratch().join("to-come"), "show", &["a.png"]);
+        h.run_for(SLIDE_RETRY.as_millis() as u64);
+        h.until("the picture that came", |s| slide_shown(s) == Some(&p[0]));
+    }
+
+    #[test]
+    fn a_slideshow_goes_on_after_the_last_log_ons_picture_and_rests_while_the_screens_are_dark() {
+        let (folder, p) =
+            slides(&crate::harness::scratch().join("days"), "show", &["a.png", "b.png", "c.png"]);
+        crate::state::save_slideshow_picture(Some(&p[1]));
+        crate::state::flush();
+        let text = format!("[wallpaper]\nslideshow = {folder:?}\ninterval = 1\n");
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.output("A-1", 320, 200);
+        h.state.apply_wallpaper_config();
+        let picked =
+            |s: &State, p| slide_shown(s) == Some(p) && !s.slideshow.as_ref().unwrap().picking;
+        h.until("the picture after the last", |s| picked(s, &p[2]));
+        h.state.test_power.push((out(&h, "A-1"), false));
+        h.run_for(130_000);
+        assert!(picked(&h.state, &p[2]), "no pick while nobody sees it");
+        h.state.test_power.clear();
+        h.run_for(SLIDE_RETRY.as_millis() as u64);
+        h.until("the next picture", |s| picked(s, &p[0]));
     }
 
     #[test]
@@ -3306,13 +3449,12 @@ mod tests {
 
         h.state.config.wallpaper.slideshow = Some(new.clone());
         h.state.apply_wallpaper_config();
-        h.state.slide_picked(&old, Some(o[1].clone()));
+        h.state.slide_picked(&old, None, Some(o[1].clone()));
         assert_eq!(slide_shown(&h.state), None);
         assert!(
             h.state.slideshow.as_ref().is_some_and(|s| s.picking),
             "the new folder's pick is awaited"
         );
-        assert_eq!(kept(), None, "a new folder starts with no picture kept");
         h.until("the new folder's picture is picked", |s| slide_shown(s) == Some(&n[0]));
         assert_eq!(kept().as_ref(), Some(&n[0]));
         std::fs::remove_dir_all(&dir).unwrap();
