@@ -80,7 +80,8 @@ fn the_dialog_pins_its_pixels_in_every_state_and_look() {
 
 #[test]
 fn the_rows_under_the_name_follow_the_printer_picked() {
-    let d = dests();
+    let mut d = dests();
+    d.push(Dest { location: "R&D".into(), ..Default::default() });
     let mut f = form(Some(&d), 0, 3);
     assert_eq!(label(&f, STATUS), "Ready");
     assert_eq!(label(&f, WHERE), "Second floor");
@@ -88,6 +89,9 @@ fn the_rows_under_the_name_follow_the_printer_picked() {
     follow(&mut f, &d);
     assert_eq!(label(&f, STATUS), "Paused: Out of paper");
     assert_eq!(label(&f, COMMENT), "Virtual PDF Printer");
+    f.set_combo(PRINTER, 2);
+    follow(&mut f, &d);
+    assert_eq!(crate::text::split_mnemonic(&label(&f, WHERE)), ("R&D".into(), None));
 }
 
 fn enabled(f: &Form, id: &str) -> bool {

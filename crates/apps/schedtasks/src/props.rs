@@ -102,7 +102,7 @@ impl Props {
     pub fn refresh(&mut self, t: &Task, is_12h: bool) {
         self.name = t.name().to_string();
         let page = &mut self.sheet.pages[0];
-        page.set_text(NAME, &self.name);
+        page.set_text(NAME, &reprisekit::text::escape_mnemonic(&self.name));
         page.set_text(SCHEDULE, &t.schedule(is_12h));
         page.set_text(SETTINGS, &t.settings().join("; "));
         let next = t.next_text(is_12h);

@@ -11,7 +11,7 @@ use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::style::State;
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, TextRenderer, escape_mnemonic};
 use crate::theme::packed;
 use accesskit::{NodeId, Role};
 
@@ -255,7 +255,7 @@ pub fn draw(
                     text.draw(c, lr, line, false, cs.button_text, Align::Center, px);
                 } else {
                     // Etched: gray_text equals this panel's button_shadow fill.
-                    draw_disabled_label(c, text, p, lr, line, Align::Center, px);
+                    draw_disabled_label(c, text, p, lr, &escape_mnemonic(line), Align::Center, px);
                 }
             }
         }
@@ -517,6 +517,24 @@ mod tests {
             }
         }
         assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
+    }
+
+    #[test]
+    fn a_greyed_place_keeps_its_ampersand() {
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let cs = &crate::theme::ColorScheme::DEFAULT;
+        let right = |enabled: bool| {
+            let drawn = |label: &str| {
+                let place = Place { label: label.into(), icon: None, enabled, pinned: false };
+                let pb = PlacesBar { places: vec![place], ..PlacesBar::default() };
+                let r = Rect::new(0, 0, WIDTH, ControlMetrics::CLASSIC.places.tile);
+                let mut c = Canvas::new(r.width as u32, r.height as u32);
+                draw(&mut c, &text, &classic_paint(cs, 1), &pb, r, false, 11);
+                c
+            };
+            drawn("R&D").differing_rect(&drawn("")).right()
+        };
+        assert_eq!(right(false), right(true) + 1, "greyed text has a lit edge at its right");
     }
 
     fn sample() -> PlacesBar {

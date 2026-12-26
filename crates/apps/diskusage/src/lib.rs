@@ -380,7 +380,7 @@ impl DiskUsage {
         let keep = picked.and_then(|id| lines.iter().position(|l| l.id == id));
         self.list.view.selection = Default::default();
         self.list.view.selection.set_only(keep);
-        self.form.set_text("path", &self.at.display().to_string());
+        self.form.set_text("path", &reprisekit::text::escape_mnemonic(&self.at.to_string_lossy()));
         self.form.set_text("status", &status);
         self.form.set_text("disk", &model::disk(self.disk.get().copied()));
         self.form.set_enabled("back", !self.back.is_empty());

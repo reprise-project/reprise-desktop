@@ -6,7 +6,7 @@ use crate::controls::form::{CANCEL, Control, Form, Item};
 use crate::controls::printprefs::Options;
 use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
-use crate::text::DialogFont;
+use crate::text::{DialogFont, escape_mnemonic};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DestState {
@@ -220,10 +220,10 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
 /// Shows the picked printer's rows; Preferences... lights when it reports a choice.
 pub fn follow(f: &mut Form, dests: &[Dest]) {
     if let Some(d) = f.combo_selected(PRINTER).and_then(|i| dests.get(i)) {
-        let (status, location, info) = (d.status(), d.location.clone(), d.info.clone());
-        f.set_text(STATUS, &status);
-        f.set_text(WHERE, &location);
-        f.set_text(COMMENT, &info);
+        let lines = [(STATUS, &d.status()), (WHERE, &d.location), (COMMENT, &d.info)];
+        for (id, line) in lines {
+            f.set_text(id, &escape_mnemonic(line));
+        }
         f.set_enabled(PREFS, d.options.offered());
     }
 }
