@@ -122,23 +122,34 @@ impl X11Client {
         self.conn.flush().expect("X flush");
     }
 
-    /// `x`'s program starts a drag of text, as from its X window `xid`: it takes `XdndSelection`
-    /// and offers the text. It sends to the window manager's own window, since a refused drag has
-    /// no window to send to.
+    /// `x`'s program starts a drag of text, as from its X window `xid`.
     pub fn drag_text(&self, xid: u32) {
-        let to = self.wm_window();
-        let selection = self.atom("XdndSelection");
+        self.enter_drag(xid, ["TEXT", "TEXT"]);
+        self.move_drag(xid, x11rb::CURRENT_TIME);
+    }
+
+    /// `x`'s program takes `XdndSelection` with its X window `xid` and offers `types`.
+    pub fn enter_drag(&self, xid: u32, types: [&str; 2]) {
         (self.conn)
-            .set_selection_owner(xid, selection, x11rb::CURRENT_TIME)
+            .set_selection_owner(xid, self.atom("XdndSelection"), x11rb::CURRENT_TIME)
             .expect("set_selection_owner");
-        let copy = self.atom("XdndActionCopy");
-        for (kind, data) in [
-            ("XdndEnter", [xid, 5 << 24, self.atom("TEXT"), 0, 0]),
-            ("XdndPosition", [xid, 0, 0, x11rb::CURRENT_TIME, copy]),
-        ] {
-            let message = ClientMessageEvent::new(32, to, self.atom(kind), data);
-            (self.conn).send_event(false, to, EventMask::NO_EVENT, message).expect("the message");
-        }
+        let [a, b] = types.map(|t| self.atom(t));
+        self.say_drag("XdndEnter", [xid, 5 << 24, a, b, 0]);
+    }
+
+    pub fn move_drag(&self, xid: u32, time: u32) {
+        self.say_drag("XdndPosition", [xid, 0, 0, time, self.atom("XdndActionCopy")]);
+    }
+
+    pub fn drop_drag(&self, xid: u32, time: u32) {
+        self.say_drag("XdndDrop", [xid, 0, time, 0, 0]);
+    }
+
+    /// Goes to the window manager's own window, since a refused drag has no window to send to.
+    fn say_drag(&self, kind: &str, data: [u32; 5]) {
+        let to = self.wm_window();
+        let message = ClientMessageEvent::new(32, to, self.atom(kind), data);
+        (self.conn).send_event(false, to, EventMask::NO_EVENT, message).expect("the message");
         self.conn.flush().expect("X flush");
     }
 

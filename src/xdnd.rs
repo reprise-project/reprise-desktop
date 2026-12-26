@@ -193,7 +193,10 @@ pub enum Offer {
 
 /// An X11 target's offer, shared with the drag motion `coalesce` holds for it.
 #[derive(Clone)]
-pub struct X11Offer(Arc<Mutex<XwmOfferData<DragSource>>>);
+pub struct X11Offer {
+    window: Arc<X11Surface>,
+    data: Arc<Mutex<XwmOfferData<DragSource>>>,
+}
 
 impl fmt::Debug for X11Offer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -203,7 +206,7 @@ impl fmt::Debug for X11Offer {
 
 impl X11Offer {
     fn lock(&self) -> MutexGuard<'_, XwmOfferData<DragSource>> {
-        lock(&self.0)
+        lock(&self.data)
     }
 
     /// Send `x` an `XdndPosition`, or keep `at` for when its `XdndStatus` comes.
@@ -283,7 +286,7 @@ impl DndFocus<State> for PointerFocus {
         let source = Arc::new(data.drag_source_for(source)?);
         match self.target(data) {
             Target::X11(x) => DndFocus::enter(&*x, data, dh, source, seat, location, serial)
-                .map(|o| Offer::X11(X11Offer(Arc::new(Mutex::new(o))))),
+                .map(|o| Offer::X11(X11Offer { window: x.into(), data: Arc::new(Mutex::new(o)) })),
             Target::Wl(s) => {
                 let marked = source.sandboxed();
                 DndFocus::enter(&s, data, dh, source, seat, location, serial)
@@ -334,8 +337,9 @@ impl DndFocus<State> for PointerFocus {
     fn leave<S: Source>(&self, data: &mut State, offer: Option<&mut Offer>, seat: &Seat<State>) {
         data.flush_motion();
         match (self.target(data), offer) {
-            (Target::X11(x), Some(Offer::X11(o))) => {
-                DndFocus::leave(&*x, data, Some(&mut *o.lock()), seat)
+            // The window may have closed under the drag, and its offer ends all the same.
+            (_, Some(Offer::X11(o))) => {
+                DndFocus::leave(&*o.window, data, Some(&mut *o.lock()), seat)
             }
             (Target::X11(x), None) => DndFocus::<State>::leave::<S>(&*x, data, None, seat),
             (Target::Wl(s), Some(Offer::Wl { data: o, .. })) => {
@@ -421,8 +425,8 @@ impl State {
 #[cfg(test)]
 mod tests {
     use crate::harness::{
-        Harness, LEFT,
-        x11::{X11Client, await_x, x_once},
+        Harness, LEFT, TestClient, Toplevel,
+        x11::{X11Client, await_x, x_answer, x_once},
     };
     use crate::window::WindowId;
     use x11rb::protocol::Event;
@@ -435,8 +439,8 @@ mod tests {
         });
     }
 
-    #[test]
-    fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
+    /// A Wayland window that takes drags, and an X11 window apart from it.
+    fn x11_beside_wayland() -> (Harness, X11Client, TestClient, Toplevel, WindowId) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
@@ -447,6 +451,12 @@ mod tests {
         let source = h.map_x11(&x, "source", 300, 200);
         h.state.move_to(target.id, 40, 40);
         h.state.move_to(source, 600, 400);
+        (h, x, c, target, source)
+    }
+
+    #[test]
+    fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
+        let (mut h, x, mut c, target, source) = x11_beside_wayland();
         let xid = h.x11_id(source);
         let (tx, ty) = h.centre(target.id);
         for (from, drags) in [(target.id, false), (source, true)] {
@@ -467,17 +477,8 @@ mod tests {
 
     #[test]
     fn an_x11_drag_held_by_a_finger_drops_on_a_wayland_window() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let (mut c, target) = h.client("target.app", 300, 200);
-        c.side.takes_drags = true;
-        c.data_device();
-        h.roundtrip(&mut c);
-        let source = h.map_x11(&x, "source", 300, 200);
+        let (mut h, x, mut c, target, source) = x11_beside_wayland();
         add_x11_touchscreen(&mut h, source);
-        h.state.move_to(target.id, 40, 40);
-        h.state.move_to(source, 600, 400);
         let xid = h.x11_id(source);
         let (sx, sy) = h.centre(source);
         let (tx, ty) = h.centre(target.id);
@@ -628,5 +629,186 @@ mod tests {
         let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
         assert_eq!(ended.last().map(String::as_str), Some("XdndDrop"), "{ended:?}");
         assert!(!h.state.drag_running());
+    }
+
+    /// Answers the reads of `XdndSelection`, one of each type in `types`, the last asked first and
+    /// each with its type's name. Returns the times they were asked with.
+    fn answer_x11_reads(h: &mut Harness, x: &X11Client, types: [&str; 2]) -> [u32; 2] {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{
+            ConnectionExt as _, EventMask, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
+        };
+        use x11rb::wrapper::ConnectionExt as _;
+        x_once(h, x, |c| {
+            let mut asked = types.map(|_| {
+                await_x(c, |e| match e {
+                    Event::SelectionRequest(r) => Some(*r),
+                    _ => None,
+                })
+            });
+            let times = asked.map(|r| r.time);
+            asked.reverse();
+            for r in asked {
+                let name = types.into_iter().find(|t| x.atom(t) == r.target).expect("a type");
+                c.change_property8(
+                    PropMode::REPLACE,
+                    r.requestor,
+                    r.property,
+                    r.target,
+                    name.as_bytes(),
+                )
+                .expect("the answer");
+                let answer = SelectionNotifyEvent {
+                    response_type: SELECTION_NOTIFY_EVENT,
+                    sequence: 0,
+                    time: r.time,
+                    requestor: r.requestor,
+                    selection: r.selection,
+                    target: r.target,
+                    property: r.property,
+                };
+                c.send_event(false, r.requestor, EventMask::NO_EVENT, answer).expect("the notice");
+            }
+            c.flush().expect("X flush");
+            times
+        })
+    }
+
+    /// Whether the window that takes X11 programs' drags for Wayland ones covers the screen.
+    fn drop_window_shown(c: &x11rb::rust_connection::RustConnection) -> bool {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState};
+        let root = c.setup().roots[0].root;
+        let children = c.query_tree(root).unwrap().reply().expect("the windows").children;
+        children.into_iter().any(|w| {
+            let name = c.get_property(false, w, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 64);
+            let named = (name.unwrap().reply()).is_ok_and(|n| n.value == b"Smithay XDND proxy");
+            named
+                && (c.get_window_attributes(w).unwrap().reply())
+                    .is_ok_and(|a| a.map_state == MapState::VIEWABLE)
+        })
+    }
+
+    #[test]
+    fn each_read_of_an_x11_drag_gets_its_own_data_or_ends() {
+        const TYPES: [&str; 2] = ["TEXT", "text/html"];
+        const MOVED: u32 = 5;
+        const DROPPED: u32 = 9;
+        let (mut h, x, mut c, target, source) = x11_beside_wayland();
+        let xid = h.x11_id(source);
+        let (sx, sy) = h.centre(source);
+        let (tx, ty) = h.centre(target.id);
+        for (asked, time) in [
+            ("before the first position", Some(MOVED)),
+            ("over the window", Some(MOVED)),
+            ("after the drop", Some(DROPPED)),
+            ("and never answered", None),
+        ] {
+            let read_both = |h: &mut Harness, c: &mut TestClient, says: &dyn Fn()| {
+                let reads = [c.ask_drag("text/plain"), c.ask_drag("text/html")];
+                h.roundtrip(c);
+                says();
+                if let Some(time) = time {
+                    assert_eq!(answer_x11_reads(h, &x, TYPES), [time; 2], "{asked}");
+                }
+                let got = reads.map(|r| String::from_utf8(h.read_asked(r)).expect("text"));
+                assert_eq!(got, if time.is_some() { TYPES } else { [""; 2] }, "{asked}");
+            };
+            h.pointer_to(sx, sy);
+            h.button(LEFT, true);
+            x.enter_drag(xid, TYPES);
+            if asked != "before the first position" {
+                x.move_drag(xid, MOVED);
+            }
+            h.x11_handled(&x, source, asked);
+            h.pointer_to(tx - 20.0, ty);
+            h.pointer_to(tx, ty);
+            h.roundtrip(&mut c);
+            if asked != "after the drop" {
+                read_both(&mut h, &mut c, &|| x.move_drag(xid, MOVED));
+            }
+            h.button(LEFT, false);
+            h.roundtrip(&mut c);
+            if asked == "after the drop" {
+                read_both(&mut h, &mut c, &|| x.drop_drag(xid, DROPPED));
+            } else {
+                x.drop_drag(xid, DROPPED);
+            }
+            // The target never says that it finished.
+            assert!(!x_answer(&mut h, &x, &false, drop_window_shown), "{asked}");
+        }
+        assert_eq!(c.side.drops, 3, "each drop but the one from before the source's actions");
+    }
+
+    #[test]
+    fn a_drag_onto_an_x11_window_that_is_gone_or_hangs_lets_x11_programs_drag_again() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let (mut c, source) = h.client("source.app", 300, 200);
+        c.data_device();
+        h.roundtrip(&mut c);
+        let next = h.map_x11(&x, "next", 300, 200);
+        h.state.move_to(source.id, 40, 40);
+        h.state.move_to(next, 600, 40);
+        let next_xid = h.x11_id(next);
+        for (then, dropped) in
+            [("hidden", false), ("closed", false), ("closed", true), ("hung", true)]
+        {
+            let row = format!("{then}, dropped {dropped}");
+            let target = h.map_x11(&x, "target", 300, 200);
+            h.state.move_to(target, 600, 400);
+            let xid = h.x11_id(target);
+            takes_x11_drags(&mut h, &x, xid);
+            let (sx, sy) = h.centre(source.id);
+            let (tx, ty) = h.centre(target);
+            h.pointer_to(sx, sy);
+            h.button(LEFT, true);
+            h.roundtrip(&mut c);
+            c.side.source_ends.clear();
+            c.start_text_drag(source.shell);
+            h.roundtrip(&mut c);
+            h.pointer_to(tx, ty);
+            accept_x11_drag(&mut h, &x, xid, &["XdndPosition"]);
+            h.x11_handled(&x, target, "accepted");
+            if dropped {
+                h.button(LEFT, false);
+                accept_x11_drag(&mut h, &x, xid, &["XdndDrop"]);
+            }
+            match then {
+                "hidden" => _ = h.hide_x11(&x, target),
+                "closed" => {
+                    x.conn().destroy_window(xid).expect("destroy_window");
+                    x.conn().flush().expect("X flush");
+                    h.until("the X11 window goes", |s| s.win(target).is_none());
+                }
+                _ => {}
+            }
+            h.roundtrip(&mut c);
+            assert_eq!(h.state.drag_running(), !dropped, "{row}: a running drag goes on");
+            assert_eq!(c.side.source_ends, vec![false; usize::from(then == "closed" && dropped)]);
+            if !dropped {
+                h.pointer_to(sx, sy);
+                h.button(LEFT, false);
+            }
+            let (nx, ny) = h.centre(next);
+            h.pointer_to(nx, ny);
+            h.button(LEFT, true);
+            x.drag_text(next_xid);
+            h.x11_handled(&x, next, &row);
+            let selection = x.atom("XdndSelection");
+            let owner = x_once(&mut h, &x, |c| {
+                c.get_selection_owner(selection).unwrap().reply().expect("the owner").owner
+            });
+            assert_eq!(owner, next_xid, "{row}");
+            h.button(LEFT, false);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.source_ends, [false], "{row}: the first drag ended once");
+            if then == "hung" {
+                h.hide_x11(&x, target);
+            }
+        }
     }
 }
