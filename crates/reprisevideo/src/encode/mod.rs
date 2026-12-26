@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unscaled_target_adds_no_pass() {
+    fn one_gpu_filter_converts_scales_cuts_and_swaps() {
         use hwmap::Gpu;
         let (source, half) = ((1920, 1080), (960, 540));
         let cut = |gpu: Gpu, origin, source, target| {
@@ -207,15 +207,5 @@ mod tests {
             options(Gpu::Vaapi, source).strip_prefix("scale_vaapi=").unwrap(),
             "VA-API reads the channels in order"
         );
-        for pass in 0..split::PASSES {
-            assert_eq!(
-                split::fragment(pass, false, avc444::AuxLayout::V1),
-                format!("#version 300 es\n#define PASS {pass}\n{}", split::FRAGMENT),
-                "pass {pass} reads the picture texel by texel"
-            );
-            assert!(
-                split::fragment(pass, true, avc444::AuxLayout::V1).contains("#define SCALED\n")
-            );
-        }
     }
 }

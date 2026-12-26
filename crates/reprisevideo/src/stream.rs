@@ -999,19 +999,12 @@ mod tests {
     }
 
     #[test]
-    fn an_asked_rate_is_clamped_to_one_through_max_rate() {
-        let offer = Offer::detached();
-        offer.max_rate(1000);
-        assert_eq!(offer.asked_rate(), MAX_RATE);
-        offer.max_rate(0);
-        assert_eq!(offer.asked_rate(), 1);
-    }
-
-    #[test]
     fn a_rate_change_renegotiates_and_later_modifier_offers_keep_it() {
         let offer = Offer::detached();
-        offer.max_rate(30);
-        assert_eq!(offer.asked_rate(), 30);
+        for (rate, asked) in [(1000, MAX_RATE), (0, 1), (30, 30)] {
+            offer.max_rate(rate);
+            assert_eq!(offer.asked_rate(), asked);
+        }
         let mut offered = Offered { modifiers: vec![0, 1], rate: MAX_RATE };
         assert!(offered.set_rate(30));
         assert!(!offered.set_rate(30), "an unchanged rate negotiates nothing");
@@ -1095,17 +1088,9 @@ mod tests {
             ],
             "the list ends at the empty region; rects clamp to the frame"
         );
-    }
-
-    #[test]
-    fn an_empty_damage_list_is_a_cursor_only_frame() {
-        let meta = bytes(&[region(0, 0, 0, 0); 16]);
-        assert_eq!(frame_damage(Some(&meta), SIZE, false), vec![]);
-    }
-
-    #[test]
-    fn no_damage_meta_means_full_frame() {
-        assert_eq!(frame_damage(None, SIZE, false), vec![Rect::full(SIZE)]);
+        let empty = bytes(&[region(0, 0, 0, 0); 16]);
+        assert_eq!(frame_damage(Some(&empty), SIZE, false), [], "a frame of the cursor only");
+        assert_eq!(frame_damage(None, SIZE, false), [Rect::full(SIZE)], "no list");
     }
 
     #[test]

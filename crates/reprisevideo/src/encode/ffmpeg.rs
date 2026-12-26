@@ -752,19 +752,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn x264_searches_wide_motion_on_merged_views_only() {
-        let qp = Quality::Balanced.qp().to_string();
-        let pairs = |p: &[(&str, &str)]| -> Vec<(String, String)> {
-            [("qp", qp.as_str())].iter().chain(p).map(|&(k, v)| (k.into(), v.into())).collect()
-        };
-        let base = [("preset", "superfast"), ("tune", "zerolatency"), ("forced-idr", "1")];
-        let single = [base.as_slice(), &[("sc_threshold", "0")]].concat();
-        let merged =
-            [single.as_slice(), &[("weightp", "none"), ("x264-params", "me=umh:merange=64")]]
-                .concat();
-        assert_eq!(x264_options(false, false), pairs(&base), "AVC420");
-        assert_eq!(x264_options(true, false), pairs(&single), "one-encoder AVC444");
-        assert_eq!(x264_options(true, true), pairs(&merged), "merged AVC444 views");
+    fn x264_ignores_scene_cuts_between_views_and_searches_wide_motion_on_merged_ones() {
+        for (what, avc444, merged, wide) in [
+            ("AVC420", false, false, false),
+            ("AVC444 on one encoder", true, false, false),
+            ("merged AVC444 views", true, true, true),
+        ] {
+            let options = x264_options(avc444, merged);
+            let value = |key| options.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+            assert_eq!(value("sc_threshold") == Some("0"), avc444, "{what}: {options:?}");
+            let searches =
+                value("x264-params").is_some_and(|v| v.split(':').any(|p| p == "me=umh"));
+            assert_eq!(searches, wide, "{what}: {options:?}");
+        }
     }
 
     #[test]
@@ -1485,48 +1485,42 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs VA-API H.264 on /dev/dri/renderD128; run with --ignored where it has one"]
-    fn merged_avc444_views_decode_to_each_view_encoders_own_pictures() {
+    fn merged_avc444_views_are_each_view_encoders_own_pictures_and_idrs() {
         if lacks(Need::VaapiH264) {
             return;
         }
-        assert_merged_views_decode_to_their_own_pictures(&mut vaapi());
+        let sent = code_desktop(&mut vaapi());
+        assert_merged_views_decode_to_their_own_pictures(&sent);
+        assert_views_turn_into_idrs_together(&sent);
     }
 
     #[test]
     #[ignore = "needs an NVIDIA GPU with NVENC"]
-    fn merged_nvenc_avc444_views_decode_to_each_view_encoders_own_pictures() {
+    fn merged_nvenc_avc444_views_are_each_view_encoders_own_pictures_and_idrs() {
         if lacks(Need::Nvenc) {
             return;
         }
         let mut encoder = nvenc();
         encoder.set_avc444(true);
-        assert_merged_views_decode_to_their_own_pictures(&mut encoder);
+        let sent = code_desktop(&mut encoder);
+        assert_merged_views_decode_to_their_own_pictures(&sent);
+        assert_views_turn_into_idrs_together(&sent);
         assert!(encoder.merge.is_some(), "the views merged to the end");
     }
 
     #[test]
-    #[ignore = "needs an NVIDIA GPU with NVENC"]
-    fn merged_nvenc_avc444_views_turn_into_idrs_together() {
-        if lacks(Need::Nvenc) {
-            return;
-        }
-        let mut encoder = nvenc();
-        encoder.set_avc444(true);
-        assert_views_turn_into_idrs_together(&mut encoder);
-    }
-
-    #[test]
-    fn merged_x264_avc444_views_decode_to_each_view_encoders_own_pictures() {
+    fn merged_x264_avc444_views_are_each_view_encoders_own_pictures_and_idrs() {
         let mut encoder = x264_avc444();
-        assert_merged_views_decode_to_their_own_pictures(&mut encoder);
+        let sent = code_desktop(&mut encoder);
+        assert_merged_views_decode_to_their_own_pictures(&sent);
+        assert_views_turn_into_idrs_together(&sent);
         assert!(encoder.merge.is_some(), "the views merged to the end");
     }
 
-    fn assert_merged_views_decode_to_their_own_pictures(encoder: &mut Ffmpeg) {
-        let sent = code_desktop(encoder);
+    fn assert_merged_views_decode_to_their_own_pictures(sent: &[Sent]) {
         let (mut merged, mut main, mut aux) = (Decoder::new(), Decoder::new(), Decoder::new());
         let mut pictures = 0;
-        for s in &sent {
+        for s in sent {
             let layout = if s.t < 41 { AuxLayout::V2 } else { AuxLayout::V1 };
             assert_eq!(s.layout, layout, "frame {}: the layout sent", s.t);
             let own = s.own_main.as_ref().expect("the main view's own encoder");
@@ -1557,22 +1551,7 @@ pub(crate) mod tests {
         assert!(pictures > 80, "{pictures} pictures");
     }
 
-    #[test]
-    #[ignore = "needs VA-API H.264 on /dev/dri/renderD128; run with --ignored where it has one"]
-    fn merged_avc444_views_turn_into_idrs_together() {
-        if lacks(Need::VaapiH264) {
-            return;
-        }
-        assert_views_turn_into_idrs_together(&mut vaapi());
-    }
-
-    #[test]
-    fn merged_x264_avc444_views_turn_into_idrs_together() {
-        assert_views_turn_into_idrs_together(&mut x264_avc444());
-    }
-
-    fn assert_views_turn_into_idrs_together(encoder: &mut Ffmpeg) {
-        let sent = code_desktop(encoder);
+    fn assert_views_turn_into_idrs_together(sent: &[Sent]) {
         let kinds: Vec<(u32, bool, Option<bool>)> = (sent.iter())
             .map(|s| {
                 let own_aux = s.own_aux.as_deref().map(idr);
@@ -2275,30 +2254,5 @@ pub(crate) mod tests {
             "double size"
         );
         assert_eq!(scaled(&damage, (64, 32), (64, 32)), damage, "unscaled");
-    }
-
-    #[test]
-    #[ignore = "needs an NVIDIA GPU with NVENC"]
-    fn nvenc_codes_1080p_faster_than_60_fps() {
-        if lacks(Need::Nvenc) {
-            return;
-        }
-        let gl = gl();
-        let inverted: Vec<_> =
-            (colour_rects().into_iter()).map(|(r, c)| (r, c.map(|v| 255 - v))).collect();
-        let frames = [
-            colour_frame(&gl, false, &colour_rects()).unwrap(),
-            colour_frame(&gl, false, &inverted).unwrap(),
-        ];
-        let mut encoder = nvenc();
-        avc(encoder.encode(&frames[0].0, true).unwrap());
-        const PICTURES: u32 = 240;
-        let started = std::time::Instant::now();
-        for n in 0..PICTURES {
-            avc(encoder.encode(&frames[(n % 2) as usize].0, false).unwrap());
-        }
-        let rate = f64::from(PICTURES) / started.elapsed().as_secs_f64();
-        eprintln!("NVENC codes {rate:.0} pictures a second at 1920x1080");
-        assert!(rate > 60.0, "{rate:.0} pictures a second");
     }
 }

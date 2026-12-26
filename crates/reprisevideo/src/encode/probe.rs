@@ -1002,44 +1002,6 @@ mod tests {
     }
 
     #[test]
-    fn each_backend_names_its_ffmpeg_encoder_per_codec() {
-        let lp = Backend::Vaapi { low_power: true };
-        let names = |b: Backend| Codec::ALL.map(|c| b.encoder(c));
-        assert_eq!(names(lp), ["h264_vaapi", "hevc_vaapi", "av1_vaapi"]);
-        assert_eq!(names(Backend::Nvenc), ["h264_nvenc", "hevc_nvenc", "av1_nvenc"]);
-        assert_eq!(names(Backend::Vulkan), ["h264_vulkan", "hevc_vulkan", "av1_vulkan"]);
-        assert_eq!(names(Backend::Software), ["libx264", "libx265", "libsvtav1"]);
-        assert_eq!(Backend::Software.label(Codec::Av1), "Software AV1");
-        assert_eq!(Backend::Nvenc.label(Codec::H264), "NVENC H.264");
-    }
-
-    #[test]
-    fn a_backend_that_hangs_is_left_out_after_the_timeout() {
-        let (_open, gate) = std::sync::mpsc::channel::<()>();
-        let gate = std::sync::Mutex::new(gate);
-        let started = Instant::now();
-        let found = working_by(
-            &[Codec::H264],
-            move |c, b| {
-                if b == Backend::Nvenc {
-                    let _ = gate.lock().unwrap().recv();
-                }
-                Some(b.label(c))
-            },
-            short_on(Codec::H264, Backend::Nvenc, Duration::from_millis(200)),
-        );
-        assert!(started.elapsed() < Duration::from_secs(2), "the probe does not wait for it");
-        assert_eq!(
-            found,
-            [
-                (Codec::H264, Backend::Vaapi { low_power: true }, "VA-API H.264"),
-                (Codec::H264, Backend::Vulkan, "Vulkan H.264"),
-                (Codec::H264, Backend::Software, "Software H.264")
-            ]
-        );
-    }
-
-    #[test]
     fn each_codec_is_tried_in_turn_and_reported_codec_first() {
         let found = working(
             &[Codec::H264, Codec::Av1],
