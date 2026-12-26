@@ -272,6 +272,7 @@ pub struct GlobalHit {
 /// take those too. `globals` match after `binds`, in the same place.
 pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBind]) -> Routed {
     let plain = |r| Routed { route: r, arm_super: None, fire_super: false };
+    let disarm = |r| Routed { arm_super: Some(false), ..plain(r) };
     // The login screen runs no machine keys, so the power key goes to it like any other.
     if modes.greeter {
         return plain(match vt_switch(modes, k) {
@@ -331,11 +332,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         // The receiver may hang or the portal never release: this chord is the way back. Super was
         // forwarded as pressed, so its release must not fire the Start menu here.
         if k.pressed && k.mods == MOD_LOGO | MOD_SHIFT && k.has(KEY_Escape) {
-            return Routed {
-                route: KeyRoute::CaptureEscape,
-                arm_super: Some(false),
-                fire_super: false,
-            };
+            return disarm(KeyRoute::CaptureEscape);
         }
         return plain(KeyRoute::Captured);
     }
@@ -348,7 +345,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // No one's, the press that ends the saver too; a release goes where its press went.
     if modes.saver_preview && k.pressed {
-        return Routed { route: KeyRoute::Swallow, arm_super: Some(false), fire_super: false };
+        return disarm(KeyRoute::Swallow);
     }
     if modes.region_open && k.pressed {
         return plain(match k.latin.or(k.syms.first().copied()) {
@@ -431,7 +428,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         } else {
             KeyRoute::Security(k.latin.or(k.lower.first().copied()).unwrap_or(0))
         };
-        return Routed { route, arm_super: Some(false), fire_super: false };
+        return disarm(route);
     }
     if modes.menus_open && modes.start_renaming && k.pressed {
         return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::StartRename));
@@ -442,7 +439,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // Each popup owns every press while open but its own bind, which toggles it shut, and those
     // `popup_press` lets past.
     let own = |action: Action| {
-        k.keys().any(|key| binds.iter().any(|b| b.on_key(k.mods, key) && b.action == action))
+        (k.keys().any(|key| binds.iter().any(|b| b.on_key(k.mods, key) && b.action == action)))
+            .then(|| KeyRoute::Binds(vec![action]))
     };
     // What runs past a surface that keeps only the presses it has a use for: the binds'
     // `actions`, else the global shortcuts on `k`.
@@ -457,11 +455,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         |route: fn(u32) -> KeyRoute| (k.syms.first()).map_or(KeyRoute::Swallow, |&sym| route(sym));
     if modes.overview_open && k.pressed {
         let snaps = bound(k, binds);
-        return with(if own(Action::Overview) {
-            KeyRoute::Binds(vec![Action::Overview])
-        } else if own(Action::Security) {
-            KeyRoute::Binds(vec![Action::Security])
-        } else if let Some(r) = switch() {
+        let own = own(Action::Overview).or_else(|| own(Action::Security));
+        return with(if let Some(r) = own.or_else(switch) {
             r
         } else if modes.snap_assist_open
             && !snaps.is_empty()
@@ -480,35 +475,22 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // One the pointer opened takes only Escape.
     if modes.snap_picker_keys && k.pressed {
-        return with(if own(Action::SnapLayouts) {
-            KeyRoute::Binds(vec![Action::SnapLayouts])
-        } else if own(Action::Security) {
-            KeyRoute::Binds(vec![Action::Security])
-        } else if let Some(r) = switch() {
-            r
-        } else {
-            KeyRoute::SnapPicker(k.syms.first().copied().unwrap_or(0))
-        });
+        let own = own(Action::SnapLayouts).or_else(|| own(Action::Security));
+        let picker = || KeyRoute::SnapPicker(k.syms.first().copied().unwrap_or(0));
+        return with(own.or_else(switch).unwrap_or_else(picker));
     }
     if modes.snap_picker_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::SnapPicker(KEY_Escape));
     }
     // Its own bind moves it on.
     if modes.projector_open && k.pressed {
-        return with(if own(Action::DisplaySwitcher) {
-            KeyRoute::Binds(vec![Action::DisplaySwitcher])
-        } else if own(Action::Security) {
-            KeyRoute::Binds(vec![Action::Security])
-        } else {
-            KeyRoute::Projector(k.syms.first().copied().unwrap_or(0))
-        });
+        let own = own(Action::DisplaySwitcher).or_else(|| own(Action::Security));
+        let step = || KeyRoute::Projector(k.syms.first().copied().unwrap_or(0));
+        return with(own.unwrap_or_else(step));
     }
     if modes.start_panel_open && k.pressed {
-        return with(if own(Action::StartMenu) {
-            KeyRoute::Binds(vec![Action::StartMenu])
-        } else {
-            popup_press(modes, k, binds).unwrap_or(KeyRoute::StartPanel)
-        });
+        let r = own(Action::StartMenu).or_else(|| popup_press(modes, k, binds));
+        return with(r.unwrap_or(KeyRoute::StartPanel));
     }
     // Binds and global shortcuts run past the clock's popup and close it first (`keyboard`).
     if modes.calendar_open && k.pressed {
@@ -526,25 +508,16 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         return with(claimed(bound(k, binds)).unwrap_or(KeyRoute::Displays));
     }
     if modes.launcher_open && k.pressed {
-        return with(if own(Action::Launcher) {
-            KeyRoute::Binds(vec![Action::Launcher])
-        } else {
-            popup_press(modes, k, binds).unwrap_or(KeyRoute::Launcher)
-        });
+        let r = own(Action::Launcher).or_else(|| popup_press(modes, k, binds));
+        return with(r.unwrap_or(KeyRoute::Launcher));
     }
     if modes.clipview_open && k.pressed {
-        return with(if own(Action::ClipboardHistory) {
-            KeyRoute::Binds(vec![Action::ClipboardHistory])
-        } else {
-            popup_press(modes, k, binds).unwrap_or(KeyRoute::ClipView)
-        });
+        let r = own(Action::ClipboardHistory).or_else(|| popup_press(modes, k, binds));
+        return with(r.unwrap_or(KeyRoute::ClipView));
     }
     if modes.emojiview_open && k.pressed {
-        return with(if own(Action::EmojiPicker) {
-            KeyRoute::Binds(vec![Action::EmojiPicker])
-        } else {
-            popup_press(modes, k, binds).unwrap_or(KeyRoute::EmojiView)
-        });
+        let r = own(Action::EmojiPicker).or_else(|| popup_press(modes, k, binds));
+        return with(r.unwrap_or(KeyRoute::EmojiView));
     }
     // As a dialog's field does.
     if modes.notify_reply_focused && k.pressed {
