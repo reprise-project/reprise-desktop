@@ -146,6 +146,26 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into()), ("b.txt".into(), "b".into())]);
 }
 
+/// Another program's write of `dir/name` into the folder `under` of `zip`.
+fn add_meanwhile(zip: &Path, (dir, name): (&Path, &str), under: &str) {
+    use reprisefs::archive::list;
+    use reprisefs::extract::{ArchiveEvent, ArchiveJob};
+    let add = reprisefs::zipwrite::Adding {
+        dir: dir.into(),
+        names: vec![name.into()],
+        under: under.into(),
+        over: reprisefs::zipwrite::Over::Replaces,
+    };
+    let shown = list(zip, &reprisefs::progress::Meter::default()).expect("the zip lists");
+    let mut job = ArchiveJob::add_to_zip(zip.into(), vec![add], shown.into(), || {});
+    let mut events = Vec::new();
+    while !job.is_finished() {
+        events.extend(job.poll());
+        std::thread::yield_now();
+    }
+    assert!(matches!(events[..], [ArchiveEvent::Landed { .. }, _]), "{events:?}");
+}
+
 #[test]
 fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     let mut ctx = test_ctx();
@@ -157,14 +177,7 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     let other = t.path().join("other");
     std::fs::create_dir(&other).expect("mkdir");
     std::fs::write(other.join("b.txt"), "theirs").expect("write");
-    let since = reprisefs::zipwrite::Adding {
-        dir: other,
-        names: vec!["b.txt".into()],
-        under: PathBuf::new(),
-        over: reprisefs::zipwrite::Over::Fresh,
-    };
-    let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
-    reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
+    add_meanwhile(&zip, (&other, "b.txt"), "");
     let held = zip_holds(&zip);
 
     ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
@@ -579,14 +592,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
     let mut ex = zip_view(&zip, "", &mut ctx);
     paste_into(&mut ex, vec![sub], &mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
-    let since = reprisefs::zipwrite::Adding {
-        dir: zip.parent().expect("a parent").to_path_buf(),
-        names: vec!["later.txt".into()],
-        under: "sub".into(),
-        over: reprisefs::zipwrite::Over::Replaces,
-    };
-    let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
-    reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
+    add_meanwhile(&zip, (zip.parent().expect("a parent"), "later.txt"), "sub");
     let held = zip_holds(&zip);
 
     let refused = "Cannot undo: 'sub' in a.zip has changed since it went in.";
