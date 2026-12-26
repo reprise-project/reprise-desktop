@@ -114,6 +114,8 @@ pub struct Status {
     /// Held on the question a failed item asks: the time it waits counts for the rate and the
     /// flight as a pause does.
     pub asking: bool,
+    /// Cancelled, and not at its end yet.
+    pub cancelled: bool,
     pub bytes: u64,
     pub total_bytes: u64,
     pub items: u64,
@@ -160,7 +162,13 @@ pub struct CopyProgress {
     samples: Vec<f32>,
     graphed: usize,
     graph: bool,
+    /// Whether Cancel still stops something.
+    cancels: bool,
     pub form: Form,
+}
+
+fn pauses(s: &Status) -> bool {
+    s.phase != Phase::Finishing && !s.cancelled
 }
 
 /// Paused, or held on a failed item's question: the flight stands still.
@@ -260,6 +268,7 @@ impl CopyProgress {
             samples: vec![0.0; STEPS + 1],
             graphed: 0,
             graph: false,
+            cancels: true,
             form: Form::new(Vec::new()),
         };
         cp.form = cp.build_form();
@@ -310,9 +319,16 @@ impl CopyProgress {
 
     /// `now_ms` counts from the job's start; true when the dialog draws differently.
     pub fn update(&mut self, mut status: Status, now_ms: u64) -> bool {
+        // The jobs behind this one can still be called off.
+        let cancels = !status.cancelled && (status.phase != Phase::Finishing || status.waiting > 0);
+        if cancels != self.cancels {
+            self.cancels = cancels;
+            self.form.set_enabled(CANCEL, cancels);
+        }
         let written = status.total_bytes > 0 && status.bytes >= status.total_bytes;
+        let going = !held(&status) && !status.cancelled;
         // A move flushes each item before it lands, still in the copying phase.
-        if status.phase == Phase::Copying && written && !held(&status) && !self.kind.by_items() {
+        if status.phase == Phase::Copying && written && going && !self.kind.by_items() {
             status.phase = Phase::Finishing;
         }
         let running = status.phase == Phase::Copying && !status.paused && !status.asking;
@@ -338,9 +354,8 @@ impl CopyProgress {
         } else {
             self.last = None;
         }
-        let finishing = status.phase == Phase::Finishing;
-        if finishing != (self.status.phase == Phase::Finishing) {
-            self.form.set_enabled(PAUSE, !finishing);
+        if pauses(&status) != pauses(&self.status) {
+            self.form.set_enabled(PAUSE, pauses(&status));
         }
         let paused_changed = status.paused != self.status.paused;
         let changed = status != self.status;
@@ -384,10 +399,11 @@ impl CopyProgress {
     fn left(&self, sentence: bool) -> String {
         let s = &self.status;
         match s.phase {
-            Phase::Preparing | Phase::Waiting => return tr!("filesheet-calculating"),
             Phase::Finishing => {
                 return tr!("copyprogress-finishing-to", to = self.to.as_str());
             }
+            _ if s.cancelled => return tr!("copyprogress-cancelling"),
+            Phase::Preparing | Phase::Waiting => return tr!("filesheet-calculating"),
             Phase::Copying if s.paused => return tr!("copyprogress-paused"),
             Phase::Copying => {}
         }
@@ -534,9 +550,8 @@ impl CopyProgress {
         let pause_x = cancel_x - BUTTON_GAP - BUTTON_W;
         let pause = pause_label(self.status.paused);
         let mut f = Form::new(vec![
-            Item::push_button(PAUSE, pause_x, y, &pause)
-                .enabled(self.status.phase != Phase::Finishing),
-            Item::push_button(CANCEL, cancel_x, y, &tr!("cancel")).default(),
+            Item::push_button(PAUSE, pause_x, y, &pause).enabled(pauses(&self.status)),
+            Item::push_button(CANCEL, cancel_x, y, &tr!("cancel")).default().enabled(self.cancels),
         ]);
         f.focus_id(CANCEL);
         f
@@ -546,7 +561,9 @@ impl CopyProgress {
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Pressed(PAUSE) => Outcome::Pause(!self.status.paused),
-            form::Event::Pressed(CANCEL) | form::Event::Cancel | form::Event::Default => {
+            form::Event::Pressed(CANCEL) | form::Event::Cancel | form::Event::Default
+                if self.cancels =>
+            {
                 Outcome::Cancel
             }
             form::Event::Redraw | form::Event::Changed(_) => Outcome::Redraw,
@@ -596,6 +613,20 @@ impl CopyProgress {
         }
     }
 
+    fn folders_line(&self) -> String {
+        if self.kind.has_dest() {
+            tr!("copyprogress-from-to", from = self.from.as_str(), to = self.to.as_str())
+        } else {
+            tr!("copyprogress-from", from = self.from.as_str())
+        }
+    }
+
+    /// None without a job behind this one.
+    fn waiting_line(&self) -> Option<String> {
+        let n = self.status.waiting;
+        (n > 0).then(|| tr!("copyprogress-waiting", count = n as i64))
+    }
+
     fn draw_flight(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {
         let u = p.text;
         let cs = p.cs;
@@ -609,19 +640,14 @@ impl CopyProgress {
         let cut = text.ellipsize(&name, r.width, false, px);
         text.draw(c, r, &cut, false, ink, Align::Left, px);
         let r = line(FROM_Y);
-        let from_to = if self.kind.has_dest() {
-            tr!("copyprogress-from-to", from = self.from.as_str(), to = self.to.as_str())
-        } else {
-            tr!("copyprogress-from", from = self.from.as_str())
-        };
-        let cut = text.ellipsize(&from_to, r.width, false, px);
+        let folders = self.folders_line();
+        let cut = text.ellipsize(&folders, r.width, false, px);
         text.draw(c, r, &cut, false, ink, Align::Left, px);
         let bar = u.rect(Rect::new(MARGIN, BAR_Y, W - 2 * MARGIN, BAR_H));
         self.draw_bar(c, p, bar);
         let r = line(LEFT_Y);
         text.draw(c, r, &self.remaining(), false, ink, Align::Left, px);
-        if self.status.waiting > 0 {
-            let more = tr!("copyprogress-waiting", count = self.status.waiting as i64);
+        if let Some(more) = self.waiting_line() {
             text.draw(c, r, &more, false, cs.gray_text, Align::Right, px);
         }
     }
@@ -662,15 +688,15 @@ impl CopyProgress {
         let big = u.rect(Rect::new(GLASS_MARGIN, BIG_Y, w, BIG_H));
         let pct = (self.fraction() * 100.0).floor() as u32;
         let heading = match (self.status.phase, self.status.paused) {
+            (Phase::Finishing, _) => tr!("copyprogress-finishing"),
+            _ if self.status.cancelled => tr!("copyprogress-cancelling"),
             (Phase::Preparing, _) => tr!("filesheet-calculating"),
             (Phase::Waiting, _) => tr!("copyprogress-waiting-heading"),
-            (Phase::Finishing, _) => tr!("copyprogress-finishing"),
             (_, true) => tr!("copyprogress-paused-percent", percent = i64::from(pct)),
             _ => tr!("copyprogress-percent", percent = i64::from(pct)),
         };
         text.draw(c, big, &heading, false, look.heading, Align::Left, big_px);
-        if self.status.waiting > 0 {
-            let more = tr!("copyprogress-waiting", count = self.status.waiting as i64);
+        if let Some(more) = self.waiting_line() {
             text.draw(c, big, &more, false, cs.gray_text, Align::Right, px);
         }
         if self.details {
@@ -821,25 +847,17 @@ impl CopyProgress {
         let u = p.text;
         let (w, h) = u.size(self.client());
         let all = Rect::new(0, 0, w, h);
-        let lines = [
-            self.status.current.clone(),
-            tr!("copyprogress-access-from-to", from = self.from.as_str(), to = self.to.as_str()),
-            self.remaining(),
-        ];
-        for (i, l) in lines.iter().enumerate() {
-            tree.push(ROOT, ("line", i), access::static_text(all, l, true));
+        let lines = [self.name_line(), self.folders_line(), self.remaining()];
+        for (i, l) in lines.into_iter().chain(self.waiting_line()).enumerate() {
+            tree.push(ROOT, ("line", i), access::static_text(all, &l, true));
         }
         let mut bar =
             access::range(Role::ProgressIndicator, all, self.fraction() * 100.0, 0.0, 100.0, true);
         bar.set_label(self.title());
         tree.push(ROOT, "progress", bar);
         if let Some(t) = self.toggle_rect() {
-            let label = if self.details {
-                tr!("copyprogress-access-fewer-details")
-            } else {
-                tr!("copyprogress-access-more-details")
-            };
-            tree.push(ROOT, "details", access::button(u.rect(t), &label, true, false));
+            let toggle = access::button(u.rect(t), &self.toggle_label(), true, false);
+            tree.push(ROOT, "details", toggle);
         }
         if let Some(f) = self.form.access(tree, ROOT, text, px) {
             tree.set_focus(f);
@@ -1264,22 +1282,71 @@ mod tests {
     }
 
     #[test]
-    fn the_lines_read_out_folder_names_with_their_ampersands() {
+    fn the_drawn_lines_are_read_out_whole() {
         let theme = theme_for(Interface::Classic);
         let text = TextRenderer::load(&theme.fonts);
-        let mut cp = CopyProgress::new(Kind::Copy, "Tom & Jerry", "KINGSTON", SKY);
-        cp.update(copying(10, 100), 0);
-        let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 400, 200)));
-        cp.access(&mut tree, &text, &theme.paint(), theme.fonts.size_px);
-        let said = tree.nodes().find(|(_, n)| n.value() == Some("From Tom & Jerry to KINGSTON"));
-        assert!(said.is_some(), "the & is read out");
+        let one_behind = Status { waiting: 1, ..Status::default() };
+        for (kind, status, lines) in [
+            (
+                Kind::Copy,
+                copying(10, 100),
+                vec!["holiday.mkv", "From 'Tom & Jerry' to 'KINGSTON'", "Calculating..."],
+            ),
+            (
+                Kind::Delete,
+                one_behind,
+                vec![
+                    "Preparing to delete...",
+                    "From 'Tom & Jerry'",
+                    "Calculating...",
+                    "1 more waiting",
+                ],
+            ),
+        ] {
+            let mut cp = CopyProgress::new(kind, "Tom & Jerry", "KINGSTON", SKY);
+            cp.update(status, 0);
+            let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 400, 200)));
+            cp.access(&mut tree, &text, &theme.paint(), theme.fonts.size_px);
+            let said: Vec<_> = (tree.nodes())
+                .filter(|(_, n)| n.role() == Role::Label)
+                .filter_map(|(_, n)| n.value())
+                .collect();
+            assert_eq!(said, lines, "{kind:?}");
+        }
     }
 
     #[test]
-    fn escape_and_cancel_cancel() {
-        let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
-        assert_eq!(cp.event(form::Event::Cancel), Outcome::Cancel);
-        assert_eq!(cp.event(form::Event::Pressed(CANCEL)), Outcome::Cancel);
+    fn cancel_works_once_and_while_it_can_stop_something() {
+        let cancelled = |bytes| Status { cancelled: true, ..copying(bytes, 100) };
+        let finishing = |waiting| Status { phase: Phase::Finishing, waiting, ..copying(100, 100) };
+        let to_drive = "Finishing: writing to b...";
+        for (before, status, line, (pause, cancel)) in [
+            (copying(0, 100), copying(10, 100), "Calculating...", (true, true)),
+            (copying(0, 100), copying(100, 100), to_drive, (false, true)),
+            (copying(0, 100), finishing(0), to_drive, (false, false)),
+            (copying(0, 100), finishing(1), to_drive, (false, true)),
+            (copying(0, 100), cancelled(10), "Cancelling...", (false, false)),
+            (copying(100, 100), cancelled(100), "Cancelling...", (false, false)),
+            (
+                Status { paused: true, ..copying(10, 100) },
+                cancelled(10),
+                "Cancelling...",
+                (false, false),
+            ),
+        ] {
+            let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
+            cp.update(before, 0);
+            cp.update(status.clone(), 100);
+            for look in [Interface::Classic, Interface::Glass] {
+                cp.follow(&theme_for(look).paint());
+                assert_eq!(cp.remaining(), line, "{status:?}");
+                let live = |id| cp.form.can_focus(id);
+                assert_eq!((live(PAUSE), live(CANCEL)), (pause, cancel), "{look:?} {status:?}");
+                let ends = if cancel { Outcome::Cancel } else { Outcome::None };
+                assert_eq!(cp.event(form::Event::Cancel), ends, "{status:?}");
+            }
+        }
+        let cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
         assert_eq!(cp.form.default_button().map(|i| cp.form.items[i].id), Some(CANCEL));
     }
 
