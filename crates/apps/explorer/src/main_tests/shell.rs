@@ -487,7 +487,7 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
             _ => test_ctx(),
         };
         let (_dir, mut ex) = in_folder(&mut ctx);
-        ex.search_run = |_, _| Some(Vec::new());
+        ex.search_run = |_, _| Some(Vec::new().into());
         ex.search_focus();
         ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
         ex.run_search(&mut ctx);

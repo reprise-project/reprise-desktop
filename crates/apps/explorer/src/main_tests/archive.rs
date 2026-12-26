@@ -1295,7 +1295,7 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
 fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
+    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);

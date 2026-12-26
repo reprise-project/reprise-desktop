@@ -187,7 +187,7 @@ fn a_search_result_another_program_removed_leaves_nothing_selected() {
     std::fs::write(sub.join("inner b.txt"), "x").expect("write");
     ex.search_run = |q, _| {
         let found = ["inner b.txt", "inner.txt"].map(|n| q.root.join("sub").join(n));
-        Some(found.into_iter().filter(|p| p.exists()).collect())
+        Some(found.into_iter().filter(|p| p.exists()).collect::<Vec<_>>().into())
     };
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
@@ -1206,7 +1206,7 @@ fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
     std::fs::write(dir.path().join("sub/inner.txt"), "x").expect("write");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
-    ex.search_run = |q, _| Some(vec![q.root.join("sub/inner.txt")]);
+    ex.search_run = |q, _| Some(vec![q.root.join("sub/inner.txt")].into());
     let gate = Arc::new(RwLock::new(()));
     ex.held = Some(gate.clone());
     (dir, ex, gate)
@@ -1224,7 +1224,8 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
         ex.search_run = |q, _| {
             let found = std::fs::read_dir(q.root.join("sub")).expect("the folder");
             let found = found.map(|e| e.expect("an entry").path());
-            Some(found.filter(|p| p.to_string_lossy().contains("inner")).collect())
+            let inner = found.filter(|p| p.to_string_lossy().contains("inner"));
+            Some(inner.collect::<Vec<_>>().into())
         };
         narrow_to(&mut ex, "inner", &mut ctx);
         press(&mut ex, keysym::RETURN, &mut ctx);
@@ -1290,8 +1291,9 @@ fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     let mut ctx = test_ctx();
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     std::fs::write(dir.path().join("sub/inner-2.txt"), "x").expect("write");
-    ex.search_run =
-        |q, _| Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).into());
+    ex.search_run = |q, _| {
+        Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
+    };
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
@@ -1311,8 +1313,9 @@ fn renamed_results_show_their_names_before_the_search_that_looks_again_answers()
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     let sub = dir.path().join("sub");
     std::fs::write(sub.join("inner-2.txt"), "x").expect("write");
-    ex.search_run =
-        |q, _| Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).into());
+    ex.search_run = |q, _| {
+        Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
+    };
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
@@ -1423,7 +1426,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
     std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
     std::fs::write(dir.path().join("week 1/lecture-01.txt"), "x").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")]);
+    ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")].into());
     ex.search_focus();
     for c in "lecture-0".chars() {
         ex.event(MAIN, Event::Key(typed(c, false)), &mut ctx);
@@ -1443,7 +1446,7 @@ fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shopping.txt"), "milk").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |_, _| Some(Vec::new());
+    ex.search_run = |_, _| Some(Vec::new().into());
     ex.search_focus();
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
@@ -1464,7 +1467,7 @@ fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shopping.txt"), "x").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")]);
+    ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")].into());
     ex.search_focus();
     for c in "shop".chars() {
         ex.key(typed(c, false), &mut ctx);
@@ -1489,7 +1492,7 @@ fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), ctx);
-    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
+    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());
     narrow_to(&mut ex, "zzz", ctx);
     (dir, here, ex)
 }

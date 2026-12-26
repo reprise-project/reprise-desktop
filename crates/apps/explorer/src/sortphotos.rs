@@ -1016,7 +1016,7 @@ pub(crate) mod tests {
     fn a_searchs_results_offer_no_sort() {
         let mut ctx = test_ctx();
         let (_t, mut ex) = folder(&mut ctx);
-        ex.search_run = |q, _| Some(vec![q.root.join("a.jpg"), q.root.join("b.jpg")]);
+        ex.search_run = |q, _| Some(vec![q.root.join("a.jpg"), q.root.join("b.jpg")].into());
         ex.search_in_place("jpg".into(), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
         assert_eq!(ex.items.len(), 2);

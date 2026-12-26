@@ -542,7 +542,7 @@ impl Source {
         Some(match self {
             Source::Names => {
                 let q = reprisefs::search::Query::launcher(query, home);
-                let paths = reprisefs::search::try_run(&q, cancel)?;
+                let paths = reprisefs::search::try_run(&q, cancel)?.paths;
                 (reprisekit::fuzzy::rank_paths(query, &paths).into_iter())
                     .take(max)
                     .map(|i| paths[i].clone())

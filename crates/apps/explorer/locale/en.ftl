@@ -633,6 +633,8 @@ search-again-home = Search H&ome
 search-no-match-here = Nothing in this folder matches; press Enter to search its subfolders too.
 # The status bar, or Glass's details pane, when a search found more than a window lists; up to about 45 characters.
 search-only-first = Only the first { $objects } matches are shown
+# In the same place, when the search was cut off by its time limit; up to about 45 characters.
+search-out-of-time = The search stopped after { $seconds } seconds
 # The status bar, or Glass's details pane, while Enter's search below the folder runs, and the folder view's note in place of the one above.
 search-running = Searching...
 # The folder view's note when Enter's search below the folder finds nothing; the search matches names and the kind, size and date terms, never what files hold.
