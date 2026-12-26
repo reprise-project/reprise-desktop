@@ -288,7 +288,7 @@ fn load_fonts(state: &mut State) {
     let style = state.config.theme.look.style();
     state.caption_text = style.map(reprisekit::look::caption_text);
     state.start_text = style.map(|s| crate::text::TextRenderer::load(&s.start_text.font()));
-    state.start_panel_text = reprisekit::interfaces::start_panel_text();
+    state.start_panel_text = crate::compositor::start_panel_text(&state.config);
     state.invalidate_desktop();
     state.widgets.redraw_all();
     for bar in &mut state.bars {
