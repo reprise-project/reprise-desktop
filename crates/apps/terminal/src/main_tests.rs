@@ -948,7 +948,7 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
     assert_eq!(t.settings, Settings::default());
     go.send(()).unwrap();
     wake_until(&mut t, "the settings never landed", |t| t.settings.scrollback == 300);
-    t.window = Some((500, 400));
+    t.kept.window = Some((500, 400));
     t.quit();
     assert!(
         !dir.path().join("state.toml").exists(),
@@ -1739,6 +1739,32 @@ fn the_window_opens_at_80_by_24_cells_of_the_text_size() {
         let m = termgrid::metrics(&t.font, text_px(t.settings.size_px(), pct), 1);
         let (w, h) = t.initial_size(&ctx);
         assert!(w >= 80 * m.cell_w && h >= 24 * m.cell_h, "{pct}%: {w}x{h}");
+    }
+}
+
+#[test]
+fn a_window_sized_by_hand_grows_with_the_text_live_and_when_opened_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    t.cmd = Some(argv(&["sleep", "600"]));
+    t.start(repriseapp::waker());
+    let mut t = caption_tabs(t);
+    let mut ctx = test_ctx();
+    ctx.size = (900, 500);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    t.draw(MAIN, &mut Canvas::new(900, 500), &ctx);
+    t.event(MAIN, keys(NEW_TAB), &mut ctx);
+
+    ctx.text_size = 200;
+    t.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(t.initial_size(&ctx), (1800, 1000));
+    assert_eq!(t.children(&ctx)[0].size, (1800, 1000), "a tab in a window of its own");
+
+    t.quit();
+    let next = in_dir(dir.path(), Settings::default());
+    for (percent, size) in [(100, (900, 500)), (200, (1800, 1000))] {
+        ctx.text_size = percent;
+        assert_eq!(next.initial_size(&ctx), size, "opened again at {percent}%");
     }
 }
 
