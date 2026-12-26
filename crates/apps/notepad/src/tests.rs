@@ -1327,7 +1327,7 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
     let undo = Event::Key(KeyInput {
         sym: 0x7a,
         utf8: None,
-        mods: repriseapp::Mods { ctrl: true, ..Default::default() },
+        mods: repriseapp::Mods::CTRL,
         edit: Some(EditKey::Undo),
     });
     np.event(MAIN, undo, &mut ctx);
@@ -2313,14 +2313,8 @@ fn key(sym: u32) -> Event {
 fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
-    let ctrl = |sym| {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: None,
-        })
-    };
+    let ctrl =
+        |sym| Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None });
     np.event(MAIN, ctrl(u32::from(b'=')), &mut ctx);
     np.event(MAIN, ctrl(keysym::KP_ADD), &mut ctx);
     assert_eq!(np.zoom, 120);
@@ -2436,12 +2430,8 @@ fn word_wrap_starts_on_and_it_and_the_status_bar_are_kept_for_the_next_start() {
 fn ctrl_f_is_refused_on_an_empty_buffer_but_opens_find_on_text() {
     let mut np = Notepad::new(None);
     let ctx = test_ctx();
-    let ctrl_f = KeyInput {
-        sym: 0x66,
-        utf8: Some("f".into()),
-        mods: repriseapp::Mods { ctrl: true, shift: false, alt: false },
-        edit: None,
-    };
+    let ctrl_f =
+        KeyInput { sym: 0x66, utf8: Some("f".into()), mods: repriseapp::Mods::CTRL, edit: None };
     np.accel(&ctrl_f, &ctx);
     assert!(np.finder_form(FIND).is_none());
 
@@ -2458,12 +2448,7 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     np.edit = MultiEdit::new("text");
     np.sync_menus();
     let ctrl = |sym: u32| {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: None,
-        })
+        Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None })
     };
     let typing = |s: &str| {
         Event::Key(KeyInput {
@@ -2834,7 +2819,7 @@ fn a_paste_as_the_recovery_box_comes_up_goes_to_the_text() {
         Event::Key(KeyInput {
             sym: 'v' as u32,
             utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
+            mods: repriseapp::Mods::CTRL,
             edit: Some(EditKey::Paste),
         })
     };
@@ -4337,7 +4322,7 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
     let released = np.pointer(release, &ctx);
     assert_eq!(released.copy_primary.as_deref(), Some("hello world"));
 
-    let shift = repriseapp::Mods { shift: true, ..mods };
+    let shift = repriseapp::Mods::SHIFT;
     let held = |sym| KeyInput { sym, utf8: None, mods: shift, edit: None };
     let down = np.main_event(Event::Key(held(keysym::DOWN)), &mut ctx);
     assert_eq!(down.copy_primary, None, "a held arrow offers nothing");

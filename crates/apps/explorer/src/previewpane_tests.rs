@@ -217,8 +217,7 @@ fn the_pane_pins_light_and_dark_at_scale_1_and_2() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/preview_pane.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("preview_pane", &got);
 }
 
 use reprisekit::pins::fnv_in;

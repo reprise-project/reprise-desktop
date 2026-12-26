@@ -341,13 +341,7 @@ fn check_rows(name: &str, states: &[&str], rows: &[[u64; 3]]) {
                 .map(move |(look, &h)| (format!("{state} {look}"), h))
         })
         .collect();
-    pin(name, &got);
-}
-
-#[track_caller]
-fn pin(name: &str, got: &[(String, u64)]) {
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join(format!("{name}.txt")), got);
+    reprisekit::check_pins!(name, &got);
 }
 
 /// In Classic, Blue and Glass.

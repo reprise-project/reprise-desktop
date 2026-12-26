@@ -273,11 +273,7 @@ fn properties_on_homes_node_opens_homes_sheet() {
     ex.focus = crate::Focus::Tree;
     let node = ex.bar_menu_state().node.expect("the node's rows");
     assert_eq!((node.folder, node.sheet), (false, true));
-    let k = repriseapp::KeyInput::pressed(
-        keysym::RETURN,
-        None,
-        repriseapp::Mods { alt: true, ..Default::default() },
-    );
+    let k = repriseapp::KeyInput::pressed(keysym::RETURN, None, repriseapp::Mods::ALT);
     ex.key(k, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let home = Place::Home.path().and_then(|p| p.canonicalize().ok());

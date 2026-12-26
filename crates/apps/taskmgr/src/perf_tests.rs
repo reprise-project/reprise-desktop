@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::devices::{self, DiskRates, DiskReading, GpuReading, gpu, net, parts};
 use crate::tests::{
-    centre, click, ctx, fnv, focused, key, loaded, open, pins, shift_tab, snapshot, themed_ctx,
-    typed,
+    centre, click, ctx, fnv, focused, key, loaded, open, shift_tab, snapshot, themed_ctx, typed,
 };
 use crate::{Page, pages};
 use repriseapp::{App, Event, Extended, MAIN, PointerInput};
@@ -901,7 +900,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
             }
         }
     }
-    pins("perf", &got);
+    reprisekit::check_pins!("perf", &got);
 }
 
 #[test]

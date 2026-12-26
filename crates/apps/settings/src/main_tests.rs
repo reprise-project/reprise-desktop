@@ -168,7 +168,7 @@ fn key_input(sym: u32, mods: Mods, text: Option<&str>) -> KeyInput {
 }
 
 fn ctrl(ch: u8) -> KeyInput {
-    let mods = Mods { ctrl: true, ..Mods::default() };
+    let mods = Mods::CTRL;
     key_input(u32::from(ch), mods, None)
 }
 

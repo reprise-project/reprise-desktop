@@ -564,7 +564,7 @@ mod tests {
         let paste = Event::Key(KeyInput {
             sym: 'v' as u32,
             utf8: None,
-            mods: Mods { ctrl: true, ..Default::default() },
+            mods: Mods::CTRL,
             edit: Some(reprisekit::textedit::EditKey::Paste),
         });
         let menu = Event::Pointer(PointerInput::Press {

@@ -234,8 +234,7 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
             assert_eq!(v.zoom, Zoom::Ratio(1.0), "{i:?}: Actual Size from the » menu");
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/narrow_window.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("narrow_window", &got);
 }
 
 #[test]
@@ -322,8 +321,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             got.push((format!("{i:?}@{s} unreadable"), fnv(&c)));
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/main_window.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("main_window", &got);
 }
 
 #[test]
@@ -531,7 +529,7 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
     assert_ne!(fnv(&lit), fnv(&before), "the picked text draws");
     assert!(v.row_live(title::EDIT, row::COPY));
     assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("Pa"));
-    let shift = Mods { shift: true, ..mods };
+    let shift = Mods::SHIFT;
     let (x2, _) = on_page(&mut v, &ctx, 0, (190.0, 50.0));
     let extend =
         PointerInput::Press { x: x2, y, button: repriseapp::BTN_LEFT, time: 1, mods: shift };
@@ -1399,7 +1397,7 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
         y: r.y + r.height / 2,
         button: repriseapp::BTN_LEFT,
         time: 0,
-        mods: Mods { shift: true, ..Mods::default() },
+        mods: Mods::SHIFT,
     };
     pointer(&mut v, press, &mut ctx);
     assert_eq!(v.field.edit().map(|e| e.selected_text()), Some("3"));
@@ -2225,7 +2223,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let alt_h = Event::Key(KeyInput {
         sym: u32::from(b'h'),
         utf8: Some("h".into()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: None,
     });
     v.event(MAIN, alt_h, &mut ctx);
@@ -2303,8 +2301,7 @@ mod glass {
     fn glass_ctx(style: Style) -> Ctx {
         let mut ctx = test_ctx();
         let g = reprisekit::glass::Settings { style, ..Default::default() };
-        ctx.theme =
-            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        ctx.theme = reprisekit::interfaces::glass(&g);
         ctx.size = (640, 480);
         ctx
     }
@@ -2602,8 +2599,7 @@ mod glass {
                 got.push((format!("{style:?}@{s} menu bar"), fnv(&c)));
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/command_bar.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("command_bar", &got);
     }
 }
 
@@ -2722,8 +2718,7 @@ fn turned_and_two_page_views_are_pinned_per_scale() {
         let c = settle(&mut v, &mut ctx, s);
         got.push((format!("two pages left {s}"), fnv(&c)));
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/turned.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("turned", &got);
 }
 
 /// The answer to the open under way: `file` read with the password the viewer gave it.

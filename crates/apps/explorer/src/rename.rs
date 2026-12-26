@@ -1803,7 +1803,7 @@ pub(crate) mod tests {
 
         let [a, d] = ["a.txt", "d.txt"].map(|n| dir.path().join(n));
         ex.remove(PendingRemoval::rename(vec![(a, d.clone())], vec![d], String::new()), &ctx);
-        let ctrl = repriseapp::Mods { ctrl: true, ..Default::default() };
+        let ctrl = repriseapp::Mods::CTRL;
         let undo = repriseapp::Event::Key(KeyInput::pressed(u32::from('z'), None, ctrl));
         ex.progress_event(crate::copydlg::REMOVE, undo, &mut ctx);
         assert_eq!(ex.waiting_undo, Some(false), "it waits for the entry of the rename");

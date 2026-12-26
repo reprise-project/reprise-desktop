@@ -251,12 +251,7 @@ fn key(sym: u32) -> Event {
 }
 
 fn ctrl(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None })
 }
 
 /// Notepad over 60 numbered lines in pages of 64 bytes, 7 or 8 lines each.
@@ -588,7 +583,7 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
         np.draw_main(&mut found, &ctx);
         got.push((format!("{look:?} found on page 3"), reprisekit::pins::fnv(&found)));
     }
-    reprisekit::pins::check_file(&reprisekit::crate_dir!().join("tests/pins/paged.txt"), &got);
+    reprisekit::check_pins!("paged", &got);
 }
 
 #[test]

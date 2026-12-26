@@ -150,12 +150,7 @@ fn glass_in(style: reprisekit::glass::Style, dark: bool) -> Ctx {
         style,
         ..Default::default()
     };
-    ctx.theme = reprisekit::interfaces::theme_with(
-        reprisekit::interface::Interface::Glass,
-        Default::default(),
-        false,
-        &g,
-    );
+    ctx.theme = reprisekit::interfaces::glass(&g);
     ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
     ctx
 }
@@ -399,11 +394,7 @@ pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
 }
 
 pub(crate) fn alt(c: char) -> Event {
-    Event::Key(repriseapp::KeyInput::pressed(
-        c as u32,
-        Some(&c.to_string()),
-        repriseapp::Mods { alt: true, ..Default::default() },
-    ))
+    Event::Key(repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), repriseapp::Mods::ALT))
 }
 
 /// A search through `find`, which every system has, in place of plocate or fd.

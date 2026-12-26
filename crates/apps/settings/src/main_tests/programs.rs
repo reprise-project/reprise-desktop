@@ -120,7 +120,7 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     press_side_row(&mut a, &mut ctx, 1, 1000);
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert!(a.chooser.is_some());
-    let alt = Mods { alt: true, ..Mods::default() };
+    let alt = Mods::ALT;
     let alt_b = Event::Key(key_input('b' as u32, alt, Some("b")));
     a.event(CHOOSER_WIN, alt_b, &mut ctx);
     assert!(a.add.is_some() && a.add_for == Pick::Program, "Browse... opens the file dialog");
@@ -159,7 +159,7 @@ fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
     a.refill_defaults();
     press_side_row(&mut a, ctx, 1, 1000);
     plain_key(&mut a, ctx, keysym::RETURN);
-    let alt = Mods { alt: true, ..Mods::default() };
+    let alt = Mods::ALT;
     a.event(CHOOSER_WIN, Event::Key(key_input('b' as u32, alt, Some("b"))), ctx);
     assert!(a.chooser.is_some() && a.add.is_some());
     a

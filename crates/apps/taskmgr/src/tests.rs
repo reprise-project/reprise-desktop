@@ -149,7 +149,7 @@ fn alt_key(c: char) -> KeyInput {
     KeyInput {
         sym: c as u32,
         utf8: Some(c.to_string()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert(c.to_string())),
     }
 }
@@ -500,12 +500,8 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
     assert!(!v.focus_ring, "opened with the pointer, no ring");
 
     repriseapp::fake_focus_cues(true);
-    let ctrl_tab = Event::Key(KeyInput {
-        sym: keysym::TAB,
-        utf8: None,
-        mods: Mods { ctrl: true, ..Mods::default() },
-        edit: None,
-    });
+    let ctrl_tab =
+        Event::Key(KeyInput { sym: keysym::TAB, utf8: None, mods: Mods::CTRL, edit: None });
     t.event(MAIN, ctrl_tab, &mut ctx);
     repriseapp::fake_focus_cues(false);
     assert_eq!(t.page(), Page::Processes);
@@ -972,7 +968,7 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
         ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
         got.push((format!("Classic every column at 125% text @{d}"), fnv(&c)));
     }
-    pins("columns", &got);
+    reprisekit::check_pins!("columns", &got);
 }
 
 #[test]
@@ -2557,12 +2553,6 @@ fn per_core_graphs_wrap_past_eight() {
 
 pub(crate) use reprisekit::pins::fnv;
 
-#[track_caller]
-pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
-    let path = reprisekit::crate_dir!().join("tests/pins").join(format!("{name}.txt"));
-    reprisekit::pins::check_file(&path, got);
-}
-
 #[test]
 fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
     let mut got = Vec::new();
@@ -2589,7 +2579,7 @@ fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
             }
         }
     }
-    pins("wide", &got);
+    reprisekit::check_pins!("wide", &got);
 }
 
 #[test]
@@ -2768,7 +2758,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             got.push((format!("{i:?} Networking optional columns @{d}"), fnv(&c)));
         }
     }
-    pins("pages", &got);
+    reprisekit::check_pins!("pages", &got);
 }
 
 #[test]
@@ -2898,12 +2888,8 @@ fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
 fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
     let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Performance);
-    let shift_f10 = Event::Key(KeyInput {
-        sym: keysym::F10,
-        utf8: None,
-        mods: Mods { shift: true, ..Mods::default() },
-        edit: None,
-    });
+    let shift_f10 =
+        Event::Key(KeyInput { sym: keysym::F10, utf8: None, mods: Mods::SHIFT, edit: None });
     t.event(MAIN, shift_f10, &mut ctx);
     assert!(t.popup.is_some());
     assert!(t.bar.active.is_none());
@@ -3099,7 +3085,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
     let (w, h) = ctx.size;
     let mut c = Canvas::new(w as u32, h as u32);
     t.draw(MAIN, &mut c, &ctx);
-    pins("apps150", &[("Applications at 150%".into(), fnv(&c))]);
+    reprisekit::check_pins!("apps150", &[("Applications at 150%".into(), fnv(&c))]);
 }
 
 #[test]
@@ -3643,12 +3629,7 @@ fn backspace() -> Event {
 }
 
 pub(crate) fn shift_tab() -> Event {
-    Event::Key(KeyInput {
-        sym: keysym::ISO_LEFT_TAB,
-        utf8: None,
-        mods: Mods { shift: true, ..Default::default() },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym: keysym::ISO_LEFT_TAB, utf8: None, mods: Mods::SHIFT, edit: None })
 }
 
 pub(crate) fn focused(
@@ -3674,7 +3655,7 @@ pub(crate) fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
     })
 }
@@ -3762,12 +3743,7 @@ fn tab_passes_the_filter_row_before_the_services_list_both_ways() {
 }
 
 fn ctrl_key(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { ctrl: true, ..Mods::default() },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods::CTRL, edit: None })
 }
 
 #[test]
@@ -3830,7 +3806,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
     for ch in "sy".chars() {
         t.event(MAIN, typed(ch), &mut ctx);
     }
-    let shift = Mods { shift: true, ..Mods::default() };
+    let shift = Mods::SHIFT;
     let home = KeyInput {
         sym: keysym::HOME,
         utf8: None,
@@ -4244,12 +4220,7 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     assert!(t.filter_focused());
-    let k = KeyInput {
-        sym: keysym::ESCAPE,
-        utf8: None,
-        mods: Mods { alt: true, ..Mods::default() },
-        edit: None,
-    };
+    let k = KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::ALT, edit: None };
     assert!(!t.event(MAIN, Event::Key(k.clone()), &mut ctx).quit);
     assert!(!t.event(MAIN, Event::KeyUp(k), &mut ctx).quit, "Alt+Esc never closes it");
     t.event(MAIN, alt('i'), &mut ctx);

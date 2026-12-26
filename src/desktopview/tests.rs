@@ -1055,7 +1055,7 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
         let c = h.state.desktop.as_ref().unwrap().cells[i];
         (c.x + c.width / 2, c.y + c.height / 4)
     };
-    let ctrl = Mods { ctrl: true, shift: false };
+    let ctrl = Mods::CTRL;
     let at = centre(&h, a);
     h.state.desktop_press(Some(a), at, 0, Mods::default());
     let at = centre(&h, b);
@@ -2520,7 +2520,7 @@ fn arrange_by_size_type_and_modified_lays_the_files_out_in_that_order_and_saves_
 #[test]
 fn the_arrange_menu_pins_in_every_look_at_scale_1_and_2() {
     let (items, _) = split(arrange_menu(true, desktop::ArrangeBy::Modified));
-    pin_menus(&[("arrange", items)], "tests/pins/arrange_menu.txt");
+    pin_menus(&[("arrange", items)], "arrange_menu");
 }
 
 /// Draws each of `menus` in every look at scale 1 and 2, with the second row lit, and checks the
@@ -2549,7 +2549,7 @@ fn pin_menus(menus: &[(&str, Vec<MenuItem>)], pins: &str) {
             }
         }
     }
-    reprisekit::pins::check_file(&reprisekit::crate_dir!().join(pins), &got);
+    reprisekit::check_pins!(pins, &got);
 }
 
 #[test]
@@ -2861,7 +2861,7 @@ fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
             .map(|(name, undo)| {
                 (name, split(desktop_menu(Pastable::Nothing, true, undo, false)).0)
             });
-    pin_menus(&menus, "tests/pins/desktop_menu.txt");
+    pin_menus(&menus, "desktop_menu");
 }
 
 #[test]
@@ -3608,7 +3608,7 @@ fn single_click_opens_an_icon_on_a_release_without_a_drag() {
     assert!(h.state.desktop.as_ref().unwrap().selection.is(0));
     h.state.settle_click(true);
     assert_eq!(pending(&h), None);
-    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let ctrl = Mods::CTRL;
     h.state.desktop_press(Some(1), (10, 10), 10000, ctrl);
     assert_eq!(pending(&h), None, "a Ctrl click only selects");
 }
@@ -3673,7 +3673,7 @@ fn a_ctrl_marquee_keeps_the_icons_the_press_found_after_a_file_lands_before_them
     let (mut h, desk) = desktop_in("desktop-press-marquee", &["b.txt", "c.txt"]);
     let b = icon(&h, "b.txt");
     h.state.select_icon(Some(b));
-    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let ctrl = Mods::CTRL;
     h.state.desktop_press(None, (900, 600), 0, ctrl);
     land_first(&mut h, &desk, "a.txt");
     h.state.drag_marquee(940.0, 640.0);

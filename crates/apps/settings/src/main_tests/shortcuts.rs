@@ -201,7 +201,7 @@ fn the_delete_key_on_the_shortcut_list_deletes_the_picked_row() {
     press_side_row(&mut a, &mut ctx, 1, 1000);
     plain_key(&mut a, &ctx, keysym::DELETE);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Nothing"]);
-    let mods = Mods { shift: true, ..Mods::default() };
+    let mods = Mods::SHIFT;
     press_key(&mut a, &ctx, keysym::DELETE, mods);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Close the window"]);
 }
@@ -214,7 +214,7 @@ fn super_shift_d_presses_no_access_key_on_the_shortcuts_page() {
     a.blur_side_lists();
     a.sheet.pages[Page::Shortcuts.index()].focus_id(pages::SC_EDIT);
     assert_eq!(holders(&a), PAGE);
-    let shift = Mods { shift: true, ..Mods::default() };
+    let shift = Mods::SHIFT;
     let d = key_input(0x44, shift, Some("D"));
     a.event(MAIN, Event::SuperKey(d.clone()), &mut ctx);
     assert!(a.shortcut.is_none(), "Super+Shift+D opens no Add Shortcut box");

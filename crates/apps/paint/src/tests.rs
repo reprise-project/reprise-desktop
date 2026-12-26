@@ -59,7 +59,7 @@ fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
     })
 }
@@ -73,12 +73,7 @@ pub(crate) fn key(sym: u32, ctrl: bool) -> Event {
 }
 
 fn ctrl_shift(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { ctrl: true, shift: true, alt: false },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods { shift: true, ..Mods::CTRL }, edit: None })
 }
 
 /// The window point over picture pixel `(x, y)`'s middle.
@@ -203,12 +198,7 @@ fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
 }
 
 fn shift_key(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { shift: true, ..Mods::default() },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods::SHIFT, edit: None })
 }
 
 /// The focused node of the main window's access tree.
@@ -932,12 +922,7 @@ fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_past
     }
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
     p.event(MAIN, Event::Pasted("Hi there".into()), &mut ctx);
-    let held = |sym, edit| KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { shift: true, ..Mods::default() },
-        edit,
-    };
+    let held = |sym, edit| KeyInput { sym, utf8: None, mods: Mods::SHIFT, edit };
     let home = reprisekit::textedit::key_for(keysym::HOME, false, true, None);
     let r = p.event(MAIN, Event::Key(held(keysym::HOME, home)), &mut ctx);
     assert_eq!(r.copy_primary, None, "a held Shift offers nothing yet");
@@ -2555,12 +2540,6 @@ fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
     }
 }
 
-#[track_caller]
-fn check_pins(name: &str, got: &[(String, u64)]) {
-    let path = reprisekit::crate_dir!().join("tests/pins").join(format!("{name}.txt"));
-    reprisekit::pins::check_file(&path, got);
-}
-
 #[test]
 fn the_window_is_pinned_in_each_interface_at_scale_one_and_two() {
     let mut got = Vec::new();
@@ -2585,7 +2564,7 @@ fn the_window_is_pinned_in_each_interface_at_scale_one_and_two() {
             got.push((format!("{look:?} {s}"), fnv(&c)));
         }
     }
-    check_pins("window", &got);
+    reprisekit::check_pins!("window", &got);
 }
 
 #[test]
@@ -2725,7 +2704,7 @@ fn clear_pixels_show_over_a_checkerboard_pinned_at_scale_one_and_two() {
         );
         got.push((format!("scale {s}"), fnv(&c)));
     }
-    check_pins("checkerboard", &got);
+    reprisekit::check_pins!("checkerboard", &got);
 }
 
 fn typed(p: &mut Paint, ctx: &mut Ctx, s: &str) {
@@ -3167,7 +3146,7 @@ fn a_wrapped_box_fits_draws_and_places_its_caret_as_pinned() {
             (format!("{name} cover cut"), bytes(&cut)),
         ]);
     }
-    check_pins("wrapped-box", &got);
+    reprisekit::check_pins!("wrapped-box", &got);
 }
 
 #[test]
@@ -3238,7 +3217,7 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
         }
     }
     let c = Canvas::from_pixels(160, 100, p.doc.img.px.clone());
-    check_pins("textbox", &[("wrapped".into(), fnv(&c))]);
+    reprisekit::check_pins!("textbox", &[("wrapped".into(), fnv(&c))]);
 }
 
 /// In a box clicked at (10, 10) on a white 300x60 picture, with the text toolbar's access keys
@@ -3291,7 +3270,7 @@ fn italic_and_underline_on_the_text_toolbar_slant_and_underline_typed_text() {
         "bold italic underline",
     ]);
     let got: Vec<_> = got.map(|(c, n)| (n.to_string(), fnv(&c))).collect();
-    check_pins("fonts", &got);
+    reprisekit::check_pins!("fonts", &got);
 }
 
 /// The darkness of every pixel, summed.
@@ -3385,7 +3364,7 @@ fn the_magnifiers_zoom_labels_keep_the_100_percent_font_until_the_box_doubles() 
             got.push((format!("{pct}% {s}"), well));
         }
     }
-    check_pins("zoom", &got);
+    reprisekit::check_pins!("zoom", &got);
 }
 
 #[test]
@@ -4193,7 +4172,7 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
             }
         }
     }
-    check_pins("dialogs", &got);
+    reprisekit::check_pins!("dialogs", &got);
 }
 
 #[test]
@@ -4254,7 +4233,7 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
         );
         got.push((format!("Classic {s}"), fnv(&c)));
     }
-    check_pins("marquee", &got);
+    reprisekit::check_pins!("marquee", &got);
 }
 
 #[test]

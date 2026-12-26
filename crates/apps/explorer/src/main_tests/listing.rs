@@ -688,13 +688,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_a_second_press_drops_them() {
     let names = |ex: &Explorer| ex.items.iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&ex), ["a.txt"]);
     let sym = u32::from(b'h');
-    let ctrl_h = || {
-        repriseapp::KeyInput::pressed(
-            sym,
-            None,
-            repriseapp::Mods { ctrl: true, ..Default::default() },
-        )
-    };
+    let ctrl_h = || repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::CTRL);
 
     ex.key(ctrl_h(), &mut ctx);
     assert_eq!(names(&ex), [".x", "a.txt"]);

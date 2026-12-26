@@ -325,7 +325,7 @@ fn the_layouts_preview_draws_what_the_field_names_and_nothing_while_it_does_not_
             })
         })
         .collect();
-    pin("snap_layouts_preview", &pins);
+    reprisekit::check_pins!("snap_layouts_preview", &pins);
 }
 
 #[test]

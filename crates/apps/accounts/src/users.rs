@@ -761,18 +761,11 @@ pub(crate) mod tests {
 
     #[test]
     fn the_settings_page_pins_its_pixels() {
-        use reprisekit::glass::{Mode, Settings};
-        use reprisekit::interface::Interface;
+        use reprisekit::glass::Mode;
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             for k in [1, 2] {
-                let g = Settings { mode, ..Settings::default() };
-                let theme = reprisekit::interfaces::theme_with(
-                    Interface::Glass,
-                    Default::default(),
-                    false,
-                    &g,
-                );
+                let theme = reprisekit::pins::glass_theme(mode);
                 let row_h = reprisekit::controls::navrow::height(&theme.controls());
                 let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
                 let ctx = Ctx::new(
@@ -807,8 +800,7 @@ pub(crate) mod tests {
                 assert_eq!(c.get(2, h - 2), cs.button_face.argb(), "the band");
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/users_page.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("users_page", &got);
     }
 
     #[test]
