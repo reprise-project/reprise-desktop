@@ -272,9 +272,11 @@ fn open_at(dir: &impl AsRawFd, name: &std::ffi::CStr, flags: libc::c_int) -> Opt
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+/// Not only UTF-8: `stat` and `status` hold the name, which the kernel cuts inside a letter.
 fn read_at(dir: &impl AsRawFd, name: &std::ffi::CStr) -> Option<String> {
-    let fd = open_at(dir, name, libc::O_RDONLY)?;
-    std::io::read_to_string(std::fs::File::from(fd)).ok()
+    let mut bytes = Vec::new();
+    std::fs::File::from(open_at(dir, name, libc::O_RDONLY)?).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Whether the process `pidfd` names has not been reaped.
@@ -1095,6 +1097,21 @@ pub(crate) mod tests {
         let unnamed = AppIdentity::from(Placement::Flatpak { app_id: None });
         assert_eq!(unnamed, AppIdentity::Unknown);
         assert_eq!(AppIdentity::from(Placement::Snap { app_id: None }), AppIdentity::Unknown);
+    }
+
+    #[test]
+    fn a_host_process_whose_name_the_kernel_cut_inside_a_letter_is_placed() {
+        let proc = proc_showing(&[("cgroup", USER)]);
+        let me = std::process::id();
+        let dir = proc.path().join(me.to_string());
+        let cut = &"Калькулятор".as_bytes()[..15];
+        std::fs::write(dir.join("stat"), [b"42 (", cut, b") S 1 42\n"].concat()).unwrap();
+        std::fs::write(dir.join("status"), [b"Name:\t", cut, b"\nNSpid:\t42\n"].concat()).unwrap();
+        // Hidden, so that its status counts too.
+        std::fs::remove_dir(dir.join("root")).unwrap();
+        let pidfd = crate::pidfd::open(me).unwrap();
+        let placed = placement(pidfd.as_fd(), me as i32, proc.path());
+        assert_eq!(placed, Placement::Host { desktop_id: None });
     }
 
     #[test]
