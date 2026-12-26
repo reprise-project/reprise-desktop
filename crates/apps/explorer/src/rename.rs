@@ -313,7 +313,7 @@ impl Explorer {
         };
         let pasted = edit.paste_cut(text, refused);
         if matches!(self.paste_field, Some(PasteField::Rename(_))) {
-            let balloon = self.limit_balloon(pasted.cut);
+            let balloon = self.limit_balloon(pasted.cut.then_some(text));
             if balloon != self.rename_balloon {
                 self.rename_balloon = balloon;
                 return Reply::redraw();
@@ -431,18 +431,26 @@ impl Explorer {
         }
         let key = k.edit.clone()?;
         if let Some(ed) = self.rename_edit_mut() {
-            let full = matches!(&key, EditKey::Insert(s) if !s.is_empty() && !ed.fits(s));
+            let refused = match &key {
+                EditKey::Insert(s) if !s.is_empty() && !ed.fits(s) => Some(s.clone()),
+                _ => None,
+            };
             ed.key(key);
-            self.rename_balloon = self.limit_balloon(full);
+            self.rename_balloon = self.limit_balloon(refused.as_deref());
         }
         Some(Reply::redraw())
     }
 
-    /// The balloon a drive's Rename box shows after a key or a paste its name had no room for.
-    fn limit_balloon(&self, full: bool) -> Option<String> {
+    /// The balloon a drive's Rename box shows after a key or a paste of `refused`, which its name
+    /// had no room for.
+    fn limit_balloon(&self, refused: Option<&str>) -> Option<String> {
         let v = self.relabeling.as_ref()?;
         let limit = reprisefs::udisks::label_limit(&v.fs_type)?;
-        full.then(|| tr!("volumes-label-limit", n = limit.max().to_string()))
+        let label = format!("{}{}", self.rename_edit()?.text(), refused?);
+        Some(
+            crate::volumes::label_bytes_text(limit, &label)
+                .unwrap_or_else(|| tr!("volumes-label-limit", n = limit.max().to_string())),
+        )
     }
 
     /// Ends the in-place edit at once, the list's or the Folders tree's; its item keeps the old

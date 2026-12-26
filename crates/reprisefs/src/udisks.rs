@@ -573,6 +573,8 @@ pub enum ErrorKind {
     GaveUp,
     /// UDisks2 is not on the bus and the bus cannot start it.
     NoService,
+    /// Another program mounted the volume first.
+    AlreadyMounted,
     /// Nothing on the disk image can be mounted.
     NoFileSystem,
     /// The disk image is encrypted, and was given no passphrase or one that did not unlock it.
@@ -601,6 +603,7 @@ impl std::error::Error for Error {}
 pub fn classify(name: &str, message: &str) -> Error {
     let kind = match name.strip_prefix("org.freedesktop.UDisks2.Error.") {
         Some("DeviceBusy") => ErrorKind::Busy,
+        Some("AlreadyMounted") => ErrorKind::AlreadyMounted,
         Some("Cancelled" | "NotAuthorizedDismissed") => ErrorKind::Cancelled,
         Some(n) if n.starts_with("NotAuthorized") => ErrorKind::NotAuthorized,
         _ => ErrorKind::Other,
@@ -793,9 +796,14 @@ impl Udisks {
     }
 
     fn mount_with(&self, volume: &str, options: Options) -> Result<PathBuf, Error> {
-        let reply = self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,))?;
-        let at: String = reply.body().deserialize()?;
-        Ok(PathBuf::from(at))
+        match self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,)) {
+            Ok(reply) => Ok(PathBuf::from(reply.body().deserialize::<String>()?)),
+            Err(e) if e.kind == ErrorKind::AlreadyMounted => {
+                let now = self.snapshot()?;
+                now.volume(volume).and_then(|v| v.mounts.first().cloned()).ok_or(e)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     pub fn unmount(&self, volume: &str) -> Result<(), Error> {
@@ -1181,7 +1189,7 @@ pub fn mount_failed_text(what: Mounting, e: &Error) -> Option<String> {
         ErrorKind::TimedOut => tr!("mount-late", what = what),
         ErrorKind::GaveUp => tr!("mount-unsure", what = what),
         ErrorKind::NoService | ErrorKind::NoFileSystem | ErrorKind::Locked => e.message.clone(),
-        ErrorKind::Busy | ErrorKind::Changed | ErrorKind::Other => {
+        ErrorKind::Busy | ErrorKind::Changed | ErrorKind::AlreadyMounted | ErrorKind::Other => {
             let said = e.message.to_lowercase();
             // "Error mounting /dev/sdb1 at /run/media/ann/STICK: " comes before the reason.
             let why = e.message.rsplit(": ").next().unwrap_or_default();
@@ -1213,6 +1221,7 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
         | ErrorKind::NoService
         | ErrorKind::NoFileSystem
         | ErrorKind::Locked
+        | ErrorKind::AlreadyMounted
         | ErrorKind::Other
         | ErrorKind::Changed => e.message.clone(),
     };
@@ -2126,12 +2135,18 @@ pub(crate) mod tests {
 
         #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
         impl Filesystem {
-            fn mount(&self, options: HashMap<String, OwnedVariant>) -> String {
+            fn mount(&self, options: HashMap<String, OwnedVariant>) -> Result<String, FakeError> {
                 let how = options.get("options").and_then(|v| String::try_from(v.clone()).ok());
                 let mut st = self.0.lock().unwrap();
                 st.calls.push(format!("Mount {} options={how:?}", self.1));
+                if st.mounted.iter().any(|m| m == self.1) {
+                    return Err(FakeError::AlreadyMounted(format!(
+                        "Device /dev/{0} is already mounted at `/run/media/u/{0}'.",
+                        self.1
+                    )));
+                }
                 st.mounted.push(self.1.to_string());
-                format!("/run/media/u/{}", self.1)
+                Ok(format!("/run/media/u/{}", self.1))
             }
 
             fn unmount(&self, _options: HashMap<String, OwnedVariant>) -> Result<(), FakeError> {
@@ -2173,6 +2188,7 @@ pub(crate) mod tests {
         enum FakeError {
             #[zbus(error)]
             ZBus(zbus::Error),
+            AlreadyMounted(String),
             DeviceBusy(String),
             Failed(String),
             NotAuthorized(String),
@@ -2354,6 +2370,14 @@ pub(crate) mod tests {
                 want.extend(mounts.iter().map(|m| format!("Mount {m} options=Some(\"ro\")")));
                 assert_eq!(calls(&f), want);
             }
+        }
+
+        #[test]
+        fn a_volume_another_program_mounted_first_opens_where_that_put_it() {
+            let f = fake(Image::Iso, true);
+            let mount = || f.udisks.mount(&format!("{BD}/loop0"));
+            let at = mount().expect("mounted");
+            assert_eq!(mount().expect("mounted already"), at);
         }
 
         #[test]

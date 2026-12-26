@@ -711,8 +711,7 @@ pub struct Explorer {
     jobs_tx: std::sync::mpsc::Sender<fileops::JobDone>,
     jobs_rx: std::sync::mpsc::Receiver<fileops::JobDone>,
     pub(crate) jobs_pending: usize,
-    /// The disk images being mounted.
-    pub(crate) mounting: Vec<PathBuf>,
+    pub(crate) drive_jobs: Vec<volumes::DriveJob>,
     /// What the status bar says of the AppImage last added to the Start menu, until another item
     /// is selected.
     pub(crate) start_menu_said: Option<(PathBuf, String)>,
@@ -1166,7 +1165,7 @@ impl Explorer {
             jobs_tx,
             jobs_rx,
             jobs_pending: 0,
-            mounting: Vec::new(),
+            drive_jobs: Vec::new(),
             start_menu_said: None,
             reads: Vec::new(),
             acting: Vec::new(),

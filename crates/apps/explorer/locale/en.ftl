@@ -245,10 +245,11 @@ place-build-computer-portable-devices = Portable Devices
 place-build-computer-network-locations = Network Locations
 
 volumes-unlock-event-removable-disk = Removable Disk
-# The status line while a disk image is being mounted; $name is its file name.
-volumes-mounting-image = Mounting { $name }...
+# The status line while a drive, phone or disk image is being mounted; $name is its name.
+volumes-mounting = Mounting { $name }...
 volumes-label-limit-title = Name too long
 volumes-label-limit = This drive's name can be at most { $n } characters long.
+volumes-label-bytes = The name is too long for this drive. It has room for { $n } plain letters; accented and non-Latin letters each take the room of two or more.
 volumes-system-drive-reprise-doesn-t-rename-the-system = Reprise doesn't rename the system's own drives.
 volumes-read-only-drive = { $name } is read-only, so it can't be renamed.
 volumes-drive-changed-the-drive-changed-nothing-was-renamed = The drive changed; nothing was renamed.
