@@ -23,7 +23,7 @@ use reprise_network::vpnplugin::Program;
 pub const OUTPUT_MAX: usize = 64 * 1024;
 pub const RUN_MAX: Duration = Duration::from_secs(10);
 /// The environment the dialog keeps, besides every `LC_*`.
-const KEPT_ENV: [&str; 3] = ["LANG", "PATH", "XDG_RUNTIME_DIR"];
+const KEPT_ENV: [&str; 4] = ["LANG", "LANGUAGE", "PATH", "XDG_RUNTIME_DIR"];
 /// The dialog's session bus: none, so it cannot read the keyring itself. Without the variable a
 /// client falls back to `$XDG_RUNTIME_DIR/bus`.
 pub const NO_BUS: (&str, &str) = ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
@@ -347,6 +347,7 @@ mod tests {
     fn the_environment_keeps_only_the_locale_path_and_runtime_dir_and_has_no_session_bus() {
         let vars = [
             ("LANG", "de_DE.UTF-8"),
+            ("LANGUAGE", "de:fr"),
             ("LC_TIME", "C"),
             ("PATH", "/usr/bin"),
             ("XDG_RUNTIME_DIR", "/run/user/1000"),
@@ -360,6 +361,7 @@ mod tests {
         let kept: Vec<_> = env(vars.into_iter()).into_iter().collect();
         let want = [
             ("LANG", "de_DE.UTF-8"),
+            ("LANGUAGE", "de:fr"),
             ("LC_TIME", "C"),
             ("PATH", "/usr/bin"),
             ("XDG_RUNTIME_DIR", "/run/user/1000"),

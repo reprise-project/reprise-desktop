@@ -154,10 +154,7 @@ fn search_files(file: &str) -> (u64, Vec<&str>) {
 fn hints(interactive: bool) -> Vec<String> {
     let mut out =
         vec![format!("interactive={interactive}"), format!("background={}", !interactive)];
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()));
-    if let Some(l) = locale {
+    if let Some(l) = reprisekit::i18n::message_locale() {
         out.push(format!("locale={l}"));
     }
     out
