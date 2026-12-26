@@ -242,6 +242,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::PermissionsExt;
 
     fn os(s: &str) -> &OsStr {
         OsStr::new(s)
@@ -291,7 +292,6 @@ mod tests {
 
     #[test]
     fn only_a_list_reprise_created_is_deleted_when_emptied() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let file = t.path().join(FILE);
         edit(t.path(), &[], &[os("a")]).unwrap();
@@ -333,7 +333,6 @@ mod tests {
 
     #[test]
     fn a_rewritten_list_drops_set_id_and_exec_bits() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let file = t.file(FILE, "x\n");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o6755)).unwrap();

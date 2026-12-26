@@ -223,13 +223,13 @@ pub fn carried(bytes: Vec<u8>, how: &Still, tiff: Option<&[u8]>, size: (u32, u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::phototext::PhotoText;
     use crate::stillfile::{Jxl, Pixels, PngLevel, encode};
 
     const JXL: Still = Still::Jxl(Jxl { lossless: false, quality: 90, effort: 7 });
 
     #[test]
     fn a_copy_of_a_heic_or_tiff_has_its_date_and_words_and_one_of_broken_exif_says_so() {
-        use crate::phototext::{Loss, PhotoText};
         let xmp = b"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
             <rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:creator='Eva'/>\
             </rdf:RDF>";
@@ -266,7 +266,6 @@ mod tests {
 
     #[test]
     fn a_compressed_box_of_a_jpeg_xl_gives_its_exif_and_xmp_and_unpacks_no_further_than_the_most() {
-        use crate::phototext::{Loss, PhotoText};
         // `brotli -q 11 -w 22` of 4 zeros and TIFF.
         const PACKED: &[u8] = b"\x1b\x1d\x00\xf8\x8f\xd4\x56\x73\x14\xe9\xaf\x06\x08\x40\x68\xda\
             \x00\x03\x12\x2a\x62\xa2\x40\xe0\xf0\x1b\xa6\x22\x12";

@@ -478,6 +478,7 @@ pub mod system_icons {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     #[test]
     fn each_broken_version_of_a_file_is_kept_once() {
@@ -588,7 +589,6 @@ external_thumbnailers = false
         assert!(std::rc::Rc::ptr_eq(&first, &read_at(path.clone())));
         write_atomic(&path, "terminal = \"st\"\n").unwrap();
         assert_eq!(read_at(path.clone()).terminal, "st");
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let set_mode = |mode| {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
             let m = std::fs::metadata(&path).unwrap();
@@ -786,7 +786,6 @@ external_thumbnailers = false
 
     #[test]
     fn an_edit_that_changes_nothing_writes_nothing() {
-        use std::os::unix::fs::MetadataExt;
         let dir = std::env::temp_dir().join(format!("repriseconf-noop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -804,7 +803,6 @@ external_thumbnailers = false
 
     #[test]
     fn write_atomic_follows_a_symlink_and_keeps_the_mode() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("repriseconf-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("dotfiles")).unwrap();

@@ -353,6 +353,7 @@ fn format_param(rate: u32) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use StreamState::{Connecting, Paused, Streaming};
 
     #[test]
     fn a_chunk_keeps_the_time_of_the_cycle_that_queued_it() {
@@ -364,7 +365,6 @@ mod tests {
 
     #[test]
     fn a_stream_unlinked_after_streaming_is_gone_unless_relinked_in_time() {
-        use StreamState::{Connecting, Paused, Streaming};
         let t = Instant::now();
         let mut u = Unlinked::default();
         u.changed(&Connecting, &Paused, t);
@@ -379,7 +379,6 @@ mod tests {
 
     #[test]
     fn the_default_sinks_monitor_waits_while_a_sink_is_left_to_follow() {
-        use StreamState::{Paused, Streaming};
         let t = Instant::now();
         let w = UNLINKED_FOR;
         let mut u = Unlinked { waits_for_sinks: true, ..Unlinked::default() };
@@ -396,7 +395,6 @@ mod tests {
 
     #[test]
     fn a_default_failing_before_it_streamed_was_not_found_and_after_was_lost() {
-        use StreamState::{Connecting, Paused, Streaming};
         let unplugged = || "no target node available".to_string();
         let other = || "error alloc buffers: Invalid argument".to_string();
         for (tap, missing, lost) in [

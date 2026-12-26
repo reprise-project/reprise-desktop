@@ -230,6 +230,7 @@ mod tests {
     use super::*;
     use crate::mimetree::MimeTree;
     use crate::program::{Asked, Confirm};
+    use std::os::unix::fs::PermissionsExt;
 
     fn other(types: &str) -> AppEntry {
         let text =
@@ -336,7 +337,6 @@ mod tests {
 
     #[test]
     fn an_unreadable_folder_leaves_its_shortcut_not_known_to_be_gone() {
-        use std::os::unix::fs::PermissionsExt;
         let (dir, menu) = prefix("users/u");
         let mode = |m| std::fs::set_permissions(&menu, std::fs::Permissions::from_mode(m)).unwrap();
         mode(0o000);
@@ -376,7 +376,6 @@ mod tests {
     }
 
     fn mode(path: &Path, mode: u32) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 

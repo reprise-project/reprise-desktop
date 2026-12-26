@@ -512,7 +512,6 @@ mod tests {
 
     #[test]
     fn a_folder_without_write_access_keeps_its_directory_file() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let d = t.folder("locked");
         let old = "[Desktop Entry]\nX-Reprise-Picture=a.png\n";
@@ -551,7 +550,7 @@ mod tests {
 
     #[test]
     fn a_linked_directory_file_is_not_written_through() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::MetadataExt;
         let t = tempfile::tempdir().unwrap();
         let (linked, own) = (t.path().join("linked"), t.path().join("own"));
         std::fs::create_dir(&linked).unwrap();
@@ -576,7 +575,6 @@ mod tests {
 
     #[test]
     fn a_read_only_file_still_takes_a_flag() {
-        use std::os::unix::fs::PermissionsExt;
         let (_d, f) = file();
         std::fs::set_permissions(&f, PermissionsExt::from_mode(0o444)).unwrap();
         set_robots(&f, BACKUP, false).unwrap();

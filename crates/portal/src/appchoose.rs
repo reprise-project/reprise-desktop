@@ -330,7 +330,6 @@ pub fn run_dialog() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisefs::apps::AppEntry;
 
     fn e(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
         AppEntry {

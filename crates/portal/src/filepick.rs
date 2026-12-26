@@ -352,10 +352,10 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use repriseapp::{Extended, KeyInput, Mods, PointerInput};
     use reprisekit::controls::filedlg::Event as FileEvent;
     use reprisekit::raster::Rect;
     use reprisekit::theme::Theme;
-    use std::path::Path;
 
     fn tmp() -> tempfile::TempDir {
         let t = tempfile::tempdir().unwrap();
@@ -442,7 +442,6 @@ mod tests {
 
     #[test]
     fn enter_saves_only_once_the_dialog_has_had_the_keyboard_for_its_wait() {
-        use repriseapp::{KeyInput, Mods};
         const RETURN: u32 = 0xff0d;
         let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
         let dir = tmp();
@@ -487,7 +486,6 @@ mod tests {
     #[test]
     fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
      {
-        use repriseapp::{Extended, Mods, PointerInput};
         let forms = Theme::default();
         let mut host = Host::default();
         host.set_forms(forms.clone());
@@ -542,7 +540,6 @@ mod tests {
 
     #[test]
     fn the_hosts_paste_edit_menu_and_drops_wait_with_the_dialog() {
-        use repriseapp::{Extended, KeyInput, Mods, PointerInput};
         let forms = Theme::default();
         let mut host = Host::default();
         host.set_forms(forms.clone());

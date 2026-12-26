@@ -490,10 +490,10 @@ fn prompt(
 mod tests {
     use super::*;
     use crate::dialog::tests::drawn;
-    use reprisekit::controls::form::Control;
-    use reprisekit::theme::FontConfig;
-    use std::collections::HashMap;
-    use zbus::Variant;
+    use repriseapp::App;
+    use repriseapp::Event::Handoff;
+    use reprisekit::controls::form::{CONSENT_ARM, Event, Indent, Key};
+    use reprisekit::theme::{FontConfig, Theme};
 
     fn form(input: &Input) -> (Form, (i32, i32)) {
         build_form(input, &TextRenderer::load(&FontConfig::default()), 11, TextUnits::ONE)
@@ -575,8 +575,7 @@ mod tests {
 
     #[test]
     fn only_a_deny_on_purpose_is_an_answer() {
-        use repriseapp::{App, Event, KeyInput, MAIN, Mods};
-        use reprisekit::controls::form::CONSENT_ARM;
+        use repriseapp::{Event, KeyInput, MAIN, Mods};
         use reprisekit::textedit::keysym;
         let input = base();
         let answer_to = |ev: Event| {
@@ -620,7 +619,6 @@ mod tests {
 
     #[test]
     fn labels_without_an_access_key_are_answered_with_alt_and_a_letter_alone() {
-        use reprisekit::controls::form::{Event, Key};
         for (labels, grant) in LABELS.into_iter().zip(['g', 'a', 'a']) {
             let input = labelled(labels);
             assert_eq!(form(&input).0.key(Key::Access(grant)), Event::Pressed("allow"));
@@ -667,7 +665,6 @@ mod tests {
 
     #[test]
     fn an_account_shows_its_picture_beside_the_name_and_login_over_the_reason() {
-        use reprisekit::controls::form::Indent;
         let (f, (_, h)) = form(&jane(true));
         let picture = f.item("picture").unwrap();
         assert_eq!(picture.rect, Rect::new(TEXT_X, 38, 48, 48), "a line under the subtitle");
@@ -707,7 +704,6 @@ mod tests {
 
     #[test]
     fn the_account_picture_draws_left_of_the_inked_name() {
-        use reprisekit::theme::Theme;
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         let (mut f, (w, h)) = form(&jane(true));
@@ -742,7 +738,6 @@ mod tests {
 
     #[test]
     fn a_launcher_shows_its_icon_beside_the_name_field_over_the_address() {
-        use reprisekit::controls::form::Indent;
         let (f, (_, h)) = form(&maps(true, true));
         assert_eq!(f.item("picture").unwrap().rect, Rect::new(TEXT_X, 38, 48, 48));
         let label = f.item("name_label").unwrap();
@@ -796,7 +791,6 @@ mod tests {
 
     #[test]
     fn a_bare_letter_grants_no_access() {
-        use reprisekit::controls::form::{Event, Key};
         let (mut f, _) = form(&base());
         assert_eq!(f.key(Key::Char('a')), Event::None);
         assert_eq!(f.key(Key::Access('a')), Event::Pressed("allow"));
@@ -894,7 +888,6 @@ mod tests {
 
     #[test]
     fn no_plain_key_presses_a_further_button_and_enter_presses_allow() {
-        use reprisekit::controls::form::{Event, Key};
         for on in ["allow", "more0", "more1", "deny"] {
             let (mut f, _) = form(&with_more());
             assert_eq!(f.focus(), f.index_of("allow"));
@@ -913,7 +906,6 @@ mod tests {
 
     #[test]
     fn a_further_button_answers_alone_and_a_close_answers_nothing() {
-        use reprisekit::controls::form::Event;
         let input = with_more();
         let answers = |events: &[Event]| {
             let out = Arc::new(Mutex::new(Output::default()));
@@ -936,8 +928,6 @@ mod tests {
 
     #[test]
     fn a_further_button_that_opens_a_window_answers_with_its_activation_token() {
-        use repriseapp::{App, Event::Handoff};
-        use reprisekit::controls::form::Event;
         let input = Input { opens: true, ..with_more() };
         let asked = || {
             let out = Arc::new(Mutex::new(Output::default()));
@@ -983,8 +973,6 @@ mod tests {
 
     #[test]
     fn a_grant_that_opens_a_window_answers_with_its_activation_token() {
-        use repriseapp::{App, Event::Handoff};
-        use reprisekit::controls::form::Event;
         for opens in [false, true] {
             let input = Input { opens, ..base() };
             let out = Arc::new(Mutex::new(Output::default()));
@@ -1007,7 +995,6 @@ mod tests {
 
     #[test]
     fn the_click_that_gives_the_keyboard_counts_only_in_a_box_that_opens_something() {
-        use reprisekit::controls::form::CONSENT_ARM;
         for opens in [false, true] {
             let (mut f, _) = form(&Input { opens, ..base() });
             let up = std::time::Instant::now() + CONSENT_ARM;
@@ -1020,7 +1007,6 @@ mod tests {
 
     #[test]
     fn an_allow_after_a_deny_in_one_dispatch_grants_nothing() {
-        use reprisekit::controls::form::Event;
         let input = Input::default();
         let out = Arc::new(Mutex::new(Output::default()));
         let (f, size) = form(&input);
@@ -1055,7 +1041,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_access() {
-        use reprisekit::theme::Theme;
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {

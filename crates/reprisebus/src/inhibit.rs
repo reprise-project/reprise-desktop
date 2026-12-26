@@ -291,9 +291,8 @@ mod tests {
     use crate::mutex::lock;
     use crate::portal::PORTAL_PATH;
     use crate::testbus::{Bus, CEILING, bus, bus_with_no_services, connect, told_no_owner, until};
-    use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
-    use zbus::zvariant::OwnedVariant;
 
     type Heard = Arc<Mutex<Vec<String>>>;
     /// The request handles given out, in turn.
@@ -503,7 +502,7 @@ mod tests {
 
     #[test]
     fn a_refused_query_end_answer_keeps_the_monitor_and_its_hold_still_goes_once_idle() {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::AtomicBool;
         let (heard, handles) = (Heard::default(), Handles::default());
         let (_bus, portal, client) = frontend(Answer::RefuseQueryEnd, &heard, &handles);
         let busy = Arc::new(AtomicBool::new(true));
@@ -548,7 +547,6 @@ mod tests {
 
     #[test]
     fn restarts_heard_while_the_old_monitor_closes_make_one_new_monitor() {
-        use std::sync::atomic::Ordering;
         let bus = bus();
         let (heard, handles, gate) = (Heard::default(), Handles::default(), Gate::default());
         let portal = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);

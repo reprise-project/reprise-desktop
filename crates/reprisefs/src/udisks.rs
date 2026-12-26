@@ -2031,7 +2031,7 @@ pub(crate) mod tests {
     /// A fake UDisks2 on a private bus: the calls `mount_image` and `eject_image` make, in order.
     mod bus {
         use super::*;
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         use reprisebus::testbus::{Bus, bus};
 
@@ -2491,7 +2491,7 @@ pub(crate) mod tests {
     /// `safely_remove` makes, in order.
     mod drive_bus {
         use super::*;
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         use reprisebus::testbus::{Bus, bus};
 

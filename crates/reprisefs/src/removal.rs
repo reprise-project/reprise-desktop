@@ -589,11 +589,12 @@ impl Drop for RemoveJob {
 mod tests {
     use super::*;
     use crate::testfs::{dead, waker};
+    use crate::undo::UndoStack;
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::mpsc::channel;
-    use std::time::Duration;
 
     fn run(mut job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
         run_held(&mut job, &woke, &Clock::Real, |_, _| false)
@@ -1036,7 +1037,7 @@ mod tests {
     /// stops, and what is left goes back on the stack in the batch's order.
     #[test]
     fn an_undo_batch_reverses_last_first_and_leaves_what_a_failure_stopped() {
-        use crate::undo::{UndoStack, Undoable};
+        use crate::undo::Undoable;
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("from"), t.path().join("to"));
         std::fs::create_dir_all(&from).unwrap();
@@ -1187,7 +1188,6 @@ mod tests {
     /// file goes back to the bin, and the one it replaced comes back.
     #[test]
     fn undoing_a_restore_over_a_file_brings_both_back() {
-        use crate::undo::UndoStack;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let x = t.file("x.txt", "old");
@@ -1262,7 +1262,6 @@ mod tests {
     /// new entries too.
     #[test]
     fn a_restore_blames_its_folder_only_when_the_folder_refuses_it() {
-        use std::os::unix::fs::PermissionsExt;
         let mode = |p: &Path, m: u32| {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
         };
@@ -1307,7 +1306,6 @@ mod tests {
 
     #[test]
     fn skip_all_asks_once_more_at_a_folder_that_takes_no_files_and_covers_it_from_then_on() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let shut = t.folder("shut");
@@ -1379,7 +1377,6 @@ mod tests {
     /// it back to the bin.
     #[test]
     fn a_restore_into_a_folder_lands_there_and_undoes_into_the_bin() {
-        use crate::undo::UndoStack;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let (home, letters) = (t.path().join("home"), t.path().join("Letters"));
@@ -1431,7 +1428,7 @@ mod tests {
     /// bin and leaves that file; Redo puts it back beside it again, as a Restore.
     #[test]
     fn undoing_a_restore_beside_a_taken_name_bins_it_again_and_redo_restores_it() {
-        use crate::undo::{Label, UndoStack};
+        use crate::undo::Label;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let x = t.file("x.txt", "old");
@@ -1484,7 +1481,6 @@ mod tests {
     /// takes back what came in and puts back what it replaced, and the folder stays in the bin.
     #[test]
     fn a_restore_merge_records_one_undo_restore() {
-        use crate::undo::UndoStack;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let dir = t.folder("D");

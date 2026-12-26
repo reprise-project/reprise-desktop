@@ -2,6 +2,7 @@ use super::*;
 use crate::props::{AttrMoves, set_read_only, write_item};
 use crate::rights::{Rights, own_list};
 use crate::undo::Since;
+use Access::{Change as Edit, None as No, Open};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 const FILE: u32 = libc::S_IFREG;
@@ -107,7 +108,6 @@ fn names(kept: &[(PathBuf, Kept)]) -> Vec<(&str, &Kept)> {
 
 #[test]
 fn each_choice_writes_its_bits_and_no_more_than_the_owner_has() {
-    use Access::{Change as Edit, None as No, Open};
     for (was, access, left) in [
         (FILE | 0o600, Open, 0o644),
         (FILE | 0o600, Edit, 0o666),
@@ -151,7 +151,6 @@ fn choices(modes: &[(u32, u32)]) -> Choices {
 
 #[test]
 fn a_choice_shows_the_mode_with_read_only_as_the_page_has_it() {
-    use Access::{Change as Edit, None as No, Open};
     let is = |group, others| [Shown::Is(group), Shown::Is(others)];
     for (mode, want) in [
         (FILE | 0o664, is(Edit, Open)),
@@ -227,7 +226,6 @@ fn an_acl_fixes_the_groups_choice_and_keeps_its_people_as_they_are() {
 
 #[test]
 fn an_acl_shows_what_the_group_can_do_and_not_its_mask() {
-    use Access::{None as No, Open};
     let t = tempfile::tempdir().unwrap();
     let f = t.path().join("keys");
     file(&f, 0o640);
@@ -498,7 +496,6 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
 
 #[test]
 fn clearing_read_only_gives_nothing_back_that_a_choice_took() {
-    use Access::{Change as Edit, None as No, Open};
     let t = tempfile::tempdir().unwrap();
     let group = |access| Change { group: Some(access), others: None };
     let f = t.path().join("top/plan");
@@ -794,7 +791,6 @@ fn passes_on(p: &Path) -> bool {
 
 #[test]
 fn only_what_the_umask_would_not_give_is_passed_on() {
-    use Access::{Change as Edit, None as No, Open};
     let change = |group, others| Change { group, others };
     for (picked, mode, now, umask, want) in [
         (change(None, Some(Edit)), 0o757, None, 0o022, passed(5, 7)),

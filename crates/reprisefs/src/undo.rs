@@ -2401,6 +2401,7 @@ mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn undo_of_empty_stack_is_none() {
@@ -3071,7 +3072,6 @@ mod tests {
 
     #[test]
     fn an_undo_of_a_move_that_fails_names_the_item() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (_, to, part) = part_moved(t.path());
         let whole = Undoable::Move {
@@ -3213,7 +3213,6 @@ mod tests {
 
     #[test]
     fn undo_of_a_copy_whose_landing_could_not_be_read_touches_nothing() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("Photos");
         let locked = dir.folder("locked");
@@ -3518,7 +3517,6 @@ mod tests {
 
     #[test]
     fn undo_of_a_copy_onto_a_drive_without_a_bin_asks_to_erase_it() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let home = t.path().join("home/.local/share/Trash");
         let drive = t.path().join("media/STICK");

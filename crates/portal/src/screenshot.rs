@@ -523,6 +523,7 @@ fn picture(outputs: &[Output], area: Option<Rect>, cap: u64) -> Result<Canvas, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inputlink::tests::link_on;
 
     #[test]
     fn a_pick_answers_with_unit_channels_and_a_cancel_with_nothing() {
@@ -725,7 +726,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_drag_answers_cancelled_and_no_focused_window_takes_nothing() {
-        use crate::inputlink::tests::{fake_answers, link_on};
+        use crate::inputlink::tests::fake_answers;
         let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, None, "");
@@ -765,7 +766,7 @@ mod tests {
 
     #[test]
     fn a_close_while_the_focused_window_is_asked_for_shows_no_prompt_and_answers_cancelled() {
-        use crate::inputlink::tests::{fake_held_window, link_on};
+        use crate::inputlink::tests::fake_held_window;
         let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_held_window(theirs, &FOCUSED, "w7");
@@ -841,7 +842,7 @@ mod tests {
 
     #[test]
     fn an_x11_programs_prompt_is_owned_by_its_window_exported_for_its_pid() {
-        use crate::inputlink::tests::{fake_x11_export, link_on};
+        use crate::inputlink::tests::fake_x11_export;
         let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_x11_export(theirs, "abc");
@@ -877,7 +878,7 @@ mod tests {
 
     #[test]
     fn a_shot_without_a_prompt_exports_no_x11_parent() {
-        use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
+        use crate::inputlink::tests::{fake_compositor, put_string, request, send};
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         // Names no focused window; returns the requests that came before that ask, and its socket,

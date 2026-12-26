@@ -87,7 +87,6 @@ pub fn read_reply(r: &mut impl Read, max_edge: u32) -> io::Result<Option<Thumb>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn a_path_holding_a_nul_is_refused_and_nothing_written() {

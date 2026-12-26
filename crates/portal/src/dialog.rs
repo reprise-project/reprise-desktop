@@ -648,7 +648,6 @@ pub fn test_ctx(text_size: u32) -> Ctx {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
     use std::os::unix::process::ExitStatusExt;

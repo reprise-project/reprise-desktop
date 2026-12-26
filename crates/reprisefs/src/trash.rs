@@ -2369,9 +2369,11 @@ fn rename_case(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::at::{c_name, c_path, cwd, open_dir};
     use crate::testfs::dead;
     use reprisebus::testsession::TestDir as _;
     use std::fs;
+    use std::os::fd::AsFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     #[test]
@@ -2626,7 +2628,6 @@ mod tests {
 
     #[test]
     fn undo_of_a_drive_delete_needs_only_search_permission_above_the_folder() {
-        use std::os::unix::fs::PermissionsExt;
         let (_t, bins, drive) = drives();
         let shared = drive.join("shared");
         let mine = shared.folder("me");
@@ -3476,8 +3477,6 @@ mod tests {
     /// The name holds another item than the one the caller saw: it stays and nothing is listed.
     #[test]
     fn a_file_another_item_replaced_since_the_look_is_not_binned() {
-        use crate::ops::at::{c_name, c_path, cwd, open_dir};
-        use std::os::fd::AsFd;
         let (_t, bins, drive) = drives();
         let src = drive.file("x.txt", "theirs");
         let other = (0, 0);
@@ -3502,8 +3501,6 @@ mod tests {
     /// is told from the held one there, and goes back under its name: nothing is listed.
     #[test]
     fn an_item_swapped_in_as_the_held_one_goes_to_the_bin_comes_back() {
-        use crate::ops::at::{c_name, c_path, cwd, open_dir};
-        use std::os::fd::AsFd;
         let (_t, bins, drive) = drives();
         let src = drive.join("x.txt");
         let aside = drive.join("aside.txt");
@@ -3833,8 +3830,7 @@ mod tests {
 
     #[test]
     fn a_file_binned_from_a_held_folder_on_a_drive_is_recorded_where_that_folder_is() {
-        use crate::ops::at::{c_name, c_path, cwd, open_at};
-        use std::os::fd::AsFd;
+        use crate::ops::at::open_at;
         let (_t, bins, drive) = drives();
         let sub = drive.folder("D/sub");
         fs::create_dir(drive.join("elsewhere")).unwrap();
@@ -5660,7 +5656,6 @@ mod tests {
 
     #[test]
     fn a_folder_move_to_a_drive_flushes_through_the_folder_opened_before_the_copy() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (from, drive) = (t.path().join("proj"), t.path().join("drive"));
         std::fs::create_dir(&from).unwrap();
@@ -5690,7 +5685,6 @@ mod tests {
 
     #[test]
     fn a_file_changed_while_it_was_moved_stays_and_the_move_says_so() {
-        use crate::ops::{LeftOut, Why};
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("report.txt"), t.path().join("moved.txt"));
         std::fs::write(&from, "draft").unwrap();
@@ -5734,7 +5728,6 @@ mod tests {
 
     #[test]
     fn a_restore_from_another_drive_that_leaves_part_keeps_it_listed_and_names_it() {
-        use crate::ops::Why;
         let shm = tempfile::tempdir_in("/dev/shm").unwrap();
         let t = tempfile::tempdir().unwrap();
         let dev = |p: &Path| fs::metadata(p).unwrap().dev();
@@ -5764,7 +5757,6 @@ mod tests {
 
     #[test]
     fn a_restore_that_copies_a_folder_holding_a_read_only_folder_is_not_refused() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let src = t.path().join("proj");
         src.file("locked/a.txt", "a");
@@ -5785,7 +5777,6 @@ mod tests {
 
     #[test]
     fn a_file_deleted_while_it_was_moved_counts_as_moved() {
-        use crate::ops::LeftOut;
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("a.txt"), t.path().join("b.txt"));
         std::fs::write(&from, "a").unwrap();
@@ -5799,7 +5790,7 @@ mod tests {
 
     #[test]
     fn a_folder_whose_file_changed_while_it_was_moved_keeps_it_and_names_it() {
-        use crate::ops::{Stayed, Why};
+        use crate::ops::Stayed;
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("proj"), t.path().join("moved"));
         from.file("notes.txt", "old");
@@ -5927,7 +5918,6 @@ mod tests {
 
     #[test]
     fn a_refused_trash_past_the_cap_erases_nothing() {
-        use std::os::unix::fs::PermissionsExt;
         let (t, bins, _drive, cap) = capped();
         let old = t.path().join("home/old");
         sparse(&old, cap * 3 / 5);

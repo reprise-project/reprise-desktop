@@ -1,8 +1,7 @@
 //! What lets a program go on with a share allowed without Remember, over D-Bus.
 
-use crate::cast::Cast;
 use crate::inputlink::tests::{answer_syncs, fake_compositor, link_on, put_string, send};
-use crate::wayland::{OutputInfo, Target, ToplevelInfo};
+use crate::wayland::{OutputInfo, ToplevelInfo};
 use crate::*;
 use reprisebus::testbus::until_async;
 use std::os::unix::net::UnixStream;

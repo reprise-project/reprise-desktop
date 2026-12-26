@@ -641,7 +641,6 @@ pub fn signal_name(signal: i32) -> String {
 mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
-    use std::time::Instant;
 
     fn sh(script: &str) -> Command {
         let mut c = command(Path::new("/bin/sh"));

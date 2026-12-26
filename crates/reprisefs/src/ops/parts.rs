@@ -536,6 +536,7 @@ pub(super) fn sweep(dir: &Path) {
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::fs;
 
     #[test]
     fn a_part_name_tells_its_owner_numbered_or_not() {
@@ -591,7 +592,6 @@ mod tests {
 
     #[test]
     fn a_folder_copy_removes_recorded_parts_left_by_a_gone_program_and_keeps_live_ones() {
-        use std::fs;
         let t = tempfile::tempdir().unwrap();
         let usb = t.folder("usb");
         let mut live = std::process::Command::new("sleep").arg("60").spawn().unwrap();
@@ -657,7 +657,6 @@ mod tests {
 
     #[test]
     fn the_sweep_keeps_a_part_not_recorded_on_this_machine_as_it_is_now() {
-        use std::fs;
         let t = tempfile::tempdir().unwrap();
         let usb = t.folder("usb");
         let gone = gone_pid();
@@ -686,7 +685,6 @@ mod tests {
 
     #[test]
     fn the_part_sweep_does_not_follow_a_folder_swapped_for_a_link() {
-        use std::fs;
         let t = tempfile::tempdir().unwrap();
         let outside = t.folder("outside");
         outside.file("keep.txt", "mine");
@@ -783,7 +781,6 @@ mod tests {
 
     #[test]
     fn a_failed_part_keeps_its_record_only_while_its_entry_stays() {
-        use std::fs;
         let t = tempfile::tempdir().unwrap();
         let part_in = |dir: &str| {
             fs::create_dir(t.path().join(dir)).unwrap();
@@ -930,7 +927,6 @@ mod tests {
 
     #[test]
     fn the_sweep_removes_folders_of_a_part_its_owner_cannot_enter_or_write() {
-        use std::fs;
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let usb = t.folder("usb");

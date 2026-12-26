@@ -1,6 +1,10 @@
 use super::*;
 use crate::program::unheld;
 use reprisebus::testsession::TestDir as _;
+use sha2::Digest;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const FIREFOX: &str =
     "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\n";
@@ -220,7 +224,6 @@ fn a_new_name_replaces_every_name_of_the_entry_and_nothing_else() {
 
 #[test]
 fn a_written_launcher_is_executable_and_trusted_and_a_plain_file_is_not() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("app.desktop");
     write_launcher(&path, FIREFOX).unwrap();
@@ -234,7 +237,6 @@ fn a_written_launcher_is_executable_and_trusted_and_a_plain_file_is_not() {
 
 #[test]
 fn renaming_a_launcher_rewrites_it_in_place_and_keeps_its_mode_and_trust() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let path = t.file("firefox.desktop", FIREFOX);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
@@ -287,14 +289,12 @@ fn a_shortcut_opens_the_path_it_was_made_for() {
 
 #[test]
 fn a_shortcut_to_a_name_that_is_not_utf8_is_refused() {
-    use std::os::unix::ffi::OsStrExt;
     let path = Path::new(std::ffi::OsStr::from_bytes(b"/home/u/a\xffb.txt"));
     assert_eq!(open_command_for(path), None);
 }
 
 #[test]
 fn open_argv_for_keeps_a_name_that_is_not_utf8() {
-    use std::os::unix::ffi::OsStrExt;
     let path = Path::new(std::ffi::OsStr::from_bytes(b"/nonexistent/a\xffb.txt"));
     assert_eq!(open_argv_for(path), [OsString::from("xdg-open"), path.as_os_str().to_owned()]);
     let dir = std::env::temp_dir();
@@ -445,7 +445,6 @@ fn icon_and_name_codes_expand_from_the_entry() {
 
 #[test]
 fn open_argv_fills_the_file_slot_with_the_path_bytes() {
-    use std::os::unix::ffi::OsStrExt;
     let entry = |exec: &str, terminal: bool| {
         let text = format!(
             "[Desktop Entry]\nType=Application\nName=x\nExec={exec}\nTerminal={terminal}\n"
@@ -553,7 +552,6 @@ fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
     };
     let to = |path: &Path| format!("/usr/bin/xdg-open {}", path.display());
     let tool = launcher("tool", "/bin/sh -c x");
-    use std::os::unix::fs::PermissionsExt;
     let argv = |r| match r {
         Reached::Shortcut(Ok(open)) => open.argv,
         other => panic!("{other:?}"),
@@ -903,7 +901,6 @@ fn a_linked_desktop_file_is_read_on_its_own_thread() {
 
 #[test]
 fn a_linked_desktop_file_that_hangs_holds_none_of_the_others() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     static OPEN: AtomicBool = AtomicBool::new(false);
     let t = tempfile::tempdir().unwrap();
     let links = ["a.desktop", "dead.desktop", "b.desktop"]
@@ -1008,7 +1005,6 @@ fn a_mount_point_in_an_applications_dir_is_listed_on_its_own() {
 
 #[test]
 fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     static OPEN: AtomicBool = AtomicBool::new(false);
     let base = tempfile::tempdir().unwrap();
     let (apps, store) = (base.path().join("applications"), base.path().join("store"));
@@ -1040,7 +1036,7 @@ fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
 #[test]
 fn a_linked_listing_in_another_order_and_numbering_runs_no_hooks() {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
     let base = tempfile::tempdir().unwrap();
     let (a, b) = (base.path().join("a"), base.path().join("b"));
@@ -2057,7 +2053,6 @@ fn refused_text() -> String {
 
 #[test]
 fn a_field_code_standing_alone_is_one_argument_the_shell_reads_as_data() {
-    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let sh = exec_entry(r#"sh -c "printf '%%s' \"\$1\"" sh %f"#);
     let fish = exec_entry(r#"fish -c "printf '%%s' \$argv[1]" %f"#);
@@ -2471,7 +2466,6 @@ pub(crate) struct Flipping {
 
 impl Flipping {
     pub(crate) fn over(path: &Path) -> Flipping {
-        use std::os::unix::fs::FileExt;
         let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let halt = stop.clone();
@@ -2496,7 +2490,6 @@ impl Drop for Flipping {
 
 /// A trusted executable launcher holding `GOOD` at `dir/app.desktop`.
 pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.file("app.desktop", GOOD);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     set_trusted(&path).unwrap();
@@ -2506,8 +2499,6 @@ pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
 
 #[test]
 fn allow_launching_applies_to_a_program_entry_until_it_launches() {
-    use sha2::Digest;
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let put = |name: &str, text: &str, mode: u32| {
         let p = t.path().join(name);
@@ -2544,8 +2535,6 @@ fn allow_launching_applies_to_a_program_entry_until_it_launches() {
 
 #[test]
 fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
-    use sha2::Digest;
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let target = t.file("keys", GOOD);
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -2562,7 +2551,6 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
 
 #[test]
 fn allow_shown_marks_only_the_bytes_the_box_showed() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let path = t.file("app.desktop", GOOD);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o4646)).unwrap();
@@ -2601,7 +2589,6 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
 #[test]
 fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("site.desktop");
     let mut file = std::fs::File::create_new(&path).unwrap();
@@ -2656,8 +2643,6 @@ fn renaming_a_launcher_written_over_in_place_never_trusts_the_other_text() {
 
 #[test]
 fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu_text() {
-    use std::os::unix::fs::FileExt;
-    use std::sync::atomic::{AtomicBool, Ordering};
     let t = tempfile::tempdir().unwrap();
     let src = t.file("app.desktop", GOOD);
     set_trusted(&src).unwrap();
@@ -2724,7 +2709,6 @@ fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only()
 
 #[test]
 fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
     let text = link_text("Site", "https://example.org").unwrap();

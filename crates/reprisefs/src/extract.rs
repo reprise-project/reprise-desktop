@@ -2067,6 +2067,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
     use reprisebus::testsession::TestDir as _;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
 
     type Look = Box<dyn FnMut(bool)>;
 
@@ -2114,7 +2116,6 @@ pub(crate) mod tests {
 
     #[test]
     fn the_bar_of_an_extraction_moves_and_names_a_file_while_it_comes_out() {
-        use std::io::Write;
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         d.file("big.bin", vec![7; 4 << 20]);
@@ -2629,7 +2630,6 @@ pub(crate) mod tests {
 
     /// `name` in `dir`: `text` through `tool`.
     fn lone(dir: &Path, name: &str, tool: &str, text: &[u8]) -> PathBuf {
-        use std::io::Write;
         let path = dir.join(name);
         let mut child = Command::new(tool)
             .arg("-c")
@@ -2682,7 +2682,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_lone_compressed_file_comes_out_as_private_as_it_was() {
-        use std::os::unix::fs::PermissionsExt;
         for (packed, out) in [(0o600, 0o600), (0o640, 0o640), (0o755, 0o644)] {
             let t = tempfile::tempdir().unwrap();
             let src = lone(t.path(), "dump.sql.gz", "gzip", b"hello");
@@ -2695,7 +2694,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_lone_compressed_file_open_to_all_comes_out_no_more_open_than_its_new_folder() {
-        use std::os::unix::fs::PermissionsExt;
         for (folder, out) in [(0o755, 0o644), (0o700, 0o600)] {
             let t = tempfile::tempdir().unwrap();
             let src = lone(t.path(), "dump.sql.gz", "gzip", b"hello");
@@ -2984,7 +2982,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_failed_extract_of_a_read_only_folder_leaves_nothing() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         for dir in ["src/d", "more/e"] {
@@ -3040,7 +3037,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_made_folder_that_cannot_be_read_back_leaves_no_undo_entry() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         d.file("src/a.txt", "a");
@@ -3402,7 +3398,6 @@ pub(crate) mod tests {
 
     /// Makes `rel` under `root` writable again so the temp dir can go.
     fn writable(root: &Path, rel: &[&str]) {
-        use std::os::unix::fs::PermissionsExt;
         for r in rel {
             let _ = std::fs::set_permissions(root.join(r), std::fs::Permissions::from_mode(0o755));
         }
@@ -3410,7 +3405,6 @@ pub(crate) mod tests {
 
     #[test]
     fn read_only_folders_extract_and_keep_their_modes() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (d, src) = (t.path().join("d"), t.path().join("src"));
         std::fs::create_dir_all(src.join("pkg/sub")).unwrap();
@@ -3448,7 +3442,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_merge_that_stops_part_way_moves_nothing_into_place() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (src, away) = (t.path().join("src"), t.path().join("away"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -3492,7 +3485,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_failed_merge_names_the_entry_by_its_path_in_the_archive() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (src, d) = (t.path().join("src"), t.path().join("d"));
         std::fs::create_dir_all(src.join("sub/deep")).unwrap();

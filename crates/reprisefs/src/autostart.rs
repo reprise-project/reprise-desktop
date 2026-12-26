@@ -388,6 +388,7 @@ fn set_key(text: &str, key: &str, value: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn the_helpers_are_the_login_entries_without_a_window_of_their_own() {
@@ -637,7 +638,6 @@ mod tests {
 
     #[test]
     fn find_program_needs_an_executable_file() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("prog");
         std::fs::write(&file, "#!/bin/sh\n").unwrap();
@@ -769,7 +769,6 @@ mod tests {
 
     #[test]
     fn a_login_opens_a_document_and_nothing_that_would_run_or_ask() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let globs = crate::apps::MimeDb::parse([
             "50:text/x-login-note:*.note\n50:application/x-ms-dos-executable:*.exe\n\

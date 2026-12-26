@@ -223,6 +223,7 @@ impl Others {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     /// What in `paths` is another's, for one who owns nothing of it.
     fn look(paths: &[PathBuf], network: &[&Path]) -> Others {
@@ -298,7 +299,6 @@ mod tests {
 
     #[test]
     fn a_folder_of_another_deeper_in_and_what_was_not_looked_at_are_told() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().expect("a temp dir");
         let at = |p: &str| t.path().join(p);
         std::fs::create_dir_all(at("mine/hers")).expect("mkdir");
@@ -381,7 +381,6 @@ mod tests {
 
     #[test]
     fn a_folder_of_the_person_asked_about_may_hold_more_where_it_is_closed() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().expect("a temp dir");
         let home = t.path().join("home");
         std::fs::create_dir(&home).expect("mkdir");

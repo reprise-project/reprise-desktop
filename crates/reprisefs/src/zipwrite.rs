@@ -2120,6 +2120,7 @@ mod tests {
     use crate::progress::Decision;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::PermissionsExt;
 
     /// Where a rewrite calls the hook a test set for its zip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2645,7 +2646,6 @@ mod tests {
 
     #[test]
     fn an_item_that_cannot_be_read_asks_once_and_skip_leaves_it_alone_out() {
-        use std::os::unix::fs::PermissionsExt;
         let outside = [("d/a.txt", "a"), ("d/shut/x.txt", "x")];
         let (t, zip) = zip_of(&[("d/old.txt", "old"), ("d/shut/x.txt", "own")], &outside);
         let src = t.path().join("src");
@@ -2852,7 +2852,6 @@ mod tests {
 
     #[test]
     fn a_whole_zip_a_rewrite_left_gets_a_free_name_and_is_never_deleted() {
-        use std::os::unix::fs::PermissionsExt;
         let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
         let old = std::fs::read(&zip).unwrap();
         paste(&zip, &["b.txt"]).unwrap();
@@ -3050,7 +3049,6 @@ mod tests {
 
     #[test]
     fn a_zip_in_a_folder_that_takes_no_file_says_so_in_words() {
-        use std::os::unix::fs::PermissionsExt;
         let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
         let mode = |mode| {
             std::fs::set_permissions(t.path(), Permissions::from_mode(mode)).expect("chmod");
@@ -3427,7 +3425,6 @@ mod tests {
         });
         let copy = copy.expect("the job pushed its entry");
         assert_eq!(copy.parent(), undo.kept_dir().as_deref());
-        use std::os::unix::fs::PermissionsExt;
         let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
         assert_eq!((mode(copy.parent().expect("its folder")), mode(&copy)), (0o700, 0o600));
 
