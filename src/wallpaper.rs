@@ -2,7 +2,7 @@
 //! in the confined reprise-decode, BMP, JPEG and PNG here; the screen saver's photos may be HEIC,
 //! TIFF, WebP or GIF too, decoded in reprise-decode alone.
 
-use crate::raster::Canvas;
+use crate::raster::{Canvas, grown_size};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -249,7 +249,7 @@ fn load_fit_with(
     helper: &Helper,
     wanted: Wanted,
 ) -> Result<Canvas, Missed> {
-    let fit = |sw, sh| reprisekit::saver::fit_size(sw, sh, w, h);
+    let fit = |sw, sh| grown_size(sw, sh, (w, h));
     let d = match jpeg_scaled(path, fit) {
         Some(d) => d,
         None => photo_decoded(path, helper, wanted)?,
@@ -703,10 +703,8 @@ mod tests {
     #[test]
     fn a_jpeg_decodes_at_the_smallest_dct_scale_covering_the_fit() {
         let path = written("scale.jpg", image::ImageFormat::Jpeg);
-        let size = |w, h| {
-            jpeg_scaled(&path, |sw, sh| reprisekit::saver::fit_size(sw, sh, w, h))
-                .map(|d| (d.w, d.h, d.n))
-        };
+        let size =
+            |w, h| jpeg_scaled(&path, |sw, sh| grown_size(sw, sh, (w, h))).map(|d| (d.w, d.h, d.n));
         let (eighth, half, whole) = (size(8, 6), size(20, 20), size(100, 100));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(eighth, Some((8, 6, 3)), "fit 8x6: 1/8");

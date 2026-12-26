@@ -507,15 +507,12 @@ const TILE_EDGE: Color = Color::rgb(0xb4, 0xb4, 0xb4);
 /// device px at `scale`. One that fills it and is opaque at its corners has a 1 px [`TILE_EDGE`].
 pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
-    let side = TILE_ICON as u32;
-    let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
-    let (w, h) = (lw.max(1) * s, lh.max(1) * s);
-    let (sw, sh) = thumb.device_size();
-    let mut pic =
-        Canvas::resample_box_from(sw, sh, w, h, |x, y| thumb.pixels[(y * sw + x) as usize]);
+    let side = TILE_ICON as u32 * s;
+    let mut pic = fit_thumb(thumb.clone(), dims, TILE_ICON as u32, scale).at_scale(1);
+    let (w, h) = (pic.width, pic.height);
     let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
     let opaque = |(x, y): (u32, u32)| pic.pixels[(y * w + x) as usize] >> 24 == 0xff;
-    if lw.max(lh) == side && corners.into_iter().all(opaque) {
+    if w.max(h) == side && corners.into_iter().all(opaque) {
         for y in 0..h {
             for x in 0..w {
                 if x < s || y < s || x >= w - s || y >= h - s {
@@ -524,9 +521,7 @@ pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
             }
         }
     }
-    let mut out = Canvas::new(side * s, side * s);
-    out.blit_over(((side * s - w) / 2) as i32, ((side * s - h) / 2) as i32, &pic);
-    out.at_scale(scale)
+    crate::icon::centred(pic, side).at_scale(scale)
 }
 
 /// `thumb` standing in a drawn folder ([`crate::art::folderpic`]) that fills a square of `side`.

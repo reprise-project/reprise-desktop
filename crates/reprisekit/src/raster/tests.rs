@@ -59,6 +59,7 @@ fn a_rect_scaled_by_1_5_keeps_its_size_on_a_half_device_px() {
 fn fit_size_scales_down_keeping_aspect_and_never_up() {
     assert_eq!(fit_size(800, 600, (96, 96)), (96, 72));
     assert_eq!(fit_size(50, 20, (96, 96)), (50, 20));
+    assert_eq!(fit_size(4000, 1, (32, 32)), (32, 1));
 }
 
 #[test]

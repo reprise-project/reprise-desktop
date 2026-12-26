@@ -4,7 +4,7 @@ use crate::classic::widgets::edit_first_visible;
 use crate::controls::tooltip::{NOTIFY_MORE, NotifyHit};
 use crate::look::widgets::draw_edit;
 use crate::paint::Paint;
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, fit_size, grown_size};
 use crate::shape::{pack, rounded, scale, unpack};
 use crate::style::{NotifyLook, SQUIRCLE_ROUND, SheetShape, State, Well};
 use crate::text::{Align, Cut, TextRenderer};
@@ -38,27 +38,15 @@ fn opaque_bounds(c: &Canvas) -> Rect {
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
-/// `src` scaled to fit inside `w` x `h` with its shape kept; only `grow` enlarges it.
-fn fitted(src: &Canvas, w: i32, h: i32, grow: bool) -> Canvas {
-    let (sw, sh) = (src.width as i32, src.height as i32);
-    if (sw, sh) == (w, h) || sw <= 0 || sh <= 0 {
-        return src.clone();
-    }
-    let (kx, ky) = (f64::from(w) / f64::from(sw), f64::from(h) / f64::from(sh));
-    let k = if grow { kx.min(ky) } else { kx.min(ky).min(1.0) };
-    let (nw, nh) = ((f64::from(sw) * k).round() as i32, (f64::from(sh) * k).round() as i32);
-    src.resample_box(nw.clamp(1, w.max(1)) as u32, nh.clamp(1, h.max(1)) as u32)
-}
-
 /// Fitted whole and centred, the slot's rest clear.
 fn letterboxed(pic: &Canvas, w: i32, h: i32) -> Canvas {
-    let fit = fitted(pic, w, h, true);
-    if (fit.width as i32, fit.height as i32) == (w, h) {
+    let (fw, fh) = grown_size(pic.width, pic.height, (w as u32, h as u32));
+    let fit = pic.resample_box(fw, fh);
+    if (fw as i32, fh as i32) == (w, h) {
         return fit;
     }
-    let mut out = Canvas::new(w.max(0) as u32, h.max(0) as u32);
-    let (fw, fh) = (fit.width as i32, fit.height as i32);
-    out.blit_over((w - fw) / 2, (h - fh) / 2, &fit);
+    let mut out = Canvas::new(w as u32, h as u32);
+    out.blit_over((w - fw as i32) / 2, (h - fh as i32) / 2, &fit);
     out
 }
 
@@ -77,9 +65,9 @@ fn round_corners(mut c: Canvas, r: f64) -> Canvas {
 }
 
 fn blit_centred(c: &mut Canvas, r: Rect, icon: &Canvas) {
-    let i = fitted(icon, r.width, r.height, false);
-    let (iw, ih) = (i.width as i32, i.height as i32);
-    c.blit_over(r.x + (r.width - iw) / 2, r.y + (r.height - ih) / 2, &i);
+    let (w, h) = fit_size(icon.width, icon.height, (r.width as u32, r.height as u32));
+    let at = (r.x + (r.width - w as i32) / 2, r.y + (r.height - h as i32) / 2);
+    c.blit_over(at.0, at.1, &icon.resample_box(w, h));
 }
 
 /// Blit the well `kind` under the slot `r`, its shadow room centred on it.

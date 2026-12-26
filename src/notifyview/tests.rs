@@ -2676,7 +2676,7 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
         panic!("Classic draws a balloon");
     };
     let r = lay.picture.expect("a picture area");
-    assert_eq!(r.height, r.width * 1080 / 3360, "its shape kept: {r:?}");
+    assert_eq!((r.width, r.height), (254, 82), "its shape kept");
     assert!(
         r.right() <= lay.parts.bubble.right() && r.bottom() <= lay.parts.bubble.bottom(),
         "inside: {r:?}"

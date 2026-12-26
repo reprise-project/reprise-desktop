@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use reprisekit::tr;
 
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, fit_size};
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, generic::Generic,
 };
@@ -79,7 +79,7 @@ impl Entry {
         let Kind::Image { width, height } = self.kind else {
             return false;
         };
-        let (w, h) = fit(width, height, size);
+        let (w, h) = fit_size(width, height, size);
         self.thumb.as_ref().is_none_or(|t| t.width < w || t.height < h)
     }
 
@@ -718,22 +718,9 @@ fn read_some(mut pipe: impl std::io::Read, buf: &mut Vec<u8>, limit: usize) -> R
 }
 
 fn thumbnail(png: &[u8], size: (u32, u32)) -> Option<Canvas> {
-    reprisekit::icontheme::png_to_canvas_resampled(png, THUMB_MAX_SIDE, |w, h| fit(w, h, size))
+    reprisekit::icontheme::png_to_canvas_resampled(png, THUMB_MAX_SIDE, |w, h| fit_size(w, h, size))
         .map_err(|e| log::debug!("clipboard history: no thumbnail: {e}"))
         .ok()
-}
-
-/// Aspect kept; never grown.
-pub fn fit(w: u32, h: u32, (bw, bh): (u32, u32)) -> (u32, u32) {
-    if w <= bw && h <= bh {
-        return (w.max(1), h.max(1));
-    }
-    let (w, h, bw, bh) = (u64::from(w), u64::from(h), u64::from(bw), u64::from(bh));
-    let (fw, fh) = match w * bh >= h * bw {
-        true => (bw, h * bw / w),
-        false => (w * bh / h, bh),
-    };
-    (fw.max(1) as u32, fh.max(1) as u32)
 }
 
 #[cfg(test)]
@@ -852,7 +839,7 @@ mod tests {
         let id = history.push(kind, png, offers, Mark::Host).unwrap();
         history.get_mut(id).unwrap().thumb = Some(Canvas::new(32, 24));
         h.state.open_clipview(Some(reprisekit::raster::Rect::new(500, 400, 1, 1)));
-        let want = fit(400, 300, h.state.thumb_size());
+        let want = fit_size(400, 300, h.state.thumb_size());
         h.until("the picture is decoded at the size it draws", |s| {
             let e = s.panels.history.history.get(id).unwrap();
             e.thumb.as_ref().is_some_and(|t| (t.width, t.height) == want)
@@ -937,16 +924,6 @@ mod tests {
         assert_eq!(kind.label(false, |l| l.chars().count() <= 20), "a ve\u{2026}.pdf and 1 more");
         assert_eq!(kind.searched(), ["a very long name of a report.pdf", "notes.txt"]);
         assert!(Kind::Text("a".into()).searched().is_empty());
-    }
-
-    #[test]
-    fn fit_keeps_the_aspect_and_never_grows() {
-        assert_eq!(fit(1920, 1080, (32, 32)), (32, 18));
-        assert_eq!(fit(100, 400, (32, 32)), (8, 32));
-        assert_eq!(fit(10, 5, (32, 32)), (10, 5));
-        assert_eq!(fit(4000, 1, (32, 32)), (32, 1));
-        assert_eq!(fit(1920, 1080, (83, 47)), (83, 46), "a wide picture fills the width");
-        assert_eq!(fit(1024, 768, (83, 47)), (62, 47), "a 4:3 one the height");
     }
 
     fn strs(v: &[&str]) -> Vec<String> {

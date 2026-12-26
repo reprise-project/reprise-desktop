@@ -11,7 +11,7 @@ use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::shortcuticon::{Picture, SIDE};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::filesheet::{self, ICON_PX};
-use reprisekit::icon::IconSource;
+use reprisekit::icon::{IconSource, centred};
 use reprisekit::raster::{Canvas, to_png_with_alpha};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -43,7 +43,10 @@ impl PicturePick {
 fn own_icon(file: &Path) -> Result<OwnIcon, String> {
     let jailed = crate::preview::Jailed::installed();
     crate::preview::read_picture(file, &jailed, (SIDE, SIDE), 1)
-        .map(|c| centred(&c, c.width.max(c.height) as i32))
+        .map(|c| {
+            let side = c.width.max(c.height);
+            centred(c, side)
+        })
         .and_then(|c| Some((Picture::new(to_png_with_alpha(&c))?, c)))
         .ok_or_else(|| crate::fileops::file_label(file))
 }
@@ -53,14 +56,7 @@ fn preview_picture(path: &Path, scale: i32) -> Option<Canvas> {
     let edge = (px * scale) as u32;
     let jailed = crate::preview::Jailed::installed();
     let picture = crate::preview::read_picture(path, &jailed, (edge, edge), scale)?;
-    Some(centred(&picture, px))
-}
-
-fn centred(picture: &Canvas, px: i32) -> Canvas {
-    let mut square = Canvas::with_scale(px as u32, px as u32, picture.scale());
-    let (w, h) = (picture.width as i32, picture.height as i32);
-    square.blit_over((px - w) / 2, (px - h) / 2, picture);
-    square
+    Some(centred(picture, px as u32))
 }
 
 /// The sheet's preview shows the folder's icon until `picture` is read off the loop and lands

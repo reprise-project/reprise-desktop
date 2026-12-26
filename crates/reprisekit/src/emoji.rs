@@ -5,7 +5,8 @@
 //! (COLRv0) at the size asked. A font without colour draws its coverage in the given ink.
 
 use crate::fontcache::FontBytes;
-use crate::raster::Canvas;
+use crate::icon::centred;
+use crate::raster::{Canvas, fit_size};
 use crate::theme::Color;
 use fontdb::{Family, Query};
 use freetype::face::LoadFlag;
@@ -318,18 +319,8 @@ fn ink_at(ink: Color, a: u8) -> u32 {
 }
 
 fn fit_square(src: &Canvas, side: u32) -> Canvas {
-    let (sw, sh) = (src.width.max(1), src.height.max(1));
-    let (w, h) = if sw <= side && sh <= side {
-        (sw, sh)
-    } else if sw >= sh {
-        (side, (sh * side / sw).max(1))
-    } else {
-        ((sw * side / sh).max(1), side)
-    };
-    let small = src.resample_box(w, h);
-    let mut c = Canvas::new(side, side);
-    c.blit_over(((side - w) / 2) as i32, ((side - h) / 2) as i32, &small);
-    c
+    let (w, h) = fit_size(src.width.max(1), src.height.max(1), (side, side));
+    centred(src.resample_box(w, h), side)
 }
 
 #[cfg(test)]

@@ -44,7 +44,7 @@ fn panel_size(model: &ClipHistory, theme: &reprisekit::theme::Theme) -> (i32, i3
 fn row_picture(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> Canvas {
     let (w, h) = cliphistory::picture_px(&theme.controls());
     let size = ((w * scale) as u32, (h * scale) as u32);
-    let (w, h) = crate::cliphistory::fit(thumb.width, thumb.height, size);
+    let (w, h) = reprisekit::raster::fit_size(thumb.width, thumb.height, size);
     thumb.resample_box(w, h)
 }
 

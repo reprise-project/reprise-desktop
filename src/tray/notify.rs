@@ -1,13 +1,13 @@
 //! Reads what a `Notify` call carries beyond its summary.
 
-use crate::raster::Canvas;
+use crate::raster::{Canvas, fit_size, grown_size};
 use image::ImageFormat;
 use image::error::ImageFormatHint;
 use repriseaudio::sounds::Sound;
 use reprisebus::notify::ART_HINT;
 use reprisefs::apps::AppId;
 use reprisefs::names::{invisible, shown_line};
-use reprisekit::icon::IconSource;
+use reprisekit::icon::{IconSource, centred};
 use reprisekit::trayart::TrayArt;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use std::collections::HashMap;
@@ -347,16 +347,8 @@ fn picture_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Picture {
 
 /// Fits the picture inside [`WHOLE_W`] x [`WHOLE_H`], never enlarged.
 fn whole_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> IconSource {
-    let (bw, bh) = (u64::from(WHOLE_W), u64::from(WHOLE_H));
-    let (w64, h64) = (u64::from(w), u64::from(h));
-    let (fw, fh) = if w <= WHOLE_W && h <= WHOLE_H {
-        (w64, h64)
-    } else if w64 * bh >= h64 * bw {
-        (bw, (h64 * bw / w64).max(1))
-    } else {
-        ((w64 * bh / h64).max(1), bh)
-    };
-    Canvas::resample_box_from(w, h, fw as u32, fh as u32, pixel).into()
+    let (fw, fh) = fit_size(w, h, (WHOLE_W, WHOLE_H));
+    Canvas::resample_box_from(w, h, fw, fh, pixel).into()
 }
 
 fn fitted_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Vec<IconSource> {
@@ -364,18 +356,8 @@ fn fitted_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Vec<IconSourc
         .iter()
         .map(|&px| {
             let side = px as u32;
-            let fit = |n: u32| ((n as u64 * side as u64 / w.max(h) as u64) as u32).max(1);
-            let (fw, fh) = (fit(w), fit(h));
-            let img: Canvas = Canvas::resample_box_from(w, h, fw, fh, &pixel);
-            let mut out = Canvas::new(side, side);
-            let (ox, oy) = ((side - fw) / 2, (side - fh) / 2);
-            for y in 0..fh {
-                let to = ((oy + y) * side + ox) as usize;
-                let from = (y * fw) as usize;
-                out.pixels[to..to + fw as usize]
-                    .copy_from_slice(&img.pixels[from..from + fw as usize]);
-            }
-            IconSource::from(out)
+            let (fw, fh) = grown_size(w, h, (side, side));
+            centred(Canvas::resample_box_from(w, h, fw, fh, &pixel), side).into()
         })
         .collect()
 }
@@ -724,7 +706,7 @@ mod tests {
         assert_eq!(side(&rgba(200, 120)), (200, 120), "a small one stays its size");
         let canvas = Canvas::new(3360, 1080);
         let whole = canvas_sources(&canvas).whole.expect("a whole picture");
-        assert_eq!((whole.width, whole.height), (640, 205));
+        assert_eq!((whole.width, whole.height), (640, 206));
         assert!(canvas_sources(&Canvas::new(0, 4)).whole.is_none());
     }
 
@@ -989,7 +971,7 @@ mod tests {
         assert_eq!((large.width, large.height), (96, 96));
         assert_ne!(large.pixels[48 * 96 + 48], 0, "the picture is drawn");
         let whole = picture.whole.expect("a raster has its whole");
-        assert_eq!((whole.width, whole.height), (568, 320));
+        assert_eq!((whole.width, whole.height), (569, 320));
     }
 
     #[test]
