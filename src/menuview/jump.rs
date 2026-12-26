@@ -19,7 +19,7 @@ pub struct JumpListAt {
 }
 
 impl State {
-    fn jump_target(&self, tree: TreeId, i: usize) -> Option<JumpTarget> {
+    pub(crate) fn jump_target(&self, tree: TreeId, i: usize) -> Option<JumpTarget> {
         let bar = self.bar(tree)?;
         let live = self.task_windows();
         let mut windows = bar.slots.get(i)?.windows.clone();
