@@ -825,6 +825,7 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::{CEILING, until};
     #[test]
     fn a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer() {
         const INSIDE: &str = "REPRISE_LISTING_HOME_TYPE_TEST";
@@ -1380,13 +1381,9 @@ mod tests {
         }
         assert!(!relist.take().contains(t.path()), "nothing is due while the target hangs");
         unblock(&t.path().join("pipe"));
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        let mut due = BTreeSet::new();
-        while !due.contains(t.path()) && std::time::Instant::now() < deadline {
-            let _ = rx.recv_timeout(Duration::from_millis(100));
-            due.extend(relist.take());
+        while !relist.take().contains(t.path()) {
+            rx.recv_timeout(CEILING).expect("the folder is due once the target answers");
         }
-        assert!(due.contains(t.path()), "the folder is due once the target answers");
         drop(relist);
     }
 
@@ -1546,13 +1543,11 @@ mod tests {
         assert_eq!(follow_links(vec![in_y.clone()], gate::follow, wait, None), [false]);
         gate::open(&in_x, 1);
         gate::open_wake(&in_x, 1);
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut due = BTreeSet::new();
-        while !due.contains(x.path()) && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
+        until("x is due once its link answers", || {
             due.extend(relist.take());
-        }
-        assert!(due.contains(x.path()), "x is due once its link answers");
+            due.contains(x.path())
+        });
         assert!(!due.contains(y.path()), "y's link still hangs");
         gate::open(&in_y, 1);
         gate::open_wake(&in_y, 1);

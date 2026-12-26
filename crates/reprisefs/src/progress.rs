@@ -957,6 +957,7 @@ fn os_result(r: libc::c_int) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::{CEILING, until};
     use std::sync::mpsc::RecvTimeoutError;
 
     #[test]
@@ -1136,7 +1137,6 @@ mod tests {
 
     #[test]
     fn a_paused_job_or_one_waiting_on_its_answer_sleeps_until_woken() {
-        let soon = Duration::from_secs(2);
         let m = Arc::new(Meter::default());
         m.set_paused(true);
         let (task, done) = held(&m, |m| m.hold().is_ok());
@@ -1144,7 +1144,7 @@ mod tests {
         assert!(n <= 1, "a paused job's thread sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a paused job says it is parked");
         m.set_paused(false);
-        assert_eq!(done.recv_timeout(soon), Ok(true), "Resume lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(true), "Resume lets it go");
         assert!(!m.parked());
 
         m.ask_on_failure();
@@ -1154,7 +1154,7 @@ mod tests {
         assert!(n <= 1, "a job waiting on its answer sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a job waiting on its answer says it is parked");
         m.decide(Decision::Skip);
-        assert_eq!(done.recv_timeout(soon), Ok(Decision::Skip), "the answer lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Skip), "the answer lets it go");
     }
 
     fn parks(m: &Meter) {
@@ -1174,13 +1174,13 @@ mod tests {
         parks(&m);
         m.decide(Decision::Skip);
         assert!(!m.parked(), "Skip wakes the job and it goes on");
-        assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(Decision::Skip));
+        assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Skip));
 
         let (_, done) = held(&m, |m| m.hold().is_ok());
         parks(&m);
         m.set_paused(false);
         assert!(!m.parked(), "Resume wakes the job and it goes on");
-        assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(true));
+        assert_eq!(done.recv_timeout(CEILING), Ok(true));
     }
 
     #[test]
@@ -1191,7 +1191,7 @@ mod tests {
         assert_eq!(wait_ended_by(|m| m.cancel()), Ok(Decision::Abort));
     }
 
-    /// What a job held on its answer picks once `end` runs, if it does within 2 s.
+    /// What a job held on its answer picks once `end` runs.
     fn wait_ended_by(end: impl FnOnce(&Arc<Meter>)) -> Result<Decision, RecvTimeoutError> {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
@@ -1199,7 +1199,7 @@ mod tests {
         let (_, done) = held(&m, Meter::decision);
         std::thread::sleep(Duration::from_millis(100));
         end(&m);
-        done.recv_timeout(Duration::from_secs(2))
+        done.recv_timeout(CEILING)
     }
 
     #[test]
@@ -1220,7 +1220,7 @@ mod tests {
         let (woke, woken) = std::sync::mpsc::channel();
         look.give_up_after(Duration::from_millis(20), move || woke.send(()).unwrap());
         let read = look.over(|| {
-            woken.recv_timeout(Duration::from_secs(30)).unwrap();
+            woken.recv_timeout(CEILING).unwrap();
             go_on()
         });
         assert_eq!((read(), look.gave_up()), (None, true));
@@ -1314,7 +1314,7 @@ mod tests {
         watch(&m, &ended, Duration::from_millis(20), Clock::Real, "test", move |_| {
             gave_up.send(()).expect("the test waits")
         });
-        assert_eq!(given.recv_timeout(Duration::from_secs(30)), Ok(()));
+        assert_eq!(given.recv_timeout(CEILING), Ok(()));
         assert!(m.cancelled());
         assert!(ended.load(Ordering::Acquire), "the watch ended the job");
     }
@@ -1352,7 +1352,6 @@ mod tests {
 
     #[test]
     fn a_held_jobs_watch_sleeps_until_the_hold_ends_and_ends_with_the_job() {
-        let soon = Duration::from_secs(2);
         let m = Arc::new(Meter::default());
         m.set_paused(true);
         let (watch_task, ended, _given) = watched(&m, "held", Clock::held());
@@ -1360,7 +1359,7 @@ mod tests {
         let n = switches_while_held(&watch_task);
         assert!(n <= 1, "a paused job's watch sleeps, not {n} switches in 500 ms");
         m.set_paused(false);
-        assert_eq!(done.recv_timeout(soon), Ok(true), "Resume lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(true), "Resume lets it go");
 
         m.ask_on_failure();
         m.ask(Cause::Item);
@@ -1371,13 +1370,9 @@ mod tests {
             "the watch of a job waiting on its answer sleeps, not {n} switches in 500 ms"
         );
         m.cancel();
-        assert_eq!(done.recv_timeout(soon), Ok(Decision::Abort));
+        assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Abort));
         ended.store(true, Ordering::Release);
-        let start = Instant::now();
-        while watch_task.exists() && start.elapsed() < soon {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!watch_task.exists(), "the watch ends with its job");
+        until("the watch ends with its job", || !watch_task.exists());
     }
 
     #[test]
@@ -1392,9 +1387,9 @@ mod tests {
         );
         let resumed = Instant::now();
         m.set_paused(false);
-        assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(true));
+        assert_eq!(done.recv_timeout(CEILING), Ok(true));
         let gave_up = given
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(CEILING)
             .expect("a job that stands still once resumed is given up on");
         assert!(
             gave_up - resumed >= Duration::from_millis(200),

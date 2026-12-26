@@ -4329,17 +4329,6 @@ pub(crate) mod tests {
         events
     }
 
-    /// The wake a job sends, and where it lands.
-    fn waker() -> (impl Fn() + Send + 'static, std::sync::mpsc::Receiver<()>) {
-        let (wtx, woke) = std::sync::mpsc::channel();
-        (
-            move || {
-                let _ = wtx.send(());
-            },
-            woke,
-        )
-    }
-
     /// Waits until `path` is gone.
     fn until_gone(path: &Path) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -4359,7 +4348,7 @@ pub(crate) mod tests {
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let scratch = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
-        let (wake, woke) = waker();
+        let (wake, woke) = crate::testfs::waker();
         let job = copy_job(
             (archive.clone(), Listings::default()),
             entries.clone(),
@@ -4387,7 +4376,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(docs.join("a.txt")).unwrap(), "a");
 
         let failed = Scratch::new_in(&base, &Store::Cache).unwrap();
-        let (wake, woke) = waker();
+        let (wake, woke) = crate::testfs::waker();
         let gone = vec![PathBuf::from("gone")];
         let job =
             copy_job((archive, Listings::default()), entries, gone, (failed, None), None, wake);
@@ -4446,7 +4435,7 @@ pub(crate) mod tests {
         let scratch = Scratch::new_in(&t.path().join("archives"), &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
         let picked = vec![PathBuf::from("big")];
-        let (wake, woke) = waker();
+        let (wake, woke) = crate::testfs::waker();
         let job =
             copy_job((archive, Listings::default()), entries, picked, (scratch, None), None, wake);
         job.meter().set_paused(true);
@@ -4533,7 +4522,7 @@ pub(crate) mod tests {
         let dragged = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = dragged.path().to_path_buf();
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
-        let (wake, woke) = waker();
+        let (wake, woke) = crate::testfs::waker();
         let to = (dragged.clone(), None);
         job_events(copy_job((archive, Listings::default()), entries, picked, to, None, wake), woke);
         dragged.hand_over();
