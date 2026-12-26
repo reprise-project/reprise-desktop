@@ -2,8 +2,8 @@
 //! evolution-data-server, each read off the loop once its page first opens.
 
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{SettingsApp, pages};
+use repriseapp::listjob::landed;
 use std::sync::mpsc::Receiver;
 
 #[derive(Default)]

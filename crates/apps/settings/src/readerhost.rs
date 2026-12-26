@@ -3,8 +3,8 @@
 
 use crate::homeread::Then;
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, autostart, magnifierpage};
+use repriseapp::listjob::landed;
 use reprisefs::screenreader;
 use reprisekit::{ioerr, tr};
 use std::time::Duration;

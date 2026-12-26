@@ -3,8 +3,8 @@
 
 use crate::regionpage::{self, System};
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{Reply, SettingsApp};
+use repriseapp::listjob::landed;
 use reprisebus::polkit::{self, Told};
 use reprisefs::region::{self, Choice};
 use reprisekit::tr;

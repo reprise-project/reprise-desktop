@@ -12,23 +12,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use repriseapp::listjob::thread;
+use repriseapp::listjob::{landed, thread};
 use repriseapp::{Reply, Waker};
 
 /// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::CLOSE_WAIT };
-
-/// What the job in `slot` answered, or `lost` when it ended without an answer; empties the slot.
-/// None while it runs.
-pub(crate) fn landed<T>(slot: &mut Option<Receiver<T>>, lost: impl FnOnce() -> T) -> Option<T> {
-    let answer = match take(slot.as_ref()?) {
-        Ok(answer) => answer?,
-        Err(()) => lost(),
-    };
-    *slot = None;
-    Some(answer)
-}
 
 /// Sets `touched`, then wakes the loop.
 pub(crate) fn touching(

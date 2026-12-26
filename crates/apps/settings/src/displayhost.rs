@@ -11,8 +11,8 @@ use crate::displaypage::{self, Display};
 use crate::homeread::HOME_WAIT;
 use crate::monitordlg::{self, Outcome};
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{SettingsApp, outputwrite};
+use repriseapp::listjob::landed;
 use reprisekit::tr;
 
 pub const MONITOR_WIN: WinId = WinId::named("monitor");

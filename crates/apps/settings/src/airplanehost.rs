@@ -2,8 +2,8 @@
 //! [`POLL`], and the check box carried out at once.
 
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, pages};
+use repriseapp::listjob::landed;
 use reprisebus::airplane::{self, Mode};
 use reprisekit::tr;
 use std::time::Duration;

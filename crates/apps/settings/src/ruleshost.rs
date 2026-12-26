@@ -2,9 +2,9 @@
 
 use crate::apply::row_now;
 use crate::registry::Page;
-use crate::wake::landed;
 use crate::{SettingsApp, ruledlg, rulespage};
 use repriseapp::keys::dialog_input;
+use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
 
 impl SettingsApp {

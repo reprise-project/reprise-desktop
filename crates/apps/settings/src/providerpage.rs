@@ -4,8 +4,8 @@
 use crate::SettingsApp;
 use crate::model::Settings;
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use repriseapp::Reply;
+use repriseapp::listjob::landed;
 use reprisefs::searchproviders::{self, Provider};
 use reprisekit::controls::form::{Control, Form};
 use reprisekit::controls::listbox::ListBox;

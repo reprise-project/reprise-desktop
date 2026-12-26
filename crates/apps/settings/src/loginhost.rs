@@ -2,9 +2,9 @@
 //! saves them on Apply through `pkexec reprise-login-settings`, off the loop.
 
 use crate::registry::{self, Page};
-use crate::wake::landed;
 use crate::{Reply, SettingsApp, pages, take};
 use repriseapp::heads::Head;
+use repriseapp::listjob::landed;
 use reprisebus::mutex::lock;
 use reprisefs::pkexec;
 use reprisekit::controls::msgbox::Message;

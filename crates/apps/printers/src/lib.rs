@@ -31,6 +31,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
+use repriseapp::listjob::{landed, thread};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply, WinId,
@@ -286,20 +287,15 @@ impl PrintersApp {
         if self.scanners.is_some() {
             return;
         }
-        let look = repriseapp::listjob::thread(
-            "printers-scanners",
-            self.waker.as_ref(),
-            repriseapp::scan::list,
-        );
+        let look = thread("printers-scanners", self.waker.as_ref(), repriseapp::scan::list);
         self.scanners = Some(look);
     }
 
     /// True when the scanners landed; none without `scanimage` or when it fails.
     fn scanners_in(&mut self) -> bool {
-        let Some(found) = self.scanners.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+        let Some(found) = landed(&mut self.scanners, || Ok(Vec::new())) else {
             return false;
         };
-        self.scanners = None;
         let found = found.unwrap_or_else(|e| {
             log::info!("scanners: {e:?}");
             Vec::new()
