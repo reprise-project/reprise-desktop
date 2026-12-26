@@ -2002,7 +2002,6 @@ impl Explorer {
             || self.acting.iter().any(|a| !a.told)
             || !self.send.sends.is_empty()
             || self.drag_copies.iter().any(crate::drag::DragCopy::holds)
-            || !self.browse_left.is_empty()
             || self.favorites_busy()
             || self.pins.as_ref().is_some_and(|p| p.has_failed())
     }

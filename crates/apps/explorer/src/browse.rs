@@ -1,7 +1,8 @@
 //! Move To, Copy To and Extract All through a folder picker (`reprisekit::controls::browsefolder`)
 //! over a folder tree of its own; Accept runs the same move or copy a paste does, or extracts.
 
-use crate::dialogs::{Dialog, dialog_key};
+use crate::acting::Action;
+use crate::dialogs::{Dialog, SheetId, dialog_key};
 use crate::foldertree::{self, Fill, Kids, NodeRef};
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
@@ -10,10 +11,12 @@ use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{BTN_MIDDLE, BTN_RIGHT};
 use repriseapp::{Ctx, Event, PointerInput, Reply, WinId};
+use reprisefs::deadline::Gate;
 use reprisefs::names::Verdict;
 use reprisefs::ops::DropOp;
 use reprisekit::controls::browsefolder::{self, BrowseFolder};
 use reprisekit::controls::form::FocusedEdit;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::treeview::{self, Style, TreeView};
 use reprisekit::pointer::DoubleClick;
 use reprisekit::textedit::keysym;
@@ -29,6 +32,7 @@ pub enum Pick {
 }
 
 pub struct Browse {
+    pub(crate) id: SheetId,
     pub bf: BrowseFolder,
     pub places: foldertree::Places,
     pub items: Vec<PathBuf>,
@@ -43,8 +47,6 @@ pub struct Browse {
     pub walking: Option<(Place, Job<foldertree::Chain>)>,
     /// Opened nodes whose children are still being read ([`Explorer::refill_browse_node`]).
     pub filling: Vec<Fill>,
-    /// A Make New Folder or a rename still on disk (a dead mount); another is ignored until it lands.
-    pub making: Option<Making>,
     pub clicks: DoubleClick<Option<browsefolder::Hit>>,
     /// Copy To Folder... in a compressed folder: the archive and its entries' paths, taken when
     /// the picker opened, which copy out once a folder is picked.
@@ -54,15 +56,6 @@ pub struct Browse {
 /// The boxes over the picker for a write that failed, each with the node whose rename box opens
 /// again once it closes, and the name it held.
 pub type Errors = Asks<Option<(NodeRef, String)>>;
-
-/// A picker write on a listing thread, with the children of the node it changed read after it.
-pub enum Making {
-    /// Make New Folder under the node `under`.
-    New { under: NodeRef, job: Job<Option<Result<Made, String>>> },
-    /// `node`, the folder at `from`, renamed under the node `under`. The click that committed it is
-    /// dropped: its release has passed by the time the rename lands.
-    Rename { from: PathBuf, node: NodeRef, under: NodeRef, job: Job<Renamed> },
-}
 
 pub enum Renamed {
     Kept,
@@ -208,6 +201,7 @@ impl Explorer {
         };
         let archive_picks = (pick == Pick::Copy).then(|| self.archive_picks(&items)).flatten();
         let mut b = Browse {
+            id: self.next_sheet(crate::dialogs::DIALOG),
             bf: BrowseFolder::new(prompt(pick, &items), accept, tree),
             places,
             items,
@@ -216,7 +210,6 @@ impl Explorer {
             judging: None,
             walking,
             filling: Vec::new(),
-            making: None,
             clicks: DoubleClick::default(),
             archive_picks,
         };
@@ -335,7 +328,7 @@ impl Explorer {
                 Reply::redraw()
             }
             browsefolder::Event::NewFolder(_) | browsefolder::Event::Rename(..)
-                if b.making.is_some() =>
+                if self.sheet_acts(b.id) =>
             {
                 return self.put_back_then(b, Reply::redraw(), press, ctx);
             }
@@ -345,8 +338,8 @@ impl Explorer {
                 };
                 let at = under.0.clone();
                 let kids = self.kids_reader_in(&b.bf.tree, &b.places, &p, at.clone());
-                let make = move || {
-                    let dir = writable_dir(&at)?;
+                let make = move |gate: &Gate| {
+                    let dir = writable_dir(&at).filter(|d| gate.change(d))?;
                     Some(match make_new_folder(&dir) {
                         Ok((made, id)) => Ok((made, id, kids())),
                         Err(e) => Err(tr!(
@@ -355,13 +348,14 @@ impl Explorer {
                         )),
                     })
                 };
-                match self.read_job(ctx, make) {
-                    Ok(made) => return self.new_folder_landed(b, &under, made, ctx),
-                    Err(job) => {
-                        b.making = Some(Making::New { under, job });
-                        Reply::redraw()
-                    }
-                }
+                let picker = b.id;
+                self.put_back(Dialog::Browse(b));
+                let action = Action::changes(tr!("browse-make-error-title-error-creating-folder"))
+                    .of(picker);
+                let made = self.act(ctx, action, make, move |ex, made, ctx| {
+                    ex.new_folder_landed(picker, &under, made, ctx)
+                });
+                return Reply::redraw().and(made);
             }
             browsefolder::Event::Rename(p, typed) => {
                 let up = &p[..p.len().saturating_sub(1)];
@@ -372,10 +366,11 @@ impl Explorer {
                 };
                 let kids = self.kids_reader_in(&b.bf.tree, &b.places, up, under.0.clone());
                 let at = from.clone();
-                let rename = move || {
+                let rename = move |gate: &Gate| {
                     let old = reprisefs::names::of(&at);
                     match rename_target(&at, &typed) {
                         None => Renamed::Kept,
+                        Some(Ok(_)) if !gate.change(&at) => Renamed::Kept,
                         Some(Err(why)) => Renamed::Refused(why),
                         Some(Ok(to)) => match reprisefs::hidden::rename(&at, &to) {
                             Ok(()) => {
@@ -389,18 +384,17 @@ impl Explorer {
                         },
                     }
                 };
-                match self.read_job(ctx, rename) {
-                    Ok(done) => {
-                        let taken = self.renamed(&mut b, &from, &node, &under, done, ctx);
-                        let press = press.filter(|_| taken.is_some());
-                        let reply = Reply::redraw_all().and(taken.unwrap_or_default());
-                        return self.put_back_then(b, reply, press, ctx);
-                    }
-                    Err(job) => {
-                        b.making = Some(Making::Rename { from, node, under, job });
-                        return self.put_back_picker(b, Reply::redraw());
-                    }
-                }
+                let picker = b.id;
+                self.put_back(Dialog::Browse(b));
+                let title = tr!("browse-rename-error-title-error-renaming-file-or-folder");
+                let action = Action::changes(title).of(picker);
+                let renamed = self.act(ctx, action, rename, move |ex, done, ctx| {
+                    ex.renamed(picker, &from, [&node, &under], done, ctx)
+                });
+                // The click that committed the name goes on only when the folder has it by now.
+                let press =
+                    press.filter(|_| !self.sheet_acts(picker) && self.browse_errors.up().is_none());
+                return self.press_on(Reply::redraw_all().and(renamed), press, ctx);
             }
             browsefolder::Event::Accept(p) => {
                 let dir = foldertree::place_of(&b.bf.tree, &b.places, &p).and_then(|pl| pl.path());
@@ -408,7 +402,6 @@ impl Explorer {
                     return self.put_back_picker(b, Reply::none());
                 };
                 if let Some(picks) = b.archive_picks.take() {
-                    self.browse_left.extend(b.making);
                     let then = crate::extracting::Then::Into(dir);
                     return self.copy_out(picks, then, ctx).and(Reply::redraw_all());
                 }
@@ -416,13 +409,11 @@ impl Explorer {
                     Pick::Move => DropOp::Move,
                     Pick::Copy => DropOp::Copy,
                     Pick::Extract => {
-                        self.browse_left.extend(b.making);
                         self.extract_into(b.items, dir, ctx);
                         return Reply::redraw_all();
                     }
                 };
                 self.put_all(&b.items, &dir, op, true, ctx);
-                self.browse_left.extend(b.making);
                 return Reply::redraw_all();
             }
             browsefolder::Event::Cancel => return self.dismiss(Dialog::Browse(b), ctx),
@@ -433,135 +424,94 @@ impl Explorer {
         self.put_back_picker(b, reply.with_clipboard(clip))
     }
 
+    /// The picker `id` names, while it is still up.
+    fn take_picker(&mut self, id: SheetId) -> Option<Browse> {
+        match self.take_up_if(|d| matches!(d, Dialog::Browse(b) if b.id == id))? {
+            Dialog::Browse(b) => Some(b),
+            _ => None,
+        }
+    }
+
     /// Shows the folder Make New Folder made under the node `under` in its rename box, or the error.
     fn new_folder_landed(
         &mut self,
-        mut b: Browse,
+        picker: SheetId,
         under: &NodeRef,
         made: Option<Result<Made, String>>,
         ctx: &mut Ctx,
     ) -> Reply {
         let (made, id, kids) = match made {
-            None => return self.put_back_picker(b, Reply::none()),
+            None => return Reply::none(),
             Some(Ok(made)) => made,
             Some(Err(text)) => {
                 let title = tr!("browse-make-error-title-error-creating-folder");
-                self.tell_over_picker(title, text, None);
-                return self.put_back_picker(b, Reply::redraw_all());
+                return self.message_over(Some(picker), &title, text, ctx);
             }
         };
-        if let Some(p) = foldertree::landing(&b.bf.tree, &b.places, under) {
-            foldertree::fill_with(&mut b.bf.tree, &mut b.places, p.clone(), kids, &mut ctx.icons);
-            if let Some(n) = b.bf.tree.node_mut(&p) {
-                n.expanded = n.has_children;
-            }
-            self.refill_browse_in(&mut b, &under.0, Some(under), ctx);
-            let name = made.file_name().map(|n| n.to_string_lossy().into_owned());
-            let row =
-                b.bf.tree
-                    .node(&p)
-                    .and_then(|n| n.children.iter().position(|c| Some(&c.label) == name.as_ref()));
-            if let Some(i) = row {
+        if let Some(mut b) = self.take_picker(picker) {
+            if let Some(at) = self.landed_row(&mut b, under, &made, kids, ctx) {
                 let lay = b.bf.layout(
                     &self.dialog_text,
                     self.forms.fonts.size_px,
                     &self.forms.controls(),
                 );
-                b.bf.new_folder_made([p.as_slice(), &[i]].concat(), &lay);
+                b.bf.new_folder_made(at, &lay);
             }
+            self.sync_browse_buttons(&mut b, ctx);
+            self.put_back(Dialog::Browse(b));
         }
-        self.new_folder_made(&under.0, made, id, ctx);
-        self.sync_browse_buttons(&mut b, ctx);
-        self.put_back_picker(b, Reply::redraw_all())
-    }
-
-    fn new_folder_made(
-        &mut self,
-        under: &Place,
-        made: PathBuf,
-        id: Option<reprisefs::undo::ItemId>,
-        ctx: &mut Ctx,
-    ) {
-        self.refill_tree_node(under, ctx);
+        self.refill_tree_node(&under.0, ctx);
         let made = reprisefs::undo::Undoable::New(made, id);
         self.record_undos(ctx, move |undos| undos.push(made));
+        Reply::redraw_all()
     }
 
-    /// Lands the writes the picker's Cancel or Accept left on disk ([`Explorer::browse_left`]).
-    /// Some when one did, with what a view moved by a rename replies.
-    fn take_browse_left(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let mut landed = false;
-        let mut reply = Reply::none();
-        for making in std::mem::take(&mut self.browse_left) {
-            match making {
-                Making::New { under, job } => match job.take() {
-                    Some(Some(Ok((made, id, _)))) => self.new_folder_made(&under.0, made, id, ctx),
-                    Some(Some(Err(text))) => log::warn!("explorer: {text}"),
-                    Some(None) => {}
-                    None => {
-                        self.browse_left.push(Making::New { under, job });
-                        continue;
-                    }
-                },
-                Making::Rename { from, node, under, job } => match job.take() {
-                    Some(Renamed::Done(to, id, _)) => {
-                        if let Some(moved) = self.after_rename(&from, &to, id, ctx) {
-                            reply = reply.and(moved);
-                        }
-                    }
-                    Some(Renamed::Refused(text)) => {
-                        log::warn!("explorer: naming {} failed: {text}", from.display())
-                    }
-                    Some(Renamed::Kept) => {}
-                    None => {
-                        self.browse_left.push(Making::Rename { from, node, under, job });
-                        continue;
-                    }
-                },
-            }
-            landed = true;
-        }
-        landed.then_some(reply)
+    /// Shows `kids` under the node `under`, open: the row of the folder `named` among them, to
+    /// pick. None once the write's box said that it does not respond, as the person has gone on.
+    fn landed_row(
+        &mut self,
+        b: &mut Browse,
+        under: &NodeRef,
+        named: &Path,
+        kids: Kids,
+        ctx: &mut Ctx,
+    ) -> Option<Vec<usize>> {
+        let parent = foldertree::landing(&b.bf.tree, &b.places, under)?;
+        foldertree::fill_with(&mut b.bf.tree, &mut b.places, parent.clone(), kids, &mut ctx.icons);
+        self.refill_browse_in(b, &under.0, Some(under), ctx);
+        let name = reprisefs::names::of(named);
+        let node = b.bf.tree.node_mut(&parent)?;
+        node.expanded = node.has_children;
+        let i = node.children.iter().position(|c| c.label == name)?;
+        (!self.late).then(|| [parent.as_slice(), &[i]].concat())
     }
 
     /// Picks the folder renamed from `from`, `node` under the node `under`, under its new name, or
-    /// raises the error box; None for a refusal, else what a view the rename moved replies.
+    /// raises the error box.
     fn renamed(
         &mut self,
-        b: &mut Browse,
+        picker: SheetId,
         from: &Path,
-        node: &NodeRef,
-        under: &NodeRef,
+        [node, under]: [&NodeRef; 2],
         done: Renamed,
         ctx: &mut Ctx,
-    ) -> Option<Reply> {
-        let old = reprisefs::names::of(from);
+    ) -> Reply {
         let (to, id, kids) = match done {
-            Renamed::Kept => return Some(Reply::none()),
+            Renamed::Kept => return Reply::none(),
             Renamed::Refused(text) => {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
                 let title = tr!("browse-rename-error-title-error-renaming-file-or-folder");
-                self.tell_over_picker(title, text, Some((node.clone(), old)));
-                return None;
+                if !self.sheet_up(picker) {
+                    return self.message_box(&title, text, ctx);
+                }
+                let again = Some((node.clone(), reprisefs::names::of(from)));
+                return self.tell_over_picker(title, text, again);
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
         };
-        if let Some(parent) = foldertree::landing(&b.bf.tree, &b.places, under) {
-            foldertree::fill_with(
-                &mut b.bf.tree,
-                &mut b.places,
-                parent.clone(),
-                kids,
-                &mut ctx.icons,
-            );
-            self.refill_browse_in(b, &under.0, Some(under), ctx);
-            let name = to.file_name().map(|n| n.to_string_lossy().into_owned());
-            let row =
-                b.bf.tree
-                    .node(&parent)
-                    .and_then(|n| n.children.iter().position(|c| Some(&c.label) == name.as_ref()));
-            if let Some(i) = row {
-                b.bf.tree.selected = Some([parent.as_slice(), &[i]].concat());
+        if let Some(mut b) = self.take_picker(picker) {
+            if let Some(at) = self.landed_row(&mut b, under, &to, kids, ctx) {
+                b.bf.tree.selected = Some(at);
                 let lay = b.bf.layout(
                     &self.dialog_text,
                     self.forms.fonts.size_px,
@@ -569,10 +519,10 @@ impl Explorer {
                 );
                 b.bf.tree.follow(&lay.tree);
             }
+            self.sync_browse_buttons(&mut b, ctx);
+            self.put_back(Dialog::Browse(b));
         }
-        let moved = self.after_rename(from, &to, id, ctx);
-        self.sync_browse_buttons(b, ctx);
-        Some(moved.unwrap_or_default())
+        Reply::redraw_all().and(self.after_rename(from, &to, id, ctx).unwrap_or_default())
     }
 
     pub(crate) fn sync_browse_buttons(&self, b: &mut Browse, ctx: &Ctx) {
@@ -644,16 +594,13 @@ impl Explorer {
         }
     }
 
-    /// Takes the picker's reads that landed after their wait, a closed picker's too. Some when one
-    /// did, with what a view moved by a rename replies.
-    pub(crate) fn take_browse(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let left = self.take_browse_left(ctx);
+    /// Takes the picker's reads that landed after their wait. True when one did.
+    pub(crate) fn take_browse(&mut self, ctx: &mut Ctx) -> bool {
         let Some(Dialog::Browse(mut b)) = self.take_up_if(|d| matches!(d, Dialog::Browse(_)))
         else {
-            return left;
+            return false;
         };
-        let mut landed = left.is_some();
-        let mut reply = left.unwrap_or_default();
+        let mut landed = false;
         if let Some(read) = b.walking.as_ref().and_then(|(_, job)| job.take())
             && let Some((here, _)) = b.walking.take()
         {
@@ -704,34 +651,20 @@ impl Explorer {
             b.bf.set_enabled(accept, new_folder);
             landed = true;
         }
-        match b.making.take() {
-            Some(Making::New { under, job }) => match job.take() {
-                Some(made) => {
-                    self.new_folder_landed(b, &under, made, ctx);
-                    return Some(reply);
-                }
-                None => b.making = Some(Making::New { under, job }),
-            },
-            Some(Making::Rename { from, node, under, job }) => match job.take() {
-                Some(done) => {
-                    if let Some(moved) = self.renamed(&mut b, &from, &node, &under, done, ctx) {
-                        reply = reply.and(moved);
-                    }
-                    self.put_back(Dialog::Browse(b));
-                    return Some(reply);
-                }
-                None => b.making = Some(Making::Rename { from, node, under, job }),
-            },
-            None => {}
-        }
         self.put_back(Dialog::Browse(b));
-        landed.then_some(reply)
+        landed
     }
 
-    fn tell_over_picker(&mut self, title: String, text: String, rename: Option<(NodeRef, String)>) {
+    pub(crate) fn tell_over_picker(
+        &mut self,
+        title: impl Into<String>,
+        text: impl Into<Message>,
+        rename: Option<(NodeRef, String)>,
+    ) -> Reply {
         let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         let b = MsgBox::ask(title, text, icon).sounding(repriseapp::sound::Event::Error);
         self.browse_errors.ask(b, rename);
+        Reply::redraw_all()
     }
 
     pub(crate) fn browse_error_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -762,7 +695,11 @@ impl Explorer {
         press: Option<PointerInput>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let reply = self.put_back_picker(b, reply);
+        self.put_back(Dialog::Browse(b));
+        self.press_on(reply, press, ctx)
+    }
+
+    fn press_on(&mut self, reply: Reply, press: Option<PointerInput>, ctx: &mut Ctx) -> Reply {
         let Some(p) = press else {
             return reply;
         };
@@ -875,6 +812,7 @@ mod tests {
         tree.roots[1].id = 1;
         tree.selected = Some(vec![0]);
         let mut b = Browse {
+            id: SheetId { win: crate::dialogs::DIALOG, opened: 0 },
             bf: BrowseFolder::new(String::new(), "Copy".into(), tree),
             places: vec![Place::Folder(one.clone()), Place::Folder(two.clone())].into(),
             items: vec![t.path().join("a.txt")],
@@ -883,7 +821,6 @@ mod tests {
             judging: None,
             walking: None,
             filling: Vec::new(),
-            making: None,
             clicks: DoubleClick::default(),
             archive_picks: None,
         };

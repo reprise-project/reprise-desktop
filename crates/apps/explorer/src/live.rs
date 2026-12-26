@@ -356,8 +356,7 @@ impl Explorer {
         let tipped = self.poll_tip_walk(ctx);
         let clashed = self.take_clashes(ctx);
         let (landed, picked, broken) = self.land_icons(ctx);
-        let browse_reply = self.take_browse(ctx);
-        let browsed = browse_reply.is_some() | picked;
+        let browsed = self.take_browse(ctx) | picked;
         let drag_copied = self.poll_drag_copies(ctx);
         // Every answer keeps its effects, whatever else answers in the same wake and also when it
         // was the last one a closed window waited for: a file opened late still spawns its program.
@@ -481,7 +480,6 @@ impl Explorer {
             self.take_checksums(),
             self.take_reads(ctx),
             self.take_favorites_failed(ctx),
-            browse_reply,
             icon_made.then(|| self.unasked(|ex| ex.refresh(ctx))),
         ]
         .into_iter()

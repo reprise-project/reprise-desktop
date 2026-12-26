@@ -628,7 +628,10 @@ impl Explorer {
             crate::props_dialog::PROPS => self.props.as_ref().map(|p| p.id),
             crate::bin_props::BIN_PROPS => self.bin_props.as_ref().map(|b| b.id),
             crate::folder_opts::FOLDER_OPTS => self.folder_opts.as_ref().map(|f| f.id),
-            _ => None,
+            _ => match self.dialogs.up() {
+                Some(Dialog::Browse(b)) => Some(b.id),
+                _ => None,
+            },
         };
         up == Some(id)
     }
@@ -675,6 +678,9 @@ impl Explorer {
         text: impl Into<Message>,
         ctx: &mut Ctx,
     ) -> Reply {
+        if sheet.is_some_and(|s| s.win == DIALOG && self.sheet_up(s)) {
+            return self.tell_over_picker(title, text, None);
+        }
         self.wear_error_icon(ctx);
         repriseapp::sound::event(repriseapp::sound::Event::Error);
         self.raise_message(sheet, title, text.into(), false, None)
@@ -1775,9 +1781,8 @@ impl Explorer {
             // Cancelling the attribute question leaves the sheet's box where the file says it
             // should be.
             Dialog::AttrConfirm(_) => self.attrs_cancelled(),
-            Dialog::Browse(b) => {
+            Dialog::Browse(_) => {
                 self.browse_errors.drain();
-                self.browse_left.extend(b.making);
                 Reply::none()
             }
             Dialog::Connect(_)
