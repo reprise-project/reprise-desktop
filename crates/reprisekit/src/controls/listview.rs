@@ -623,11 +623,11 @@ pub(crate) fn relit_bars(
     v.into_iter().chain(horizontal.filter(|_| relit(Axis::Horizontal)))
 }
 
-/// A row's check box, centred down a row taller than 17 px.
-fn check_box(lay: &Layout, at: i32) -> Rect {
+/// A row's check box, centred down a row taller than 17 px; `left` is what the columns scrolled.
+fn check_box(lay: &Layout, left: i32, at: i32) -> Rect {
     let grew = lay.check - lay.text.within(lay.check);
     Rect::new(
-        lay.frame.x + lay.text.len(CHECK_X),
+        lay.frame.x - left + lay.text.len(CHECK_X),
         lay.body.y + at + CHECK_Y + (lay.row_h() - ROW_H) / 2 - grew / 2,
         lay.check,
         lay.check,
@@ -943,7 +943,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             return Hit::HBar(bar_hit(&self.hparts(lay, hb), x, y, true));
         }
         if lay.body.contains(x, y) {
-            let dy = y - lay.body.y;
+            let (dy, left) = (y - lay.body.y, self.left_in(lay));
             for (slot, at) in self.slots_at(self.top_in(lay), lay.text).take(lay.rows) {
                 if dy >= at + slot_h(slot, lay.text) {
                     continue;
@@ -951,7 +951,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 let Slot::Row(i) = slot else {
                     return Hit::Background;
                 };
-                if self.checks.is_some() && check_box(lay, at).contains(x, y) {
+                if self.checks.is_some() && check_box(lay, left, at).contains(x, y) {
                     return Hit::Check(i);
                 }
                 return Hit::Row(i);
@@ -1049,10 +1049,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
 
     /// Row `row`'s name's left edge and the px the Name column leaves it, at 1x.
     fn name_room(&self, lay: &Layout, row: usize) -> (i32, i32) {
-        let cx = lay.body.x - self.left_in(lay);
+        let left = self.left_in(lay);
+        let cx = lay.body.x - left;
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
         let tx = match &self.checks {
-            Some(_) => check_box(lay, 0).right() + lay.text.len(CHECK_TEXT_GAP),
+            Some(_) => check_box(lay, left, 0).right() + lay.text.len(CHECK_TEXT_GAP),
             None => {
                 cx + name_x(self.rows.icon_slot(lay.text)) + tree_shift(self.tree(row), lay.text)
             }
@@ -1192,9 +1193,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         Rect::new(lay.body.x, y, lay.body.width, lay.row_h())
     }
 
-    /// Row `row`'s check box in control space: [`CHECK_X`] from the frame edge, [`CHECK_Y`] below the row top.
+    /// Row `row`'s check box in control space, scrolled with the columns.
     pub fn check_rect(&self, lay: &Layout, row: usize) -> Rect {
-        check_box(lay, self.slot_y(row, lay))
+        check_box(lay, self.left_in(lay), self.slot_y(row, lay))
     }
 
     /// Flip row `row`'s check state; `false` with no check column, a greyed row or `row` out of
@@ -1689,7 +1690,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
             let cw = lay.col_w(col) * s;
             let (tx, tw) = if ci == 0 {
                 if let Some(checks) = &lv.checks {
-                    let cr = check_box(lay, at).scaled(s);
+                    let cr = check_box(lay, lv.left_in(lay), at).scaled(s);
                     let checked = checks.get(i).copied().unwrap_or(false);
                     if lv.rows.greyed(i) {
                         draw_checkbox_disabled(c, p, cr, checked);
