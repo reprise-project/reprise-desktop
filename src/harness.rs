@@ -2349,7 +2349,7 @@ pub struct ClientSide {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
-    seat: Option<wl_seat::WlSeat>,
+    pub seat: Option<wl_seat::WlSeat>,
     data_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
     data_control: Option<ExtDataControlManagerV1>,
     /// The surface the keyboard last entered and has not left.

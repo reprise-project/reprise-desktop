@@ -1150,9 +1150,7 @@ impl State {
                 self.ime.vk.im_deactivated();
             }
         }
-        if let Some(w) = surface.as_ref().and_then(|s| self.window_for_surface(s)) {
-            self.close_menu_under_prompt(w);
-        }
+        crate::popupgrab::keyboard_moves(self, surface.as_ref());
         keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         // A surface taking the keyboard while Reprise holds the keys waits for them.
         self.follow_client_keyboard();
