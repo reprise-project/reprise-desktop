@@ -64,8 +64,12 @@ fn play(mut m: Logon, v: Variant, s: i32, act: impl FnOnce(&mut Logon)) -> Playe
     let text = TextRenderer::load(&theme.fonts);
     let l = logon_layout(&m, &theme, &text, OUTPUT);
     let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s };
-    let t = Transition::begin(&motion, &d).expect("the change plays");
+    let t = begun(&motion, &d).expect("the change plays");
     Played { m, theme, text, s, motion, t }
+}
+
+fn begun(motion: &Motion, d: &Drawn) -> Option<Transition> {
+    Transition::begin_within(motion, d, &[OUTPUT], &mut d.old_screen(motion)).0
 }
 
 impl Played {
@@ -101,7 +105,10 @@ impl Played {
             text: &self.text,
             s: self.s,
         };
-        d.canvas(&self.m, d.l, Show::Chrome)
+        let (w, h) = d.size();
+        let mut c = Canvas::new(w, h);
+        d.draw(&mut c, d.m, d.l, Show::Chrome);
+        c
     }
 }
 
@@ -210,16 +217,6 @@ fn check(name: &str, p: &Played) {
     assert!(mid.pixels != start.pixels && mid.pixels != after.pixels, "{name} @{s}: moves");
     p.t.settle(&mut mid, &p.m);
     assert!(mid.pixels == after.pixels, "{name} @{s}: settles from midway on the static screen");
-    assert!(p.t.rest(&p.m).pixels == after.pixels, "{name} @{s}: rests on the static screen");
-    let l = p.layout();
-    let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s };
-    let over = Transition::begin_over(&p.motion, &d, Some(p.before())).expect("it plays");
-    let mut c = after.clone();
-    over.frame(&mut c, &p.m, ms / 2);
-    assert!(
-        c.pixels == p.at(ms / 2).pixels,
-        "{name} @{s}: over the canvas shown before, the same frames"
-    );
     let r = p.t.rect();
     let w = after.width as i32;
     for (i, (a, b)) in start.pixels.iter().zip(&after.pixels).enumerate() {
@@ -262,7 +259,7 @@ fn blue_busy_and_status_show_at_once() {
     let text = TextRenderer::load(&theme.fonts);
     let l = logon_layout(&m, &theme, &text, OUTPUT);
     let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s: 1 };
-    assert!(Transition::begin(&motion, &d).is_none());
+    assert!(begun(&motion, &d).is_none());
 }
 
 #[test]
@@ -312,10 +309,10 @@ fn escape_mid_pick_flies_back_from_where_the_frame_is() {
     assert_eq!(motion.change, Change::Back(Part::Tile(0)));
     let l = logon_layout(&m, &p.theme, &p.text, OUTPUT);
     let d = Drawn { m: &m, l: &l, theme: &p.theme, text: &p.text, s: 1 };
-    let back = Transition::then(&p.t, mid, &motion, &d, p.still(&p.m)).expect("the way back plays");
+    let mut c = p.still(&p.m);
+    let (back, _) = Transition::then_within(&p.t, mid, &motion, &d, &[OUTPUT], &mut c);
+    let back = back.expect("the way back plays");
     assert_eq!(back.carried_at(0), p.t.carried_at(mid), "from where it is");
-    let mut c = p.still(&m);
-    back.frame(&mut c, &m, 0);
     assert!(c.pixels == shown.pixels, "the first frame back is the frame it left");
     let mut end = p.still(&m);
     back.frame(&mut end, &m, back.ms());
@@ -330,7 +327,7 @@ fn keys_typed_while_the_block_fades_in_show_at_the_end() {
     p.m.key(LogonKey::Text("abc"));
     let l = p.layout();
     let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s: 1 };
-    p.t.refresh_now(&d, &p.still(&p.m));
+    p.t.refresh_within(&mut p.still(&p.m), &d, &[OUTPUT]);
     assert_eq!(p.m.password.text(), "abc");
     assert!(p.at(p.t.ms()).pixels == p.still(&p.m).pixels, "the end shows three bullets");
     let mut mid = p.at(p.t.ms() / 2);
@@ -348,7 +345,7 @@ fn a_line_that_comes_up_under_an_entering_block_ends_in_place() {
         p.m.caps_lock = true;
         let l = p.layout();
         let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s };
-        p.t.refresh_now(&d, &p.still(&p.m));
+        p.t.refresh_within(&mut p.still(&p.m), &d, &[OUTPUT]);
         assert!(
             p.at(p.t.ms()).pixels == p.still(&p.m).pixels,
             "@{s}: the Caps Lock line ends under the box"

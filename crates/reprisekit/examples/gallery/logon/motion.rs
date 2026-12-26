@@ -71,7 +71,8 @@ pub fn render(scale: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let l = logon_layout(&m, &theme, &text, OUTPUT);
         let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s: scale };
-        let t = Transition::begin(&motion, &d).expect("it plays");
+        let begun = Transition::begin_within(&motion, &d, &[OUTPUT], &mut d.old_screen(&motion));
+        let t = begun.0.expect("it plays");
         for k in 0..COLS as u32 {
             cells.push(cell(&m, scale, |c| {
                 draw_logon(c, &m, &l, &theme, text.for_output(scale), scale);
