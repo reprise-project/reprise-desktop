@@ -499,8 +499,7 @@ fn a_text_size_change_lays_the_dialog_out_for_the_new_size() {
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let metrics = Metrics::default();
     let grown = base.with_form_text(200);
-    let step = h.event(&mut dlg, &Event::Resized, &text, &grown, CLIENT, &metrics);
-    assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
+    dlg.follow_look(&grown.paint());
     let big = grown.text.size(CLIENT);
     assert_eq!(dlg.client(), big, "the old window size does not hold it back");
     let held = (CLIENT.0 + 100, CLIENT.1 + 50);
@@ -509,11 +508,11 @@ fn a_text_size_change_lays_the_dialog_out_for_the_new_size() {
     h.event(&mut dlg, &Event::Resized, &text, &grown, big, &metrics);
     assert_eq!(dlg.client(), big, "the window's resize to it stands");
 
-    h.event(&mut dlg, &Event::Resized, &text, &base, big, &metrics);
+    dlg.follow_look(&base.paint());
     assert_eq!(dlg.client(), CLIENT, "at 100% it takes its own size again");
     let wide = (CLIENT.0 + 300, CLIENT.1 + 200);
     h.event(&mut dlg, &Event::Resized, &text, &base, wide, &metrics);
-    h.event(&mut dlg, &Event::Resized, &text, &grown, wide, &metrics);
+    dlg.follow_look(&grown.paint());
     assert_eq!(
         dlg.client(),
         (wide.0.max(big.0), wide.1.max(big.1)),
@@ -3258,28 +3257,6 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
         h.event(&mut dlg, &Event::Resized, &text, forms, size, &metrics);
         assert_eq!(dlg.client(), size, "the window's client size");
     }
-    let _ = std::fs::remove_dir_all(&t);
-}
-
-#[test]
-fn a_dialog_relaid_outside_a_relook_refits_its_window_instead_of_dragging_its_grip() {
-    use reprisekit::interface::Interface;
-    let t = tmp("relaid-refit");
-    let mut h = host_in(&t);
-    let look = |i| reprisekit::interfaces::theme_for(i).with_form_text(200);
-    let (glass, blue) = (look(Interface::Glass), look(Interface::Blue));
-    h.set_forms(glass.clone());
-    let mut dlg = h.open(&t, open_fields(), glass.text);
-    let (text, metrics) =
-        (TextRenderer::load(&reprisekit::theme::FontConfig::default()), Metrics::default());
-    let size = dlg.client();
-    let step = h.event(&mut dlg, &Event::Tick, &text, &blue, size, &metrics);
-    assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
-    let step = h.event(&mut dlg, &Event::Tick, &text, &blue, size, &metrics);
-    assert!(
-        !matches!(step, Step::Refit | Step::Resize),
-        "the next event asks no size, got {step:?}"
-    );
     let _ = std::fs::remove_dir_all(&t);
 }
 

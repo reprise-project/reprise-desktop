@@ -286,9 +286,6 @@ pub struct Reply {
     /// Resizes this reply's window from its lower-right corner. Must answer a left press still
     /// held, whose serial the host uses; the compositor refuses it otherwise.
     pub resize: bool,
-    /// Fits the window to limits or a child size that changed in this event; one that keeps its
-    /// size hears `Event::Resized`.
-    pub refit: bool,
     /// The main window's new client size (logical px), held inside the compositor's bounds. A
     /// change sends `Event::Resized`. It stands until the compositor asks for another size; a
     /// configure that repeats the last one leaves it.
@@ -335,9 +332,6 @@ impl Reply {
     }
     pub fn resize() -> Reply {
         Reply { resize: true, ..Default::default() }
-    }
-    pub fn refit() -> Reply {
-        Reply { refit: true, ..Default::default() }
     }
     pub fn start_drag(out: DragOut) -> Reply {
         Reply { start_drag: Some(Box::new(out)), ..Default::default() }
@@ -393,7 +387,6 @@ impl Reply {
             tick,
             mut tick_wins,
             resize,
-            refit,
             size,
             mut redraw_wins,
             raise,
@@ -456,7 +449,6 @@ impl Reply {
                 wins
             },
             resize: self.resize || resize,
-            refit: self.refit || refit,
             size: self.size.or(size),
             redraw_wins: {
                 let mut wins = self.redraw_wins;

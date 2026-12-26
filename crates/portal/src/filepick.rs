@@ -236,7 +236,6 @@ impl App for Pick {
             Step::Closed | Step::Out(FileEvent::Cancel) => Reply::quit(),
             Step::Redraw => Reply::redraw(),
             Step::Resize => Reply::resize(),
-            Step::Refit => Reply::refit(),
             Step::None => Reply::none(),
             Step::Out(FileEvent::NeedListing(id)) => {
                 self.list(id, ctx);
