@@ -491,11 +491,6 @@ pub fn budget_full(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<BudgetFull>())
 }
 
-/// Reads the mount table and never touches `path`.
-pub fn mount_point(path: &std::path::Path) -> PathBuf {
-    mount_of(path)
-}
-
 pub fn picture_in(
     runner: Option<&Runner>,
     helper: &std::path::Path,
@@ -527,9 +522,7 @@ pub fn picture_of(
     let png = (runner?.run_bytes(&decode_helper(helper)?, bytes, max.0.max(max.1)))
         .map_err(|e| log::debug!("decoding a picture: {e:?}"))
         .ok()?;
-    let c = reprisekit::icontheme::png_to_canvas(&png, reprisefs::thumbnailers::MAX_SIDE).ok()?;
-    let (w, h) = reprisekit::raster::fit_size(c.width, c.height, max);
-    Some(if (w, h) == (c.width, c.height) { c } else { c.resample_box(w, h) })
+    Some(made_from(&png, max)?.thumb)
 }
 
 /// `--decode-thumbnail DECODER EDGE INPUT OUTPUT`: INPUT, a JPEG XL or AVIF, decoded by
@@ -648,16 +641,13 @@ fn thumbnail(
         }
     }
     if let Some(img) = image {
-        let dims = (img.width, img.height);
+        let made = Made { dims: (img.width, img.height), thumb: img.canvas, sized: true };
         // A picture that fits the square stands in for its own thumbnail.
-        let larger = dims.0 > edge || dims.1 > edge;
+        let larger = made.dims.0 > edge || made.dims.1 > edge;
         if let Some(cache) = cache.filter(|c| larger && kept_in(c)) {
-            let (width, height) = img.canvas.device_size();
-            let pixels = straight_rgba(&img.canvas);
-            let thumb = Rgba { width, height, pixels: &pixels };
-            cache.put(path, &meta, edge, thumb, Some(dims));
+            keep(cache, path, &meta, edge, &made);
         }
-        return Some(Made { thumb: img.canvas, dims, sized: true });
+        return Some(made);
     }
     let external = helper.as_ref().or(thumbnailer.as_ref());
     let made = match (&make.runner, external) {
@@ -679,22 +669,30 @@ fn thumbnail(
                 log::debug!("thumbnail {}: {why}", path.display());
                 None
             }
-            Ok(png) => made_from(&png, edge),
+            Ok(png) => made_from(&png, (edge, edge)),
         },
         _ => None,
     };
     if let Some(cache) = cache.filter(kept_in) {
         match &made {
-            Some(m) => {
-                let (width, height) = m.thumb.device_size();
-                let pixels = straight_rgba(&m.thumb);
-                let thumb = Rgba { width, height, pixels: &pixels };
-                cache.put(path, &meta, edge, thumb, m.sized.then_some(m.dims));
-            }
+            Some(m) => keep(cache, path, &meta, edge, m),
             None => cache.put_failed(path, &meta, external.is_some()),
         }
     }
     made
+}
+
+fn keep(
+    cache: &mut Thumbnails,
+    path: &std::path::Path,
+    meta: &std::fs::Metadata,
+    edge: u32,
+    m: &Made,
+) {
+    let (width, height) = m.thumb.device_size();
+    let pixels = straight_rgba(&m.thumb);
+    let thumb = Rgba { width, height, pixels: &pixels };
+    cache.put(path, meta, edge, thumb, m.sized.then_some(m.dims));
 }
 
 /// None when it does not decode or the decoder panics.
@@ -750,7 +748,7 @@ fn held_thumbnail(
         return None;
     }
     match runner.run_bytes(&decoder, &bytes, edge) {
-        Ok(png) => made_from(&png, edge),
+        Ok(png) => made_from(&png, (edge, edge)),
         Err(e) => {
             log::debug!("thumbnail {}: {e:?}", held.entry.display());
             None
@@ -767,17 +765,13 @@ fn no_jail(why: &str) {
 }
 
 /// A thumbnailer's PNG, with the picture size it reported.
-fn made_from(png: &[u8], edge: u32) -> Option<Made> {
+fn made_from(png: &[u8], max: (u32, u32)) -> Option<Made> {
     let full = reprisekit::icontheme::png_to_canvas(png, reprisefs::thumbnailers::MAX_SIDE)
         .map_err(|e| log::debug!("thumbnailer PNG: {e}"))
         .ok()?;
     let (sw, sh) = full.device_size();
-    let (w, h) = reprisekit::raster::fit_size(sw, sh, (edge, edge));
-    let thumb = if (w, h) == (sw, sh) {
-        full
-    } else {
-        Canvas::resample_box_from(sw, sh, w, h, |x, y| full.pixels[(y * sw + x) as usize])
-    };
+    let (w, h) = reprisekit::raster::fit_size(sw, sh, max);
+    let thumb = full.resample_box(w, h);
     let reported = reprisefs::thumbnails::image_dims(png);
     Some(Made { dims: reported.unwrap_or((w, h)), sized: reported.is_some(), thumb })
 }
