@@ -760,18 +760,18 @@ fn print_files(
     let mut refused = Vec::new();
     let mut sent = Vec::new();
     for path in paths {
-        let read = print::document(path);
+        let opened = print::document(path);
         if cancelled() {
             break;
         }
-        let data = match read {
-            Ok(data) => data,
+        let file = match opened {
+            Ok(file) => file,
             Err(why) => {
                 refused.push((path, print::refusal_text(&why, path)));
                 continue;
             }
         };
-        match cups::print_document(c, printer, path, &data) {
+        match cups::print_document(c, printer, path, file) {
             Ok(id) if cancelled() => {
                 cancel_sent(c, poster, printer, id);
                 break;

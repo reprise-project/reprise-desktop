@@ -202,11 +202,16 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
-/// Print `data`, the file at `path` as [`print::document`] read it, on `name` as the account
+/// Print `file`, the one at `path` as [`print::document`] opened it, on `name` as the account
 /// ([`print::print_document`]), cupsd's refusals read as the other requests' are.
-pub fn print_document(c: &Client, name: &str, path: &std::path::Path, data: &[u8]) -> Result<i32> {
+pub fn print_document(
+    c: &Client,
+    name: &str,
+    path: &std::path::Path,
+    file: std::fs::File,
+) -> Result<i32> {
     use print::Error as P;
-    print::print_document(&c.server, &c.user, name, path, data).map_err(|e| match e {
+    print::print_document(&c.server, &c.user, name, path, file).map_err(|e| match e {
         P::NotRunning => Error::NotRunning,
         P::Denied
         | P::Status(FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)

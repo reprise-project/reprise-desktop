@@ -231,7 +231,7 @@ impl Laid {
                         out(p);
                         handed = true;
                     }
-                    None => left_out.push(file_name(path)),
+                    None => left_out.push(super::cups::file_name(path)),
                 }
             }
             return Missed { blank: Vec::new(), left_out, nothing: !handed };
@@ -495,10 +495,6 @@ fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
     (sheet, at)
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
-}
-
 /// A white pixel, a page that printed blank.
 fn white() -> Canvas {
     let mut c = Canvas::new(1, 1);
@@ -511,16 +507,7 @@ fn turned_page(c: Canvas, turns: u8) -> Canvas {
     if turns.is_multiple_of(4) {
         return c;
     }
-    let size = (c.width, c.height);
-    let (w, h) = imageview::turned(size, turns);
-    let mut out = Canvas::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let (sx, sy) = imageview::source_of(x, y, size, turns);
-            out.pixels[(y * w + x) as usize] = c.pixels[(sy * size.0 + sx) as usize];
-        }
-    }
-    out
+    imageview::render(&c, turns, imageview::turned((c.width, c.height), turns))
 }
 
 /// To the size it prints at in `at`; unturned.
