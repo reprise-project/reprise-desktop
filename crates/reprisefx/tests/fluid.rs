@@ -66,21 +66,6 @@ fn mean_abs(v: &[f32]) -> f32 {
 }
 
 #[test]
-fn splat_puts_dye_where_it_lands() {
-    let Some((mut r, fx)) = rig() else { return };
-    let mut p = pool(&mut r, &fx, 640, 360);
-    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), DT).unwrap();
-    let dye = p.dye(&mut r).unwrap();
-    let w = (640 / DYE_DIV) as usize;
-    let h = (360 / DYE_DIV) as usize;
-    assert_eq!(dye.len(), w * h);
-    let centre = dye[(h / 2) * w + w / 2];
-    assert!(max_channel(centre) > 0.5, "the centre holds dye: {centre:?}");
-    assert_eq!(dye[0], [0.0; 4], "the corner stays empty");
-    assert_eq!(dye[w * h - 1], [0.0; 4], "the far corner stays empty");
-}
-
-#[test]
 fn a_segment_splat_lays_dye_along_its_whole_length() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
@@ -159,10 +144,15 @@ fn splat_lands_off_centre_where_it_was_put() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
     p.step(&mut r, &fx, &[splat((160.0, 90.0), (0.0, 0.0), 3.0)], 2.0, look(), DT).unwrap();
+    let dye = p.dye(&mut r).unwrap();
     let w = (640 / DYE_DIV) as usize;
-    let (x, y) = centroid(&p.dye(&mut r).unwrap(), w);
+    let (x, y) = centroid(&dye, w);
     assert!((x - 160.0).abs() < 1.0, "x at 160 dye texels: {x}");
     assert!((y - 90.0).abs() < 1.0, "y at 90 dye texels: {y}");
+    let landed = dye[90 * w + 160];
+    assert!(max_channel(landed) > 0.5, "{landed:?}");
+    assert_eq!(dye[0], [0.0; 4], "the corner stays empty");
+    assert_eq!(dye[dye.len() - 1], [0.0; 4], "the far corner stays empty");
 }
 
 #[test]
