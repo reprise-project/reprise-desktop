@@ -587,6 +587,9 @@ pub fn draw_only(
             None => draw_item(c),
         }
     }
+    if let Some(fit) = &form.fit {
+        fit.draw(c, p, form);
+    }
     draw_open_popups(c, text, p, form, px, keep);
     if let (Some(text), Some(at)) = (form.label_tip(), form.point) {
         c.report_tip(crate::raster::ReportedTip { text, at });

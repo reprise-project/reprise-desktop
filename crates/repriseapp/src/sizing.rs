@@ -47,9 +47,15 @@ pub(crate) fn opening_size(app: &dyn App, ctx: &Ctx) -> ((i32, i32), (i32, i32))
 }
 
 /// The size a fixed main window wants once it is not `last`, the one it wanted before: a screen may
-/// hold the window smaller than it asks to be.
-pub(crate) fn wants_size(app: &dyn App, ctx: &Ctx, last: &mut (i32, i32)) -> Option<(i32, i32)> {
-    let size = app.fixed().then(|| opening_size(app, ctx).0)?;
+/// hold the window smaller than it asks to be. `bar` is its [`Slot::bar_room`](crate::Slot).
+pub(crate) fn wants_size(
+    app: &dyn App,
+    ctx: &Ctx,
+    bar: i32,
+    last: &mut (i32, i32),
+) -> Option<(i32, i32)> {
+    let (w, h) = app.fixed().then(|| opening_size(app, ctx).0)?;
+    let size = (w + bar, h);
     (std::mem::replace(last, size) != size).then_some(size)
 }
 

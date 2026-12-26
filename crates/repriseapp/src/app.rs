@@ -293,6 +293,7 @@ pub fn cover<A: Extended + ?Sized>(app: &mut A, win: WinId, ctx: &Ctx) {
 /// [`App::draw`].
 #[doc(hidden)]
 pub fn draw_window<A: App + ?Sized>(app: &mut A, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+    crate::formscroll::fit_window(app, win, ctx);
     match app.drop_file_dialog(win) {
         Some(f) => f.draw(c, ctx),
         None => app.draw(win, c, ctx),
@@ -302,6 +303,7 @@ pub fn draw_window<A: App + ?Sized>(app: &mut A, win: WinId, c: &mut Canvas, ctx
 /// [`draw_window`] for [`Extended::access`].
 #[doc(hidden)]
 pub fn access_window<A: App + ?Sized>(app: &mut A, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+    crate::formscroll::fit_window(app, win, ctx);
     match app.drop_file_dialog(win) {
         Some(f) => f.access(tree, ctx),
         None => app.access(win, tree, ctx),
@@ -355,6 +357,9 @@ pub fn reader_popup<'a, A: Extended + ?Sized>(
 /// A screen reader's `act` carried out on window `win`'s [`Extended::reader_form`], else its
 /// [`Extended::drop_file_dialog`]; what [`Extended::reader`] does unless a program answers it.
 pub fn reader_forms<A: Extended + ?Sized>(app: &mut A, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+    if let Some(changed) = crate::formscroll::reader_fitted(app, win, act, ctx) {
+        return changed;
+    }
     let base = ctx.base_px();
     if let Some(f) = app.reader_form(win) {
         return f.act(act, &ctx.text, base);

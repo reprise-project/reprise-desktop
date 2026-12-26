@@ -262,6 +262,7 @@ impl Host {
                 stated: false,
                 text: self.ctx.text_size,
             },
+            bar_room: 0,
             flyout: None,
             maximized: false,
             wanted: size,

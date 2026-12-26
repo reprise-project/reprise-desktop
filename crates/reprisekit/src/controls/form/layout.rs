@@ -2,6 +2,7 @@ use crate::art::shield;
 use crate::classic::widgets::{LINE_H, SHIELD_LEAD};
 use crate::controls::combo;
 use crate::controls::fit;
+use crate::controls::formscroll::FormScroll;
 use crate::controls::iconlist;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::treeview;
@@ -18,6 +19,25 @@ use super::{CHECK, Control, Form, RADIO_ROW};
 const EDITABLE_LEAST: &str = "000";
 
 impl Form {
+    /// For a form that is all of its window: a client cut short scrolls it by `fit`.
+    pub fn fits(mut self, fit: FormScroll) -> Form {
+        self.fit = Some(Box::new(fit));
+        self
+    }
+
+    /// For a [`Lay`](crate::controls::formscroll::Lay): item `id`, built `full` tall in a form
+    /// `size` large, gives up height down to `least`. Returns the size left.
+    pub fn give_height(
+        &mut self,
+        (id, full, least): (&str, i32, i32),
+        size: (i32, i32),
+        room: (i32, i32),
+    ) -> (i32, i32) {
+        let cut = crate::room::give(size.1 - room.1, full, least);
+        self.cut_height(id, full, cut);
+        (size.0, size.1 - cut)
+    }
+
     /// Cuts item `id`, built `full` tall, by `cut` px at 100% and moves what is under it up; a
     /// smaller cut gives them back.
     pub(crate) fn cut_height(&mut self, id: &str, full: i32, cut: i32) {
@@ -31,6 +51,9 @@ impl Form {
             } else if it.rect.y > top {
                 it.rect.y -= by;
             }
+        }
+        if let Some(b) = &mut self.band {
+            b.y -= by;
         }
     }
 

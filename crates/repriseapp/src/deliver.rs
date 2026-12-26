@@ -4,7 +4,9 @@
 use crate::clipboard::{CLIPBOARD, Clipboard, image_mime, offered_here, paste_source, text_mime};
 use crate::sizing::{bounded, sane_size, wants_size};
 use crate::windows::send_tag;
-use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
+use crate::{
+    DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, formscroll, keys,
+};
 use reprisekit::anim::CaretBlink;
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel;
 use std::time::Duration;
@@ -148,8 +150,12 @@ impl Host {
             image: o.with_mime_types(image_mime).is_some(),
         }));
         FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
-        let mut reply =
-            self.app.event(win, ev, &mut self.ctx).with_clipboard(keys::take_clipboard());
+        let mut reply = formscroll::event(&mut *self.app, win, ev, &mut self.ctx)
+            .with_clipboard(keys::take_clipboard());
+        let bar = formscroll::bar_room(&mut *self.app, win, &self.ctx);
+        if let Some(s) = self.slot_mut(win) {
+            s.bar_room = bar;
+        }
         reply.tick |= self.ctx.want_tick.take() || filedlg::ticking(&mut *self.app, win);
         if self.ctx.want_export.take() {
             self.export_main();
@@ -399,7 +405,8 @@ impl Host {
         }
         let fixed = self.app.fixed();
         let mut resized = false;
-        if let Some(size) = wants_size(&*self.app, &self.ctx, &mut self.wanted) {
+        let bar = self.bar_room(MAIN);
+        if let Some(size) = wants_size(&*self.app, &self.ctx, bar, &mut self.wanted) {
             reply.size = reply.size.or(Some(size));
             self.mark_dirty(MAIN);
         }

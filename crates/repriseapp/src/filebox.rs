@@ -53,12 +53,19 @@ pub(crate) fn parents_first(
 impl Host {
     pub(crate) fn children(&self) -> Vec<Child> {
         let mut out = self.app.children(&self.ctx);
+        for c in &mut out {
+            c.size.0 += self.bar_room(c.id);
+        }
         if let Some((owner, c)) = &self.file_box
             && self.slots.iter().any(|s| s.id == *owner)
         {
             out.push(c.clone());
         }
         parents_first(out, |w| self.parent_of(w))
+    }
+
+    pub(crate) fn bar_room(&self, win: WinId) -> i32 {
+        self.slot(win).map_or(0, |s| s.bar_room)
     }
 
     pub(crate) fn parent_of(&self, win: WinId) -> Option<WinId> {

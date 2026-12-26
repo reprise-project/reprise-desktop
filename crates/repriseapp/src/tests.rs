@@ -19,6 +19,7 @@ use crate::windows::{
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::interface::Interface;
+use reprisekit::interfaces::small_room;
 use reprisekit::raster::{Rect, Scrolled};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -538,12 +539,13 @@ fn a_fixed_window_is_asked_to_its_size_once_until_it_changes() {
     let ctx = test_ctx(Theme::default());
     let mut app = Kept { kept: (300, 200), min: None, fixed: true };
     let mut last = app.kept;
-    assert_eq!(wants_size(&app, &ctx, &mut last), None);
+    assert_eq!(wants_size(&app, &ctx, 0, &mut last), None);
     app.kept = (450, 300);
-    assert_eq!(wants_size(&app, &ctx, &mut last), Some((450, 300)));
-    assert_eq!(wants_size(&app, &ctx, &mut last), None);
+    assert_eq!(wants_size(&app, &ctx, 0, &mut last), Some((450, 300)));
+    assert_eq!(wants_size(&app, &ctx, 0, &mut last), None);
+    assert_eq!(wants_size(&app, &ctx, 16, &mut last), Some((466, 300)), "a bar down its form");
     app = Kept { kept: (500, 300), min: None, fixed: false };
-    assert_eq!(wants_size(&app, &ctx, &mut last), None, "a person sizes that window");
+    assert_eq!(wants_size(&app, &ctx, 0, &mut last), None, "a person sizes that window");
 }
 
 #[test]
@@ -1395,9 +1397,9 @@ fn a_maximize_same_bounds_or_a_later_configure_asking_the_size_the_window_left_t
 }
 
 // Settings' bounds at output scale 2 on a 1920x1080 screen.
-const CLASSIC: (i32, i32) = (952, 486);
-const BLUE: (i32, i32) = (952, 476);
-const GLASS: (i32, i32) = (944, 462);
+const CLASSIC: (i32, i32) = small_room(Interface::Classic);
+const BLUE: (i32, i32) = small_room(Interface::Blue);
+const GLASS: (i32, i32) = small_room(Interface::Glass);
 
 /// The compositor asks the remembered width and as much height as the bounds hold.
 fn settings_opened(bounds: (i32, i32)) -> Fit {

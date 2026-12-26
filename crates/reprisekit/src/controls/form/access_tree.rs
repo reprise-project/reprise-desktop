@@ -36,7 +36,10 @@ impl Form {
         text: &TextRenderer,
         px: u32,
     ) -> Option<NodeId> {
-        self.access_in(tree, parent, None, text, px)
+        match &self.fit {
+            Some(fit) => fit.access(self, tree, parent, text, px),
+            None => self.access_in(tree, parent, None, text, px),
+        }
     }
 
     /// [`Form::access`] for a scrolled form: the controls it scrolls go under the scroll view node

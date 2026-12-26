@@ -100,6 +100,7 @@ impl Form {
             arm,
             parked: _,
             start: _,
+            fit: _,
             drag: _,
             point: _,
             file_field: _,

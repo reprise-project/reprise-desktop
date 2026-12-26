@@ -267,6 +267,15 @@ pub fn overflows(
     over
 }
 
+/// What a frame leaves of the work area of a 1920x1080 screen at scale 2, logical px.
+pub const fn small_room(i: Interface) -> (i32, i32) {
+    match i {
+        Interface::Classic => (952, 486),
+        Interface::Blue => (952, 476),
+        Interface::Glass => (944, 462),
+    }
+}
+
 /// The faces the audits measure interface `i`'s text in. DejaVu Sans, Glass's last resort, cuts
 /// some labels there, so Glass leaves it out.
 pub fn faces(i: Interface) -> Vec<String> {
