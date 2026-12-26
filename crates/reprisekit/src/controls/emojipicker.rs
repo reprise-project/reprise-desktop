@@ -18,7 +18,7 @@ use crate::controls::searchfield::{self, SearchField};
 use crate::emoji::{Emoji, EmojiFont};
 use crate::flyout;
 use crate::keys::Key;
-use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, toolbar};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, item, toolbar};
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::text::{Align, TextRenderer};
@@ -579,7 +579,8 @@ pub fn draw(
         None if !m.field.text().is_empty() => {
             let r = lay.cells.scaled(s);
             let r = Rect::new(r.x + 3 * s, r.y, r.width - 3 * s, cm.text.len(17) * s);
-            text.draw(&mut c, r, &no_match(), false, cs.gray_text, Align::Left, px);
+            let ink = item::message_ink(p, cs.window_text);
+            text.draw(&mut c, r, &no_match(), false, ink, Align::Left, px);
         }
         None => {}
     }

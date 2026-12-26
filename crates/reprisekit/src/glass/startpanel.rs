@@ -295,7 +295,9 @@ fn draw_contents(
         |r: Rect, off: (i32, i32), part: Part| stepped(r, off, search::glyph_size(style, part));
     let mode = p.mode();
     let lit = p.lit();
-    let light = matches!(mode, Mode::Jump(_) | Mode::Search);
+    // High Contrast's pane is flat like the panel, so the glass button, which shows the pointer,
+    // stands on both.
+    let light = !style.high_contrast && matches!(mode, Mode::Jump(_) | Mode::Search);
     let mut d = Draw { canvas, style, arrows: &arrows, s, k };
     let size = g.px(TEXT_PX);
     let inks = style.pane_inks;
@@ -650,6 +652,7 @@ impl Draw<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::contrast::Contrast;
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::startpanel::layout::layout;
@@ -1694,7 +1697,7 @@ mod tests {
 
     #[test]
     fn an_onyx_panel_in_high_contrast_paints_its_frame_and_buttons_in_the_scheme() {
-        let hc = Settings { contrast: Some(crate::glass::contrast::Contrast::Black), ..onyx() };
+        let hc = Settings { contrast: Some(Contrast::Black), ..onyx() };
         let drawn = render_in(&hc, &onyx_sample(Mode::Home, None), None);
         let panel = drawn.l.panel;
         assert_eq!(
@@ -1717,7 +1720,6 @@ mod tests {
 
     #[test]
     fn a_lit_right_column_row_in_high_contrast_rings_at_4_5_to_1_against_the_panel() {
-        use crate::glass::contrast::Contrast;
         let place = Spot::Place(1);
         for (look, sample) in [
             (Settings::default(), sample(Mode::Home, None)),
@@ -1748,7 +1750,6 @@ mod tests {
 
     #[test]
     fn a_lit_left_column_row_in_high_contrast_rings_at_4_5_to_1_against_the_panel() {
-        use crate::glass::contrast::Contrast;
         let rows = [
             (Mode::Home, Spot::Program(3)),
             (Mode::Home, Spot::AllPrograms),
@@ -1782,6 +1783,64 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn in_high_contrast_the_panel_greys_no_line_of_text() {
+        crate::pins::fonts();
+        let scheme = Contrast::Two;
+        // It has no red in what the pane draws above the search field's white caret.
+        let grey = |d: &Drawn| {
+            let (r, field) = (d.l.pane.inset(4), d.l.rect(Spot::Search).unwrap());
+            (r.y..r.bottom().min(field.y))
+                .any(|y| (r.x..r.right()).any(|x| (d.at(x, y) >> 16) & 0xFF > 0x20))
+        };
+        let mut found = sample(Mode::Search, None);
+        found.set_results(vec![ResultGroup {
+            title: "Files (1)".into(),
+            rows: vec![ResultRow { detail: "Documents".into(), ..row("notes.txt") }],
+        }]);
+        let mut none = sample(Mode::Search, None);
+        none.set_results(Vec::new());
+        assert!(none.no_match());
+        let rows = [
+            ("a result's folder", Settings::default(), found),
+            ("no results", Settings::default(), none),
+            ("a pinned program's detail", onyx(), onyx_sample(Mode::Home, None)),
+        ];
+        let greyed: Vec<&str> = (rows.iter())
+            .filter(|(_, look, p)| {
+                let look = Settings { contrast: Some(scheme), ..*look };
+                grey(&render_in(&look, p, None))
+            })
+            .map(|&(what, ..)| what)
+            .collect();
+        assert!(greyed.is_empty(), "greyed: {greyed:?}");
+    }
+
+    #[test]
+    fn in_high_contrast_shut_down_shows_the_pointer_and_its_label_while_searching() {
+        for c in Contrast::ALL {
+            let s = Settings { contrast: Some(c), ..Settings::default() };
+            let cs = c.colors();
+            let (rest, on) =
+                (sample(Mode::Search, None), sample(Mode::Search, Some(Spot::Shutdown)));
+            let [rest, hot, held] = [(&rest, None), (&on, None), (&on, Some(Spot::Shutdown))]
+                .map(|(p, pressed)| render_in(&s, p, pressed));
+            let r = rest.l.rect(Spot::Shutdown).unwrap();
+            let count = |of: &dyn Fn(i32, i32) -> bool| {
+                (r.y..r.bottom())
+                    .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                    .filter(|&(x, y)| of(x, y))
+                    .count()
+            };
+            let lit = count(&|x, y| hot.at(x, y) != rest.at(x, y));
+            assert!(lit >= r.width as usize, "{c:?}: the pointer changes {lit} px");
+            let filled = count(&|x, y| held.at(x, y) == cs.hilight.argb());
+            assert!(filled > (r.width * r.height / 2) as usize, "{c:?}: held fills {filled} px");
+            let label = count(&|x, y| held.at(x, y) == cs.hilight_text.argb());
+            assert!(label > 20, "{c:?}: its label has {label} px");
         }
     }
 

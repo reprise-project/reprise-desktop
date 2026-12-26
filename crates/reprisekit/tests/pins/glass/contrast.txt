@@ -152,7 +152,7 @@ Glass High Contrast White ScrollArrowLeft e5cde812e2649502 c8fbe46312aad5f9
 Glass High Contrast White ScrollArrowRight c92aa94ec1e2bdf7 3a0c67233e36f24d
 Glass High Contrast White SpinUp 33465951773ede98 cd60dd002e585630
 Glass High Contrast White SpinDown d55810ce8b87dea7 699f294542bfd93b
-Glass High Contrast White ComboList 19fe018724cf8252 23ec95b0d91441d2
+Glass High Contrast White ComboList 078c5f9488d6f532 a5ca9f82f0f46932
 Glass High Contrast White ComboDrop c06cea2b17a4ad10 231f823f60024e26
 Glass High Contrast White CalcDigit f9f1264e72c54dfb 619e6f1c32c2e3aa
 Glass High Contrast White CalcOperator f9f1264e72c54dfb 10d4fe350096f5ca

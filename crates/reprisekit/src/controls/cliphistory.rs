@@ -11,6 +11,7 @@ use crate::controls::scrollbar::RowBar;
 use crate::controls::searchfield::{self, SearchField};
 use crate::flyout;
 use crate::keys::Key;
+use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
@@ -353,7 +354,8 @@ pub fn draw(
     if m.rows.is_empty() {
         let r = ll.inner.scaled(s);
         let r = Rect::new(r.x + 3 * s, r.y, r.width - 3 * s, ll.row_h * s);
-        text.draw(&mut c, r, &empty(), false, cs.gray_text, Align::Left, px);
+        let ink = item::message_ink(p, cs.window_text);
+        text.draw(&mut c, r, &empty(), false, ink, Align::Left, px);
     }
     flyout::shadowed(theme, c)
 }

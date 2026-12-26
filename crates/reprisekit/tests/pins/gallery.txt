@@ -126,7 +126,7 @@ stats-panel@1 0caf45387f740c06
 glass@1 362fc0a74115b99c
 glass-dark@1 edee07f9107b3ced
 glass-scale2@1 59a0993ee5b292bf
-glass-contrast-controls@1 f8c0461500c3b7bd
+glass-contrast-controls@1 489c39a331f78258
 show-desktop@1 487a25fa7ce0385b
 taskbar-top@1 2aa7c306126d95f8
 taskbar-edges@1 aa70ee852e9fc842

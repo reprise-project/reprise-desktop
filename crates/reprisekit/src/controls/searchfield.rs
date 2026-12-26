@@ -6,7 +6,7 @@ use crate::classic::widgets::access_edit;
 use crate::controls::form::{index_under, scroll_to_caret, visible_from};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
-use crate::look::widgets::{draw_edit, draw_edit_field};
+use crate::look::widgets::{draw_edit, draw_edit_field, item};
 use crate::pointer::{Click, Interaction};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
@@ -222,7 +222,8 @@ pub fn draw_nav(
     if sf.text().is_empty() && !focused {
         let (it, cue) = (text.italic(), sf.cue_label());
         let shown = it.ellipsize(&cue, inner.width, false, px);
-        it.draw(c, inner, &shown, false, p.cs.gray_text, Align::Left, px);
+        let ink = item::message_ink(p, p.cs.window_text);
+        it.draw(c, inner, &shown, false, ink, Align::Left, px);
     } else {
         let mut edit = sf.edit.clone();
         edit.set_cue("");
