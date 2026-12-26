@@ -1,12 +1,4 @@
 selected Light cd86e0a7b8b04310 49b8cdf9fa8bec53
-none Light 8552680fccaaf887 e455b70f033738f9
-command hot Light 855a720318c2eaf9 3054d5e90c0776e7
 folded Light a1fec0cc987b2939 1355aa1d0737e19c
-search Light 3e9dd5e5f062ba42 2813ed34adccfb3a
 cups down Light 26cb023401af69bf d08ab4c33e5e756c
-selected Dark 6a8aa196d02afcb2 4fcc66ffacbbe1bc
-none Dark 7369d44febdc933e a1203aa43b51e234
-command hot Dark 7479271f5fa3e3d8 7a5f7827e6e4c65e
-folded Dark 9b8534e5888cb480 f29bb981e25d70d7
-search Dark 5c8b38b2dfe7b086 5cae8a6d89594fbb
 cups down Dark 701457ded9a8cbeb a81dab39fd9aeea1

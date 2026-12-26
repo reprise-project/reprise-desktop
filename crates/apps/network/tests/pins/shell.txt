@@ -1,10 +1,2 @@
 selected Light 5fcbdb44cebe730a ea869aacf1ed3582
-none Light d95bd756997ad914 458d37662c18bec5
-command hot Light bfc22740857304fc 5ef03b28aeb8e2d3
 folded Light 90c5c55d164a24c8 0783b75c46291c21
-search Light 1946efbf7e440020 5bb6b644369895e1
-selected Dark baf55509dadb1d1e d863e79c27017838
-none Dark 4979dbb7e087c4ee eb263c6f248b1d6b
-command hot Dark 154e04bdbac0a796 bd5ad28b03ed4b5b
-folded Dark 34937431d33ba8aa f129a3aa23c2dccd
-search Dark b1fd233240ee87f8 07d54ac02301d492
