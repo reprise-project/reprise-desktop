@@ -617,7 +617,11 @@ pub(crate) fn report(state: &mut State, r: Report) {
             stop_cover_wait(state);
             state.power.sleep_delay = Some(fd);
         }
-        Report::Sleeping => sleeping(state),
+        Report::Sleeping => {
+            // A charger that comes and goes during the sleep is never reported.
+            state.powering.critical_waits = false;
+            sleeping(state);
+        }
         Report::Inhibitors(list) => {
             remote_elsewhere_changed(state, remote_elsewhere(&list));
             crate::sessionend::holds_changed(state, &list);

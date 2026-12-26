@@ -62,10 +62,6 @@ fn menu_rows(h: &mut Harness) -> Vec<LockPower> {
     }
 }
 
-fn scratch(name: &str) -> std::path::PathBuf {
-    crate::harness::scratch_dir(&format!("lockpower-{name}"))
-}
-
 fn message(s: &State) -> Option<String> {
     s.lock.console.as_ref()?.message()
 }
@@ -188,15 +184,15 @@ fn the_glass_locks_power_button_opens_the_menu() {
 
 #[test]
 fn a_key_on_the_open_menu_picks_its_row() {
-    let slept = scratch("key").join("slept");
     let (mut h, _daemon) = locked(|| true);
-    h.state.config.power.standby = format!("touch {}", slept.display());
     press(&mut h, Part::Power);
     menu_rows(&mut h);
     for code in [KEY_DOWN, KEY_ENTER] {
         h.tap_key(code);
     }
-    h.until("Stand By runs", |_| slept.exists());
+    h.until("Stand By's refusal, with no logind", |s| !s.dialogs.views.is_empty());
+    let title = &h.state.dialogs.views[0].dialog.title;
+    assert_eq!(*title, reprisekit::tr!("pow-act-title-stand-by"));
     assert!(!menu_open(&h.state));
 }
 
@@ -272,7 +268,7 @@ fn the_power_menu_opens_over_the_lock_and_closes_with_it() {
 
 #[test]
 fn an_autologin_user_or_an_unreadable_login_toml_keeps_restart_off() {
-    let dir = scratch("autologin");
+    let dir = crate::harness::scratch_dir("lockpower-autologin");
     let path = dir.join("login.toml");
     assert!(!autologin(&path), "no login.toml");
     std::fs::write(&path, "[login]\nshow_users = true\n").unwrap();
