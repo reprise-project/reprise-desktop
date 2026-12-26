@@ -50,9 +50,12 @@ pub(crate) struct Minter {
 
 impl Minter {
     pub(crate) fn same_program(&self, other: &Minter) -> bool {
-        self.client == other.client
-            || self.pid.is_some() && self.pid == other.pid
-            || self.app.is_some() && self.app == other.app
+        self.client == other.client || self.runs_as(other.pid, other.app.as_deref())
+    }
+
+    /// Whether process `pid`, of Flatpak app `app`, is the same program.
+    pub(crate) fn runs_as(&self, pid: Option<i32>, app: Option<&str>) -> bool {
+        self.pid.is_some() && self.pid == pid || self.app.is_some() && self.app.as_deref() == app
     }
 
     /// Whether its connection is still open.

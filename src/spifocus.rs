@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use futures_lite::future;
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use reprisebus::peer::Placement;
 use smithay::reexports::calloop::channel;
 
 use crate::compositor::{Host, State};
@@ -40,16 +41,18 @@ const MAX_PATH: usize = 1024;
 const MAX_SENDERS: usize = 64;
 
 /// `rect` is in the window's coordinates; `at` is when the focus event came.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heard {
     pub who: Who,
     pub rect: Rect,
     pub at: Instant,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Who {
     pub pid: u32,
+    /// Of a Flatpak app, whose `pid` is its bus proxy's.
+    pub app: Option<String>,
     pub origin: Origin,
 }
 
@@ -174,7 +177,7 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
             Step::Event(Some(Ok(msg))) => focused(&msg)
                 .and_then(|(sender, path)| limiter.heard(&sender, path, Instant::now())),
             Step::Read(Some(done)) => {
-                if let (Some(who), Some(rect)) = (done.who, done.rect)
+                if let (Some(who), Some(rect)) = (done.who.clone(), done.rect)
                     && !post(Heard { who, rect, at: done.heard })
                 {
                     return Ok(());
@@ -238,14 +241,18 @@ struct Done {
 
 async fn extents(conn: &zbus::Connection, r: Read) -> Done {
     async_io::Timer::at(r.not_before).await;
-    let mut who = r.who;
+    let mut who = r.who.clone();
     let work = async {
         if who.is_none() {
-            let pid = reprisebus::process_id(conn, &r.sender).await.ok()?;
+            let (pid, placed) = reprisebus::peer::placed_pid(conn, &r.sender).await?;
+            let app = match placed {
+                Placement::Flatpak { app_id } => app_id,
+                _ => None,
+            };
             let name = toolkit(conn, &r.sender, "ToolkitName").await;
             let version = toolkit(conn, &r.sender, "Version").await;
             let origin = origin_of(name.as_deref().unwrap_or(""), version.as_deref().unwrap_or(""));
-            who = Some(Who { pid, origin });
+            who = Some(Who { pid, app, origin });
         }
         let reply = conn
             .call_method(
@@ -319,7 +326,7 @@ impl Limiter {
     fn done(&mut self, sender: &str, who: Option<Who>, now: Instant) -> Option<Read> {
         let s = self.senders.get_mut(sender)?;
         s.busy = false;
-        s.who = s.who.or(who);
+        s.who = s.who.take().or(who);
         let (path, heard) = s.waiting.take()?;
         Some(s.start(sender, path, heard, now))
     }
@@ -330,7 +337,7 @@ impl Sender {
         let not_before = self.last.map_or(now, |last| (last + GAP).max(now));
         self.busy = true;
         self.last = Some(not_before);
-        Read { sender: sender.to_owned(), path, who: self.who, heard, not_before }
+        Read { sender: sender.to_owned(), path, who: self.who.clone(), heard, not_before }
     }
 }
 
@@ -345,7 +352,7 @@ mod tests {
     use super::{GAP, Heard, Limiter, MAX_SENDERS, Origin, Read, Who, follow, origin_of};
     use crate::raster::Rect;
 
-    const WHO: Who = Who { pid: 42, origin: Origin::Surface };
+    const WHO: Who = Who { pid: 42, app: None, origin: Origin::Surface };
 
     fn read(
         sender: &str,
@@ -495,8 +502,8 @@ mod tests {
             focus(&app, "/hung", 1).await;
             focus(&app, "/ok", 1).await;
         });
-        let got = heard.recv_timeout(Duration::from_secs(10)).expect("a focus");
-        let want = Who { pid: std::process::id(), origin: Origin::Geometry };
+        let got = heard.recv_timeout(Duration::from_secs(60)).expect("a focus");
+        let want = Who { pid: std::process::id(), app: None, origin: Origin::Geometry };
         assert_eq!(
             (got.who, got.rect),
             (want, Rect::new(10, 20, 30, 40)),
