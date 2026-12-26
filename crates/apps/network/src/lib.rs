@@ -45,6 +45,7 @@ use repriseapp::{
     App, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
 };
 use reprisebus::airplane::Mode;
+use reprisebus::instance::Handoff;
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use reprisekit::controls::form::{self, CANCEL};
@@ -420,24 +421,15 @@ impl NetApp {
     }
 
     /// The browser goes to the address NetworkManager checks with, and the network's portal
-    /// redirects it. `token` is the balloon click's, so the browser window may take the focus.
-    fn sign_in(&self, token: Option<String>) {
+    /// redirects it. `handoff` is the balloon click's, so the browser window may take the focus.
+    fn sign_in(&self, handoff: Handoff) {
         let uri = if self.snapshot.check_uri.is_empty() {
             FALLBACK_CHECK_URI
         } else {
             &self.snapshot.check_uri
         };
         log::info!("opening the sign-in page through {uri}");
-        let mut cmd = std::process::Command::new("xdg-open");
-        cmd.arg(uri);
-        reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
-        match cmd.spawn() {
-            // Reaped on a thread so it leaves no zombie behind.
-            Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
-            }
-            Err(e) => log::warn!("xdg-open {uri}: {e}"),
-        }
+        repriseapp::spawn_off_loop(vec!["xdg-open".into(), uri.into()], None, handoff);
     }
 
     fn tell(&mut self, title: &str, text: &str) {
@@ -916,7 +908,7 @@ impl NetApp {
                     }
                 }
                 tray::TrayMsg::SignIn => {
-                    self.sign_in(handoff.as_ref().and_then(|h| h.token.clone()));
+                    self.sign_in(handoff.clone().unwrap_or_default());
                 }
             }
             activate = shown.zip(handoff).or(activate);
