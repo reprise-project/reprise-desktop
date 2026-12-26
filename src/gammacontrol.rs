@@ -12,48 +12,31 @@ use smithay::{
             zwlr_gamma_control_manager_v1::{self, ZwlrGammaControlManagerV1},
             zwlr_gamma_control_v1::{self, ZwlrGammaControlV1},
         },
-        wayland_server::{
-            Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::ClientId,
-        },
+        wayland_server::{Client, DataInit, DisplayHandle, New, backend::ClientId},
     },
     wayland::{Dispatch2, GlobalDispatch2},
 };
 
-const VERSION: u32 = 1;
+use crate::compositor::State;
 
-pub trait GammaControlHandler {
-    fn gamma_control_state(&mut self) -> &mut GammaControlState;
-    /// Entries per channel; None when it takes no ramp.
-    fn gamma_size(&mut self, output: &Output) -> Option<u32>;
-    /// Red, green, blue, `gamma_size` each; None when the client let go. Returns whether it took.
-    fn set_gamma(&mut self, output: &Output, ramp: Option<Vec<u16>>) -> bool;
-}
+const VERSION: u32 = 1;
 
 /// One per output at most.
 pub struct GammaControlState {
     controls: Vec<(Output, ZwlrGammaControlV1)>,
 }
 
-pub struct ManagerGlobal {
-    filter: Box<dyn for<'c> Fn(&'c Client) -> bool + Send + Sync>,
-}
+struct ManagerGlobal;
 
-pub struct ManagerData;
+struct ManagerData;
 
-pub struct ControlData {
+struct ControlData {
     gamma_size: u32,
 }
 
 impl GammaControlState {
-    pub fn new<D, F>(dh: &DisplayHandle, filter: F) -> Self
-    where
-        D: GlobalDispatch<ZwlrGammaControlManagerV1, ManagerGlobal> + 'static,
-        F: for<'c> Fn(&'c Client) -> bool + Send + Sync + 'static,
-    {
-        dh.create_global::<D, ZwlrGammaControlManagerV1, _>(
-            VERSION,
-            ManagerGlobal { filter: Box::new(filter) },
-        );
+    pub fn new(dh: &DisplayHandle) -> Self {
+        dh.create_global::<State, ZwlrGammaControlManagerV1, _>(VERSION, ManagerGlobal);
         GammaControlState { controls: Vec::new() }
     }
 
@@ -85,48 +68,42 @@ impl GammaControlState {
     }
 }
 
-impl<D> GlobalDispatch2<ZwlrGammaControlManagerV1, D> for ManagerGlobal
-where
-    D: Dispatch<ZwlrGammaControlManagerV1, ManagerData> + 'static,
-{
+impl GlobalDispatch2<ZwlrGammaControlManagerV1, State> for ManagerGlobal {
     fn bind(
         &self,
-        _state: &mut D,
+        _state: &mut State,
         _dh: &DisplayHandle,
         _client: &Client,
         manager: New<ZwlrGammaControlManagerV1>,
-        data_init: &mut DataInit<'_, D>,
+        data_init: &mut DataInit<'_, State>,
     ) {
         data_init.init(manager, ManagerData);
     }
 
     fn can_view(&self, client: &Client) -> bool {
-        (self.filter)(client)
+        crate::sandbox::client_may_see(client, "zwlr_gamma_control_manager_v1")
     }
 }
 
-impl<D> Dispatch2<ZwlrGammaControlManagerV1, D> for ManagerData
-where
-    D: Dispatch<ZwlrGammaControlV1, ControlData> + GammaControlHandler + 'static,
-{
+impl Dispatch2<ZwlrGammaControlManagerV1, State> for ManagerData {
     fn request(
         &self,
-        state: &mut D,
+        state: &mut State,
         _client: &Client,
         _resource: &ZwlrGammaControlManagerV1,
         request: zwlr_gamma_control_manager_v1::Request,
         _dh: &DisplayHandle,
-        data_init: &mut DataInit<'_, D>,
+        data_init: &mut DataInit<'_, State>,
     ) {
         match request {
             zwlr_gamma_control_manager_v1::Request::GetGammaControl { id, output } => {
                 if let Some(output) = Output::from_resource(&output)
-                    && !state.gamma_control_state().held(&output)
+                    && !state.night.control.held(&output)
                     && let Some(gamma_size) = state.gamma_size(&output)
                 {
                     let control = data_init.init(id, ControlData { gamma_size });
                     control.gamma_size(gamma_size);
-                    state.gamma_control_state().controls.push((output, control));
+                    state.night.control.controls.push((output, control));
                     return;
                 }
                 data_init.init(id, ControlData { gamma_size: 0 }).failed();
@@ -161,22 +138,19 @@ fn read_ramp(fd: BorrowedFd, gamma_size: u32) -> Result<Vec<u16>, String> {
     Ok(bytes.as_chunks::<2>().0.iter().map(|&b| u16::from_ne_bytes(b)).collect())
 }
 
-impl<D> Dispatch2<ZwlrGammaControlV1, D> for ControlData
-where
-    D: GammaControlHandler + 'static,
-{
+impl Dispatch2<ZwlrGammaControlV1, State> for ControlData {
     fn request(
         &self,
-        state: &mut D,
+        state: &mut State,
         _client: &Client,
         resource: &ZwlrGammaControlV1,
         request: zwlr_gamma_control_v1::Request,
         _dh: &DisplayHandle,
-        _data_init: &mut DataInit<'_, D>,
+        _data_init: &mut DataInit<'_, State>,
     ) {
         match request {
             zwlr_gamma_control_v1::Request::SetGamma { fd } => {
-                let controls = &state.gamma_control_state().controls;
+                let controls = &state.night.control.controls;
                 let Some(output) =
                     controls.iter().find(|(_, c)| c == resource).map(|(o, _)| o.clone())
                 else {
@@ -191,7 +165,7 @@ where
                 };
                 if !took {
                     resource.failed();
-                    state.gamma_control_state().controls.retain(|(_, c)| c != resource);
+                    state.night.control.controls.retain(|(_, c)| c != resource);
                     state.set_gamma(&output, None);
                 }
             }
@@ -200,8 +174,8 @@ where
         }
     }
 
-    fn destroyed(&self, state: &mut D, _client: ClientId, resource: &ZwlrGammaControlV1) {
-        let controls = &mut state.gamma_control_state().controls;
+    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ZwlrGammaControlV1) {
+        let controls = &mut state.night.control.controls;
         let Some(i) = controls.iter().position(|(_, c)| c == resource) else {
             return;
         };

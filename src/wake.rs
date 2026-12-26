@@ -398,7 +398,6 @@ mod tests {
     use crate::mapfocus::{
         TEST_BLUETOOTH_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
     };
-    use crate::outputpower::OutputPowerHandler;
 
     const KEY_ESC: u32 = 1;
     const KEY_LEFTCTRL: u32 = 29;

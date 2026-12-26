@@ -33,7 +33,7 @@ use reprisescene::RectId;
 
 use crate::compositor::State;
 use crate::config::IdleConfig;
-use crate::outputpower::{OutputPowerHandler, OutputPowerState};
+use crate::outputpower::OutputPowerState;
 
 /// When the dim before the lock starts, in ms of idle time; 0 when there
 /// is no dim (no lock, or `lock_fade` 0). A fade longer than `lock_after`
@@ -200,10 +200,7 @@ impl IdleState {
             notified_at: None,
             notify_timer: None,
             _inhibit: IdleInhibitManagerState::new::<State>(dh),
-            output_power: OutputPowerState::new::<State, _>(
-                dh,
-                crate::sandbox::filter("zwlr_output_power_manager_v1"),
-            ),
+            output_power: OutputPowerState::new(dh),
             timer: None,
             inhibitors: HashMap::new(),
             inhibitors_changed: false,
@@ -924,16 +921,9 @@ impl IdleInhibitHandler for State {
     }
 }
 
-impl OutputPowerHandler for State {
-    fn output_power_state(&mut self) -> &mut OutputPowerState {
-        &mut self.idle.output_power
-    }
-
-    fn output_power(&mut self, output: &Output) -> Option<bool> {
-        crate::backend::output_power(self, output)
-    }
-
-    fn set_output_power(&mut self, output: &Output, on: bool) {
+impl State {
+    /// A client of the output power protocol switches `output`.
+    pub(crate) fn set_output_power(&mut self, output: &Output, on: bool) {
         let was = crate::backend::output_power(self, output);
         // Recorded first: switching it off can end a wait and re-arm the prompts.
         if !on && was == Some(true) {
