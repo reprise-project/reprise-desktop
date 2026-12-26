@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form::Screen;
 
 fn pick_row(a: &mut SettingsApp, i: usize) {
     let page = &mut a.sheet.pages[Page::Background.index()];
@@ -666,7 +667,6 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
 /// Classic has no picture of its own.
 #[test]
 fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
-    use reprisekit::controls::form::Screen;
     let path = tmp("look-external").join("config.toml");
     let look = |i: &str| std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n"));
     look("glass").unwrap();
@@ -692,4 +692,31 @@ fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
     look("glass").unwrap();
     a.config_changed();
     assert!(shows_picture(&mut a), "Glass's picture again");
+}
+
+#[test]
+fn a_picture_that_does_not_answer_blanks_the_monitor_and_holds_up_no_other() {
+    let mut a = opened(tmp("hung-picture").join("config.toml"));
+    let shows_picture = |a: &mut SettingsApp| {
+        let page = &mut a.sheet.pages[Page::Background.index()];
+        let monitor = page.item_mut(backgroundpage::MONITOR).map(|i| &i.control);
+        matches!(monitor, Some(form::Control::Monitor(Screen::Picture(_))))
+    };
+    a.want.wallpaper = "reprise:ridges/dusk".into();
+    a.show_monitor();
+    settle(&mut a);
+    assert!(shows_picture(&mut a));
+    let (_share, answer) = std::sync::mpsc::channel();
+    a.want.wallpaper = "/share/hung.png".into();
+    a.decoding = Some((a.want.wallpaper.clone(), answer));
+    a.preview_asked = Some(std::time::Instant::now());
+    a.show_monitor();
+    a.wake();
+    assert!(shows_picture(&mut a), "the old one stays for a moment");
+    a.preview_asked = Some(std::time::Instant::now() - crate::backgroundhost::PREVIEW_WAIT);
+    a.wake();
+    assert!(!shows_picture(&mut a));
+    a.want.wallpaper = "reprise:tarn/blue".into();
+    a.show_monitor();
+    assert_eq!(settle(&mut a).as_deref(), Some("reprise:tarn/blue"));
 }

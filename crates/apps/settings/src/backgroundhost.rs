@@ -12,6 +12,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+/// Before the monitor goes blank while its picture is read. Tests wait as long as it takes.
+pub(crate) const PREVIEW_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::WAIT };
 
 impl SettingsApp {
     /// Every connected one, while two or more are.
@@ -244,14 +249,28 @@ impl SettingsApp {
         let bg = self.bg_preview().into_owned();
         let file = backgroundpage::monitor_file(&bg, self.listed(), self.live_slide());
         let spread = backgroundpage::spread(&self.want, &self.bg_target(), &self.bg_monitors());
+        let pending =
+            (self.listing.is_some() || self.decoding.is_some()) && !self.preview_overdue();
         backgroundpage::show(
             &mut self.sheet.pages[Page::Background.index()],
             &bg,
             &file,
             self.picture.as_ref(),
             spread.as_ref(),
-            self.listing.is_some() || self.decoding.is_some(),
+            pending,
         );
+    }
+
+    /// Whether the preview has waited longer than [`PREVIEW_WAIT`], as for a share that hangs.
+    pub(crate) fn preview_overdue(&self) -> bool {
+        self.preview_asked.is_some_and(|at| at.elapsed() >= PREVIEW_WAIT)
+    }
+
+    fn preview_asks(&mut self) {
+        self.preview_asked = Some(Instant::now());
+        if let Some(waker) = &self.waker {
+            waker.wake_after(PREVIEW_WAIT);
+        }
     }
 
     fn listed(&self) -> &[PathBuf] {
@@ -308,6 +327,7 @@ impl SettingsApp {
         }
         let dir = folder.clone();
         self.listing = Some((folder, self.spawn(move || reprisefs::pictures::in_folder(&dir))));
+        self.preview_asks();
     }
 
     /// The Picture / Slideshow combo moved: a slideshow starts on [`backgroundpage::slideshow_start`] (else Pictures), and Picture keeps the folder it leaves for the next switch.
@@ -410,8 +430,8 @@ impl SettingsApp {
         self.show_monitor();
     }
 
-    /// One decode at a time: its end calls this again. A slideshow folder is listed first. Nothing
-    /// before the page first opens.
+    /// One decode at a time, unless it is overdue: its end calls this again. A slideshow folder is
+    /// listed first. Nothing before the page first opens.
     pub(crate) fn want_preview(&mut self) {
         if self.wallpaper_icons.is_none() {
             return;
@@ -420,9 +440,12 @@ impl SettingsApp {
         let want =
             backgroundpage::monitor_file(&self.bg_preview(), self.listed(), self.live_slide());
         let shown = self.picture.as_ref().map(|p| p.path.as_str());
-        if backgroundpage::needs_decode(&want, shown, self.decoding.is_some()) {
+        let busy = (self.decoding.as_ref())
+            .is_some_and(|(asked, _)| *asked == want || !self.preview_overdue());
+        if backgroundpage::needs_decode(&want, shown, busy) {
             let file = want.clone();
             self.decoding = Some((want, self.spawn(move || backgroundpage::decode(&file))));
+            self.preview_asks();
         }
     }
 }

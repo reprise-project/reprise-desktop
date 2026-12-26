@@ -208,6 +208,9 @@ impl SettingsApp {
             self.picture = Some(picture);
             self.show_monitor();
             changed = true;
+        } else if self.preview_overdue() && (self.listing.is_some() || self.decoding.is_some()) {
+            self.show_monitor();
+            changed = true;
         }
         // A reload or an opened page may have rebuilt the Screen Capture page.
         self.show_capture();

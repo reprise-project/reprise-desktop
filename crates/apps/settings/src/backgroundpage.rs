@@ -855,8 +855,8 @@ pub fn decode(want: &str) -> Picture {
     Picture { path: want.to_string(), canvas, source_w }
 }
 
-/// While a folder is listed or a picture decoded (`pending`), a picture already shown stays, so a
-/// pick goes from one picture straight to the next.
+/// While a folder is listed or a picture decoded (`pending`, for a moment only), a picture already
+/// shown stays, so a pick goes from one picture straight to the next.
 pub fn show(
     form: &mut Form,
     s: &Settings,
