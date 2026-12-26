@@ -2244,6 +2244,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             Reply { redraw_all: woke.redraw_all || printed, ..woke }
         }
         Event::Handoff(handoff) => ex.launch(handoff, ctx),
+        Event::StartFailed { title, text } => ex.message_box(&title, text, ctx),
         Event::Blink => {
             // The carets of the Address and Search fields and of a rename box are the only
             // things in the window that blink.

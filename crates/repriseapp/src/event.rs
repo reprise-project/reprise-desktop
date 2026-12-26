@@ -320,8 +320,8 @@ pub enum Event {
     /// ([`HeadRequests::configure_on_trial`](crate::heads::HeadRequests::configure_on_trial)) is
     /// over, on `MAIN`. A refused trial is not told: its configuration fails.
     TrialEnded(heads::TrialEnd),
-    /// A [`Reply::spawn`](crate::Reply::spawn) with a `spawn_dir` did not start, on the window
-    /// whose reply asked for it (`MAIN` once it has closed): the error box's title and text.
+    /// A [`Reply::spawn`](crate::Reply::spawn) did not start, on the window whose reply asked for
+    /// it (`MAIN` once it has closed): the error box's title and text.
     StartFailed {
         title: String,
         text: String,

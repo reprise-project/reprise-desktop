@@ -29,13 +29,14 @@ mod urls;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::keys::{form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
-use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
+use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Poster, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::ScrollHit;
 use reprisekit::controls::doctabs::Tabs;
@@ -159,6 +160,9 @@ impl Pane {
     }
 }
 
+/// A file link that did not open: the window, and its error box's title and text.
+type Unopened = (WinId, String, String);
+
 struct Terminal {
     settings: Settings,
     cmd: Option<Vec<OsString>>,
@@ -210,8 +214,9 @@ struct Terminal {
     primary: Option<String>,
     /// The look in its dark mode, which a dark console's scrollbar draws in; tests put their own in.
     dark_theme: fn() -> Option<Theme>,
-    /// File links clicked open, each waiting for the token its reply asked for.
-    files: std::collections::VecDeque<PathBuf>,
+    /// File links clicked open and their windows, each waiting for the token its reply asked for.
+    files: std::collections::VecDeque<(WinId, PathBuf)>,
+    unopened: (Poster<Unopened>, Receiver<Unopened>),
     /// What failed where no box can go up, told after the next event.
     tells: Vec<String>,
 }
@@ -369,6 +374,7 @@ impl Terminal {
             primary: None,
             dark_theme: repriseapp::dark_theme,
             files: Default::default(),
+            unopened: Poster::channel(repriseapp::waker()),
             tells: Vec::new(),
         }
     }
@@ -939,6 +945,11 @@ impl Terminal {
             }
             if shown || !reaped.is_empty() || self.w.chrome.dirty {
                 reply.redraw_wins.push(id);
+            }
+        }
+        while let Ok((win, title, text)) = self.unopened.1.try_recv() {
+            if self.enter(win) {
+                reply = reply.and(self.tell(title, text));
             }
         }
         reply

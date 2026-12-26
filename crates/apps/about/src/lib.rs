@@ -151,6 +151,10 @@ impl AboutBox {
                 self.tell(saved);
                 Reply::redraw_all()
             }
+            Event::StartFailed { text, .. } => {
+                self.tell(Err(text));
+                Reply::redraw_all()
+            }
             Event::CloseRequest => Reply::quit(),
             ev => match form_input(self.form(ctx), &ev, ctx) {
                 Some(e) => self.answer(e, ctx),

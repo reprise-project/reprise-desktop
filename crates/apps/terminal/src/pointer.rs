@@ -575,7 +575,7 @@ impl Terminal {
                 Reply { spawn: vec![vec!["xdg-open".into(), uri.into()]], ..Reply::none() }
             }
             links::Target::File(path) => {
-                self.files.push_back(path);
+                self.files.push_back((self.cur, path));
                 Reply { handoffs: 1, ..Reply::none() }
             }
         }
@@ -583,13 +583,16 @@ impl Terminal {
 
     /// On a thread: [`links::opening`] reads the file, the MIME globs and the application folders.
     pub(crate) fn open_file(&mut self, handoff: Handoff) -> Reply {
-        if let Some(path) = self.files.pop_front() {
+        if let Some((win, path)) = self.files.pop_front() {
+            let unopened = self.unopened.0.clone();
             let terminal = repriseconf::current().terminal.clone();
             std::thread::spawn(move || {
                 let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
                 let globs = reprisefs::apps::mime_globs();
                 let open = links::opening(&path, &globs, &apps, &terminal);
-                repriseapp::spawn_opening(&open, &handoff);
+                repriseapp::spawn_opening(open, handoff, move |title, text| {
+                    unopened.post((win, title, text));
+                });
             });
         }
         Reply::none()

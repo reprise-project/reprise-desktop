@@ -34,8 +34,8 @@ use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, dialog_key, sheet_dialog_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Caption, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply,
-    WinId,
+    App, BTN_LEFT, BTN_RIGHT, Caption, Child, Ctx, DropForm, Event, PointerInput, Poster, Reader,
+    Reply, WinId,
 };
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
@@ -71,6 +71,9 @@ enum Ask {
     Properties(String),
 }
 
+/// A received file that did not open: the error box's title and text.
+type Unopened = (String, String);
+
 struct BtApp {
     tray: Option<reprisetray::TrayHandle>,
     msgs: Option<Receiver<reprisetray::Raised>>,
@@ -85,6 +88,7 @@ struct BtApp {
     asking: Asks<Ask>,
     menu: Option<Popup<devices::Outcome>>,
     error: NoticeBox,
+    unopened: (Poster<Unopened>, Receiver<Unopened>),
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
     /// Received files by their balloon's tag, for its Open and Show in Folder.
@@ -128,6 +132,7 @@ impl BtApp {
             asking: Asks::default(),
             menu: None,
             error: NoticeBox::default(),
+            unopened: Poster::channel(repriseapp::waker()),
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
@@ -403,6 +408,10 @@ impl BtApp {
         if let Some(s) = latest {
             self.snapshot_in(s);
         }
+        while let Ok((title, text)) = self.unopened.1.try_recv() {
+            any = true;
+            self.not_run(&title, text);
+        }
         let mut activate = None;
         while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(msg) = tray::translate(raw, &self.snapshot) else {
@@ -438,8 +447,7 @@ impl BtApp {
                         };
                         match open {
                             receive::Open::Now(open) => {
-                                let handoff = handoff.clone().unwrap_or_default();
-                                repriseapp::spawn_opening(&open, &handoff);
+                                self.open_received(open, handoff.clone().unwrap_or_default());
                             }
                             receive::Open::Ask(open) => {
                                 self.ask_run(&path, open);
@@ -1086,7 +1094,7 @@ impl BtApp {
     }
 
     /// Runs the file only while it is still the one its box showed.
-    fn run_received(&mut self, handoff: &Handoff) -> Reply {
+    fn run_received(&mut self, handoff: Handoff) -> Reply {
         let Some(received) = self.running.pop_front() else {
             return Reply::none();
         };
@@ -1095,13 +1103,23 @@ impl BtApp {
             let name = received.path.file_name().unwrap_or_default();
             let name = name.to_string_lossy();
             let text = reprisefs::program::run_failed_text(&name, &e);
-            let title = reprisefs::program::ask_title();
-            let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-            self.error.show(&title, text, icon);
+            self.not_run(&reprisefs::program::ask_title(), text);
             return Reply::redraw_all();
         }
-        repriseapp::spawn_opening(&received.open, handoff);
+        self.open_received(received.open, handoff);
         Reply::none()
+    }
+
+    fn open_received(&self, open: Opening, handoff: Handoff) {
+        let unopened = self.unopened.0.clone();
+        repriseapp::spawn_opening(open, handoff, move |title, text| {
+            unopened.post((title, text));
+        });
+    }
+
+    fn not_run(&mut self, title: &str, text: String) {
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        self.error.show(title, text, icon);
     }
 }
 
@@ -1160,7 +1178,7 @@ impl App for BtApp {
             self.withdraw_orphans();
             return reply;
         }
-        if let Event::Handoff(handoff) = &ev {
+        if let Event::Handoff(handoff) = ev {
             return self.run_received(handoff);
         }
         let reply = match win {
@@ -2192,6 +2210,20 @@ mod tests {
         let mut ctx = test_ctx();
         let mut a = app();
         let open = Opening { argv: vec!["touch".into(), ran.clone().into()], app: None, dir: None };
+        let handoff = || Event::Handoff(Handoff::default());
+        let gone = Opening { argv: vec!["/nonexistent/viewer".into()], ..open.clone() };
+        a.running.push_back(Received {
+            path: path.clone(),
+            question: Question::new(&path, Asked::Typed),
+            open: gone,
+        });
+        a.event(repriseapp::MAIN, handoff(), &mut ctx);
+        reprisebus::testbus::until("the box says that it did not start", || {
+            a.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+            a.error.shown().is_some_and(|b| b.fields.text.contains("Cannot run viewer"))
+        });
+        a.error = NoticeBox::default();
+
         let pick_run = |a: &mut BtApp, ctx: &mut Ctx| {
             a.ask_run(&path, open.clone());
             let win = a.run.win().expect("its window");
@@ -2215,7 +2247,6 @@ mod tests {
         // Past the change time's granularity.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&path, "MZ swapped").unwrap();
-        let handoff = || Event::Handoff(Handoff::default());
         a.event(repriseapp::MAIN, handoff(), &mut ctx);
         let refused = a.error.shown().expect("the box says so");
         assert!(refused.fields.text.contains("setup.exe"));
