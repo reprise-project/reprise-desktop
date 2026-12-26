@@ -211,6 +211,14 @@ restore = false   # keep
     }
 
     #[test]
+    fn a_list_inside_a_rule_that_did_not_change_keeps_its_comments() {
+        let text = FILE.replace("[800, 600]", "[ # as wide as\n  800, # my old screen\n  600,\n]");
+        let mut rules = read(&text.parse().unwrap());
+        rules[0].sticky = Some(true);
+        assert_eq!(saved(&text, &rules), text.replace("  600,\n]\n", "  600,\n]\nsticky = true\n"));
+    }
+
+    #[test]
     fn moved_rules_take_their_comments_and_the_head_stays_on_top() {
         let mut rules = read(&FILE.parse().unwrap());
         rules.swap(0, 1);

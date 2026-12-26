@@ -449,29 +449,25 @@ fn entry_prefix(t: &dyn TableLike, name: &str) -> String {
 }
 
 fn prepend_entry_prefix(t: &mut dyn TableLike, name: &str, prefix: &str) {
-    let join = |old: String| {
-        let old =
-            if prefix.ends_with("\n\n") { old.trim_start_matches('\n').to_string() } else { old };
-        format!("{prefix}{old}")
-    };
     match t.get_mut(name) {
-        Some(Item::Table(tb)) => {
-            let new = join(prefix_of(tb.decor()));
-            tb.decor_mut().set_prefix(new);
-        }
+        Some(Item::Table(tb)) => prepend(tb.decor_mut(), prefix),
         Some(Item::ArrayOfTables(a)) => {
             if let Some(tb) = a.get_mut(0) {
-                let new = join(prefix_of(tb.decor()));
-                tb.decor_mut().set_prefix(new);
+                prepend(tb.decor_mut(), prefix);
             }
         }
         _ => {
             if let Some(mut k) = t.key_mut(name) {
-                let new = join(prefix_of(k.leaf_decor()));
-                k.leaf_decor_mut().set_prefix(new);
+                prepend(k.leaf_decor_mut(), prefix);
             }
         }
     }
+}
+
+fn prepend(d: &mut Decor, prefix: &str) {
+    let old = prefix_of(d);
+    let old = if prefix.ends_with("\n\n") { old.trim_start_matches('\n') } else { &old };
+    d.set_prefix(format!("{prefix}{old}"));
 }
 
 fn carry_past_table(doc: &mut DocumentMut, table: &str, prefix: &str) {

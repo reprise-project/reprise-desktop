@@ -8,8 +8,9 @@ use repriseapp::heads::{Head, Transform};
 use repriseconf::config::{Config, OutputConfig, VrrPolicy};
 use repriseconf::displays::{Layouts, Monitor, monitor_ids, outputs_fingerprint};
 use repriseconf::hz_string;
-use repriseconf::outputs::{check_outputs, entries, entry_mut, outputs_mut};
+use repriseconf::outputs::{OUTPUTS, check_outputs, entries, entry_mut, outputs_mut};
 use repriseconf::projection::Home;
+use repriseconf::startmenu::remove_entries;
 
 use crate::model::OutputWallpaper;
 use reprisekit::tr;
@@ -98,6 +99,12 @@ pub fn write_wallpapers(
         });
         let outputs = outputs_mut(doc).expect("an entry of outputs");
         let table = outputs.get_mut(at).expect("found above");
+        let goes = |k: &str| keys.iter().any(|(n, v, was)| *n == k && v != was && v.is_empty());
+        let sets = keys.iter().any(|(_, v, was)| v != was && !v.is_empty());
+        if !sets && table.iter().all(|(k, _)| k == "name" || goes(k)) {
+            remove_entries(doc, &OUTPUTS, |i, _| i == at);
+            continue;
+        }
         for (k, v, was) in keys {
             if v == was {
                 continue;
@@ -107,9 +114,6 @@ pub fn write_wallpapers(
             } else {
                 table[k] = value(v.as_str());
             }
-        }
-        if table.iter().all(|(k, _)| k == "name") {
-            outputs.remove(at);
         }
     }
     Ok(())

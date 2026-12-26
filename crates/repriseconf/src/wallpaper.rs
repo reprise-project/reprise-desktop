@@ -1,12 +1,13 @@
 //! Set as Desktop Background, as Image Viewer, Paint and Explorer's item menu run it.
 
-use crate::outputs::{check_outputs, entry_mut, outputs_mut};
+use crate::outputs::{OUTPUTS, check_outputs, entry_mut, outputs_mut};
+use crate::startmenu::remove_entries;
 use crate::{Key, key};
 use reprisefs::deadline::Gate;
 use reprisekit::tr;
 use reprisekit::wallpaper::Position;
 use std::path::Path;
-use toml_edit::{DocumentMut, Item, value};
+use toml_edit::{DocumentMut, Item, Table, value};
 
 pub const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
@@ -132,21 +133,15 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
         let Some(outputs) = outputs_mut(doc) else {
             return Ok(());
         };
-        let mut emptied = Vec::new();
-        for (i, t) in outputs.iter_mut().enumerate() {
-            let Some(name) = t.get("name").and_then(Item::as_str) else {
-                continue;
-            };
-            if names.iter().any(|n| n == name)
-                && t.remove("wallpaper").is_some()
-                && t.iter().all(|(k, _)| k == "name")
-            {
-                emptied.push(i);
-            }
+        let own = |t: &Table| {
+            let name = t.get("name").and_then(Item::as_str);
+            name.is_some_and(|name| names.iter().any(|n| n == name)) && t.contains_key("wallpaper")
+        };
+        let bare = |t: &Table| t.iter().all(|(k, _)| k == "name" || k == "wallpaper");
+        for t in outputs.iter_mut().filter(|t| own(t) && !bare(t)) {
+            t.remove("wallpaper");
         }
-        for i in emptied.into_iter().rev() {
-            outputs.remove(i);
-        }
+        remove_entries(doc, &OUTPUTS, |_, t| own(t));
     }
     Ok(())
 }
@@ -275,6 +270,32 @@ mod tests {
             text,
             "[wallpaper]\nimage = \"/p/cat.png\"\n\n# the dock\n[[outputs]]\nname = \"DP-2\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/tv.png\"\n"
         );
+    }
+
+    #[test]
+    fn a_screens_entry_that_goes_leaves_every_comment_in_the_file() {
+        let all = |names: &[&str]| Screens::All(names.iter().map(|n| n.to_string()).collect());
+        let text =
+            "[wallpaper]\nimage = \"/p/cat.png\"\n\n# [[outputs]]\n# scale = 1.5\n\n# the end\n";
+        let one = pointed(text, &Screens::One("DP-1".into()));
+        assert!(one.contains("# the end\n\n[[outputs]]\nname = \"DP-1\"\n"), "{one}");
+        assert_eq!(pointed(&one, &all(&["DP-1"])), text);
+        let entry = |name: &str| {
+            format!(
+                "\n# above {name}\n[[outputs]]\n# in {name}\nname = \"{name}\"\n# its own\nwallpaper = \"/a.png\"\n"
+            )
+        };
+        let text = format!(
+            "[wallpaper]\nimage = \"/p/cat.png\"\n{}{}\n[idle]\nlock_after = 60\n",
+            entry("DP-1"),
+            entry("DP-2")
+        );
+        let first = "\n# above DP-1\n# in DP-1\n# its own\n";
+        assert_eq!(pointed(&text, &all(&["DP-1"])), text.replace(&entry("DP-1"), first));
+        let second = first.replace("DP-1", "DP-2");
+        assert_eq!(pointed(&text, &all(&["DP-2"])), text.replace(&entry("DP-2"), &second));
+        let none = text.replace(&entry("DP-1"), first).replace(&entry("DP-2"), &second);
+        assert_eq!(pointed(&text, &all(&["DP-1", "DP-2"])), none);
     }
 
     #[test]

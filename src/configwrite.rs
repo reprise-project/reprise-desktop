@@ -162,15 +162,10 @@ pub fn set_open_here(
     if !listed && rule.is_none() {
         return Ok(text.to_string());
     }
-    if let Some(rules) = doc.get_mut(key.name).and_then(Item::as_array_of_tables_mut) {
-        rules.retain(|t| {
-            !(t.get("from_menu").and_then(Item::as_bool) == Some(true)
-                && t.get("app_id").and_then(Item::as_str) == Some(app_id))
-        });
-        if rules.is_empty() && rule.is_none() {
-            doc.remove(key.name);
-        }
-    }
+    repriseconf::startmenu::remove_entries(&mut doc, &key, |_, t| {
+        t.get("from_menu").and_then(Item::as_bool) == Some(true)
+            && t.get("app_id").and_then(Item::as_str) == Some(app_id)
+    });
     if let Some(r) = rule.cloned() {
         let pair = |(a, b): (i32, i32)| [i64::from(a), i64::from(b)];
         let rule = repriseconf::config::file::FileWindowRule {
@@ -381,6 +376,8 @@ mod tests {
         let out = set_open_here(empty, "foot", Some(&mine(10, false))).unwrap();
         let head = "# mine\n# { app_id = \"foot\" },\n[[window_rules]]\napp_id = \"foot\"\n";
         assert!(out.starts_with(head), "{out}");
+        let off = set_open_here(&out, "foot", None).unwrap();
+        assert_eq!(off, "# mine\n# { app_id = \"foot\" },\n");
     }
 
     #[test]
