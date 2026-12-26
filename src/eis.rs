@@ -781,13 +781,13 @@ impl State {
             return;
         };
         if c.kind != Kind::Sender {
-            log::debug!("eis: receiver sent {r:?}");
+            log::debug!("a receiver sent input");
             return;
         }
         let source = c.source();
         // The lock let go of what apps held as it engaged (`app_input_release_held`).
         if source == InputSource::App && self.app_input_locked() {
-            log::debug!("eis: an app's {r:?} dropped under the lock");
+            log::debug!("an app's input dropped under the lock");
             return;
         }
         self.with_session(source, Some(AppSession::Eis(id)), |s| {
@@ -876,7 +876,7 @@ impl State {
                     return;
                 };
                 if !track(&mut c.pressed_keys, KEYS, k.key, pressed) {
-                    log::debug!("eis: ignoring keycode {}", k.key);
+                    log::debug!("ignoring a key");
                     return;
                 }
                 self.handle_key(evdev_key(k.key), pressed, time);
@@ -904,7 +904,7 @@ impl State {
         let point = xkb::keysym_to_utf32(sym.into());
         match char::from_u32(point).filter(|c| !c.is_control()) {
             Some(c) => self.eis_type_text(c.encode_utf8(&mut [0; 4])),
-            None => log::debug!("eis: no text for keysym {sym:#x}"),
+            None => log::debug!("no text for a keysym"),
         }
     }
 
@@ -949,7 +949,7 @@ impl State {
             KeyRoute::Greeter => crate::greeterview::type_text(self, text),
             route => match crate::imefield::field_editor(&route) {
                 Some(editor) => self.field_edits(editor, vec![EditKey::Insert(text.into())]),
-                None => log::debug!("eis: text dropped on {route:?}"),
+                None => log::debug!("text dropped, no field takes it"),
             },
         }
         // Asked once typed: typing gives a client its withheld keyboard back.
@@ -1803,6 +1803,34 @@ mod tests {
         assert_eq!(h.state.pointer_location(), before, "the pointer stays");
         assert_eq!(c.side.buttons, [], "no click reaches the lock");
         assert_eq!(c.side.keys, [], "no key reaches the lock");
+    }
+
+    #[test]
+    fn what_an_app_types_under_the_lock_stays_out_of_the_debug_log() {
+        const CODE: u32 = 247;
+        const SYM: u32 = 0x0101_f511;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let (_lock, _surface) = h.map_lock_surface(&mut c);
+        let (peer, keyboard) = sender_keyboard(&mut h);
+        let keys = h.state.keys_create(Some(String::new()));
+        let before = reprisebus::testbus::logged().len();
+        log::set_max_level(log::LevelFilter::Debug);
+        h.state.keys_key(keys, CODE, true);
+        h.state.keys_keysym(keys, SYM, true);
+        send_key(&mut h, &peer, &keyboard, CODE, true);
+        send_keysym(&mut h, &peer, &keyboard, SYM);
+        log::set_max_level(log::LevelFilter::Info);
+        let logged = reprisebus::testbus::logged().split_off(before);
+        let dropped: Vec<_> =
+            logged.iter().filter(|l| l.contains("dropped under the lock")).collect();
+        assert!(dropped.len() >= 4, "each is logged: {dropped:?}");
+        for typed in [CODE, SYM] {
+            let shown = [typed.to_string(), format!("{typed:#x}")];
+            let told = dropped.iter().find(|l| shown.iter().any(|s| l.contains(s)));
+            assert_eq!(told, None);
+        }
     }
 
     fn send_key(

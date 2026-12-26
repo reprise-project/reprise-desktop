@@ -126,14 +126,14 @@ impl State {
 
     pub fn keys_key(&mut self, id: KeysId, code: u32, pressed: bool) {
         if pressed && self.keys_locked_out(id) {
-            log::debug!("keys: keycode {code} dropped under the lock");
+            log::debug!("keys: a key dropped under the lock");
             return;
         }
         let Some(k) = self.inputproto.keys.get_mut(id) else {
             return;
         };
         if !track(&mut k.held, KEYS, code, pressed) {
-            log::debug!("keys: ignoring keycode {code}");
+            log::debug!("keys: ignoring a key");
             return;
         }
         let source = k.source();
@@ -142,7 +142,7 @@ impl State {
 
     pub fn keys_keysym(&mut self, id: KeysId, sym: u32, pressed: bool) {
         if pressed && self.keys_locked_out(id) {
-            log::debug!("keys: keysym {sym:#x} dropped under the lock");
+            log::debug!("keys: a key dropped under the lock");
             return;
         }
         let Some(k) = self.inputproto.keys.get_mut(id) else {
@@ -155,7 +155,7 @@ impl State {
             (true, Some(i)) => k.syms[i].1,
             (true, None) => {
                 let Some((code, _)) = self.key_for_sym(sym, self.held_mods()) else {
-                    log::debug!("keys: no key gives keysym {sym:#x}");
+                    log::debug!("keys: no key gives a keysym");
                     return;
                 };
                 code
@@ -256,8 +256,8 @@ impl State {
                     let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
                     for (axis, steps) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
                         if steps != 0 {
-                            frame =
-                                frame.value(axis, f64::from(steps) * 15.0).v120(axis, steps * 120);
+                            let v120 = steps.saturating_mul(120);
+                            frame = frame.value(axis, f64::from(steps) * 15.0).v120(axis, v120);
                         }
                     }
                     if frame.axis != (0.0, 0.0) {
@@ -386,6 +386,20 @@ mod tests {
         assert_eq!(h.state.pointer_location(), at(1823.0, 0.0), "kept on the output");
         h.state.keys_pointer(keys, to("NONE-1", 10.0, 10.0));
         assert_eq!(h.state.pointer_location(), at(1823.0, 0.0), "no such output");
+    }
+
+    #[test]
+    fn a_wheel_turned_without_end_steps_down_to_the_last_desktop() {
+        const CTRL: u32 = 29;
+        const SUPER: u32 = 125;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let keys = h.state.keys_create(Some(String::new()));
+        for code in [CTRL, SUPER] {
+            h.state.keys_key(keys, code, true);
+        }
+        h.state.keys_pointer(keys, Pointer::Wheel(0, i32::MAX));
+        assert_eq!(h.state.desktops.current, h.state.desktops.count - 1);
     }
 
     #[test]
