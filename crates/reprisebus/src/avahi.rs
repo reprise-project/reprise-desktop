@@ -246,11 +246,8 @@ async fn resolve(server: &Proxy<'_>, key: &Key, aproto: i32) -> Option<Service> 
 
 /// For one resolve on a [`with_system_bus`] connection.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
-/// The most resolves of one [`browse_on`] or [`follow`] that hold a place ([`Places`]).
+/// The most resolves of one [`browse_on`] or [`follow`] in flight.
 const MOST: usize = 64;
-/// How long a resolve of [`follow`]'s holds its place while others wait: with [`KEPT`] silent
-/// services the last is asked after 3.5 s.
-const HOLD: Duration = Duration::from_millis(500);
 /// The most services one [`browse_on`] or [`follow`] keeps. A name counts once per type.
 const KEPT: usize = 512;
 /// How long [`follow`] waits for every browser's first answer before [`Change::Listed`].
@@ -281,13 +278,8 @@ pub fn with_system_bus<T: Default>(
     found
 }
 
-/// The services of `types` avahi-daemon finds over `proto` ([`UNSPEC`] or [`IPV4`]), each
-/// resolved once however many interfaces and protocols announce it, at most [`KEPT`] (a name
-/// counts once per type), in the order they are announced; empty without avahi-daemon. Browsing
-/// stops at each browser's first answer or a quarter of the time to `deadline` before it;
-/// resolving at `deadline`, with what resolved by then. A resolve holds one of [`MOST`] places for
-/// an even share of the time left, so each service is asked before `deadline` however many are
-/// silent.
+/// Each service once, in the order announced, with what resolved by `deadline`; browsing takes at
+/// most three quarters of the time. Empty without avahi-daemon.
 pub async fn browse_on(
     conn: &Connection,
     types: &[&str],
@@ -346,34 +338,20 @@ pub async fn browse_on(
         return Vec::new();
     };
     let mut pending = FuturesUnordered::new();
-    let mut places = Places::default();
     loop {
-        let now = Instant::now();
-        while places.free(now)
-            && pending.len() < KEPT
+        while pending.len() < MOST
             && let Some((key, ticket)) = seen.start()
         {
-            let rounds = (seen.unasked() + 1).div_ceil(MOST) as u32;
-            let share = deadline.saturating_duration_since(now) / rounds;
-            places.hold(ticket, now + share);
             pending.push(resolve_for(&server, key, ticket, proto));
         }
-        if pending.is_empty() {
+        let Some(Some((key, ticket, r))) = by(deadline, pending.next()).await else {
             break;
-        }
-        let freed = places.freed(&seen).unwrap_or(deadline);
-        match by(freed.min(deadline), pending.next()).await {
-            Some(Some((key, ticket, r))) => {
-                places.leave(ticket);
-                match r {
-                    Some(s) => {
-                        seen.resolved(&key, ticket, &s);
-                    }
-                    None => seen.failed(&key, ticket),
-                }
+        };
+        match r {
+            Some(s) => {
+                seen.resolved(&key, ticket, &s);
             }
-            _ if Instant::now() >= deadline => break,
-            _ => {}
+            None => seen.failed(&key, ticket),
         }
     }
     if !pending.is_empty() {
@@ -404,8 +382,7 @@ pub enum Change {
 }
 
 /// Follows the browsers [`start`] made, `paths`, until `conn` closes, resolving the services in
-/// the order they are announced while it reads their signals. A resolve holds one of [`MOST`]
-/// places, for [`HOLD`] while others wait.
+/// the order they are announced, at most [`MOST`] at once, while it reads their signals.
 pub fn follow(
     conn: &Connection,
     signals: MessageStream,
@@ -431,24 +408,18 @@ async fn follow_on(
     enum Step {
         Signal(Option<zbus::Result<Message>>),
         Resolved(Key, u64, Option<Service>),
-        Freed,
         Waited,
     }
     let mut seen = Seen::default();
     let mut pending = FuturesUnordered::new();
-    let mut places = Places::default();
     let mut done: HashSet<String> = HashSet::new();
     let mut listed = false;
     loop {
-        let now = Instant::now();
-        while places.free(now)
-            && pending.len() < KEPT
+        while pending.len() < MOST
             && let Some((key, ticket)) = seen.start()
         {
-            places.hold(ticket, now + HOLD);
             pending.push(resolve_for(server, key, ticket, UNSPEC));
         }
-        let freed = places.freed(&seen);
         // Finished resolves come first: a flood of signals cannot hold them back.
         let step = async {
             match pending.next().await {
@@ -458,13 +429,6 @@ async fn follow_on(
         }
         .or(async { Step::Signal(signals.next().await) })
         .or(async {
-            match freed {
-                Some(at) => async_io::Timer::at(at).await,
-                None => std::future::pending().await,
-            };
-            Step::Freed
-        })
-        .or(async {
             if listed {
                 std::future::pending::<()>().await;
             }
@@ -472,9 +436,6 @@ async fn follow_on(
             Step::Waited
         })
         .await;
-        if let Step::Resolved(_, ticket, _) = &step {
-            places.leave(*ticket);
-        }
         let msg = match step {
             Step::Resolved(key, ticket, Some(s)) => {
                 for key in seen.resolved(&key, ticket, &s) {
@@ -486,7 +447,6 @@ async fn follow_on(
                 seen.failed(&key, ticket);
                 continue;
             }
-            Step::Freed => continue,
             Step::Waited => {
                 listed = true;
                 change(Change::Listed);
@@ -536,34 +496,6 @@ type Id = (String, String, String);
 
 fn id(key: &Key) -> Id {
     (key.2.clone(), key.3.clone(), key.4.clone())
-}
-
-/// The resolves that hold one of the [`MOST`] places, by ticket, and until when. One past its
-/// time stays in flight and its answer still counts, but another may start: silent services
-/// cannot keep the others from being asked. [`KEPT`] bounds the resolves in flight.
-#[derive(Debug, Default)]
-struct Places {
-    held: BTreeMap<u64, Instant>,
-}
-
-impl Places {
-    fn free(&mut self, now: Instant) -> bool {
-        self.held.retain(|_, until| *until > now);
-        self.held.len() < MOST
-    }
-
-    fn hold(&mut self, ticket: u64, until: Instant) {
-        self.held.insert(ticket, until);
-    }
-
-    fn leave(&mut self, ticket: u64) {
-        self.held.remove(&ticket);
-    }
-
-    /// When the next place is free at the latest; `None` when no service of `seen` waits for one.
-    fn freed(&self, seen: &Seen) -> Option<Instant> {
-        self.held.values().min().copied().filter(|_| seen.unasked() > 0)
-    }
 }
 
 /// One service: the interfaces and protocols that announce it, its place in the line of those to
@@ -639,11 +571,6 @@ impl Seen {
         self.tickets += 1;
         a.resolving = Some(self.tickets);
         Some((a.keys[0].clone(), self.tickets))
-    }
-
-    /// How many services wait to be resolved.
-    fn unasked(&self) -> usize {
-        self.all.values().filter(|a| a.waits()).count()
     }
 
     /// The service, while it waits for the resolve `ticket`.
@@ -870,50 +797,7 @@ mod tests {
         let names: Vec<String> = (0..100).map(|i| format!("P{i:02}")).collect();
         let (found, most) = browsed(names.clone(), AMPLE);
         assert_eq!(found, names);
-        assert!(most <= MOST, "{most} resolves were out at once, none of them silent");
-    }
-
-    /// `silent` names that never resolve, then `last`.
-    fn silent_then(silent: usize, last: &str) -> Vec<String> {
-        let silent = (0..silent).map(|i| format!("Slow {i:03}"));
-        silent.chain([last.to_string()]).collect()
-    }
-
-    #[test]
-    fn a_name_behind_more_silent_ones_than_resolve_at_once_is_found_in_time() {
-        for last in ["Able", "Zed"] {
-            // Were the silent ones held for RESOLVE_TIMEOUT, the last is asked after 9 s.
-            let (found, _) = browsed(silent_then(200, last), Duration::from_secs(8));
-            assert_eq!(found, [last]);
-        }
-    }
-
-    #[test]
-    fn a_followed_name_waits_for_no_silent_one_to_time_out() {
-        for last in ["Able", "Zed"] {
-            let bus = crate::testbus::bus();
-            let (_avahi, me) = zbus::block_on(async {
-                let avahi = crate::testbus::connect(&bus.1).await;
-                let spoofer = crate::testbus::connect(&bus.1).await;
-                let fake = FakeAvahi::new(spoofer, silent_then(200, last));
-                crate::testbus::serve(&avahi, "/", fake).await;
-                avahi.request_name(DEST).await.unwrap();
-                (avahi, crate::testbus::connect(&bus.1).await)
-            });
-            let (tx, found) = std::sync::mpsc::channel();
-            let conn = me.clone();
-            std::thread::spawn(move || {
-                let (signals, paths) = start(&conn, &IPP_TYPES).expect("the fake browses");
-                follow(&conn, signals, &paths, |c| {
-                    if let Change::Found(_, s) = c {
-                        let _ = tx.send(s.name);
-                    }
-                });
-            });
-            let got = found.recv_timeout(crate::testbus::REPLY * 3 / 4);
-            assert_eq!(got.as_deref(), Ok(last));
-            let _ = zbus::block_on(me.close());
-        }
+        assert!(most <= MOST, "{most} resolves were out at once");
     }
 
     fn names(seen: &Seen) -> Vec<&str> {
