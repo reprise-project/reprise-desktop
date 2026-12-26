@@ -295,7 +295,7 @@ impl Viewer {
     pub(crate) fn side_release(&mut self) -> bool {
         let held = self.side_drag.take().is_some()
             | self.outline_thumb.release()
-            | self.outline.bars.release_bar();
+            | self.outline.bars.clear();
         self.thumbs.release() | held
     }
 

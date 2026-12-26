@@ -308,8 +308,9 @@ impl ImageView {
         self.bars.release_bar()
     }
 
+    /// As [`ImageView::release`]: the pointer left with nothing held.
     pub fn leave(&mut self) -> bool {
-        self.bars.leave()
+        self.release() | self.bars.leave()
     }
 
     pub fn dragging(&self) -> bool {

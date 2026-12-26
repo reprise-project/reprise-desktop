@@ -1896,6 +1896,13 @@ fn a_wide_page_and_long_bookmarks_scroll_sideways() {
     let from = v.outline.left;
     assert!(pointer(&mut v, PointerInput::Motion { x: bar.right(), y }, &mut ctx).redraw);
     assert!(v.outline.left > from, "a drag of the thumb");
+    let (x, button, mods) = (bar.right() - 3, repriseapp::BTN_LEFT, Mods::default());
+    for end in [PointerInput::Release { x, y, button, mods }, PointerInput::Leave] {
+        pointer(&mut v, PointerInput::Press { x, y, button, time: 0, mods }, &mut ctx);
+        assert!(v.outline_thumb.ticking());
+        pointer(&mut v, end, &mut ctx);
+        assert!(!v.outline_thumb.ticking() && v.outline.bars.lit().is_none(), "{end:?}");
+    }
 }
 
 #[test]

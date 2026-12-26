@@ -846,4 +846,8 @@ fn a_held_scroll_arrow_goes_on_until_the_release() {
     let (button, mods) = (BTN_LEFT, Mods::default());
     n.event(win, Event::Pointer(PointerInput::Release { x, y, button, mods }), &mut ctx);
     assert!(!n.event(win, Event::Tick, &mut ctx).tick);
+    assert_eq!(n.note(win).unwrap().view.bars.lit(), None);
+    n.event(win, press(x, y, BTN_LEFT), &mut ctx);
+    n.event(win, Event::Pointer(PointerInput::Leave), &mut ctx);
+    assert!(!n.event(win, Event::Tick, &mut ctx).tick);
 }

@@ -1048,6 +1048,9 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
     assert_eq!(np.view.top, 2, "a held arrow goes on");
     np.pointer(release, &ctx);
     assert!(!np.main_event(Event::Tick, &mut ctx).tick);
+    np.pointer(press(sb.x + 8, sb.bottom() - 3), &ctx);
+    np.pointer(PointerInput::Leave, &ctx);
+    assert!(!np.main_event(Event::Tick, &mut ctx).tick);
     np.view.top = 0;
     np.pointer(press(sb.x + 8, sb.bottom() - 20), &ctx);
     assert_eq!(np.view.top, el.rows, "the track below the thumb: a page");
