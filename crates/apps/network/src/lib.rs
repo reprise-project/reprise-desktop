@@ -515,7 +515,7 @@ impl NetApp {
             tr!("network-delete-text", name = v.name.as_str()),
             Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
-        .yes_no(0);
+        .yes_no(1);
         self.notices.ask(b, Notice::Delete(v.uuid.clone()));
         Reply::redraw_all()
     }
@@ -2171,8 +2171,8 @@ mod tests {
         let icon = |app: &NetApp| app.notices.up().and_then(|(b, _)| b.fields.icon.clone());
         assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)));
         let (_, win) = shown(&app).unwrap();
-        app.event(win, Event::CloseRequest, &mut ctx);
-        assert!(next_cmd(&sent).is_err(), "closing the question deletes nothing");
+        app.event(win, enter(), &mut ctx);
+        assert!(next_cmd(&sent).is_err(), "Enter on the question deletes nothing");
         assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
         assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
     }
@@ -2185,7 +2185,8 @@ mod tests {
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
         let (_, win) = shown(&app).unwrap();
-        app.event(win, enter(), &mut ctx);
+        let y = KeyInput::pressed(u32::from('y'), Some("y"), Mods::default());
+        app.event(win, Event::Key(y), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(nm::Cmd::DeleteVpn("uuid-a".into())));
         let (_, win) = shown(&app).expect("the notice is up after the answer");
         app.event(win, enter(), &mut ctx);
