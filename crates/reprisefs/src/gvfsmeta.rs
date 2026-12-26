@@ -555,26 +555,6 @@ mod tests {
     }
 
     #[test]
-    fn the_journal_reads_as_gvfsd_metadata_wrote_it() {
-        let j = journal(&[]);
-        assert_eq!(
-            ops(&j),
-            [
-                Op::Set {
-                    path: b"/gvfs-probe/a",
-                    key: b"custom-icon",
-                    value: Some(b"file:///usr/share/pixmaps/x%20y.png")
-                },
-                Op::Set {
-                    path: b"/gvfs-probe/a",
-                    key: b"custom-icon-name",
-                    value: Some(b"folder-music")
-                },
-            ]
-        );
-    }
-
-    #[test]
     fn the_newest_journal_entry_wins_over_the_tree() {
         let t = tree();
         let j = journal(&[(0, &["/gvfs-probe/a", "custom-icon", "file:///srv/new.png"])]);

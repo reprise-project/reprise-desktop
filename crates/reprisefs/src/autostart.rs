@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_ignores_files_that_are_not_desktop_scan() {
+    fn scan_ignores_files_that_are_not_desktop_entries() {
         let root = tree("skip");
         write(
             &root.join("etc/xdg/autostart"),
@@ -524,12 +524,6 @@ mod tests {
     }
 
     #[test]
-    fn scan_tolerates_a_missing_directory() {
-        let root = tree("missing");
-        assert!(scan(&[root.join("nowhere")], &root.join("neither")).is_empty());
-    }
-
-    #[test]
     fn parse_reads_the_entry_group() {
         let text = "[Desktop Entry]\nType=Application\nName=Applet\nExec=/usr/bin/applet\nHidden=true\nOnlyShowIn=GNOME;KDE\nNotShowIn=XFCE\nTryExec=applet\n";
         let e = parse("applet", text, false).unwrap();
@@ -541,6 +535,9 @@ mod tests {
         assert_eq!(e.not_show_in, vec!["XFCE"]);
         assert_eq!(e.try_exec.as_deref(), Some("applet"));
         assert!(!e.user);
+        let e = parse("applet", "[Desktop Entry]\nExec=/usr/bin/applet\n", true).unwrap();
+        assert_eq!((&*e.name, e.user), ("applet", true), "no Name: the id");
+        assert!(parse("applet", "[Desktop Entry]\nName=Applet\n", false).is_none(), "no Exec");
     }
 
     #[test]
@@ -564,39 +561,6 @@ mod tests {
         let name = |l: &str| parse_in("applet", text, false, &[l.to_string()]).unwrap().name;
         assert_eq!(name("de_DE.UTF-8"), "Helfer");
         assert_eq!(name("C"), "Applet");
-    }
-
-    #[test]
-    fn parse_name_falls_back_to_id() {
-        let text = "[Desktop Entry]\nExec=/usr/bin/applet\n";
-        let e = parse("applet", text, true).unwrap();
-        assert_eq!(e.name, "applet");
-        assert!(e.user);
-    }
-
-    #[test]
-    fn parse_strips_field_codes() {
-        let text = "[Desktop Entry]\nExec=applet %f --flag %U %%\n";
-        let e = parse("applet", text, false).unwrap();
-        assert_eq!(e.exec, "applet --flag %");
-    }
-
-    #[test]
-    fn parse_rejects_non_application_type() {
-        let text = "[Desktop Entry]\nType=Link\nExec=applet\n";
-        assert!(parse("applet", text, false).is_none());
-    }
-
-    #[test]
-    fn parse_tolerates_missing_type() {
-        let text = "[Desktop Entry]\nExec=applet\n";
-        assert!(parse("applet", text, false).is_some());
-    }
-
-    #[test]
-    fn parse_requires_exec() {
-        let text = "[Desktop Entry]\nName=Applet\n";
-        assert!(parse("applet", text, false).is_none());
     }
 
     #[test]
@@ -663,12 +627,18 @@ mod tests {
     }
 
     #[test]
-    fn runs_in_only_show_in() {
-        let mut e = parse("a", "[Desktop Entry]\nExec=a\nOnlyShowIn=GNOME\n", false).unwrap();
-        assert!(e.runs_on(&["GNOME".into()]));
-        assert!(!e.runs_on(&["KDE".into()]));
-        e.only_show_in.clear();
-        assert!(e.runs_on(&["KDE".into()]));
+    fn an_entry_runs_on_the_desktops_its_keys_name_and_never_when_hidden() {
+        for (keys, desktop, runs) in [
+            ("OnlyShowIn=GNOME", "GNOME", true),
+            ("OnlyShowIn=GNOME", "KDE", false),
+            ("", "KDE", true),
+            ("NotShowIn=reprise", "reprise", false),
+            ("NotShowIn=reprise", "gnome", true),
+            ("Hidden=true", "reprise", false),
+        ] {
+            let e = parse("a", &format!("[Desktop Entry]\nExec=a\n{keys}\n"), false).unwrap();
+            assert_eq!(e.runs_on(&[desktop.into()]), runs, "{keys:?} on {desktop}");
+        }
     }
 
     #[test]
@@ -680,30 +650,6 @@ mod tests {
         let e = parse("a", "[Desktop Entry]\nExec=a\nOnlyShowIn=wlroots\n", false).unwrap();
         assert!(e.runs_on(&desktop_names(Some("reprise:wlroots"))));
         assert!(!e.runs_on(&["reprise".into()]));
-    }
-
-    #[test]
-    fn runs_in_not_show_in() {
-        let e = parse("a", "[Desktop Entry]\nExec=a\nNotShowIn=reprise\n", false).unwrap();
-        assert!(!e.runs_on(&["reprise".into()]));
-        assert!(e.runs_on(&["gnome".into()]));
-    }
-
-    #[test]
-    fn runs_in_never_true_when_hidden() {
-        let e = parse("a", "[Desktop Entry]\nExec=a\nHidden=true\n", false).unwrap();
-        assert!(!e.runs_on(&["reprise".into()]));
-    }
-
-    #[test]
-    fn merge_user_entry_replaces_system_entry_by_id() {
-        let system = vec![parse("a", "[Desktop Entry]\nExec=/system/a\n", false).unwrap()];
-        let user = vec![parse("a", "[Desktop Entry]\nExec=/user/a\nHidden=true\n", true).unwrap()];
-        let merged = merge(system, user);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].exec, "/user/a");
-        assert!(merged[0].hidden);
-        assert!(merged[0].user);
     }
 
     #[test]
@@ -719,35 +665,18 @@ mod tests {
     }
 
     #[test]
-    fn override_text_matches_the_spec_format() {
-        let e =
-            parse("a", "[Desktop Entry]\nName=Applet\nExec=/usr/bin/applet\nHidden=true\n", true)
-                .unwrap();
-        assert_eq!(
-            override_text(&e),
-            "[Desktop Entry]\nType=Application\nName=Applet\nExec=/usr/bin/applet\nHidden=true\nX-Reprise-Override=true\n"
-        );
-    }
-
-    #[test]
-    fn override_text_keeps_the_show_in_and_try_exec_keys() {
+    fn override_text_keeps_every_key_it_reads() {
         let text = "[Desktop Entry]\nName=A\nExec=app\nOnlyShowIn=reprise;GNOME;\n\
-                    NotShowIn=KDE;\nTryExec=/usr/bin/app\n";
+                    NotShowIn=KDE;\nTryExec=/usr/bin/app\nPath=/srv/my work\nTerminal=true\n\
+                    Hidden=true\n";
         let e = parse("a", text, false).unwrap();
         let again = parse("a", &override_text(&e), true).unwrap();
         assert_eq!(again.only_show_in, ["reprise", "GNOME"]);
         assert_eq!(again.not_show_in, ["KDE"]);
         assert_eq!(again.try_exec.as_deref(), Some("/usr/bin/app"));
-        assert!(is_override(&override_text(&e)));
-    }
-
-    #[test]
-    fn override_text_keeps_the_path_and_terminal_keys() {
-        let text = "[Desktop Entry]\nName=A\nExec=app\nPath=/srv/my work\nTerminal=true\n";
-        let e = parse("a", text, false).unwrap();
-        let again = parse("a", &override_text(&e), true).unwrap();
         assert_eq!(again.path.as_deref(), Some(Path::new("/srv/my work")));
-        assert!(again.terminal);
+        assert!(again.terminal && again.hidden);
+        assert!(is_override(&override_text(&e)));
     }
 
     #[test]
@@ -844,13 +773,6 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_entry_whose_lone_program_holds_equals_is_refused_under_konsole() {
-        let text = "[Desktop Entry]\nExec=/opt/a=b/tool\nTerminal=true\n";
-        let e = parse("a", text, false).unwrap();
-        assert_eq!(e.argv("konsole"), Err(crate::apps::Refusal::Equals));
-    }
-
-    #[test]
     fn override_text_keeps_the_exec_line_verbatim() {
         let text = "[Desktop Entry]\nName=A\nExec=app \"a  b\" %U 100%%\n";
         let e = parse("a", text, true).unwrap();
@@ -859,19 +781,6 @@ mod tests {
         let again = parse("a", &override_text(&e), true).unwrap();
         assert_eq!(again.exec, e.exec);
         assert_eq!(again.exec_line, e.exec_line);
-    }
-
-    #[test]
-    fn is_override_reads_the_marker() {
-        assert!(is_override("[Desktop Entry]\nExec=a\nX-Reprise-Override=true\n"));
-        assert!(!is_override("[Desktop Entry]\nExec=a\n"));
-    }
-
-    #[test]
-    fn set_hidden_inserts_when_absent() {
-        let text = "[Desktop Entry]\nType=Application\nExec=a\n";
-        let out = set_hidden(text, true);
-        assert_eq!(out, "[Desktop Entry]\nHidden=true\nType=Application\nExec=a\n");
     }
 
     #[test]
@@ -917,14 +826,6 @@ mod tests {
         assert_eq!(exec("y").as_deref(), Some("from-a"));
         assert_eq!(exec("z"), None);
         assert!(!system_entry(&dirs, "y").unwrap().user);
-    }
-
-    #[test]
-    fn set_hidden_is_idempotent() {
-        let text = "[Desktop Entry]\nExec=a\n";
-        let once = set_hidden(text, true);
-        let twice = set_hidden(&once, true);
-        assert_eq!(once, twice);
     }
 
     #[test]

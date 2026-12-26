@@ -290,6 +290,7 @@ fn pairs(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn tree() -> MimeTree {
         MimeTree::parse(
@@ -424,15 +425,13 @@ mod tests {
 
     #[test]
     fn the_database_folders_are_read() {
-        let d = std::env::temp_dir().join(format!("reprisefs-mimetree-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("aliases"), "image/x-foo image/foo\n").unwrap();
-        std::fs::write(d.join("subclasses"), "image/foo application/xml\n").unwrap();
-        std::fs::write(d.join("generic-icons"), "image/foo:x-office-drawing\n").unwrap();
-        let t = MimeTree::load_from(&[d.clone(), d.join("missing")]);
+        let d = tempfile::tempdir().unwrap();
+        d.file("aliases", "image/x-foo image/foo\n");
+        d.file("subclasses", "image/foo application/xml\n");
+        d.file("generic-icons", "image/foo:x-office-drawing\n");
+        let t = MimeTree::load_from(&[d.path().into(), d.path().join("missing")]);
         assert!(t.is_a("image/x-foo", "application/xml"));
         assert_eq!(t.generic_icon("image/x-foo"), Some("x-office-drawing"));
-        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

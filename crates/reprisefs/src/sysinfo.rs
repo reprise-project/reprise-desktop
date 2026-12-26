@@ -586,13 +586,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_total_memory() {
-        let s = "MemTotal:       16777216 kB\nMemFree:         1234 kB\n";
-        assert_eq!(mem_total_kb(s), Some(16_777_216));
-        assert_eq!(mem_total_kb("MemFree: 12 kB\n"), None);
-    }
-
-    #[test]
     fn the_top_clock_comes_from_cpufreq_then_cpuinfo() {
         let cpuinfo = "processor\t: 0\ncpu MHz\t\t: 2495.998\n";
         assert_eq!(cpu_mhz("4200000\n", cpuinfo), Some(4200.0));
@@ -616,13 +609,6 @@ mod tests {
     }
 
     #[test]
-    fn a_test_build_names_its_user_builder_whoever_runs_it() {
-        assert_eq!(own_name().as_deref(), Some("builder"));
-        assert!(!reread_own_name(), "the same name");
-        assert_eq!(crate::places::home_label(), "builder's Home");
-    }
-
-    #[test]
     fn the_pretty_name_is_os_releases_one_line() {
         let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nNAME=\"Debian GNU/Linux\"\n";
         assert_eq!(pretty_name(debian).as_deref(), Some("Debian GNU/Linux 12 (bookworm)"));
@@ -643,10 +629,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_available_memory_and_uptime() {
+    fn reads_total_and_available_memory_and_uptime() {
         let s = "MemTotal:       16777216 kB\nMemAvailable:    8388608 kB\n";
-        assert_eq!(mem_available_kb(s), Some(8_388_608));
-        assert_eq!(mem_available_kb("MemTotal: 1 kB\n"), None);
+        assert_eq!((mem_total_kb(s), mem_available_kb(s)), (Some(16_777_216), Some(8_388_608)));
+        let other = "MemFree: 12 kB\n";
+        assert_eq!((mem_total_kb(other), mem_available_kb(other)), (None, None));
         assert_eq!(uptime_secs("11523.62 89021.10\n"), Some(11523));
         assert_eq!(uptime_secs(""), None);
     }

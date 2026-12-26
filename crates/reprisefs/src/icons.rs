@@ -309,19 +309,19 @@ mod tests {
 
     #[test]
     fn pick_icon_walks_the_chain_past_what_the_theme_lacks() {
-        let has = |n: &str| n == "gnome-mime-text-plain";
-        assert_eq!(pick_icon(Some("text/plain"), &has), "gnome-mime-text-plain");
-        let has = |n: &str| n == "text-x-generic";
-        assert_eq!(pick_icon(Some("text/plain"), &has), "text-x-generic");
-        let has = |_: &str| true;
-        assert_eq!(pick_icon(Some("text/plain"), &has), "text-plain");
-    }
-
-    #[test]
-    fn pick_icon_falls_back_to_the_generic_when_the_theme_has_nothing() {
-        let none = |_: &str| false;
-        assert_eq!(pick_icon(Some("image/png"), &none), "image-x-generic");
-        assert_eq!(pick_icon(None, &none), "text-x-generic");
+        type Has = fn(&str) -> bool;
+        let (all, none): (Has, Has) = (|_| true, |_| false);
+        let gnome: Has = |n| n == "gnome-mime-text-plain";
+        let generic: Has = |n| n == "text-x-generic";
+        for (mime, has, icon, what) in [
+            (Some("text/plain"), all, "text-plain", "every icon"),
+            (Some("text/plain"), gnome, "gnome-mime-text-plain", "the old name alone"),
+            (Some("text/plain"), generic, "text-x-generic", "the generic one alone"),
+            (Some("image/png"), none, "image-x-generic", "no icon"),
+            (None, none, "text-x-generic", "no type and no icon"),
+        ] {
+            assert_eq!(pick_icon(mime, &has), icon, "{what}");
+        }
     }
 
     fn item(is_dir: bool, drive: Option<DriveKind>, mime: Option<&str>) -> Item {
@@ -370,64 +370,22 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_wears_its_own_icon() {
+    fn a_folder_wears_its_own_icon_but_a_drive_and_a_mount_point_never_do() {
         let dir = tempfile::tempdir().unwrap();
-        let it = Item {
-            name: "Tunes".into(),
-            path: dir.path().to_path_buf(),
-            is_dir: true,
-            ..Item::default()
-        };
+        let folder = Item { path: dir.path().to_path_buf(), ..item(true, None, None) };
         let has = |n: &str| n == "folder-music";
-        crate::meta::set_folder_icon(dir.path(), Some("folder-music")).unwrap();
-        assert_eq!(icon_of(&it, &[], &has), "folder-music");
-        crate::meta::set_folder_icon(dir.path(), Some("/art/cover.png")).unwrap();
-        assert_eq!(icon_of(&it, &[], &has), "/art/cover.png");
-        crate::meta::set_folder_icon(dir.path(), Some("no-such-icon")).unwrap();
-        assert_eq!(icon_of(&it, &[], &has), "folder");
-    }
-
-    #[test]
-    fn a_drive_wears_its_drive_icon_whatever_its_top_holds() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::meta::set_folder_icon(dir.path(), Some("folder-music")).unwrap();
-        let it = Item {
-            name: "STICK".into(),
-            path: dir.path().to_path_buf(),
-            is_dir: true,
-            drive: Some(DriveKind::Removable),
-            ..Item::default()
-        };
-        let has = |n: &str| n == "folder-music";
-        assert_eq!(icon_of(&it, &[], &has), DriveKind::Removable.icon());
-    }
-
-    #[test]
-    fn a_mount_point_wears_the_folder_icon_whatever_its_top_holds() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::meta::set_folder_icon(dir.path(), Some("folder-music")).unwrap();
-        let it = Item {
-            name: "remote".into(),
-            path: dir.path().to_path_buf(),
-            is_dir: true,
-            mount_root: true,
-            ..Item::default()
-        };
-        assert_eq!(own_look(&it).0, None, "a mount point's .directory is not read");
-        let has = |n: &str| n == "folder-music";
-        assert_eq!(icon_of(&it, &[], &has), "folder");
-    }
-
-    #[test]
-    fn a_file_falls_past_the_names_the_theme_lacks() {
-        let it = Item {
-            name: "notes.txt".into(),
-            path: PathBuf::from("/tmp/notes.txt"),
-            mime: Some("text/plain".into()),
-            kind: "TXT File".into(),
-            ..Item::default()
-        };
-        let themed = |n: &str| n != "text-plain";
-        assert_eq!(icon_of(&it, &[], &themed), "gnome-mime-text-plain");
+        for (set, icon) in [
+            ("/art/cover.png", "/art/cover.png"),
+            ("no-such-icon", "folder"),
+            ("folder-music", "folder-music"),
+        ] {
+            crate::meta::set_folder_icon(dir.path(), Some(set)).unwrap();
+            assert_eq!(icon_of(&folder, &[], &has), icon, "{set}");
+        }
+        let drive = Item { drive: Some(DriveKind::Removable), ..folder.clone() };
+        assert_eq!(icon_of(&drive, &[], &has), DriveKind::Removable.icon());
+        let mount_point = Item { mount_root: true, ..folder };
+        assert_eq!(own_look(&mount_point).0, None, "a mount point's .directory is not read");
+        assert_eq!(icon_of(&mount_point, &[], &has), "folder");
     }
 }

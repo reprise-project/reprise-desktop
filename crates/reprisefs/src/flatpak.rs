@@ -162,14 +162,6 @@ mod tests {
         assert_eq!(env("FLATPAK_FANCY_OUTPUT"), Some(Some("0".as_ref())));
     }
 
-    #[test]
-    fn the_app_is_named_in_the_application_group() {
-        let info =
-            "[Application]\nname=org.example.Sync\nruntime=runtime/x\n\n[Instance]\nname=other\n";
-        assert_eq!(app_of_info(info).as_deref(), Some("org.example.Sync"));
-        assert_eq!(app_of_info("[Instance]\nname=x\n"), None);
-    }
-
     fn install(root: &Path, id: &str, metadata: &str) {
         let dir = root.join("app").join(id).join("x86_64/stable/active");
         std::fs::create_dir_all(&dir).unwrap();

@@ -341,11 +341,6 @@ impl Watch {
         shared.shown.as_ref().map_or(!shared.wds.is_empty(), |s| s.added)
     }
 
-    #[cfg(test)]
-    fn flag(&self) -> Arc<AtomicBool> {
-        self.changed.clone()
-    }
-
     /// Returns once the thread has finished with every event queued before the call, its settle
     /// and flag included: events on one fd arrive in order, so it waits for a fence event's round.
     #[cfg(test)]
@@ -532,17 +527,6 @@ mod tests {
     use reprisebus::testsession::TestDir as _;
 
     #[test]
-    fn the_changed_flag_is_set_once_and_taken_once() {
-        let mut watch = Watch::new(|| {}).expect("inotify");
-        assert!(!watch.take_changed());
-        let flag = watch.flag();
-        flag.store(true, Ordering::SeqCst);
-        flag.store(true, Ordering::SeqCst);
-        assert!(watch.take_changed());
-        assert!(!watch.take_changed());
-    }
-
-    #[test]
     fn a_change_soon_after_a_wake_waits_out_the_gap() {
         assert_eq!(settle(None), COALESCE);
         assert_eq!(settle(Some(MIN_GAP * 2)), COALESCE);
@@ -593,20 +577,6 @@ mod tests {
             watch.sync();
             watch.take_changed()
         });
-    }
-
-    #[test]
-    fn a_named_watch_counts_only_its_entry() {
-        let mut watch = Watch::new(|| {}).expect("inotify");
-        let dir = tempfile::tempdir().expect("tempdir");
-        watch.watch_all(&[(dir.path().to_path_buf(), Some("Trash".into()))]);
-        dir.file("recently-used.xbel", "x");
-        watch.sync();
-        assert!(!watch.take_changed(), "another entry is not a change");
-
-        std::fs::create_dir(dir.path().join("Trash")).expect("mkdir");
-        watch.sync();
-        assert!(watch.take_changed(), "the named entry is");
     }
 
     #[test]

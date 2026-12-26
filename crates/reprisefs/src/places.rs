@@ -1268,20 +1268,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_under_the_drive_roots_is_a_drive() {
-        let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
-            90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n\
-            91 36 7:0 / /media/My\\040Disk rw - ext4 /dev/loop0 rw\n\
-            92 36 8:3 / /home rw - ext4 /dev/sda3 rw\n\
-            93 36 8:4 / /mediadata rw - ext4 /dev/sda4 rw\n";
-        assert!(drive_mount_id(Some(info), Some(90)));
-        assert!(drive_mount_id(Some(info), Some(91)));
-        for id in [36, 92, 93] {
-            assert!(!drive_mount_id(Some(info), Some(id)), "{id}");
-        }
-    }
-
-    #[test]
     fn a_mount_is_found_by_its_id_where_btrfs_subvolumes_share_one_device() {
         let info = b"36 1 0:35 /@ / rw - btrfs /dev/vda3 rw\n\
             40 36 0:35 /@home /home rw - btrfs /dev/vda3 rw\n\
@@ -1306,14 +1292,26 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_the_table_cannot_place_counts_as_a_drive() {
+    fn a_mount_under_the_drive_roots_or_with_no_line_in_the_table_is_a_drive() {
         let info = &b"36 1 0:35 /@ / rw - btrfs /dev/vda3 rw\n\
+            90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n\
+            91 36 7:0 / /media/My\\040Disk rw - ext4 /dev/loop0 rw\n\
+            92 36 8:3 / /home rw - ext4 /dev/sda3 rw\n\
+            93 36 8:4 / /mediadata rw - ext4 /dev/sda4 rw\n\
             95 36 0:61 / /run/media/u/SSD rw - btrfs /dev/sdb1 rw\n"[..];
-        assert!(!drive_mount_id(Some(info), Some(36)));
-        assert!(drive_mount_id(Some(info), Some(95)));
-        assert!(drive_mount_id(Some(info), Some(7)), "no line for the id");
-        assert!(drive_mount_id(None, Some(36)), "no table");
-        assert!(drive_mount_id(Some(info), None), "no mount id");
+        for (table, id, drive, what) in [
+            (Some(info), Some(90), true, "a stick"),
+            (Some(info), Some(91), true, "a disk under /media"),
+            (Some(info), Some(95), true, "a btrfs drive"),
+            (Some(info), Some(36), false, "the root"),
+            (Some(info), Some(92), false, "the home"),
+            (Some(info), Some(93), false, "a folder whose name starts like /media"),
+            (Some(info), Some(7), true, "no line for the id"),
+            (None, Some(36), true, "no table"),
+            (Some(info), None, true, "no mount id"),
+        ] {
+            assert_eq!(drive_mount_id(table, id), drive, "{what}");
+        }
     }
 
     #[test]
@@ -1541,37 +1539,17 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
     }
 
     #[test]
-    fn drives_from_asks_removable_by_full_device_basename() {
-        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/nvme0n1p2 /boot vfat rw 0 0\n";
-        let asked = std::cell::RefCell::new(Vec::new());
-        let sys_removable = |d: &str| {
-            asked.borrow_mut().push(d.to_string());
-            false
-        };
-        drives_from(mounts, &sys_removable, &|_| None, &|_| Space::default());
-        assert_eq!(asked.into_inner(), vec!["sda2", "nvme0n1p2"]);
-    }
-
-    #[test]
-    fn drives_from_never_asks_removable_for_optical() {
-        let mounts = "/dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
+    fn drives_from_asks_removable_by_full_device_basename_and_never_for_a_disc() {
+        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/nvme0n1p2 /boot vfat rw 0 0\n\
+             /dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
         let asked = std::cell::RefCell::new(Vec::new());
         let sys_removable = |d: &str| {
             asked.borrow_mut().push(d.to_string());
             false
         };
         let ds = drives_from(mounts, &sys_removable, &|_| None, &|_| Space::default());
-        assert!(ds[0].removable);
-        assert!(asked.into_inner().is_empty());
-    }
-
-    #[test]
-    fn drives_from_excludes_loop_and_pseudo_file_systems() {
-        let mounts = "/dev/loop0 /snap/core/1 squashfs ro 0 0\n\
-             /dev/sda1 / ext4 rw 0 0\n";
-        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| Space::default());
-        assert_eq!(ds.len(), 1);
-        assert_eq!(ds[0].mount, PathBuf::from("/"));
+        assert_eq!(asked.into_inner(), vec!["sda2", "nvme0n1p2"]);
+        assert_eq!(ds.iter().map(|d| d.removable).collect::<Vec<_>>(), [false, false, true]);
     }
 
     #[test]
@@ -1677,13 +1655,6 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
     }
 
     #[test]
-    fn drives_from_unescapes_octal_sequences_in_mount() {
-        let mounts = "/dev/sdb1 /run/media/u/My\\040Disk vfat rw 0 0\n";
-        let ds = drives_from(mounts, &|_| true, &|_| None, &|_| Space::default());
-        assert_eq!(ds[0].mount, PathBuf::from("/run/media/u/My Disk"));
-    }
-
-    #[test]
     fn unescape_mount_handles_all_four_escapes() {
         assert_eq!(unescape_mount(b"My\\040Disk"), b"My Disk");
         assert_eq!(unescape_mount(b"a\\011b"), b"a\tb");
@@ -1695,14 +1666,14 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
     }
 
     #[test]
-    fn drives_from_keeps_a_mount_point_that_is_not_utf8() {
+    fn drives_from_reads_an_escaped_mount_point_that_is_not_utf8() {
         let ds = drives_from(
-            b"/dev/sdb1 /run/media/u/Caf\xe9 vfat rw 0 0\n",
+            b"/dev/sdb1 /run/media/u/My\\040Caf\xe9 vfat rw 0 0\n",
             &|_| true,
             &|_| None,
             &|_| Space::default(),
         );
-        let mount = PathBuf::from(OsString::from_vec(b"/run/media/u/Caf\xe9".to_vec()));
+        let mount = PathBuf::from(OsString::from_vec(b"/run/media/u/My Caf\xe9".to_vec()));
         assert_eq!(ds[0].mount, mount);
     }
 

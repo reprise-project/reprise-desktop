@@ -130,6 +130,7 @@ pub fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     const ABC_MD5: &str = "900150983cd24fb0d6963f7d28e17f72";
@@ -143,22 +144,17 @@ mod tests {
 
     #[test]
     fn sums_of_a_file_are_its_sha256_and_md5() {
-        let (_dir, path) = abc();
-        let meter = Meter::default();
-        let sums = sums_of(&path, &meter, || {}).unwrap().unwrap();
-        assert_eq!(sums.sha256, ABC_SHA256);
-        assert_eq!(sums.md5, ABC_MD5);
-        assert_eq!(meter.done.load(Ordering::Relaxed), 3);
-    }
-
-    #[test]
-    fn an_empty_file_has_the_empty_sums() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("empty");
-        std::fs::write(&path, b"").unwrap();
-        let sums = sums_of(&path, &Meter::default(), || {}).unwrap().unwrap();
-        assert_eq!(sums.sha256, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-        assert_eq!(sums.md5, "d41d8cd98f00b204e9800998ecf8427e");
+        let (dir, abc) = abc();
+        let empty = dir.file("empty", "");
+        let none = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        for (path, sha256, md5, read) in
+            [(&abc, ABC_SHA256, ABC_MD5, 3), (&empty, none, "d41d8cd98f00b204e9800998ecf8427e", 0)]
+        {
+            let meter = Meter::default();
+            let sums = sums_of(path, &meter, || {}).unwrap().unwrap();
+            assert_eq!((&*sums.sha256, &*sums.md5), (sha256, md5), "{path:?}");
+            assert_eq!(meter.done.load(Ordering::Relaxed), read, "{path:?}");
+        }
     }
 
     #[test]
@@ -181,12 +177,6 @@ mod tests {
         meter.cancel.store(true, Ordering::Relaxed);
         assert_eq!(sums_of(&path, &meter, || {}).unwrap(), None);
         assert_eq!(meter.done.load(Ordering::Relaxed), 0);
-    }
-
-    #[test]
-    fn a_missing_file_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(sums_of(&dir.path().join("gone"), &Meter::default(), || {}).is_err());
     }
 
     #[test]

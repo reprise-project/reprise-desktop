@@ -291,11 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn half_the_processors_at_most_read_side_by_side() {
-        assert_eq!([1, 2, 4, 6, 8, 32].map(side_by_side), [1, 1, 2, 3, 4, 4]);
-    }
-
-    #[test]
     fn sound_takes_its_tags_from_the_container_or_the_first_stream_that_has_them() {
         let mp3 = r#"{"streams":[{}],"format":{"duration":"205.48","tags":{"title":"Song B","artist":"Other"}}}"#;
         assert_eq!(

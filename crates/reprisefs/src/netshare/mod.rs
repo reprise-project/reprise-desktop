@@ -1032,6 +1032,12 @@ mod tests {
 
     #[test]
     fn mounts_list_as_visible_shares_with_their_fuse_folder_and_icon() {
+        let fuse = b"/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F\0";
+        let mut phone = mount("Pixel 7", true, fuse);
+        phone.10.1 = HashMap::from([
+            ("type".to_string(), bytes(b"mtp\0")),
+            ("host".to_string(), bytes(b"Google_Pixel_7_2A0F\0")),
+        ]);
         let got = shares(vec![
             mount(
                 "public on nas",
@@ -1040,18 +1046,28 @@ mod tests {
             ),
             mount("hidden", false, b"/run/user/1000/gvfs/x\0"),
             mount("no folder", true, b"\0"),
+            phone,
         ]);
         assert_eq!(
             got,
-            vec![Share {
-                name: "public on nas".into(),
-                icon: "network-server".into(),
-                path: PathBuf::from("/run/user/1000/gvfs/smb-share:server=nas,share=public"),
-                backend: "smb-share".into(),
-                host: "nas".into(),
-            }]
+            vec![
+                Share {
+                    name: "Pixel 7".into(),
+                    icon: "network-server".into(),
+                    path: "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F".into(),
+                    backend: "mtp".into(),
+                    host: "Google_Pixel_7_2A0F".into(),
+                },
+                Share {
+                    name: "public on nas".into(),
+                    icon: "network-server".into(),
+                    path: PathBuf::from("/run/user/1000/gvfs/smb-share:server=nas,share=public"),
+                    backend: "smb-share".into(),
+                    host: "nas".into(),
+                },
+            ]
         );
-        assert!(!got[0].is_portable());
+        assert_eq!(got.iter().map(Share::is_portable).collect::<Vec<_>>(), [true, false]);
     }
 
     fn bytes(b: &[u8]) -> OwnedVariant {
@@ -1065,16 +1081,5 @@ mod tests {
         assert_eq!(themed_icon(". GFileIcon file:///x.png"), None);
         assert_eq!(themed_icon("two words"), None);
         assert_eq!(themed_icon(""), None);
-    }
-
-    #[test]
-    fn an_mtp_mount_is_a_portable_device_and_its_host_loses_the_nul() {
-        let spec = HashMap::from([
-            ("type".to_string(), bytes(b"mtp\0")),
-            ("host".to_string(), bytes(b"Google_Pixel_7_2A0F\0")),
-        ]);
-        assert_eq!(spec_value(&spec, "type"), "mtp");
-        assert_eq!(spec_value(&spec, "host"), "Google_Pixel_7_2A0F");
-        assert_eq!(spec_value(&spec, "share"), "");
     }
 }

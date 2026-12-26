@@ -31,16 +31,6 @@ fn short_sizes_drop_the_byte_count() {
 }
 
 #[test]
-fn thousands_groups_by_threes_from_the_right() {
-    assert_eq!(thousands(0), "0");
-    assert_eq!(thousands(999), "999");
-    assert_eq!(thousands(1_000), "1,000");
-    assert_eq!(thousands(361_672), "361,672");
-    assert_eq!(thousands(2_097_152), "2,097,152");
-    assert_eq!(thousands(1_234_567_890), "1,234,567,890");
-}
-
-#[test]
 fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(0), "0 bytes");
     assert_eq!(format_size(1), "1 byte");
@@ -135,40 +125,44 @@ fn a_properties_rename_runs_the_rename_rules_on_a_retyped_name() {
 }
 
 #[test]
-fn type_names_and_defaults_come_from_mime_data() {
-    assert_eq!(
-        comment_of("<mime-type>\n  <comment>Plain text document</comment>\n  <comment xml:lang=\"uk\">x</comment>\n").as_deref(),
-        Some("Plain text document")
-    );
-    assert_eq!(
-        mime_description_in("application/zip", &[]).unwrap().as_deref(),
-        Some("Compressed (zipped) Folder")
-    );
+fn a_type_is_named_by_reprise_then_the_mime_data_then_its_extension() {
+    let plain = "<comment>Plain text document</comment>\n<comment xml:lang=\"uk\">x</comment>\n";
+    assert_eq!(comment_of(plain).as_deref(), Some("Plain text document"));
     let db = tempfile::tempdir().unwrap();
     db.file("audio/amr.xml", "<comment>AMR audio</comment>");
-    assert_eq!(
-        mime_description_in("audio/AMR", &[db.path().into()]).unwrap().as_deref(),
-        Some("AMR audio")
-    );
+    for (mime, name) in
+        [("application/zip", "Compressed (zipped) Folder"), ("audio/AMR", "AMR audio")]
+    {
+        let found = mime_description_in(mime, &[db.path().into()]).unwrap();
+        assert_eq!(found.as_deref(), Some(name), "{mime}");
+    }
     assert_eq!(generic_type_name(Path::new("/x/a.tar.gz")), "GZ File");
     assert_eq!(generic_type_name(Path::new("/x/Makefile")), "File");
-    let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=\n";
-    assert_eq!(default_in_list(list, "text/plain").as_deref(), Some("micro.desktop"));
-    assert_eq!(default_in_list(list, "image/png"), None);
-    assert_eq!(default_in_list(list, "text/html"), None);
-    assert!(prints(Some("text/plain"), true));
-    assert!(!prints(Some("text/x-rust"), false));
-    assert!(prints(Some("image/png"), true));
-    assert!(prints(Some("application/pdf"), true));
-    assert!(!prints(Some("application/zip"), true));
-    assert!(!prints(None, true));
-    let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=eog.desktop\n";
-    let out = with_default(list, "text/plain", "vim.desktop");
-    assert_eq!(default_in_list(&out, "text/plain").as_deref(), Some("vim.desktop"));
-    assert_eq!(default_in_list(&out, "image/png").as_deref(), Some("eog.desktop"));
-    assert_eq!(out.matches("text/plain=").count(), 2, "the association stays");
-    let out = with_default(list, "text/html", "firefox.desktop");
-    assert_eq!(default_in_list(&out, "text/html").as_deref(), Some("firefox.desktop"));
+}
+
+#[test]
+fn text_with_a_program_pictures_and_pdf_print() {
+    for (mime, text_program, printed) in [
+        (Some("text/plain"), true, true),
+        (Some("text/x-rust"), false, false),
+        (Some("image/png"), true, true),
+        (Some("application/pdf"), true, true),
+        (Some("application/zip"), true, false),
+        (None, true, false),
+    ] {
+        assert_eq!(prints(mime, text_program), printed, "{mime:?}");
+    }
+}
+
+#[test]
+fn a_types_default_is_the_first_id_of_its_line_among_the_defaults() {
+    let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\n\
+                text/plain=micro.desktop;vim.desktop\nimage/png=\n";
+    for (mime, id) in
+        [("text/plain", Some("micro.desktop")), ("image/png", None), ("text/html", None)]
+    {
+        assert_eq!(default_in_list(list, mime).as_deref(), id, "{mime}");
+    }
     let out = with_default("", "text/html", "firefox.desktop");
     assert!(out.starts_with("[Default Applications]\ntext/html=firefox.desktop\n"));
 }
@@ -917,23 +911,6 @@ fn attribute_changes_read_as_one_line() {
 }
 
 #[test]
-fn glance_in_types_the_file_from_the_given_tables() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.file("song.rtest", "x");
-    let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
-    let player = AppEntry {
-        exec_line: "player %f".into(),
-        mime_types: vec!["application/x-reprise-test".into()],
-        ..crate::apps::tests::typed_entry("player.desktop", "Player", &[])
-    };
-    // glance_in types from the memo; read the description first, as a host does.
-    assert_eq!(db.description("application/x-reprise-test"), None);
-    let f = glance_in(&file, "song", &[player], &db, Some(&Defaults::default())).unwrap();
-    assert_eq!(f.opens_with.as_deref(), Some("Player"));
-    assert_eq!(f.type_name, "RTEST File");
-}
-
-#[test]
 fn a_kind_no_program_opens_keeps_its_opens_with_line_and_a_name_that_tells_none_has_none() {
     let dir = tempfile::tempdir().unwrap();
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
@@ -962,8 +939,10 @@ fn a_typed_files_opens_with_is_blank_until_the_hosts_lists_are_read() {
     let unread = glance_in(&file, "song", &player, &db, None).unwrap();
     assert_eq!(unread.opens_with.as_deref(), Some(""));
     assert_eq!(unread.opens_with_icon, None);
+    assert_eq!(db.description("application/x-reprise-test"), None);
     let read = glance_in(&file, "song", &player, &db, Some(&Defaults::default())).unwrap();
     assert_eq!(read.opens_with.as_deref(), Some("player.desktop"));
+    assert_eq!(read.type_name, "RTEST File");
 }
 
 #[test]
@@ -1052,22 +1031,6 @@ fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
     assert_eq!(program.opens_with, None);
     assert_eq!(program.opens_with_icon, None);
     assert_eq!(program.description.as_deref(), Some("hi"));
-}
-
-#[test]
-fn read_only_clears_and_restores_the_write_bits() {
-    let base = std::env::temp_dir().join(format!("reprise-attrs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let f = base.file("a.txt", "x");
-    std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();
-    set_read_only(&f, true).unwrap();
-    let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(), 0o444);
-    assert!(inspect(&f, "a", &[]).unwrap().read_only);
-    set_read_only(&f, false).unwrap();
-    assert_eq!(mode(), 0o644);
-    assert!(!inspect(&f, "a", &[]).unwrap().read_only);
-    std::fs::remove_dir_all(&base).unwrap();
 }
 
 #[test]

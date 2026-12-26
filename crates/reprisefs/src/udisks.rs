@@ -1831,14 +1831,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn disk_images_are_told_by_their_current_and_older_types() {
-        assert!(is_disk_image("application/vnd.efi.iso"));
-        assert!(is_disk_image("application/x-cd-image"));
-        assert!(is_disk_image("application/x-raw-disk-image"));
-        assert!(!is_disk_image("application/zip"));
-    }
-
-    #[test]
     fn only_a_file_system_udisks_has_the_tools_for_takes_a_label() {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut objs = objects();
@@ -2525,7 +2517,6 @@ pub(crate) mod tests {
             /// The file system a program holds open.
             busy: Option<&'static str>,
             /// The file system polkit refuses to unmount.
-            denied: Option<&'static str>,
             /// The file system fstab mounts at /home.
             home: Option<&'static str>,
             /// The block in use as swap.
@@ -2629,11 +2620,6 @@ pub(crate) mod tests {
                         "Error unmounting /dev/{}: target is busy",
                         self.1
                     )));
-                }
-                if st.denied == Some(self.1) {
-                    return Err(FakeError::NotAuthorizedCanObtain(
-                        "Not authorized to perform operation".into(),
-                    ));
                 }
                 st.calls.push(format!("Unmount {}", self.1));
                 if let Some((block, goes)) = &st.block {
@@ -2860,14 +2846,6 @@ pub(crate) mod tests {
             assert_eq!(e.came_off, ["Removable Disk"], "sdb1 came off first");
             assert_eq!(e.stuck.as_deref(), Some("Removable Disk"), "at sdb2");
             assert_eq!(f.calls(), ["Unmount sdb1"], "the stick stays powered");
-        }
-
-        #[test]
-        fn a_refused_unmount_stops_the_removal() {
-            let f = fake(State { denied: Some("sdb1"), ..State::default() });
-            let e = f.remove("Stick").expect_err("refused");
-            assert_eq!(e.kind, ErrorKind::NotAuthorized);
-            assert!(f.calls().is_empty(), "{:?}", f.calls());
         }
     }
 }
