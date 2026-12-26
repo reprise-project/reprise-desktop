@@ -2221,3 +2221,11 @@ fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
     land(&mut a);
     assert_eq!(chooser_names(&a), ["Calculator", "Foo Tool", "Notepad"]);
 }
+
+#[test]
+fn a_button_the_desktop_does_not_answer_says_so() {
+    let mut a = app("nodesktop");
+    a.asked = answered(Err("no such name".into()));
+    a.wake();
+    assert!(a.error.is_shown());
+}

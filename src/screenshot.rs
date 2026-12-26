@@ -176,8 +176,8 @@ impl State {
         let mut shots = Vec::new();
         for (o, still) in outputs.iter().zip(stills) {
             let Some(still) = still else {
-                log::warn!("screenshot: could not take a still of {}; nothing saved", o.name());
-                return;
+                log::warn!("could not take a still of {}", o.name());
+                return self.not_taken(&tr!("screenshot-unread"));
             };
             shots.push(Shot {
                 layout: self.layout_box(Some(o)),
@@ -210,7 +210,7 @@ impl State {
             Ok(s) => s,
             Err(e) => {
                 log::warn!("screenshot: could not render the window's content: {e}");
-                return;
+                return self.not_taken(&tr!("screenshot-unread"));
             }
         };
         for p in &mut still.pixels {
@@ -246,7 +246,10 @@ impl State {
                 }
                 self.deliver(move || still)
             }
-            Err(e) => log::warn!("screenshot: could not render the picked window: {e}"),
+            Err(e) => {
+                log::warn!("could not render the picked window: {e}");
+                self.not_taken(&tr!("screenshot-unread"));
+            }
         }
     }
 
@@ -921,6 +924,17 @@ mod tests {
     /// At (`x`, `y`) of window `w`'s frame, in the last picture delivered.
     fn pictured(h: &crate::harness::Harness, x: i32, y: i32) -> u32 {
         h.state.shots.pictures.last().expect("a picture").get(x, y)
+    }
+
+    #[test]
+    fn a_screen_that_cannot_be_read_is_told() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.take(Take::Area(Rect::new(0, 0, 100, 100)));
+        assert_eq!(
+            crate::notifyview::last_own_text(&h.state),
+            Some(("Screenshot not taken".into(), "The screen could not be read.".into()))
+        );
     }
 
     #[test]

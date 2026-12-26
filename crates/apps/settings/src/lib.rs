@@ -609,6 +609,8 @@ struct SettingsApp {
     picture_icons: HashMap<PathBuf, Rc<Canvas>>,
     picture_icons_at: (i32, i32),
     clearing: Option<Receiver<pages::Clearing>>,
+    /// The last [`SettingsApp::ask_desktop`].
+    asked: Option<Receiver<Result<(), String>>>,
     requests: Option<instance::Requests>,
     waker: Option<Waker>,
     /// What [`SettingsApp::follow_file`] follows.
@@ -1040,6 +1042,7 @@ impl SettingsApp {
             picture_icons: HashMap::new(),
             picture_icons_at: (0, 0),
             clearing: None,
+            asked: None,
             requests: None,
             waker: None,
             file_watches: Vec::new(),
