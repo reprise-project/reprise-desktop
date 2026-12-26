@@ -1,9 +1,10 @@
 //! Date and Time Properties' sheet, a pure model: the host feeds it the time every second, the
 //! zones' offsets and timedated's settings, and carries out the [`Change`] it hands back.
 //!
-//! The date and time follow the clock until edited, then hold until an Apply or OK. They grey while
-//! network time is checked, applied or not, as the time server owns the clock; the zone combo
-//! greys while the automatic zone is checked, as the location owns the zone.
+//! The date and time follow the clock until edited, then hold until an Apply or OK; the time goes on
+//! while only the date was. They grey while network time is checked, applied or not, as the time
+//! server owns the clock; the zone combo greys while the automatic zone is checked, as the location
+//! owns the zone.
 
 use std::collections::HashMap;
 
@@ -114,8 +115,10 @@ pub struct Sheet {
     offsets_at: jiff::Timestamp,
     /// Seconds east of UTC at `offsets_at`; a zone without one shows its name alone.
     offsets: HashMap<String, i32>,
-    /// The user changed the date or the time since the last Apply.
-    edited: bool,
+    /// The user changed the date since the last Apply.
+    date_edited: bool,
+    /// The user changed the time since the last Apply.
+    time_edited: bool,
     /// The day the regional format line's example date is.
     regional_day: Day,
     /// The user is no administrator, so polkit asks for an administrator's password.
@@ -159,7 +162,8 @@ impl Sheet {
             zones,
             offsets_at,
             offsets: HashMap::new(),
-            edited: false,
+            date_edited: false,
+            time_edited: false,
             regional_day: (now.year, now.month, now.day),
             standard: false,
         };
@@ -170,24 +174,26 @@ impl Sheet {
         s
     }
 
-    /// An edited date and time stay; today's outline always follows.
+    /// An edited time stays, and so does the date with it; today's outline always follows.
     pub fn tick(&mut self, now: Local) {
-        let edited = self.edited;
+        let hold_date = self.date_edited || self.time_edited;
         let page = &mut self.sheet.pages[TAB_DATE];
         if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
             cal.today = Some((now.year, now.month, now.day));
-            if !edited {
+            if !hold_date {
                 cal.year = now.year;
                 cal.month = now.month;
                 cal.day = Some(now.day);
             }
         }
-        if edited {
-            return;
+        if !hold_date {
+            page.set_combo("month", now.month as usize - 1);
+            if let Some(u) = page.spin_mut("year") {
+                u.set(now.year);
+            }
         }
-        page.set_combo("month", now.month as usize - 1);
-        if let Some(u) = page.spin_mut("year") {
-            u.set(now.year);
+        if self.time_edited {
+            return;
         }
         if let Some(Control::Time(tf)) = page.control_mut("time") {
             tf.set(now.h, now.m, now.s);
@@ -240,7 +246,7 @@ impl Sheet {
         Change {
             zone: (!auto && zone != self.applied.zone).then_some(zone),
             ntp: (ntp != self.applied.ntp).then_some(ntp),
-            time: (self.edited && !ntp).then(|| self.shown()),
+            time: ((self.date_edited || self.time_edited) && !ntp).then(|| self.shown()),
             auto_zone: (auto != self.applied.auto_zone).then_some(auto),
         }
     }
@@ -295,7 +301,7 @@ impl Sheet {
     /// `system`, read back, is the new baseline, and the date and time follow the clock again.
     pub fn applied(&mut self, system: &System, now: Local) {
         self.applied = system.clone();
-        self.edited = false;
+        (self.date_edited, self.time_edited) = (false, false);
         self.write_ntp();
         self.write_auto();
         self.tick(now);
@@ -308,7 +314,8 @@ impl Sheet {
         if self.pending_ntp() == self.applied.ntp {
             self.sheet.pages[TAB_DATE].set_check("ntp", system.ntp);
             // Network time sets the clock now, so a picked time has nothing to apply to.
-            self.edited &= !system.ntp;
+            self.date_edited &= !system.ntp;
+            self.time_edited &= !system.ntp;
         }
         let auto_untouched = self.pending_auto() == self.applied.auto_zone;
         self.zone_moved(&system.zone);
@@ -368,17 +375,18 @@ impl Sheet {
                 if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
                     cal.set_month(m);
                 }
-                self.edited = true;
+                self.date_edited = true;
             }
             "year" => {
                 let y = page.spin("year").map_or(YEARS.0, |u| u.value());
                 if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
                     cal.set_year(y);
                 }
-                self.edited = true;
+                self.date_edited = true;
             }
-            "cal" | "time" => {
-                self.edited = true;
+            "cal" => self.date_edited = true,
+            "time" => {
+                self.time_edited = true;
                 self.write_clock();
             }
             "ntp" => self.write_ntp(),
@@ -836,6 +844,15 @@ mod tests {
         assert_eq!(s.shown().s, 25);
         assert_eq!(s.change().time.map(|t| t.h), Some(12), "11 PM stepped to 12 PM");
         assert_eq!(s.change().zone, None);
+
+        let mut s = sheet();
+        if let Some(Control::Calendar(cal)) = s.sheet.pages[TAB_DATE].control_mut("cal") {
+            cal.day = Some(3);
+        }
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("cal")));
+        let later = Local { m: 42, s: 2, ..now() };
+        s.tick(later);
+        assert_eq!(s.change().time, Some(Local { day: 3, ..later }), "a picked day alone");
     }
 
     #[test]

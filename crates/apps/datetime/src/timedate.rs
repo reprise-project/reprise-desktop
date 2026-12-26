@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reprisekit::tr;
 
@@ -133,17 +133,17 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
     }
 }
 
-/// Network time goes off before a time is set (timedated refuses one while it is on) and on after
-/// everything else. A time is local to the zone just set, so the process rereads the zone before
-/// converting it. Blocks until polkit is answered.
+/// Network time goes off before a time is set, as timedated refuses one while it is on, and on
+/// last. Blocks until polkit is answered; the time goes on from now meanwhile.
 pub fn apply(change: &Change) -> Result<System, Option<Told>> {
+    let pressed = Instant::now();
     if let Some(on) = change.auto_zone {
         repriseconf::save_auto_time_zone(on).map_err(|e| Some(Told::Text(e)))?;
     }
     let mut made = change.auto_zone.is_some();
     zbus::block_on(async {
         let conn = connect(None).await.map_err(|e| to_tell(e, || false))?;
-        apply_on(&conn, change, &mut made).await
+        apply_on(&conn, change, pressed, &mut made).await
     })
     .map_err(|told| told.map(|told| of_clock(told.after(made))))
 }
@@ -156,13 +156,14 @@ fn of_clock(told: Told) -> Told {
     }
 }
 
-/// `made` is set once a part of `change` is made.
+/// `made` is set once a part of `change` is made. Its time was the right one at `pressed`.
 async fn apply_on(
     conn: &zbus::Connection,
     change: &Change,
+    pressed: Instant,
     made: &mut bool,
 ) -> Result<System, Option<Told>> {
-    if asks_for_time_first(change) {
+    if change.time.is_some() {
         authorize_time(conn).await?;
     }
     if change.ntp == Some(false) {
@@ -172,6 +173,7 @@ async fn apply_on(
     if let Some(zone) = &change.zone {
         call(conn, "SetTimezone", &(zone.as_str(), true)).await?;
         *made = true;
+        // The time below is local to the zone just set.
         reprisefs::locale::refresh_zone();
     }
     if let Some(t) = change.time {
@@ -183,7 +185,8 @@ async fn apply_on(
             t.m as i32,
             t.s as i32,
         );
-        call(conn, "SetTime", &(secs * 1_000_000, false, true)).await?;
+        let usec = secs * 1_000_000 + pressed.elapsed().as_micros() as i64;
+        call(conn, "SetTime", &(usec, false, true)).await?;
         *made = true;
     }
     if change.ntp == Some(true) {
@@ -192,14 +195,8 @@ async fn apply_on(
     read_system(conn).await.map_err(|e| to_tell(e, || false))
 }
 
-/// polkit's `set-time` implies `set-ntp` and `set-timezone`, so one kept password for it covers
-/// the calls before `SetTime`.
-fn asks_for_time_first(change: &Change) -> bool {
-    change.time.is_some() && (change.ntp == Some(false) || change.zone.is_some())
-}
-
-/// Asks polkit for `set-time` first when it would keep the password. A dismissed or refused
-/// prompt ends the change before anything moved; with no answer timedated asks on each call.
+/// Asks polkit for `set-time`, which implies `set-ntp` and `set-timezone`, when it would keep the
+/// password: over a prompt of its own, timedated does not add the wait to the time.
 async fn authorize_time(conn: &zbus::Connection) -> Result<(), Option<Told>> {
     if !polkit::keeps_password(conn, SET_TIME).await {
         return Ok(());
@@ -297,11 +294,14 @@ mod tests {
             Refused,
         }
 
+        #[derive(Clone)]
         struct State {
             /// SetNTP fails once this many calls were made.
             ntp_fails_after: usize,
             prompt: Prompt,
             calls: Vec<String>,
+            /// What SetTime got, µs since the epoch.
+            set_to: i64,
         }
 
         type Shared = Arc<Mutex<State>>;
@@ -351,8 +351,10 @@ mod tests {
                 self.0.lock().unwrap().calls.push(format!("SetTimezone {zone}"));
             }
 
-            fn set_time(&self, _usec: i64, _relative: bool, _interactive: bool) {
-                self.0.lock().unwrap().calls.push("SetTime".into());
+            fn set_time(&self, usec: i64, _relative: bool, _interactive: bool) {
+                let mut st = self.0.lock().unwrap();
+                st.calls.push("SetTime".into());
+                st.set_to = usec;
             }
 
             #[zbus(property)]
@@ -379,22 +381,24 @@ mod tests {
 
         /// `prompt` None: no polkit on the bus.
         fn applied_with(prompt: Option<Prompt>, change: &Change) -> Applied {
-            let (answer, calls, _) = applied_to(prompt, usize::MAX, change);
-            (answer, calls)
+            let (answer, _, st) = applied_to(prompt, usize::MAX, Instant::now(), change);
+            (answer, st.calls)
         }
 
         /// SetNTP fails after that many calls. Also tells whether a part of `change` was made.
         fn applied_to(
             prompt: Option<Prompt>,
             ntp_fails_after: usize,
+            pressed: Instant,
             change: &Change,
-        ) -> (Result<(), Option<Told>>, Vec<String>, bool) {
+        ) -> (Result<(), Option<Told>>, bool, State) {
             let bus = reprisebus::testbus::bus_with_no_services();
             let mut made = false;
             let state = Arc::new(Mutex::new(State {
                 ntp_fails_after,
                 prompt: prompt.unwrap_or(Prompt::Kept),
                 calls: Vec::new(),
+                set_to: 0,
             }));
             let answer = zbus::block_on(async {
                 let mut b = zbus::connection::Builder::address(bus.1.as_str())
@@ -408,10 +412,10 @@ mod tests {
                 }
                 let _service = b.build().await.expect("serve");
                 let client = reprisebus::testbus::connect(&bus.1).await;
-                apply_on(&client, change, &mut made).await.map(|_| ())
+                apply_on(&client, change, pressed, &mut made).await.map(|_| ())
             });
-            let calls = state.lock().unwrap().calls.clone();
-            (answer, calls, made)
+            let state = state.lock().unwrap().clone();
+            (answer, made, state)
         }
 
         #[test]
@@ -424,7 +428,8 @@ mod tests {
             for (fails_after, made) in [(0, false), (1, true)] {
                 let zone = (fails_after == 1).then(|| "Europe/Budapest".to_string());
                 let change = Change { zone, ..on_in_budapest.clone() };
-                let (answer, _, was) = applied_to(Some(Prompt::Kept), fails_after, &change);
+                let (answer, was, _) =
+                    applied_to(Some(Prompt::Kept), fails_after, Instant::now(), &change);
                 assert!(matches!(answer, Err(Some(Told::Text(_)))), "{answer:?}");
                 assert_eq!(was, made, "after {fails_after}");
             }
@@ -435,7 +440,7 @@ mod tests {
             let bus = reprisebus::testbus::bus_with_no_services();
             let answer = zbus::block_on(async {
                 let client = reprisebus::testbus::connect(&bus.1).await;
-                apply_on(&client, &Change::default(), &mut false).await
+                apply_on(&client, &Change::default(), Instant::now(), &mut false).await
             });
             let said = message(answer.err().flatten()).expect("a reason");
             assert!(!said.contains("DBus.Error"), "{said}");
@@ -496,12 +501,22 @@ mod tests {
         }
 
         #[test]
-        fn no_password_is_asked_first_when_polkit_would_not_keep_it_or_one_call_is_made() {
+        fn no_password_is_asked_first_when_polkit_would_not_keep_it() {
             let (_, calls) = applied(Prompt::NotKept, &off_and_set());
             assert_eq!(calls, ["CheckAuthorization flags=0", "SetNTP false", "SetTime"]);
-            let time_alone = Change { ntp: None, ..off_and_set() };
-            let (_, calls) = applied(Prompt::Kept, &time_alone);
-            assert_eq!(calls, ["SetTime"]);
+        }
+
+        #[test]
+        fn a_time_alone_asks_first_too_and_goes_on_while_the_password_is_typed() {
+            let change = Change { ntp: None, ..off_and_set() };
+            let typed = Duration::from_secs(10);
+            let pressed = Instant::now().checked_sub(typed).unwrap();
+            let (_, _, st) = applied_to(Some(Prompt::Kept), usize::MAX, pressed, &change);
+            let asked = ["CheckAuthorization flags=0", "CheckAuthorization flags=1", "SetTime"];
+            assert_eq!(st.calls, asked);
+            let picked = reprisefs::locale::mktime(2026, 12, 18, 9, 0, 0) * 1_000_000;
+            let later = Duration::from_micros((st.set_to - picked) as u64);
+            assert!((typed..typed * 10).contains(&later), "{later:?}");
         }
     }
 }
