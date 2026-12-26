@@ -234,21 +234,13 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
 
 const PEER_FIELDS: [&str; 5] = ["pk", "psk", "endpoint", "allowed", "keepalive"];
 
-/// The fields write through to `peers` on every change.
+/// The fields write through to `cfg.peers` on every change.
 pub struct WgSheet {
     pub sheet: PropSheet,
     pub conn_path: Option<String>,
-    peers: Vec<wg::Peer>,
+    /// As opened, but for the peers. `private_key` is empty: the page's field holds the key.
+    cfg: wg::Config,
     shown: Option<usize>,
-    /// The sheet shows no MTU; a loaded or imported one rides along.
-    mtu: Option<u32>,
-    /// An import's routing lines, which the sheet shows no more than the MTU.
-    peer_routes: Option<bool>,
-    route_table: Option<u32>,
-    fwmark: Option<u32>,
-    stored_key: bool,
-    key_flags: u32,
-    agent_key: Psk,
 }
 
 impl WgSheet {
@@ -262,15 +254,8 @@ impl WgSheet {
                 Buttons::OkCancel,
             ),
             conn_path,
-            peers: cfg.peers.clone(),
+            cfg: wg::Config { private_key: Psk::default(), ..cfg.clone() },
             shown: None,
-            mtu: cfg.mtu,
-            peer_routes: cfg.peer_routes,
-            route_table: cfg.route_table,
-            fwmark: cfg.fwmark,
-            stored_key: cfg.stored_key,
-            key_flags: cfg.key_flags,
-            agent_key: cfg.agent_key.clone(),
         };
         s.show_peer((!cfg.peers.is_empty()).then_some(0));
         s.sheet.pages[TAB_IFACE].focus_id("name");
@@ -307,8 +292,8 @@ impl WgSheet {
     }
 
     fn show_peer(&mut self, i: Option<usize>) {
-        self.shown = i.filter(|&i| i < self.peers.len());
-        let peer = self.shown.map(|i| self.peers[i].clone()).unwrap_or_default();
+        self.shown = i.filter(|&i| i < self.cfg.peers.len());
+        let peer = self.shown.map(|i| self.cfg.peers[i].clone()).unwrap_or_default();
         let live = self.shown.is_some();
         let f = self.peers_form();
         set_field(f, "pk", &peer.public_key);
@@ -326,7 +311,7 @@ impl WgSheet {
 
     fn sync_list(&mut self) {
         let lines: Vec<String> =
-            self.peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
+            self.cfg.peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
         let shown = self.shown;
         if let Some(Control::ListBox { list, .. }) =
             self.peers_form().item_mut("peers").map(|i| &mut i.control)
@@ -349,10 +334,10 @@ impl WgSheet {
             endpoint: f.edit_text("endpoint").trim().to_string(),
             allowed_ips: wg::split(f.edit_text("allowed")),
             keepalive: keepalive.parse::<u16>().ok().filter(|&k| k != 0),
-            ..self.peers[i].clone()
+            ..self.cfg.peers[i].clone()
         };
         let cue = psk_cue(&peer);
-        self.peers[i] = peer;
+        self.cfg.peers[i] = peer;
         set_cue(self.peers_form(), "psk", &cue);
     }
 
@@ -366,14 +351,7 @@ impl WgSheet {
             addresses: wg::split(f.edit_text("addr")),
             dns: wg::split(f.edit_text("dns")),
             listen_port: port.parse::<u16>().ok().filter(|&p| p != 0),
-            mtu: self.mtu,
-            peer_routes: self.peer_routes,
-            route_table: self.route_table,
-            fwmark: self.fwmark,
-            peers: self.peers.clone(),
-            stored_key: self.stored_key,
-            key_flags: self.key_flags,
-            agent_key: self.agent_key.clone(),
+            ..self.cfg.clone()
         }
     }
 
@@ -484,16 +462,17 @@ impl WgSheet {
                     return wrong;
                 }
                 self.take_peer_fields();
-                self.peers.push(wg::Peer::default());
-                self.show_peer(Some(self.peers.len() - 1));
+                self.cfg.peers.push(wg::Peer::default());
+                self.show_peer(Some(self.cfg.peers.len() - 1));
                 self.sync_list();
                 self.peers_form().focus_id("pk");
                 Outcome::Redraw
             }
             form::Event::Pressed("remove") => {
                 if let Some(i) = self.shown {
-                    self.peers.remove(i);
-                    let next = (!self.peers.is_empty()).then(|| i.min(self.peers.len() - 1));
+                    self.cfg.peers.remove(i);
+                    let next =
+                        (!self.cfg.peers.is_empty()).then(|| i.min(self.cfg.peers.len() - 1));
                     self.show_peer(next);
                     self.sync_list();
                     self.peers_form().focus_id(if next.is_some() { "remove" } else { "add" });
@@ -1055,7 +1034,7 @@ mod tests {
         for ev in [form::Event::Changed("peers"), form::Event::Pressed("add")] {
             let out = s.event(propsheet::Event::Page(TAB_PEERS, ev));
             assert!(matches!(out, Outcome::Problem(_)), "{ev:?}: {out:?}");
-            assert_eq!((s.shown, s.peers.len()), (Some(0), 2));
+            assert_eq!((s.shown, s.cfg.peers.len()), (Some(0), 2));
             let f = &s.sheet.pages[TAB_PEERS];
             assert_eq!(f.edit_text("keepalive"), "25s");
             match f.item("peers").map(|i| &i.control) {
@@ -1068,6 +1047,7 @@ mod tests {
     #[test]
     fn ok_hands_back_the_connection_as_it_was_loaded() {
         let mut s = WgSheet::new(&cfg(), Some("/Settings/4".into()));
+        assert!(s.cfg.private_key.is_empty(), "the key stands in its field alone");
         assert_eq!(s.event(propsheet::Event::Ok), Outcome::Save(Box::new(cfg())));
         assert_eq!(s.window_title(), "Away Properties");
     }
@@ -1104,10 +1084,10 @@ mod tests {
         assert_eq!(saved.peers[1].allowed_ips, ["10.9.0.0/16"]);
         s.show_peer(Some(0));
         page(&mut s, form::Event::Pressed("remove"));
-        assert_eq!(s.peers.len(), 1);
+        assert_eq!(s.cfg.peers.len(), 1);
         assert_eq!(s.sheet.pages[TAB_PEERS].edit_text("pk"), KEY_A);
         page(&mut s, form::Event::Pressed("remove"));
-        assert!(s.peers.is_empty());
+        assert!(s.cfg.peers.is_empty());
         assert!(matches!(
             s.sheet.pages[TAB_PEERS].item("pk").unwrap().control,
             Control::Edit { enabled: false, .. }
