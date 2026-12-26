@@ -58,6 +58,11 @@ impl FileDlg {
         let unlisted = tr!("filedlg-items");
         let name = folder.map_or(unlisted.as_str(), |c| c.label.as_str());
         let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell", name);
+        if !self.multi()
+            && let Some(list) = tree.get_mut(Tree::id_of(root, "shell"))
+        {
+            list.clear_multiselectable();
+        }
         let l = label(tree, "filename label", lay.filename_label, &labels.filename);
         let filename = widgets::access_edit(
             &self.filename,

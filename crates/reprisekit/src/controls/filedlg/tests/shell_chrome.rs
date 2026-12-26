@@ -575,6 +575,21 @@ fn results_show_their_folders_until_the_text_changes_or_esc_empties_it() {
 }
 
 #[test]
+fn a_click_on_in_folder_sorts_the_results_by_their_folders() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "txt");
+    let results =
+        vec![found("a.txt", "/home/u/Zebra", false), found("b.txt", "/home/u/apple", false)];
+    assert!(d.set_found(serial, results));
+    let r = client(&d);
+    for order in [["b.txt", "a.txt"], ["a.txt", "b.txt"]] {
+        d.click(r, Some(Hit::Shell(shellview::Hit::Header(1))), Mods::default());
+        d.release();
+        assert_eq!(names(&d), order);
+    }
+}
+
+#[test]
 fn results_show_in_details_and_the_folder_s_view_comes_back_after() {
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shell.set_mode(Mode::Icons);

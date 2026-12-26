@@ -193,6 +193,7 @@ pub fn sort(sv: &mut ShellView) {
         let by = match field {
             Field::Total => SortBy::Size(e.space.as_ref().map_or(0, |sp| sp.total)),
             Field::Free => SortBy::Size(e.space.as_ref().map_or(0, |sp| sp.free)),
+            Field::Folder => SortBy::Text(e.folder.to_lowercase()),
             f => SortBy::file(f, e.is_folder(), e.size, &e.kind, e.mtime),
         };
         (!e.is_folder(), by, crate::names::natural_key(&e.name))
