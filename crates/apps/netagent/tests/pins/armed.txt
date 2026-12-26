@@ -1,4 +1,4 @@
-wifi waiting Classic ed98038ca9def2ee 7135266d0dc246b2
+wifi waiting Classic 9fe2be202e5ad7ce 8b9a45aa191449f2
 wifi waiting Blue 00d299d510a716b5 3a02972b59360b09
 wifi waiting Glass 447cf04a47858c3a d11d3dff0f94c350
 vpn retyped Classic 2f0b4f1425a65a65 f371f4a2faa63e90

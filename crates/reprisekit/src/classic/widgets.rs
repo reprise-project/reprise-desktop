@@ -77,9 +77,9 @@ pub fn draw_disabled_label_tall(
 pub(crate) const DARK_FACE: f64 = 0.18;
 
 /// The passes greyed text or a glyph is drawn in, each an offset down and right and an ink: etched
-/// on a light face, once in `gray_text` on a dark one.
+/// on a light face, once in `gray_text` where [`flat_grey`].
 pub fn greyed_passes(cs: &ColorScheme, s: i32) -> impl Iterator<Item = (i32, Color)> {
-    let (first, etch) = match dark_face(cs) {
+    let (first, etch) = match flat_grey(cs) {
         true => ((0, cs.gray_text), None),
         false => ((s, cs.button_hilight), Some((0, cs.button_shadow))),
     };
@@ -88,6 +88,11 @@ pub fn greyed_passes(cs: &ColorScheme, s: i32) -> impl Iterator<Item = (i32, Col
 
 pub(crate) fn dark_face(cs: &ColorScheme) -> bool {
     cs.button_face.luminance() <= DARK_FACE
+}
+
+/// An etch in the face's own colour, High Contrast White's, shows nothing.
+pub(crate) fn flat_grey(cs: &ColorScheme) -> bool {
+    dark_face(cs) || cs.button_hilight == cs.button_face
 }
 
 /// The first of the scheme's inks reaching 4.5:1 on the calendar's `button_shadow` band, else the
@@ -102,7 +107,7 @@ pub fn calendar_letters(cs: &ColorScheme) -> Color {
 
 /// The last ink of [`greyed_passes`].
 fn greyed_mark(cs: &ColorScheme) -> Color {
-    match dark_face(cs) {
+    match flat_grey(cs) {
         true => cs.gray_text,
         false => cs.button_shadow,
     }
@@ -275,14 +280,14 @@ pub fn draw_button_label(
 }
 
 /// `r` is in device px; the caller fills the inside.
-pub fn draw_field_frame(c: &mut Canvas, p: &Paint, r: Rect, _fill: Color) {
+pub fn draw_field_frame(c: &mut Canvas, p: &Paint, r: Rect) {
     c.edge_t(r, EdgeStyle::ButtonSunken, p.cs, p.s);
 }
 
-/// Returns the inner rect for the text. `fill` paints what a thinner frame shows.
+/// Returns the inner rect for the text.
 pub fn draw_sunken_field(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) -> Rect {
-    c.fill_rect(r, p.cs.window);
-    draw_field_frame(c, p, r, fill);
+    c.fill_rect(r, fill);
+    draw_field_frame(c, p, r);
     r.inset(FIELD_PAD * p.s)
 }
 

@@ -1,6 +1,6 @@
 Classic two printers e2f35d276584479a 96def581e2f288c6
-Classic one page 4f69b92db6b2792a e60ee45417677653
-Classic looking 4a54df328f7a8e62 96e0589773778dd2
+Classic one page 7d05884584e6218a 8e91fb37d9055973
+Classic looking 965ba58b8820da82 bfc1ff5a87e0ca72
 Classic save as pdf alone 382e19aac255f2cb b8dad0c0afaa293e
 Blue two printers 724374d2ade1e8d1 d6960b895c2804ce
 Blue one page a4ac1770189d3215 9707c9e9be80c8fd

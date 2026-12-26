@@ -684,7 +684,7 @@ pub fn draw_field_frame(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
     {
         return;
     }
-    classic::widgets::draw_field_frame(c, p, r, fill)
+    classic::widgets::draw_field_frame(c, p, r)
 }
 
 /// A multi-line edit's frame, for a style that draws lists and edits apart.
@@ -694,7 +694,7 @@ pub fn draw_edit_frame(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
     {
         return;
     }
-    classic::widgets::draw_field_frame(c, p, r, fill)
+    classic::widgets::draw_field_frame(c, p, r)
 }
 
 /// Classic's 16x14 caption button is centred in `r`; a style's [`Part::CloseButton`] fills it.
@@ -745,7 +745,7 @@ pub fn draw_combo_frame(
     {
         return;
     }
-    classic::widgets::draw_field_frame(c, p, r, fill)
+    classic::widgets::draw_field_frame(c, p, r)
 }
 
 /// The ink of a drop-down list's picked item while the pointer does `ptr`.
@@ -767,7 +767,7 @@ pub fn draw_spin_field(c: &mut Canvas, p: &Paint, r: Rect, up: Rect, down: Rect,
     }
     let fill = if enabled { p.cs.window } else { p.cs.button_face };
     c.fill_rect(r, fill);
-    classic::widgets::draw_field_frame(c, p, r, fill)
+    classic::widgets::draw_field_frame(c, p, r)
 }
 
 /// At rest and unfocused; `fill` is what the caller paints the returned inner rect with.
@@ -801,9 +801,7 @@ pub fn draw_disabled_field(c: &mut Canvas, p: &Paint, r: Rect) -> Rect {
     {
         return inner;
     }
-    let inner = classic::widgets::draw_sunken_field(c, p, r, p.cs.button_face);
-    c.fill_rect(inner, p.cs.button_face);
-    inner
+    classic::widgets::draw_sunken_field(c, p, r, p.cs.button_face)
 }
 
 /// Classic's in every look: scrollbars, spinners and combo boxes draw their own.
