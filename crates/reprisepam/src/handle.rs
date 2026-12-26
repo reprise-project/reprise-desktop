@@ -83,8 +83,10 @@ impl<'a> Pam<'a> {
         user.to_str().ok().map(str::to_owned)
     }
 
-    pub fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError> {
-        let pair = c_string(&format!("{key}={value}"), "environment variable")?;
+    /// `None` removes it.
+    pub fn putenv(&mut self, key: &str, value: Option<&str>) -> Result<(), PamError> {
+        let pair = value.map_or(key.to_owned(), |value| format!("{key}={value}"));
+        let pair = c_string(&pair, "environment variable")?;
         // SAFETY: the handle is live; libpam copies the string.
         let rc = unsafe { ffi::pam_putenv(self.handle, pair.as_ptr()) };
         self.check(rc)
