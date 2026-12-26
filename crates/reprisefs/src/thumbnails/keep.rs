@@ -2,13 +2,11 @@
 //! that is not encrypted itself, where it could be read once the drive is locked.
 
 use crate::places::mount_by_id;
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
-use std::sync::Mutex;
 
 /// The file systems that show the files of an encrypted folder.
 const ENCRYPTED_FS: [&str; 5] =
@@ -17,9 +15,6 @@ const ENCRYPTED_FS: [&str; 5] =
 /// How many devices a device may be stacked on, each on the next, for the search of an encrypted
 /// one among them.
 const STACK_MAX: usize = 8;
-
-/// How many mounts' answers are remembered.
-const HELD_MAX: usize = 256;
 
 /// Whether a cache in `cache_root` may hold something made of the file at `path`, which `meta`
 /// describes. Not when the file, or the link `path` is, lies on an encrypted drive or came out of
@@ -70,25 +65,15 @@ fn keeps(file: [Option<bool>; 2], cache: impl FnOnce() -> Option<bool>) -> bool 
 pub(crate) struct MountOf {
     /// Its id in mountinfo, which a later mount may get again.
     pub id: u64,
-    /// The id no other mount gets, from a kernel that has them (6.8).
-    pub unique: Option<u64>,
     /// Whether the file itself is encrypted, by its file system (fscrypt).
     pub encrypted: bool,
 }
 
 /// Whether the file `mount` was asked for is encrypted, or its mount shows the files of something
-/// that is, remembered per mount; None when the mount table does not list it.
+/// that is; None when the mount table does not list it.
 fn encrypted(mount: MountOf) -> Option<bool> {
     if mount.encrypted {
         return Some(true);
-    }
-    static HELD: Mutex<Option<HashMap<u64, bool>>> = Mutex::new(None);
-    let held = |unique| {
-        let held = reprisebus::mutex::lock(&HELD);
-        held.as_ref().and_then(|h| h.get(&unique).copied())
-    };
-    if let Some(answer) = mount.unique.and_then(held) {
-        return Some(answer);
     }
     let host = Host {
         info: &mounts()?,
@@ -96,16 +81,7 @@ fn encrypted(mount: MountOf) -> Option<bool> {
         number: &device_number,
         mount_of: &|path| crate::ops::mount_of(path, true),
     };
-    let answer = host.mount(mount.id, STACK_MAX)?;
-    if let Some(unique) = mount.unique {
-        let mut held = reprisebus::mutex::lock(&HELD);
-        let held = held.get_or_insert_default();
-        if held.len() >= HELD_MAX {
-            held.clear();
-        }
-        held.insert(unique, answer);
-    }
-    Some(answer)
+    host.mount(mount.id, STACK_MAX)
 }
 
 fn device_number(source: &str) -> Option<u64> {
@@ -261,7 +237,7 @@ mod tests {
                 "/run/media/u/iso/inner.iso" => (33, false),
                 _ => return None,
             };
-            Some(MountOf { id, unique: None, encrypted })
+            Some(MountOf { id, encrypted })
         };
         let number = |source: &str| {
             let (major, minor) = match source {
@@ -331,7 +307,7 @@ mod tests {
     #[test]
     fn a_tmpfs_on_the_file_s_own_drive_takes_what_goes_before_the_drive_is_locked() {
         const VAULT: u64 = 24;
-        let on = |id| MountOf { id, unique: None, encrypted: false };
+        let on = |id| MountOf { id, encrypted: false };
         assert!(goes_first(INFO, 35, [on(VAULT); 2]));
         assert!(!goes_first(INFO, 34, [on(VAULT); 2]), "a tmpfs elsewhere");
         assert!(!goes_first(INFO, 35, [on(VAULT), on(25)]), "another drive");
@@ -342,7 +318,7 @@ mod tests {
 
     #[test]
     fn a_file_its_file_system_encrypts_is_encrypted_on_any_mount() {
-        let file = MountOf { id: u64::MAX, unique: None, encrypted: true };
+        let file = MountOf { id: u64::MAX, encrypted: true };
         assert_eq!(encrypted(file), Some(true));
         let plain = MountOf { encrypted: false, ..file };
         assert_eq!(encrypted(plain), None);
