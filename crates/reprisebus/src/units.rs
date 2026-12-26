@@ -68,19 +68,20 @@ pub fn set_user_environment(unset: &[String], set: &[String]) -> zbus::Result<()
     Ok(())
 }
 
-/// The systemd user manager's environment as `KEY=VALUE` assignments, unescaped. Blocking.
+/// The systemd user manager's environment as `KEY=VALUE` assignments, unescaped.
+pub async fn user_environment_on(conn: &zbus::Connection) -> zbus::Result<Vec<String>> {
+    let manager = "org.freedesktop.systemd1.Manager";
+    crate::property(conn, DEST, "/org/freedesktop/systemd1", manager, "Environment").await
+}
+
+/// [`user_environment_on`] the session bus. Blocking.
 pub fn user_environment() -> zbus::Result<Vec<String>> {
-    let conn = crate::session()?;
-    let env: zbus::OwnedVariant = crate::wait(conn.call_method(
-        Some(DEST),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.DBus.Properties"),
-        "Get",
-        &("org.freedesktop.systemd1.Manager", "Environment"),
-    ))?
-    .body()
-    .deserialize()?;
-    Vec::<String>::try_from(env)
+    crate::wait(user_environment_on(&crate::session()?))
+}
+
+/// The value of `key` among `KEY=VALUE` assignments.
+pub fn variable(env: &[String], key: &str) -> Option<String> {
+    env.iter().find_map(|e| e.strip_prefix(key)?.strip_prefix('=')).map(String::from)
 }
 
 /// [`programs_from`] the session's roots over the user manager's bus API, each program
@@ -397,6 +398,15 @@ fn skipped(condition: (u64, bool), assert: (u64, bool)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_variable_is_found_by_its_whole_name_and_kept_whole() {
+        let env = ["XDG_CURRENT_DESKTOP_X=1", "XDG_CURRENT_DESKTOP=KDE", "OPTS=a=b"];
+        let env = env.map(String::from);
+        assert_eq!(variable(&env, "XDG_CURRENT_DESKTOP"), Some("KDE".into()));
+        assert_eq!(variable(&env, "OPTS"), Some("a=b".into()));
+        assert_eq!(variable(&env, "HOME"), None);
+    }
 
     #[test]
     fn programs_from_follows_pulls_and_skips_unloaded_and_skipped_units() {

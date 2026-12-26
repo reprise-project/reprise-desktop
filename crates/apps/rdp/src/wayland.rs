@@ -14,7 +14,6 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use wayland_client::Connection;
 use wayland_client::backend::WaylandError;
-use zbus::OwnedVariant;
 
 /// How long a session just started may take to offer its display and portal.
 pub const SESSION_READY_WAIT: Duration = Duration::from_secs(30);
@@ -24,10 +23,7 @@ const POLL: Duration = Duration::from_millis(250);
 
 /// The `WAYLAND_DISPLAY` entry of an environment as systemd lists it.
 pub fn display_name(env: &[String]) -> Option<String> {
-    (env.iter())
-        .find_map(|entry| entry.strip_prefix("WAYLAND_DISPLAY="))
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
+    reprisebus::units::variable(env, "WAYLAND_DISPLAY").filter(|name| !name.is_empty())
 }
 
 /// The display [`connect_when_ready`] found and the logind session its compositor runs in.
@@ -135,7 +131,7 @@ pub fn connect_when_ready() -> Result<Connection, String> {
         zbus::block_on(zbus::Connection::session()).map_err(|e| format!("no session bus: {e}"))?;
     let runtime = runtime_dir()?;
     let named = || {
-        let env = zbus::block_on(manager_environment(&bus))
+        let env = zbus::block_on(reprisebus::units::user_environment_on(&bus))
             .map_err(|e| log::debug!("the user manager's environment: {e}"));
         let named = env.ok().and_then(|env| display_name(&env));
         Ok(candidates(named, sockets_in(&runtime)))
@@ -316,21 +312,6 @@ fn retried<T>(
             }
         }
     }
-}
-
-async fn manager_environment(bus: &zbus::Connection) -> zbus::Result<Vec<String>> {
-    let env: OwnedVariant = bus
-        .call_method(
-            Some("org.freedesktop.systemd1"),
-            "/org/freedesktop/systemd1",
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &("org.freedesktop.systemd1.Manager", "Environment"),
-        )
-        .await?
-        .body()
-        .deserialize()?;
-    Vec::<String>::try_from(env)
 }
 
 /// Resolves once the compositor closes `conn`; anything it sends meanwhile is read and dropped.
