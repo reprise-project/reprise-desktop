@@ -150,7 +150,8 @@ impl FileDlg {
                 Cmd::ToggleHidden,
             ),
         ]);
-        let folder = MenuItem::item(&tr!("filedlg-menu-new-folder"));
+        let folder =
+            MenuItem::item(&tr!("filedlg-menu-new-folder")).enabled(self.runs(Cmd::NewFolder));
         vec![
             Row::Sub(MenuItem::item(&tr!("filedlg-menu-view")), views),
             Row::Separator,
@@ -196,11 +197,17 @@ impl FileDlg {
     pub(super) fn runs(&self, cmd: Cmd) -> bool {
         let n = self.shell.selection.len();
         match cmd {
-            Cmd::Delete => n > 0 && !self.found_shown(),
-            Cmd::Rename => n == 1 && !self.found_shown(),
+            Cmd::Delete => n > 0 && self.edits_entries(),
+            Cmd::Rename => n == 1 && self.edits_entries(),
+            Cmd::NewFolder => self.used_aside.is_none(),
             Cmd::SelectAll => self.multi() && !self.shell.entries.is_empty(),
             _ => true,
         }
+    }
+
+    /// False on a list of entries from elsewhere: search results and Recent Items.
+    pub(super) fn edits_entries(&self) -> bool {
+        !self.found_shown() && self.used_aside.is_none()
     }
 
     fn menu_tree(&self, of: Menu) -> (MenuTree, Cmds) {
