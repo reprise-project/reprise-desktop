@@ -10,7 +10,7 @@ use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::form::{Control, Form, Item, View};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navbuttons;
-use crate::controls::scrollview::{self, Frame, Moved, ScrollView};
+use crate::controls::scrollview::{self, Frame, HANG, Moved, ScrollView};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -151,12 +151,20 @@ impl FormScroll {
         self.moved(form, by);
     }
 
-    /// Whole, with what it draws past its rect.
+    /// What the focused control draws below its rect, in a view that scrolls.
+    fn hang(&self, form: &Form) -> i32 {
+        let labelled = (form.focus()).is_some_and(|i| {
+            matches!(form.items[i].control, Control::Check { .. } | Control::Radio { .. })
+        });
+        if labelled && self.scrolls(form) { HANG } else { 0 }
+    }
+
+    /// Whole, with [`FormScroll::hang`] under it.
     fn part_shows(&self, form: &Form) -> bool {
         let clip = self.clip(form);
-        let below = form.focus().map_or(0, |i| form.ink_below(i));
-        let part = (form.focus_part_px()).map(|r| Rect { height: r.height + below, ..r });
         let u = form.units();
+        let hang = u.len(self.hang(form));
+        let part = (form.focus_part_px()).map(|r| Rect { height: r.height + hang, ..r });
         let mut parts = (part.into_iter()).chain(self.focus_notes(form).map(|r| u.rect(r)));
         parts.all(|r| clip.intersect(&r) == r)
     }
@@ -172,11 +180,11 @@ impl FormScroll {
             .map(|it| form.flowed(it))
     }
 
-    /// [`Form::focus_part`] grown down over its notes and what it draws past its rect.
+    /// [`Form::focus_part`] grown down over its notes and [`FormScroll::hang`].
     fn focus_part(&self, form: &Form) -> Option<Rect> {
-        let part = self.drawn(form, form.focus()?, form.focus_part()?);
+        let part = form.focus_part()?;
         let bottom = self.focus_notes(form).map(|r| r.bottom()).max();
-        let height = bottom.map_or(part.height, |b| part.height.max(b - part.y));
+        let height = bottom.map_or(0, |b| b - part.y).max(part.height + self.hang(form));
         Some(Rect { height, ..part })
     }
 
@@ -194,21 +202,10 @@ impl FormScroll {
         self.move_kept(form, self.pinned);
     }
 
-    /// Rewraps the notes, under a view so that they grow, and notes [`Form::ink_below`].
+    /// Rewraps the notes, under a view so that they grow.
     fn flow(&self, form: &mut Form, text: &TextRenderer, px: u32) {
         form.view = Some(View { rect: self.frame(form).inside, keep: self.keep });
         form.lay_out_notes(text, 1, px);
-    }
-
-    /// Item `i`'s 100% rect `r` grown down over what it draws past it.
-    fn drawn(&self, form: &Form, i: usize, r: Rect) -> Rect {
-        let below = form.ink_below(i);
-        if below == 0 {
-            return r;
-        }
-        let u = form.units();
-        let bottom = u.design(u.len(r.bottom()) + below).max(r.bottom());
-        Rect::new(r.x, r.y, r.width, bottom - r.y)
     }
 
     /// Never before the first fit.
@@ -245,8 +242,7 @@ impl FormScroll {
         self.moved(form, by)
     }
 
-    /// At 100%: the client between its inset and the buttons' row, over the scrolled controls as
-    /// far as they draw.
+    /// At 100%: the client between its inset and the buttons' row, over the scrolled controls.
     fn frame(&self, form: &Form) -> Frame {
         let u = form.units();
         let room = (u.within(self.client.0), u.within(self.client.1));
@@ -255,9 +251,9 @@ impl FormScroll {
         let view_top = self.top(form);
         let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();
-        let reach = (form.items.iter().enumerate())
-            .filter(|(_, it)| !self.keep.contains(&it.id))
-            .map(|(i, it)| self.drawn(form, i, form.flowed(it)))
+        let reach = (form.items.iter())
+            .filter(|it| !self.keep.contains(&it.id))
+            .map(|it| form.flowed(it))
             .fold((0, 0), |(right, low), r| {
                 (right.max(r.right() + left), low.max(r.bottom() + top))
             });
@@ -267,6 +263,7 @@ impl FormScroll {
             bar: u.design(form.controls().scroll),
             edge: 0,
         }
+        .hanging(false)
     }
 
     /// In px at the form's text size.

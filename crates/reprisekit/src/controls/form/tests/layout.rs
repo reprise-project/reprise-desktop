@@ -586,18 +586,3 @@ fn moving_an_item_keeps_each_items_fitted_rect() {
     f.move_item("allow", 0);
     assert_eq!(rects(&f), before);
 }
-
-#[test]
-fn an_accent_above_a_label_adds_no_ink_below_it() {
-    crate::pins::fonts();
-    let theme = Theme::default().with_form_text(125);
-    let text = TextRenderer::load(&theme.fonts);
-    let below = |label: &str| {
-        let mut f = Form::new(vec![Item::label_at("l", 10, 10, 200, label)]);
-        f.view = Some(View { rect: Rect::new(0, 0, 220, 40), keep: &[] });
-        f.drawn_with(&theme.paint());
-        f.lay_out_notes(&text, 1, theme.fonts.size_px);
-        f.ink_below(0)
-    };
-    assert_eq!(below("\u{1ea4}\u{1fa}"), below("AA"));
-}

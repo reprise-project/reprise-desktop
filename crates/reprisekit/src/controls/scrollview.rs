@@ -24,7 +24,19 @@ pub struct Frame {
     pub edge: i32,
 }
 
+/// How far a label's descenders and a focus ring hang below their rect at most, at 100%.
+pub(super) const HANG: i32 = 4;
+
 impl Frame {
+    /// For content laid out by its rects: a view that scrolls ends [`HANG`] below the lowest, and one
+    /// `cut` shorter than it was built scrolls once that does not fit.
+    pub(super) fn hanging(mut self, cut: bool) -> Frame {
+        if cut || self.bars().0 {
+            self.reach.1 += HANG;
+        }
+        self
+    }
+
     /// Which bars show: down the right edge, along the bottom.
     pub fn bars(&self) -> (bool, bool) {
         let (right, bottom) = (self.inside.right(), self.inside.bottom());

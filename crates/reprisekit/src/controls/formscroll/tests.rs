@@ -107,14 +107,15 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
     assert_eq!(fs.hbar(&f), None, "the controls end before the bar");
 
     assert!(fs.wheel(&mut f, 1000));
-    assert_eq!(fs.offset().1, CHECK.bottom() - 102, "the range ends at the last control");
-    assert_eq!(rect(&f, "check").bottom(), 102);
+    assert_eq!(fs.offset().1, CHECK.bottom() + HANG - 102, "the range ends under the last control");
+    assert_eq!(rect(&f, "check").bottom(), 102 - HANG);
     assert_eq!(rect(&f, "ok").y, 109, "the buttons stay");
     assert!(!fs.wheel(&mut f, 1), "at the end");
 
     refit(&mut f, &mut fs, (200, 191));
-    assert_eq!(fs.offset().1, CHECK.bottom() - 152, "a taller client holds the top to its range");
-    assert_eq!(rect(&f, "check").bottom(), 152);
+    let range = CHECK.bottom() + HANG - 152;
+    assert_eq!(fs.offset().1, range, "a taller client holds the top to its range");
+    assert_eq!(rect(&f, "check").bottom(), 152 - HANG);
     refit(&mut f, &mut fs, SIZE);
     assert!(!fs.scrolls(&f));
     assert_eq!(f.items, form().items, "a client the form fits takes it back as built");
@@ -139,12 +140,7 @@ fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
         "the bar runs down the view in px"
     );
     assert!(fs.wheel(&mut f, 1000));
-    let check = f.index_of("check").unwrap();
-    assert_eq!(
-        fs.drawn(&f, check, rect(&f, "check")).bottom(),
-        97,
-        "the range ends at the view's bottom under the check box's ink"
-    );
+    assert_eq!(rect(&f, "check").bottom(), 97 - HANG, "room under it for the check box's ink");
     f.focus_id("first");
     assert!(fs.reveal_focus(&mut f));
     assert_eq!(rect(&f, "first").y, 20, "a control revealed shows under the inset");
@@ -173,7 +169,7 @@ fn the_focused_control_scrolls_into_view() {
     f.focus_id("check");
     assert!(fs.reveal_focus(&mut f));
     let view = f.view.unwrap().rect;
-    assert_eq!(rect(&f, "check").bottom(), view.bottom(), "as little as it takes");
+    assert_eq!(rect(&f, "check").bottom(), view.bottom() - HANG, "as little as it takes");
     f.focus_id("first");
     assert!(fs.reveal_focus(&mut f));
     assert_eq!((fs.offset().1, rect(&f, "first").y), (48, 0));
@@ -203,7 +199,7 @@ fn a_press_that_moved_the_focus_shows_it_once_released() {
     assert!(!fs.released(&mut f), "a press that left the focus scrolls nothing");
     fs.pressed(true);
     assert!(fs.released(&mut f));
-    assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom());
+    assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom() - HANG);
     f.focus_id("first");
     assert!(!fs.released(&mut f), "one release per press");
 }
@@ -228,7 +224,7 @@ fn a_fit_shows_the_focused_control() {
     let mut f = form();
     f.focus_id("check");
     let (f, fs) = fit_form(f, &classic(), 100, (200, 141), as_built);
-    assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom());
+    assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom() - HANG);
     assert!(fs.offset().1 > 0);
 }
 
@@ -281,7 +277,7 @@ fn a_fit_lifts_a_trees_selected_row_to_its_first_to_show_it_under_the_head() {
 #[test]
 fn the_bars_arrow_steps_a_line_its_track_a_view_and_its_thumb_drags() {
     let (mut f, mut fs) = fitted(&classic(), 100, (200, 141), as_built);
-    let range = CHECK.bottom() - 102;
+    let range = CHECK.bottom() + HANG - 102;
     let bar = fs.bar(&f).unwrap();
     let (x, below) = (bar.x + 2, bar.bottom() - 2);
     assert!(!fs.press(&mut f, bar.x - 2, below), "off the bar");
@@ -328,7 +324,7 @@ fn a_note_that_rewraps_taller_scrolls_to_its_last_line_and_what_it_pushed_down()
     assert!(grown.height > 13, "the note wraps: {grown:?}");
     fs.wheel(&mut f, 1000);
     let check = f.flowed(f.item("check").unwrap());
-    assert_eq!(check.bottom(), fs.frame(&f).clip().bottom(), "{check:?}");
+    assert_eq!(check.bottom(), fs.frame(&f).clip().bottom() - HANG, "{check:?}");
 }
 
 #[test]

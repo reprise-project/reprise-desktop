@@ -204,6 +204,7 @@ impl PropSheet {
             bar: self.page_bar_len(),
             edge: 2 * PAGE_EDGE,
         }
+        .hanging(self.scroll.down.short > 0)
     }
 
     /// The page's view laid out under `page`, the page's rect on the surface.
@@ -224,31 +225,21 @@ impl PropSheet {
     }
 
     /// How far right and down the open page's controls reach unscrolled, at 100%, held to the page
-    /// as built plus what rewrapped notes pushed down ([`Form::flowed`]). An item reaches as far
-    /// down as it draws ([`Form::ink_below`]), less `slack`, the room the page's bevel leaves by
-    /// staying 100% wide.
+    /// as built plus what rewrapped notes pushed down ([`Form::flowed`]).
     fn reach(&self) -> (i32, i32) {
         let Some(page) = self.pages.get(self.tabs.open) else {
             return (0, 0);
         };
-        let u = page.units();
-        let slack = u.len(PAGE_EDGE) - PAGE_EDGE;
-        let (right, bottom) = page
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, it)| !is_button(it))
-            .map(|(i, it)| {
-                let r = page.flowed(it);
-                let ink = u.design((page.ink_below(i) - slack).max(0));
-                Rect::new(r.x, r.y, r.width, r.height + ink)
-            })
-            .fold((0, 0), |(right, bottom), r| {
-                (
-                    right.max(r.right() + self.scroll.across.top),
-                    bottom.max(r.bottom() + self.scroll.down.top),
-                )
-            });
+        let (right, bottom) =
+            page.items.iter().filter(|it| !is_button(it)).map(|it| page.flowed(it)).fold(
+                (0, 0),
+                |(right, bottom), r| {
+                    (
+                        right.max(r.right() + self.scroll.across.top),
+                        bottom.max(r.bottom() + self.scroll.down.top),
+                    )
+                },
+            );
         let (w, h) = self.size;
         (
             right.min(w - MARGIN - PAGE_EDGE),

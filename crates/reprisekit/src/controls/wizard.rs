@@ -321,6 +321,7 @@ impl Wizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::scrollview::HANG;
     use crate::look::classic_paint;
     use crate::pins::{fnv, fnv_in};
     use crate::text::TextRenderer;
@@ -435,7 +436,7 @@ mod tests {
 
         assert!(w.fit.wheel(&mut w.form, 1000));
         let last = w.form.item(CHECKS[7]).unwrap().rect;
-        assert_eq!(last.bottom(), w.rule_y(), "the body scrolls to its last control");
+        assert_eq!(last.bottom(), w.rule_y() - HANG, "the body scrolls to its last control");
         assert_eq!(w.form.item(NEXT).unwrap().rect.y, BUTTON_Y - up, "the buttons stay");
         w.form.focus_id(CHECKS[0]);
         assert!(w.fit.reveal_focus(&mut w.form));

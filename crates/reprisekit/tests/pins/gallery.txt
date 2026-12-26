@@ -116,8 +116,8 @@ print-preview@1 856130ed2da7b979
 print-preview-2x@1 431a4a3db2e3ca05
 favorites@1 9186ffa33c2aca77
 column-pick@1 e7829c0e9febe039
-form-scroll@1 a94f10d540aa47c7
-wizard-cut-short@1 a488f12d5b7b6f4a
+form-scroll@1 2034f6f670bbcdc7
+wizard-cut-short@1 1ab69576b4bd7702
 install-sheet@1 6cb128520e901533
 bin-sheet@1 178eddbe3a19acc9
 folder-sheet@1 8592a5069d44b48b

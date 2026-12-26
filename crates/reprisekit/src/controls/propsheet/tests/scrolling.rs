@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::scrollview::HANG;
 
 fn tall_sheet() -> PropSheet {
     let page = Form::new(vec![
@@ -83,7 +84,11 @@ fn a_short_client_keeps_its_buttons_and_scrolls_the_page() {
     draw(&mut c, &text, &p, &s, px);
 
     assert_eq!(s.wheel(None, 100), Event::Redraw);
-    assert_eq!(s.page_offset(), (0, -101), "scrolled until Low's bottom meets the page's");
+    assert_eq!(
+        s.page_offset(),
+        (0, -101 - HANG),
+        "scrolled until Low's ink clears the page's foot"
+    );
     let low = s.open().rect("low").unwrap();
     assert!(low.y >= l.page.y && low.bottom() <= l.page.bottom(), "{low:?} shows");
     let hit = s.hit(low.x + 4, low.y + low.height / 2, &text, px);
@@ -127,9 +132,9 @@ fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
     assert_eq!(s.open().rect("low").unwrap().y, 373 + LINE_H);
     assert_eq!(s.open().rect(OK).unwrap(), s.layout(&text, px).ok);
     assert!(s.layout(&text, px).bar.is_some(), "the page scrolls");
-    assert_eq!(s.page_span().1 - s.page_span().0, LINE_H);
+    assert_eq!(s.page_span().1 - s.page_span().0, LINE_H + HANG);
     assert_eq!(s.wheel(None, 100), Event::Redraw);
-    assert_eq!(s.page_offset().1, -LINE_H, "through the pushed line");
+    assert_eq!(s.page_offset().1, -LINE_H - HANG, "through the pushed line");
 
     let roomy = Form::new(vec![
         Item::lines("note", Rect::new(20, 340, 360, 2 * LINE_H), &lines),
@@ -161,7 +166,7 @@ fn the_page_scrollbar_scrolls_the_page() {
     assert!(matches!(grab, Some(Hit::PageBar(BarHit::Thumb(_)))), "{grab:?}");
     s.click(grab);
     assert_eq!(s.motion(bar.x + 2, bar.bottom(), None), Event::Redraw);
-    assert_eq!(s.page_offset().1, -124, "dragged to the end");
+    assert_eq!(s.page_offset().1, -124 - HANG, "dragged to the end");
     s.release();
 }
 
