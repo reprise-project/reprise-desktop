@@ -417,7 +417,8 @@ fn test_ctx(theme: Theme) -> Ctx {
 #[test]
 fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
     use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg, Hit};
-    let ctx = test_ctx(Theme::default()).with_size((600, 400));
+    let mut ctx = test_ctx(Theme::default()).with_size((600, 400));
+    ctx.output_size = Some((600, 60));
     let fields = Fields {
         title: "Open".into(),
         accept_label: "Open".into(),
@@ -426,15 +427,16 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
         multiple: false,
     };
     let mut app = Picker { dlg: FileDlg::new(fields, vec![]), host: filedlg::Host::default() };
-    let spots = |app: &mut Picker| app.popup(MAIN, &ctx).map(|h| h.spots().len());
-    assert_eq!(spots(&mut app), Some(0), "nothing to show while closed");
+    let spots = |app: &mut Picker| app.popup(MAIN, &ctx).expect("its popup").spots();
+    assert_eq!(spots(&mut app), [], "nothing to show while closed");
     let (w, h) = app.dlg.client();
     app.dlg.click(
         Rect::new(0, 0, w, h),
         Some(Hit::ToolBar(3)),
         reprisekit::selection::Mods::default(),
     );
-    assert_eq!(spots(&mut app), Some(1));
+    let open = spots(&mut app);
+    assert!(matches!(&open[..], [menu] if menu.rect.height <= 60), "inside the output: {open:?}");
 }
 
 #[test]

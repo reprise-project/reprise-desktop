@@ -113,6 +113,11 @@ fn entry_hit(i: usize) -> Option<Hit> {
     Some(Hit::Shell(shellview::Hit::Entry(i)))
 }
 
+/// Row `row` of the open menu.
+fn menu_hit(row: usize) -> Option<Hit> {
+    Some(Hit::Menu { level: 0, row: Some(row) })
+}
+
 fn with_extra() -> FileDlg {
     let mut d = multi(DlgMode::Open, false);
     let w = field_w(CLIENT.0);

@@ -77,7 +77,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
     assert_eq!(dlg.remembered(), Remembered::default(), "no file yet");
     let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::ViewsItem(5)), Mods::default());
+    dlg.click(r, Some(Hit::Menu { level: 0, row: Some(5) }), Mods::default());
     for _ in 0..2 {
         dlg.click(r, Some(Hit::Shell(shellview::Hit::Header(3))), Mods::default());
         dlg.release();
@@ -963,7 +963,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
     let (w, h) = dlg.client();
     let r = Rect::new(0, 0, w, h);
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::ViewsItem(5)), Mods::default());
+    dlg.click(r, Some(Hit::Menu { level: 0, row: Some(5) }), Mods::default());
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let (x, y) = (0..h)
         .step_by(4)
@@ -1090,7 +1090,7 @@ fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
     let (w, ht) = dlg.client();
     let r = Rect::new(0, 0, w, ht);
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::ViewsItem(i)), Mods::default());
+    dlg.click(r, Some(Hit::Menu { level: 0, row: Some(i) }), Mods::default());
     h.ask_thumbs(dlg);
 }
 

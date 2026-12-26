@@ -1,11 +1,12 @@
-use super::{CLIENT, FileDlg, Focus, MARGIN, cancel_label, lookin_icon};
+use super::chrome::Menu;
+use super::{CLIENT, FileDlg, Focus, MARGIN, TOOLBAR_VIEWS, cancel_label, lookin_icon};
 use crate::classic::widgets::edit_first_visible;
 use crate::controls::combo;
 use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::placesbar;
 use crate::controls::shellview;
-use crate::controls::toolbar;
+use crate::controls::toolbar::{self, ToolBar};
 use crate::look::Paint;
 use crate::look::widgets::item;
 use crate::look::widgets::{draw_button, draw_edit_dropping, draw_edit_field, draw_label};
@@ -74,7 +75,9 @@ impl FileDlg {
             );
         }
 
-        toolbar::draw(c, text, p, &self.toolbar, lay.toolbar, &lay.toolbar_rects, px);
+        let open = self.context.as_ref().is_some_and(|c| c.menu == Some(Menu::Views));
+        let bar = ToolBar { pressed: open.then_some(TOOLBAR_VIEWS), ..self.toolbar.clone() };
+        toolbar::draw(c, text, p, &bar, lay.toolbar, &lay.toolbar_rects, px);
         if self.focus == Focus::ToolBar
             && let Some(r) = self.toolbar_stop().and_then(|i| lay.toolbar_rects.get(i))
         {
@@ -218,19 +221,6 @@ impl FileDlg {
                 l.hot,
                 "",
                 underline,
-            );
-        }
-        if let Some((at, menu)) = lay.views.as_ref().filter(|_| !self.hosted) {
-            crate::controls::menu::draw_menu_at(
-                c,
-                (at.x * s, at.y * s),
-                &Theme::for_draw(p, px),
-                text,
-                &menu.scaled(s),
-                &self.views_menu_items(),
-                None,
-                "",
-                false,
             );
         }
     }

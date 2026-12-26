@@ -1,91 +1,77 @@
 use super::*;
 
 #[test]
-fn views_popup_is_a_context_menu_under_its_button() {
+fn the_views_menu_hangs_under_its_pressed_button_and_lights_under_the_pointer() {
     let text = text();
     let mut d = sample();
-    let r = R;
-    assert!(matches!(
-        d.click(r, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default()),
-        Event::Redraw
-    ));
-    assert!(d.views_open);
-    let lay = d.layout(&text, 11, r, &ControlMetrics::CLASSIC);
-    let (p, menu) = lay.views.as_ref().expect("the popup is laid out while open");
-    let p = *p;
-    assert_eq!(p.y, lay.toolbar_rects[TOOLBAR_VIEWS].bottom());
-    assert_eq!(p.x, lay.toolbar_rects[TOOLBAR_VIEWS].x);
-    let third = menu.rows[2];
-    let (x, y) = (p.x + third.x + third.width / 2, p.y + third.y + third.height / 2);
-    assert_eq!(d.hit(&text, 11, r, x, y), Some(Hit::ViewsItem(2)));
-    assert_eq!(d.hit(&text, 11, r, p.x + 1, p.y + 1), None, "the border is not a row");
-    assert_eq!(d.hit(&text, 11, r, p.right() + 5, y), None);
-    assert!(matches!(d.click(r, Some(Hit::ViewsItem(5)), Mods::default()), Event::Redraw));
+    let shot = |d: &FileDlg| {
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        d.draw(&mut c, &text, &Theme::default().paint(), R, 11);
+        c
+    };
+    let closed = shot(&d);
+    let button = d.layout(&text, 11, R, &ControlMetrics::CLASSIC).toolbar_rects[TOOLBAR_VIEWS];
+    let views = Some(Hit::ToolBar(TOOLBAR_VIEWS));
+    assert!(matches!(d.click(R, views, Mods::default()), Event::Redraw));
+    let c = d.context.as_ref().expect("the menu opens");
+    assert_eq!((c.at, c.hot[0]), ((button.x, button.bottom()), None));
+    d.hosted = true;
+    assert_ne!(shot(&d).get(button.x, button.y), closed.get(button.x, button.y), "held down");
+    let level = d.context_levels(&text, 11, R, TextUnits::ONE).swap_remove(0);
+    let third = level.layout.rows[2];
+    let (x, y) = (level.rect.x + third.x + 4, level.rect.y + third.y + 4);
+    assert_eq!(d.hit(&text, 11, R, x, y), menu_hit(2));
+    assert!(matches!(d.hover(menu_hit(2)), Event::Redraw));
+    assert!(matches!(d.hover(menu_hit(2)), Event::None));
+    assert!(matches!(d.click(R, menu_hit(5), Mods::default()), Event::Redraw));
     assert_eq!(d.shell.mode, Mode::Details);
-    assert!(!d.views_open);
+    assert!(d.context.is_none());
 }
 
 #[test]
 fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size() {
-    use crate::controls::menu::{ContextBitmaps, MenuStyle};
+    use crate::controls::filedlg::chrome::Menu;
+    use crate::controls::menu::{MenuItem, MenuStyle};
     let mut wrong = Vec::new();
     crate::interfaces::overflows(|i, theme, text| {
         let mut d = sample();
         d.set_text(theme.text);
         d.drawn_with(&theme.paint());
-        // Under the chrome Views and Organize are the command bar's menus.
-        if d.has_chrome() {
-            use crate::controls::filedlg::chrome::Menu;
-            let px = theme.fonts.size_px;
-            for m in [Menu::Views, Menu::Organize] {
-                d.open_menu(m, Rect::default(), false);
-                for level in d.context_levels(text, px, R, theme.text) {
-                    let l = &level.layout;
-                    for (row, item) in l.rows.iter().zip(&level.items) {
-                        let crate::controls::menu::MenuItem::Entry { label, .. } = item else {
-                            continue;
-                        };
-                        let end = row.x
-                            + l.style.text_x
-                            + text.measure(label, false, px)
-                            + l.style.right_pad;
-                        if end > row.right() {
-                            wrong.push(format!(
-                                "{} {px} px {m:?}: {label} ends at {end}, row at {}",
-                                i.name(),
-                                row.right()
-                            ));
-                        }
+        let px = theme.fonts.size_px;
+        // Organize is the chrome's.
+        let menus: &[Menu] = match d.has_chrome() {
+            true => &[Menu::Views, Menu::Organize],
+            false => &[Menu::Views],
+        };
+        for &m in menus {
+            d.open_menu(m, Rect::default(), false);
+            for level in d.context_levels(text, px, R, theme.text) {
+                let l = &level.layout;
+                let own = MenuStyle::context_for(theme, &level.items);
+                if (l.style.text_x, l.style.gutter) != (own.text_x, own.gutter) {
+                    wrong.push(format!(
+                        "{} {px} px {m:?}: text at {} gutter {}, the look's text at {} gutter {}",
+                        i.name(),
+                        l.style.text_x,
+                        l.style.gutter,
+                        own.text_x,
+                        own.gutter
+                    ));
+                }
+                for (row, item) in l.rows.iter().zip(&level.items) {
+                    let MenuItem::Entry { label, .. } = item else {
+                        continue;
+                    };
+                    let end =
+                        row.x + l.style.text_x + text.measure(label, false, px) + l.style.right_pad;
+                    if end > row.right() {
+                        wrong.push(format!(
+                            "{} {px} px {m:?}: {label} ends at {end}, row at {}",
+                            i.name(),
+                            row.right()
+                        ));
                     }
                 }
-            }
-            return Vec::new();
-        }
-        d.views_open = true;
-        let cm = theme.controls();
-        let px = theme.fonts.size_px;
-        let lay = d.layout(text, px, R, &cm);
-        let (_, menu) = lay.views.as_ref().expect("the menu is laid out while open");
-        let own = MenuStyle::context(theme, ContextBitmaps::None);
-        if (menu.style.text_x, menu.style.gutter) != (own.text_x, own.gutter) {
-            wrong.push(format!(
-                "{} {px} px: text at {} gutter {}, the look's text at {} gutter {}",
-                i.name(),
-                menu.style.text_x,
-                menu.style.gutter,
-                own.text_x,
-                own.gutter
-            ));
-        }
-        for (row, (label, _)) in menu.rows.iter().zip(views_items()) {
-            let end =
-                row.x + menu.style.text_x + text.measure(&label, false, px) + menu.style.right_pad;
-            if end > row.right() {
-                wrong.push(format!(
-                    "{} {px} px: {label} ends at {end}, row at {}",
-                    i.name(),
-                    row.right()
-                ));
             }
         }
         Vec::new()
@@ -153,8 +139,7 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         let mut own = Canvas::new(a.width as u32, a.height as u32);
         p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
         for y in 0..a.height {
-            // Past the dialog only the popup of its own shows the menu.
-            for x in 0..a.width.min(R.right() - a.x) {
+            for x in 0..a.width {
                 assert_eq!(own.get(x, y), whole.get(a.x + x, a.y + y), "{open:?} ({x}, {y})");
             }
         }
@@ -164,7 +149,8 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         assert_eq!((b.width, b.height), (a.width, a.height), "{open:?}");
         let home = match spot.anchor {
             Anchor::Below(under) => (under.x, under.bottom()),
-            Anchor::Point(x, y) => (x, y),
+            // The dialog slides a menu it draws itself inside the client.
+            Anchor::Point(..) => (a.x, a.y),
             Anchor::Beside { .. } => panic!("{open:?}: a root level"),
         };
         assert_eq!((b.x, b.y), home, "{open:?}");
@@ -178,7 +164,6 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
             (0..a.height).any(|y| bare.get(a.x + 4, a.y + y) != whole.get(a.x + 4, a.y + y)),
             "{open:?}: the dialog leaves it out"
         );
-        let lay = d.layout(&text, 11, R, &ControlMetrics::CLASSIC);
         let (at, want) = match open {
             Hit::LookIn(_) => ((905, 702), Hit::LookIn(combo::Hit::Row(0))),
             Hit::FileType(_) => (
@@ -186,10 +171,10 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
                 Hit::FileType(combo::Hit::Row(1)),
             ),
             _ => {
-                let (r, menu) = lay.views.as_ref().unwrap();
-                assert_eq!((r.x, r.y), (900, 700));
-                let row = menu.rows[2];
-                ((r.x + row.x + row.width / 2, r.y + row.y + row.height / 2), Hit::ViewsItem(2))
+                let level = d.context_levels(&text, 11, R, TextUnits::ONE).swap_remove(0);
+                assert_eq!((level.rect.x, level.rect.y), (900, 700));
+                let row = level.layout.rows[2];
+                ((900 + row.x + 4, 700 + row.y + 4), Hit::Menu { level: 0, row: Some(2) })
             }
         };
         assert_eq!(d.hit(&text, 11, R, at.0, at.1), Some(want), "{open:?}");
@@ -286,7 +271,7 @@ fn views_pick_resets_the_scroll() {
     d.shell.top = 400;
     d.shell.left = 30;
     d.click(R, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
-    d.click(R, Some(Hit::ViewsItem(5)), Mods::default());
+    d.click(R, menu_hit(5), Mods::default());
     assert_eq!(d.shell.mode, Mode::Details);
     assert_eq!((d.shell.top, d.shell.left), (0, 0), "top and left are 0");
 }
@@ -357,9 +342,9 @@ fn a_views_pick_and_a_column_click_change_what_is_remembered() {
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(2, None, vec![sized("a", 1)]));
     assert_eq!(d.remembered(), Remembered::default());
-    d.views_open = true;
+    d.click(R, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
     let details = views_items().iter().position(|(_, m)| *m == Mode::Details);
-    d.click(R, details.map(Hit::ViewsItem), Mods::default());
+    d.click(R, details.and_then(menu_hit), Mods::default());
     let date = Some(Hit::Shell(shellview::Hit::Header(3)));
     for _ in 0..2 {
         d.click(R, date, Mods::default());

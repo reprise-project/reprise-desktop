@@ -43,7 +43,7 @@ fn a_press_beside_the_open_files_of_type_list_only_closes_it() {
         assert_eq!(names_of(&d), ["sub"], "{what} leaves the selection");
         assert_eq!(d.focus, Focus::FileType, "{what} keeps the focus");
         assert_eq!(d.places.selected, None, "{what} picks no place");
-        assert!(!d.views_open, "{what} opens no menu");
+        assert!(d.context.is_none(), "{what} opens no menu");
     }
     press(&mut d, entry);
     assert_eq!(names_of(&d), ["a.txt"], "with the list closed the file is picked");
@@ -110,7 +110,7 @@ fn a_place_beside_an_open_list_stays_cold() {
 }
 
 #[test]
-fn a_cut_extra_label_under_the_open_files_of_type_list_tips_nothing() {
+fn a_cut_extra_label_under_an_open_list_or_menu_tips_nothing() {
     const LONG: &str = "Character encoding used when the document is written back to disk";
     let mut d = multi(DlgMode::Open, false);
     let form = form::Form::new(vec![form::Item::label_at("long", FIELD_X, EXTRA_Y, 60, LONG)]);
@@ -120,11 +120,15 @@ fn a_cut_extra_label_under_the_open_files_of_type_list_tips_nothing() {
     let mut c = Canvas::new(big.width as u32, big.height as u32);
     d.draw(&mut c, &t, &Theme::default().paint(), big, 11);
     let (x, y) = (FIELD_X + 20, EXTRA_Y + 5);
-    d.filetype.open = Some(0);
-    d.motion(&t, 11, big, x, y);
-    d.blink();
-    assert_eq!(d.extra().unwrap().label_tip(), None);
-    d.filetype.open = None;
+    let opens: [fn(&mut FileDlg); 2] =
+        [|d| d.filetype.open = Some(0), |d| d.open_context(false, (0, 0), false)];
+    for open in opens {
+        open(&mut d);
+        d.motion(&t, 11, big, x, y);
+        d.blink();
+        assert_eq!(d.extra().unwrap().label_tip(), None);
+        d.close_popups();
+    }
     d.motion(&t, 11, big, x, y);
     d.blink();
     assert_eq!(d.extra().unwrap().label_tip().as_deref(), Some(LONG), "with the list closed");

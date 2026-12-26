@@ -335,7 +335,7 @@ pub fn access_form_of<A: Extended + ?Sized>(app: &mut A, win: WinId, tree: &mut 
     }
 }
 
-/// The open popup of [`Extended::reader_form`]'s form or sheet, else the open list or Views menu of
+/// The open popup of [`Extended::reader_form`]'s form or sheet, else the open list or menu of
 /// [`Extended::drop_file_dialog`].
 pub fn reader_popup<'a, A: Extended + ?Sized>(
     app: &'a mut A,
@@ -349,6 +349,8 @@ pub fn reader_popup<'a, A: Extended + ?Sized>(
         };
     }
     let FileDrop { dlg, .. } = app.drop_file_dialog(win)?;
+    let room = ctx.menu_within();
+    dlg.set_menu_room((room.width, room.height));
     Some(Box::new(reprisekit::controls::filedlg::Popped {
         dlg,
         text: ctx.text.clone(),

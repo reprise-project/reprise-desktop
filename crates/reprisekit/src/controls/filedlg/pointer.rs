@@ -1,6 +1,7 @@
+use super::chrome::Menu;
 use super::{
     Bar, DlgMode, Event, FileDlg, Focus, Hit, TOOLBAR_BACK, TOOLBAR_NEW_FOLDER, TOOLBAR_UP,
-    TOOLBAR_VIEWS, rows, views_items,
+    TOOLBAR_VIEWS, rows,
 };
 use crate::classic::widgets::{BarHit, bar_hit};
 use crate::controls::combo::{self, Combo};
@@ -49,9 +50,6 @@ impl FileDlg {
         {
             let at = shellview::edit_index_at(&self.shell, &lay.shell, x, y, text, px);
             return Some(Hit::Rename(at.unwrap_or(0)));
-        }
-        if let Some((p, menu)) = &lay.views {
-            return menu.hit(x - p.x, y - p.y).map(Hit::ViewsItem);
         }
         // An open Files of type list is drawn over the extra rows, so it takes
         // the click first unless an extra combo has its list open.
@@ -235,18 +233,6 @@ impl FileDlg {
             ed.place(at, mods.shift);
             return Event::Redraw;
         }
-        if self.views_open {
-            self.views_open = false;
-            return match hit {
-                Some(Hit::ViewsItem(i)) => {
-                    if let Some((_, mode)) = views_items().get(i) {
-                        self.pick_view(*mode);
-                    }
-                    Event::Redraw
-                }
-                _ => Event::Redraw,
-            };
-        }
         if self.off_list(hit) {
             self.lookin.open = None;
             self.filetype.open = None;
@@ -261,7 +247,7 @@ impl FileDlg {
                 self.typed = self.filename.text().to_string();
                 Event::Redraw
             }
-            Some(Hit::ToolBar(i)) => self.toolbar_click(i),
+            Some(Hit::ToolBar(i)) => self.toolbar_click(i, false),
             Some(Hit::FileName) => {
                 self.focus = Focus::FileName;
                 Event::Redraw
@@ -311,8 +297,7 @@ impl FileDlg {
                 self.shell_click(h, &lay, mods)
             }
             Some(
-                Hit::ViewsItem(_)
-                | Hit::Menu { .. }
+                Hit::Menu { .. }
                 | Hit::Rename(_)
                 | Hit::Nav(_)
                 | Hit::Commands(_)
@@ -348,14 +333,14 @@ impl FileDlg {
         }
     }
 
-    pub(super) fn toolbar_click(&mut self, i: usize) -> Event {
+    /// `keys`: from the keyboard, so that a menu opens with its first row lit.
+    pub(super) fn toolbar_click(&mut self, i: usize, keys: bool) -> Event {
         match i {
             TOOLBAR_BACK => self.nav(Nav::Back),
             TOOLBAR_UP => self.up(),
             TOOLBAR_NEW_FOLDER => Event::CreateFolder(tr!("filedlg-new-folder")),
             TOOLBAR_VIEWS => {
-                self.views_open = true;
-                self.views_at = None;
+                self.open_menu(Menu::Views, self.drawn.views.get(), keys);
                 Event::Redraw
             }
             _ => Event::None,
@@ -531,8 +516,8 @@ impl FileDlg {
         true
     }
 
-    /// `rows` down is positive. An open list scrolls wherever the pointer is; a focused closed Look
-    /// in or Files of type under it steps like Down and Up.
+    /// `rows` down is positive. An open list scrolls wherever the pointer is; an open menu, and a
+    /// focused closed Look in or Files of type, only under it, the last by a row a notch.
     pub fn wheel(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
         let before = self.filetype.selected;
         let at = self.shell_offset();
@@ -555,7 +540,7 @@ impl FileDlg {
     /// `cols` right is positive. Does nothing while a list or menu is open.
     pub fn wheel_across(&mut self, r: Rect, hit: Option<Hit>, cols: i32) -> Event {
         let open = self.lookin.open.is_some() || self.filetype.open.is_some();
-        if self.views_open || self.context.is_some() || open || self.extra_list_open() {
+        if self.context.is_some() || open || self.extra_list_open() {
             return Event::None;
         }
         if !matches!(hit, Some(Hit::Shell(_))) {
@@ -573,8 +558,8 @@ impl FileDlg {
 
     fn wheel_inner(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
         let redraw = |moved: bool| if moved { Event::Redraw } else { Event::None };
-        if self.views_open || self.context.is_some() {
-            return Event::None;
+        if self.context.is_some() {
+            return self.context_wheel(hit, rows);
         }
         for c in [&mut self.lookin, &mut self.filetype] {
             if c.open.is_some() {
@@ -793,7 +778,8 @@ impl FileDlg {
             };
         }
         let hit = self.hit(text, px, r, x, y);
-        let listed = self.lookin.open.is_some() || self.filetype.open.is_some();
+        let listed =
+            self.context.is_some() || self.lookin.open.is_some() || self.filetype.open.is_some();
         let (ex, ey) = self.extra_point(r, x, y);
         let extra = match hit {
             Some(Hit::Extra(h)) => Some(h),
@@ -804,7 +790,7 @@ impl FileDlg {
                 if listed { f.leave() } else { f.motion(ex, ey, extra) }
             },
         );
-        let chrome = self.context.is_none() && !listed && self.chrome_motion(text, px, r, x, y);
+        let chrome = !listed && self.chrome_motion(text, px, r, x, y);
         match self.hover(hit) {
             Event::None if chrome || lit.is_some_and(|e| e != form::Event::None) => Event::Redraw,
             e => e,

@@ -22,12 +22,12 @@ impl FileDlg {
     pub fn drag_over(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> bool {
         let hit = self.hit(text, px, r, x, y);
         self.chrome.list_drop = false;
-        self.chrome.pane_drop = !self.views_open && matches!(hit, Some(Hit::NavPane(_)));
+        self.chrome.pane_drop = matches!(hit, Some(Hit::NavPane(_)));
         if self.chrome.pane_drop {
             self.name_drop = None;
             return true;
         }
-        if self.views_open || hit != Some(Hit::FileName) {
+        if hit != Some(Hit::FileName) {
             self.name_drop = None;
             return false;
         }
@@ -52,7 +52,7 @@ impl FileDlg {
             return true;
         }
         let hit = self.hit(text, px, r, x, y);
-        self.chrome.list_drop = !self.views_open && matches!(hit, Some(Hit::Shell(_)));
+        self.chrome.list_drop = matches!(hit, Some(Hit::Shell(_)));
         self.chrome.list_drop
     }
 

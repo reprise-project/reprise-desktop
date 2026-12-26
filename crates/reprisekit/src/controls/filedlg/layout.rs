@@ -4,19 +4,18 @@ use super::{
     LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X, LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN,
     PLACES_H, ROW_LABEL_X, SAVEIN_LABEL_X, SHELL_H, SHELL_LEAST_W, SHELL_X, SHELL_Y, TOOLBAR_GAP,
     TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label, filename_label, filetype_label,
-    key_around, lookin_label, rows, views_items,
+    key_around, lookin_label, rows,
 };
 use crate::classic::widgets::{self, BUTTON_H, BUTTON_W};
 use crate::controls::combo;
 use crate::controls::form;
-use crate::controls::menu::{ContextBitmaps, MenuItem, MenuLayout, MenuStyle};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::placesbar;
 use crate::controls::shellview;
 use crate::controls::toolbar;
 use crate::raster::Rect;
 use crate::text::{TextRenderer, access_key, split_mnemonic};
-use crate::theme::{TextUnits, line_growth};
+use crate::theme::line_growth;
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -208,13 +207,7 @@ impl FileDlg {
         let filetype = self.filetype_layout(filetype_field, client, text, px, cm);
         let cancel = Rect::new(accept_x, filetype_y + CANCEL_DY, button_w, button_h);
 
-        let views = self.views_open.then(|| {
-            let anchor = toolbar_rects[TOOLBAR_VIEWS];
-            let menu = self.views_menu(text, px, r.width, cm.text);
-            let (x, y) = self.views_at.unwrap_or((anchor.x, anchor.bottom()));
-            (Rect::new(x, y, menu.width, menu.height), menu)
-        });
-
+        self.drawn.views.set(toolbar_rects[TOOLBAR_VIEWS]);
         let shell = self.shell_layout(client, cm);
 
         Layout {
@@ -230,7 +223,6 @@ impl FileDlg {
             filetype_label,
             filetype,
             cancel,
-            views,
             shell,
             grip: grip(client),
             chrome: None,
@@ -275,23 +267,6 @@ impl FileDlg {
         let shell_h = u(SHELL_Y + SHELL_H) - u(SHELL_Y) + dy;
         let shell = Rect::new(r.x + shell_x, r.y + u(SHELL_Y), shell_w, shell_h);
         self.drawn.view.get(&self.shell, shell, cm)
-    }
-
-    pub(super) fn views_menu_items(&self) -> Vec<MenuItem> {
-        views_items()
-            .iter()
-            .map(|(label, mode)| {
-                MenuItem::entry(label).radio(true).checked(*mode == self.shell.mode)
-            })
-            .collect()
-    }
-
-    fn views_menu(&self, text: &TextRenderer, px: u32, max_width: i32, u: TextUnits) -> MenuLayout {
-        let items = self.views_menu_items();
-        let theme = self.menu_theme(u);
-        let style =
-            MenuStyle::context(&theme, ContextBitmaps::None).fit(text, &items, px, max_width);
-        MenuLayout::compute_styled(&style, &items, usize::MAX)
     }
 
     /// The extra rows' access keys and the accept button's own win; a label whose letter is taken

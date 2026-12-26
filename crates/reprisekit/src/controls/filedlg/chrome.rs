@@ -11,7 +11,7 @@ use super::context::{Cmd, Row};
 use super::{
     BUTTON_W, Bar, Crumb, DlgMode, Event, FIELD_X, FILENAME_H, FILETYPE_H, FileDlg, Focus,
     FolderId, Hit, LABEL_DY, Layout as DlgLayout, Pending, ROW_LABEL_X, SHELL_LEAST, cancel_label,
-    filename_label, split_mnemonic, views_items,
+    filename_label, split_mnemonic,
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::classic::widgets::{BUTTON_H, FIELD_PAD};
@@ -305,7 +305,6 @@ impl FileDlg {
     pub(super) fn close_popups(&mut self) {
         self.context = None;
         self.complete.close();
-        self.views_open = false;
         self.lookin.open = None;
         self.filetype.open = None;
         self.chrome.chevron = None;
@@ -452,7 +451,6 @@ impl FileDlg {
             filetype_label: none,
             filetype,
             cancel,
-            views: None,
             shell: self.drawn.view.get(&self.shell, parts.frame.view, cm),
             grip: super::layout::grip(r),
             chrome: Some(parts),
@@ -489,10 +487,12 @@ impl FileDlg {
     }
 
     pub(super) fn menu_rows(&self, m: Menu) -> Vec<Row> {
-        let worn = |item: MenuItem, g: CmdGlyph| item.icon(self.glyph(g));
+        let worn = |item: MenuItem, g: CmdGlyph| match self.glass() {
+            true => item.icon(self.glyph(g)),
+            false => item,
+        };
         match m {
             Menu::Organize => {
-                let n = self.shell.selection.len();
                 let mut rows = vec![
                     Row::Cmd(
                         MenuItem::item(&tr!("filedlg-menu-organize-new-folder")),
@@ -504,7 +504,7 @@ impl FileDlg {
                     rows.extend([
                         Row::Cmd(
                             MenuItem::item(&tr!("edit-select-all"))
-                                .enabled(self.multi() && !self.shell.entries.is_empty())
+                                .enabled(self.runs(Cmd::SelectAll))
                                 .shortcut(Some("Ctrl+A".into())),
                             Cmd::SelectAll,
                         ),
@@ -523,22 +523,21 @@ impl FileDlg {
                     ),
                     Row::Separator,
                     Row::Cmd(
-                        worn(MenuItem::item(&tr!("edit-delete")).enabled(n > 0), CmdGlyph::Delete),
+                        worn(
+                            MenuItem::item(&tr!("edit-delete")).enabled(self.runs(Cmd::Delete)),
+                            CmdGlyph::Delete,
+                        ),
                         Cmd::Delete,
                     ),
                     Row::Cmd(
-                        MenuItem::item(&tr!("filedlg-menu-rename")).enabled(n == 1),
+                        MenuItem::item(&tr!("filedlg-menu-rename")).enabled(self.runs(Cmd::Rename)),
                         Cmd::Rename,
                     ),
                 ]);
                 rows
             }
-            Menu::Views => views_items()
-                .into_iter()
-                .map(|(label, mode)| {
-                    let item = MenuItem::entry(label).radio(true).checked(mode == self.shell.mode);
-                    Row::Cmd(worn(item, mode.glyph()), Cmd::View(mode))
-                })
+            Menu::Views => (self.view_rows())
+                .map(|(item, mode)| Row::Cmd(worn(item, mode.glyph()), Cmd::View(mode)))
                 .collect(),
             Menu::More => {
                 let l = self.drawn.chrome_layout.borrow();
@@ -915,6 +914,7 @@ impl FileDlg {
         if let Some(c) = &mut self.context {
             c.placed = [None; 2];
             c.hot = [None; 2];
+            c.first = [0; 2];
         }
         true
     }
@@ -998,7 +998,6 @@ impl FileDlg {
     pub(super) fn popup_open(&self) -> bool {
         self.context.is_some()
             || self.shell.edit.is_some()
-            || self.views_open
             || self.lookin.open.is_some()
             || self.filetype.open.is_some()
             || self.extra_list_open()
