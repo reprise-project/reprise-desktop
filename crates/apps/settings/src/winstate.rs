@@ -151,9 +151,8 @@ mod tests {
 
     #[test]
     fn the_window_size_round_trips_and_a_bad_file_gives_the_default() {
-        let dir = std::env::temp_dir().join(format!("reprise-winstate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("reprise").join("settings.toml");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reprise").join("settings.toml");
         let min = (544, 528);
         assert_eq!(load(&path, min, 100), DEFAULT, "no file yet");
         put(&path, |e| e.window((900, 700), 100)).unwrap();
@@ -171,16 +170,13 @@ mod tests {
         assert_eq!(saved.kept.size, (900, 700));
         assert_eq!(saved.custom_colors, colors, "kept beside the window size");
         assert_eq!(saved.slideshow, "~/Pictures/Trips");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_page_round_trips_by_its_slug_beside_the_window_size() {
         use repriseconf::pages::Page;
-        let dir =
-            std::env::temp_dir().join(format!("reprise-winstate-page-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("settings.toml");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
         assert_eq!(read_all(&path).page, None, "no file yet");
         put(&path, |e| e.window((900, 700), 100)).unwrap();
         put(&path, |e| e.page(Page::TextKeys)).unwrap();
@@ -189,15 +185,12 @@ mod tests {
         assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
         std::fs::write(&path, "page = \"gone\"\n").unwrap();
         assert_eq!(read_all(&path).page, None, "a page no longer known");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_size_left_at_a_larger_text_size_shrinks_back() {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-winstate-text-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("settings.toml");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
         let min = (544, 528);
         put(&path, |e| e.window((1088, 1056), 200)).unwrap();
         assert_eq!(load(&path, min, 100), DEFAULT, "200% to 100%: the opening size");
@@ -213,23 +206,18 @@ mod tests {
         );
         std::fs::write(&path, "window = [1000, 900]\n").unwrap();
         assert_eq!(load(&path, min, 100), (1000, 900), "no text size kept: as it is");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_state_file_that_does_not_read_is_left_as_it_is() {
         use std::os::unix::fs::PermissionsExt;
-        let dir =
-            std::env::temp_dir().join(format!("reprise-winstate-eacces-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("settings.toml");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
         std::fs::write(&path, "page = \"display\"\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         let written = put(&path, |e| e.slideshow("/tmp/pictures"));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(written.is_err(), "the write says it did not happen");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
