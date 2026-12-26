@@ -11,17 +11,20 @@
 //! The asking program's name in the inspect box is a speed bump, not a check: any program of the
 //! desktop user can exec a Reprise program after it asks and then reads as that one.
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
+use reprise_taskmgr_helper::PATH;
+use reprise_taskmgr_helper::privs::{Ends, Run};
+use reprise_taskmgr_helper::proto::Signal;
 use reprisekit::person;
 
 const END_ACTION: &str = "org.reprise.taskmgr.end-process";
 const INSPECT_ACTION: &str = "org.reprise.taskmgr.inspect";
-/// The helper's installed path, as the policy's `exec.path` names it.
-const HELPER: &str = "/usr/lib/reprise/reprise-taskmgr-helper";
 /// Characters of a name read off `/proc` or a desktop entry that the box shows.
 const NAME_MAX: usize = 40;
 /// Characters shown of polkit's message, which holds a command line the caller wrote. It fits the
@@ -31,58 +34,20 @@ pub(crate) const MESSAGE_MAX: usize = 768;
 /// Root-owned, unlike the user's directory and `XDG_DATA_DIRS`.
 const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Signal {
-    Term,
-    Kill,
+/// The arguments of `helper` in the command line of a pkexec that runs it with no option of its own.
+pub(crate) fn helper_args(cmdline: &[u8], helper: &str) -> Option<Vec<OsString>> {
+    let mut args = cmdline.strip_suffix(b"\0")?.split(|b| *b == 0).skip(1);
+    (args.next()? == helper.as_bytes())
+        .then(|| args.map(|a| OsString::from_vec(a.to_vec())).collect())
 }
 
-/// The most processes one End request lists, the helper's `privs::MAX_TARGETS`.
-pub(crate) const MAX_TARGETS: usize = 16;
-
-/// An End Process request: the helper signals each `(pid, start)` in `targets` while that pid's
-/// process started at `start`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct End {
-    signal: Signal,
-    targets: Vec<(u32, u64)>,
-}
-
-/// Exactly `<helper> --end-process TERM|KILL PID START [PID START]...` as the helper takes it: up
-/// to [`MAX_TARGETS`] distinct pids above 1. None for any other form, pkexec's own options
-/// included.
-fn parse_end(cmdline: &[u8]) -> Option<End> {
-    let args = std::str::from_utf8(cmdline.strip_suffix(b"\0")?).ok()?;
-    let args: Vec<&str> = args.split('\0').collect();
-    let [_pkexec, HELPER, "--end-process", signal, ref list @ ..] = args[..] else {
-        return None;
-    };
-    let signal = match signal {
-        "TERM" => Signal::Term,
-        "KILL" => Signal::Kill,
-        _ => return None,
-    };
-    let (pairs, odd) = list.as_chunks::<2>();
-    if pairs.is_empty() || !odd.is_empty() || pairs.len() > MAX_TARGETS {
-        return None;
+/// What the helper ends when pkexec runs it with this command line; None when it would refuse it,
+/// and for pkexec's own options.
+fn parse_end(cmdline: &[u8]) -> Option<Ends> {
+    match Run::from_args(&helper_args(cmdline, PATH)?)? {
+        Run::End(ends) => Some(ends),
+        Run::Inspect => None,
     }
-    let targets: Vec<(u32, u64)> = (pairs.iter())
-        .map(|[pid, start]| {
-            let pid =
-                u32::try_from(decimal(pid)?).ok().filter(|&p| p > 1 && i32::try_from(p).is_ok())?;
-            Some((pid, decimal(start)?))
-        })
-        .collect::<Option<_>>()?;
-    let twice = (targets.iter().enumerate())
-        .any(|(i, (pid, _))| targets[..i].iter().any(|(p, _)| p == pid));
-    (!twice).then_some(End { signal, targets })
-}
-
-/// ASCII digits with no sign and no leading zero but "0" itself.
-fn decimal(s: &str) -> Option<u64> {
-    let canonical =
-        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
-    canonical.then(|| s.parse().ok()).flatten()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -212,12 +177,12 @@ fn end_message(proc: &Path, message: &str, caller: Option<u32>) -> String {
         return format!("{}\n{note}", person::printable(message, MESSAGE_MAX));
     };
     let found: Vec<Option<Found>> =
-        (end.targets.iter()).map(|&(pid, start)| seen(proc, pid, start)).collect();
+        (end.targets.iter()).map(|t| seen(proc, t.pid, t.start)).collect();
     named(&end, &found)
 }
 
 /// `found` holds `end`'s targets in the same order; a None adds the could-not-check line.
-fn named(end: &End, found: &[Option<Found>]) -> String {
+fn named(end: &Ends, found: &[Option<Found>]) -> String {
     let signal = match end.signal {
         Signal::Term => "end",
         Signal::Kill => "kill",
@@ -225,12 +190,12 @@ fn named(end: &End, found: &[Option<Found>]) -> String {
     let user = |euid: u32| {
         crate::agent::user_name(euid).map_or_else(|| euid.to_string(), |u| printable(&u))
     };
-    if let ([(pid, _)], [Some(Found::Running(seen))]) = (&end.targets[..], found) {
+    if let ([target], [Some(Found::Running(seen))]) = (&end.targets[..], found) {
         return crate::tr!(
             "polkit-end-process",
             signal = signal,
             name = seen.name.clone(),
-            pid = *pid,
+            pid = target.pid,
             user = user(seen.euid),
         );
     }
@@ -240,7 +205,8 @@ fn named(end: &End, found: &[Option<Found>]) -> String {
         lines.push(crate::tr!("polkit-process-unchecked", count = count));
     }
     lines.push(crate::tr!("polkit-end-processes", signal = signal, count = count));
-    for (&(pid, _), found) in end.targets.iter().zip(found) {
+    for (target, found) in end.targets.iter().zip(found) {
+        let pid = target.pid;
         lines.push(match found {
             Some(Found::Running(seen)) => crate::tr!(
                 "polkit-end-process-row",
@@ -286,15 +252,15 @@ fn policy_end_message(args: &[&str]) -> String {
     let action = &policy[policy.find(&format!("<action id=\"{END_ACTION}\">")).unwrap()..];
     let template = action.split_once("<message>").unwrap().1;
     let template = template.split_once("</message>").unwrap().0;
-    let command_line = format!("{HELPER} --end-process {}", args.join(" "));
+    let command_line = format!("{PATH} --end-process {}", args.join(" "));
     template.replace("$(command_line)", &command_line)
 }
 
-/// The longest command line the helper takes after `--end-process`: [`MAX_TARGETS`] pairs at the
-/// largest numbers.
+/// The longest command line the helper takes after `--end-process`: as many pairs as it takes, at
+/// the largest numbers.
 #[cfg(test)]
 fn longest_end_args() -> Vec<String> {
-    let pairs = (0..MAX_TARGETS as u32)
+    let pairs = (0..reprise_taskmgr_helper::privs::MAX_TARGETS as u32)
         .flat_map(|i| [(i32::MAX as u32 - i).to_string(), u64::MAX.to_string()]);
     std::iter::once("KILL".to_string()).chain(pairs).collect()
 }
@@ -308,6 +274,7 @@ pub(crate) fn longest_end_message() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprise_taskmgr_helper::privs::MAX_TARGETS;
 
     fn cmdline(args: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -320,50 +287,18 @@ mod tests {
 
     /// pkexec running the helper's End with `rest` after `--end-process`.
     fn end(rest: &[&str]) -> Vec<u8> {
-        let mut args = vec!["pkexec", HELPER, "--end-process"];
+        let mut args = vec!["pkexec", PATH, "--end-process"];
         args.extend_from_slice(rest);
         cmdline(&args)
     }
 
     #[test]
-    fn helper_is_the_path_the_helper_and_its_policy_install() {
-        let lib = include_str!("../../taskmgr-helper/src/lib.rs");
-        assert!(lib.contains(&format!("pub const PATH: &str = \"{HELPER}\";")));
+    fn the_policy_names_the_helper_and_both_actions() {
         let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.taskmgr.policy");
-        let exec_path = format!("\"org.freedesktop.policykit.exec.path\">{HELPER}</annotate>");
+        let exec_path = format!("\"org.freedesktop.policykit.exec.path\">{PATH}</annotate>");
         assert_eq!(policy.matches(&exec_path).count(), 2, "both actions");
         assert!(policy.contains(&format!("<action id=\"{END_ACTION}\">")));
         assert!(policy.contains(&format!("<action id=\"{INSPECT_ACTION}\">")));
-    }
-
-    #[test]
-    fn the_cap_is_the_helpers() {
-        let privs = include_str!("../../taskmgr-helper/src/privs.rs");
-        assert!(privs.contains(&format!("pub const MAX_TARGETS: usize = {MAX_TARGETS};")));
-    }
-
-    #[test]
-    fn end_command_lines_parse_as_the_helper_parses_them() {
-        let text = include_str!("../../taskmgr-helper/tests/end-args.txt");
-        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
-        assert!(lines.len() > 20);
-        for line in lines {
-            let (verdict, rest) = line.split_once(' ').unwrap_or((line, ""));
-            let rest: Vec<&str> = match rest {
-                "" => Vec::new(),
-                r => r.split(',').collect(),
-            };
-            let parsed = parse_end(&end(&rest));
-            assert_eq!(parsed.is_some(), verdict == "take", "{line}");
-            let Some(parsed) = parsed else { continue };
-            let signal = match parsed.signal {
-                Signal::Term => "TERM",
-                Signal::Kill => "KILL",
-            };
-            let pairs = (parsed.targets.iter()).flat_map(|(p, s)| [p.to_string(), s.to_string()]);
-            let back: Vec<String> = std::iter::once(signal.to_string()).chain(pairs).collect();
-            assert_eq!(back, rest, "{line} reads back as written");
-        }
     }
 
     /// Forms pkexec still runs the helper for: its options, and a program found on PATH.
@@ -375,9 +310,9 @@ mod tests {
             cmdline(&args)
         };
         vec![
-            ("--keep-cwd", with(&["--keep-cwd"], HELPER)),
-            ("--disable-internal-agent", with(&["--disable-internal-agent"], HELPER)),
-            ("--user root", with(&["--user", "root"], HELPER)),
+            ("--keep-cwd", with(&["--keep-cwd"], PATH)),
+            ("--disable-internal-agent", with(&["--disable-internal-agent"], PATH)),
+            ("--user root", with(&["--user", "root"], PATH)),
             ("on PATH", with(&[], "reprise-taskmgr-helper")),
             ("another spelling", with(&[], "/usr/lib/reprise//reprise-taskmgr-helper")),
         ]
@@ -386,7 +321,7 @@ mod tests {
     #[test]
     fn any_other_end_command_line_is_refused() {
         let mut refused: Vec<(&str, Vec<u8>)> = vec![
-            ("inspect", cmdline(&["pkexec", HELPER, "--inspect"])),
+            ("inspect", cmdline(&["pkexec", PATH, "--inspect"])),
             ("no final NUL", end(&["TERM", "812", "4567"]).split_last().unwrap().1.to_vec()),
             ("not UTF-8", [end(&["TERM", "812", "4567"]), b"\xff\0".to_vec()].concat()),
             ("empty", Vec::new()),
@@ -637,7 +572,7 @@ mod tests {
         let message = longest_end_message();
         assert!(message.chars().count() <= MESSAGE_MAX, "{}", message.len());
         let args = longest_end_args();
-        let mut line = vec!["pkexec", "--keep-cwd", HELPER, "--end-process"];
+        let mut line = vec!["pkexec", "--keep-cwd", PATH, "--end-process"];
         line.extend(args.iter().map(String::as_str));
         let line = cmdline(&line);
         assert_eq!(parse_end(&line), None);
