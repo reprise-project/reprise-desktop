@@ -156,11 +156,8 @@ impl<R: Rows + Default> List<R> {
         self.view.selection.single()
     }
 
-    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, or under the first row
-    /// shown when none is selected.
     pub fn menu_anchor(&self, lay: &listview::Layout) -> (i32, i32) {
-        let row = self.selected().unwrap_or_else(|| self.view.top_in(lay));
-        (lay.body.x + 20, self.view.row_rect(lay, row).bottom())
+        self.view.menu_anchor(lay)
     }
 
     /// Called after each event: holding the keyboard, the list sits on a row (the first, unselected,

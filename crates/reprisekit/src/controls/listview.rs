@@ -1161,6 +1161,13 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         self.top.min(self.max_top(lay))
     }
 
+    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, or under the first row
+    /// shown when none is selected.
+    pub fn menu_anchor(&self, lay: &Layout) -> (i32, i32) {
+        let row = self.selection.borrow().single().unwrap_or_else(|| self.top_in(lay));
+        (lay.body.x + 20, self.row_rect(lay, row).bottom())
+    }
+
     /// `left` held to what overflows the body, so after a narrowing the last column's end stays at the body's.
     pub fn left_in(&self, lay: &Layout) -> i32 {
         scrollbar::held(self.left, lay.body.width, lay.total_w)

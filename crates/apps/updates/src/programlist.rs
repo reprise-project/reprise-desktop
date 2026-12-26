@@ -6,14 +6,17 @@ use std::ffi::OsString;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
+use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
-use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, BTN_LEFT, BTN_RIGHT, Caption, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::controls::editmenu;
 use reprisekit::controls::form::{self, CLOSE, Form, Item};
+use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Column, Hit, Input, ListView, Row, Took};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
@@ -102,6 +105,8 @@ struct ProgramList {
     waker: Option<repriseapp::Waker>,
     /// A sheet was opened, so what is installed may change behind the list.
     opened: bool,
+    /// Uninstall... for the selected program.
+    menu: Option<Popup<()>>,
 }
 
 impl ProgramList {
@@ -126,6 +131,7 @@ impl ProgramList {
             found: None,
             waker: None,
             opened: false,
+            menu: None,
         }
     }
 
@@ -240,7 +246,19 @@ impl ProgramList {
         Reply { spawn: vec![argv], spawn_app: AppId::new("reprise-install"), ..Reply::redraw() }
     }
 
+    fn open_menu(&mut self, (x, y): (i32, i32), ctx: &Ctx, by_keyboard: bool) -> Reply {
+        let rows = vec![(item(&tr!("programs-uninstall"), true), Some(()))];
+        self.menu = Popup::open(rows, x, y, ctx, by_keyboard);
+        Reply::redraw()
+    }
+
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        match ctxmenu::event(&mut self.menu, &ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return *reply,
+            Menu::Closed => return Reply::redraw(),
+            Menu::Chosen(()) => return self.uninstall(),
+        }
         match ev {
             Event::Wake => {
                 let Some(found) = self.found.as_ref().and_then(|f| f.try_recv().ok()) else {
@@ -256,6 +274,25 @@ impl ProgramList {
                 return Reply::redraw();
             }
             Event::CloseRequest => return Reply::quit(),
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. })
+                if self.list_rect().contains(x, y) =>
+            {
+                let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+                let Hit::Row(row) = self.list.hit(&lay, x, y) else {
+                    return Reply::none();
+                };
+                self.list.select(Some(row), &lay);
+                self.focus_list(true);
+                return self.open_menu((x, y), ctx, false);
+            }
+            Event::Key(ref k)
+                if self.list_focus
+                    && self.selected().is_some()
+                    && editmenu::opens(k.sym, k.mods.shift) =>
+            {
+                let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+                return self.open_menu(self.list.menu_anchor(&lay), ctx, true);
+            }
             _ => {}
         }
         if let Some(took) = self.list_input(&ev, ctx) {
@@ -361,12 +398,18 @@ impl repriseapp::Extended for ProgramList {
         Caption::Fixed
     }
 
+    fn popup(&mut self, _win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        self.menu.as_ref()?;
+        Some(Box::new(&mut self.menu))
+    }
+
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let px = ctx.forms().fonts.size_px;
         let focus = self.form.access(tree, ROOT, &ctx.text, px);
         let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
         let row = (self.list).access(&lay, tree, ROOT, "programs", &tr!("programs-list"));
-        if let Some(f) = if self.list_focus { Some(row) } else { focus } {
+        let menu = self.menu.as_ref().map(|m| m.access(tree, ROOT));
+        if let Some(f) = menu.or(if self.list_focus { Some(row) } else { focus }) {
             tree.set_focus(f);
         }
     }
@@ -398,6 +441,7 @@ pub fn main() {
 mod tests {
     use reprisekit::controls::form::Control;
     use reprisekit::interface::Interface;
+    use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
 
     use super::*;
@@ -417,14 +461,32 @@ mod tests {
         rx
     }
 
+    #[test]
+    fn a_program_s_menu_uninstalls_it() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut app = ProgramList::new();
+        came(&mut app, some(), &mut ctx);
+        let lay = listview::layout(&app.list, app.list_rect(), &ctx.theme.controls());
+        let key = |sym| {
+            let mods = repriseapp::Mods::default();
+            Event::Key(repriseapp::KeyInput { sym, utf8: None, mods, edit: None })
+        };
+        press(&mut app, BTN_RIGHT, (lay.body.x + 9, lay.body.y + lay.row_h() + 2), &mut ctx);
+        assert!(app.menu.is_some());
+        app.event(repriseapp::MAIN, key(keysym::DOWN), &mut ctx);
+        let reply = app.event(repriseapp::MAIN, key(keysym::RETURN), &mut ctx);
+        assert_eq!(reply.spawn, [["reprise-updates", "--uninstall", "--package", "hexyl"]]);
+        app.event(repriseapp::MAIN, key(keysym::MENU), &mut ctx);
+        assert!(app.menu.is_some());
+    }
+
     fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
         app.found = Some(posted(Listed { programs: all, unread: BTreeSet::new() }));
         app.event(repriseapp::MAIN, Event::Wake, ctx);
     }
 
-    fn press(app: &mut ProgramList, (x, y): (i32, i32), ctx: &mut Ctx) {
-        let press =
-            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() };
+    fn press(app: &mut ProgramList, button: u32, (x, y): (i32, i32), ctx: &mut Ctx) {
+        let press = PointerInput::Press { x, y, button, time: 0, mods: Default::default() };
         app.event(repriseapp::MAIN, Event::Pointer(press), ctx);
     }
 
@@ -557,7 +619,7 @@ mod tests {
             for column in [KIND, KIND, SIZE, SIZE, NAME, NAME] {
                 let before = app.order;
                 let at = title(&app, column, &ctx);
-                press(&mut app, at, &mut ctx);
+                press(&mut app, BTN_LEFT, at, &mut ctx);
                 assert_ne!(app.order, before, "it sorted");
                 assert_eq!(chosen(&app), Some(name), "by {:?}", app.order);
             }
@@ -572,7 +634,7 @@ mod tests {
         let mut app = ProgramList::new();
         came(&mut app, some(), &mut ctx);
         let at = title(&app, SIZE, &ctx);
-        press(&mut app, at, &mut ctx);
+        press(&mut app, BTN_LEFT, at, &mut ctx);
         app.list.selection.set_only(Some(1));
         assert_eq!(chosen(&app), Some("hexyl"));
         app.uninstall();
@@ -593,7 +655,7 @@ mod tests {
             assert!(app.uninstall().spawn.is_empty());
         }
         let at = title(&app, NAME, &ctx);
-        press(&mut app, at, &mut ctx);
+        press(&mut app, BTN_LEFT, at, &mut ctx);
         assert_eq!(chosen(&app), None, "sorting chooses nothing");
     }
 

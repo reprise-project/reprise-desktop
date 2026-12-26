@@ -21,6 +21,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use repriseapp::asks::{self, Asks};
+use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::{
@@ -29,12 +30,13 @@ use repriseapp::keys::{
 use repriseapp::listjob::thread;
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Poster, Reader,
-    Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Poster,
+    Reader, Reply, WinId,
 };
 use reprisebus::fprint::Adding;
 use reprisekit::access::Tree;
 use reprisekit::controls::addfinger::{self, AddFinger, Scanned};
+use reprisekit::controls::editmenu;
 use reprisekit::controls::filedlg::{self, DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::fingerprints;
 use reprisekit::controls::hosted::Hosted;
@@ -49,6 +51,7 @@ use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
 use acct::{Op, User};
+use navhost::Pick;
 use rdpassword::RdPasswordDialog;
 use reprisefs::owners::Others;
 use repriselogin::account::AccountRefusal;
@@ -140,7 +143,7 @@ struct AccountsApp {
     add_finger: Option<AddFinger>,
     /// The window closed while a job was out: Accounts ends once it landed and any error is read.
     closing: bool,
-    nav_menu: navhost::NavMenu,
+    menu: Option<Popup<Pick>>,
     admin: bool,
 }
 
@@ -174,7 +177,7 @@ impl AccountsApp {
             finger_sources: fingers::Sources::default(),
             add_finger: None,
             closing: false,
-            nav_menu: None,
+            menu: None,
             admin: true,
         }
     }
@@ -869,6 +872,19 @@ impl AccountsApp {
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         self.users.fit(ctx.size, ctx.forms().text);
+        match ctxmenu::event(&mut self.menu, &ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return *reply,
+            Menu::Closed => {
+                self.users.nav.menu_closed();
+                return Reply::redraw();
+            }
+            Menu::Chosen(Pick::Go(argv)) => {
+                self.users.nav.menu_closed();
+                return navhost::spawn(Some(argv));
+            }
+            Menu::Chosen(Pick::Account(out)) => return self.outcome(out),
+        }
         let (row, nav_lit) = self.nav_event(&ev, ctx);
         if let Some(r) = row {
             return r;
@@ -905,7 +921,19 @@ impl AccountsApp {
                     users::Outcome::None
                 }
             }
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. })
+                if list_r.contains(x, y) =>
+            {
+                return match self.users.list_pick(x, y, &cm) {
+                    true => self.open_row_menu((x, y), ctx, false),
+                    false => Reply::none(),
+                };
+            }
             Event::Key(ref k) if self.users.list_focus && k.is_delete() => self.users.delete_key(),
+            Event::Key(ref k) if self.users.list_focus && editmenu::opens(k.sym, k.mods.shift) => {
+                let at = self.users.list.menu_anchor(list_r, &cm);
+                return self.open_row_menu(at, ctx, true);
+            }
             ev => {
                 let from_list = match &ev {
                     Event::Key(k) => match dialog_key(k) {
@@ -931,7 +959,18 @@ impl AccountsApp {
                 }
             }
         };
-        let mut reply = match out {
+        let mut reply = self.outcome(out);
+        reply.redraw |= lit || nav_lit;
+        reply
+    }
+
+    fn open_row_menu(&mut self, (x, y): (i32, i32), ctx: &Ctx, by_keyboard: bool) -> Reply {
+        self.menu = Popup::open(self.users.row_menu(), x, y, ctx, by_keyboard);
+        Reply::redraw()
+    }
+
+    fn outcome(&mut self, out: users::Outcome) -> Reply {
+        match out {
             users::Outcome::None => Reply::none(),
             users::Outcome::Redraw => Reply::redraw(),
             users::Outcome::Close if self.working() => {
@@ -950,9 +989,7 @@ impl AccountsApp {
                 self.open_props(uid);
                 Reply::redraw_all()
             }
-        };
-        reply.redraw |= lit || nav_lit;
-        reply
+        }
     }
 
     fn props_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -1284,8 +1321,8 @@ impl repriseapp::Extended for AccountsApp {
     }
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
-        if win == MAIN && self.nav_menu.is_some() {
-            return Some(Box::new(&mut self.nav_menu));
+        if win == MAIN && self.menu.is_some() {
+            return Some(Box::new(&mut self.menu));
         }
         repriseapp::reader_popup(self, win, ctx)
     }
@@ -1350,7 +1387,7 @@ impl repriseapp::Extended for AccountsApp {
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
             _ => {
                 self.users.access(tree, ctx);
-                if let Some(m) = &self.nav_menu {
+                if let Some(m) = &self.menu {
                     let menu = m.access(tree, reprisekit::access::ROOT);
                     tree.set_focus(menu);
                 }
@@ -1435,6 +1472,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::tilelist;
     use reprisekit::raster::Rect;
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
@@ -2106,6 +2144,34 @@ mod tests {
             assert_eq!(still, taken, "{login} after the accounts are read again");
             app.close_add();
         }
+    }
+
+    #[test]
+    fn an_account_s_menu_opens_its_properties_and_asks_to_remove_it() {
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        let mut app = AccountsApp::new();
+        app.users.refresh(rows, faces(2));
+        let mut ctx = test_ctx();
+        let key = |sym| {
+            let mods = repriseapp::Mods::default();
+            Event::Key(repriseapp::KeyInput { sym, utf8: None, mods, edit: None })
+        };
+        let cm = ctx.theme.controls();
+        let lay = tilelist::layout(&app.users.list, app.users.list_rect(), &cm);
+        let al = lay.slots.last().unwrap().rect;
+        let mods = repriseapp::Mods::default();
+        let press =
+            PointerInput::Press { x: al.x + 9, y: al.y + 9, button: BTN_RIGHT, time: 0, mods };
+        app.event(MAIN, Event::Pointer(press), &mut ctx);
+        assert!(app.menu.is_some());
+        app.event(MAIN, key(keysym::DOWN), &mut ctx);
+        app.event(MAIN, key(keysym::DOWN), &mut ctx);
+        app.event(MAIN, key(keysym::RETURN), &mut ctx);
+        assert!(matches!(app.asking.up(), Some((_, Ask::Remove(1001)))));
+
+        app.event(MAIN, key(keysym::MENU), &mut ctx);
+        app.event(MAIN, key(keysym::RETURN), &mut ctx);
+        assert_eq!(app.props.as_ref().map(|p| p.user.uid), Some(1001), "the first row");
     }
 
     #[test]

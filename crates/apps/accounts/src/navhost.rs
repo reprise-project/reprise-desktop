@@ -1,7 +1,8 @@
 //! User Accounts' nav row. Control Panel and System start Settings and leave the window open.
 
 use crate::AccountsApp;
-use repriseapp::ctxmenu::{self, Menu, Popup};
+use crate::users::Outcome;
+use repriseapp::ctxmenu::Popup;
 use repriseapp::navrow as nav;
 use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::{Ctx, Event, Reply};
@@ -11,8 +12,13 @@ use std::ffi::OsString;
 pub(crate) const ME: &str = "reprise-accounts.desktop";
 const PLACE_ICON: &str = "system-users";
 
-/// Each row is the command line it starts.
-pub(crate) type NavMenu = Option<Popup<Vec<OsString>>>;
+/// What a row of the window's menu does.
+#[derive(Clone)]
+pub(crate) enum Pick {
+    /// The command line that a row of the nav row's menu starts.
+    Go(Vec<OsString>),
+    Account(Outcome),
+}
 
 /// The nav row shows where the frame's glass runs under the client.
 pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
@@ -26,7 +32,7 @@ pub(crate) fn row_height(theme: &reprisekit::theme::Theme) -> i32 {
     }
 }
 
-fn spawn(argv: Option<Vec<OsString>>) -> Reply {
+pub(crate) fn spawn(argv: Option<Vec<OsString>>) -> Reply {
     match argv {
         Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
         None => Reply::redraw(),
@@ -49,22 +55,10 @@ impl AccountsApp {
         }
     }
 
-    /// `Some` for what the row or its open menu took, else whether the row relit.
+    /// `Some` for what the row took, else whether the row relit.
     pub(crate) fn nav_event(&mut self, ev: &Event, ctx: &Ctx) -> (Option<Reply>, bool) {
         if self.users.row_height() == 0 {
             return (None, false);
-        }
-        match ctxmenu::event(&mut self.nav_menu, ev, ctx) {
-            Menu::Passed => {}
-            Menu::Taken(reply) => return (Some(*reply), false),
-            Menu::Closed => {
-                self.users.nav.menu_closed();
-                return (Some(Reply::redraw()), false);
-            }
-            Menu::Chosen(argv) => {
-                self.users.nav.menu_closed();
-                return (Some(spawn(Some(argv))), false);
-            }
         }
         let lay = self.users.nav.layout(ctx);
         let mut clip = Reply::none();
@@ -115,8 +109,9 @@ impl AccountsApp {
             },
             nav::Out::Menu(m, under) => {
                 let rows = panel::menu(ME, m, self.users.nav.folded(lay, ctx));
-                self.nav_menu = Popup::open(rows, under.x, under.bottom(), ctx, false);
-                if self.nav_menu.is_none() {
+                let rows = rows.into_iter().map(|(row, argv)| (row, argv.map(Pick::Go))).collect();
+                self.menu = Popup::open(rows, under.x, under.bottom(), ctx, false);
+                if self.menu.is_none() {
                     self.users.nav.menu_closed();
                 }
                 Reply::redraw()
