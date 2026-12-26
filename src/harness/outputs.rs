@@ -35,6 +35,7 @@ struct SeenHead {
     name: String,
     modes: Vec<ZwlrOutputModeV1>,
     adaptive_sync: Option<bool>,
+    serial: String,
 }
 
 impl Seen {
@@ -65,6 +66,11 @@ impl TestClient {
     pub fn manage_outputs(&mut self) {
         let manager = self.bind("zwlr_output_manager_v1", 4);
         self.side.output_mgmt.manager = Some(manager);
+    }
+
+    /// The monitors of the heads it holds, by serial number.
+    pub fn head_serials(&self) -> Vec<&str> {
+        self.side.output_mgmt.heads.iter().map(|h| h.serial.as_str()).collect()
     }
 
     /// None while `name` has not said.
@@ -148,6 +154,7 @@ impl wc::Dispatch<ZwlrOutputManagerV1, ()> for ClientSide {
                 name: String::new(),
                 modes: Vec::new(),
                 adaptive_sync: None,
+                serial: String::new(),
             }),
             zwlr_output_manager_v1::Event::Done { serial } => st.output_mgmt.serial = serial,
             _ => {}
@@ -183,6 +190,11 @@ impl wc::Dispatch<ZwlrOutputHeadV1, ()> for ClientSide {
             zwlr_output_head_v1::Event::AdaptiveSync { state } => {
                 if let Some(h) = st.output_mgmt.head_mut(head) {
                     h.adaptive_sync = Some(state == wc::WEnum::Value(AdaptiveSyncState::Enabled));
+                }
+            }
+            zwlr_output_head_v1::Event::SerialNumber { serial_number } => {
+                if let Some(h) = st.output_mgmt.head_mut(head) {
+                    h.serial = serial_number;
                 }
             }
             zwlr_output_head_v1::Event::Finished => {

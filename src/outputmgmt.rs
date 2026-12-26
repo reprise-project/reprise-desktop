@@ -71,6 +71,14 @@ pub struct HeadAsk {
     pub adaptive_sync: bool,
 }
 
+impl HeadState {
+    /// What a head object says only as it is announced: with another of these it is another head.
+    fn told_once(&self) -> (&[ModeInfo], (i32, i32), [&str; 4]) {
+        let names = [&self.make, &self.model, &self.serial, &self.description];
+        (&self.modes, self.physical_size, names.map(String::as_str))
+    }
+}
+
 impl HeadAsk {
     /// Enabling `head` with nothing set yet: what it runs, at its place.
     /// A disabled head asks no position (`State::apply_head` picks it).
@@ -161,7 +169,7 @@ impl OutputMgmt {
             };
             for h in &new {
                 match heads.iter().find(|o| o.name == h.name) {
-                    Some(old) if old.modes == h.modes => send_changes(data, old, h),
+                    Some(old) if old.told_once() == h.told_once() => send_changes(data, old, h),
                     Some(_) => {
                         finish_head(data, &h.name);
                         send_new_head(dh, &client, data, h);
@@ -727,7 +735,7 @@ fn finish_head(data: &mut ClientData, name: &str) {
     }
 }
 
-/// `old` and `new` have the same modes. A head that turns on gets its whole state again.
+/// `old` and `new` agree in [`HeadState::told_once`]. One that turns on gets its whole state again.
 fn send_changes(data: &ClientData, old: &HeadState, new: &HeadState) {
     let Some((head, modes)) = data.heads.get(&new.name) else {
         return;
@@ -990,6 +998,22 @@ mod tests {
         assert_eq!(heard(&mut h).adaptive_sync("DP-1"), Some(false), "as a new head");
         h.roundtrip(&mut early);
         assert_eq!(early.adaptive_sync("DP-1"), Some(false), "as a change");
+    }
+
+    #[test]
+    fn another_monitor_with_the_same_modes_is_announced_as_a_new_head() {
+        let mut h = Harness::new();
+        h.head("DP-1", 1920, 1080);
+        publish(&mut h.state);
+        let mut c = h.connect();
+        c.manage_outputs();
+        h.roundtrip(&mut c);
+        assert_eq!(c.head_serials(), ["0"]);
+        let mut heads = h.state.outputs_mgmt.heads.clone();
+        heads[0].serial = "1".into();
+        h.state.outputs_mgmt.notify(heads);
+        h.roundtrip(&mut c);
+        assert_eq!(c.head_serials(), ["1"], "the old head is finished");
     }
 
     #[test]
