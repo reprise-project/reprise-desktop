@@ -141,7 +141,7 @@ fn watch(tx: &Sender<Vec<Holder>>) -> std::io::Result<()> {
 }
 
 /// The holders of a `/dev/video*` node, by pid. `proc` and `sys` are the procfs and sysfs roots.
-/// Processes of other users, whose fds cannot be read, are skipped.
+/// A process whose fds cannot be read, another user's or one made non-dumpable, is skipped.
 pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
     let Ok(dir) = std::fs::read_dir(proc) else {
         return Vec::new();

@@ -58,6 +58,8 @@ const RETRY: Duration = Duration::from_secs(5);
 /// default D-Bus timeout (25 s); answering just before it lets geoclue hear
 /// the refusal, and the prompt closes with it.
 const ANSWER_WITHIN: Duration = Duration::from_secs(24);
+/// How long the remembered answers may take to read before the person is asked.
+const READ_WITHIN: Duration = Duration::from_secs(1);
 
 pub struct Ask {
     pub desktop_id: String,
@@ -80,6 +82,9 @@ enum FromAgent {
 pub struct Location {
     in_use: bool,
     apps: Vec<String>,
+    /// By program, while its remembered answer is read; the number tells an answer that comes after
+    /// [`READ_WITHIN`] from the next reading's.
+    reading: Vec<(u64, String, Vec<async_channel::Sender<bool>>)>,
     pending: Vec<(String, Vec<async_channel::Sender<bool>>)>,
     /// When the prompt was asked for, in [`crate::taskbar::next_seq`]'s order.
     asked_seq: u64,
@@ -130,7 +135,7 @@ pub fn tip(state: &State) -> String {
         .location
         .apps
         .iter()
-        .map(|id| reprisefs::apps::app_name(&state.app_index, id))
+        .map(|id| reprisefs::names::said_name(&reprisefs::apps::app_name(&state.app_index, id)))
         .collect();
     names.sort();
     names.dedup();
@@ -166,16 +171,42 @@ fn slot<T>(pending: &[(String, T)], desktop_id: &str) -> Slot {
     }
 }
 
-/// A program asked: answer from the switch or the remembered answers, or
-/// open the prompt (a second ask for a program already prompted waits on
-/// the same prompt).
+/// A program asked. Its remembered answer is read in order with the answers still being written, so
+/// a new one is never missed; a second ask meanwhile waits on the same reading.
 fn asked(state: &mut State, ask: Ask) {
     let Ask { desktop_id, reply } = ask;
-    let remembered = repriseconf::location::load().get(&desktop_id).copied();
+    let reading = &mut state.location.reading;
+    if let Some((.., replies)) = reading.iter_mut().find(|(_, id, _)| *id == desktop_id) {
+        return replies.push(reply);
+    }
+    let seq = crate::taskbar::next_seq();
+    reading.push((seq, desktop_id.clone(), vec![reply]));
+    crate::timers::once(&state.handle, READ_WITHIN, move |state| looked_up(state, seq, None));
+    let back = state.fsjobs.sender();
+    crate::state::run_in_order(move || {
+        let remembered = repriseconf::location::load().get(&desktop_id).copied();
+        if let Some(back) = back {
+            let _ = back.send(Box::new(move |state| looked_up(state, seq, remembered)));
+        }
+    });
+}
+
+/// Answer from the switch or what was `remembered`, or open the prompt (a second ask for a program
+/// already prompted waits on the same prompt). None, also for a reading that takes too long, asks.
+fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
+    let reading = &mut state.location.reading;
+    let Some(at) = reading.iter().position(|r| r.0 == seq) else {
+        return;
+    };
+    let (_, desktop_id, replies) = reading.remove(at);
+    let tell = |allow| {
+        for r in &replies {
+            let _ = r.try_send(allow);
+        }
+    };
     if let Some(allow) = known_answer(state.config.location, remembered) {
         log::info!("location for {desktop_id:?}: {allow} without asking");
-        let _ = reply.try_send(allow);
-        return;
+        return tell(allow);
     }
     // A prompt that never opened, with no output to show it on, left its callers; they are
     // refused. One waiting under a Welcome panel keeps them.
@@ -187,13 +218,12 @@ fn asked(state: &mut State, ask: Ask) {
     state.location.pending.retain(|(id, _)| open.contains(id));
     match slot(&state.location.pending, &desktop_id) {
         Slot::Join(at) => {
-            state.location.pending[at].1.push(reply);
+            state.location.pending[at].1.extend(replies);
             return;
         }
         Slot::Busy => {
             log::info!("location for {desktop_id:?}: refused, another prompt is open");
-            let _ = reply.try_send(false);
-            return;
+            return tell(false);
         }
         Slot::Open => {}
     }
@@ -207,7 +237,7 @@ fn asked(state: &mut State, ask: Ask) {
     let t = &state.config.theme;
     let (px, u) = (t.fonts.size_px, t.text);
     let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone(), &state.text, px, u);
-    state.location.pending.push((desktop_id, vec![reply]));
+    state.location.pending.push((desktop_id, replies));
     state.location.asked_seq = crate::taskbar::next_seq();
     state.open_dialog(d);
     if waited {
@@ -269,13 +299,23 @@ fn prompts(state: &State) -> Vec<(usize, String)> {
 pub fn answer(state: &mut State, desktop_id: &str, a: Answer) {
     log::info!("location for {desktop_id:?}: {a:?}");
     reply(state, desktop_id, a.allow);
+    // A call since the prompt opened reads what this answer replaces.
+    let reading = &mut state.location.reading;
+    if let Some(at) = reading.iter().position(|(_, id, _)| id == desktop_id) {
+        for r in reading.remove(at).2 {
+            let _ = r.try_send(a.allow);
+        }
+    }
     if let Some((i, _)) = prompts(state).into_iter().find(|(_, id)| id == desktop_id) {
         state.close_dialog_at(i);
     }
-    if a.remember
-        && let Err(e) = repriseconf::location::remember(desktop_id, a.allow)
-    {
-        log::warn!("location: could not remember {desktop_id:?}: {e}");
+    if a.remember {
+        let desktop_id = desktop_id.to_string();
+        crate::state::run_in_order(move || {
+            if let Err(e) = repriseconf::location::remember(&desktop_id, a.allow) {
+                log::warn!("could not remember {desktop_id:?}: {e}");
+            }
+        });
     }
 }
 
@@ -620,8 +660,19 @@ mod tests {
         }
     }
 
+    const MAPS: &str = "org.example.Maps";
+
+    fn ask(h: &mut crate::harness::Harness, id: &str) -> async_channel::Receiver<bool> {
+        if h.state.fsjobs.sender().is_none() {
+            crate::fsjobs::setup(&mut h.state);
+        }
+        let (reply, rx) = async_channel::bounded(1);
+        asked(&mut h.state, Ask { desktop_id: id.into(), reply });
+        rx
+    }
+
     fn ask_about(h: &mut crate::harness::Harness, icon: &str) -> async_channel::Receiver<bool> {
-        let id = "org.example.Maps";
+        let id = MAPS;
         h.state.app_index = vec![reprisefs::apps::AppEntry {
             plain_name: None,
             name: "Maps".into(),
@@ -639,10 +690,64 @@ mod tests {
             origin: None,
             added_from: None,
         }];
-        let (reply, rx) = async_channel::bounded(1);
-        let desktop_id = id.to_string();
-        asked(&mut h.state, Ask { desktop_id, reply });
+        let rx = ask(h, id);
+        h.until("the prompt", |s| waiting(s, id));
         rx
+    }
+
+    #[test]
+    fn a_remembered_answer_is_read_after_the_one_just_given_is_written() {
+        // Not `MAPS`, of which the tests beside this one find nothing remembered.
+        let id = "org.example.Routes";
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let (first, second) = (ask(&mut h, id), ask(&mut h, id));
+        h.until("the prompt", |s| waiting(s, id));
+        answer(&mut h.state, id, Answer { allow: true, remember: true });
+        assert_eq!([first.try_recv(), second.try_recv()], [Ok(true); 2], "one prompt for both");
+        let again = ask(&mut h, id);
+        h.until("the remembered answer", |_| !again.is_empty());
+        assert_eq!(again.try_recv(), Ok(true));
+        assert!(prompts(&h.state).is_empty(), "nothing is asked");
+        repriseconf::location::forget(id).unwrap();
+    }
+
+    #[test]
+    fn a_state_folder_that_does_not_answer_asks_and_a_late_answer_grants_nothing() {
+        use crate::harness::{StoppedMount, in_child_with_mounts};
+        if !in_child_with_mounts(
+            "location::tests::a_state_folder_that_does_not_answer_asks_and_a_late_answer_grants_nothing",
+        ) {
+            return;
+        }
+        let path = repriseconf::location::path();
+        let dir = path.parent().unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        let _stopped = StoppedMount::over(dir);
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let rx = ask(&mut h, MAPS);
+        let seq = h.state.location.reading[0].0;
+        h.until("the prompt", |s| waiting(s, MAPS));
+        looked_up(&mut h.state, seq, Some(true));
+        assert!(rx.is_empty(), "the person is asked still");
+        let second = ask(&mut h, MAPS);
+        let read = h.state.location.reading[0].0;
+        answer(&mut h.state, MAPS, Answer { allow: false, remember: true });
+        looked_up(&mut h.state, read, Some(true));
+        assert_eq!([rx.try_recv(), second.try_recv()], [Ok(false); 2], "before it is written");
+        let again = ask(&mut h, MAPS);
+        looked_up(&mut h.state, seq, Some(true));
+        assert!(again.is_empty(), "the first reading's answer is not the second's");
+    }
+
+    #[test]
+    fn the_tip_shows_an_id_without_an_entry_clean_and_cut() {
+        let mut h = crate::harness::Harness::new();
+        h.state.location.apps = vec!["Fake\u{202e}\nMaps".into()];
+        assert!(tip(&h.state).contains("FakeMaps"), "{}", tip(&h.state));
+        h.state.location.apps = vec!["x".repeat(300)];
+        assert!(!tip(&h.state).contains(&"x".repeat(61)));
     }
 
     #[test]
