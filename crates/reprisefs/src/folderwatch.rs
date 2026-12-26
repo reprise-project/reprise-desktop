@@ -34,6 +34,22 @@ pub fn settle_with(since_wake: Option<Duration>, first: Duration, gap: Duration)
     since_wake.map_or(first, |t| first.max(gap.saturating_sub(t)))
 }
 
+/// Hands `note` what is queued by now, which makes one change with the event before it: `inotify`
+/// does not block. Within [`COALESCE`], as a folder may fill the queue as fast as it is read.
+pub(crate) fn rest_of_burst(
+    inotify: &mut Inotify,
+    buf: &mut [u8],
+    mut note: impl FnMut(inotify::Events),
+) {
+    let until = Instant::now() + COALESCE;
+    while let Ok(events) = inotify.read_events(buf) {
+        note(events);
+        if Instant::now() >= until {
+            break;
+        }
+    }
+}
+
 /// Watches the entries that `find` names, which runs off the caller's thread, then sets the change
 /// once and wakes, so a write made before is read too. None when inotify or its thread fails.
 pub fn follow(
@@ -218,15 +234,7 @@ impl Watch {
                     }
                 }
                 std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
-                // The rest of the burst is one change; the fd is non-blocking. A view that lists
-                // the folder again drops what is still queued.
-                let until = Instant::now() + COALESCE;
-                while let Ok(events) = inotify.read_events(&mut buf) {
-                    note(events);
-                    if Instant::now() >= until {
-                        break;
-                    }
-                }
+                rest_of_burst(&mut inotify, &mut buf, |events| _ = note(events));
                 let Some(flag) = flag.upgrade() else {
                     return;
                 };
