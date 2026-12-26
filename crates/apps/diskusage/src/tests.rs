@@ -206,6 +206,24 @@ fn a_held_enter_starts_one_program_for_the_picked_file() {
 }
 
 #[test]
+fn a_click_on_a_row_takes_the_keyboard_from_the_button_pressed_last() {
+    let t = tempfile::tempdir().unwrap();
+    t.file("a/f", b"f");
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    pick(&mut d, "a");
+    d.form.set_focus(d.form.index_of("refresh"));
+    d.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(d.looking.is_empty());
+    let lay = d.list.layout(d.list_rect(&ctx), &ctx);
+    let row = centre(d.list.view.row_rect(&lay, 0));
+    press(&mut d, &mut ctx, row);
+    release(&mut d, &mut ctx, row);
+    d.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert_eq!(d.at, t.path().join("a"), "Enter opens the row");
+}
+
+#[test]
 fn explore_opens_a_folder_or_picks_a_file_by_what_the_scan_found() {
     let t = tempfile::tempdir().unwrap();
     let r = t.folder("r");
