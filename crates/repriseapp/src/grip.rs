@@ -105,7 +105,7 @@ impl Host {
             PointerInput::Press { x, y, button: BTN_LEFT, .. } => ((x, y), true),
             _ => return false,
         };
-        let Some(size) = self.slots.iter().find(|s| s.id == win).map(|s| s.size) else {
+        let Some(size) = self.slots.iter().find(|s| s.id == win).map(|s| s.fit.size) else {
             return false;
         };
         let grip = self.app.grip(win, at, size);

@@ -251,20 +251,22 @@ impl Host {
             pool: None,
             canvas: Canvas::new(0, 0),
             title,
-            size,
+            fit: Fit {
+                size,
+                picked: size,
+                bounds: None,
+                asked: (None, None),
+                own: false,
+                left: None,
+                given: None,
+                held: (true, true),
+                stated: false,
+                text: self.ctx.text_size,
+            },
             flyout: None,
             maximized: false,
-            asked: (None, None),
-            own: false,
-            left: None,
-            given: None,
-            text: self.ctx.text_size,
-            bounds: None,
             wanted: size,
             sheet: None,
-            picked: size,
-            held: (true, true),
-            stated: false,
             declared: None,
             activation: crate::Activation::NEW,
             suspended: false,
@@ -369,7 +371,7 @@ impl Host {
         let s = self.slots.iter().find(|s| s.id == id)?;
         let (min, max) = if id == MAIN {
             if self.app.fixed() {
-                (s.picked, Some(s.picked))
+                (s.fit.picked, Some(s.fit.picked))
             } else {
                 (self.app.min_size(MAIN, &self.ctx).map_or(MIN_SIZE, sane_size), None)
             }
@@ -381,7 +383,7 @@ impl Host {
                 false => (self.app.min_size(id, &self.ctx).map_or(size, sane_size), None),
             }
         };
-        Some((bounded(min, s.bounds), max.map(|m| bounded(m, s.bounds))))
+        Some((bounded(min, s.fit.bounds), max.map(|m| bounded(m, s.fit.bounds))))
     }
 
     /// The size window `id`'s program picks for it now: a fixed main window's last pick, a
@@ -389,7 +391,7 @@ impl Host {
     fn natural(&self, id: WinId) -> Option<(i32, i32)> {
         if id == MAIN {
             if self.app.fixed() {
-                return self.slots.iter().find(|s| s.id == MAIN).map(|s| s.picked);
+                return self.slots.iter().find(|s| s.id == MAIN).map(|s| s.fit.picked);
             }
             return Some(opening_size(&*self.app, &self.ctx).0);
         }
@@ -404,8 +406,8 @@ impl Host {
         let least = (self.slots.iter())
             .filter(|s| s.fixed)
             .filter_map(|s| match s.id == id {
-                true => bounds.or(s.bounds),
-                false => s.bounds,
+                true => bounds.or(s.fit.bounds),
+                false => s.fit.bounds,
             })
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
         if least.is_some() && crate::look::set_dialog_room(least) {
@@ -436,9 +438,9 @@ impl Host {
         if s.maximized {
             return false;
         }
-        let fit = s.fit().refitted(min, max, natural, text);
-        let resized = fit.size != s.size;
-        s.set_fit(fit);
+        let fit = s.fit.refitted(min, max, natural, text);
+        let resized = fit.size != s.fit.size;
+        s.fit = fit;
         if !resized {
             return false;
         }
@@ -819,9 +821,9 @@ impl Host {
         };
         s.maximized = maximized;
         let first = !s.configured;
-        let changed = (w, h) != s.size || first;
+        let changed = (w, h) != s.fit.size || first;
         if changed {
-            s.size = (w, h);
+            s.fit.size = (w, h);
             s.buffers = [None, None];
             s.pool = None;
         }
@@ -930,13 +932,13 @@ impl WindowHandler for Host {
         let Some(s) = self.slot_mut(id) else {
             return;
         };
-        let moved_bounds = bounds.is_some() && bounds != s.bounds;
+        let moved_bounds = bounds.is_some() && bounds != s.fit.bounds;
         let stated = configure
             .state
             .intersects(WindowState::MAXIMIZED | WindowState::FULLSCREEN | WindowState::TILED);
-        let fit = s.fit().configured(asked, bounds, configure.is_resizing(), stated);
+        let fit = s.fit.configured(asked, bounds, configure.is_resizing(), stated);
         let size = fit.size;
-        s.set_fit(Fit { size: s.size, ..fit });
+        s.fit = Fit { size: s.fit.size, ..fit };
         if s.mapped {
             s.activation.configured(configure.is_activated());
         }

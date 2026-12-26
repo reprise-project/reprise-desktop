@@ -110,7 +110,10 @@ pub(crate) fn configured_size(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fit {
     pub size: (i32, i32),
+    /// The opening size, a `Reply::size` or a refit.
     pub picked: (i32, i32),
+    /// xdg-toplevel `configure_bounds`: the work area less the frame. The window, its own sizes and
+    /// its minimum stay inside it.
     pub bounds: Option<(i32, i32)>,
     pub asked: (Option<i32>, Option<i32>),
     pub own: bool,

@@ -230,32 +230,14 @@ struct Slot {
     /// busy-buffer miss during a resize until `wl_shm_pool.resize` overflows.
     pool: Option<SlotPool>,
     title: String,
-    size: (i32, i32),
+    fit: sizing::Fit,
     flyout: Option<FlyoutPoint>,
     maximized: bool,
-    asked: (Option<i32>, Option<i32>),
-    own: bool,
-    /// The size the program last sized the window away from ([`sizing::Fit::left`]).
-    left: Option<(i32, i32)>,
-    /// The size the user or the compositor gave the window, and the text size it was given at,
-    /// while its minimum or another text size holds it at another ([`sizing::Fit::refitted`]).
-    given: Option<((i32, i32), u32)>,
-    /// [`sizing::Fit::text`].
-    text: u32,
-    /// xdg-toplevel `configure_bounds`: the work area less the frame. The window, its own sizes and
-    /// its minimum stay inside it.
-    bounds: Option<(i32, i32)>,
     /// [`Child::size`], as last asked for.
     wanted: (i32, i32),
     /// The client size a property sheet in the child asked for ([`keys::sheet_input`]), standing
     /// in for its [`Child::size`] until that changes.
     sheet: Option<(i32, i32)>,
-    /// The opening size, a `Reply::size` or a refit.
-    picked: (i32, i32),
-    /// Per side ([`sizing::Fit::held`]).
-    held: (bool, bool),
-    /// [`sizing::Fit::stated`].
-    stated: bool,
     /// What `declare_limits` last told the compositor.
     declared: Option<windows::Limits>,
     /// A toplevel's; a flyout goes by the keyboard.
@@ -323,34 +305,6 @@ impl Slot {
         let caret = self.spot.is_some() || self.blink.caret().is_some();
         let tip = self.tip_waits || offer;
         deliver::takes_blinks(self.id, caret.then_some(turns), tip, focus)
-    }
-
-    fn fit(&self) -> sizing::Fit {
-        sizing::Fit {
-            size: self.size,
-            picked: self.picked,
-            bounds: self.bounds,
-            asked: self.asked,
-            own: self.own,
-            left: self.left,
-            given: self.given,
-            held: self.held,
-            stated: self.stated,
-            text: self.text,
-        }
-    }
-
-    fn set_fit(&mut self, fit: sizing::Fit) {
-        self.size = fit.size;
-        self.picked = fit.picked;
-        self.bounds = fit.bounds;
-        self.asked = fit.asked;
-        self.own = fit.own;
-        self.left = fit.left;
-        self.given = fit.given;
-        self.text = fit.text;
-        self.held = fit.held;
-        self.stated = fit.stated;
     }
 
     fn owes_frame(&self) -> bool {
