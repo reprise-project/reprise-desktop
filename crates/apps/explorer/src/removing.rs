@@ -391,6 +391,30 @@ impl Explorer {
         }
     }
 
+    /// Cancel: the running removal stops at its next file, and the ones queued behind it and an
+    /// Undo or Redo waiting for a Rotate never start. An Undo or Redo in the queue is back in the
+    /// history before the running job's end is recorded there.
+    pub(crate) fn cancel_removals(&mut self, ctx: &Ctx) {
+        for u in std::mem::take(&mut self.remove_queue).into_iter().filter_map(|p| p.undo) {
+            self.edit_undos(ctx, move |undos| {
+                let redoing = u.undo.redoing();
+                let left = undos.put_back(u.undo, u.running, 0, None, u.reversed);
+                Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                    ex.sync_undo();
+                    let Err(unsaved) = left else {
+                        return Reply::redraw();
+                    };
+                    let (title, text) = crate::fileops::undo_unsaved(None, unsaved, redoing);
+                    ex.message_box(&title, text, ctx)
+                })
+            });
+        }
+        self.after_rotate = None;
+        if let Some(r) = &self.removing {
+            r.progress.meter.cancel();
+        }
+    }
+
     pub(crate) fn poll_removal(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let r = self.removing.as_mut()?;
         let mut finished = false;

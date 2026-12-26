@@ -3320,19 +3320,13 @@ impl Explorer {
                     Some(undo_failure(&std::io::Error::other(e), redo))
                 }
             };
+            let bins = matches!(taken, Ok(Some(_))).then(reprisefs::trash::Bins::system).flatten();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 if let Ok(Some(undo)) = taken {
-                    ex.spawn_job(ctx, move || {
-                        let bins = reprisefs::trash::Bins::system();
-                        Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                            let shares = &ex.shares.shares;
-                            let pending =
-                                crate::removing::PendingRemoval::undo(undo, erase, bins, shares);
-                            ex.remove(pending, ctx);
-                            Reply::redraw()
-                        })
-                    });
+                    let shares = &ex.shares.shares;
+                    let pending = crate::removing::PendingRemoval::undo(undo, erase, bins, shares);
+                    ex.remove(pending, ctx);
                 }
                 match refused {
                     Some((title, text)) => ex.message_box(&title, text, ctx),

@@ -585,11 +585,39 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     rotate_one(&mut ex, "a.jpg", &mut ctx);
     ex.run(Command::Undo, &mut ctx);
     assert_eq!(ex.after_rotate, Some(false));
-    ex.cancel_removals();
+    ex.cancel_removals(&ctx);
     assert_eq!(ex.after_rotate, None);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("a.jpg").exists(), "the rename stays");
+}
+
+#[test]
+fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
+    for command in [Command::Undo, Command::Redo] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = renamed_picture(dir.path(), &mut ctx);
+        if command == Command::Redo {
+            ex.run(Command::Undo, &mut ctx);
+            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
+        }
+        let (heads, there) = (ex.undos.heads(), dir.path().join("a.jpg").exists());
+        let gone = dir.path().join("gone.txt");
+        std::fs::write(&gone, "text").expect("write");
+        let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+        ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
+        ex.run(command, &mut ctx);
+        reprisebus::testbus::until("it waits for the delete", || {
+            ex.poll_jobs(&mut ctx);
+            !ex.remove_queue.is_empty()
+        });
+        assert_ne!(ex.undos.heads(), heads, "its entry is taken");
+        ex.cancel_removals(&ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+        assert_eq!(ex.undos.heads(), heads);
+        assert_eq!(dir.path().join("a.jpg").exists(), there, "nothing is undone");
+    }
 }
 
 #[test]
@@ -651,7 +679,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
 
         match then {
             Then::Ends => {}
-            Then::Cancel => ex.cancel_removals(),
+            Then::Cancel => ex.cancel_removals(&ctx),
             Then::Close => drop(ex.close(&mut ctx)),
         }
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());

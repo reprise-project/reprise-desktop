@@ -737,7 +737,7 @@ fn an_undo_or_redo_the_history_cannot_take_back_says_so_and_where_the_deleted_fi
         let dir = zip.parent().expect("a folder");
         let said = box_once_unsaved(&mut ex, (Command::Undo, &new), &mut ctx, |ex| {
             match cancel {
-                true => ex.cancel_removals(),
+                true => ex.cancel_removals(&test_ctx()),
                 false => std::fs::rename(dir, t.path().join("away")).expect("rename"),
             }
             drop(held);

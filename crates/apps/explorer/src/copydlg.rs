@@ -274,7 +274,7 @@ impl Explorer {
                 match win {
                     COPY => self.cancel_puts(),
                     EXTRACT => self.cancel_extracts(),
-                    _ => self.cancel_removals(),
+                    _ => self.cancel_removals(ctx),
                 }
                 Reply::redraw()
             }
@@ -288,16 +288,6 @@ impl Explorer {
         self.put_queue.clear();
         if let Some(put) = &self.put {
             put.progress.meter.cancel();
-        }
-    }
-
-    /// Cancel: the running removal stops at its next file, and the ones queued behind it and an
-    /// Undo or Redo waiting for a Rotate never start.
-    pub(crate) fn cancel_removals(&mut self) {
-        self.remove_queue.clear();
-        self.after_rotate = None;
-        if let Some(r) = &self.removing {
-            r.progress.meter.cancel();
         }
     }
 
