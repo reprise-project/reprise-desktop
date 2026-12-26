@@ -453,6 +453,8 @@ mod tests {
         let small = l.layout(Rect::new(0, 0, 200, 100), &ctx);
         l.view.follow(&small);
         assert!(l.view.top > 0, "scrolled to the last row");
+        l.view.top = 0;
+        assert_eq!(l.menu_anchor(&small), (small.body.x + 20, small.body.bottom()), "below it");
 
         let tall = l.layout(Rect::new(0, 0, 200, 1000), &ctx);
         assert_eq!(tall.scrollbar, None, "every row fits");
