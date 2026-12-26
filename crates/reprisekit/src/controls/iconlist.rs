@@ -7,7 +7,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::gridstep::Step;
 use crate::look::Paint;
-use crate::look::widgets::{draw_field_frame, draw_hscrollbar};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_hscrollbar};
 use crate::pointer::{Axis, Lit};
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
@@ -350,7 +350,7 @@ pub fn draw(
         }
         if cue && ringed == Some(k) {
             let ink = if picked { cs.hilight_text } else { cs.window_text };
-            crate::classic::widgets::draw_focus_ring(c, r.intersect(&clip), s, ink);
+            draw_focus_ring(c, p, r.intersect(&clip), ink);
         }
     }
     if list.flow != Flow::Columns {

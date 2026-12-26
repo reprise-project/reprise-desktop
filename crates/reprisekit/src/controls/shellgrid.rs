@@ -1,11 +1,10 @@
 //! The shell view's icon modes: the row-major cell flow, group headers and cell drawing.
 //! `ShellView::top` is a px offset here, not a row count.
 
-use crate::classic::widgets::draw_focus_ring;
 use crate::controls::iconview;
 use crate::controls::listview::{self, GROUP_RULE_Y, GroupRule, draw_group_header};
 use crate::controls::shellview::{Entry, Group, Layout, Mode, ShellView, draw_wrapped_rename};
-use crate::look::widgets::item;
+use crate::look::widgets::{draw_focus_ring, item};
 use crate::look::{self, Paint};
 use crate::raster::{Canvas, Rect};
 use crate::style::PaneLook;
@@ -284,7 +283,7 @@ pub(crate) fn draw_tile(
     }
     if ring {
         let ink = lit.map_or(cs.window_text, |(_, ink)| ink);
-        draw_focus_ring(c, label.inset(-s), s, ink);
+        draw_focus_ring(c, p, label.inset(-s), ink);
     }
 }
 
@@ -340,7 +339,7 @@ pub(crate) fn draw_thumb(
         text.draw(c, r, line, false, fg, Align::Center, px);
     }
     if ring {
-        draw_focus_ring(c, label.inset(-s), s, fg);
+        draw_focus_ring(c, p, label.inset(-s), fg);
     }
 }
 

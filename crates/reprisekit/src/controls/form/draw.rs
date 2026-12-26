@@ -1,6 +1,4 @@
-use crate::classic::widgets::{
-    Axis, CheckState, LINE_H, SHIELD_LEAD, draw_focus_ring, draw_label, edit_first_visible,
-};
+use crate::classic::widgets::{Axis, CheckState, LINE_H, SHIELD_LEAD, edit_first_visible};
 use crate::controls::arrange;
 use crate::controls::calendar;
 use crate::controls::colorbutton;
@@ -18,9 +16,9 @@ use crate::look::Paint;
 use crate::look::widgets::item;
 use crate::look::widgets::{
     draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled, draw_disabled_field,
-    draw_disabled_label, draw_edit_dropping, draw_edit_field, draw_group_box, draw_link,
-    draw_progress, draw_radio, draw_radio_disabled, draw_running_progress, draw_sheet_clock,
-    draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
+    draw_disabled_label, draw_edit_dropping, draw_edit_field, draw_focus_ring, draw_group_box,
+    draw_label, draw_link, draw_progress, draw_radio, draw_radio_disabled, draw_running_progress,
+    draw_sheet_clock, draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -89,7 +87,7 @@ fn draw_choice_label(
     let r = Rect::new(lr.x, lr.y, lw + 2 * s, lr.height);
     let ink = text.ink_box(r, &plain, false, px, c.scale());
     if enabled {
-        draw_label(c, text, ink, &p.label(label), false, cs.button_text, Align::Left, px, s);
+        draw_label(c, text, p, ink, label, cs.button_text, Align::Left, px);
     } else {
         draw_disabled_label(c, text, p, ink, label, Align::Left, px, Some(part));
     }
@@ -219,7 +217,7 @@ pub fn draw_only(
                         true => cs.window_text,
                         false => cs.button_text,
                     };
-                    draw_label(c, text, r, &p.label(label), false, ink, *align, px, s);
+                    draw_label(c, text, p, r, label, ink, *align, px);
                 } else {
                     draw_disabled_label(c, text, p, r, label, *align, px, None);
                 }
@@ -250,7 +248,7 @@ pub fn draw_only(
                 let r = at_ink(Rect::new(r.x, r.y + dy * s, r.width, r.height));
                 let r = text.ink_box(r, title, false, px, c.scale());
                 let ink = group_label_ink(p);
-                draw_label(c, text, r, &p.label(title), false, ink, Align::Left, px, s);
+                draw_label(c, text, p, r, title, ink, Align::Left, px);
             }
             Control::Group { title: label, enabled } => {
                 // The label is laid out at its ink, 10 px in; the line's break opens 2 px before
@@ -295,7 +293,7 @@ pub fn draw_only(
                     ring = Some(ring.map_or(r, |a| a.union(&r)));
                 }
                 if let Some(r) = ring.filter(|_| cue) {
-                    draw_focus_ring(c, r, s, cs.button_text);
+                    draw_focus_ring(c, p, r, cs.button_text);
                 }
             }
             Control::Radio { label, checked, enabled, .. } => {
@@ -315,7 +313,7 @@ pub fn draw_only(
                 let part = crate::style::Part::Radio;
                 let ring = draw_choice_label(c, text, p, lr.scaled(s), label, *enabled, part, px);
                 if cue {
-                    draw_focus_ring(c, ring, s, cs.button_text);
+                    draw_focus_ring(c, p, ring, cs.button_text);
                 }
             }
             Control::Edit { edit, first, enabled } => {
@@ -404,8 +402,8 @@ pub fn draw_only(
                 if cue {
                     draw_focus_ring(
                         c,
+                        p,
                         Rect::new(r.x - 4 * s, r.y - 2 * s, r.width + 8 * s, r.height + 4 * s),
-                        s,
                         cs.button_text,
                     );
                 }
@@ -419,7 +417,7 @@ pub fn draw_only(
                 };
                 navbuttons::draw_back(c, p, r, state);
                 if cue {
-                    draw_focus_ring(c, r, s, cs.button_text);
+                    draw_focus_ring(c, p, r, cs.button_text);
                 }
             }
             Control::Button { label, enabled, .. } => {
@@ -465,7 +463,7 @@ pub fn draw_only(
                 if cue {
                     let w = text.measure(&shown, false, px);
                     let ring = Rect::new(r.x - s, r.y, w + 2 * s, r.height);
-                    draw_focus_ring(c, ring, s, ring_ink);
+                    draw_focus_ring(c, p, ring, ring_ink);
                 }
             }
             Control::Picture { canvas, frame, sharp } => {

@@ -1,7 +1,6 @@
 use super::regionselect::DRAG_PX;
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::draw_focus_ring;
-use crate::look::widgets::draw_field_frame;
+use crate::look::widgets::{draw_field_frame, draw_focus_ring};
 use crate::look::{Paint, panel};
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
@@ -692,7 +691,7 @@ pub fn draw(
             let numbers: Vec<String> = g.iter().map(|&k| a.tiles[k].number.to_string()).collect();
             text.draw(c, r, &numbers.join(" | "), true, ink, Align::Center, size);
             if picked && cue {
-                draw_focus_ring(c, r.inset(t + s), s, cs.hilight_text);
+                draw_focus_ring(c, p, r.inset(t + s), cs.hilight_text);
             }
         }
     });

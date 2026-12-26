@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Instant;
 
-use crate::classic::widgets::{BUTTON_H, BUTTON_W, draw_arrow_h, draw_arrow_v, draw_label};
+use crate::classic::widgets::{BUTTON_H, BUTTON_W, draw_arrow_h, draw_arrow_v};
 use crate::controls::grouplist::{self, GroupList, Row, Shown};
 use crate::controls::infotip;
 use crate::controls::metrics::ControlMetrics;
@@ -25,7 +25,9 @@ use crate::controls::scrollbar::RowBar;
 use crate::cues::Cues;
 use crate::flyout;
 use crate::keys::Key;
-use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring};
+use crate::look::widgets::{
+    draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring, draw_label,
+};
 use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, wrap_capped};
@@ -892,7 +894,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     let dnd = h.pointer.of(Hit::Dnd);
     draw_checkbox(&mut c, p, lay.check.scaled(s), h.dnd, dnd);
     let label = lay.label.scaled(s);
-    draw_label(&mut c, text, label, &dnd_label(h), false, cs.button_text, Align::Left, px, s);
+    draw_label(&mut c, text, p, label, &dnd_label(h), cs.button_text, Align::Left, px);
     if h.focus() == Stop::Dnd {
         let w = (text.measure(&dnd_label(h), false, px) + 4 * s).min(label.width + s);
         draw_focus_ring(

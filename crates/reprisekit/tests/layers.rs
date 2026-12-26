@@ -56,18 +56,23 @@ fn prod_code_references_only_its_own_layer_and_below() {
 }
 
 #[test]
-fn controls_draw_an_edit_through_look() {
-    let direct: Vec<String> = crate_refs()
+fn controls_draw_what_look_has_through_look() {
+    let widgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/look/widgets.rs");
+    let widgets = syn::parse_file(&fs::read_to_string(widgets).unwrap()).unwrap();
+    let in_look: BTreeSet<String> = (widgets.items.iter())
+        .filter_map(|i| match i {
+            syn::Item::Fn(f) => Some(format!("classic::widgets::{}", f.sig.ident)),
+            _ => None,
+        })
+        .collect();
+    let direct: Vec<_> = crate_refs()
         .into_iter()
         .filter(|(file, path)| {
-            file.starts_with("controls/") && path.starts_with("paint::draw_edit")
+            file.starts_with("controls/")
+                && (path.starts_with("paint::draw_edit") || in_look.contains(path))
         })
-        .map(|(file, _)| file)
         .collect();
-    assert!(
-        direct.is_empty(),
-        "controls draw an edit's text with look::widgets::draw_edit: {direct:?}"
-    );
+    assert!(direct.is_empty(), "controls draw these with look::widgets: {direct:?}");
 }
 
 fn layer_of(top: &str) -> &'static str {
@@ -160,32 +165,18 @@ struct Scan {
 }
 
 fn scan(src: &Path, file: &Path) -> Scan {
-    let text = drop_number_rows(&fs::read_to_string(file).unwrap());
-    let mut ast = syn::parse_file(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    let mut ast = syn::parse_file(&fs::read_to_string(file).unwrap())
+        .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     let module = module_of(src, file);
     // `mod x;` in lib.rs or a mod.rs loads a sibling; in a.rs it loads a/x.
     let dir = match file.file_stem().unwrap().to_str() {
         Some("lib" | "mod") => file.parent().unwrap().to_path_buf(),
         _ => file.with_extension(""),
     };
-    let mut v = Refs { module, dir, scan: Scan { refs: BTreeSet::new(), children: Vec::new() } };
+    let scan = Scan { refs: BTreeSet::new(), children: Vec::new() };
+    let mut v = Refs { module, dir, imports: HashMap::new(), scan };
     v.visit_file_mut(&mut ast);
     v.scan
-}
-
-/// Blanks lines holding only numbers and commas (the generated art tables), which name no path and are slow to parse.
-fn drop_number_rows(text: &str) -> String {
-    let number = |t: &str| {
-        t.starts_with(|c: char| c.is_ascii_digit())
-            && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-    };
-    text.lines()
-        .map(|line| {
-            let mut items = line.split(',').map(str::trim).filter(|t| !t.is_empty()).peekable();
-            if items.peek().is_some() && items.all(number) { "" } else { line }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn is_test(attrs: &[Attribute]) -> bool {
@@ -198,6 +189,8 @@ fn is_test(attrs: &[Attribute]) -> bool {
 struct Refs {
     module: Vec<String>,
     dir: PathBuf,
+    /// The path behind each name the file imports.
+    imports: HashMap<String, Vec<String>>,
     scan: Scan,
 }
 
@@ -206,7 +199,11 @@ impl Refs {
         let mut module = match segs.first().map(String::as_str) {
             Some("crate") => Vec::new(),
             Some("super" | "self") => self.module.clone(),
-            _ => return,
+            Some(name) => match self.imports.get(name).cloned() {
+                Some(path) => return self.add(&[&path[..], &segs[1..]].concat()),
+                None => return,
+            },
+            None => return,
         };
         let mut rest = &segs[usize::from(segs[0] == "crate")..];
         while let Some(head) = rest.first() {
@@ -231,19 +228,23 @@ impl Refs {
                 self.use_tree(prefix, &p.tree);
                 prefix.pop();
             }
-            UseTree::Name(n) if n.ident == "self" => self.add(prefix),
-            UseTree::Name(n) => self.leaf(prefix, &n.ident),
-            UseTree::Rename(r) if r.ident == "self" => self.add(prefix),
-            UseTree::Rename(r) => self.leaf(prefix, &r.ident),
+            UseTree::Name(n) => self.leaf(prefix, &n.ident, &n.ident),
+            UseTree::Rename(r) => self.leaf(prefix, &r.ident, &r.rename),
             UseTree::Glob(_) => self.add(prefix),
             UseTree::Group(g) => g.items.iter().for_each(|t| self.use_tree(prefix, t)),
         }
     }
 
-    fn leaf(&mut self, prefix: &mut Vec<String>, ident: &syn::Ident) {
-        prefix.push(ident.to_string());
-        self.add(prefix);
-        prefix.pop();
+    fn leaf(&mut self, prefix: &[String], ident: &syn::Ident, name: &syn::Ident) {
+        let mut path = prefix.to_vec();
+        if ident != "self" {
+            path.push(ident.to_string());
+        }
+        self.add(&path);
+        if matches!(path[0].as_str(), "crate" | "super" | "self") {
+            let name = if name == "self" { path[path.len() - 1].clone() } else { name.to_string() };
+            self.imports.insert(name, path);
+        }
     }
 
     fn tokens(&mut self, mut c: Cursor<'_>) {
