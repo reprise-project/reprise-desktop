@@ -839,12 +839,7 @@ fn english_errors(cmd: &mut Command) {
 /// Type letter, size and rest (name, then link target) of a `bsdtar -tv --numeric-owner` line:
 /// mode, links, uid, gid, size, a three-word date. A device's `major,minor` size holds no bytes.
 fn listed_line(line: &[u8]) -> Option<(u8, u64, &[u8])> {
-    let mut rest = line;
-    let mut words = [&line[..0]; 8];
-    for w in &mut words {
-        rest = &rest[rest.iter().position(|&b| b != b' ')?..];
-        (*w, rest) = rest.split_at(rest.iter().position(|&b| b == b' ')?);
-    }
+    let (words, rest) = crate::archive::line_words(line)?;
     let kind = *words[0].first()?;
     let size = match kind {
         b'c' | b'b' if words[4].contains(&b',') => 0,
@@ -2027,6 +2022,7 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
 
     type Look = Box<dyn FnMut(bool)>;
 
@@ -2365,7 +2361,7 @@ pub(crate) mod tests {
     fn a_file_garbled_by_the_first_password_comes_out_with_the_one_typed_for_it() {
         for (b, lands) in [("b.txt", "b.txt"), ("./b.txt", "b.txt"), ("a//b.txt", "a/b.txt")] {
             let t = tempfile::tempdir().unwrap();
-            let zip = crate::archive::tests::garbling_zip(t.path(), b);
+            let zip = garbling_zip(t.path(), b);
             std::fs::create_dir(t.path().join("out")).unwrap();
             let got = run_keyed(
                 vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
@@ -2432,7 +2428,7 @@ pub(crate) mod tests {
     #[test]
     fn extract_asks_for_another_password_when_the_first_opens_only_some_files() {
         let t = tempfile::tempdir().unwrap();
-        let zip = crate::archive::tests::two_password_zip(t.path());
+        let zip = two_password_zip(t.path());
         std::fs::create_dir(t.path().join("out")).unwrap();
         let got = run_keyed(
             vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
@@ -2458,17 +2454,11 @@ pub(crate) mod tests {
     #[test]
     fn a_garbled_unencrypted_file_with_the_right_password_is_a_read_error() {
         let t = tempfile::tempdir().unwrap();
-        let parts = [
-            (OsStr::new("plain.txt"), "plain text first", None),
-            (OsStr::new("secret.txt"), "secret", Some("pw")),
+        let files: [Raw; 2] = [
+            (b"plain.txt", 0, b"", (b"plain text", b"plain test")),
+            (b"secret.txt", 1, b"", SECRET_BY_PW),
         ];
-        let zip = crate::archive::tests::joined_zip(t.path(), &parts, "mixed.zip");
-        let mut bytes = std::fs::read(&zip).unwrap();
-        let le = |at: usize| usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
-        // One bit of plain.txt's deflated data, so it reads back with a bad CRC.
-        let data = 30 + le(26) + le(28);
-        bytes[data + 1] ^= 1;
-        std::fs::write(&zip, bytes).unwrap();
+        let zip = raw_zip((t.path(), "mixed.zip"), &files);
         std::fs::create_dir(t.path().join("out")).unwrap();
         let got = run_keyed(
             vec![Archive { src: zip, here: false, to: Some(t.path().join("out")) }],
