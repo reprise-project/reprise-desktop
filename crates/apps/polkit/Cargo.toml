@@ -18,6 +18,7 @@ repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
 reprisexdg = { path = "../../reprisexdg" }
 reprise-accounts-helper = { path = "../accounts-helper" }
+reprise-taskmgr-helper = { path = "../taskmgr-helper" }
 repriselogin = { path = "../../repriselogin" }
 zbus.workspace = true
 zbus_polkit = "7"

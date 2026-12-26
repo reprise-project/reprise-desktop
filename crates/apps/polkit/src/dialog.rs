@@ -641,7 +641,7 @@ mod tests {
         let long = "W".repeat(40) + "...";
         let row =
             tr!("polkit-end-process-row", name = long.clone(), pid = 2147483647u32, user = long,);
-        let count = crate::taskmgr::MAX_TARGETS;
+        let count = reprise_taskmgr_helper::privs::MAX_TARGETS;
         let list = [
             tr!("polkit-process-unchecked", count = count),
             tr!("polkit-end-processes", signal = "kill", count = count),

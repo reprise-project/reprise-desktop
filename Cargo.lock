@@ -5491,6 +5491,7 @@ dependencies = [
  "libc",
  "log",
  "reprise-accounts-helper",
+ "reprise-taskmgr-helper",
  "repriseapp",
  "reprisebus",
  "repriseconf",

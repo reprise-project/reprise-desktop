@@ -1,5 +1,4 @@
-# `--end-process` command lines that the helper and the polkit agent's End box both parse,
-# pinned by each crate's tests. Each line is `take` or `refuse`, a space, and the arguments after
+# `--end-process` command lines. Each line is `take` or `refuse`, a space, and the arguments after
 # `--end-process` joined by commas; a verdict alone is none.
 take TERM,4242,98765
 take KILL,2,0

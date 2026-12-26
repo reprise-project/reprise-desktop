@@ -234,8 +234,7 @@ mod tests {
         Run::from_args(&a.iter().map(OsString::from).collect::<Vec<_>>())
     }
 
-    /// The polkit agent's tests read the same file: whether both take the line, and the arguments
-    /// after `--end-process`.
+    /// Whether the helper takes the line, and the arguments after `--end-process`.
     fn end_args() -> Vec<(bool, Vec<&'static str>)> {
         let text = include_str!("../tests/end-args.txt");
         (text.lines())

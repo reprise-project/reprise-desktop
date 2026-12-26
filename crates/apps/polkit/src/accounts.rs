@@ -2,7 +2,6 @@
 //! pkexec's command line (trusted as `taskmgr` says) with the helper's own parser. A line the
 //! helper would refuse, or pkexec's options, leaves polkit's message.
 
-use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 
 use reprise_accounts_helper::add::Add;
@@ -13,7 +12,7 @@ use reprise_accounts_helper::{Give, Order, PATH, Task};
 
 use reprisekit::person::{self, Named, printable};
 
-use crate::taskmgr::{MESSAGE_MAX, root_cmdline};
+use crate::taskmgr::{MESSAGE_MAX, helper_args, root_cmdline};
 
 const HAND_OVER_ACTION: &str = "org.reprise.accounts.hand-over";
 const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
@@ -49,7 +48,9 @@ fn message_in(
     if !ACTIONS.contains(&action_id) {
         return None;
     }
-    let task = caller.and_then(|pid| root_cmdline(proc, pid)).and_then(|cmdline| parse(&cmdline));
+    let task = (caller.and_then(|pid| root_cmdline(proc, pid)))
+        .and_then(|cmdline| helper_args(&cmdline, PATH))
+        .and_then(|args| Task::parse(&args).ok());
     Some(match (action_id, task) {
         (LOG_ON_ACTION, Some(Task::RemoteLogOn(LogOn { login, on }))) => {
             let on = if on { "yes" } else { "no" };
@@ -91,16 +92,6 @@ fn message_in(
         ),
         _ => printable(message, MESSAGE_MAX),
     })
-}
-
-/// The task of a pkexec `/proc/<pid>/cmdline` that runs the helper with no option of pkexec's.
-fn parse(cmdline: &[u8]) -> Option<Task> {
-    let mut args = cmdline.strip_suffix(b"\0")?.split(|b| *b == 0).skip(1);
-    if args.next()? != PATH.as_bytes() {
-        return None;
-    }
-    let args: Vec<_> = args.map(|a| OsStringExt::from_vec(a.to_vec())).collect();
-    Task::parse(&args).ok()
 }
 
 #[cfg(test)]
