@@ -9,7 +9,7 @@ use crate::access::{self, Tree};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::keysym;
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 use accesskit::{NodeId, Role};
 
 /// The loupe's cells a side (odd, so one sits under the point) and each cell's logical size.
@@ -135,11 +135,6 @@ pub fn hex(argb: u32) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
-fn color(argb: u32) -> Color {
-    let [_, r, g, b] = argb.to_be_bytes();
-    Color::rgb(r, g, b)
-}
-
 /// Fills `c` ([`W`] x [`H`] logical, at any scale): a cell is one device pixel of the still at
 /// every scale.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (i32, i32)) {
@@ -150,13 +145,13 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (i32
     for j in 0..CELLS {
         for i in 0..CELLS {
             let cell = Rect::new(lay.grid.x + i * CELL, lay.grid.y + j * CELL, CELL, CELL);
-            c.fill_rect(cell, color(still.pixel(cx + i - half, cy + j - half)));
+            c.fill_rect(cell, packed(still.pixel(cx + i - half, cy + j - half)));
         }
     }
     c.ring_t(lay.center.inset(-1), BLACK, BLACK, 1);
     c.ring_t(lay.center, WHITE, WHITE, 1);
     let argb = still.pixel(cx, cy);
-    c.fill_rect(lay.swatch, color(argb));
+    c.fill_rect(lay.swatch, packed(argb));
     c.ring_t(lay.swatch, WHITE, WHITE, 1);
     text.draw(c, lay.label, &hex(argb), false, WHITE, Align::Left, px);
 }

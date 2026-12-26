@@ -7,7 +7,7 @@ use reprisekit::interface::Interface;
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::{Color, FontConfig};
+use reprisekit::theme::{Color, FontConfig, packed};
 use reprisekit::trayart::TrayArt;
 use reprisekit::wallpaper::{self, Position};
 
@@ -285,7 +285,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
         0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xFFFFFF,
     ];
     for (i, v) in ansi.into_iter().enumerate() {
-        let bg = Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let bg = packed(v);
         snap.cells[cols + 2 * i].bg = bg;
         snap.cells[cols + 2 * i + 1].bg = bg;
     }

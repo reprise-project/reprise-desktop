@@ -39,10 +39,6 @@ pub const PALETTE: [(Color, &str); 28] = [
     (Color::rgb(255, 128, 64), "Orange"),
 ];
 
-pub fn color_of(px: u32) -> Color {
-    Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8)
-}
-
 /// In design pixels on the glyph's grid.
 enum Mark {
     Line(Vec<(f64, f64)>, f64),

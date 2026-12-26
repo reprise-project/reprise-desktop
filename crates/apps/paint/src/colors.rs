@@ -3,7 +3,7 @@
 
 use super::*;
 use reprisekit::controls::colordlg::Outcome;
-use reprisekit::theme::Color;
+use reprisekit::theme::{Color, packed};
 
 /// What the dialog's OK sets: the second colour rather than the first, and the colour box's well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +16,7 @@ impl Paint {
     /// `well` is the colour box's well OK changes too, else the well holding that colour, if any.
     pub(crate) fn open_colors(&mut self, secondary: bool, well: Option<usize>) {
         let px = if secondary { self.doc.secondary } else { self.doc.primary };
-        let color = art::color_of(px);
+        let color = packed(px);
         let well = well.or_else(|| self.wells.iter().position(|&c| c == color));
         let shown = well.map_or(color, |i| self.wells[i]);
         let custom = self.custom();

@@ -15,7 +15,7 @@ use crate::shape::{
 };
 use crate::style::{State, TextSpec};
 use crate::text::{Align, TextRenderer};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
@@ -47,7 +47,7 @@ struct Inks {
 /// `label` is in device px of `back`.
 fn greyed_label(back: &Canvas, label: Rect) -> Color {
     let px = back.get(label.x + label.width / 2, label.y + label.height / 2);
-    let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+    let under = packed(px);
     mix(under, WHITE, GREYED_SHARE)
 }
 
@@ -620,7 +620,7 @@ mod tests {
             for y in label.y..label.bottom() {
                 for x in label.x..label.right() {
                     let px = back.get(x, y);
-                    let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                    let under = packed(px);
                     worst = worst.min(ink.contrast(under));
                 }
             }
@@ -653,7 +653,7 @@ mod tests {
             let back = backdrop(v, &lay, 1);
             let ink = greyed_label(&back, label);
             let px = back.get(label.x + label.width / 2, label.y + label.height / 2);
-            let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+            let under = packed(px);
             let (greyed, live) = (ink.contrast(under), WHITE.contrast(under));
             assert!(
                 greyed >= 1.45 && greyed < live,

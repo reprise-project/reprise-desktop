@@ -8,6 +8,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
 use crate::shape::{hsv_of, rounded, shares, stroke};
 use crate::style::{Part, PartImage, State};
+pub(super) use crate::theme::packed as rgb;
 use crate::theme::{Color, ColorScheme};
 
 pub(super) const ORB: i32 = 25;
@@ -29,10 +30,6 @@ pub(super) const CLEAR_STATES: [State; 3] = [State::Normal, State::Hot, State::P
 
 pub(super) type Painter = fn(i32) -> PartImage;
 pub(super) type TintedPainter = fn(Tint, i32) -> PartImage;
-
-pub(super) const fn rgb(v: u32) -> Color {
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
-}
 
 const WHITE: Color = rgb(0xFFFFFF);
 const BLACK: Color = rgb(0x000000);

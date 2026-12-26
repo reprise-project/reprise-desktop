@@ -361,6 +361,7 @@ pub fn silhouette(px: u32) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::packed;
 
     #[test]
     fn a_saved_stock_picture_is_known_and_another_picture_is_not() {
@@ -374,7 +375,7 @@ mod tests {
 
     fn px(c: &Canvas, x: i32, y: i32) -> Color {
         let v = c.get(x, y);
-        Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+        packed(v)
     }
 
     #[test]

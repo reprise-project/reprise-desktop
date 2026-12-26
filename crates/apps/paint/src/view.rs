@@ -6,7 +6,6 @@ use crate::doc::{FillStyle, TOOLS};
 use crate::mapping::{self, Map, Zoom};
 use crate::shapes::{Brush, Tip};
 use reprisekit::access::ROOT;
-use reprisekit::controls::colordlg;
 use reprisekit::controls::menubar;
 use reprisekit::controls::multiedit::Pos;
 use reprisekit::controls::palette::{self, Palette};
@@ -15,7 +14,7 @@ use reprisekit::controls::statusbar::{self, Panel, Slider, StatusBar};
 use reprisekit::controls::toolbox::{self, ToolBox};
 use reprisekit::look::widgets::{draw_picture_marquee, draw_scroll_corner, draw_workspace};
 use reprisekit::textedit::TextSpot;
-use reprisekit::theme::Color;
+use reprisekit::theme::{Color, packed};
 use reprisekit::trackbar::TrackBar;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -482,14 +481,14 @@ impl Paint {
                 .map(|(&c, (first, name))| {
                     let name = match c == first {
                         true => name.to_string(),
-                        false => colordlg::hex(c),
+                        false => c.hex(),
                     };
                     (c, name)
                 })
                 .collect(),
             rows: PALETTE_ROWS,
-            primary: art::color_of(self.doc.primary),
-            secondary: art::color_of(self.doc.secondary),
+            primary: packed(self.doc.primary),
+            secondary: packed(self.doc.secondary),
             focus: (self.keys_in == KeysIn::Colors).then_some(self.well_focus),
             unit: self.box_unit(ctx),
         }

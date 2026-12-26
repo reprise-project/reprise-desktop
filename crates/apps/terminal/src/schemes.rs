@@ -2,7 +2,7 @@
 
 use reprisekit::controls::termgrid::{Accents, Rgb};
 use reprisekit::interface::Interface;
-use reprisekit::theme::Color;
+use reprisekit::theme::packed as rgb;
 use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,10 +11,6 @@ pub struct Scheme {
     pub bg: Rgb,
     pub ansi: [Rgb; 16],
     pub accents: Accents,
-}
-
-const fn rgb(v: u32) -> Rgb {
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
 /// Blue, red, magenta and the dark grey are light enough to read on black: 4.5:1, the grey 4:1.

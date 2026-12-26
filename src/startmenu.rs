@@ -680,11 +680,7 @@ mod preview {
         for y in 0..crop.height {
             for x in 0..crop.width {
                 let px = scene.get(crop.x + x, crop.y + y);
-                out.put(
-                    x,
-                    y,
-                    crate::theme::Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8),
-                );
+                out.put(x, y, crate::theme::packed(px));
             }
         }
         crate::raster::write_preview(&out, "startmenu-preview.png");

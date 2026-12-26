@@ -58,7 +58,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     assert!(p.edit_colors.is_none());
     assert_eq!(p.doc.primary, picked.argb());
     assert_eq!(p.wells[0], picked, "the black well takes the colour");
-    assert_eq!(p.palette(&ctx).swatches[0].1, colordlg::hex(picked));
+    assert_eq!(p.palette(&ctx).swatches[0].1, picked.hex());
 
     let mut again = Paint::new(None);
     again.state_path = Some(path);

@@ -325,7 +325,7 @@ pub fn on_canvas_once<'a>(
 /// None where the pixel under the icon's middle is not opaque.
 fn ground_under(icon: &Canvas, canvas: &Canvas, (x, y): (i32, i32)) -> Option<Color> {
     let p = canvas.get(x + icon.width as i32 / 2, y + icon.height as i32 / 2);
-    (p >> 24 == 0xFF).then(|| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8))
+    (p >> 24 == 0xFF).then(|| crate::theme::packed(p))
 }
 
 /// For an icon built for this one draw, whose outcome is not worth keeping.
@@ -525,6 +525,7 @@ fn fallback_in(cs: &ColorScheme, size: i32) -> Canvas {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
+    use crate::theme::packed;
 
     pub(crate) const GLYPH_GREY: Color = Color::rgb(0x2E, 0x34, 0x36);
 
@@ -561,17 +562,15 @@ pub(crate) mod testing {
 
     /// Device pixels of `after` at 3:1 or more against `before`.
     pub(crate) fn readable_pixels(before: &Canvas, after: &Canvas) -> usize {
-        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
         (before.pixels.iter().zip(&after.pixels))
-            .filter(|&(a, b)| colour(*b).contrast(colour(*a)) >= 3.0)
+            .filter(|&(a, b)| packed(*b).contrast(packed(*a)) >= 3.0)
             .count()
     }
 
     /// Device pixels of `after` lighter than `before` by at least the outline contrast.
     pub(crate) fn haloed_pixels(before: &Canvas, after: &Canvas) -> usize {
-        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
         (before.pixels.iter().zip(&after.pixels))
-            .map(|(a, b)| (colour(*a), colour(*b)))
+            .map(|(a, b)| (packed(*a), packed(*b)))
             .filter(|(a, b)| b.luminance() > a.luminance() && b.contrast(*a) >= EDGE_MIN_CONTRAST)
             .count()
     }
@@ -624,8 +623,7 @@ pub(crate) mod testing {
         }
         assert!(lo.0 != usize::MAX, "the icon drew nothing");
         let at = (lo.1 + hi.1) / 2 * w + (lo.0 + hi.0) / 2;
-        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
-        colour(after.pixels[at]).contrast(colour(before.pixels[at]))
+        packed(after.pixels[at]).contrast(packed(before.pixels[at]))
     }
 }
 

@@ -188,7 +188,7 @@ impl Drop for Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::theme::Color;
+    use reprisekit::theme::packed;
 
     #[test]
     fn a_blink_paints_its_part_over_the_last_draw_and_a_canvas_let_go_paints_whole() {
@@ -197,14 +197,7 @@ mod tests {
         let part = part_of(Rect::new(11, 51, 3, 9), at, 1.25);
         assert_eq!(part, Rect::new(13, 13, 5, 12), "every device px it touches");
         let mut c = Canvas::new(0, 0);
-        let fill = |argb: u32| {
-            move |c: &mut Canvas| {
-                c.fill_rect(
-                    c.bounds(),
-                    Color::rgb((argb >> 16) as u8, (argb >> 8) as u8, argb as u8),
-                )
-            }
-        };
+        let fill = |argb: u32| move |c: &mut Canvas| c.fill_rect(c.bounds(), packed(argb));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
         let all = Rect::new(0, 0, size.0, size.1);
         assert_eq!(paint(&mut c, size, Some(part), fill(red)), all);

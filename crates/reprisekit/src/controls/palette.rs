@@ -39,7 +39,7 @@ impl Palette {
             .iter()
             .find(|(sc, _)| *sc == c)
             .map(|(_, n)| n.clone())
-            .unwrap_or_else(|| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+            .unwrap_or_else(|| c.hex())
     }
 }
 

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use reprisekit::controls::colordlg::{self, CUSTOM};
+use reprisekit::controls::colordlg::CUSTOM;
 use reprisekit::theme::Color;
 use toml_edit::{Array, DocumentMut, Item, value};
 
@@ -108,7 +108,7 @@ impl Edits {
     }
 
     pub fn custom_colors(&mut self, colors: &[Color; CUSTOM]) {
-        let a: Array = colors.iter().map(|&c| colordlg::hex(c)).collect();
+        let a: Array = colors.iter().map(|&c| c.hex()).collect();
         self.0.insert("custom_colors", value(a));
     }
 

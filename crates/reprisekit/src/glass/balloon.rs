@@ -1,5 +1,6 @@
 use super::Mode;
-use super::panel::{self, Fade, LightBox};
+use super::items::opaque;
+use super::panel::{self, LightBox};
 use crate::style::{BalloonLook, BalloonShadow, Part, PartImage, State};
 use crate::theme::Color;
 
@@ -52,17 +53,8 @@ pub fn look(mode: Mode) -> BalloonLook {
     }
 }
 
-const fn ink(v: u32) -> (Color, u8) {
-    (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), 255)
-}
-
-const CLOSE_HOT: LightBox = LightBox {
-    outline: ink(0x939494),
-    line: Some((ink(0xFFFFFF), ink(0xE9EAEC))),
-    fill: (ink(0xF7F8F8), ink(0xDEDFE2)),
-    radius: 2.0,
-    fade: Fade::Ring,
-};
+const CLOSE_HOT: LightBox =
+    LightBox { radius: 2.0, ..opaque(0x939494, (0xFFFFFF, 0xE9EAEC), (0xF7F8F8, 0xDEDFE2)) };
 
 pub fn parts(d: i32) -> [(Part, PartImage); 1] {
     let (_, _, w, h) = LOOK.close;

@@ -2,12 +2,13 @@ use std::borrow::Cow;
 
 use super::Mode;
 use super::glyph::{Mark, Piece};
-use super::panel::{self, Fade, LightBox};
+use super::items::{self, glassy};
+use super::panel::{self, LightBox};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, ellipse, mix, premul, radial, ringed, scale};
 use crate::startpanel::search::INK_HEADER;
 use crate::style::{DropShadow, MenuLook, Part, PartImage, State};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 
 const LOOK: MenuLook = MenuLook {
     frame: Color::rgb(0x94, 0x95, 0x95),
@@ -27,7 +28,7 @@ const LOOK: MenuLook = MenuLook {
     arrow_inset: 13,
     arrow: Color::rgb(0x27, 0x27, 0x27),
     greyed: super::GREYED_CHOICE_TEXT,
-    heading: Color::rgb((INK_HEADER >> 16) as u8, (INK_HEADER >> 8) as u8, INK_HEADER as u8),
+    heading: packed(INK_HEADER),
     check_at: (7, 5),
     radio_at: (7, 7),
     shadow: None,
@@ -73,50 +74,13 @@ fn in_mode(mode: Mode, light: MenuLook) -> MenuLook {
     }
 }
 
-const fn ink(v: u32, a: u8) -> (Color, u8) {
-    (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), a)
-}
-
-const LIT: LightBox = LightBox {
-    outline: ink(0x93BCFA, 186),
-    line: Some((ink(0xFCFCFF, 153), ink(0xECF4FF, 153))),
-    fill: (ink(0xF5F9FF, 102), ink(0xD6E5FF, 102)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
-
-const LIT_GREYED: LightBox = LightBox {
-    outline: ink(0xC8C6C6, 186),
-    line: Some((ink(0xF5F7F7, 186), ink(0xE1E0E1, 186))),
-    fill: (ink(0xF2F3F3, 171), ink(0xDBDDDD, 171)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
-
-const CHECK: LightBox = LightBox {
-    outline: ink(0xABCAF7, 255),
-    line: Some((ink(0xF6F8FA, 255), ink(0xF0F4FA, 255))),
-    fill: (ink(0xECF1F7, 255), ink(0xECF1F7, 255)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
-
-const CHECK_LIT: LightBox = LightBox {
-    outline: ink(0x9BC1F9, 255),
-    line: Some((ink(0xF8FAFD, 255), ink(0xEFF5FD, 255))),
-    fill: (ink(0xECF2FA, 255), ink(0xE4ECFA, 255)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
-
+const LIT: LightBox = glassy((0x93BCFA, 186), (0xFCFCFF, 0xECF4FF, 153), (0xF5F9FF, 0xD6E5FF, 102));
+const LIT_GREYED: LightBox =
+    glassy((0xC8C6C6, 186), (0xF5F7F7, 0xE1E0E1, 186), (0xF2F3F3, 0xDBDDDD, 171));
+const CHECK: LightBox = items::opaque(0xABCAF7, (0xF6F8FA, 0xF0F4FA), (0xECF1F7, 0xECF1F7));
+const CHECK_LIT: LightBox = items::opaque(0x9BC1F9, (0xF8FAFD, 0xEFF5FD), (0xECF2FA, 0xE4ECFA));
 /// Greyed, so its row does not read as one to pick.
-const CHECK_GREYED: LightBox = LightBox {
-    outline: ink(0xC6C8CA, 255),
-    line: Some((ink(0xF8F8F8, 255), ink(0xF3F3F3, 255))),
-    fill: (ink(0xF0F1F1, 255), ink(0xF0F1F1, 255)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
+const CHECK_GREYED: LightBox = items::opaque(0xC6C8CA, (0xF8F8F8, 0xF3F3F3), (0xF0F1F1, 0xF0F1F1));
 
 const BOX_W: i32 = 10;
 const BOX_GRID: Insets = Insets::new(4, 0, 4, 0);
@@ -167,7 +131,7 @@ pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, 
 }
 
 fn opaque(v: u32) -> Px {
-    premul(ink(v, 0xFF).0, 0xFF)
+    premul(packed(v), 0xFF)
 }
 
 fn rows<const N: usize>(stops: &[(f64, u32); N]) -> [(f64, Px); N] {

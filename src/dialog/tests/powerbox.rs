@@ -4,6 +4,7 @@ use reprisekit::controls::form;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::theme_for;
 use reprisekit::powerpanel::Updates;
+use reprisekit::theme::packed;
 
 fn fitted(mut d: Dialog, theme: &Theme) -> Dialog {
     let text = TextRenderer::load(&theme.fonts);
@@ -213,7 +214,7 @@ fn the_classic_boxs_symbolic_picture_reads_on_a_dark_high_contrast_face() {
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| {
                     let p = c.get(x, y);
-                    Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8).contrast(face) >= 3.0
+                    packed(p).contrast(face) >= 3.0
                 })
                 .count();
             assert_eq!(

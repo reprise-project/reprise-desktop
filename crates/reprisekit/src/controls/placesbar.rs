@@ -12,7 +12,7 @@ use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::style::State;
 use crate::text::{Align, TextRenderer};
-use crate::theme::Color;
+use crate::theme::packed;
 use accesskit::{NodeId, Role};
 
 pub const WIDTH: i32 = 87;
@@ -222,9 +222,7 @@ pub fn draw(
                 let (mx, my) = (ix + icon.width as i32 / 2, iy + icon.height as i32 / 2);
                 let mid = (c.bounds().contains(mx, my).then(|| c.get(mx, my)))
                     .filter(|p| p >> 24 == 0xff);
-                let ground = mid.map_or(cs.button_face, |p| {
-                    Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8)
-                });
+                let ground = mid.map_or(cs.button_face, packed);
                 let icon = &*crate::icon::on_ground(icon, ground, cs.button_text, s);
                 if place.enabled {
                     c.blit_over(ix, iy, icon);
@@ -325,7 +323,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::{Color, FontConfig, Theme};
 
     #[test]
     fn hit_picks_the_tile() {
@@ -395,7 +393,6 @@ mod tests {
 
     #[test]
     fn a_scale_2_canvas_draws_a_scale_2_icon_its_full_32_px() {
-        use crate::theme::Color;
         const ICON: Color = Color::rgb(1, 2, 3);
         let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
         let text = TextRenderer::load(&theme.fonts);
@@ -625,7 +622,6 @@ mod tests {
     /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_scrolled_bar_draws_its_tiles_and_scrollbar_in_every_interface() {
-        use crate::theme::Color;
         const ICON: Color = Color::rgb(0xE8, 0xC0, 0x50);
         let mut got = Vec::new();
         let looks = [Interface::Classic, Interface::Blue, Interface::Glass];

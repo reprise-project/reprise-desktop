@@ -2279,7 +2279,7 @@ mod glass {
         let b = v.box_rect(&ctx);
         let want = picturebar::ground(&ctx.theme.paint()).unwrap();
         let px = c.get(b.x + 4, b.y + 4);
-        let got = reprisekit::theme::Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+        let got = reprisekit::theme::packed(px);
         assert_eq!(got, want, "the letterbox");
         assert_eq!(want, reprisekit::theme::Color::rgb(0xEE, 0xF3, 0xFA));
     }

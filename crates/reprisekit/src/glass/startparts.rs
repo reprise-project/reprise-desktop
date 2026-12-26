@@ -8,8 +8,8 @@ use std::sync::{Mutex, OnceLock};
 use super::buttons::Hue;
 use super::dark::remap_px;
 use super::glyph;
-use super::items::{DARK_SELECTED, DARK_SELECTED_HOT};
-use super::panel::{self, Fade, Glass, LightBox, Shadow};
+use super::items::{self, DARK_SELECTED, DARK_SELECTED_HOT};
+use super::panel::{self, Glass, LightBox, Shadow};
 use super::tint::{Recolour, Surface};
 use super::{Mode, Settings};
 use crate::raster::{Canvas, Insets};
@@ -174,28 +174,15 @@ fn jump_pane(d: i32) -> Canvas {
     canvas(w * d, &pixels)
 }
 
-pub(super) const fn row_box(outline: u32, line: [u32; 2], fill: [u32; 2]) -> LightBox {
-    const fn ink(v: u32) -> (Color, u8) {
-        (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), 255)
-    }
-    LightBox {
-        outline: ink(outline),
-        line: Some((ink(line[0]), ink(line[1]))),
-        fill: (ink(fill[0]), ink(fill[1])),
-        radius: 3.0,
-        fade: Fade::Ring,
-    }
-}
-
 const BOX_W: i32 = 10;
 const BOX_GRID: Insets = Insets::new(4, 3, 4, 3);
-const HOT_LEFT: LightBox = row_box(0x7A9BCD, [0xEAF3FD, 0xDAE7FD], [0xDCEAFD, 0xC0D8FD]);
-const HOT_ALL: LightBox = row_box(0x6C92C8, [0xE7EFFD, 0xD6E5FD], [0xD0E3FC, 0xB1D0FC]);
-const HOT_JUMP: LightBox = row_box(0x799ACD, [0xE8F2FC, 0xD8E6FC], [0xD8E6FC, 0xBDD6FC]);
-const LIT_RESULT: LightBox = row_box(0x81A5DC, [0xF1F7FF, 0xDEECFF], [0xEBF4FF, 0xCEE2FF]);
-const NEW_PIN: LightBox = row_box(0xF1BD8D, [0xFEFBE2, 0xFFE8D0], [0xFDF4BE, 0xFECC99]);
+const HOT_LEFT: LightBox = items::opaque(0x7A9BCD, (0xEAF3FD, 0xDAE7FD), (0xDCEAFD, 0xC0D8FD));
+const HOT_ALL: LightBox = items::opaque(0x6C92C8, (0xE7EFFD, 0xD6E5FD), (0xD0E3FC, 0xB1D0FC));
+const HOT_JUMP: LightBox = items::opaque(0x799ACD, (0xE8F2FC, 0xD8E6FC), (0xD8E6FC, 0xBDD6FC));
+const LIT_RESULT: LightBox = items::opaque(0x81A5DC, (0xF1F7FF, 0xDEECFF), (0xEBF4FF, 0xCEE2FF));
+const NEW_PIN: LightBox = items::opaque(0xF1BD8D, (0xFEFBE2, 0xFFE8D0), (0xFDF4BE, 0xFECC99));
 /// Its own inks: the remap would turn the amber box's outline darker than its fill.
-const DARK_NEW_PIN: LightBox = row_box(0xB8863B, [0x5A4A2C, 0x524024], [0x4F4127, 0x46381E]);
+const DARK_NEW_PIN: LightBox = items::opaque(0xB8863B, (0x5A4A2C, 0x524024), (0x4F4127, 0x46381E));
 
 pub(super) fn row_part(b: &LightBox, h: i32, d: i32) -> PartImage {
     one(panel::light_box(b, BOX_W, h, d), BOX_GRID, d)

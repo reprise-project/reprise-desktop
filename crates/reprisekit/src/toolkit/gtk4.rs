@@ -151,10 +151,6 @@ fn edge(cs: &ColorScheme) -> Option<Color> {
     })
 }
 
-fn hex(c: Color) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
 fn rule(selectors: &[&str], declaration: &str) -> String {
     format!("\n{} {{\n  {declaration}\n}}\n", selectors.join(",\n"))
 }
@@ -176,11 +172,11 @@ fn colors_css(cs: &ColorScheme, interface: Interface) -> String {
     let colors = colors(cs, interface);
     let mut out = String::new();
     for (name, c) in &colors {
-        out += &format!("@define-color {name} {};\n", hex(*c));
+        out += &format!("@define-color {name} {};\n", c.hex());
     }
     out += "\n:root {\n";
     for (name, c) in &colors {
-        out += &format!("  --{}: {};\n", name.replace('_', "-"), hex(*c));
+        out += &format!("  --{}: {};\n", name.replace('_', "-"), c.hex());
     }
     let classic = interface == Interface::Classic;
     if classic {
@@ -192,7 +188,7 @@ fn colors_css(cs: &ColorScheme, interface: Interface) -> String {
         out += &rule(CLASSIC_SQUARE, "border-radius: 0;");
     }
     if let Some(edge) = edge(cs) {
-        let edge = hex(edge);
+        let edge = edge.hex();
         out += &rule(SHADOW_EDGED, &format!("box-shadow: 0 0 0 1px {edge};"));
         out += &rule(BORDER_EDGED, &format!("border-color: {edge};"));
     }
@@ -285,9 +281,9 @@ mod tests {
     fn each_colour_is_a_name_and_a_variable() {
         let css = colors_css(&ColorScheme::default(), Interface::Blue);
         for (name, c) in colors(&ColorScheme::default(), Interface::Blue) {
-            let var = format!("  --{}: {};", name.replace('_', "-"), hex(c));
+            let var = format!("  --{}: {};", name.replace('_', "-"), c.hex());
             assert!(css.lines().any(|l| l == var), "missing {var}");
-            let named = format!("@define-color {name} {};", hex(c));
+            let named = format!("@define-color {name} {};", c.hex());
             assert!(css.lines().any(|l| l == named), "missing {named}");
         }
     }

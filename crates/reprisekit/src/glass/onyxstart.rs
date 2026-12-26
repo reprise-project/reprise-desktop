@@ -6,11 +6,11 @@ use std::borrow::Cow;
 
 use super::contrast::FLAT_HOT_RING;
 use super::glyph::{self, Mark, Piece};
-use super::items::{DARK_SELECTED, DARK_SELECTED_HOT};
+use super::items::{self, DARK_SELECTED, DARK_SELECTED_HOT};
 use super::panel::LightBox;
 use super::startparts::{
     ARROW_OUTLINE, ARROW_WHITE, FIELD_GRID, FieldInks, Ink, along, canvas, cell, field_in, one,
-    opaque, px, row_box, row_part, rule, share,
+    opaque, px, row_part, rule, share,
 };
 use super::{Mode, Settings};
 use crate::raster::{Canvas, Insets, Rect};
@@ -93,8 +93,8 @@ fn pane(d: i32) -> Canvas {
     canvas(w * d, &pixels)
 }
 
-const HOT_LEFT: LightBox = row_box(0xB7E7FC, [0xF3FAFE, 0xDFF2FD], [0xE9F7FE, 0xC5E9FB]);
-const HOT_ALL: LightBox = row_box(0xB3E4F9, [0xF0F7FB, 0xDCEFFA], [0xE5F3FA, 0xC2E5F8]);
+const HOT_LEFT: LightBox = items::opaque(0xB7E7FC, (0xF3FAFE, 0xDFF2FD), (0xE9F7FE, 0xC5E9FB));
+const HOT_ALL: LightBox = items::opaque(0xB3E4F9, (0xF0F7FB, 0xDCEFFA), (0xE5F3FA, 0xC2E5F8));
 
 const HOT_RIGHT: (i32, i32) = (12, 33);
 const HOT_RIGHT_GRID: Insets = Insets::new(5, 16, 5, 16);

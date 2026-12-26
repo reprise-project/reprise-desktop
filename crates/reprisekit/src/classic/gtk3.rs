@@ -12,7 +12,7 @@ use crate::classic::widgets::{
 };
 use crate::paint::{Backdrop, Look, Paint};
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::theme::{Color, ColorScheme, TextUnits};
+use crate::theme::{Color, ColorScheme, TextUnits, packed};
 use crate::trackbar::{CHANNEL_Y, THUMB_H, THUMB_W};
 
 const RULES: &str = include_str!("gtk3.css");
@@ -259,11 +259,10 @@ fn rings_of(draw: impl FnOnce(&mut Canvas, Rect)) -> Vec<(Color, Color)> {
     let mut c = Canvas::new(6, 6);
     let r = c.bounds();
     draw(&mut c, r);
-    let color = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
     (0..2)
         .map(|i| (c.get(i, 2), c.get(5 - i, 2)))
         .take_while(|&(tl, _)| tl >> 24 != 0)
-        .map(|(tl, br)| (color(tl), color(br)))
+        .map(|(tl, br)| (packed(tl), packed(br)))
         .collect()
 }
 
@@ -275,14 +274,10 @@ fn stack(rings: &[(Color, Color)]) -> String {
         .rev()
         .map(|(i, ring)| (ring, i + 1))
         .map(|(&(tl, br), n)| {
-            format!("inset {n}px {n}px {}, inset -{n}px -{n}px {}", hex(tl), hex(br))
+            format!("inset {n}px {n}px {}, inset -{n}px -{n}px {}", tl.hex(), br.hex())
         })
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-fn hex(c: Color) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
 /// [`ART`] at scale `s` for text grown by `u`.
@@ -749,10 +744,10 @@ mod tests {
         let css = sheet(&cs);
         let want = format!(
             "inset 2px 2px {}, inset -2px -2px {}, inset 1px 1px {}, inset -1px -1px {}",
-            hex(cs.button_light),
-            hex(cs.button_shadow),
-            hex(cs.button_hilight),
-            hex(cs.button_dk_shadow),
+            cs.button_light.hex(),
+            cs.button_shadow.hex(),
+            cs.button_hilight.hex(),
+            cs.button_dk_shadow.hex(),
         );
         assert!(rule(&css, "button {").contains(&want));
     }
@@ -978,7 +973,7 @@ mod tests {
                         continue;
                     }
                     let at = own.get(lay.thumb.x + x as i32, lay.thumb.y + y as i32);
-                    let c = Color::rgb((at >> 16) as u8, (at >> 8) as u8, at as u8);
+                    let c = packed(at);
                     assert_eq!(got, opaque(c), "{name} ({x}, {y}) is the trackbar's own pixel");
                 }
             }
