@@ -820,21 +820,20 @@ mod tests {
     }
 
     #[test]
-    fn a_month_step_by_key_drops_the_hot_day() {
-        let (mut h, hot) = over_day_12("glass");
-        assert_eq!(hot, PopupHit::Day(12));
-        key(&mut h.state, crate::keys::KEY_Page_Down);
-        let v = h.state.calendar.view.as_ref().unwrap();
-        assert_eq!(v.hot, PopupHit::Panel, "day 12 moved out from under the pointer");
-    }
-
-    #[test]
-    fn a_month_button_pressed_from_the_keyboard_drops_the_hot_day() {
-        let (mut h, hot) = over_day_12("glass");
-        assert_eq!(hot, PopupHit::Day(12));
-        clicked(&mut h.state, PopupHit::Next);
-        let v = h.state.calendar.view.as_ref().unwrap();
-        assert_eq!(v.hot, PopupHit::Panel);
+    fn a_month_step_drops_the_hot_day() {
+        let steps: [(&str, fn(&mut State)); 2] = [
+            ("Page Down", |s| {
+                key(s, crate::keys::KEY_Page_Down);
+            }),
+            ("the button, pressed by key", |s| clicked(s, PopupHit::Next)),
+        ];
+        for (by, step) in steps {
+            let (mut h, hot) = over_day_12("glass");
+            assert_eq!(hot, PopupHit::Day(12));
+            step(&mut h.state);
+            let v = h.state.calendar.view.as_ref().unwrap();
+            assert_eq!(v.hot, PopupHit::Panel, "{by}: day 12 moved out from under the pointer");
+        }
     }
 
     #[test]

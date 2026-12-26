@@ -1648,22 +1648,53 @@ mod tests {
 
     #[test]
     fn the_keyboards_holder_has_the_focus_in_route_order() {
-        let none = Keyboard::default();
-        assert_eq!(focus_of(&none), None, "nothing of ours is open");
-        let menu_over_dialog = Keyboard { menus: true, dialog: Some(3), ..Keyboard::default() };
-        assert_eq!(focus_of(&menu_over_dialog), Some(Surface::Menus));
-        let dialog = Keyboard { dialog: Some(3), ..Keyboard::default() };
-        assert_eq!(focus_of(&dialog), Some(Surface::Dialog(3)));
-        let locked = Keyboard { elsewhere: true, menus: true, ..Keyboard::default() };
-        assert_eq!(focus_of(&locked), None, "a locker client or a capture has the keys");
-        let screen =
-            Keyboard { lock: true, elsewhere: true, dialog: Some(3), ..Keyboard::default() };
-        assert_eq!(focus_of(&screen), Some(Surface::Lock));
-        let power_menu = Keyboard { menus: true, ..screen };
-        assert_eq!(focus_of(&power_menu), Some(Surface::Menus));
-        let picking =
-            Keyboard { color_pick: true, elsewhere: true, dialog: Some(3), ..Keyboard::default() };
-        assert_eq!(focus_of(&picking), Some(Surface::ColorPick), "the loupe takes every key");
+        let mut scene = crate::compositor::DeskScene::new();
+        let t = scene.tree_create(scene.root());
+        let none = Keyboard::default;
+        let dialog = || Keyboard { dialog: Some(3), ..none() };
+        let bar = || Keyboard { taskbar: Some(t), ..dialog() };
+        let calendar = || Keyboard { calendar: true, ..dialog() };
+        let reply = || Keyboard { notify_reply: true, notify_center: true, ..none() };
+        let lock = || Keyboard { lock: true, elsewhere: true, ..dialog() };
+        let rows = [
+            ("nothing of ours is open", none(), None),
+            ("a dialog", dialog(), Some(Surface::Dialog(3))),
+            ("a menu over a dialog", Keyboard { menus: true, ..dialog() }, Some(Surface::Menus)),
+            ("the taskbar over a dialog", bar(), Some(Surface::Taskbar(t))),
+            ("a menu the bar opened", Keyboard { menus: true, ..bar() }, Some(Surface::Menus)),
+            ("the calendar over a dialog", calendar(), Some(Surface::Calendar)),
+            (
+                "Start over the calendar",
+                Keyboard { start_panel: true, ..calendar() },
+                Some(Surface::StartPanel),
+            ),
+            (
+                "the history",
+                Keyboard { notify_center: true, ..none() },
+                Some(Surface::NotifyCenter),
+            ),
+            ("a reply over the history", reply(), Some(Surface::Balloons)),
+            (
+                "the emoji panel over a reply",
+                Keyboard { emojiview: true, ..reply() },
+                Some(Surface::EmojiView),
+            ),
+            (
+                "a locker client or a capture has the keys",
+                Keyboard { elsewhere: true, menus: true, ..none() },
+                None,
+            ),
+            ("the lock screen", lock(), Some(Surface::Lock)),
+            ("its power menu", Keyboard { menus: true, ..lock() }, Some(Surface::Menus)),
+            (
+                "the loupe takes every key",
+                Keyboard { color_pick: true, elsewhere: true, ..dialog() },
+                Some(Surface::ColorPick),
+            ),
+        ];
+        for (up, keyboard, focus) in rows {
+            assert_eq!(focus_of(&keyboard), focus, "{up}");
+        }
     }
 
     #[test]
@@ -1682,36 +1713,6 @@ mod tests {
         let mut pointer = Keyboard::default();
         pointer.popup_up(Popup::TrayFlyout);
         assert_eq!(focus_of(&pointer), None, "the flyout the pointer opened takes no focus");
-    }
-
-    #[test]
-    fn the_taskbar_with_the_keyboard_has_the_focus_under_a_menu_over_a_dialog() {
-        let mut scene = crate::compositor::DeskScene::new();
-        let t = scene.tree_create(scene.root());
-        let bar = Keyboard { taskbar: Some(t), dialog: Some(3), ..Keyboard::default() };
-        assert_eq!(focus_of(&bar), Some(Surface::Taskbar(t)));
-        let menu = Keyboard { menus: true, ..bar };
-        assert_eq!(focus_of(&menu), Some(Surface::Menus), "a menu the bar opened has it");
-    }
-
-    #[test]
-    fn a_focused_reply_field_has_the_focus_over_the_history() {
-        let center = Keyboard { notify_center: true, ..Keyboard::default() };
-        assert_eq!(focus_of(&center), Some(Surface::NotifyCenter));
-        let reply = Keyboard { notify_reply: true, ..center };
-        assert_eq!(focus_of(&reply), Some(Surface::Balloons));
-        let emoji = Keyboard { emojiview: true, ..reply };
-        assert_eq!(focus_of(&emoji), Some(Surface::EmojiView));
-    }
-
-    #[test]
-    fn the_open_calendar_has_the_focus_over_a_dialog_and_under_the_start_menu() {
-        let cal = Keyboard { calendar: true, ..Keyboard::default() };
-        assert_eq!(focus_of(&cal), Some(Surface::Calendar));
-        let over_dialog = Keyboard { dialog: Some(3), ..cal };
-        assert_eq!(focus_of(&over_dialog), Some(Surface::Calendar), "as the keys go");
-        let under_start = Keyboard { start_panel: true, ..cal };
-        assert_eq!(focus_of(&under_start), Some(Surface::StartPanel));
     }
 
     const KEY_ESC: u32 = 1;

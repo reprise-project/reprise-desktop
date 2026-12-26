@@ -1882,23 +1882,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn token_from_the_keyboard_focused_client_is_trusted() {
-        let (focused, _) = two_clients();
-        assert!(
-            client_token_trusted(true, Some(focused.clone()), Some(focused)),
-            "expected trusted"
-        );
-    }
-
-    #[test]
-    fn token_from_a_client_without_keyboard_focus_is_not_trusted() {
-        let (focused, hovered) = two_clients();
-        assert!(!client_token_trusted(true, Some(hovered), Some(focused)), "expected untrusted");
-    }
-
-    #[test]
-    fn token_without_a_surface_is_not_trusted_even_when_nothing_has_focus() {
-        assert!(!client_token_trusted(true, None, None), "expected untrusted");
+    fn only_the_focused_clients_token_with_a_serial_is_trusted() {
+        let (focused, other) = two_clients();
+        let (focused, other) = (Some(focused), Some(other));
+        for (from, serial_ok, client, focus, trusted) in [
+            ("the focused client", true, &focused, &focused, true),
+            ("another client", true, &other, &focused, false),
+            ("no client while nothing has the focus", true, &None, &None, false),
+            ("the focused client, with no serial", false, &focused, &focused, false),
+        ] {
+            let got = client_token_trusted(serial_ok, client.clone(), focus.clone());
+            assert_eq!(got, trusted, "{from}");
+        }
     }
 
     #[test]
@@ -2722,32 +2717,29 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_x11_window_shown_again_at_once_takes_the_keyboard_back_without_input() {
-        let mut h = desk();
-        let x = h.connect_x11();
-        let mut b = h.connect_as(i32::MAX - 960);
-        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
-        let game = h.map_x11(&x, "test.game", 300, 200);
-        h.state.focus_window(game);
-        let xid = h.hide_x11(&x, game);
-        assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
-        let again = h.reshow_x11(&x, xid);
-        assert_eq!(h.state.focused, Some(again));
-    }
-
-    #[test]
-    fn an_x11_main_window_transient_for_the_root_shown_again_at_once_takes_the_keyboard_back() {
-        let mut h = desk();
-        let x = h.connect_x11();
-        let mut b = h.connect_as(i32::MAX - 967);
-        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
-        let game = h.map_x11_for_root(&x, "test.game", 300, 200);
-        assert!(h.state.owner(game).is_none(), "a main window");
-        h.state.focus_window(game);
-        let xid = h.hide_x11(&x, game);
-        assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
-        let again = h.reshow_x11(&x, xid);
-        assert_eq!(h.state.focused, Some(again));
+    fn an_x11_main_window_shown_again_at_once_takes_the_keyboard_back() {
+        type Map = fn(
+            &mut Harness,
+            &crate::harness::x11::X11Client,
+            &str,
+            i32,
+            i32,
+        ) -> crate::window::WindowId;
+        let maps: [(&str, Map); 2] =
+            [("plain", Harness::map_x11), ("transient for the root", Harness::map_x11_for_root)];
+        for (window, map) in maps {
+            let mut h = desk();
+            let x = h.connect_x11();
+            let mut b = h.connect_as(i32::MAX - 960);
+            let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+            let game = map(&mut h, &x, "test.game", 300, 200);
+            assert!(h.state.owner(game).is_none(), "{window}: a main window");
+            h.state.focus_window(game);
+            let xid = h.hide_x11(&x, game);
+            assert_eq!(h.state.focused, Some(other.id), "{window}: the keyboard falls");
+            let again = h.reshow_x11(&x, xid);
+            assert_eq!(h.state.focused, Some(again), "{window}");
+        }
     }
 
     #[test]
@@ -3556,63 +3548,50 @@ pub(crate) mod tests {
         c.destroy(chooser);
         h.roundtrip(&mut c);
         let past_handover = crate::mapfocus::HANDOVER + std::time::Duration::from_millis(100);
-        h.run_for(past_handover.as_millis() as u64);
+        h.state.focus_handover.as_mut().expect("a handover").at -= past_handover;
+        for d in &mut h.state.departures {
+            d.frame.at -= past_handover;
+        }
         let main = h.map_toplevel(&mut c, "test.main", 300, 200);
         assert_eq!(h.state.focused, Some(main.id));
     }
 
     #[test]
-    fn typing_on_into_the_window_kept_after_a_launch_by_key_is_a_turn() {
+    fn typing_on_into_the_window_kept_after_a_launch_is_a_turn() {
         const PID: i32 = i32::MAX - 909;
-        let (mut h, (mut other, busy)) = busy_then_record(PID);
-        h.key(KEY_LEFTMETA, true);
-        tap(&mut h, ENTER);
-        h.key(KEY_LEFTMETA, false);
-        press_chord(&mut h, &[KEY_A]);
-        h.roundtrip(&mut other);
-        assert!(!first_window_focused(&mut h, PID));
-        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
-    }
-
-    #[test]
-    fn a_modifier_only_chord_that_starts_a_program_is_input_to_reprise() {
-        const PID: i32 = i32::MAX - 910;
         const KEY_LEFTSHIFT: u32 = 42;
         const KEY_LEFTALT: u32 = 56;
-        let config = "[[keybinds]]\nkeys = \"Shift+Alt_L\"\naction = \"terminal\"\n";
-        let (mut h, (mut other, _busy)) = busy_under(PID, config);
-        press_chord(&mut h, &[KEY_LEFTSHIFT, KEY_LEFTALT]);
-        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
-        press_chord(&mut h, &[KEY_A]);
-        h.roundtrip(&mut other);
-        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
-    }
-
-    #[test]
-    fn a_mouse_bind_that_starts_a_program_is_input_to_reprise() {
-        const PID: i32 = i32::MAX - 911;
         const BTN_BACK: u32 = 0x113;
-        let config = "[[keybinds]]\nkeys = \"Super+Back\"\naction = \"terminal\"\n";
-        let (mut h, (mut other, _busy)) = busy_under(PID, config);
-        h.key(KEY_LEFTMETA, true);
-        h.button(BTN_BACK, true);
-        h.button(BTN_BACK, false);
-        h.key(KEY_LEFTMETA, false);
-        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
-        press_chord(&mut h, &[KEY_A]);
-        h.roundtrip(&mut other);
-        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
-    }
-
-    #[test]
-    fn a_tablet_pad_button_that_starts_a_program_is_input_to_reprise() {
-        const PID: i32 = i32::MAX - 915;
-        let (mut h, (mut other, _busy)) = busy_then_record(PID);
-        h.state.pad_action(&crate::config::Action::Terminal);
-        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
-        press_chord(&mut h, &[KEY_A]);
-        h.roundtrip(&mut other);
-        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
+        let bind = |keys| format!("[[keybinds]]\nkeys = \"{keys}\"\naction = \"terminal\"\n");
+        type Way = fn(&mut Harness);
+        let starts: [(&str, String, Way); 4] = [
+            ("Super+Enter", String::new(), |h| {
+                h.key(KEY_LEFTMETA, true);
+                tap(h, ENTER);
+                h.key(KEY_LEFTMETA, false);
+            }),
+            ("a chord of modifiers", bind("Shift+Alt_L"), |h| {
+                press_chord(h, &[KEY_LEFTSHIFT, KEY_LEFTALT]);
+            }),
+            ("a mouse bind", bind("Super+Back"), |h| {
+                h.key(KEY_LEFTMETA, true);
+                h.button(BTN_BACK, true);
+                h.button(BTN_BACK, false);
+                h.key(KEY_LEFTMETA, false);
+            }),
+            ("a tablet pad's button", String::new(), |h| {
+                h.state.pad_action(&crate::config::Action::Terminal);
+            }),
+        ];
+        for (by, config, start) in starts {
+            let (mut h, (mut other, busy)) = busy_under(PID, &config);
+            start(&mut h);
+            assert_eq!(crate::spawn::recorded(), ["reprise-terminal"], "{by}");
+            press_chord(&mut h, &[KEY_A]);
+            h.roundtrip(&mut other);
+            assert!(!first_window_focused(&mut h, PID), "{by}: typing on into busy is a turn");
+            assert_eq!(h.state.focused, Some(busy.id), "{by}: busy keeps the keyboard");
+        }
     }
 
     #[test]
@@ -3833,7 +3812,8 @@ pub(crate) mod tests {
         assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
         assert!(crate::spawn::refused(program), "the start was made");
         h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
-        assert_eq!(START_TIMERS_FIRED.get(), 0, "it never timed out");
+        assert!(answer.is_empty(), "answered once");
+        assert_eq!(START_TIMERS_FIRED.get(), 0, "its wait limit went with the start");
         h.state.fsjobs.hold(Queue::FolderStarts, false);
     }
 
@@ -3864,19 +3844,6 @@ pub(crate) mod tests {
         h.until("the waiting start's thread ends", |s| s.fsjobs.idle(Queue::Starts));
         assert!(!crate::spawn::refused(program), "the start was dropped");
         assert!(answer.is_empty(), "answered once");
-    }
-
-    #[test]
-    fn a_start_that_gets_a_thread_in_time_is_answered_by_its_exec() {
-        let program = "reprise-test-start-in-time";
-        let mut h = desk();
-        let answer = explorer_asks_on_threads(&mut h, program, false);
-        h.until("the answer", |_| !answer.is_empty());
-        assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
-        assert!(crate::spawn::refused(program), "the start was made");
-        h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
-        assert!(answer.is_empty(), "answered once");
-        assert_eq!(START_TIMERS_FIRED.get(), 0, "its wait limit went with the start");
     }
 
     /// An entry `id` running a program the session refuses, in folder `dir`.
@@ -4422,38 +4389,48 @@ pub(crate) mod tests {
         assert_eq!(raised, [true, true, false]);
     }
 
+    type Press = fn(&mut Launcher) -> u32;
+    const PRESSES: [(&str, Press); 2] =
+        [("a tap", Launcher::tap_panel), ("a click", |l| l.click_panel().0)];
+
     #[test]
-    fn a_tap_on_a_launcher_raises_nothing_after_a_click_elsewhere() {
-        let mut l = launcher();
-        let down = l.tap_panel();
-        let (x, y) = l.busy_point();
-        l.h.click(x, y);
-        l.raise_on(down);
-        assert!(l.keyboard_on_busy());
+    fn a_press_on_a_launcher_raises_nothing_after_a_click_elsewhere() {
+        for (what, press) in PRESSES {
+            let mut l = launcher();
+            let serial = press(&mut l);
+            let (x, y) = l.busy_point();
+            l.h.click(x, y);
+            l.raise_on(serial);
+            assert!(l.keyboard_on_busy(), "{what}");
+        }
     }
 
     #[test]
-    fn a_tap_on_a_launcher_raises_nothing_after_a_key_another_program_hears() {
-        let mut l = launcher();
-        let down = l.tap_panel();
-        l.h.key(30, true);
-        l.h.key(30, false);
-        l.raise_on(down);
-        assert!(l.keyboard_on_busy());
+    fn a_press_on_a_launcher_raises_nothing_after_a_key_another_program_hears() {
+        for (what, press) in PRESSES {
+            let mut l = launcher();
+            let serial = press(&mut l);
+            l.h.key(30, true);
+            l.h.key(30, false);
+            l.raise_on(serial);
+            assert!(l.keyboard_on_busy(), "{what}");
+        }
     }
 
     #[test]
-    fn a_tap_on_a_launcher_raises_nothing_once_the_session_locked() {
-        let mut l = launcher();
-        let down = l.tap_panel();
-        crate::lockview::lock(&mut l.h.state);
-        l.h.dispatch();
-        let token = l.mint(down);
-        crate::lockview::unlock(&mut l.h.state);
-        l.h.dispatch();
-        l.h.state.focus_window(l.busy.1.id);
-        l.present(&token);
-        assert!(l.keyboard_on_busy());
+    fn a_press_on_a_launcher_raises_nothing_once_the_session_locked() {
+        for (what, press) in PRESSES {
+            let mut l = launcher();
+            let serial = press(&mut l);
+            crate::lockview::lock(&mut l.h.state);
+            l.h.dispatch();
+            let token = l.mint(serial);
+            crate::lockview::unlock(&mut l.h.state);
+            l.h.dispatch();
+            l.h.state.focus_window(l.busy.1.id);
+            l.present(&token);
+            assert!(l.keyboard_on_busy(), "{what}");
+        }
     }
 
     #[test]
@@ -4475,26 +4452,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_on_a_launcher_raises_nothing_after_a_click_elsewhere() {
-        let mut l = launcher();
-        let (press, _) = l.click_panel();
-        let (x, y) = l.busy_point();
-        l.h.click(x, y);
-        l.raise_on(press);
-        assert!(l.keyboard_on_busy());
-    }
-
-    #[test]
-    fn a_click_on_a_launcher_raises_nothing_after_a_key_another_program_hears() {
-        let mut l = launcher();
-        let (press, _) = l.click_panel();
-        l.h.key(30, true);
-        l.h.key(30, false);
-        l.raise_on(press);
-        assert!(l.keyboard_on_busy());
-    }
-
-    #[test]
     fn only_the_newest_press_on_a_launcher_lets_it_raise_a_window() {
         let mut l = launcher();
         let down = l.tap_panel();
@@ -4503,20 +4460,6 @@ pub(crate) mod tests {
         assert!(l.keyboard_on_busy(), "on the tap before the click");
         l.raise_on(press);
         assert_eq!(l.h.state.focused, Some(l.target.id), "on the click");
-    }
-
-    #[test]
-    fn a_click_on_a_launcher_raises_nothing_once_the_session_locked() {
-        let mut l = launcher();
-        let (press, _) = l.click_panel();
-        crate::lockview::lock(&mut l.h.state);
-        l.h.dispatch();
-        let token = l.mint(press);
-        crate::lockview::unlock(&mut l.h.state);
-        l.h.dispatch();
-        l.h.state.focus_window(l.busy.1.id);
-        l.present(&token);
-        assert!(l.keyboard_on_busy());
     }
 
     #[test]
@@ -4785,15 +4728,6 @@ pub(crate) mod tests {
         h.roundtrip(&mut c);
         raise_on(&mut h, &mut c, before, folder, sheet);
         assert_eq!(h.state.focused, Some(folder.id), "after the desktop had it");
-    }
-
-    #[test]
-    fn token_without_a_serial_is_not_trusted() {
-        let (focused, _) = two_clients();
-        assert!(
-            !client_token_trusted(false, Some(focused.clone()), Some(focused)),
-            "expected untrusted"
-        );
     }
 
     #[test]

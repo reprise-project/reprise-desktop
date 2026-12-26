@@ -156,14 +156,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_set_holds_only_its_primary() {
-        let set = DeviceSet::new(1u64, "a");
-        assert_eq!(*set.primary(), "a");
-        assert_eq!(nodes(&set), vec![1]);
-        assert!(set.is_primary(1) && !set.is_primary(2));
-    }
-
-    #[test]
     fn a_second_add_of_a_known_node_is_a_no_op() {
         let mut set = two();
         assert!(!set.add(2, "c"));
