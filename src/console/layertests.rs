@@ -217,6 +217,7 @@ fn a_console_layer_surface_that_gave_up_the_keyboard_in_lock_mode_gets_none_back
     let held = last_layer_wl(&h);
     assert_eq!(keyboard(&h), Some(held.clone()), "it holds the keyboard");
     let (_portal, _lock) = begin(&mut h);
+    assert_eq!(keyboard(&h), Some(window.clone()), "the remote side gets the window under it");
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     wl.commit();
     h.roundtrip(&mut console);

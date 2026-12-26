@@ -5,6 +5,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 use super::inputtests::keys_heard;
 use super::locktests::{ENTER, HUNTER2, hunter2, settle, sh, tap};
 use super::remote_side;
+use super::tests::lock_input;
 use crate::config::{Action, Config};
 use crate::desktops::Step;
 use crate::harness::{EiPeer, Harness, Heard, KeyHeard, LockScreen, TestClient, Toplevel};
@@ -17,6 +18,7 @@ use crate::window::WindowId;
 const BACKSPACE: u32 = 14;
 const SHIFT: u32 = 42;
 const A: u32 = 30;
+const B: u32 = 48;
 const EDP: Rect = Rect::new(0, 0, 1920, 1080);
 
 /// eDP-1 with the password "hunter2" and no fingerprint conversation.
@@ -287,16 +289,33 @@ fn a_console_unlock_under_the_remote_lock_focuses_what_the_remote_side_had() {
 }
 
 #[test]
-fn a_console_unlock_with_nothing_focused_remotely_gives_back_the_console_focus() {
-    let mut h = computer();
-    let mut c = h.connect();
-    let a = mapped(&mut h, &mut c, 100, 100);
-    let _b = mapped(&mut h, &mut c, 900, 500);
-    h.state.focus_window(a.id);
-    let (_portal, _lock) = begin(&mut h);
-    assert_eq!(keyboard_window(&h), None);
-    unlock_at_the_computer(&mut h);
-    assert_eq!(keyboard_window(&h), Some(a.id));
+fn a_remote_client_types_into_the_window_that_was_active_until_the_console_unlocks() {
+    for locked_before in [false, true] {
+        let mut h = computer();
+        let mut c = h.connect();
+        let a = mapped(&mut h, &mut c, 100, 100);
+        let _b = mapped(&mut h, &mut c, 900, 500);
+        h.state.focus_window(a.id);
+        if locked_before {
+            crate::lockview::lock(&mut h.state);
+        }
+        h.key(SHIFT, true);
+        h.roundtrip(&mut c);
+        c.side.key_log.clear();
+        let (_portal, _lock) = begin(&mut h);
+        assert_eq!(keyboard_window(&h), Some(a.id), "locked before {locked_before}");
+        h.remote_key(A, true);
+        h.remote_key(A, false);
+        h.key(SHIFT, false);
+        tap(&mut h, &[B]);
+        h.roundtrip(&mut c);
+        assert!(c.side.enter_keys.is_empty(), "a key held at the computer reaches no window");
+        assert_eq!(keys_heard(&c), [(A, true), (A, false)], "nor does one pressed there");
+        assert_eq!(lock_input(&h), "b", "the remote side's key reaches no console screen");
+        tap(&mut h, &[BACKSPACE]);
+        unlock_at_the_computer(&mut h);
+        assert_eq!(keyboard_window(&h), Some(a.id));
+    }
 }
 
 fn client_leaves(h: &mut Harness, portal: &mut TestClient, lock: LockScreen) {
@@ -375,6 +394,7 @@ fn a_client_that_used_nothing_leaves_the_focus_of_the_one_before_it() {
     h.remote_click(x, y);
     client_leaves(&mut h, &mut portal, lock);
     let (mut portal, lock) = begin(&mut h);
+    assert_eq!(keyboard_window(&h), Some(b.id), "a client that comes back types on in it");
     client_leaves(&mut h, &mut portal, lock);
     unlock_at_the_computer(&mut h);
     assert_eq!(keyboard_window(&h), Some(b.id));
