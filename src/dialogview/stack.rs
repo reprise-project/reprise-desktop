@@ -410,6 +410,7 @@ impl State {
         if holder.is_some() && holder != self.dialogs.keyboard_holder {
             crate::calendarview::close(self);
         }
+        self.raise_front_prompt();
         self.follow_consent_keyboard();
         if closed_one || self.dialogs.views.iter().any(|v| v.dialog.on_taskbar()) {
             self.redraw_taskbars();

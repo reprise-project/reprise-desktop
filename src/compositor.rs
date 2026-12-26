@@ -139,7 +139,7 @@ pub struct Layers {
     pub popups: TreeId,
     /// Mini views (`miniview`), above every window.
     pub minis: TreeId,
-    /// The prompts of [`State::in_prompts_layer`], above every on-top window and mini view.
+    /// The prompts ([`State::prompts_layer`]), above every on-top window and mini view.
     pub prompts: TreeId,
     pub top: TreeId,
     pub taskbar: TreeId,
