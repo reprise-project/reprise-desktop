@@ -3,7 +3,6 @@ use reprisebus::mutex::lock;
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::access::accesskit::Role;
-use reprisekit::controls::form;
 use std::fs;
 use std::time::Duration;
 
@@ -845,7 +844,6 @@ fn opened_from_an_uninstall_only_the_runtimes_are_checked() {
 
 #[test]
 fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
-    use reprisefs::cleanup::Found;
     let t = tempfile::tempdir().unwrap();
     let places = Places { flatpak: Some("/bin/false".into()), ..cleanup_places(t.path()) };
     let mut c = Cleanup::new(places, First::Usual, false);
@@ -876,7 +874,6 @@ const DISK: &str = "100 GB free of 255 GB on this disk";
 
 /// Each look's window at 100% over three files, its path fixed, and its Clean Up box, counted.
 fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
-    use reprisefs::cleanup::Found;
     use reprisekit::interface::Interface;
     let t = tempfile::tempdir().unwrap();
     files(t.path());
@@ -927,10 +924,10 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
 }
 
 use reprisekit::pins::fnv;
+use reprisekit::theme::Color;
 
 #[test]
 fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
-    reprisekit::pins::fonts();
     let (mut window, mut boxes) = (Vec::new(), Vec::new());
     for (i, c, b) in drawn() {
         window.push((format!("{i:?}"), fnv(&c)));
@@ -945,7 +942,6 @@ fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
 #[test]
 fn the_list_icons_grow_with_the_text() {
     use reprisekit::art::icons::{TEXT_16, TEXT_32};
-    use reprisekit::theme::Color;
     const MARK: Color = Color::rgb(1, 2, 3);
     reprisekit::pins::fonts();
     let t = tempfile::tempdir().unwrap();
@@ -989,7 +985,6 @@ fn the_list_icons_grow_with_the_text() {
 
 #[test]
 fn a_file_wears_its_types_icon() {
-    use reprisekit::theme::Color;
     let t = tempfile::tempdir().unwrap();
     for name in ["photo.png", "notes.txt", "song.mp3", "README"] {
         fs::write(t.path().join(name), name).unwrap();

@@ -857,7 +857,6 @@ mod tests {
 
     #[test]
     fn a_cupsd_error_on_a_name_page_cut_short_scrolls_into_view() {
-        use reprisekit::text::TextRenderer;
         use reprisekit::theme::Theme;
         let s = snap();
         let mut w = AddWizard::new(&s, None);
@@ -884,6 +883,7 @@ mod tests {
         w.event(form::Event::Changed(id), snap)
     }
     use crate::cups::Printer;
+    use reprisekit::text::TextRenderer;
 
     fn snap() -> Snapshot {
         Snapshot {
@@ -1545,7 +1545,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wizard() {
-        use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());

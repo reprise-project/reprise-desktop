@@ -840,7 +840,6 @@ mod tests {
 
     use super::*;
     use reprisekit::controls::form;
-    use std::ffi::OsString;
     use upower::Battery;
 
     fn ctx(theme: Theme) -> Ctx {
@@ -922,7 +921,6 @@ mod tests {
     fn under_glass_the_plans_page_pins_its_pixels() {
         use reprisekit::glass::{Mode, Settings};
         use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             let g = Settings { mode, ..Settings::default() };

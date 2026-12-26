@@ -1,5 +1,5 @@
 use super::*;
-use repriseapp::{BTN_LEFT, Mods};
+use repriseapp::Mods;
 use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
 use reprisekit::glass::Mode;
@@ -561,7 +561,6 @@ fn states() -> Vec<(String, Canvas)> {
 
 #[test]
 fn the_glass_folder_pins_per_state() {
-    reprisekit::pins::fonts();
     // What the folder lays out itself; the kit pins its own controls' states.
     let own = ["selected Light", "folded Light"];
     let mut got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
@@ -657,7 +656,6 @@ fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
 
 #[test]
 fn at_200_percent_the_glass_folder_pins_its_grown_rows() {
-    reprisekit::pins::fonts();
     let s = snapshot();
     let mut got = Vec::new();
     for mode in [Mode::Light, Mode::Dark] {

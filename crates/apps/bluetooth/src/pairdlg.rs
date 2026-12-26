@@ -149,8 +149,8 @@ impl PairDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::text::TextRenderer;
-    use reprisekit::theme::{FontConfig, Theme};
+    use reprisekit::controls::form::Key;
+    use reprisekit::theme::FontConfig;
 
     fn dialog(ask: Ask) -> (PairDialog, async_channel::Receiver<Answer>) {
         asked(ask, true)
@@ -209,7 +209,6 @@ mod tests {
 
     #[test]
     fn keys_typed_without_alt_never_accept_or_trust_a_request_nobody_started() {
-        use reprisekit::controls::form::Key;
         for ask in [Ask::Confirm(7), Ask::Authorize] {
             let (mut d, wait) = asked(ask.clone(), false);
             let mut out = Outcome::None;
@@ -236,7 +235,6 @@ mod tests {
 
     #[test]
     fn typed_keys_and_enter_refuse_an_unsolicited_pin_or_passkey() {
-        use reprisekit::controls::form::Key;
         use reprisekit::textedit::EditKey;
         for ask in [Ask::PinCode, Ask::Passkey] {
             let (mut d, wait) = asked(ask.clone(), false);
@@ -271,7 +269,6 @@ mod tests {
 
     #[test]
     fn an_unsolicited_code_shows_only_after_allow() {
-        use reprisekit::controls::form::Key;
         for ask in [Ask::ShowPin("0000".into()), Ask::ShowPasskey(123_456)] {
             let mut d = showing(ask.clone(), false);
             assert!(d.form.item("shown").is_none(), "{ask:?}: no code yet");

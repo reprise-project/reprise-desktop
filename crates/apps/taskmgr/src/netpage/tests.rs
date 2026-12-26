@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use repriseapp::{App as _, MAIN};
 
 use super::*;
@@ -8,7 +6,7 @@ use crate::columns::at;
 use crate::sample::Snapshot;
 use crate::sockets::{ProcNet, Socket, TcpInfo};
 use crate::tests::{alt, click_row, ctx, loaded, open, pick_columns, tick_columns};
-use crate::{Page, columns, worker};
+use crate::worker;
 
 fn conn(owner: Option<Key>, proto: Proto, local: &str, remote: &str, state: State) -> Conn {
     Conn {

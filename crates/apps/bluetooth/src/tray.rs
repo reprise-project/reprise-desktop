@@ -125,7 +125,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bz::{Adapter, Device};
+    use crate::bz::Adapter;
     use reprisebus::airplane::Mode;
 
     fn snap(powered: bool, connected: usize) -> Snapshot {

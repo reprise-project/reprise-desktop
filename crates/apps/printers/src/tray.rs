@@ -112,7 +112,7 @@ pub fn start(waker: repriseapp::Waker, first: Shown) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cups::{Job, Printer, PrinterState};
+    use crate::cups::{Printer, PrinterState};
 
     fn snap() -> Snapshot {
         let printer = |n: &str| Printer { name: n.into(), ..Default::default() };

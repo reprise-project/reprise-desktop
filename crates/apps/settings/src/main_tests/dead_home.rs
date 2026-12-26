@@ -2,6 +2,7 @@
 //! files are FIFOs, which block their reader as such a mount does.
 
 use super::*;
+use crate::applyjob::{Pressed, Sent, Writes};
 use reprisebus::testbus::{CEILING, held};
 use reprisebus::testsession::TestDir as _;
 use reprisebus::testsession::alone;
@@ -548,7 +549,6 @@ fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
 
 #[test]
 fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
-    use reprisekit::theme::Color;
     let dir = tmp("dead-home-colours-state");
     let state = dir.join("settings.toml");
     let mut kept = [Color::rgb(0x10, 0x20, 0x30); reprisekit::controls::colordlg::CUSTOM];
@@ -861,7 +861,6 @@ fn held_edit(
 
 #[test]
 fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until_then() {
-    use crate::applyjob::{Pressed, Sent, Writes};
     let dir = tmp("dead-home-commit");
     let path = dir.file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -891,7 +890,6 @@ fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until
 
 #[test]
 fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
-    use crate::applyjob::{Pressed, Sent, Writes};
     let path = tmp("dead-home-restore-late").join("config.toml");
     std::fs::write(&path, "[accessibility]\nslow_keys = true\n").expect("write");
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -911,7 +909,7 @@ fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
 
 #[test]
 fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_nothing_late() {
-    use crate::applyjob::{Autostart, Pressed, Sent, Writes};
+    use crate::applyjob::Autostart;
     use std::os::unix::fs::FileTypeExt;
     let dir = tmp("dead-home-startup-only");
     let entry = dir.join("app.desktop");
@@ -952,7 +950,6 @@ fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_noth
 
 #[test]
 fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
-    use crate::applyjob::{Pressed, Sent, Writes};
     let path = tmp("dead-home-import-late").join("config.toml");
     std::fs::write(&path, "").expect("write");
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -977,7 +974,6 @@ fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
 
 #[test]
 fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_close_quits() {
-    use crate::applyjob::{Pressed, Sent, Writes};
     let path = tmp("dead-home-close-landing").join("config.toml");
     std::fs::write(&path, "").expect("write");
     let mut a = SettingsApp::open(path.clone(), "us".into());

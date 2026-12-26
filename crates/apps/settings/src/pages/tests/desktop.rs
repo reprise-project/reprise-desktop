@@ -1,4 +1,4 @@
-use super::super::desktop::{SNAP_PREVIEW, show_snap_preview, snap_preview};
+use super::super::desktop::{SNAP_PREVIEW, snap_preview};
 use super::*;
 
 #[test]
@@ -314,7 +314,6 @@ fn the_layouts_preview_draws_what_the_field_names_and_nothing_while_it_does_not_
     assert_eq!(size("1|1 2-1:2", 2), Some((68, 25, (136, 50))));
     assert_eq!(size("1|1 2|x", 1), None);
     assert_eq!(size("1 1 1 1 1 1 1", 1), None, "seven layouts");
-    use reprisekit::interface::Interface;
     let hash = reprisekit::pins::fnv;
     let pins: Vec<(String, u64)> = [Interface::Classic, Interface::Blue, Interface::Glass]
         .into_iter()

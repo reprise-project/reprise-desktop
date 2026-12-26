@@ -359,7 +359,6 @@ fn support_page() -> Form {
 mod tests {
     use super::*;
     use reprisekit::controls::form::Control;
-    use reprisekit::raster::Rect;
 
     fn wired() -> nm::Device {
         nm::Device {

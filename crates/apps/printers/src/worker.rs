@@ -1007,10 +1007,12 @@ fn ended(was: &Job, read: Option<Job>, last: Option<&Snapshot>, snap: &Snapshot)
 mod tests {
     use super::*;
     use crate::cups::tests::{FakeCupsd, fifo, ok, refused};
+    use crate::ipp::{PRINTER, Value};
+    use crate::pkhelper::fake::Fake;
+    use cups::JobState;
 
     #[test]
     fn a_job_purged_with_its_printer_ended_cancelled_and_one_purged_alone_printed() {
-        use cups::JobState;
         let was = Job {
             id: 7,
             printer: "Office".into(),
@@ -1051,7 +1053,6 @@ mod tests {
 
     #[test]
     fn a_job_that_came_and_went_between_two_reads_ends_once_and_history_never_does() {
-        use cups::JobState;
         let job = |id: i32, state: JobState| Job {
             id,
             printer: "Office".into(),
@@ -1110,7 +1111,7 @@ mod tests {
 
     #[test]
     fn a_read_cupsd_does_not_answer_keeps_the_list_and_the_end_of_each_job_for_the_next() {
-        use crate::ipp::{JOB, PRINTER, Request, Value};
+        use crate::ipp::{JOB, Request};
         use std::sync::atomic::{AtomicU16, Ordering};
         const GET_PRINTERS: u16 = 0x4002;
         const GET_JOBS: u16 = 0x000a;
@@ -1174,7 +1175,6 @@ mod tests {
 
     #[test]
     fn a_rename_copies_the_queue_as_cupsd_has_it_now_and_makes_nothing_when_that_does_not_read() {
-        use crate::ipp::{PRINTER, Value};
         const ADD: u16 = 0x4003;
         const GET_PRINTERS: u16 = 0x4002;
         const GET_DEFAULT: u16 = 0x4001;
@@ -1248,7 +1248,7 @@ mod tests {
 
     #[test]
     fn a_document_nothing_moves_until_someone_acts_leaves_the_worker_idle() {
-        use cups::{JobState, PrinterState};
+        use cups::PrinterState;
         for (state, printer, moves) in [
             (JobState::Pending, Some(PrinterState::Idle), true),
             (JobState::Printing, Some(PrinterState::Printing), true),
@@ -1342,7 +1342,6 @@ mod tests {
 
     #[test]
     fn a_command_for_another_servers_printers_touches_none_of_this_one() {
-        use crate::cups::tests::{FakeCupsd, ok};
         let cupsd = FakeCupsd::start(|_| ok());
         let changes = || {
             (cupsd.requests().iter())
@@ -1438,7 +1437,6 @@ mod tests {
 
     #[test]
     fn a_refused_or_dismissed_change_posts_modified_before_any_message_box() {
-        use crate::pkhelper::fake::Fake;
         let cases = [
             ("refused", 0x0400, Fake::default(), true),
             (
@@ -1482,7 +1480,6 @@ mod tests {
 
     #[test]
     fn an_add_under_a_name_taken_since_the_last_read_leaves_that_queue_alone() {
-        use crate::ipp::{PRINTER, Value};
         for (listed, adds) in [("LAB", false), ("Attic", true)] {
             let cupsd = FakeCupsd::start(move |_| {
                 ok().add(PRINTER, "printer-name", vec![Value::name(listed)])
@@ -1500,7 +1497,6 @@ mod tests {
 
     #[test]
     fn changed_defaults_are_read_back_and_a_failed_read_leaves_the_sheet_as_it_is() {
-        use crate::ipp::Value;
         const GET_PRINTER_ATTRIBUTES: u16 = 0x000b;
         const MODIFY: u16 = 0x4003;
         for (taken, readable) in [(true, true), (true, false), (false, true)] {
@@ -1530,7 +1526,6 @@ mod tests {
 
     #[test]
     fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left_and_what_was_skipped() {
-        use crate::pkhelper::fake::Fake;
         let left = "Lab was added, but the password prompt was closed before it was set up, so it \
                     may be shared, paused or not accepting documents.";
         let cases = [
@@ -1651,8 +1646,6 @@ mod tests {
 
     #[test]
     fn the_prompts_are_posted_when_they_change_and_cupsd_is_asked_once_a_start() {
-        use crate::pkhelper::fake::Fake;
-        use std::sync::Arc;
         const GET_DEVICES: u16 = 0x400b;
         let cupsd = FakeCupsd::start(|r| match r.status {
             GET_DEVICES => refused(0x0403),
@@ -1820,7 +1813,7 @@ mod tests {
 
     #[test]
     fn drops_on_a_printer_print_in_their_order_until_cancel_all_ends_them() {
-        use crate::ipp::{JOB, Value};
+        use crate::ipp::JOB;
         const PRINT_JOB: u16 = 0x0002;
         const LONG: Duration = Duration::from_secs(60);
         let dir = tempfile::tempdir().unwrap();

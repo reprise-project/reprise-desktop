@@ -3,7 +3,6 @@ use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
 use crate::permissions::{Kind, PermissionAnswer};
 use repriseaudio::sounds::Event;
 use reprisebus::airplane;
-use reprisekit::controls::form;
 
 #[test]
 fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
@@ -174,7 +173,6 @@ fn sound_opens_sounds_and_audio_devices() {
 
 #[test]
 fn the_sound_header_is_the_note_and_its_button() {
-    reprisekit::pins::fonts();
     let wide = Area { w: 700, ..Area::MIN };
     let page = |a: Area| sound(a, &sound_themes());
     let button = |a: Area| page(a).item(AUDIO_DEVICES).unwrap().rect;
@@ -293,7 +291,6 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
 
 #[test]
 fn each_turn_off_command_shows_whole_in_its_field() {
-    use reprisekit::interface::Interface;
     let (s, d) = (built(), Settings::default());
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for pct in [100, 150, 200] {
@@ -526,7 +523,6 @@ fn every_permission_name_fits_its_column() {
 
 #[test]
 fn a_startup_list_that_scrolls_draws_only_the_vertical_bar() {
-    use reprisekit::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
     let entries: Vec<Entry> = (0..30)
         .map(|i| Entry {
@@ -855,7 +851,6 @@ fn the_print_block_shows_a_whole_sha256_print_without_scrollbars_at_every_text_s
 }
 
 fn shows_the_whole_print(it: &Item) {
-    use reprisekit::interface::Interface;
     let Control::Memo(memo) = &it.control else {
         panic!("the print is a memo");
     };
@@ -1153,7 +1148,6 @@ fn the_lock_on_leave_settings_grey_in_lock_mode() {
 
 #[test]
 fn the_remote_desktop_page_pixels() {
-    reprisekit::pins::fonts();
     let theme = Theme { access_keys: true, ..Theme::default() };
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;

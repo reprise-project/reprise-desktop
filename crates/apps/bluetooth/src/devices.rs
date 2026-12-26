@@ -512,7 +512,6 @@ impl Devices {
 mod tests {
     use super::*;
     use crate::bz::{Adapter, Kind};
-    use reprisekit::controls::form::Control;
 
     fn at(x: i32, y: i32, time: u32) -> Click {
         reprisekit::theme::Metrics::default().click(x, y, time)

@@ -320,7 +320,6 @@ fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
 #[test]
 fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
     use reprisekit::glass::{Mode, Settings};
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for mode in [Mode::Light, Mode::Dark] {
         let g = Settings { mode, ..Settings::default() };

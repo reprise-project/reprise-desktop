@@ -1,6 +1,4 @@
 use super::*;
-use crate::startmenu;
-use reprisekit::controls::form;
 
 #[test]
 fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {

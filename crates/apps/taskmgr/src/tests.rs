@@ -1,13 +1,14 @@
 use super::*;
 use crate::columns::{Cols, at, spec};
 use crate::procfs::MemInfo;
-use crate::scopes::Scope;
 use crate::svcpage::SvcCol;
 use repriseapp::{Extended, MAIN, Mods};
 use reprisebus::services::{Failed, Manager, Reread};
+use reprisekit::controls::statusbar;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
+use services::{Startup, Status};
 
 pub(crate) fn themed_ctx(theme: Theme) -> Ctx {
     let text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
@@ -264,7 +265,6 @@ fn a_window_belongs_to_the_program_its_entry_or_id_names() {
 
 #[test]
 fn the_status_bar_panels_hold_their_widest_text_at_100_and_200_percent_and_in_a_wider_font() {
-    use reprisekit::controls::statusbar;
     let widest = [
         vec![
             tr!("status-processes", shown = "own", count = "9999"),
@@ -2216,7 +2216,6 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
 
 #[test]
 fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
-    use reprisekit::controls::statusbar;
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let (mut ctx, mut t) =
@@ -2586,7 +2585,6 @@ pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
 
 #[test]
 fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
@@ -2616,7 +2614,6 @@ fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
 
 #[test]
 fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
@@ -3244,7 +3241,6 @@ fn service(
 }
 
 fn service_rows() -> Vec<services::Service> {
-    use services::{Startup, Status};
     vec![
         service("pipewire.service", Manager::User, Status::Running, Startup::Automatic),
         service("sync.service", Manager::User, Status::Stopped, Startup::Manual),
@@ -3890,7 +3886,6 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
 
 #[test]
 fn show_only_failed_lists_the_failed_services() {
-    use services::{Startup, Status};
     let (mut ctx, mut t) = services_mgr(ctx());
     let mut rows = service_rows();
     rows.push(service("broken.service", Manager::User, Status::Failed, Startup::Manual));

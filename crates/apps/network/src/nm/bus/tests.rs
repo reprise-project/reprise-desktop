@@ -3,7 +3,7 @@ use super::act::{
     import_error, import_of, join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told,
     vpn_asked,
 };
-use super::call::{Failure, auth_failure, clean};
+use super::call::{auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
     agent_held, forgets, key_flags, key_mgmt_for, keyless_mgmt, mgmt_for, new_flags, new_uuid,

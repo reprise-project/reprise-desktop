@@ -112,9 +112,8 @@ pub fn answer(ask: &Ask, form: &Form) -> Option<Answer> {
 mod tests {
     use super::*;
     use crate::props::set_edit;
-    use reprisekit::controls::form::{Control, Form};
-    use reprisekit::text::TextRenderer;
-    use reprisekit::theme::{FontConfig, Theme};
+    use reprisekit::controls::form::Control;
+    use reprisekit::theme::FontConfig;
 
     /// `Form::set_check` only writes `Control::Check`; tests set a radio's `checked` field
     /// directly.

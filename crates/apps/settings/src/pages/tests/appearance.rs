@@ -1,5 +1,5 @@
 use super::*;
-use reprisekit::controls::form;
+use reprisekit::access::{self, Tree, accesskit::Role};
 
 #[test]
 fn the_classic_dark_scheme_lists_the_dark_schemes_and_greys_under_light() {
@@ -120,7 +120,6 @@ fn the_preview_radios_start_on_the_modes_face_and_write_no_key() {
 
 #[test]
 fn a_reader_hears_the_preview_radios_as_the_preview() {
-    use reprisekit::access::{self, Tree, accesskit::Role};
     let s = Settings::default();
     let mut f = appearancepage::page(&s, Area::MIN);
     write_form(&mut f, &s);
@@ -139,7 +138,6 @@ fn a_reader_hears_the_preview_radios_as_the_preview() {
 
 #[test]
 fn a_reader_hears_the_picked_scheme_and_the_intensity() {
-    use reprisekit::access::{self, Tree, accesskit::Role};
     let s = Settings { interface: "glass".into(), glass_intensity: 30, ..Settings::default() };
     let mut f = appearancepage::page(&s, Area::MIN);
     write_form(&mut f, &s);
