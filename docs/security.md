@@ -57,7 +57,7 @@ Reprise identifies X11 window processes via Xwayland's `X-Resource` connection d
 
 ## The clipboard history
 
-`[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked `x-kde-passwordManagerHint=secret` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits. Nothing is recorded while locked.
+`[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked with `x-kde-passwordManagerHint` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits, unless the mark's value is `public`: an empty or unknown value counts as secret. Nothing is recorded while locked.
 
 No program can read the history directly. Compositor memory is not locked against swap or core dumps.
 
