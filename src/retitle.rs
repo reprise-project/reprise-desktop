@@ -54,52 +54,6 @@ impl Seen {
     }
 }
 
-/// As the bars last laid the button out, ordered by how much of the window it shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TaskLabel {
-    /// No button: off the taskbar, unmapped or on another desktop.
-    Absent,
-    /// Icon only, or a group's "Name (N)" (named by app id).
-    Untitled,
-    /// A button of its own, labelled with the title.
-    Titled,
-}
-
-impl TaskLabel {
-    /// `button`: how many windows it holds and whether its bar's row is icons only.
-    fn of(button: Option<(usize, bool)>) -> Self {
-        match button {
-            None => Self::Absent,
-            Some((1, false)) => Self::Titled,
-            Some(_) => Self::Untitled,
-        }
-    }
-
-    /// Over every bar holding the window: Titled when any bar titles it.
-    fn across(buttons: impl IntoIterator<Item = (usize, bool)>) -> Self {
-        buttons.into_iter().map(|b| Self::of(Some(b))).max().unwrap_or(Self::Absent)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Redraw {
-    /// The frame's top strip: the caption's title and icon.
-    pub caption: bool,
-    /// Every output's bar.
-    pub taskbars: bool,
-}
-
-/// `label` is how the window's button shows it. The caption icon falls back on the app id, so any
-/// change redraws the caption; an app id change regroups and re-pins the button.
-pub fn plan(c: Changes, label: TaskLabel) -> Redraw {
-    let taskbars = match label {
-        TaskLabel::Absent => false,
-        TaskLabel::Untitled => c.icon || c.app_id,
-        TaskLabel::Titled => c.any(),
-    };
-    Redraw { caption: c.any(), taskbars }
-}
-
 /// How long a window last redrawn for a title at `last` still waits at `now`; None draws it now.
 pub fn wait(last: Option<Instant>, now: Instant) -> Option<Duration> {
     let since = now.saturating_duration_since(last?);
@@ -148,12 +102,12 @@ impl State {
         if !changes.any() {
             return;
         }
-        let label = self.task_label(w);
+        let shows = self.button_shows(w, changes);
         let Some(win) = self.win_mut(w) else {
             return;
         };
         win.titles.pending.merge(changes);
-        win.titles.pending_bars |= plan(changes, label).taskbars;
+        win.titles.pending_bars |= shows;
         if !std::mem::replace(&mut self.titles.idle, true) {
             self.handle.insert_idle(|state| {
                 state.titles.idle = false;
@@ -162,8 +116,8 @@ impl State {
         }
     }
 
-    /// The bars redraw once if any window's button showed what changed when it came (`plan`); a bar
-    /// drawn since shows it already. A window redrawn under `MIN_INTERVAL` ago waits for the timer.
+    /// The bars redraw once if any window's button showed what changed when it came; a bar drawn
+    /// since shows it already. A window redrawn under `MIN_INTERVAL` ago waits for the timer.
     fn flush_titles(&mut self) {
         let now = Instant::now();
         let pending: Vec<WindowId> =
@@ -217,11 +171,15 @@ impl State {
         })
     }
 
-    fn task_label(&self, w: WindowId) -> TaskLabel {
-        TaskLabel::across((self.bars.iter()).filter_map(|b| {
-            let group = b.slots.iter().map(|s| &s.windows).find(|g| g.contains(&w))?;
-            Some((group.len(), b.layout.icons_only))
-        }))
+    /// Whether a task button of `w` draws any of `c`. A group and a row of icons are named by the
+    /// app.
+    fn button_shows(&self, w: WindowId, c: Changes) -> bool {
+        self.bars.iter().any(|b| {
+            let button = b.slots.iter().find(|s| s.windows.contains(&w));
+            button.is_some_and(|s| {
+                c.icon || c.app_id || (c.title && s.windows.len() == 1 && !b.layout.icons_only)
+            })
+        })
     }
 }
 
@@ -231,25 +189,6 @@ mod tests {
 
     const TITLE: Changes = Changes { title: true, app_id: false, icon: false };
     const APP_ID: Changes = Changes { title: false, app_id: true, icon: false };
-
-    #[test]
-    fn a_window_is_titled_when_any_bar_titles_its_button() {
-        assert_eq!(TaskLabel::across([]), TaskLabel::Absent);
-        assert_eq!(TaskLabel::across([(1, false)]), TaskLabel::Titled);
-        assert_eq!(TaskLabel::across([(1, true)]), TaskLabel::Untitled, "an icon-only row");
-        assert_eq!(TaskLabel::across([(3, false)]), TaskLabel::Untitled, "a group");
-        assert_eq!(
-            TaskLabel::across([(1, true), (1, false)]),
-            TaskLabel::Titled,
-            "an icon-only column on one output, a labelled bar on another"
-        );
-        assert_eq!(TaskLabel::across([(1, false), (1, true)]), TaskLabel::Titled);
-        assert_eq!(
-            TaskLabel::across([(1, true), (2, false)]),
-            TaskLabel::Untitled,
-            "no bar draws its title"
-        );
-    }
 
     #[test]
     fn a_change_outlasts_the_ones_after_it_in_one_turn() {
@@ -275,24 +214,6 @@ mod tests {
             assert_eq!(seen.note(title, app_id), changes, "{title}, {app_id}");
         }
         assert!(!Changes::default().any());
-    }
-
-    #[test]
-    fn a_title_redraws_the_bars_only_where_the_button_shows_it() {
-        for (label, titled, any) in [
-            (TaskLabel::Absent, false, false),
-            (TaskLabel::Untitled, false, true),
-            (TaskLabel::Titled, true, true),
-        ] {
-            for (changes, caption, taskbars) in [
-                (Changes::default(), false, false),
-                (TITLE, true, titled),
-                (APP_ID, true, any),
-                (Changes::ICON, true, any),
-            ] {
-                assert_eq!(plan(changes, label), Redraw { caption, taskbars }, "{label:?}");
-            }
-        }
     }
 
     #[test]
@@ -323,6 +244,22 @@ mod tests {
         h.roundtrip(&mut c);
         h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
         assert_eq!(draws(&h), mapped + 1, "a title the button showed");
+        h.state.config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+        let other = h.map_titled(&mut c, "editor", "three", (300, 200));
+        h.until("the titles drawn", |s| s.title_draws_at_once(other.id));
+        assert_eq!(h.state.bars[0].slots.len(), 1, "one button holds both");
+        // As a full bar's groups, which keep their label.
+        h.state.bars[0].layout.icons_only = false;
+        let grouped = draws(&h);
+        c.side.shells[t.shell].toplevel.set_title("four".into());
+        h.roundtrip(&mut c);
+        h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
+        assert_eq!(draws(&h), grouped, "the button shows the program's name");
+        for (n, change) in [(1, Changes::ICON), (2, APP_ID)] {
+            h.state.retitled(t.id, change);
+            h.until("the change drawn", |s| s.title_draws_at_once(t.id));
+            assert_eq!(draws(&h), grouped + n, "{change:?}");
+        }
     }
 
     #[test]
@@ -338,7 +275,7 @@ mod tests {
         let tree = h.state.win(t.id).unwrap().tree;
         let on: Vec<String> = h.state.scene.outputs_of(tree).iter().map(|o| o.name()).collect();
         assert_eq!(on, ["TEST-1"]);
-        assert_eq!(h.state.task_label(t.id), TaskLabel::Untitled, "Glass bars draw no title");
+        assert!(!h.state.button_shows(t.id, TITLE), "Glass bars draw no title");
         h.run_for(MIN_INTERVAL.as_millis() as u64 + 20);
         h.settle_animations();
         crate::backend::take_asks();
