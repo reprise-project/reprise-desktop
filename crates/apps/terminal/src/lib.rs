@@ -1237,7 +1237,8 @@ impl Terminal {
     fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) -> Option<Rect> {
         let (text, at) = self.tip()?;
         let s = c.scale();
-        let tip = reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, s);
+        let at_s = c.target();
+        let tip = reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, at_s);
         let size = (tip.width as i32 / s, tip.height as i32 / s);
         let client = Rect::new(0, 0, ctx.size.0, ctx.size.1);
         let (x, y) = reprisekit::controls::tooltip::place(at, size, client, true);

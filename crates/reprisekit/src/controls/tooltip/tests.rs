@@ -870,8 +870,8 @@ fn every_tip_keeps_its_ink_at_every_text_size_and_scale() {
                     draw_tip(&theme, t, speed);
                     draw_info_tip(&theme, t, "Shows the typing gypsy quay.");
                     regionselect::draw_mode(&theme, t, &lay);
-                    draw_tip_at(&base, &text, label, s);
-                    infotip::draw(&base, &text, &facts, s);
+                    draw_tip_at(&base, &text, label, Target::plain(s));
+                    infotip::draw(&base, &text, &facts, Target::plain(s));
                     let mut c = Canvas::with_scale(400, 200, s);
                     c.report_tip(crate::raster::ReportedTip { text: label.into(), at: (10, 10) });
                     form::draw_tip(&mut c, &text, &base);
@@ -1200,8 +1200,8 @@ fn a_balloon_tips_stem_hangs_under_its_bubble_when_it_points_down() {
         for s in [1, 2] {
             let theme = crate::interfaces::theme_for(i).scaled(s);
             let t = TextRenderer::load(&theme.fonts);
-            let up = draw_balloon_tip_at(&theme, &t, title, body, 1, Stem::Up);
-            let down = draw_balloon_tip_at(&theme, &t, title, body, 1, Stem::Down);
+            let up = draw_balloon_tip_at(&theme, &t, title, body, Target::plain(1), Stem::Up);
+            let down = draw_balloon_tip_at(&theme, &t, title, body, Target::plain(1), Stem::Down);
             assert_eq!((up.width, up.height), (down.width, down.height), "{i:?} x{s}: one size");
             let (stem, mid) = (STEM_X * s, up.width as i32 / 2);
             assert!(
@@ -1217,7 +1217,7 @@ fn a_balloon_tips_stem_hangs_under_its_bubble_when_it_points_down() {
         }
         let theme = crate::interfaces::theme_for(i);
         let t = TextRenderer::load(&theme.fonts);
-        let window = draw_balloon_tip_at(&theme, &t, title, body, 2, Stem::Down);
+        let window = draw_balloon_tip_at(&theme, &t, title, body, Target::plain(2), Stem::Down);
         got.push((format!("{i:?} window x2 down"), fnv(&window)));
     }
     crate::pins::check("controls/balloon_tip_stems", &got);

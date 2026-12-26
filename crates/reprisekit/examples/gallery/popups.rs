@@ -553,7 +553,7 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
         let y = 50 * i + 8;
         c.blit_over(8, y, &tooltip::draw_tip(theme, &text, "Contains the files you deleted"));
         if i == 3 {
-            c.blit_over(200, y - 6, &infotip::draw(theme, &text, &lines, 1));
+            c.blit_over(200, y - 6, &infotip::draw(theme, &text, &lines, c.target()));
         } else {
             c.blit_over(200, y - 4, &tooltip::draw_tip(theme, &text, "Volume\nMuted"));
         }

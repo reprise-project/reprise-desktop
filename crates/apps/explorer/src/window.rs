@@ -474,15 +474,15 @@ fn draw_overlays(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &shellview::Layou
         p.draw(c, ctx);
     }
     if let Some((title, body, at, stem)) = rename_balloon(ex, sl, ctx) {
-        let b = tooltip::draw_balloon_tip_at(&ctx.theme, &ctx.text, &title, body, c.scale(), stem);
+        let b = tooltip::draw_balloon_tip_at(&ctx.theme, &ctx.text, &title, body, c.target(), stem);
         c.blit_over(at.x, at.y, &b);
     }
     if let Some(tip) = &ex.tip {
         let box_ = if tip.plain {
             let label = tip.lines.join("\n");
-            reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &label, c.scale())
+            reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &label, c.target())
         } else {
-            reprisekit::controls::infotip::draw(&ctx.theme, &ctx.text, &tip.lines, c.scale())
+            reprisekit::controls::infotip::draw(&ctx.theme, &ctx.text, &tip.lines, c.target())
         };
         c.blit_over(tip.at.0, tip.at.1, &box_);
     }

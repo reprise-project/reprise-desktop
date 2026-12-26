@@ -137,7 +137,7 @@ pub fn render(s: i32) -> Canvas {
             ("Name too long", "This drive's name can be at most 11 characters long.");
         let mut y = 0;
         for stem in [Stem::Up, Stem::Down] {
-            let b = tooltip::draw_balloon_tip_at(theme, text, title, body, 1, stem);
+            let b = tooltip::draw_balloon_tip_at(theme, text, title, body, balloons.target(), stem);
             balloons.blit_over(0, y, &b);
             y += (b.height as i32 / s + 10) * s;
         }

@@ -1,7 +1,7 @@
 //! The infotip over a file: the flat yellow box of a tooltip with one line per fact, never wrapped.
 
 use crate::controls::tooltip::{box_size, draw_box, line_pitch, place_below};
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, Target};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
@@ -14,9 +14,9 @@ pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) 
     box_size(text, theme, lines, PAD, line_pitch(theme))
 }
 
-/// `canvas_scale` is the scale of the canvas the tip is blitted onto.
-pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: i32) -> Canvas {
-    draw_box(theme, text, lines, (PAD, line_pitch(theme)), canvas_scale)
+/// `target` is that of the canvas the tip is blitted onto.
+pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], target: Target) -> Canvas {
+    draw_box(theme, text, lines, (PAD, line_pitch(theme)), target)
 }
 
 /// [`BELOW_POINTER`] from the hotspot, pushed left and up to stay inside `within`.
@@ -64,7 +64,7 @@ mod tests {
     fn render_infotip() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let c = draw(&theme, &text, &lines(), 1);
+        let c = draw(&theme, &text, &lines(), Target::plain(1));
         crate::raster::write_preview(&c, "infotip-preview.png");
     }
 }

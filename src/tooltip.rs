@@ -556,7 +556,7 @@ fn drawn_tip(
         Tip::Icon(lines) => {
             use reprisekit::controls::infotip;
             (
-                infotip::draw(&theme, text, lines, 1),
+                infotip::draw(&theme, text, lines, reprisekit::raster::Target::plain(1)),
                 infotip::place(cursor, layout(infotip::size(text, &theme, lines)), room),
             )
         }

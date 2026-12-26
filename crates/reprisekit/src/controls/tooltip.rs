@@ -9,7 +9,7 @@ use crate::look::widgets::{
     ICON_BUTTON_W, draw_button, draw_edit, draw_edit_field, draw_icon_button, tooltip,
 };
 use crate::pointer::Interaction;
-use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
+use crate::raster::{Canvas, Insets, Rect, Target, rounded_border, rounded_fill};
 use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, TextRenderer, wrap, wrap_capped};
@@ -57,7 +57,7 @@ pub(crate) fn draw_box(
     text: &TextRenderer,
     lines: &[String],
     (pad, line_h): (i32, i32),
-    canvas_scale: i32,
+    target: Target,
 ) -> Canvas {
     let s = theme.scale;
     let size = theme.fonts.size_px;
@@ -65,10 +65,10 @@ pub(crate) fn draw_box(
     let shadow = tooltip::insets(&p).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
     let (w, h) = box_size(text, theme, lines, pad, line_h);
     let (m, line_h) = text_frame(theme, pad, line_h);
-    let mut c = Canvas::with_scale(
+    let mut c = Canvas::with_target(
         (w + shadow.right).max(1) as u32,
         (h + shadow.bottom).max(1) as u32,
-        canvas_scale,
+        target,
     );
     let ink = tooltip::draw_box(&mut c, &p, Rect::new(0, 0, w, h));
     let inside = Rect::new(0, 0, w, h).inset(s);
@@ -147,11 +147,12 @@ pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
 }
 
 pub fn draw_tip(theme: &Theme, text: &TextRenderer, label: &str) -> Canvas {
-    draw_tip_at(theme, text, label, 1)
+    draw_tip_at(theme, text, label, Target::plain(1))
 }
 
-pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, canvas_scale: i32) -> Canvas {
-    draw_box(theme, text, &tip_lines(label), (PAD, theme.fonts.size_px as i32), canvas_scale)
+/// `target` is that of the canvas the tip is blitted onto.
+pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, target: Target) -> Canvas {
+    draw_box(theme, text, &tip_lines(label), (PAD, theme.fonts.size_px as i32), target)
 }
 
 /// Above the pointer, or under it with `below`; kept on `screen`, one pixel clear of its right
@@ -211,7 +212,7 @@ pub fn info_size(text: &TextRenderer, theme: &Theme, body: &str) -> (i32, i32) {
 
 pub fn draw_info_tip(theme: &Theme, text: &TextRenderer, body: &str) -> Canvas {
     let line_h = line_pitch(theme);
-    draw_box(theme, text, &info_lines(text, theme, body), (INFO_PAD, line_h), 1)
+    draw_box(theme, text, &info_lines(text, theme, body), (INFO_PAD, line_h), Target::plain(1))
 }
 
 pub fn place_below(anchor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32, i32) {
@@ -263,23 +264,22 @@ pub enum Stem {
 
 /// On a canvas of [`balloon_size`], the stem up.
 pub fn draw_balloon_tip(theme: &Theme, text: &TextRenderer, title: &str, body: &str) -> Canvas {
-    draw_balloon_tip_at(theme, text, title, body, 1, Stem::Up)
+    draw_balloon_tip_at(theme, text, title, body, Target::plain(1), Stem::Up)
 }
 
-/// [`draw_balloon_tip`] on a canvas of `canvas_scale` device px per unit, as a program's window
-/// draws at a theme of scale 1.
+/// [`draw_balloon_tip`] for a canvas of `target`: a program's window draws at a theme of scale 1.
 pub fn draw_balloon_tip_at(
     theme: &Theme,
     text: &TextRenderer,
     title: &str,
     body: &str,
-    canvas_scale: i32,
+    target: Target,
     stem: Stem,
 ) -> Canvas {
     let s = theme.scale;
     let size = theme.fonts.size_px;
     let (w, h) = balloon_size(text, theme, title, body);
-    let mut c = Canvas::with_scale(w as u32, h as u32, canvas_scale);
+    let mut c = Canvas::with_target(w as u32, h as u32, target);
     let down = stem == Stem::Down;
     if let Some(b) = balloon_look(theme) {
         let shadow = b.shadow.map_or(0, |_| BalloonShadow::REACH * s);
