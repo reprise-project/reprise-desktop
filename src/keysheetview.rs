@@ -22,44 +22,9 @@ use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Hold {
-    #[default]
-    Idle,
-    Waiting,
-    Shown,
-}
-
-impl Hold {
-    /// True when it waits.
-    pub fn pressed(&mut self, wanted: bool) -> bool {
-        *self = if wanted { Hold::Waiting } else { Hold::Idle };
-        wanted
-    }
-
-    /// True when the sheet goes up.
-    pub fn elapsed(&mut self) -> bool {
-        let show = *self == Hold::Waiting;
-        if show {
-            *self = Hold::Shown;
-        }
-        show
-    }
-
-    /// True when the sheet was up.
-    pub fn cancelled(&mut self) -> bool {
-        std::mem::take(self) == Hold::Shown
-    }
-
-    /// True for a tap, which opens Start; false when it ends a hold that showed the sheet.
-    pub fn released(&mut self) -> bool {
-        std::mem::take(self) != Hold::Shown
-    }
-}
-
 #[derive(Default)]
 pub struct KeySheetView {
-    pub hold: Hold,
+    /// Super is down and the sheet still to come.
     timer: Option<RegistrationToken>,
     panel: Option<Panel>,
 }
@@ -184,33 +149,22 @@ impl State {
     pub fn super_hold_pressed(&mut self) {
         self.stop_key_sheet_timer();
         let cfg = &self.config.shortcut_overlay;
-        let wanted = cfg.enabled && !self.desktop_locked();
-        let delay = Duration::from_millis(cfg.delay_ms as u64);
-        if !self.key_sheet.hold.pressed(wanted) {
+        if !cfg.enabled || self.desktop_locked() {
             return;
         }
+        let delay = Duration::from_millis(cfg.delay_ms as u64);
         self.key_sheet.timer = Some(crate::timers::once(&self.handle, delay, |st| {
             st.key_sheet.timer = None;
-            if st.key_input.super_tap_armed && !st.desktop_locked() && st.key_sheet.hold.elapsed() {
+            if st.key_input.super_tap_armed && !st.desktop_locked() {
                 st.show_key_sheet();
             }
         }));
     }
 
-    pub fn super_hold_cancelled(&mut self) {
-        self.stop_key_sheet_timer();
-        if self.key_sheet.hold.cancelled() {
-            self.hide_key_sheet();
-        }
-    }
-
     /// True when it was a tap, which toggles Start.
     pub fn super_hold_released(&mut self) -> bool {
-        self.stop_key_sheet_timer();
-        let tap = self.key_sheet.hold.released();
-        if !tap {
-            self.hide_key_sheet();
-        }
+        let tap = self.key_sheet.panel.is_none();
+        self.hide_key_sheet();
         tap
     }
 
@@ -292,7 +246,6 @@ impl State {
 
     pub fn hide_key_sheet(&mut self) {
         self.stop_key_sheet_timer();
-        self.key_sheet.hold = Hold::Idle;
         self.drop_key_sheet();
     }
 
@@ -317,23 +270,6 @@ mod tests {
     fn an_action_the_names_lack_shows_its_id_under_system() {
         assert_eq!(named("bogus"), (SYSTEM, "bogus".to_string()));
         assert_eq!(named("toggleframe"), (WINDOWS, "Hide or show the frame".to_string()));
-    }
-
-    #[test]
-    fn a_release_before_the_delay_is_a_tap_and_another_key_cancels() {
-        let mut h = Hold::default();
-        h.pressed(true);
-        assert!(h.released(), "Start opens as before");
-        assert!(!h.elapsed(), "a late timer shows nothing");
-        h.pressed(true);
-        assert!(!h.cancelled(), "nothing was up");
-        assert!(!h.elapsed());
-        h.pressed(true);
-        h.elapsed();
-        assert!(h.cancelled(), "the sheet goes");
-        assert!(!h.pressed(false), "turned off: no wait");
-        assert!(!h.elapsed());
-        assert!(h.released());
     }
 
     #[test]
@@ -472,6 +408,18 @@ mod tests {
         h.key(KEY_A, false);
         h.key(KEY_LEFTMETA, false);
         assert!(h.state.menus.is_empty(), "Super+A is no tap");
+    }
+
+    #[test]
+    fn a_tap_on_the_other_super_key_takes_the_sheet_down_and_opens_no_start_menu() {
+        let mut h = harness(true);
+        h.key(KEY_LEFTMETA, true);
+        h.run_for(80);
+        assert!(h.state.key_sheet_shown());
+        h.tap_key(KEY_RIGHTMETA);
+        assert!(!h.state.key_sheet_shown());
+        h.key(KEY_LEFTMETA, false);
+        assert!(h.state.menus.is_empty());
     }
 
     #[test]

@@ -389,7 +389,7 @@ impl State {
             if arm {
                 self.super_hold_pressed();
             } else {
-                self.super_hold_cancelled();
+                self.hide_key_sheet();
             }
         }
         let start_tap = routed.fire_super && !self.key_input.aids.filter.config().sticky_keys;
@@ -901,7 +901,7 @@ impl State {
     /// turn short of a notch.
     pub fn keys_saw_pointer(&mut self) {
         self.key_input.super_tap_armed = false;
-        self.super_hold_cancelled();
+        self.hide_key_sheet();
         self.key_input.last_key_input = false;
         self.key_input.chord.spoil();
     }
