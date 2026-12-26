@@ -3,17 +3,14 @@
 
 use super::*;
 use menu::{row, title};
-use repriseapp::cmdbar::{self, Bar, Fold, MenuRow, Out};
+use repriseapp::cmdbar::{Bar, Command, MenuRow, Out, Row, Table};
 use repriseapp::{KeyInput, PointerInput};
-use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
+use reprisekit::controls::commandbar::{self, RightItem};
 use reprisekit::textedit::keysym;
 
-/// Its label, the row its press runs (none for a menu) and the rows of its menu. A command's id is
-/// its place in [`COMMANDS`].
-type Command = (fn() -> String, Option<(usize, usize)>, &'static [Option<(usize, usize)>]);
+const RECENT: Row = (title::FILE, row::RECENT);
 
-/// The recent files and below them Exit, which the » menu keeps last.
-const RECENT: Option<(usize, usize)> = Some((title::FILE, row::RECENT));
+const TABLE: Table = Table { commands: &COMMANDS, recent: RECENT };
 
 const COMMANDS: [Command; 3] = [
     (
@@ -30,7 +27,7 @@ const COMMANDS: [Command; 3] = [
             None,
             Some((title::LAYOUT, row::MENU_BAR)),
             None,
-            RECENT,
+            Some(RECENT),
         ],
     ),
     (
@@ -58,56 +55,22 @@ impl Viewer {
     }
 
     pub(crate) fn sync_commands(&mut self) {
-        let items = (COMMANDS.iter().enumerate())
-            .map(|(i, &(label, runs, rows))| {
-                let drop = match (runs, rows.is_empty()) {
-                    (None, _) => Drop::Menu,
-                    (Some(_), false) => Drop::Split,
-                    (Some(_), true) => Drop::None,
-                };
-                let live = runs.is_none_or(|(t, r)| self.row_live(t, r));
-                (label(), Item::new("", i as u32).drop(drop).enabled(live))
-            })
-            .collect();
-        self.commands.set_items(items);
+        self.commands.set_items(TABLE.items(|(t, r)| self.row_live(t, r)));
     }
 
-    fn command_rows(&self, command: u32) -> Vec<(MenuItem, Option<(usize, usize)>)> {
-        let rows = COMMANDS.get(command as usize).map_or(&[][..], |c| c.2);
-        let recent = (row::RECENT..=self.menu_files.exit_row()).map(|r| Some((title::FILE, r)));
-        (rows.iter())
-            .flat_map(|at| match *at {
-                RECENT => recent.clone().collect(),
-                at => vec![at],
-            })
-            .map(|at| match at {
-                Some((title::LAYOUT, r)) => {
-                    let item =
-                        MenuItem::item(&tr!("command-menu-bar")).checked(self.slides.kept.menu_bar);
-                    (item, Some((title::LAYOUT, r)))
-                }
-                Some((t, r)) => self.bar.row(t, r),
-                None => (MenuItem::Separator, None),
-            })
-            .collect()
+    fn command_row(&self, at: Row) -> MenuRow<Row> {
+        match at {
+            (title::LAYOUT, _) => (
+                MenuItem::item(&tr!("command-menu-bar")).checked(self.slides.kept.menu_bar),
+                Some(at),
+            ),
+            (t, r) => self.bar.row(t, r),
+        }
     }
 
-    /// In bar order, as [`cmdbar::more_menu`] sets them apart, with File's Exit last.
-    pub(crate) fn folded_rows(&self, l: &commandbar::Layout) -> Vec<MenuRow<(usize, usize)>> {
-        let mut exit = Vec::new();
-        let parts: Vec<_> = (self.commands.bar.folded(l))
-            .map(|i| match COMMANDS[i].1 {
-                Some((t, r)) => Fold::Row(self.bar.row(t, r)),
-                None => {
-                    let mut menu = self.command_rows(i as u32);
-                    if COMMANDS[i].2.last() == Some(&RECENT) {
-                        exit = menu.split_off(menu.len() - 1);
-                    }
-                    Fold::Menu(menu)
-                }
-            })
-            .collect();
-        cmdbar::more_menu(parts, exit)
+    pub(crate) fn folded_rows(&self, l: &commandbar::Layout) -> Vec<MenuRow<Row>> {
+        let exit = self.menu_files.exit_row();
+        TABLE.more(self.commands.bar.folded(l), exit, |at| self.command_row(at))
     }
 
     /// The part that opened a menu shows held until the menu closes.
@@ -116,12 +79,15 @@ impl Viewer {
             Out::None => return Reply::none(),
             Out::Redraw => return Reply::redraw(),
             Out::Run(i) => {
-                return match COMMANDS.get(i as usize).and_then(|c| c.1) {
+                return match TABLE.runs(i) {
                     Some((t, r)) => Reply { redraw: true, ..self.command(t, r, ctx) },
                     None => Reply::redraw(),
                 };
             }
-            Out::Menu(i, under) => (self.command_rows(i), under),
+            Out::Menu(i, under) => {
+                let exit = self.menu_files.exit_row();
+                (TABLE.menu(i, exit, |at| self.command_row(at)), under)
+            }
             Out::More(under) => match self.cmdbar_layout(ctx) {
                 Some(l) => (self.folded_rows(&l), under),
                 None => return Reply::none(),

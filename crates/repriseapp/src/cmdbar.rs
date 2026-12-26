@@ -29,15 +29,92 @@ pub fn menu_shown(theme: &Theme, menus: &menubar::Bar, kept: bool) -> bool {
 /// `None` for a separator or a greyed row.
 pub type MenuRow<A> = (MenuItem, Option<A>);
 
+/// A row of the menu bar, its title first.
+pub type Row = (usize, usize);
+
+/// Its label, the row its press runs (none for a menu) and the rows of its menu, `None` for a
+/// separator. Its id is its place in the [`Table`].
+pub type Command = (fn() -> String, Option<Row>, &'static [Option<Row>]);
+
+/// The commands of a bar that each run a row of the menu bar and grey with it.
+pub struct Table {
+    pub commands: &'static [Command],
+    /// Stands for the recent files and below them Exit, which the » menu keeps last.
+    pub recent: Row,
+}
+
+impl Table {
+    /// For [`Bar::set_items`]. A command is live while the row its press runs is; a menu always
+    /// opens.
+    pub fn items(&self, live: impl Fn(Row) -> bool) -> Vec<(String, Item)> {
+        (self.commands.iter().enumerate())
+            .map(|(i, &(label, runs, rows))| {
+                let drop = match (runs, rows.is_empty()) {
+                    (None, _) => Drop::Menu,
+                    (Some(_), false) => Drop::Split,
+                    (Some(_), true) => Drop::None,
+                };
+                (label(), Item::new("", i as u32).drop(drop).enabled(runs.is_none_or(&live)))
+            })
+            .collect()
+    }
+
+    /// The row the press of command `id` runs.
+    pub fn runs(&self, id: u32) -> Option<Row> {
+        self.commands.get(id as usize)?.1
+    }
+
+    /// The menu of command `id`, drawn by `row`; `exit` is Exit's place in the File menu.
+    pub fn menu(
+        &self,
+        id: u32,
+        exit: usize,
+        row: impl Fn(Row) -> MenuRow<Row>,
+    ) -> Vec<MenuRow<Row>> {
+        let (file, first) = self.recent;
+        let rows = self.commands.get(id as usize).map_or(&[][..], |c| c.2);
+        (rows.iter())
+            .flat_map(|&at| match at {
+                Some(at) if at == self.recent => (first..=exit).map(|r| Some((file, r))).collect(),
+                at => vec![at],
+            })
+            .map(|at| at.map_or((MenuItem::Separator, None), &row))
+            .collect()
+    }
+
+    /// The » menu of the commands `folded` ([`Commandbar::folded`]), with Exit last.
+    pub fn more(
+        &self,
+        folded: std::ops::Range<usize>,
+        exit: usize,
+        row: impl Fn(Row) -> MenuRow<Row>,
+    ) -> Vec<MenuRow<Row>> {
+        let mut last = Vec::new();
+        let parts: Vec<_> = folded
+            .map(|i| match self.commands[i] {
+                (_, Some(at), _) => Fold::Row(row(at)),
+                (_, None, rows) => {
+                    let mut menu = self.menu(i as u32, exit, &row);
+                    if rows.last() == Some(&Some(self.recent)) {
+                        last = menu.split_off(menu.len() - 1);
+                    }
+                    Fold::Menu(menu)
+                }
+            })
+            .collect();
+        more_menu(parts, last)
+    }
+}
+
 /// A folded command's part of the » menu.
-pub enum Fold<A> {
+enum Fold<A> {
     Row(MenuRow<A>),
     Menu(Vec<MenuRow<A>>),
 }
 
 /// The » menu from the folded commands in bar order: a separator sets each menu apart, and `last`
 /// (File's Exit) closes it behind one. No separator leads, trails or doubles.
-pub fn more_menu<A>(
+fn more_menu<A>(
     parts: impl IntoIterator<Item = Fold<A>>,
     last: Vec<MenuRow<A>>,
 ) -> Vec<MenuRow<A>> {
