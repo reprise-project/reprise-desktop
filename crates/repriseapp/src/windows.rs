@@ -802,7 +802,7 @@ impl Host {
         let mut slot =
             self.new_slot(f.id, Shell::Layer(layer), scaling, f.title, (0, 0), Caption::Window);
         slot.flyout = Some(point);
-        slot.cues = flyout_cues(self.key_last, f.by_key);
+        slot.cues = Cues::opened(self.key_last || f.by_key);
         self.slots.push(slot);
     }
 
@@ -858,14 +858,8 @@ impl Host {
     }
 }
 
-/// The xdg-dialog request that takes a child window from modal `was` to `modal`: `Some(true)` is
-/// `set_modal`, `Some(false)` `unset_modal`. A new window counts as not modal.
-pub(crate) fn modality(was: bool, modal: bool) -> Option<bool> {
-    (was != modal).then_some(modal)
-}
-
-/// Send child `window` its [`modality`] change, making its xdg-dialog object the first time it
-/// turns modal, so the compositor keeps the box over the windows the host gates.
+/// Makes child `window`'s xdg-dialog object the first time it turns modal, so the compositor keeps
+/// the box over the windows the host gates. A new window counts as not modal.
 fn send_modal(
     wm: Option<&xdg_wm_dialog_v1::XdgWmDialogV1>,
     qh: &QueueHandle<Host>,
@@ -874,20 +868,15 @@ fn send_modal(
     was: bool,
     modal: bool,
 ) {
-    match modality(was, modal) {
-        Some(true) => {
-            if dialog.is_none() {
-                *dialog = wm.map(|wm| wm.get_xdg_dialog(window.xdg_toplevel(), qh, NoEvents));
-            }
-            if let Some(d) = dialog {
-                d.set_modal();
-            }
-        }
-        Some(false) => {
-            if let Some(d) = dialog {
-                d.unset_modal();
-            }
-        }
+    if was == modal {
+        return;
+    }
+    if modal && dialog.is_none() {
+        *dialog = wm.map(|wm| wm.get_xdg_dialog(window.xdg_toplevel(), qh, NoEvents));
+    }
+    match dialog {
+        Some(d) if modal => d.set_modal(),
+        Some(d) => d.unset_modal(),
         None => {}
     }
 }
@@ -1210,12 +1199,6 @@ pub(crate) fn reparent_to(
         Placement::Alone => None,
     };
     (to != set).then_some(to)
-}
-
-/// A flyout shows its keyboard cues when the last input here was a key, or `by_key`: the tray
-/// click that opened it came by key.
-pub(crate) fn flyout_cues(key_last: bool, by_key: bool) -> Cues {
-    Cues::opened(key_last || by_key)
 }
 
 pub(crate) fn flyout_wanted(

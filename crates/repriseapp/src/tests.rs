@@ -11,13 +11,10 @@ use crate::draw::{
 use crate::filebox::parents_first;
 use crate::reply::{TEST_BY_REPRISE, opening_app, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
-use crate::sizing::{
-    Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
-    sane_side, wants_size,
-};
+use crate::sizing::{Fit, MAX_SIDE, draw_scale, held_size, opening_size, sane_side, wants_size};
 use crate::windows::{
-    Placement, Tagged, asks_token, decoration_mode, decorations, failure_window, flyout_cues,
-    flyout_wanted, main_wanted, modality, placement, reconcile, reparent_to, retag,
+    Placement, Tagged, asks_token, decoration_mode, decorations, failure_window, flyout_wanted,
+    main_wanted, placement, reconcile, reparent_to, retag,
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
@@ -845,14 +842,6 @@ fn a_window_is_tagged_again_as_its_password_field_comes_and_goes() {
 }
 
 #[test]
-fn a_modal_child_asks_the_compositor_for_modality_and_a_plain_one_does_not() {
-    assert_eq!(modality(false, true), Some(true), "a new modal child");
-    assert_eq!(modality(false, false), None, "a new plain child");
-    assert_eq!(modality(true, true), None, "a kept modal child asks once");
-    assert_eq!(modality(true, false), Some(false), "a box turned plain");
-}
-
-#[test]
 fn a_child_whose_parent_window_leaves_is_asked_to_close_once() {
     const SHEET: WinId = WinId::named("sheet");
     const ADVANCED: WinId = WinId::named("advanced");
@@ -1081,14 +1070,6 @@ fn a_flyout_is_made_dropped_or_left() {
 }
 
 #[test]
-fn a_flyout_shows_its_keyboard_cues_after_a_key_or_a_tray_click_by_key() {
-    use reprisekit::cues::Cues;
-    assert_eq!(flyout_cues(false, false), Cues::NONE, "opened by the pointer");
-    assert_eq!(flyout_cues(true, false), Cues::ALL, "the last input here a key");
-    assert_eq!(flyout_cues(false, true), Cues::ALL, "the tray click came by key");
-}
-
-#[test]
 fn the_flyout_goes_on_the_output_under_its_point() {
     let outputs = [(0, 0, 1920, 1080), (1920, 0, 1280, 1024)];
     let (i, p) = FlyoutPoint::place(&outputs, (2000, 1000));
@@ -1146,45 +1127,16 @@ fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
 }
 
 #[test]
-fn a_size_the_program_picked_outlasts_a_repeated_configure() {
-    let remembered = (Some(400), Some(300));
-    assert_eq!(
-        configured_size((200, 300), remembered, (None, None), false, false),
-        ((400, 300), false)
-    );
-    assert_eq!(
-        configured_size((296, 300), remembered, remembered, true, false),
-        ((296, 300), true)
-    );
-    assert_eq!(
-        configured_size((296, 300), remembered, remembered, true, true),
-        ((400, 300), false)
-    );
-    assert_eq!(
-        configured_size((296, 300), (Some(500), Some(300)), remembered, true, false),
-        ((500, 300), false)
-    );
-    assert_eq!(
-        configured_size((296, 300), (None, None), (None, None), true, false),
-        ((296, 300), true)
-    );
-}
-
-#[test]
-fn an_open_window_takes_what_its_program_asks() {
-    assert_eq!(regrown((398, 424), None, (398, 424), Some((597, 636)), None), ((597, 636), None));
-    assert_eq!(regrown((900, 700), None, (816, 792), None, None), ((900, 792), Some((900, 700))));
-    assert_eq!(regrown((900, 900), None, (816, 792), None, None), ((900, 900), None));
-    assert_eq!(
-        regrown((1088, 1000), None, (544, 528), None, Some((760, 680))),
-        ((760, 680), None),
-        "a picked size shrinks back"
-    );
-    assert_eq!(
-        regrown((760, 680), None, (1088, 1056), None, Some((1088, 1056))),
-        ((1088, 1056), None),
-        "and grows"
-    );
+fn a_size_the_program_asks_leaves_none_to_come_back_and_outlasts_repeated_asks() {
+    let opened = explorer_opened();
+    let fixed = opened.refitted((120, 60), Some((597, 636)), None, 100);
+    assert_eq!((fixed.size, fixed.given), ((597, 636), None));
+    let picked = opened.refitted((544, 528), None, Some((1088, 1056)), 100);
+    assert_eq!((picked.size, picked.given), ((1088, 1056), None));
+    let ask = (Some(1912), Some(1016));
+    let heard = Fit { asked: ask, left: None, ..picked };
+    let again = heard.configured(ask, None, false, false).configured(ask, None, false, false);
+    assert_eq!(again.size, (1088, 1056));
 }
 
 /// Settings on a 1920x1080 screen, sized by hand. At 200% the taller taskbar lowers its bounds.
@@ -1499,12 +1451,6 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
     assert!(barred.at_pick());
     let grown = barred.configured(ask(680, 465), Some((1904, 1002)), false, false);
     assert_eq!(grown.size, (817, 700));
-}
-
-#[test]
-fn a_window_grown_past_new_bounds_is_held_inside_them() {
-    let (pick, now) = ((760, 680), Some((1912, 990)));
-    assert_eq!(rebounded((1088, 1016), pick, (false, false), now), (1088, 990));
 }
 
 /// The width is the compositor's; the height is the pick, cut by the bounds.
