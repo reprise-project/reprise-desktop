@@ -53,6 +53,10 @@ fn states() -> Vec<(&'static str, Logon)> {
     let typed = Logon::new(Interface::Blue, Vec::new(), false, None);
     let mut restarting = rest.clone();
     restarting.going_down(PowerAction::Reboot);
+    let mut paged = Logon::new(Interface::Blue, many(12), true, None);
+    paged.click(Part::Later);
+    paged.first_tile = 1;
+    paged.lit = Some((Part::Later, Interaction::Hot));
     let mut over_picture = rest.clone();
     over_picture.over_picture = true;
     vec![
@@ -67,6 +71,7 @@ fn states() -> Vec<(&'static str, Logon)> {
         ("admin restart filled", admin(PowerAction::Reboot, "anna")),
         ("shutting down", going_down()),
         ("tiles restarting", restarting),
+        ("more tiles both ways", paged),
         ("remote note", remote()),
         ("tiles over a picture", over_picture),
     ]

@@ -64,6 +64,8 @@ const POWER_H: i32 = 26;
 const MENU_ARROW: i32 = 7;
 const BADGE_W: i32 = 34;
 const EASE_W: i32 = 36;
+/// The buttons to the tiles out of view, in the [`EDGE`] either side of the row.
+const MORE_W: i32 = 20;
 const EASE_GAP: i32 = 8;
 const EASE_MARK: f64 = 7.0;
 const MARK: i32 = 32;
@@ -287,14 +289,23 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
             let first = m.first_tile.min(total - fit);
             let row_w = fit as i32 * cell_w + (fit as i32 - 1) * CELL_GAP;
             let y = top(cell_h);
+            let left = cx - row_w / 2;
+            let gap = (EDGE - MORE_W) / 2;
+            let more = |x: i32| Rect::new(x, y + (small - POWER_H) / 2, MORE_W, POWER_H);
+            if first > 0 {
+                g.parts.push((Part::Earlier, more(left - gap - MORE_W)));
+            }
             for (k, item) in (first..first + fit).enumerate() {
-                let x = cx - row_w / 2 + k as i32 * (cell_w + CELL_GAP);
+                let x = left + k as i32 * (cell_w + CELL_GAP);
                 let part = if item < m.users.len() { Part::Tile(item) } else { Part::OtherUser };
                 let tile = Rect::new(x + (cell_w - small) / 2, y, small, small);
                 let name = Rect::new(x, tile.bottom() + PICTURE_GAP / 2, cell_w, tile_name_h);
                 let note = Rect::new(x, name.bottom(), cell_w, note_h);
                 g.tiles.push((part, tile, name, note));
                 g.parts.push((part, Rect::new(x, y, cell_w, cell_h)));
+            }
+            if first + fit < total {
+                g.parts.push((Part::Later, more(left + row_w + gap)));
             }
         }
         Screen::Message => {
@@ -891,6 +902,16 @@ fn draw_block(
         label(c, text, at(name), &shown, ui, ink, s);
         if let Some(words) = note(part) {
             label(c, text, at(note_at), &words, ui, note_ink, s);
+        }
+    }
+    for (part, mark) in [(Part::Earlier, Glyph::ArrowLeft), (Part::Later, Glyph::ArrowRight)] {
+        if let Some(r) = l.rect(part) {
+            let (r, f) = (at(r), face(part));
+            glass_box_look(c, r, BUTTON_R, &Look::of(f, cs), s);
+            let ink = cs.map_or(WHITE, |cs| opaque(contrast_ink(f, cs)));
+            let (x, y) =
+                (r.x + (r.width - MENU_ARROW * s) / 2, r.y + (r.height - MENU_ARROW * s) / 2);
+            c.blit_over(x, y, &glyph(mark, MENU_ARROW, s, 1.0, ink));
         }
     }
 

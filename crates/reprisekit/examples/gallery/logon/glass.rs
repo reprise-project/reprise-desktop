@@ -46,7 +46,11 @@ pub fn screens() -> Vec<Logon> {
     power.caps_lock = true;
     power.layout = Some("EN".into());
     power.lit = Some((Part::Power, Interaction::Hot));
-    vec![rest, frame_hot, typed, other, tiles, message, after_ok, busy, power]
+    let mut paged =
+        Logon::new(Interface::Glass, users().into_iter().cycle().take(18).collect(), true, None);
+    paged.click(Part::SwitchUser);
+    paged.click(Part::Later);
+    vec![rest, frame_hot, typed, other, tiles, message, after_ok, busy, power, paged]
 }
 
 pub fn contrast_screens() -> Vec<(Logon, Contrast)> {

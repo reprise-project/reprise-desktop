@@ -70,6 +70,7 @@ fn states() -> Vec<(&'static str, Logon)> {
         ("admin shut down", admin(PowerAction::PowerOff, "")),
         ("admin restart filled", admin(PowerAction::Reboot, "anna")),
         ("shutting down", going_down()),
+        ("more tiles both ways", paged()),
         ("remote note", remote()),
     ]
 }
@@ -95,6 +96,14 @@ fn remote() -> Logon {
     let mut m = tile();
     m.users[0].note = Some(UserNote::Remote);
     m.click(Part::SwitchUser);
+    m
+}
+
+fn paged() -> Logon {
+    let mut m = Logon::new(Interface::Glass, users(12), true, None);
+    m.key(LogonKey::Escape);
+    m.click(Part::Later);
+    m.lit = Some((Part::Later, Interaction::Hot));
     m
 }
 

@@ -95,6 +95,9 @@ pub enum Part {
     Submit,
     Cancel,
     Tile(usize),
+    /// A page of tiles back; laid out only while there is one, as [`Part::Later`].
+    Earlier,
+    Later,
     OtherUser,
     SwitchUser,
     Power,
@@ -670,6 +673,7 @@ impl Logon {
             Part::Cancel => self.leave_admin().or_else(|| self.clear()),
             Part::Tile(i) if self.screen == Screen::Tile(i) => None,
             Part::Tile(i) => self.open(Screen::Tile(i)),
+            Part::Earlier | Part::Later => self.page(part == Part::Later),
             Part::OtherUser => self.open(Screen::Typed),
             Part::SwitchUser if !self.offers_switch_user() => None,
             Part::SwitchUser if self.unlocking() => Some(LogonAction::SwitchUser),
@@ -993,20 +997,40 @@ impl Logon {
         }
     }
 
-    /// Glass's row ends at Other user.
     fn step(&mut self, forward: bool) -> Option<LogonAction> {
-        let n = self.users.len();
-        let row = self.interface == Interface::Glass && self.screen == Screen::Tiles;
         let i = match self.focus {
             Part::Tile(i) => i,
-            Part::OtherUser if row => n,
+            Part::OtherUser if self.screen == Screen::Tiles => self.users.len(),
             _ => return None,
         };
-        let last = if row { n } else { n.saturating_sub(1) };
-        let j = if forward { (i + 1).min(last) } else { i.saturating_sub(1) };
-        self.focus = if j == n { Part::OtherUser } else { Part::Tile(j) };
-        self.scroll_to(j);
+        let last = self.tiles().saturating_sub(1);
+        self.focus_tile(if forward { (i + 1).min(last) } else { i.saturating_sub(1) });
         None
+    }
+
+    /// Glass's row ends at Other user.
+    fn tiles(&self) -> usize {
+        let row = self.interface == Interface::Glass && self.screen == Screen::Tiles;
+        self.users.len() + usize::from(row)
+    }
+
+    fn focus_tile(&mut self, i: usize) {
+        self.focus = if i == self.users.len() { Part::OtherUser } else { Part::Tile(i) };
+        self.scroll_to(i);
+    }
+
+    /// Focuses the first tile of the page, as the tiles in view follow the focus.
+    fn page(&mut self, later: bool) -> Option<LogonAction> {
+        let action = match self.screen {
+            Screen::Tiles => None,
+            _ => self.open(Screen::Tiles),
+        };
+        self.first_tile = match later {
+            true => (self.first_tile + self.column).min(self.tiles().saturating_sub(self.column)),
+            false => self.first_tile.saturating_sub(self.column),
+        };
+        self.focus_tile(self.first_tile);
+        action
     }
 
     fn scroll_to(&mut self, i: usize) {
@@ -1091,6 +1115,8 @@ impl Logon {
             Part::Submit | Part::MessageOk => tr!("ok"),
             Part::Cancel => tr!("cancel"),
             Part::Tile(i) => self.users.get(i).map(|u| u.shown().to_owned()).unwrap_or_default(),
+            Part::Earlier => tr!("logon-earlier-users"),
+            Part::Later => tr!("logon-later-users"),
             Part::OtherUser => tr!("logon-other-user"),
             Part::SwitchUser => tr!("powerpanel-switch-user"),
             Part::Power => power_name(self.interface),

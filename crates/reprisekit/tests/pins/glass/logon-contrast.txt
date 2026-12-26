@@ -9,6 +9,7 @@ black power hot 21f6b1dcc1dafe0c 82cb0953aef85118
 black admin shut down e01e09b628711d32 269e02df13ff2679
 black admin restart filled 87c1cd1f017f0fb0 937bd7730833f6a2
 black shutting down 3fc132817dc4ab20 b583c3643e140c6f
+black more tiles both ways e17929a4e8618118 8a7420e8c0c1d6d4
 black remote note 730541a8b5465076 6f67b7ee8f6f9b7e
 black locked dd0e87c3e8e13bc9 cb71191391ec3d93
 black locked arrow focused 9f67bff6110ad621 d178825b17cb5a63
@@ -35,6 +36,7 @@ white power hot e15c30c05452090a 3d3d7bcceb31050a
 white admin shut down 1939f9c392acb60c b0f31475f70c1921
 white admin restart filled c4812155e2d77e3c 0fa733ae94f3f3ea
 white shutting down 2d40fcf4244cec98 888ae17ec362a587
+white more tiles both ways 4177fb7d6a7eba60 4d553eb8d3e8cc00
 white remote note 896d48529bca2126 c32ab572e3dcafea
 white locked f555ab4a2183d253 5cec4f7dbce28b8d
 white locked arrow focused 0a7b3c11ce00141b f389a1a55fe7847d

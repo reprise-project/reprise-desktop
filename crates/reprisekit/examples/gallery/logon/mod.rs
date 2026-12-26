@@ -124,8 +124,13 @@ fn blue_screens() -> Vec<(Logon, Tone)> {
     typed_alt.key(LogonKey::Alt);
     let mut focused = message.clone();
     focused.focus = Part::Layout;
+    let mut paged =
+        Logon::new(Interface::Blue, users().into_iter().cycle().take(18).collect(), true, None);
+    paged.first_tile = 2;
+    paged.focus = Part::Tile(3);
+    paged.lit = Some((Part::Later, Interaction::Hot));
     let dark = Tone::new(Variant::Blue, true);
-    [hot.clone(), open, message.clone(), busy, typed, typed_alt]
+    [hot.clone(), open, message.clone(), busy, typed, typed_alt, paged]
         .map(|m| (m, Variant::Blue.into()))
         .into_iter()
         .chain([Variant::Olive, Variant::Silver].map(|v| (focused.clone(), v.into())))

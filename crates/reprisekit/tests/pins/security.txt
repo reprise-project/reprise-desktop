@@ -5,13 +5,14 @@ classic lit 968c068e8a9a14eb d693263b83136cbc
 classic greyed 0dd74bb90d730bab 89183147e4407e1c
 classic cancel d0651e81ba4e91ab c8c566a39f484a1c
 classic power 27bff19ef0f6859b 77c4c8c64abd33fc
-blue disconnect 0e5f4a499c3f7868 94279e7bc3e18183
-blue keys a9c805de69827902 82bc5ce21762dc46
-blue rest b1ca432291b9dd82 8552d1adef580e02
-blue lit 9644d8c5bfb2a26b 3566b8e195e263cd
-blue greyed 5fae6369fce50d3a f8484622e04b5b54
+blue disconnect ac9a42f983d15f89 63e4733e478ad007
+blue keys f60028ff7586c3c7 3437a6cdc2709a12
+blue rest 425776fc1978a907 bb9d637e1c9110ce
+blue lit f07b24791151525d 494ae8a797267019
+blue greyed 5a3f7092d8b0450b f7a0f6f242217808
 blue cancel 19edc750e6d10e30 1206f69ded300002
 blue power 04b334b5520f4c0b 0eb4acc61d1542b6
+blue lit focus ce74e0010ab3bb34 9ab35aa09df6262a
 glass disconnect 93208c470efb8c49 a3edd2955d68ec96
 glass keys 2ac2cef3fee2426d 50558e723e777748
 glass rest ca9b6317404e361d 3069fc3f36d03f77
@@ -19,6 +20,7 @@ glass lit 0f31c6f5337ec77b 3e72fc351731abc2
 glass greyed 9f7109965ef350c0 9db8c2f527778055
 glass cancel e8c597f6a7c8427f f110a7a86e32959c
 glass power 1c39e31d72603be8 06da9eaf68a89ec5
+glass lit focus d3a1116da148d395 b1c099b4b62a7600
 onyx disconnect 93208c470efb8c49 a3edd2955d68ec96
 onyx keys 2ac2cef3fee2426d 50558e723e777748
 onyx rest ca9b6317404e361d 3069fc3f36d03f77
@@ -26,6 +28,7 @@ onyx lit 0f31c6f5337ec77b 3e72fc351731abc2
 onyx greyed 9f7109965ef350c0 9db8c2f527778055
 onyx cancel e8c597f6a7c8427f f110a7a86e32959c
 onyx power 1c39e31d72603be8 06da9eaf68a89ec5
+onyx lit focus d3a1116da148d395 b1c099b4b62a7600
 glass hc-black disconnect 96836a3b35c9a7da 0b16e8e9aec8123c
 glass hc-black keys 8ed1e9e54b23fdc2 4b89824ccc10c99f
 glass hc-black rest 95ef1bec8ec018c7 5e2d09b8ec53325f
@@ -33,6 +36,7 @@ glass hc-black lit 29ce25c3322d33df f95c1c283fa509f3
 glass hc-black greyed 7bc6914a2b13fd9e de711c99503f706a
 glass hc-black cancel 47cf3184b0003bb7 9adf9305c903cd43
 glass hc-black power 1a474358b81cb22f 5fd0b71ca690190b
+glass hc-black lit focus 95ef1bec8ec018c7 5e2d09b8ec53325f
 glass hc-white disconnect 2473f9888f67e14a 108acf56a000e3e8
 glass hc-white keys 35e181603c6a09ba e0fdbe967268e44b
 glass hc-white rest 5dd21aa269ee2dbf f9a1b35a42abb823
@@ -40,10 +44,12 @@ glass hc-white lit a81394a97223e9df 084bb662e2a14723
 glass hc-white greyed 62ecd4069abe3d4f c4db8144fc2fc494
 glass hc-white cancel d1d53a41dfd6e7e7 7d4083182342708b
 glass hc-white power dbf770d7bb2ba937 23592586b48e05fb
-blue dark disconnect 2fe2fc2c3453d64a 9a5e93720c9c76b5
-blue dark keys eaf20e9baa772499 a704489aced10f11
-blue dark rest 5d66555d9867f896 c7e4b4cb87d309ff
-blue dark lit dc6412786463e981 dbb1f14229a1416a
-blue dark greyed 78b854138a5e4200 70dd8fe58069565b
+glass hc-white lit focus 5dd21aa269ee2dbf f9a1b35a42abb823
+blue dark disconnect dbda84d81c8205af 07e594069b4d00b9
+blue dark keys 783b51b9d69fef0c c57f3b443370e6a5
+blue dark rest 5520dad214acf4ff ed97c451a2606523
+blue dark lit 34844482688364de 0176c11e0c8debca
+blue dark greyed da5f44f82dd8c2a5 9f294ee779e4f127
 blue dark cancel 290b3646366bf324 1a428c0397fdd3eb
 blue dark power 31621e9c690cf451 3a06c8521aabdd23
+blue dark lit focus a142953badc4f440 26da783bc3bc1797
