@@ -588,8 +588,6 @@ pub enum OwnAction {
     /// In its default program.
     Open(std::path::PathBuf),
     Start(reprisefs::props::Opening),
-    /// A command line, as a key runs it.
-    Line(String),
     /// The programs of the last session the restore left out open.
     LastSession,
 }
@@ -779,7 +777,6 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
                 state.open_document(&path, None, how, true)
             }
             Some(OwnAction::Start(opening)) => state.spawn_opening_activated(&opening),
-            Some(OwnAction::Line(cmd)) => state.spawn_command_activated(&cmd),
             Some(OwnAction::LastSession) => crate::session::open_skipped(state),
             None => {}
         }
