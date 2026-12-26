@@ -8,7 +8,7 @@ use crate::look::widgets::item::{self, Mark};
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
-use accesskit::{NodeId, Role};
+use accesskit::NodeId;
 
 pub const AGENDA_ROWS: usize = 4;
 const HEADING_H: i32 = 16;
@@ -207,9 +207,7 @@ pub(super) fn access(a: &Agenda, cal: &Calendar, lay: &Layout, tree: &mut Tree, 
         let opens = a.opens && !matches!(row, Row::Empty);
         let text = row_label(row);
         let n = if opens {
-            let mut n = access::titled(Role::Button, lay.rows[i], &text);
-            n.add_action(accesskit::Action::Click);
-            n
+            access::press_only(lay.rows[i], &text)
         } else {
             access::static_text(lay.rows[i], &text, true)
         };
@@ -221,6 +219,7 @@ pub(super) fn access(a: &Agenda, cal: &Calendar, lay: &Layout, tree: &mut Tree, 
 mod tests {
     use super::super::{Calendar, draw_popup, popup_access, popup_hit, popup_layout, popup_size};
     use super::*;
+    use crate::access::accesskit::Role;
     use crate::interface::Interface;
     use crate::theme::Theme;
 

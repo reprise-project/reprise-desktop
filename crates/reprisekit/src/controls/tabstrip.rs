@@ -579,10 +579,8 @@ pub fn doc_draw(
     }
 }
 
-/// A tab cut short is boxed where it shows; one scrolled off is an empty box at the strip's end it
-/// left by, and a close button out of sight has no box. While the strip scrolls, the list publishes
-/// its first tab as `scroll_x`, so a reader's action on a tab scrolled off reveals it
-/// ([`TabStrip::reveal`]) before it lands.
+/// A tab or a close button out of sight is an empty box at the strip's end it left by. While the
+/// strip scrolls, a reader's action on either asks for [`TabStrip::reveal`] first.
 pub fn doc_access(
     strip: &TabStrip,
     l: &DocLayout,
@@ -602,27 +600,25 @@ pub fn doc_access(
         .zip(l.tabs.iter().zip(&l.closes))
         .enumerate()
         .map(|(i, (label, (r, close)))| {
-            let shown = r.intersect(&row);
-            let r = match (shown.is_empty(), i < l.first) {
-                (false, _) => shown,
-                (true, true) => Rect::new(l.area.x, l.area.y, 0, 0),
-                (true, false) => Rect::new(l.area.right(), l.area.y, 0, 0),
+            let shown = |r: &Rect| {
+                let shown = r.intersect(&row);
+                match (shown.is_empty(), i < l.first) {
+                    (false, _) => shown,
+                    (true, true) => Rect::new(l.area.x, l.area.y, 0, 0),
+                    (true, false) => Rect::new(l.area.right(), l.area.y, 0, 0),
+                }
             };
-            let mut n = access::titled(Role::Tab, r, label);
+            let mut n = access::titled(Role::Tab, shown(r), label);
             n.set_selected(i == strip.open);
             let id = tree.push(list, i, n);
-            let close_shown = close.intersect(&row);
-            let mut close = access::named(Role::Button, close_shown, &tr!("tabstrip-close-tab"));
-            if shown.is_empty() || close_shown.is_empty() {
-                close.clear_bounds();
-            }
+            let close = access::press_only(shown(close), &tr!("tabstrip-close-tab"));
             tree.push(id, "close", close);
             id
         })
         .collect();
-    tree.push(list, "add", access::named(Role::Button, l.add, &tr!("tabstrip-new-tab")));
+    tree.push(list, "add", access::press_only(l.add, &tr!("tabstrip-new-tab")));
     if !l.menu.is_empty() {
-        tree.push(list, "menu", access::named(Role::Button, l.menu, &tr!("tabstrip-new-tab-menu")));
+        tree.push(list, "menu", access::press_only(l.menu, &tr!("tabstrip-new-tab-menu")));
     }
     if let Some([(back, b), (on, f)]) = l.arrows {
         for (key, r, can, name) in [
@@ -1097,7 +1093,7 @@ mod tests {
                 false => {
                     assert_eq!(b.area(), 0.0, "tab {i} has no box");
                     assert_eq!(b.x0, f64::from(area.right()), "tab {i} sits at the end");
-                    assert_eq!(*close, None, "tab {i}'s close button has no box");
+                    assert_eq!(close, &Some(*b), "nor has its close button");
                 }
             }
         }
@@ -1111,12 +1107,16 @@ mod tests {
             panic!("a click on a tab out of sight reveals it first");
         };
         assert_eq!(reveal.row, hidden);
+        let close = Tree::id_of(tabs[hidden], "close");
+        assert_eq!(click(&p, close), Route::Reveal { reveal, then: true });
         assert!(strip.reveal(reveal.row, lay));
         let (l, tabs, _, p) = publish(&strip);
-        let Route::Act(t) = click(&p, tabs[hidden]) else {
-            panic!("the revealed tab is clicked");
-        };
-        assert_eq!(doc_hit(&l, t.at.0 as i32, t.at.1 as i32), DocHit::Tab(hidden));
+        for (node, hit) in [(tabs[hidden], DocHit::Tab(hidden)), (close, DocHit::Close(hidden))] {
+            let Route::Act(t) = click(&p, node) else {
+                panic!("clicked once revealed: {hit:?}");
+            };
+            assert_eq!(doc_hit(&l, t.at.0 as i32, t.at.1 as i32), hit);
+        }
 
         assert!(l.first > 0, "tab 0 is off the start");
         let Route::Reveal { reveal, .. } = click(&p, tabs[0]) else {

@@ -800,9 +800,7 @@ pub fn popup_access(
         ("prev", lay.prev, tr!("calendar-previous-month")),
         ("next", lay.next, tr!("calendar-next-month")),
     ] {
-        let mut n = access::named(Role::Button, r, &name);
-        n.add_action(accesskit::Action::Click);
-        buttons.push(tree.push(parent, key, n));
+        buttons.push(tree.push(parent, key, access::press_only(r, &name)));
     }
     if let Some(r) = lay.clock {
         tree.push(parent, "clock", access::named(Role::Image, r, &tr!("calendar-clock")));
