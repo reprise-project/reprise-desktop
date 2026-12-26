@@ -307,9 +307,9 @@ impl Form {
             if !open
                 && let Some(i) = self.focus
                 && let Control::UpDown(u) = &mut self.items[i].control
-                && let Some(ch) = u.key(k)
             {
-                return Event::changed(self.items[i].id, ch);
+                let changed = u.key(k);
+                return Event::changed(self.items[i].id, changed);
             }
             let to_field = !open
                 && self.focus.is_some_and(|i| match &self.items[i].control {
@@ -596,9 +596,7 @@ impl Form {
             let id = self.items[i].id;
             let rect = self.at(&self.items[i]);
             match &mut self.items[i].control {
-                Control::Time(tf) if tf.enabled && (ch.is_ascii_alphanumeric() || ch == ':') => {
-                    return Event::changed(id, tf.char(ch));
-                }
+                Control::Time(tf) => return Event::changed(id, tf.char(ch)),
                 Control::Combo(c) => match c.key(Key::Char(ch)) {
                     Act::Picked(_) => return Event::Changed(id),
                     Act::Redraw => return Event::Redraw,

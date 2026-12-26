@@ -186,7 +186,9 @@ fn tabbing_into_a_spinner_selects_its_number() {
     assert_eq!(spin(&f).shown(), "517");
     assert_eq!(spin(&f).value(), 99);
     // "p" is the check box's access key.
-    assert_eq!(f.key(ins("p")), Event::Changed("check"));
+    assert_eq!(f.key(ins("p")), Event::Redraw);
+    assert_eq!((spin(&f).shown().as_str(), f.focus()), ("517", f.index_of("spin")));
+    assert_eq!(f.key(Key::Access('p')), Event::Changed("check"));
 }
 
 #[test]
