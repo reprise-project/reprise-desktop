@@ -5,7 +5,7 @@
 //! The other locks beside it are taken in the order `.run`, `.putting`, `.lock`, and nobody waits
 //! for a job:
 //! - `.run`: an undo or redo, until what it leaves is back ([`Running`]);
-//! - `.turning`: a Rotate ([`SharedUndo::hold_for_rotate`]);
+//! - `.turning`: a Rotate or a rename of many files ([`SharedUndo::hold_for_rotate`]);
 //! - `.putting`: a job that moves items into or out of the bins, until the history names what it
 //!   needs ([`SharedUndo::hold_bins`]).
 
@@ -134,7 +134,7 @@ pub struct Unsaved {
     pub copies: Vec<String>,
 }
 
-/// Held by a Rotate until its entry is in the history.
+/// Held by a Rotate or a rename of many files until its entry is in the history.
 pub struct Turning {
     _turning: Locked,
 }
@@ -540,7 +540,7 @@ impl SharedUndo {
         busy(&beside(file, ".turning"), None).then_some(Hold::Rotate)
     }
 
-    /// Keeps every Undo and Redo off until dropped; Rotates share it. None for a process's own
+    /// Keeps every Undo and Redo off until dropped; several jobs share it. None for a process's own
     /// history or when the hold cannot be taken.
     pub fn hold_for_rotate(&self) -> Option<Turning> {
         let turning = beside(self.file.as_ref()?, ".turning");
@@ -548,7 +548,7 @@ impl SharedUndo {
         match hold_shared(&turning, Some(Duration::from_millis(20))) {
             Ok(held) => Some(Turning { _turning: held }),
             Err(e) => {
-                self.warn("Undo is not held off for a Rotate", &e);
+                self.warn("Undo is not held off for a Rotate or a rename", &e);
                 None
             }
         }

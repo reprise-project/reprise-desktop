@@ -1998,7 +1998,7 @@ impl Explorer {
             || !self.picks.is_empty()
             || !self.launches.is_empty()
             || self.dialogs.iter().any(|d| matches!(d, Dialog::Reading(_)))
-            || self.acting.iter().any(|a| !a.told)
+            || self.acting.iter().any(|a| !a.told || a.action.steps)
             || !self.send.sends.is_empty()
             || self.drag_copies.iter().any(crate::drag::DragCopy::holds)
             || !self.browse_left.is_empty()

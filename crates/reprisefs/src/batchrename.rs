@@ -532,6 +532,7 @@ pub struct Failed {
 pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
     let mut renames = Renames::default();
     for (i, (from, to)) in steps.iter().enumerate() {
+        crate::progress::step();
         let renamed = crate::hidden::rename_unflushed(from, to)
             .map_err(|error| (error, reversed(&steps[..i])));
         renames.note(from.parent(), Instant::now());
@@ -559,6 +560,7 @@ pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
 fn reversed(done: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
     let mut left = Vec::new();
     for (from, to) in done.iter().rev() {
+        crate::progress::step();
         if let Err(e) = crate::hidden::rename_unflushed(to, from) {
             log::warn!("reprisefs: could not rename {} back: {e}", to.display());
             left.push((from.clone(), to.clone()));
@@ -1312,7 +1314,9 @@ mod tests {
             Row { old: "a".into(), new: "b".into(), problem: None },
             Row { old: "b".into(), new: "a".into(), problem: None },
         ];
-        apply(&steps(&paths, &rows, "t")).expect("the swap applies");
+        let (meter, swap) = (Default::default(), steps(&paths, &rows, "t"));
+        crate::progress::metered(&meter, || apply(&swap)).expect("the swap applies");
+        assert!(meter.stirring().0 >= swap.len() as u64, "each rename is a step");
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert_eq!(std::fs::read_to_string(d.join("b")).unwrap(), "A");
 

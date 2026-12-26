@@ -1129,7 +1129,7 @@ impl Explorer {
                 };
                 let reply = self.act_undoably(
                     ctx,
-                    Action::changes(tr!("rename-title")),
+                    Action { steps: true, ..Action::changes(tr!("rename-title")) },
                     work,
                     move |ex, done, ctx| ex.batch_renamed(done, landed, ctx),
                 );
@@ -1161,10 +1161,9 @@ impl Explorer {
 
 /// Renames `steps` did, each with the id of the item at its new name. Blocks on the file system.
 fn undoables(steps: &[(PathBuf, PathBuf)]) -> Vec<Undoable> {
-    let step = |(from, to): &(PathBuf, PathBuf)| Undoable::Rename {
-        from: from.clone(),
-        to: to.clone(),
-        id: item_id(to),
+    let step = |(from, to): &(PathBuf, PathBuf)| {
+        reprisefs::progress::go_on();
+        Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(to) }
     };
     steps.iter().map(step).collect()
 }

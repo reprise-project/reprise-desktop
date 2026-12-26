@@ -791,7 +791,7 @@ pub fn go_on() -> bool {
     !current().is_some_and(|m| m.cancelled())
 }
 
-/// A read on a thread of the host's that goes through a tree, given up once its steps
+/// A read or a change of many files on a thread of the host's, given up once its steps
 /// ([`go_on`]) stand still, as [`watch`] gives up on a job. Dropping it stops the read.
 #[derive(Default)]
 pub struct Look {
@@ -811,6 +811,16 @@ impl Look {
             }
             let out = metered(&meter, read);
             (!ended.swap(true, Ordering::AcqRel)).then_some(out)
+        }
+    }
+
+    /// `change`, for its thread: what it did counts whenever it ends, also once it was given up.
+    pub fn over_change<T, F: FnOnce() -> T>(&self, change: F) -> impl FnOnce() -> T + use<T, F> {
+        let (meter, ended) = (self.meter.clone(), self.ended.clone());
+        move || {
+            let out = metered(&meter, change);
+            ended.store(true, Ordering::Release);
+            out
         }
     }
 
