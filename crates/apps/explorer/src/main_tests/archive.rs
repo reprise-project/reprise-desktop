@@ -960,6 +960,9 @@ fn a_copy_out_of_a_compressed_folder_cancelled_closed_or_followed_by_another_cop
     for end in ["cancelled", "another copy", "closed"] {
         let taken = ex.run(Command::Copy, &mut ctx).copy_later.expect("the clipboard is taken");
         let scratch = copying_into(&ex);
+        let progress = &mut ex.extracting.as_mut().expect("the copy runs").progress;
+        progress.show_unwatched();
+        progress.shown.as_mut().expect("its window").focused = true;
         match end {
             "cancelled" => ex.extracting.as_ref().unwrap().job.meter().cancel(),
             "closed" => ex.closing = true,
@@ -967,6 +970,8 @@ fn a_copy_out_of_a_compressed_folder_cancelled_closed_or_followed_by_another_cop
         }
         let got = finish_copies(&mut ex, &mut ctx);
         assert!(got.copy_files.is_none(), "{end}");
+        let told = crate::copydlg::TOLD.take().map(|(title, _)| title);
+        assert_eq!(told.as_deref(), (end == "closed").then_some("Nothing was copied"), "{end}");
         wake_until(&mut ex, &mut ctx, |_| !scratch.exists());
     }
 }
