@@ -33,7 +33,7 @@ fn a_secret_edit_leaves_no_copy_of_its_text_in_freed_memory() {
             edit.key(EditKey::Delete { word: false });
             edit.key(EditKey::Undo);
             edit.paste("qZ7 pasted", &[]);
-            assert!(edit.text().contains("Z7"), "the edits reached the field");
+            assert!(edit.text().contains("Z7"));
         }
         {
             let mut form = Form::new(vec![form::Item::new(

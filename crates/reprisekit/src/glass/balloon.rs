@@ -187,7 +187,7 @@ mod tests {
         };
         let w = lay.parts.bubble.width;
         assert_eq!(close, Rect::new(w - 27, 9, 17, 16));
-        assert_eq!(reply.right(), w - 10, "10 px in from the right");
+        assert_eq!(reply.right(), w - 10);
         assert_eq!(open.y, 32 + 15 + 8, "8 px under the body's line");
         assert_eq!(reply.bottom(), lay.parts.bubble.height - 10);
         let top = lay.clone().on_edge(Edge::Top);

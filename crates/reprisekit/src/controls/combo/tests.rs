@@ -72,7 +72,7 @@ fn a_list_sized_to_its_rows_drops_whole_with_an_added_row() {
     c.select_value("Gone");
     assert!(c.toggle());
     let l = layout(&c, field, &cm);
-    assert_eq!((l.list.height, l.scrollbar), (2 * l.row_h + 2, None), "both rows and no scrollbar");
+    assert_eq!((l.list.height, l.scrollbar), (2 * l.row_h + 2, None));
     c.select_value("Installed");
     c.select_value("Gone");
     assert_eq!((c.items.len(), c.rows), (2, 2), "the row is added once");
@@ -163,7 +163,7 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
     assert_eq!(p.reveal(row).map(|r| r.row), Some(20));
     assert!(c.reveal(20));
     assert_eq!(c.top, 13, "row 20 is the last row shown");
-    assert_eq!(c.open, Some(0), "the highlight stays");
+    assert_eq!(c.open, Some(0));
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn a_greyed_row_is_skipped_refused_and_drawn_grey() {
     assert_eq!(c.selected, 2);
     assert!(c.toggle());
     assert!(!c.pick(1));
-    assert_eq!((c.open, c.selected), (Some(2), 2), "the list stays open");
+    assert_eq!((c.open, c.selected), (Some(2), 2));
 
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
@@ -469,7 +469,7 @@ fn an_editable_field_takes_a_drag_and_its_drop_button_does_not() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let (mut c, lay) = run_box("foot");
-    assert!(!c.drag_over(&lay, lay.drop.x + 2, 10), "the drop button takes nothing");
+    assert!(!c.drag_over(&lay, lay.drop.x + 2, 10));
     assert!(c.drop_x.is_none());
     let x = lay.text.x + text.measure("fo", false, px);
     assert!(c.drag_over(&lay, x, 10));
@@ -752,7 +752,7 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
 fn a_refill_keeps_the_pick_the_open_lists_highlight_and_its_first_row_on_their_values() {
     let mut c = Combo::new(&["Default"], 0, 8);
     c.select_value("Theme 05");
-    assert_eq!(c.added_at, Some(1), "the kept value shows as an added row");
+    assert_eq!(c.added_at, Some(1));
     assert!(c.toggle());
     let rows: Vec<String> = std::iter::once("Default".to_string())
         .chain((0..20).map(|i| format!("Theme {i:02}")))
@@ -894,12 +894,12 @@ fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses
     let mut c = completing();
     assert!(c.completing());
     let lay = completion_layout(&c, field, None, &cm).expect("the list shows");
-    assert_eq!(lay.list.y, field.bottom(), "the list starts under the field");
+    assert_eq!(lay.list.y, field.bottom());
     let (x, y) = (field.x + 10, field.bottom() + 1 + cm.combo_row / 2);
     assert_eq!(completion_hit(&c, &lay, x, y), Some(Some(0)));
     assert_eq!(completion_hit(&c, &lay, x, field.y + 2), None, "the field");
     assert!(c.completion_key(&Key::Down), "Down lights the first row");
-    assert!(c.completion_key(&Key::Enter), "Enter takes it");
+    assert!(c.completion_key(&Key::Enter));
     assert_eq!(c.text(), "~/Desktop/");
 
     let mut c = completing();

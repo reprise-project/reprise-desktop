@@ -524,7 +524,7 @@ mod tests {
             assert_eq!(size(&slot_light(button, 1)), (button, 2 * LIGHT_ROWS, 2), "{h} px light");
             assert_eq!(size(&show_desktop(&s, h, 1)), (STRIP_WIDTH, 2 * h, 2), "{h} px strip");
         }
-        assert_eq!(size(&pager_light(1)), (23, PAGER_LIGHT_ROWS + 1, 1), "pager light");
+        assert_eq!(size(&pager_light(1)), (23, PAGER_LIGHT_ROWS + 1, 1));
         // The top lines stay fixed at another height; the glass under them stretches.
         assert_eq!(taskbar(&s, 40, 1).sizing, Insets::new(LEFT, 2, 0, 0));
     }
@@ -545,7 +545,7 @@ mod tests {
         }
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
         let scaled = theme.look.style().unwrap();
-        assert_eq!(scaled.part(Part::Taskbar).unwrap().scale, 2, "a scaled theme's");
+        assert_eq!(scaled.part(Part::Taskbar).unwrap().scale, 2);
     }
 
     #[test]

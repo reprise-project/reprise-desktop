@@ -46,7 +46,7 @@ fn a_narrow_client_wraps_the_tabs_to_its_width() {
     s.fit((361, 424));
     assert_eq!(s.fit_tabs(&text, px), 18);
     assert_eq!(s.fit_tabs(&text, px), 0, "idempotent");
-    assert_eq!(s.client(), (361, 424), "the client keeps its size");
+    assert_eq!(s.client(), (361, 424));
     let l = s.layout(&text, px);
     assert!(l.tabs.iter().all(|t| t.right() <= 361 - MARGIN), "every tab shows: {:?}", l.tabs);
     assert_eq!(l.page.y, 46, "the page starts under the second row");
@@ -314,7 +314,7 @@ fn a_paste_lands_on_the_page_its_paste_key_was_pressed_on_after_the_tab_turns() 
     assert_eq!(s.paste("late"), Event::Page(0, form::Event::Changed("field")));
     assert_eq!(s.pages[0].edit_text("field"), "late");
     assert_eq!(s.pages[1].edit_text("field"), "");
-    assert_eq!(s.tabs.open, 1, "the paste turns no tab");
+    assert_eq!(s.tabs.open, 1);
 }
 
 #[test]

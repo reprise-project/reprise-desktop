@@ -584,7 +584,7 @@ mod tests {
     fn the_selection_box_glides_from_the_cell_it_left_to_the_selected_one() {
         let t = Instant::now();
         let g = Glide::start(None, A, 'a', t);
-        assert_eq!(g.rect(B, 1, t), A, "starts on the cell it left");
+        assert_eq!(g.rect(B, 1, t), A);
         assert_eq!(
             g.rect(B, 1, ms(t, 40)),
             Rect::new(32, 0, 43, 43),

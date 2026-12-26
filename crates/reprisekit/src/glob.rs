@@ -131,7 +131,7 @@ mod tests {
     fn a_star_or_question_mark_makes_a_search_a_glob_over_the_whole_name() {
         let m = name_matches;
         assert!(m("*.txt", "Notes.TXT"));
-        assert!(!m("*.txt", "notes.txt.bak"), "a glob matches the whole name");
+        assert!(!m("*.txt", "notes.txt.bak"));
         assert!(m(".txt", "notes.txt.bak"), "plain text is a substring");
         assert!(m("note?.txt", "note2.txt"));
         assert!(!m("note?.txt", "note10.txt"));

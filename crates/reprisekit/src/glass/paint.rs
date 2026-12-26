@@ -561,7 +561,7 @@ mod tests {
         let (a, b) = (words(&[(30, 120)]), words(&[(30, 90)]));
         let first = get(&mut cache, &mask(&a, true));
         let again = get(&mut cache, &mask(&a, true));
-        assert!(Arc::ptr_eq(&first, &again), "the same title gets the kept glow");
+        assert!(Arc::ptr_eq(&first, &again));
         get(&mut cache, &mask(&a, false));
         get(&mut cache, &mask(&b, true));
         let maximized = GlowMask { rows: (0, 20), ..mask(&a, true) };

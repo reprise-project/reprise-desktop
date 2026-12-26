@@ -112,7 +112,7 @@ fn with_nothing_folded_the_lead_arrow_is_the_fields_blank() {
     let (x, y) = mid(l.overflow);
     assert_eq!(hit(&b, &l, x, y), Hit::Empty);
     b.hover(hit(&b, &l, x, y));
-    assert_eq!(b.hot, None, "nothing lights");
+    assert_eq!(b.hot, None);
     let ev = b.press(hit(&b, &l, x, y), Click::single(x, y), false, &l, &stub(), PX);
     assert_eq!(ev, Event::Redraw, "a press starts the edit, as on the blank");
     assert!(b.editing());
@@ -120,7 +120,7 @@ fn with_nothing_folded_the_lead_arrow_is_the_fields_blank() {
     let mut t = Tree::window("Explorer", (420, 30));
     b.cancel_edit();
     access(&b, &l, &stub(), PX, &mut t, access::ROOT);
-    assert!(t.find(Role::Button, "Earlier Locations").is_none(), "no button for it");
+    assert!(t.find(Role::Button, "Earlier Locations").is_none());
 }
 
 #[test]

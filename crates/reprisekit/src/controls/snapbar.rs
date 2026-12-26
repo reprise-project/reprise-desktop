@@ -268,7 +268,7 @@ mod tests {
         let mid = b.rect(t1).y;
         assert_eq!(mid, -80);
         b.motion(900, 5, t1);
-        assert_eq!(b.rect(t1).y, mid, "no jump");
+        assert_eq!(b.rect(t1).y, mid);
         assert!(b.rect(t1 + Duration::from_millis(100)).y > mid);
         assert!(!b.settled(t1 + Duration::from_millis(199)));
         assert_eq!(b.rect(t1 + Duration::from_millis(200)).y, 24);

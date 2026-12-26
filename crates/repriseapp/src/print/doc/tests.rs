@@ -229,7 +229,7 @@ fn laying_out_a_large_picture_shrinks_it_and_lets_the_full_one_go() {
     let Doc::Picture { picture, .. } = &laid.doc else {
         panic!("a picture");
     };
-    assert!(Arc::ptr_eq(picture, &small), "a small picture is kept as it is");
+    assert!(Arc::ptr_eq(picture, &small));
 }
 
 #[test]
@@ -452,7 +452,7 @@ fn a_long_job_is_copied_in_batches_and_every_page_keeps_its_form() {
     let (copy, asked) = copier(|_| false);
     let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
     assert_eq!(*asked.lock().unwrap(), [(0, 3), (50, 53), (100, 103)]);
-    assert_eq!(copies.len(), 120, "every page copied");
+    assert_eq!(copies.len(), 120);
     assert!((copies.iter()).all(|(&i, f)| f.id == 3 + i as usize));
 }
 

@@ -234,10 +234,10 @@ mod tests {
     fn a_drag_moves_only_the_sides_its_handle_holds_and_keeps_them_in_range() {
         let mut d = Drag::new(Handle::Right, (45, 13), (40, 20));
         assert!(d.motion((55, 30), (1, 1), 100));
-        assert_eq!(d.size, (50, 20), "the right handle keeps the height");
+        assert_eq!(d.size, (50, 20));
         let mut d = Drag::new(Handle::Bottom, (23, 25), (40, 20));
         d.motion((0, 20), (1, 1), 100);
-        assert_eq!(d.size, (40, 15), "the bottom handle keeps the width");
+        assert_eq!(d.size, (40, 15));
         let mut d = Drag::new(Handle::Corner, (45, 25), (40, 20));
         d.motion((45 + 9, 25 - 7), (4, 1), 100);
         assert_eq!(d.size, (42, 18), "a sheet px per 4 window px, rounded");

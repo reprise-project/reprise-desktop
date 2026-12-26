@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn a_drag_is_own_only_with_this_drag_s_mark_and_never_when_marked_sandboxed() {
         let mark = drag_mark().unwrap();
-        assert_ne!(drag_mark().unwrap(), mark, "each drag has its own mark");
+        assert_ne!(drag_mark().unwrap(), mark);
         let own = mimes(&[URI_LIST, &mark]);
         assert!(own_drag(&own, Some(&mark)));
         assert!(!own_drag(&mimes(&[URI_LIST]), Some(&mark)), "another drag");
@@ -663,7 +663,7 @@ mod tests {
             assert_eq!(held(&[&doc, &key], app), None, "{kind:?}: one path outside");
         }
         let text = Dropped::Text("file:///home/u/.ssh/id_ed25519".into());
-        assert_eq!(held_drop(&root, text.clone(), app), Some(text), "text is text");
+        assert_eq!(held_drop(&root, text.clone(), app), Some(text));
     }
 
     #[test]
@@ -738,7 +738,7 @@ mod tests {
         staged.send(fd, Arc::from(&b"file:///a"[..]), true);
         staged.done(true);
         assert_eq!(read(before), b"file:///a", "a read before the drop waits");
-        assert_eq!(read(again), b"file:///a", "and so does a second");
+        assert_eq!(read(again), b"file:///a");
         let (after, fd) = pipe();
         staged.send(fd, Arc::from(&b"file:///a"[..]), true);
         assert_eq!(read(after), b"file:///a", "one after they are out gets them at once");

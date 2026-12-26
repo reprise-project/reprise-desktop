@@ -1102,11 +1102,7 @@ pub(crate) mod tests {
         assert_eq!(p.mode(), Mode::Programs);
         assert_eq!(p.paste("x"), Event::QueryChanged);
         assert_eq!((p.mode(), p.query()), (Mode::Search, "x"));
-        assert_eq!(
-            p.press(Spot::Clear, Button::Left),
-            Event::QueryChanged,
-            "the clear button empties the field"
-        );
+        assert_eq!(p.press(Spot::Clear, Button::Left), Event::QueryChanged);
         assert_eq!((p.mode(), p.query()), (Mode::Programs, ""));
     }
 
@@ -1704,7 +1700,7 @@ pub(crate) mod tests {
         assert_eq!(p.mode(), Mode::Home, "typing never searches");
         assert_eq!(p.query(), "");
         assert!(p.takes_letter('N') && p.takes_letter('f'));
-        assert!(!p.takes_letter('q'), "Q is no row's letter");
+        assert!(!p.takes_letter('q'));
     }
 
     #[test]

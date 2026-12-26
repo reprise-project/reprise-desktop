@@ -859,7 +859,7 @@ mod tests {
         let actl = [0, 0, 0, 2, 0, 0, 0, 0];
         let apng = png_chunks(65535, 65535, &[(b"acTL", &actl)]);
         assert!(frames(&apng, Budget::THUMBNAIL).is_none());
-        assert!(animated(&gif) && animated(&apng), "both still read as animated");
+        assert!(animated(&gif) && animated(&apng));
         let one = png_chunks(1, 1, &[(b"acTL", &[0, 0, 0, 1, 0, 0, 0, 0])]);
         assert!(!animated(&one), "an APNG of one frame");
     }

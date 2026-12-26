@@ -531,7 +531,7 @@ mod tests {
         let says = |n: &reprisekit::access::accesskit::Node| {
             n.label() == Some("Replace?") || n.value() == Some("Replace?")
         };
-        assert!(tree.nodes().any(|(_, n)| says(n)), "the box's text is in its tree");
+        assert!(tree.nodes().any(|(_, n)| says(n)));
     }
 
     #[test]
@@ -600,9 +600,9 @@ mod tests {
         crate::keys::take_tip_waits();
         assert_eq!(b.event(&on, &text, &theme), Outcome::None);
         assert!(crate::keys::take_tip_waits(), "the window keeps taking blinks");
-        assert_eq!(blink(&mut b), Outcome::Redraw, "the cut label's tip comes up");
-        assert_eq!(draw(&b, 150).as_deref(), Some(LONG), "the next draw reports the whole text");
-        assert_eq!(b.event(&leave, &text, &theme), Outcome::Redraw, "leaving takes it down");
+        assert_eq!(blink(&mut b), Outcome::Redraw);
+        assert_eq!(draw(&b, 150).as_deref(), Some(LONG));
+        assert_eq!(b.event(&leave, &text, &theme), Outcome::Redraw);
     }
 
     fn short() -> Fields {
@@ -865,11 +865,7 @@ mod tests {
         assert_eq!(b.event(&Event::Pointer(release), &text, &theme), Outcome::Redraw);
         let (press, release) = on_button(&b, 0, &text);
         b.event(&press, &text, &theme);
-        assert_eq!(
-            b.event(&release, &text, &theme),
-            Outcome::Closed(Some(0)),
-            "the box still answers"
-        );
+        assert_eq!(b.event(&release, &text, &theme), Outcome::Closed(Some(0)));
     }
 
     #[test]

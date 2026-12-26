@@ -437,7 +437,7 @@ mod tests {
             own: false,
         };
         let (r, _) = event(&mut f, &mut h, &mut l, &second, &t, PX).unwrap();
-        assert!(r.drag_accept.flatten().is_some(), "the second field takes the drag");
+        assert!(r.drag_accept.flatten().is_some());
         let data = Event::DragDrop {
             x: 0,
             y: 0,
@@ -520,7 +520,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(field(&f).text(), "/usr/bin/foot '/tmp/my notes.txt'");
-        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)), "an asked drop is a copy");
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
     }
 
     #[test]

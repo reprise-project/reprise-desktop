@@ -536,11 +536,11 @@ mod tests {
         let themes = tempfile::tempdir().expect("tempdir");
         let mut ctx = ctx_with_drive_icon(themes.path(), 100);
         let mut d = Unlock::open("sdc".into(), "VAULT", &mut ctx);
-        assert_eq!(icon_size(&d), Some((32, 32)), "32 px at 100%");
+        assert_eq!(icon_size(&d), Some((32, 32)));
 
         ctx.text_size = 200;
         d.input(Event::Resized, &mut ctx);
-        assert_eq!(icon_size(&d), Some((64, 64)), "64 px once the text doubles");
+        assert_eq!(icon_size(&d), Some((64, 64)));
 
         let fresh = Unlock::open("sdc".into(), "VAULT", &mut ctx);
         assert_eq!(icon_size(&fresh), Some((64, 64)), "64 px when opened at 200%");
@@ -760,11 +760,7 @@ mod tests {
             "two that differ are not handed over"
         );
         assert_eq!(d.status(), "They differ.");
-        assert_eq!(
-            (d.passphrase(), d.form.edit_text("confirm")),
-            ("", ""),
-            "both fields are wiped"
-        );
+        assert_eq!((d.passphrase(), d.form.edit_text("confirm")), ("", ""));
         assert_eq!(d.form.focus(), d.form.index_of("passphrase"));
         typed(&mut d, "hunter2");
         focus_on(&mut d, "confirm");

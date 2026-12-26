@@ -79,7 +79,7 @@ fn relisting_the_shown_folder_adds_no_back_step() {
     d.set_listing(folder(1, None, vec![]));
     d.set_listing(folder(2, Some(1), vec![]));
     d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
-    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(1)), "Back goes to folder 1");
+    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(1)));
     assert!(matches!(d.nav(Nav::Back), Event::None), "one Back step only");
 }
 

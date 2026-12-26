@@ -465,7 +465,7 @@ fn an_open_run_never_pushes_the_shown_cells_off_a_column() {
 fn revealed_counts_the_whole_cells_inside_the_run() {
     let s = TaskbarShape::CLASSIC;
     assert_eq!(revealed(&s, 3, -5), 0, "a negative run shows none");
-    assert_eq!(revealed(&s, 3, 19), 0, "a cell shows once it is whole");
+    assert_eq!(revealed(&s, 3, 19), 0);
     assert_eq!(revealed(&s, 3, 20), 1);
     assert_eq!(revealed(&s, 3, 59), 2);
     assert_eq!(revealed(&s, 3, 60), 3);
@@ -494,7 +494,7 @@ fn a_one_grey_tray_icon_at_any_coverage_takes_the_ink_and_a_coloured_one_keeps_i
     assert_eq!(got[0], ink.argb(), "a covered pixel is the ink");
     assert_eq!(got[1], 0xFF47_4F57, "a half-covered one is the ink half over the bar");
     let coloured = tray_icon(&[0xFFFF_FFFF, 0xFFC8_2828]);
-    assert_eq!(drawn(&coloured), coloured.pixels, "a colour icon is drawn as it is");
+    assert_eq!(drawn(&coloured), coloured.pixels);
     let two_greys = tray_icon(&[0xFFFF_FFFF, 0xFF00_0000]);
     assert_eq!(drawn(&two_greys), two_greys.pixels, "two greys are a picture");
 }

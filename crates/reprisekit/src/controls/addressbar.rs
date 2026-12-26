@@ -688,7 +688,7 @@ mod tests {
         assert!(ab.press_outside(Hit::Combo(combo::Hit::Field)));
         assert_eq!(ab.combo.open, None, "a press in the field closes the list");
         ab.combo.toggle();
-        assert!(ab.press_outside(Hit::Go), "a press on Go closes the list");
+        assert!(ab.press_outside(Hit::Go));
     }
 
     /// The field holds `~/D` and three completions.
@@ -736,7 +736,7 @@ mod tests {
         let hot = |ab: &AddressBar| ab.combo.complete.as_ref().and_then(|pc| pc.list.hot());
         let mut ab = completing();
         assert!(ab.hover(Hit::Completion(1)));
-        assert!(ab.hover(Hit::Nothing), "the pointer's highlight goes out");
+        assert!(ab.hover(Hit::Nothing));
         assert_eq!(hot(&ab), None);
         assert!(!ab.hover(Hit::Go));
 

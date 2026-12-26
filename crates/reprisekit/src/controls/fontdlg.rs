@@ -487,7 +487,7 @@ mod tests {
         };
         let regular = span(&drawn(&classic, &tahoma(Style::Regular, 24), 1));
         let bold = span(&drawn(&classic, &tahoma(Style::Bold, 24), 1));
-        assert!(regular > 0, "the sample is drawn");
+        assert!(regular > 0);
         assert!(bold > regular, "{bold} > {regular}");
     }
 

@@ -398,7 +398,7 @@ mod tests {
         q.raise("raised meanwhile");
         q.restore(b);
         assert_eq!(names(&q), ["picker", "waiting", "raised meanwhile"]);
-        assert_eq!(q.turn(), turn, "the picker keeps its window");
+        assert_eq!(q.turn(), turn);
     }
 
     #[test]
@@ -409,7 +409,7 @@ mod tests {
         q.raise("c");
         let first = q.turn();
         q.close();
-        assert_ne!(q.turn(), first, "after close");
+        assert_ne!(q.turn(), first);
         let second = q.turn();
         q.withdraw(|b| *b == "b");
         assert_ne!(q.turn(), second, "after a withdraw of the box up");

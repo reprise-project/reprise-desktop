@@ -524,7 +524,7 @@ mod tests {
         }
         assert_eq!(asked.get(), 1, "a char the named face lacks is a miss");
         assert_eq!(c.pick('一', false, has, find, open), Some(&"中一"));
-        assert_eq!(opened.get(), 1, "face 1 opened once");
+        assert_eq!(opened.get(), 1);
     }
 
     #[test]

@@ -635,10 +635,10 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     assert!(field.contains(spot.caret.x, spot.caret.y));
     let underline = (field.y..field.bottom())
         .any(|y| (field.x + 3 + ok..field.x + 3 + all).all(|x| c.get(x, y) == ink));
-    assert!(underline, "the preedit is underlined");
+    assert!(underline);
 
     let mut idle = draw(Caret::Unfocused);
-    assert_eq!(idle.take_spot(), None, "an unfocused field reports nothing");
+    assert_eq!(idle.take_spot(), None);
     let plain = draw_notify_balloon(
         &theme,
         &t,
@@ -649,7 +649,7 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
         None,
         Some((&typed, Caret::Unfocused, None)),
     );
-    assert!(idle.pixels == plain.pixels, "and draws no preedit");
+    assert!(idle.pixels == plain.pixels);
 
     let empty = ReplyField::default();
     let first = draw_notify_balloon(
@@ -967,7 +967,7 @@ fn a_title_past_its_line_cap_ends_its_last_line_in_dots() {
     assert!(lay.title[NOTIFY_TITLE_LINES - 1].ends_with("..."));
     let empty = notify_layout(&theme, &t, "", "Body", &[], &[], None, false);
     let done = notify_layout(&theme, &t, "Done", "Body", &[], &[], None, false);
-    assert_eq!(empty.parts.body.y, done.parts.body.y, "an empty title keeps its line");
+    assert_eq!(empty.parts.body.y, done.parts.body.y);
 }
 
 #[test]

@@ -294,7 +294,7 @@ mod tests {
         s.hold_passes(0);
         assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN Ctrl+O"]);
         s.key(MAIN, key('a', false));
-        assert_eq!(s.handled().last(), Some(&"MAIN a"), "input goes straight on");
+        assert_eq!(s.handled().last(), Some(&"MAIN a"));
         s.answer(0, "late");
         assert_eq!(
             s.handled(),
@@ -338,7 +338,7 @@ mod tests {
         let b = w.begin(BOX);
         assert!(w.hold(MAIN, Event::Key(key('x', false))).is_none());
         w.land(b, Some(Event::Pasted("b".into())));
-        assert_eq!(w.pop(), None, "b waits for a");
+        assert_eq!(w.pop(), None);
         w.land(a, Some(Event::Pasted("a".into())));
         let replayed: Vec<_> = std::iter::from_fn(|| w.pop()).collect();
         assert_eq!(
@@ -398,7 +398,7 @@ mod tests {
         s.go_on();
         assert_eq!(s.handled(), ["BOX Ctrl+V", "MAIN a"]);
         s.answer(0, "late");
-        assert_eq!(s.handled(), ["BOX Ctrl+V", "MAIN a"], "the paste is not delivered");
+        assert_eq!(s.handled(), ["BOX Ctrl+V", "MAIN a"]);
     }
 
     fn enter() -> KeyInput {

@@ -189,7 +189,7 @@ fn home_and_end_go_to_the_first_and_last_page_and_end_again_to_its_bottom() {
     pv.key(keysym::RIGHT, false, &lay);
     assert!(pv.view.top > 0 && pv.view.left > 0, "a page at its printed size pans");
     pv.key(keysym::END, false, &lay);
-    assert_eq!(at(&pv), (2, 0, 0), "End goes to the last page");
+    assert_eq!(at(&pv), (2, 0, 0));
     pv.key(keysym::RIGHT, false, &lay);
     pv.key(keysym::END, false, &lay);
     assert_eq!((pv.page, pv.view.left), (2, 0));

@@ -669,7 +669,7 @@ mod tests {
             (2 * (H - 4 * PROGRAM_H), 6),
             "at 200% four rows come off a 700 px room"
         );
-        assert_eq!(l.rect(Spot::Picture).unwrap().y, -OVERHANG, "the picture keeps its overhang");
+        assert_eq!(l.rect(Spot::Picture).unwrap().y, -OVERHANG);
 
         p.room = Some((1024, 10));
         assert_eq!(programs_shown(&p), 1, "one row always stays");
@@ -1027,8 +1027,8 @@ mod tests {
             l.rules
         );
         assert_eq!(l.rect(Spot::SeeMore).map(|r| r.width), Some(246));
-        assert!(l.rect(Spot::Place(3)).is_some(), "the places stay");
-        assert!(l.rect(Spot::Picture).is_some(), "the picture stays");
+        assert!(l.rect(Spot::Place(3)).is_some());
+        assert!(l.rect(Spot::Picture).is_some());
     }
 
     #[test]

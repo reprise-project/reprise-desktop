@@ -213,7 +213,7 @@ fn change_icon_drop_keeps_a_shown_pick_in_view_at_grown_text() {
     let grown = f.rect(CHANGE_ICON_LIST).unwrap();
     let lay =
         icon_list_layout(iconlist::Flow::Columns, false, grown, &ControlMetrics::CLASSIC.grown(u));
-    assert_eq!(lay.cols, 14, "the grown list shows 14 columns");
+    assert_eq!(lay.cols, 14);
     change_icon_list_mut(&mut f).unwrap().left = 5;
     let l = change_icon_list_mut(&mut f).unwrap().clone();
     assert!(l.cell_rect(&lay, l.selected.unwrap()).is_some(), "shown before the drop");

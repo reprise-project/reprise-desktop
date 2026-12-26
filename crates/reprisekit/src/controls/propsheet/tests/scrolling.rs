@@ -75,7 +75,7 @@ fn a_short_client_keeps_its_buttons_and_scrolls_the_page() {
     let bar = l.bar.expect("a page that shows in part has a scrollbar");
     assert_eq!(bar.right(), l.page.right() - PAGE_EDGE);
     let low = s.open().rect("low").unwrap();
-    assert!(low.y > l.page.bottom(), "Low starts below the page's end");
+    assert!(low.y > l.page.bottom());
     assert!(
         s.hit(low.x + 4, low.y + low.height / 2, &text, px).is_none(),
         "Low takes no pointer over the buttons' row"
@@ -131,7 +131,7 @@ fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
     assert_eq!(note.height, 3 * LINE_H, "the note takes its third line");
     assert_eq!(s.open().rect("low").unwrap().y, 373 + LINE_H);
     assert_eq!(s.open().rect(OK).unwrap(), s.layout(&text, px).ok);
-    assert!(s.layout(&text, px).bar.is_some(), "the page scrolls");
+    assert!(s.layout(&text, px).bar.is_some());
     assert_eq!(s.page_span().1 - s.page_span().0, LINE_H + HANG);
     assert_eq!(s.wheel(None, 100), Event::Redraw);
     assert_eq!(s.page_offset().1, -LINE_H - HANG, "through the pushed line");
@@ -265,7 +265,7 @@ fn a_narrow_client_keeps_its_buttons_and_scrolls_the_page_sideways() {
     let mut c = Canvas::new(u.len(300) as u32, u.len(424) as u32);
     draw(&mut c, &text, &p, &s, px);
     let right = s.open().rect("right").unwrap();
-    assert!(right.right() > hbar.right(), "Right reaches past the page's edge");
+    assert!(right.right() > hbar.right());
 
     let arrow = s.hit(hbar.right() - 3, hbar.y + 2, &text, px);
     assert_eq!(arrow, Some(Hit::PageHBar(BarHit::Forward)));

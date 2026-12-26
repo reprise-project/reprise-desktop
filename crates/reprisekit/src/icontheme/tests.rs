@@ -58,7 +58,7 @@ fn lookups_probe_cached_listings() {
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     assert!(t.lookup("absent", 16, 1).is_none());
     let listed = || t.listings.iter().filter(|l| l.get().is_some()).count();
-    assert_eq!(listed(), t.dirs.len() + t.roots.len(), "every dir and root");
+    assert_eq!(listed(), t.dirs.len() + t.roots.len());
     assert_eq!(t.lookup("present", 16, 1), Some(root.join("test/16x16/apps/present.png")));
     fs::write(root.join("test/16x16/apps/late.png"), b"").unwrap();
     assert!(t.lookup("late", 16, 1).is_none(), "listed before it existed");
@@ -1139,7 +1139,7 @@ fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
             assert!(c.pixels == crate::art::standin::draw(&[name], px, 2).pixels, "{name} at {px}");
         }
     }
-    assert!(!icons.waits(), "nothing to wait for");
+    assert!(!icons.waits());
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1160,7 +1160,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     assert_eq!(held.clone().map(|c| c.map(|c| c.width)), [Some(16), Some(32), Some(48), Some(94)]);
     assert!(icons.waits());
     assert!(cache.cache.is_empty(), "nothing decoded");
-    assert_eq!(icons.landed(&mut cache), (Vec::new(), Vec::new()), "nothing landed yet");
+    assert_eq!(icons.landed(&mut cache), (Vec::new(), Vec::new()));
 
     let theme = cache.theme();
     let art: Vec<_> = (cache.take_wanted().into_iter())
@@ -2285,8 +2285,8 @@ fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
     let short = Duration::from_millis(50);
     let first = IconTheme::load_at("t", &roots, &reads, short, named_home);
     assert!(first.lookup("sys", 16, 1).is_some(), "the system root is read");
-    assert!(first.lookup("mine", 16, 1).is_none(), "home is left out");
-    assert!(first.watch_dirs().iter().all(|d| !d.starts_with(&home)), "home is not watched");
+    assert!(first.lookup("mine", 16, 1).is_none());
+    assert!(first.watch_dirs().iter().all(|d| !d.starts_with(&home)));
     let start = std::time::Instant::now();
     let long = Duration::from_secs(30);
     let second = IconTheme::load_at("t", &roots, &reads, long, named_home);

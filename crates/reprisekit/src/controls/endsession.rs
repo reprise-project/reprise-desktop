@@ -462,11 +462,7 @@ mod tests {
         assert_eq!(form.focus().map(|i| form.items[i].id), Some(LIST));
         let mut form = form;
         form.focus_id(END_NOW);
-        assert_eq!(
-            form.key(crate::controls::form::Key::Space),
-            Event::None,
-            "nor does Space on End Now"
-        );
+        assert_eq!(form.key(crate::controls::form::Key::Space), Event::None);
         let calm = super::form(&fields(), &text, px, TextUnits::ONE);
         assert!(!critical(&calm), "Cancel stays for any other end");
     }
@@ -543,7 +539,7 @@ mod tests {
         if let Some(list) = f.list_mut(LIST) {
             list.selected = Some(1);
         }
-        assert!(set_rows(&mut f, &fields().rows) == Refill::Same, "the same rows change nothing");
+        assert!(set_rows(&mut f, &fields().rows) == Refill::Same);
         let fewer = [row("Text Editor", "There are unsaved documents")];
         assert_eq!(set_rows(&mut f, &fewer), Refill::Changed);
         assert_eq!(

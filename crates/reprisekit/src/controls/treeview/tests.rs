@@ -21,13 +21,13 @@ fn visible_rows_are_shared_until_the_shape_changes() {
     let mut tv = tree();
     let a = tv.visible();
     let b = tv.visible();
-    assert!(Rc::ptr_eq(&a, &b), "the same rows twice");
+    assert!(Rc::ptr_eq(&a, &b));
     tv.roots[0].children[1].expanded = false;
     let c = tv.visible();
     assert!(!Rc::ptr_eq(&a, &c), "a collapse through the field rebuilds");
     assert!(c.len() < a.len());
     tv.roots[0].children.push(Node { label: "New".into(), ..Node::default() });
-    assert!(tv.visible().len() == c.len() + 1, "a new sibling rebuilds");
+    assert!(tv.visible().len() == c.len() + 1);
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn visible_rebuilds_rows_left_from_another_shape() {
     let stale = other.visible();
     assert_eq!(stale.len(), want.len());
     *tv.rows.borrow_mut() = Some(stale);
-    assert_eq!(*tv.visible(), want, "the rows of the tree as it stands");
+    assert_eq!(*tv.visible(), want);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn collapsing_a_grandparent_selects_it() {
     let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     tv.selected = Some(vec![0, 1, 1, 0]);
     let t = tv.toggle(2, &lay);
-    assert_eq!(t, Toggled { fill: None, picked: true }, "the pick moved");
+    assert_eq!(t, Toggled { fill: None, picked: true });
     assert_eq!(tv.selected, Some(vec![0, 1]), "Local Disk, the closed row");
     tv.step(1, &lay);
     assert_eq!(tv.selected, Some(vec![0, 2]), "Recycle Bin, the row after it");
@@ -534,13 +534,13 @@ fn a_click_opens_the_row_and_closes_the_old_branch() {
     let i = row(&tv, &[0, 2]);
     assert_eq!(tv.click_row(i, &lay), None);
     assert_eq!(tv.selected, Some(vec![0, 2]));
-    assert!(!open(&tv, &[0, 0]), "the old branch closed");
+    assert!(!open(&tv, &[0, 0]));
 
     let mut classic = tree();
     classic.selected = Some(vec![0, 1]);
     assert_eq!(classic.click_row(1, &lay), None);
     assert_eq!(classic.selected, Some(vec![0, 0]));
-    assert!(!open(&classic, &[0, 0]), "a Classic row does not open");
+    assert!(!open(&classic, &[0, 0]));
     assert!(open(&classic, &[0, 1]), "nor the old one close");
 }
 
@@ -998,7 +998,7 @@ fn reveal_scrolls_a_box_scrolled_out_sideways_back_in() {
     tv.hscroll(10_000, &lay);
     assert!(tv.left_in(&lay) > 0);
     let y = lay.body.y + 2 * lay.row_h + lay.row_h / 2;
-    assert!(tv.reveal(2, &lay), "the box comes back in");
+    assert!(tv.reveal(2, &lay));
     let e = tv.expander(&lay, &tv.visible(), 2).unwrap();
     assert!(e.x >= lay.body.x && e.right() <= lay.body.right());
     assert_eq!(tv.hit(&lay, e.x + e.width / 2, y), Hit::Expander(2));
@@ -1101,7 +1101,7 @@ fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
 
     tv.hscroll(-deepest, &lay);
     tv.follow(&lay);
-    assert_eq!(tv.left_in(&lay), 0, "the same selection keeps the scroll");
+    assert_eq!(tv.left_in(&lay), 0);
 
     tv.selected = Some(vec![0; 20]);
     tv.follow(&lay);

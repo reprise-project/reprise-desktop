@@ -223,7 +223,7 @@ fn a_renamed_entry_measures_only_its_name() {
     assert_eq!(*longer, layout_with(&sv, r, &cm, &name_widths(&sv, &text, px)));
     let label = label_rect(&sv, &longer, 1, &text, px);
     let whole = text.measure(&sv.entries[1].name, false, px);
-    assert_eq!(label.width, whole, "the name reads whole");
+    assert_eq!(label.width, whole);
 }
 
 #[test]
@@ -974,8 +974,8 @@ fn list_mode_scrolls_to_its_last_column_and_no_further() {
     let hb = lay.hscroll.expect("60 names overrun 300 px");
     drag_hthumb(&mut sv, hb.right(), 2, &lay);
     let lay = layout(&sv, r, &cm);
-    assert_eq!(lay.cells[59].right(), lay.body.right(), "the last column ends there");
-    assert!(!hstep(&mut sv, 1, &lay), "and no further");
+    assert_eq!(lay.cells[59].right(), lay.body.right());
+    assert!(!hstep(&mut sv, 1, &lay));
 
     let far = sv.left;
     let wide = layout(&sv, Rect::new(0, 0, 1000, 100), &cm);
@@ -1006,7 +1006,7 @@ fn the_wheel_steps_list_mode_a_column_a_notch() {
     assert!(!wheel(&mut sv, -1, &lay));
     assert!(wheel(&mut sv, -1, &lay));
     assert_eq!(sv.left, 2 * COL_W);
-    assert_eq!(sv.top, 0, "nothing scrolls down");
+    assert_eq!(sv.top, 0);
 }
 
 #[test]
@@ -1057,7 +1057,7 @@ fn a_sideways_scroll_steps_list_a_column_a_notch_and_details_by_column_px() {
     let r = Rect::new(0, 0, 300, 100);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(scroll_across(&mut sv, WHEEL_ROWS, &lay));
-    assert_eq!(sv.left, COL_W, "a notch right is a column");
+    assert_eq!(sv.left, COL_W);
     sv.mode = Mode::Details;
     sv.left = 0;
     sv.columns[0].width = 400;
@@ -1531,7 +1531,7 @@ fn scrolling_moves_by_a_cell_and_ensure_visible_follows() {
     sv.top = 0;
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let last = sv.entries.len() - 1;
-    assert!(lay.cells[last].bottom() > lay.body.bottom(), "the last cell starts off screen");
+    assert!(lay.cells[last].bottom() > lay.body.bottom());
     ensure_visible(&mut sv, last, &lay);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[last].bottom() <= lay.body.bottom());
@@ -2101,7 +2101,7 @@ fn a_fitted_column_takes_its_widest_cell_and_never_less_than_its_title() {
     assert!(fit_column(&mut sv, 0, &text, &p, px, u), "Name grows");
     let rows = DetailsRows(&sv.entries, &sv.fields);
     let widest = listview::cells_width(&rows, 0, &text, px, u);
-    assert!(widest > 178, "the long name needs more than 178 px");
+    assert!(widest > 178);
     assert_eq!(sv.columns[0].width, widest);
 
     sv.entries = vec![entry("a")];
@@ -2235,9 +2235,9 @@ fn a_note_with_two_buttons_centres_them_in_a_row() {
         panic!("two buttons");
     };
     assert_eq!((a.y, b.y), (line.bottom() + 8, line.bottom() + 8));
-    assert_eq!(b.x, a.right() + 6, "6 px apart");
+    assert_eq!(b.x, a.right() + 6);
     let mid = lay.body.x + lay.body.width / 2;
-    assert!(((a.x + b.right()) / 2 - mid).abs() <= 1, "the row is centred");
+    assert!(((a.x + b.right()) / 2 - mid).abs() <= 1);
     let hit = |x: i32| on_note_button(&sv, &lay, &text, px, x, a.y + 2);
     assert_eq!((hit(a.x + 2), hit(b.x + 2), hit(a.right() + 3)), (Some(0), Some(1), None));
     let mut tree = Tree::window("", (400, 200));
@@ -2258,7 +2258,7 @@ fn a_note_too_narrow_for_its_row_stacks_the_buttons() {
         panic!("two buttons");
     };
     assert_eq!(a.y, line.bottom() + 8);
-    assert_eq!(b.y, a.bottom() + 6, "stacked 6 px apart");
+    assert_eq!(b.y, a.bottom() + 6);
     let area = cells_area(&sv, &lay);
     let mid = area.x + area.width / 2;
     for b in [a, b] {
@@ -2643,7 +2643,7 @@ fn page_keys_move_list_by_the_columns_that_fit() {
 
     let shift = Mods::SHIFT;
     page_through(&mut sv, r, Step::PageUp, shift);
-    assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first name");
+    assert_eq!(sv.selection.focus, Some(0));
     assert_eq!(sv.left, 0);
     assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
 }
@@ -2672,7 +2672,7 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     page_through(&mut sv, r, Step::PageDown, Mods::default());
     assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last row");
     page_through(&mut sv, r, Step::PageUp, shift);
-    assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first row");
+    assert_eq!(sv.selection.focus, Some(0));
     assert_eq!(sv.selection.set, (0..=59).collect());
     assert_eq!(sv.top, 0);
 }
@@ -2889,7 +2889,7 @@ fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
     let (a, b) = (lay.headers[0], lay.headers[1]);
     assert_eq!(a.y, lay.body.y, "the headings open the field");
     assert_eq!(a.height, listview::GROUP_H);
-    assert_eq!(lay.cells[0].y, a.bottom(), "rows start under the heading");
+    assert_eq!(lay.cells[0].y, a.bottom());
     let rows = (lay.cells.iter()).take_while(|c| c.x == lay.cells[0].x).count();
     assert!(rows < 7, "A wraps into a second column");
     assert_eq!(
@@ -2942,7 +2942,7 @@ fn grouped_list_scrolls_a_typed_entry_and_its_heading_in() {
     let (mut sv, r) = grouped_list();
     sv.entries[18].name = "zebra".into();
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    assert!(lay.hscroll.is_some(), "the columns overflow");
+    assert!(lay.hscroll.is_some());
     assert!(type_ahead(&mut sv, 'z'));
     assert_eq!(sv.selection.focus, Some(18));
     follow(&mut sv, &lay);

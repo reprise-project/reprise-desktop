@@ -196,7 +196,7 @@ mod tests {
             let cov = rounded(x, y, f64::from(w) * k, f64::from(h) * k, 5.0 * k);
             over(scale(premul(WHITE, 255), cov), premul(WHITE, 255))
         });
-        assert!(c.pixels.iter().all(|&p| p == 0xFFFF_FFFF), "only white");
+        assert!(c.pixels.iter().all(|&p| p == 0xFFFF_FFFF));
     }
 
     #[test]

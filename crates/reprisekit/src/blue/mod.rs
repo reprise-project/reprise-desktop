@@ -576,12 +576,8 @@ mod tests {
     #[test]
     fn the_start_label_asks_for_franklin_gothic_medium_then_trebuchet_ms() {
         let spec = start_text(Variant::Blue.into());
-        assert_eq!(
-            spec.family[..2],
-            ["Franklin Gothic Medium", "Trebuchet MS"],
-            "Franklin Gothic Medium first, Trebuchet MS as its fallback"
-        );
-        assert!(spec.bold && spec.italic, "the label asks for bold italic");
+        assert_eq!(spec.family[..2], ["Franklin Gothic Medium", "Trebuchet MS"]);
+        assert!(spec.bold && spec.italic);
     }
 
     #[test]

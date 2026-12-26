@@ -854,7 +854,7 @@ mod tests {
             }
         }
         let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
-        assert_eq!(distinct.len(), got.len(), "each state draws apart");
+        assert_eq!(distinct.len(), got.len());
         crate::pins::check("toolbar_more", &got);
     }
 
@@ -884,7 +884,7 @@ mod tests {
             }
         }
         let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
-        assert_eq!(distinct.len(), got.len(), "each state draws apart");
+        assert_eq!(distinct.len(), got.len());
         crate::pins::check("toolbar_folded", &got);
     }
 
@@ -978,7 +978,7 @@ mod tests {
         draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, px);
         let alpha = |p: &u32| p >> 24;
         let partial = c.pixels.iter().filter(|p| (1..0xFF).contains(&alpha(p)));
-        assert!(partial.count() > 0, "the label's edges are partial ink");
+        assert!(partial.count() > 0);
         let premul = |a: u32, ch: u8| u32::from(ch) * a / 0xFF;
         for &p in c.pixels.iter().filter(|p| alpha(p) > 0) {
             let a = alpha(&p);
@@ -1007,7 +1007,7 @@ mod tests {
             draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, 11);
             c.pixels.contains(&ink.argb())
         };
-        assert!(inked(None), "at rest the label is in the glass ink");
+        assert!(inked(None));
         assert!(!inked(Some(0)), "on its lit face it keeps the button's");
     }
 

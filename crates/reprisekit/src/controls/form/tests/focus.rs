@@ -150,14 +150,14 @@ fn clicking_a_disabled_radio_does_nothing() {
     f.focus_id("down");
     let before = f.focus;
     let h = f.hit(12, 62, &tr(), PX);
-    assert_eq!(h.map(|h| h.item), f.index_of("all"), "it is still hit");
+    assert_eq!(h.map(|h| h.item), f.index_of("all"));
     assert_eq!(f.click(h), Event::None);
     assert!(!f.holding(), "a disabled radio is not held");
     assert_eq!(f.release(), Event::None);
     assert!(checked(&f, "all"));
     assert!(checked(&f, "down"));
     assert!(!checked(&f, "up"));
-    assert_eq!(before, f.focus, "a disabled radio does not take focus");
+    assert_eq!(before, f.focus);
 }
 
 /// A greyed button sits between Yes and No, and a combo stands before the row.
@@ -196,7 +196,7 @@ fn arrows_walk_the_push_buttons_skip_greyed_ones_and_stop_at_the_ends() {
     let right = Key::Edit(EditKey::Right { select: false, word: false });
     assert_eq!(f.key(right), Event::Redraw);
     assert_eq!(f.focus, f.index_of("no"), "an editing Right moves to No");
-    assert_eq!(f.key(Key::Enter), Event::Pressed("no"), "Enter presses No");
+    assert_eq!(f.key(Key::Enter), Event::Pressed("no"));
 }
 
 #[test]
@@ -299,8 +299,8 @@ fn greying_the_focused_control_parks_the_focus_until_it_lights_again() {
     assert_eq!(f.focus, f.index_of("reset"), "another control greying leaves it");
     f.set_enabled("reset", false);
     assert_eq!(f.focus, None, "parked on no control");
-    assert_eq!(f.key(Key::Space), Event::None, "Space presses nothing");
-    assert_eq!(f.key(Key::Enter), Event::None, "Enter presses nothing");
+    assert_eq!(f.key(Key::Space), Event::None);
+    assert_eq!(f.key(Key::Enter), Event::None);
     f.set_enabled("apply", true);
     assert_eq!(f.focus, None, "another control lighting leaves it parked");
     f.set_enabled("reset", true);
@@ -314,7 +314,7 @@ fn a_parked_focus_stays_where_a_move_since_put_it() {
     f.set_enabled("reset", false);
     f.focus_id("apply");
     f.set_enabled("reset", true);
-    assert_eq!(f.focus, f.index_of("apply"), "a focus moved since stays");
+    assert_eq!(f.focus, f.index_of("apply"));
     f.set_enabled("apply", false);
     f.set_focus(None);
     f.set_enabled("apply", true);

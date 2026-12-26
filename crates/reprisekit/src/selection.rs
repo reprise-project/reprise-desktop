@@ -634,7 +634,7 @@ mod tests {
         let mut s = Selection::default();
         s.select_all(3);
         s.click(1, Mods::CTRL_SHIFT);
-        assert_eq!(s.set, (0..3).collect(), "Ctrl+Shift takes nothing away");
+        assert_eq!(s.set, (0..3).collect());
         s.move_focus(2, Mods::CTRL_SHIFT);
         assert_eq!(s.set, BTreeSet::from([1, 2]), "the arrows select the range alone");
     }
@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(s.focus, Some(5));
 
         s.move_focus(8, Mods::CTRL);
-        assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]), "ctrl only moves focus");
+        assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]));
         assert_eq!(s.focus, Some(8));
 
         s.move_focus(1, Mods::default());

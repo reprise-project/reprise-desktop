@@ -419,7 +419,7 @@ mod tests {
         assert_ne!(plain.get(pen + 2, y), 0xFF00_0000, "no underline without a preedit");
         let mut away = draw(Preedit::new("ni".into(), 2, 2), false);
         assert_eq!(away.take_spot(), None, "an unfocused field reports nothing");
-        assert_eq!(away.pixels, draw(None, false).pixels, "nor shows a preedit");
+        assert_eq!(away.pixels, draw(None, false).pixels);
     }
 
     #[test]

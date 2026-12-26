@@ -312,7 +312,7 @@ pub(crate) mod tests {
             d.decode_file(open(), (96, 96), Budget::THUMBNAIL).err(),
             Some(Unread::TooLarge)
         );
-        assert!(std::fs::read(&seen).unwrap() == file, "the file as it is on disk");
+        assert!(std::fs::read(&seen).unwrap() == file);
         let small = Budget { file: file.len() as u64 - 1, ..Budget::THUMBNAIL };
         std::fs::remove_file(&seen).unwrap();
         assert_eq!(d.decode_file(open(), (96, 96), small).err(), Some(Unread::TooLarge));

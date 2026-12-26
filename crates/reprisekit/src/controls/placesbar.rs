@@ -451,7 +451,7 @@ mod tests {
         assert_eq!((pm.tile, pm.icon), (127, 64));
         let text = TextRenderer::load(&FontConfig::default());
         let r = Rect::new(0, 0, 2 * WIDTH, 5 * pm.tile);
-        assert!(overflow(&sample(), &text, r, &cm, 22) <= 0, "the labels fit their tiles");
+        assert!(overflow(&sample(), &text, r, &cm, 22) <= 0);
         let squeezed = PlacesMetrics { tile: 100, icon: 37, ..pm };
         assert_eq!(pm.fit(5, 500), squeezed, "five tiles in 500 px");
         assert_eq!(pm.fit(5, 10).icon, 32, "never under 32 px");
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(pb.step(false), Some(0), "Up skips the greyed tile");
         assert_eq!(pb.step(false), None, "and stops at the top");
         assert_eq!(pb.step(true), Some(2));
-        assert_eq!(pb.selected, Some(2), "the selection stays");
+        assert_eq!(pb.selected, Some(2));
         pb.pick(4);
         assert_eq!((pb.selected, pb.keyed()), (Some(4), Some(4)));
     }

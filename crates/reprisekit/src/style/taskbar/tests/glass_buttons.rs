@@ -20,7 +20,7 @@ fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
     let bare = state_with_tasks(&["One"]);
     let mut given = state_with_tasks(&["One"]);
     given.tasks[0].icon = Some(icon::chrome_fallback(&theme, s.taskbar.task_icon).into());
-    assert!(draw(&bare).pixels == draw(&given).pixels, "the bar draws the light glyph");
+    assert!(draw(&bare).pixels == draw(&given).pixels);
 }
 
 fn glass_row(
@@ -260,11 +260,7 @@ fn a_floated_glass_button_draws_lit_over_the_row_and_leaves_its_slot_empty() {
     assert_eq!(same_columns(&c, &want, 0..1920), Ok(()));
     let veil = over_veil(s, &l);
     let slot = l.tasks[2];
-    assert_eq!(
-        same_columns(&c, &veil, slot.x..slot.right()),
-        Ok(()),
-        "the floated button's slot is empty"
-    );
+    assert_eq!(same_columns(&c, &veil, slot.x..slot.right()), Ok(()));
     let (first, _) = labelled_row(s, &[1, 1, 1], 1, |st, _| st.task_float = Some((0, x1)));
     let slot = l.tasks[0];
     assert_eq!(same_columns(&first, &veil, slot.x..slot.right()), Ok(()));
@@ -392,7 +388,7 @@ fn a_labelled_glass_row_pins_active_and_lit_at_scale_1_and_2() {
 fn an_idle_pin_draws_no_spot_where_its_slot_lights() {
     let glass = || crate::glass::build(&Default::default());
     assert!(task_draws_spot(&glass(), false), "a running button");
-    assert!(!task_draws_spot(&glass(), true), "an idle pin draws its slot light");
+    assert!(!task_draws_spot(&glass(), true));
     let unlit = glass().without_part(Part::SlotLight);
     assert!(task_draws_spot(&unlit, true), "no slot light: the idle pin's button lights");
     let plain = glass().without_task_spot();
@@ -667,7 +663,7 @@ fn a_labelled_spot_follows_across_the_label() {
     };
     let ((left, l), (right, _)) = (draw(&s, 20), draw(&s, 140));
     let r = l.tasks[1];
-    assert_eq!(r.width, 160, "a 160 px labelled button");
+    assert_eq!(r.width, 160);
     let foot = |c: &Canvas, cols: std::ops::Range<i32>| -> i32 {
         cols.flat_map(|x| (33..37).map(move |y| (x, y)))
             .map(|(x, y)| over_grey(c.get(r.x + x, r.y + y)).iter().sum::<i32>())

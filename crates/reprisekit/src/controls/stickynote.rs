@@ -249,7 +249,7 @@ mod tests {
             (0..40).filter(|&y| (0..44).any(|x| device(&c, x, y) == ink)).collect();
         assert_eq!(rows, (12..28).collect::<Vec<_>>(), "a 16 px plus, centred");
         let stroke = (0..44).filter(|&x| device(&c, x, 12) == ink).count();
-        assert_eq!(stroke, 2, "its strokes are 2 px wide");
+        assert_eq!(stroke, 2);
     }
 
     #[test]

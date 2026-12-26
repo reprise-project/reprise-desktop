@@ -30,7 +30,7 @@ fn changes_are_counted_and_the_widest_line_follows_them() {
         "at the start already"
     );
     let w0 = widest_px(&text, &m, &t);
-    assert_eq!(w0, widest_px(&text, &m, &t), "the same document measures the same");
+    assert_eq!(w0, widest_px(&text, &m, &t));
     assert!(k(&mut t, MultiKey::Edit(EditKey::Insert("wider line".into()))).edited());
     let w1 = widest_px(&text, &m, &t);
     assert!(w1 > w0);
@@ -70,7 +70,7 @@ fn dropped_text_lands_at_the_drop_point_selected() {
     t.place(p(1, 5), true);
     assert!(t.drop_text(p(0, 4), "big\r\nred "));
     assert_eq!(t.lines, ["one big", "red two", "three"]);
-    assert_eq!(t.selected_text(), "big\nred ", "the drop is selected");
+    assert_eq!(t.selected_text(), "big\nred ");
     assert_eq!(t.caret(), p(1, 4), "the caret sits at its end");
 }
 
@@ -230,7 +230,7 @@ fn a_preedit_range_draws_as_a_caret_at_its_end_over_no_selection() {
     assert_eq!(range.pixels, at_end.pixels);
     let x = lay.inner.x + 1 + text.measure("axyz", false, m.font_px);
     let spot = range.take_spot().expect("focused");
-    assert_eq!(spot.caret.x, x, "the caret ends the range");
+    assert_eq!(spot.caret.x, x);
     assert_eq!(Some(spot), at_end.take_spot());
 }
 
@@ -1082,10 +1082,7 @@ fn a_drop_point_at_the_caret_hides_the_caret() {
     let paper = theme.colors.window.argb();
     let drop = draw_with(Caret::Hidden, Some(p(0, 1)));
     assert_eq!(crate::paint::inverted_bar(&off, &drop, paper).0.width, 1);
-    assert!(
-        draw_with(Caret::Shown, Some(p(0, 1))) == drop,
-        "a shown caret adds nothing to the drop bar"
-    );
+    assert!(draw_with(Caret::Shown, Some(p(0, 1))) == drop);
 }
 
 #[test]
@@ -1512,7 +1509,7 @@ fn a_pick_across_lines_is_offered_once_it_settles_and_a_middle_press_pastes_at_i
     assert_eq!(t.settle_pick(), None, "offered once");
     assert!(t.press_middle(p(0, 3)));
     t.paste("!");
-    assert_eq!(t.text(), "one!\ntwo", "the paste lands at the press");
+    assert_eq!(t.text(), "one!\ntwo");
     t.set_read_only(true);
     assert!(!t.press_middle(p(0, 0)), "a read-only edit takes no paste");
     t.select(p(0, 0), p(1, 3));

@@ -199,20 +199,16 @@ mod tests {
         assert_eq!(cm.vtrack_thumb, 22);
         let tb = TrackBar::new(4, 11);
         let lay = layout_vertical(&tb, 10, 10, 81, (cm.vtrack_thumb, VTHUMB.1), 1);
-        assert_eq!(lay.bounds.width, 32, "the trackbar is 32 wide");
+        assert_eq!(lay.bounds.width, 32);
         assert_eq!(lay.thumb.x, 15, "the thumb starts 5 px in");
-        assert_eq!(lay.thumb.width, 22, "the thumb is 22 wide");
+        assert_eq!(lay.thumb.width, 22);
         assert_eq!(lay.channel.x, 24, "the channel runs 9 px into the thumb");
         let ticks = vertical_ticks(&lay, 1, 3, 4);
         assert_eq!(ticks[0].right(), 14, "the left end tick ends a pixel clear of the thumb");
         assert_eq!(ticks[1].x, 38, "the right end tick starts a pixel clear of the thumb");
         assert_eq!(ticks[1].right(), lay.bounds.right(), "the right end tick ends at the edge");
         let classic = layout_vertical(&tb, 10, 10, 81, VTHUMB, 1);
-        assert_eq!(
-            (classic.bounds.width, classic.channel.x, classic.thumb.width),
-            (31, 23, 21),
-            "Classic's upright trackbar is as before"
-        );
+        assert_eq!((classic.bounds.width, classic.channel.x, classic.thumb.width), (31, 23, 21));
     }
 
     fn box_in(v: Tone, w: i32, h: i32, d: i32) -> Canvas {

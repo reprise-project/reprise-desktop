@@ -44,7 +44,7 @@ fn what_goes_into_a_password_field_leaves_no_copy_in_freed_memory() {
         assert_eq!(form.edit_text("pw"), "qZ7", "the key reached the field");
         form.ask_paste();
         form_input(&mut form, &Event::Pasted("qZ7 too".into()), &ctx);
-        assert_eq!(form.edit_text("pw"), "qZ7qZ7 too", "and so did the paste");
+        assert_eq!(form.edit_text("pw"), "qZ7qZ7 too");
     });
     assert_eq!(left, 0, "no freed block holds the typed text");
 }

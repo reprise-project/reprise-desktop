@@ -31,7 +31,7 @@ fn restore_defaults_sits_under_the_pages_left_edge_on_the_button_row() {
     s.set_restore(1, false);
     assert!(s.pages[1].item(RESTORE).is_none());
     let focused = s.open().focus().map(|i| s.open().items[i].id);
-    assert_eq!(focused, Some(OK), "the focus stays on OK");
+    assert_eq!(focused, Some(OK));
 }
 
 #[test]
@@ -75,11 +75,7 @@ fn pressing_restore_defaults_is_the_pages_press() {
     assert_eq!(s.click(hit), Event::Redraw, "the button goes down");
     assert_eq!(s.release(), Event::Page(2, form::Event::Pressed(RESTORE)));
     s.open_mut().focus_id(RESTORE);
-    assert_eq!(
-        s.key(form::Key::Enter, None),
-        Event::Page(2, form::Event::Pressed(RESTORE)),
-        "Enter on it"
-    );
+    assert_eq!(s.key(form::Key::Enter, None), Event::Page(2, form::Event::Pressed(RESTORE)));
 }
 
 #[test]

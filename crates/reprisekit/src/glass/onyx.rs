@@ -330,7 +330,7 @@ mod tests {
         let opaque_light = Settings { transparency: false, ..onyx() };
         assert_eq!(crate::glass::bar_ink(&opaque_light), Color::rgb(0xFF, 0xFF, 0xFF));
         let glass = crate::glass::small_bar_style(&Settings::default());
-        assert!(glass.task_glow.is_some(), "Glass keeps its glowing buttons");
+        assert!(glass.task_glow.is_some());
         let attention = st.part(Part::TaskButton).unwrap();
         assert!(attention.states.contains(&State::Attention));
     }

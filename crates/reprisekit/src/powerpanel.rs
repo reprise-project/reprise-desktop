@@ -394,7 +394,7 @@ mod tests {
     fn turn_off_focuses_turn_off_and_the_arrows_skip_a_greyed_stand_by() {
         let mut p = Panel::turn_off(First::StandBy { live: false, hibernate: false });
         assert_eq!(p.focus, Part::Big(1));
-        assert_eq!(p.key(Key::Left), Event::None, "Stand By is greyed");
+        assert_eq!(p.key(Key::Left), Event::None);
         assert_eq!(p.key(Key::Right), Event::Redraw);
         assert_eq!(p.focus, Part::Big(2));
         assert_eq!(p.key(Key::Right), Event::None, "the arrows stop at Restart");
@@ -460,7 +460,7 @@ mod tests {
         let (icon, label) = l.cell_parts(l.cells[0]);
         assert_eq!((icon.width, icon.height), (32, 32));
         assert_eq!(label.bottom(), l.cells[0].bottom(), "the label keeps its gap");
-        assert!(icon.bottom() <= label.y, "the icon stays above its label");
+        assert!(icon.bottom() <= label.y);
     }
 
     #[test]

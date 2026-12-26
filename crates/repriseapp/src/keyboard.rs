@@ -473,7 +473,7 @@ mod tests {
         }
         let us_de = without_compose("us,de", "", "compose:102-altgr");
         assert_eq!(us_de, [1], "its < > key has four levels of its own");
-        assert_eq!(us_hu("compose:none"), [0; 0], "no key composes");
+        assert_eq!(us_hu("compose:none"), [0; 0]);
     }
 
     static COMPOSE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());

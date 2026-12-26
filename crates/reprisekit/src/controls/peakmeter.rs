@@ -282,6 +282,6 @@ mod tests {
         assert!(!n.is_disabled() && !n.supports_action(accesskit::Action::Focus));
         let off = PeakMeter { enabled: false, ..m };
         let id = access(&off, &lay, &mut tree, access::ROOT);
-        assert!(tree.get(id).unwrap().is_disabled(), "greyed");
+        assert!(tree.get(id).unwrap().is_disabled());
     }
 }

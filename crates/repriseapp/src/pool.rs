@@ -129,7 +129,7 @@ mod tests {
             (0..5).map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap()).collect();
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4]);
-        assert_eq!(peak.load(Ordering::SeqCst), 3, "never more than 3 at once");
+        assert_eq!(peak.load(Ordering::SeqCst), 3);
         until("threads never came back", || lock(&pool.state).running == 0);
         let st = lock(&pool.state);
         assert!(st.waiting.is_empty());

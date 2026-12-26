@@ -255,7 +255,7 @@ fn a_tray_of_rows_holds_as_many_cells_as_its_columns_do_on_every_row() {
         xs.dedup();
         xs.len()
     };
-    assert_eq!(two.tray.len(), (2 * one.tray.len()).min(16), "two rows hold the cells of two");
+    assert_eq!(two.tray.len(), (2 * one.tray.len()).min(16));
     assert!(cols(&two) <= one.tray.len());
     assert!(two.tray.iter().all(|r| r.right() <= two.clock.x));
 }

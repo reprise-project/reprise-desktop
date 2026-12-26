@@ -1872,10 +1872,10 @@ mod tests {
         assert_eq!(t.text, "ab cde");
         assert!(t.key(EditKey::Left { select: true, word: true }) == Took::Moved);
         assert_eq!(t.selected_text(), "cde");
-        assert!(!t.key(EditKey::Cut).changed(), "a cut keeps the text");
+        assert!(!t.key(EditKey::Cut).changed());
         assert_eq!(t.text, "ab cde");
         t.set_selected("new");
-        assert!(t.is_read_only(), "replacing the text keeps the field read-only");
+        assert!(t.is_read_only());
     }
 
     #[test]
@@ -1952,7 +1952,7 @@ mod tests {
         t.paste("hunter2", &[]);
         t.key(EditKey::SelectAll);
         assert!(!t.key(shift_delete()).changed());
-        assert_eq!(t.text.as_str(), "hunter2", "the text stays");
+        assert_eq!(t.text.as_str(), "hunter2");
         let mut t = e("ab");
         t.place(0, false);
         assert!(!t.key(shift_delete()).changed());
@@ -1978,7 +1978,7 @@ mod tests {
         let mut secret = TextEdit::secret();
         secret.paste("hunter2", &[]);
         secret.key(EditKey::Home { select: true });
-        assert_eq!(secret.settle_pick(), None, "a secret is never offered");
+        assert_eq!(secret.settle_pick(), None);
     }
 
     #[test]

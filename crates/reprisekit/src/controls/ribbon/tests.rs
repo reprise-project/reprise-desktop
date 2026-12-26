@@ -402,7 +402,7 @@ fn a_press_on_another_part_acts_on_it_while_a_drawer_or_menu_is_open() {
     assert!(rb.menu_open());
     press_at(&mut rb, &b, &l, l.app);
     let from = rb.menu.as_ref().map(|m| m.from);
-    assert_eq!(from, Some(Target::App), "the app menu opens at once");
+    assert_eq!(from, Some(Target::App));
     press_at(&mut rb, &b, &l, l.app);
     assert!(!rb.menu_open(), "a press on the menu's own button closes it");
 }

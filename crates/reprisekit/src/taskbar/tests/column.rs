@@ -57,7 +57,7 @@ fn along_down_a_side_bar_is_along_y() {
 fn along_tasks_names_the_button_across_the_bar_or_the_gap_between_two() {
     let l = classic_column(Edge::Left, 60, counts(0, 2, 0), true);
     let [a, b] = [l.tasks[0], l.tasks[1]];
-    assert!(b.y > a.bottom(), "a gap between the buttons");
+    assert!(b.y > a.bottom());
     assert_eq!(l.along_tasks(0, a.y), Some(AlongTasks::Button(0)));
     assert_eq!(l.along_tasks(59, b.bottom() - 1), Some(AlongTasks::Button(1)));
     assert_eq!(l.along_tasks(30, a.bottom()), Some(AlongTasks::Gap));
@@ -573,7 +573,7 @@ fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu_and_reads_at
     assert_eq!(t.get(tasks).unwrap().orientation(), Some(Orientation::Vertical));
     let more = t.find(Role::Button, "Show more windows").unwrap();
     assert_eq!(t.get(more).unwrap().has_popup(), Some(HasPopup::Menu));
-    assert_eq!(t.get(more).unwrap().is_expanded(), Some(true), "its menu is open");
+    assert_eq!(t.get(more).unwrap().is_expanded(), Some(true));
     assert_eq!(
         t.get(more).unwrap().description(),
         Some("Wants attention"),

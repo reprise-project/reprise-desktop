@@ -205,7 +205,7 @@ mod tests {
         let mut empty = find_sample();
         empty.query = String::new();
         let f = find_form(&empty);
-        assert!(!enabled(&f, FIND_NEXT), "Find Next is greyed with no query");
+        assert!(!enabled(&f, FIND_NEXT));
         assert!(enabled(&f, CANCEL), "Cancel is always live");
         let g = find_form(&find_sample());
         assert!(enabled(&g, FIND_NEXT), "a query enables Find Next");
@@ -241,11 +241,11 @@ mod tests {
 
         let mut f = find_form(&find_sample());
         f.key(Key::Edit(EditKey::End { select: false }));
-        assert_eq!(f.edit_text(QUERY), "hello", "End keeps the query");
+        assert_eq!(f.edit_text(QUERY), "hello");
         assert!(!selected(&f));
         f.focus_id(MATCH_CASE);
         focus_query(&mut f);
         assert_eq!(f.focus(), f.index_of(QUERY));
-        assert!(selected(&f), "focus_query selects the query again");
+        assert!(selected(&f));
     }
 }

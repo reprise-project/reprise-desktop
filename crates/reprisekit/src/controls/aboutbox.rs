@@ -468,7 +468,7 @@ mod tests {
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let built = form(&sample(), &text, px);
-        assert!(built.item("product").is_some(), "the product row exists");
+        assert!(built.item("product").is_some());
         let (w, h) = CLIENT;
         let mut c = Canvas::new(w as u32, h as u32);
         crate::controls::form::draw(
@@ -639,7 +639,7 @@ mod tests {
         assert!(system_size(&shorter).1 < system_size(&system_sample()).1);
         assert!(built.item("group3").is_none(), "an empty group takes no room");
         assert!(built.item("line6").is_none());
-        assert_eq!(built.focus().map(|i| built.items[i].id), Some(OK), "OK has the focus");
+        assert_eq!(built.focus().map(|i| built.items[i].id), Some(OK));
     }
 
     #[test]

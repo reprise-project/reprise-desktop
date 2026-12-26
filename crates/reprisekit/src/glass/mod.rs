@@ -1081,11 +1081,7 @@ mod tests {
     fn dark_glass_is_a_look_of_its_own() {
         assert_eq!(style(&glass(Mode::Dark)).name, "glass-dark");
         assert_eq!(style(&Settings::default()).name, "glass");
-        assert_eq!(
-            small_bar_style(&glass(Mode::Dark)).name,
-            "glass-dark",
-            "the small bar keeps dark"
-        );
+        assert_eq!(small_bar_style(&glass(Mode::Dark)).name, "glass-dark");
         assert_eq!(
             small_bar_style(&glass(Mode::Dark)).colors,
             style(&glass(Mode::Dark)).colors,
@@ -1429,17 +1425,17 @@ mod tests {
 
     #[test]
     fn the_mode_is_light_by_default_and_spelled_in_lower_case() {
-        assert_eq!(Mode::default(), Mode::Light, "light is the default");
-        assert_eq!(Settings::default().mode, Mode::Light, "the default glass is light");
-        assert_eq!(Mode::named("Dark"), None, "the spelling is lower case");
+        assert_eq!(Mode::default(), Mode::Light);
+        assert_eq!(Settings::default().mode, Mode::Light);
+        assert_eq!(Mode::named("Dark"), None);
     }
 
     #[test]
     fn the_material_is_frosted_by_default_and_spelled_in_lower_case() {
         let d = Settings::default();
-        assert_eq!(d.material, Material::Frosted, "Frosted is the default");
-        assert_eq!(d.frame, Frame::Rounded, "Rounded is the default");
-        assert_eq!(Material::named("Smoked"), None, "the spelling is lower case");
+        assert_eq!(d.material, Material::Frosted);
+        assert_eq!(d.frame, Frame::Rounded);
+        assert_eq!(Material::named("Smoked"), None);
     }
 
     #[test]
@@ -1452,7 +1448,7 @@ mod tests {
             "the 3D light line is the face, EFEEEF"
         );
         assert_eq!(cs.menu, Color::rgb(0xEF, 0xEE, 0xEF), "menus are the face, EFEEEF");
-        assert_eq!(cs.button_shadow, Color::rgb(0x9D, 0x9E, 0x9E), "the shadow is 9D9E9E");
+        assert_eq!(cs.button_shadow, Color::rgb(0x9D, 0x9E, 0x9E));
         assert_eq!(cs.button_hilight, Color::rgb(0xFF, 0xFF, 0xFF), "the highlight is FFFFFF");
         assert_eq!(cs.hilight, Color::rgb(0x1A, 0x6E, 0xE0), "the selection is 1A6EE0");
         assert_eq!(cs.window, Color::rgb(0xFF, 0xFF, 0xFF), "the window is FFFFFF");
@@ -1573,7 +1569,7 @@ mod tests {
         let top = layout(&small_bar_style(&onyx), 30).on_edge(Edge::Top);
         assert_eq!(top.hit(0, 0), TaskbarHit::Start, "a top bar's corner");
         let glass = small_bar_style(&Settings::default());
-        assert_eq!(glass.taskbar.orb_rise, Some(SMALL_ORB_RISE), "Glass keeps its orb");
+        assert_eq!(glass.taskbar.orb_rise, Some(SMALL_ORB_RISE));
         assert_eq!(glass.metrics.start_button_width, 54);
     }
 
@@ -1602,8 +1598,7 @@ mod tests {
                 "chocolate",
                 "slate",
                 "frost"
-            ],
-            "sixteen colours, Sky first"
+            ]
         );
         assert_eq!(swatch_name(Color::rgb(112, 175, 252)), Some("sky"));
         assert_eq!(swatch_name(Color::rgb(83, 83, 83)), Some("slate"));

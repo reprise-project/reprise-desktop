@@ -35,13 +35,13 @@ fn glass_cm() -> ControlMetrics {
 fn facts_flow_down_columns_with_names_right_aligned() {
     let lay = layout(&pane(file()), &text(), 12, PANE, &glass_cm());
     assert_eq!((lay.icon.width, lay.icon.height), (ICON, ICON));
-    assert_eq!(lay.icon.y, (HEIGHT - ICON) / 2, "the icon centred down the pane");
+    assert_eq!(lay.icon.y, (HEIGHT - ICON) / 2);
     assert_eq!(lay.rows.len(), 4);
     let (a, b, d) = (lay.rows[0], lay.rows[1], lay.rows[3]);
-    assert_eq!(a.name.right(), b.name.right(), "names end together");
-    assert_eq!(a.value.x, b.value.x, "values start together");
+    assert_eq!(a.name.right(), b.name.right());
+    assert_eq!(a.value.x, b.value.x);
     assert_eq!(b.value.y - a.value.y, LINE_H);
-    assert!(a.name.x > lay.title.right(), "past the title's column");
+    assert!(a.name.x > lay.title.right());
     assert_eq!(d.name.y, a.name.y, "the fourth fact opens a second column");
     assert!(d.name.x > a.value.right());
 }
@@ -179,7 +179,7 @@ fn a_picture_is_fitted_inside_the_icon_box_and_never_grown() {
     assert_eq!((big.width, big.height, big.scale()), (48, 31, 2));
     assert_eq!(big.device_size(), (96, 62));
     let small = picture(20, 12, 2, blue);
-    assert_eq!(fit_picture(&small, u), small, "a small picture keeps its size");
+    assert_eq!(fit_picture(&small, u), small);
     let wide = fit_picture(&picture(94, 60, 1, blue), TextUnits::new(24, 12));
     assert_eq!((wide.width, wide.height), (94, 60), "the box is 96 at 200%");
 }
@@ -234,6 +234,6 @@ fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
         haloed_pixels(&drawn(None), &drawn(Some(icon)))
     };
     let paint_2 = haloed(1, 2, knob.clone());
-    assert!(paint_2 > 0, "the knob is haloed");
+    assert!(paint_2 > 0);
     assert_eq!(haloed(2, 1, knob.at_scale(2)), paint_2);
 }

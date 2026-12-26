@@ -100,7 +100,7 @@ fn a_wide_picture_gets_only_the_bar_along_the_bottom() {
     assert!(lay.hscroll.is_some());
     assert_eq!(lay.vscroll, None);
     let (_, y) = v.origin(&lay);
-    assert_eq!(y, (lay.view.height - 50) / 2, "centred down the box");
+    assert_eq!(y, (lay.view.height - 50) / 2);
 }
 
 #[test]

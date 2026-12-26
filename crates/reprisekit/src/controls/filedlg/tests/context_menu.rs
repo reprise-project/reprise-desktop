@@ -139,7 +139,7 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
     let text = text();
     let mut d = multi(DlgMode::Open, false);
     d.right_click(&text, 11, R, Some(Hit::Shell(shellview::Hit::Background)), (200, 100));
-    assert!(d.selected().is_empty(), "the background press clears the selection");
+    assert!(d.selected().is_empty());
     assert_eq!(labels(&d, 0), ["View", "-", "Refresh", "-", "New"]);
     let (x, y) = row_at(&d, 0, 0);
     assert_eq!(d.hit(&text, 11, R, x, y), Some(Hit::Menu { level: 0, row: Some(0) }));
