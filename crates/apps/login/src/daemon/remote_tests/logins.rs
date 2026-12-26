@@ -268,12 +268,20 @@ fn refused_logins_back_off_their_address_and_pause_every_other_unless_the_look_u
             run.on(Input::Member { key: LookUpKey::Conn(conn), found });
             run.after(Duration::from_secs(30));
         }
-        let want = if pauses { armed(11) } else { looked_up(11, "anna") };
-        let effects = run.on(tls_from(11, 11, "anna", "pw"));
-        assert_eq!(effects, want, "{found:?}: an address that never failed");
-        if pauses {
-            assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(11)), denied(11, 0));
+        for conn in 11..=14 {
+            let want = if pauses { armed(conn) } else { looked_up(conn, "anna") };
+            let effects = run.on(tls_from(conn, 11, "anna", "pw"));
+            assert_eq!(effects, want, "{found:?}: an address that never failed");
+            run.on(Input::Member { key: LookUpKey::Conn(conn), found });
         }
+        run.after(REFUSE_DELAY);
+        for (conn, backoff_s) in [(11, 0), (12, 0), (13, 0), (14, 2)] {
+            let heard = run.fire(Timer::Refuse(conn));
+            assert_eq!(heard, denied(conn, backoff_s), "{found:?}: the pause does not show");
+        }
+        run.after(PAUSE - Duration::from_secs(30));
+        let effects = run.on(tls_from(15, 15, "anna", "pw"));
+        assert_eq!(effects, looked_up(15, "anna"), "{found:?}: tries in a pause add nothing to it");
     }
 }
 
@@ -425,8 +433,13 @@ fn more_than_max_remote_checks_at_once_are_denied() {
     for conn in 1..=MAX_REMOTE_CHECKS as u64 {
         assert_eq!(run.on(tls_from(conn, conn as u8, "anna", "pw")), looked_up(conn, "anna"));
     }
-    assert_eq!(run.on(tls_from(9, 9, "anna", "pw")), armed(9));
-    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(9)), denied(9, 0));
+    for conn in 9..=12 {
+        assert_eq!(run.on(tls_from(conn, 9, "anna", "pw")), armed(conn));
+    }
+    run.after(REFUSE_DELAY);
+    for (conn, backoff_s) in [(9, 0), (10, 0), (11, 0), (12, 2)] {
+        assert_eq!(run.fire(Timer::Refuse(conn)), denied(conn, backoff_s), "as after any refusal");
+    }
     run.on(member(1, ANNA));
     run.worker(2, secret("Password: "));
     run.worker(2, authed("anna", ANNA));
