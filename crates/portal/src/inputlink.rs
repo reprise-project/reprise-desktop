@@ -1,6 +1,6 @@
-//! The one long-lived Wayland connection behind the portals that need the compositor, on a thread
-//! of its own. Requests come in over a channel with a socket as the wake-up; capture, shortcuts and
-//! clipboard events go out on an async channel each object owns.
+//! The one long-lived Wayland connection behind the portals that need the compositor. Each request
+//! goes out on the thread that makes it. A thread of the link's own reads the events, and those of
+//! capture, shortcuts and clipboard objects go on into an async channel each owns.
 
 use crate::inputproto::{
     reprise_active_window_v1::{self, RepriseActiveWindowV1},
@@ -23,14 +23,13 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use wayland_client::backend::WaylandError;
+use wayland_client::backend::{ObjectId, WaylandError};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_callback::{self, WlCallback},
-    wl_display, wl_output, wl_registry,
+    wl_output, wl_registry,
     wl_seat::WlSeat,
 };
 use wayland_client::{
@@ -122,45 +121,6 @@ pub enum Asks {
     Permission(String),
 }
 
-enum Cmd {
-    ConnectSender(OwnedFd, u32, u32, Owner),
-    CreateCapture(u32, async_channel::Sender<CaptureEvent>),
-    ConnectReceiver(u32, OwnedFd, u32, u32),
-    SetBarriers(u32, Vec<Barrier>),
-    Enable(u32),
-    Disable(u32),
-    Release(u32, u32, Option<(f64, f64)>),
-    DestroyEis(u32),
-    DestroyCapture(u32),
-    CreateShortcuts(u32, String, async_channel::Sender<ShortcutEvent>),
-    DestroyShortcuts(u32),
-    CreateKeys(u32, Owner),
-    Key(u32, u32, bool),
-    Keysym(u32, u32, bool),
-    Pointer(u32, Pointer),
-    DestroyKeys(u32),
-    /// Whether the session of this sender or keys object may answer permission prompts.
-    AnswerPrompts(u32, bool),
-    DescribePrompt(u32, u32, Asks),
-    DestroyPrompt(u32),
-    PickColor(u32, String, async_channel::Sender<Option<u32>>),
-    /// For an app by its name and its app id.
-    PickArea(u32, String, String, async_channel::Sender<Option<Rect>>),
-    ActiveWindow(u32, async_channel::Sender<Option<String>>),
-    ExportX11(u32, u32, u32, async_channel::Sender<Option<String>>),
-    DestroyPick(u32),
-    LockScreen(u32, Vec<u8>, async_channel::Sender<LockEvent>, Arc<AtomicBool>),
-    SetLayout(u32, Vec<u8>),
-    SetClients(u32, String),
-    DestroyLockScreen(u32),
-    CreateClipboard(u32, async_channel::Sender<ClipEvent>),
-    Offer(u32, Vec<String>),
-    Receive(u32, String, OwnedFd),
-    DestroyClipboard(u32),
-    /// Answered once every event the compositor sent before it was read.
-    Sync(async_channel::Sender<()>),
-}
-
 struct Shared {
     zones: Vec<Zone>,
     zone_set: u32,
@@ -169,26 +129,32 @@ struct Shared {
     /// The recorders the compositor started for the user (`recorder_granted`).
     grants: crate::trusted::Grants,
     /// Each lock-screen object's screens at its last `done`, until it ends or goes.
-    lock_screens: HashMap<u32, Vec<String>>,
+    lock_screens: HashMap<ObjectId, Vec<String>>,
 }
 
+/// The thread and the connection end with the last clone.
 #[derive(Clone)]
-pub struct Link {
-    tx: Sender<Cmd>,
-    wake: Arc<UnixStream>,
+pub struct Link(Arc<Connected>);
+
+impl std::ops::Deref for Link {
+    type Target = Connected;
+
+    fn deref(&self) -> &Connected {
+        &self.0
+    }
+}
+
+pub struct Connected {
+    conn: Connection,
+    qh: QueueHandle<State>,
+    input: RepriseInputV1,
+    /// None when the compositor offers no data control.
+    data_control: Option<(ExtDataControlManagerV1, WlSeat)>,
+    wake: UnixStream,
     shared: Arc<Mutex<Shared>>,
-    next_id: Arc<AtomicU32>,
-    live_captures: Arc<AtomicUsize>,
-    live_shortcuts: Arc<AtomicUsize>,
-    /// The lock-screen objects take set_clients (v16).
-    lock_clients: bool,
-    /// answer_prompts, describe_prompt and the picks' asker (v18).
-    prompts: bool,
-    /// The compositor offered `ext_data_control_manager_v1` and a seat.
-    clipboard: bool,
+    live_captures: AtomicUsize,
+    live_shortcuts: AtomicUsize,
     sandboxed_changes: async_channel::Receiver<()>,
-    /// The compositor tells of a Stop in the sharing menu (v17).
-    tells_stops: bool,
     app_stops: async_channel::Receiver<String>,
     stops: Stops,
 }
@@ -212,53 +178,63 @@ pub enum Pointer {
 /// Dropping it destroys the `reprise_eis_client_v1`, disconnecting the libei client.
 pub struct EisHandle {
     link: Link,
-    id: u32,
+    object: RepriseEisClientV1,
 }
 
 impl EisHandle {
     /// Whether the session may answer permission prompts, off until asked for. Sent only to a v18
     /// compositor; an older one lets no session.
     pub fn answer_prompts(&self, allow: bool) {
-        self.link.answer_prompts(self.id, allow);
+        if self.link.has_prompts() {
+            self.object.answer_prompts(allow.into());
+            self.link.flush();
+        }
     }
 }
 
 impl Drop for EisHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyEis(self.id));
+        self.object.destroy();
+        self.link.flush();
     }
 }
 
 /// Dropping it destroys the `reprise_input_capture_v1` and every barrier it holds.
 pub struct CaptureHandle {
     link: Link,
-    id: u32,
+    object: RepriseInputCaptureV1,
     events: async_channel::Receiver<CaptureEvent>,
 }
 
 impl CaptureHandle {
     /// A receiver on `fd` offered only the `devices` (keyboard and pointer bits) the session holds.
     pub fn connect_receiver(&self, fd: OwnedFd, devices: u32) -> EisHandle {
-        let id = self.link.alloc();
-        self.link.send(Cmd::ConnectReceiver(self.id, fd, id, devices));
-        EisHandle { link: self.link.clone(), id }
+        self.link.connect_eis(fd, Kind::Receiver, Some(&self.object), devices)
     }
 
-    pub fn set_barriers(&self, b: &[Barrier]) {
-        self.link.send(Cmd::SetBarriers(self.id, b.to_vec()));
+    pub fn set_barriers(&self, barriers: &[Barrier]) {
+        self.object.clear_barriers();
+        for b in barriers {
+            self.object.add_barrier(b.id, b.x1, b.y1, b.x2, b.y2);
+        }
+        self.link.flush();
     }
 
     pub fn enable(&self) {
-        self.link.send(Cmd::Enable(self.id));
+        self.object.enable();
+        self.link.flush();
     }
 
     pub fn disable(&self) {
-        self.link.send(Cmd::Disable(self.id));
+        self.object.disable();
+        self.link.flush();
     }
 
     /// None ends whatever is active: the frontend may call Release with no activation_id.
     pub fn release(&self, activation_id: Option<u32>, pos: Option<(f64, f64)>) {
-        self.link.send(Cmd::Release(self.id, activation_id.unwrap_or(0), pos));
+        let (x, y) = pos.unwrap_or_default();
+        self.object.release(activation_id.unwrap_or(0), pos.is_some().into(), x, y);
+        self.link.flush();
     }
 
     pub fn events(&self) -> async_channel::Receiver<CaptureEvent> {
@@ -268,7 +244,9 @@ impl CaptureHandle {
 
 impl Drop for CaptureHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyCapture(self.id));
+        self.object.destroy();
+        self.link.flush();
+        self.events.close();
         self.link.live_captures.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -277,7 +255,7 @@ impl Drop for CaptureHandle {
 /// no object for that app is left.
 pub struct ShortcutsHandle {
     link: Link,
-    id: u32,
+    object: RepriseShortcutsV1,
     events: async_channel::Receiver<ShortcutEvent>,
 }
 
@@ -289,8 +267,10 @@ impl ShortcutsHandle {
 
 impl Drop for ShortcutsHandle {
     fn drop(&mut self) {
-        // The destroy is queued ahead of any later create, so the place is free by the time it is reused.
-        self.link.send(Cmd::DestroyShortcuts(self.id));
+        // Destroyed ahead of any later create, so the place is free by the time it is reused.
+        self.object.destroy();
+        self.link.flush();
+        self.events.close();
         self.link.live_shortcuts.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -298,43 +278,51 @@ impl Drop for ShortcutsHandle {
 /// One session's keys. Dropping it destroys the `reprise_keys_v1`, releasing every key it holds.
 pub struct KeysHandle {
     link: Link,
-    id: u32,
+    object: RepriseKeysV1,
 }
 
 impl KeysHandle {
     pub fn key(&self, code: u32, pressed: bool) {
-        self.link.send(Cmd::Key(self.id, code, pressed));
+        self.object.key(code, key_state(pressed));
+        self.link.flush();
     }
 
     pub fn keysym(&self, sym: u32, pressed: bool) {
-        self.link.send(Cmd::Keysym(self.id, sym, pressed));
+        self.object.keysym(sym, key_state(pressed));
+        self.link.flush();
     }
 
     pub fn pointer(&self, input: Pointer) {
-        self.link.send(Cmd::Pointer(self.id, input));
+        send_pointer(&self.object, input);
+        self.link.flush();
     }
 
     /// As [`EisHandle::answer_prompts`].
     pub fn answer_prompts(&self, allow: bool) {
-        self.link.answer_prompts(self.id, allow);
+        if self.link.has_prompts() {
+            self.object.answer_prompts(allow.into());
+            self.link.flush();
+        }
     }
 }
 
 impl Drop for KeysHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyKeys(self.id));
+        self.object.destroy();
+        self.link.flush();
     }
 }
 
 /// What the compositor knows of one prompt. Dropping it leaves the prompt undescribed.
 pub struct PromptHandle {
     link: Link,
-    id: u32,
+    object: ReprisePromptV1,
 }
 
 impl Drop for PromptHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyPrompt(self.id));
+        self.object.destroy();
+        self.link.flush();
     }
 }
 
@@ -343,12 +331,12 @@ impl Drop for PromptHandle {
 /// revoking the export.
 pub struct PickHandle<T> {
     link: Link,
-    id: u32,
+    destroy: Box<dyn Fn() + Send + Sync>,
     answer: async_channel::Receiver<Option<T>>,
 }
 
 impl<T> PickHandle<T> {
-    /// The answer, None for a cancel or a lost link.
+    /// The answer, None for a cancel. A lost link gives none: it ends the process.
     pub async fn answer(&self) -> Option<T> {
         self.answer.recv().await.ok().flatten()
     }
@@ -356,7 +344,8 @@ impl<T> PickHandle<T> {
 
 impl<T> Drop for PickHandle<T> {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyPick(self.id));
+        (self.destroy)();
+        self.link.flush();
     }
 }
 
@@ -364,7 +353,7 @@ impl<T> Drop for PickHandle<T> {
 /// ends once no session holds one.
 pub struct LockScreenHandle {
     link: Link,
-    id: u32,
+    object: RepriseLockScreenV1,
     events: async_channel::Receiver<LockEvent>,
     ended: Arc<AtomicBool>,
 }
@@ -376,18 +365,20 @@ impl LockScreenHandle {
     }
 
     pub fn set_layout(&self, layout: &[Monitor]) {
-        self.link.send(Cmd::SetLayout(self.id, layout_bytes(layout)));
+        self.object.set_layout(layout_bytes(layout));
+        self.link.flush();
     }
 
     /// Name the clients' IP addresses for the console's lock; nothing before v16.
     pub fn set_clients(&self, clients: &[std::net::IpAddr]) {
-        if self.link.lock_clients {
+        if self.object.version() >= 16 {
             let list: Vec<String> = clients.iter().map(ToString::to_string).collect();
-            self.link.send(Cmd::SetClients(self.id, list.join(" ")));
+            self.object.set_clients(list.join(" "));
+            self.link.flush();
         }
     }
 
-    /// Closed once the object is gone: after `ended`, or with the connection.
+    /// Closed once the object is gone: after `ended`, or with the handle.
     pub fn events(&self) -> async_channel::Receiver<LockEvent> {
         self.events.clone()
     }
@@ -395,7 +386,13 @@ impl LockScreenHandle {
 
 impl Drop for LockScreenHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyLockScreen(self.id));
+        // Destroyed under the lock, so a `done` read meanwhile lists no screens after this.
+        let mut shared = self.link.shared.lock().unwrap();
+        shared.lock_screens.remove(&self.object.id());
+        self.object.destroy();
+        drop(shared);
+        self.events.close();
+        self.link.flush();
     }
 }
 
@@ -403,19 +400,45 @@ impl Drop for LockScreenHandle {
 /// destroys the device and the session's copy with it.
 pub struct ClipboardHandle {
     link: Link,
-    id: u32,
+    manager: ExtDataControlManagerV1,
+    device: ExtDataControlDeviceV1,
+    clip: Arc<Mutex<Clip>>,
     events: async_channel::Receiver<ClipEvent>,
 }
 
 impl ClipboardHandle {
     pub fn offer(&self, mimes: Vec<String>) {
-        self.link.send(Cmd::Offer(self.id, mimes));
+        // Held until the echo is listed: its event may be read as soon as the request is out.
+        let mut clip = self.clip.lock().unwrap();
+        if clip.events.is_closed() {
+            return;
+        }
+        let source = self.manager.create_data_source(&self.link.qh, self.clip.clone());
+        let mut echo = mimes.clone();
+        echo.sort();
+        for m in mimes {
+            source.offer(m);
+        }
+        self.device.set_selection(Some(&source));
+        clip.echoes.push_back(echo);
+        if let Some(old) = clip.source.replace(source) {
+            old.destroy();
+        }
+        if let Some(offer) = clip.offer.take() {
+            offer.destroy();
+        }
+        drop(clip);
+        self.link.flush();
     }
 
     /// Have the clipboard's copy written into `sink` as `mime`; `sink` closes unwritten when the
     /// copy is gone or shows the session no `mime`.
     pub fn receive(&self, mime: String, sink: OwnedFd) {
-        self.link.send(Cmd::Receive(self.id, mime, sink));
+        let clip = self.clip.lock().unwrap();
+        if let Some(offer) = clip.offer.as_ref().filter(|o| shown(o).contains(&mime)) {
+            offer.receive(mime, sink.as_fd());
+            self.link.flush();
+        }
     }
 
     /// Closed once the object is gone.
@@ -426,7 +449,9 @@ impl ClipboardHandle {
 
 impl Drop for ClipboardHandle {
     fn drop(&mut self) {
-        self.link.send(Cmd::DestroyClipboard(self.id));
+        self.clip.lock().unwrap().end();
+        self.device.destroy();
+        self.link.flush();
     }
 }
 
@@ -455,14 +480,10 @@ impl Link {
         let qh = queue.handle();
         let input: RepriseInputV1 =
             globals.bind(&qh, 15..=18, ()).map_err(|e| format!("reprise_input_v1 v15: {e}"))?;
-        let lock_clients = input.version() >= 16;
-        let tells_stops = input.version() >= 17;
-        let prompts = input.version() >= 18;
         let xdg: ZxdgOutputManagerV1 =
             globals.bind(&qh, 3..=3, ()).map_err(|e| format!("xdg_output: {e}"))?;
         let data_control = (globals.bind::<ExtDataControlManagerV1, _, _>(&qh, 1..=1, ()).ok())
             .zip(globals.bind::<WlSeat, _, _>(&qh, 1..=1, ()).ok());
-        let clipboard = data_control.is_some();
         let shared = Arc::new(Mutex::new(Shared {
             zones: Vec::new(),
             zone_set: 1,
@@ -478,19 +499,8 @@ impl Link {
             false => Stops::default(),
         };
         let mut state = State {
-            display: conn.display(),
-            input,
             xdg,
             outputs: Vec::new(),
-            eis: HashMap::new(),
-            captures: HashMap::new(),
-            shortcuts: HashMap::new(),
-            keys: HashMap::new(),
-            prompts: HashMap::new(),
-            picks: HashMap::new(),
-            locks: HashMap::new(),
-            data_control,
-            clips: HashMap::new(),
             sandboxed_pending: BTreeSet::new(),
             sandboxed_changed: changed_tx,
             app_stopped: stops_tx,
@@ -508,27 +518,24 @@ impl Link {
         }
         queue.roundtrip(&mut state).map_err(|e| format!("roundtrip: {e}"))?;
         state.publish_zones();
-        let (tx, rx) = channel::<Cmd>();
         let (r, w) = wake_pair().map_err(|e| format!("wake socket: {e}"))?;
-        let link = Link {
-            tx,
-            wake: Arc::new(w),
+        let link = Link(Arc::new(Connected {
+            conn,
+            qh,
+            input,
+            data_control,
+            wake: w,
             shared,
-            next_id: Arc::new(AtomicU32::new(1)),
-            live_captures: Arc::new(AtomicUsize::new(0)),
-            live_shortcuts: Arc::new(AtomicUsize::new(0)),
-            lock_clients,
-            prompts,
-            clipboard,
+            live_captures: AtomicUsize::new(0),
+            live_shortcuts: AtomicUsize::new(0),
             sandboxed_changes: changed_rx,
-            tells_stops,
             app_stops: stops_rx,
             stops,
-        };
+        }));
         std::thread::Builder::new()
             .name("reprise-portal-input".into())
             .spawn(move || {
-                run(conn, queue, state, rx, r);
+                run(queue, state, r);
                 if exit_when_lost {
                     // Its unit restarts a portal that ends with a failure.
                     std::process::exit(match crate::owner::compositor() {
@@ -565,7 +572,7 @@ impl Link {
 
     /// Whether [`Link::app_stops`] hears the user's Stop now.
     pub fn tells_stops(&self) -> bool {
-        self.tells_stops
+        self.input.version() >= 17
     }
 
     /// The app ids the user stopped sharing with in the compositor's menu, for one listener.
@@ -580,11 +587,12 @@ impl Link {
     /// Wait until every Stop the person made before now is in [`Link::stops`]; false when the
     /// connection was lost first. An app can see its share end before the portal hears why.
     pub async fn stops_heard(&self) -> bool {
-        if !self.tells_stops {
+        if !self.tells_stops() {
             return true;
         }
         let (tx, rx) = async_channel::bounded(1);
-        self.send(Cmd::Sync(tx));
+        self.conn.display().sync(&self.qh, tx);
+        self.flush();
         rx.recv().await.is_ok()
     }
 
@@ -608,9 +616,26 @@ impl Link {
     /// A sender gets the devices in the `reprise_input_v1` mask `devices` and no others; the
     /// server's is counted as a user at the computer, an app's shows the sharing indicator.
     pub fn connect_sender(&self, fd: OwnedFd, devices: u32, owner: Owner) -> EisHandle {
-        let id = self.alloc();
-        self.send(Cmd::ConnectSender(fd, id, devices, owner));
-        EisHandle { link: self.clone(), id }
+        match owner {
+            Owner::Server => self.connect_eis(fd, Kind::RemoteSession, None, devices),
+            Owner::App(app) => {
+                let object = self.input.connect_app_sender(fd.as_fd(), devices, app, &self.qh, ());
+                self.flush();
+                EisHandle { link: self.clone(), object }
+            }
+        }
+    }
+
+    fn connect_eis(
+        &self,
+        fd: OwnedFd,
+        kind: Kind,
+        capture: Option<&RepriseInputCaptureV1>,
+        devices: u32,
+    ) -> EisHandle {
+        let object = self.input.connect_eis(fd.as_fd(), kind, capture, devices, &self.qh, ());
+        self.flush();
+        EisHandle { link: self.clone(), object }
     }
 
     /// A capture object, or None while [`CAPTURES`] are live.
@@ -618,10 +643,10 @@ impl Link {
         self.live_captures
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < CAPTURES).then_some(n + 1))
             .ok()?;
-        let id = self.alloc();
-        let (tx, rx) = async_channel::unbounded();
-        self.send(Cmd::CreateCapture(id, tx));
-        Some(CaptureHandle { link: self.clone(), id, events: rx })
+        let (tx, events) = async_channel::unbounded();
+        let object = self.input.create_capture(&self.qh, tx);
+        self.flush();
+        Some(CaptureHandle { link: self.clone(), object, events })
     }
 
     /// Whether [`Link::create_capture`] gives none now.
@@ -634,105 +659,121 @@ impl Link {
         self.live_shortcuts
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < SHORTCUTS).then_some(n + 1))
             .ok()?;
-        let id = self.alloc();
-        let (tx, rx) = async_channel::unbounded();
-        self.send(Cmd::CreateShortcuts(id, app_id.to_string(), tx));
-        Some(ShortcutsHandle { link: self.clone(), id, events: rx })
+        let (tx, events) = async_channel::unbounded();
+        let object = self.input.create_shortcuts(app_id.to_string(), &self.qh, tx);
+        self.flush();
+        Some(ShortcutsHandle { link: self.clone(), object, events })
     }
 
     pub fn create_keys(&self, owner: Owner) -> KeysHandle {
-        let id = self.alloc();
-        self.send(Cmd::CreateKeys(id, owner));
-        KeysHandle { link: self.clone(), id }
+        let object = match owner {
+            Owner::App(app) => self.input.create_app_keys(app, &self.qh, ()),
+            Owner::Server => self.input.create_keys(&self.qh, ()),
+        };
+        self.flush();
+        KeysHandle { link: self.clone(), object }
     }
 
     /// Whether a session can be let answer permission prompts.
     pub fn has_prompts(&self) -> bool {
-        self.prompts
-    }
-
-    fn answer_prompts(&self, id: u32, allow: bool) {
-        if self.prompts {
-            self.send(Cmd::AnswerPrompts(id, allow));
-        }
+        self.input.version() >= 18
     }
 
     /// Say what the prompt windows of process `pid` ask, until the handle goes. Without it, for
     /// [`Asks::Control`] and for an app id of "", only the person answers them. None before v18.
     pub fn describe_prompt(&self, pid: u32, asks: Asks) -> Option<PromptHandle> {
-        self.prompts.then(|| {
-            let id = self.alloc();
-            self.send(Cmd::DescribePrompt(id, pid, asks));
-            PromptHandle { link: self.clone(), id }
+        let (kind, app) = match asks {
+            Asks::Control(app) => (PromptKind::Control, app),
+            Asks::Permission(app) => (PromptKind::Permission, app),
+        };
+        self.has_prompts().then(|| {
+            let object = self.input.describe_prompt(pid, kind, app, &self.qh, ());
+            self.flush();
+            PromptHandle { link: self.clone(), object }
         })
     }
 
     /// Open the compositor's colour picker for the app `app_id`; the pick is 0xRRGGBB.
     pub fn pick_color(&self, app_id: &str) -> PickHandle<u32> {
-        let id = app_id.to_string();
-        self.ask(|n, tx| Cmd::PickColor(n, id, tx))
+        let ask = |tx| {
+            let object = self.input.pick_color(&self.qh, tx);
+            if self.has_prompts() {
+                object.asker(app_id.to_string());
+            }
+            object
+        };
+        self.ask(ask, RepriseColorPickV1::destroy)
     }
 
     /// Open the compositor's region select for a screenshot for the app `app_id`, shown as
     /// `name`; the pick is in logical layout coordinates.
     pub fn pick_area(&self, name: &str, app_id: &str) -> PickHandle<Rect> {
-        let (name, app) = (repriseapp::wire::text(name).to_string(), app_id.to_string());
-        self.ask(|id, tx| Cmd::PickArea(id, name, app, tx))
+        let ask = |tx| {
+            let name = repriseapp::wire::text(name).to_string();
+            let object = self.input.pick_area(name, &self.qh, tx);
+            if self.has_prompts() {
+                object.asker(app_id.to_string());
+            }
+            object
+        };
+        self.ask(ask, RepriseAreaPickV1::destroy)
     }
 
     /// The focused window's ext-foreign-toplevel-list identifier; the answer is None with none
     /// focused or the desktop locked.
     pub fn active_window(&self) -> PickHandle<String> {
-        self.ask(Cmd::ActiveWindow)
+        self.ask(|tx| self.input.active_window(&self.qh, tx), RepriseActiveWindowV1::destroy)
     }
 
     /// An xdg-foreign handle for X11 window `xid`, live while the handle lives; the answer is
     /// None unless the window's X client is process `pid`.
     pub fn export_x11(&self, xid: u32, pid: u32) -> PickHandle<String> {
-        self.ask(|id, tx| Cmd::ExportX11(id, xid, pid, tx))
+        let ask = |tx| self.input.export_x11_window(xid, pid, &self.qh, tx);
+        self.ask(ask, RepriseX11ExportV1::destroy)
     }
 
-    fn ask<T>(
+    fn ask<T, P: Send + Sync + 'static>(
         &self,
-        cmd: impl FnOnce(u32, async_channel::Sender<Option<T>>) -> Cmd,
+        ask: impl FnOnce(async_channel::Sender<Option<T>>) -> P,
+        destroy: fn(&P),
     ) -> PickHandle<T> {
-        let id = self.alloc();
-        let (tx, rx) = async_channel::bounded(1);
-        self.send(cmd(id, tx));
-        PickHandle { link: self.clone(), id, answer: rx }
+        let (tx, answer) = async_channel::bounded(1);
+        let object = ask(tx);
+        self.flush();
+        PickHandle { link: self.clone(), destroy: Box::new(move || destroy(&object)), answer }
     }
 
     /// Ask for lock mode with `layout`.
     pub fn lock_screen(&self, layout: &[Monitor]) -> LockScreenHandle {
-        let id = self.alloc();
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, events) = async_channel::unbounded();
         let ended = Arc::new(AtomicBool::new(false));
-        self.send(Cmd::LockScreen(id, layout_bytes(layout), tx, ended.clone()));
-        LockScreenHandle { link: self.clone(), id, events: rx, ended }
+        let heard = LockScreen { screens: Mutex::default(), events: tx, ended: ended.clone() };
+        let object = self.input.lock_screen(&self.qh, heard);
+        object.set_layout(layout_bytes(layout));
+        self.flush();
+        LockScreenHandle { link: self.clone(), object, events, ended }
     }
 
     pub fn has_clipboard(&self) -> bool {
-        self.clipboard
+        self.data_control.is_some()
     }
 
     /// A clipboard object of its own; None when the compositor offers no data control.
     pub fn create_clipboard(&self) -> Option<ClipboardHandle> {
-        if !self.clipboard {
-            return None;
+        let (manager, seat) = self.data_control.as_ref()?;
+        let (tx, events) = async_channel::bounded(CLIP_EVENTS);
+        let clip = Clip { offer: None, source: None, echoes: VecDeque::new(), events: tx };
+        let clip = Arc::new(Mutex::new(clip));
+        let device = manager.get_data_device(seat, &self.qh, clip.clone());
+        self.flush();
+        Some(ClipboardHandle { link: self.clone(), manager: manager.clone(), device, clip, events })
+    }
+
+    /// What a full socket keeps, the thread sends once it drains.
+    fn flush(&self) {
+        if self.conn.flush().is_err() {
+            let _ = (&self.wake).write(&[1]);
         }
-        let id = self.alloc();
-        let (tx, rx) = async_channel::bounded(CLIP_EVENTS);
-        self.send(Cmd::CreateClipboard(id, tx));
-        Some(ClipboardHandle { link: self.clone(), id, events: rx })
-    }
-
-    fn alloc(&self) -> u32 {
-        self.next_id.fetch_add(1, Ordering::SeqCst)
-    }
-
-    fn send(&self, c: Cmd) {
-        let _ = self.tx.send(c);
-        let _ = (&*self.wake).write(&[1]);
     }
 }
 
@@ -743,7 +784,7 @@ pub fn socketpair() -> zbus::fdo::Result<(OwnedFd, OwnedFd)> {
     Ok((ours.into(), theirs.into()))
 }
 
-/// Both ends non-blocking, so a flood of commands never blocks the sender.
+/// Both ends non-blocking, so a flood of requests never blocks the sender.
 fn wake_pair() -> std::io::Result<(UnixStream, UnixStream)> {
     let (r, w) = UnixStream::pair()?;
     r.set_nonblocking(true)?;
@@ -752,34 +793,14 @@ fn wake_pair() -> std::io::Result<(UnixStream, UnixStream)> {
 }
 
 struct State {
-    display: wl_display::WlDisplay,
-    input: RepriseInputV1,
     xdg: ZxdgOutputManagerV1,
     outputs: Vec<(wl_output::WlOutput, ZxdgOutputV1, Zone, bool)>,
-    eis: HashMap<u32, RepriseEisClientV1>,
-    captures: HashMap<u32, (RepriseInputCaptureV1, async_channel::Sender<CaptureEvent>)>,
-    shortcuts: HashMap<u32, (RepriseShortcutsV1, async_channel::Sender<ShortcutEvent>)>,
-    keys: HashMap<u32, RepriseKeysV1>,
-    prompts: HashMap<u32, ReprisePromptV1>,
-    picks: HashMap<u32, Pick>,
-    /// Each object with the screen names heard since its last `done`.
-    locks: HashMap<u32, LockScreen>,
-    data_control: Option<(ExtDataControlManagerV1, WlSeat)>,
-    clips: HashMap<u32, Clip>,
     sandboxed_pending: BTreeSet<String>,
     sandboxed_changed: async_channel::Sender<()>,
     app_stopped: async_channel::Sender<String>,
     stops: Stops,
     shared: Arc<Mutex<Shared>>,
     registry: wl_registry::WlRegistry,
-}
-
-/// A compositor object answering one [`PickHandle`], with where its answer goes.
-enum Pick {
-    Color(RepriseColorPickV1, async_channel::Sender<Option<u32>>),
-    Area(RepriseAreaPickV1, async_channel::Sender<Option<Rect>>),
-    Window(RepriseActiveWindowV1, async_channel::Sender<Option<String>>),
-    X11(RepriseX11ExportV1, async_channel::Sender<Option<String>>),
 }
 
 impl State {
@@ -798,261 +819,6 @@ impl State {
             // 0 is skipped on wrap, so a client that never called GetZones and sends 0 cannot match.
             s.zone_set = s.zone_set.wrapping_add(1).max(1);
         }
-    }
-
-    fn handle(&mut self, qh: &QueueHandle<State>, cmd: Cmd) {
-        match cmd {
-            Cmd::Sync(heard) => {
-                self.display.sync(qh, heard);
-            }
-            Cmd::ConnectSender(fd, id, devices, owner) => {
-                let c = match owner {
-                    Owner::App(app) => {
-                        self.input.connect_app_sender(fd.as_fd(), devices, app, qh, ())
-                    }
-                    Owner::Server => (self.input).connect_eis(
-                        fd.as_fd(),
-                        Kind::RemoteSession,
-                        None,
-                        devices,
-                        qh,
-                        (),
-                    ),
-                };
-                self.eis.insert(id, c);
-            }
-            Cmd::CreateCapture(id, tx) => {
-                let c = self.input.create_capture(qh, id);
-                self.captures.insert(id, (c, tx));
-            }
-            Cmd::ConnectReceiver(cap, fd, id, devices) => {
-                if let Some((c, _)) = self.captures.get(&cap) {
-                    let e = self.input.connect_eis(
-                        fd.as_fd(),
-                        Kind::Receiver,
-                        Some(c),
-                        devices,
-                        qh,
-                        (),
-                    );
-                    self.eis.insert(id, e);
-                }
-            }
-            Cmd::SetBarriers(cap, barriers) => {
-                if let Some((c, _)) = self.captures.get(&cap) {
-                    c.clear_barriers();
-                    for b in barriers {
-                        c.add_barrier(b.id, b.x1, b.y1, b.x2, b.y2);
-                    }
-                }
-            }
-            Cmd::Enable(cap) => {
-                if let Some((c, _)) = self.captures.get(&cap) {
-                    c.enable();
-                }
-            }
-            Cmd::Disable(cap) => {
-                if let Some((c, _)) = self.captures.get(&cap) {
-                    c.disable();
-                }
-            }
-            Cmd::Release(cap, id, pos) => {
-                if let Some((c, _)) = self.captures.get(&cap) {
-                    let (has, x, y) = match pos {
-                        Some((x, y)) => (1, x, y),
-                        None => (0, 0.0, 0.0),
-                    };
-                    c.release(id, has, x, y);
-                }
-            }
-            Cmd::DestroyEis(id) => {
-                if let Some(e) = self.eis.remove(&id) {
-                    e.destroy();
-                }
-            }
-            Cmd::DestroyCapture(id) => {
-                if let Some((c, _)) = self.captures.remove(&id) {
-                    c.destroy();
-                }
-            }
-            Cmd::CreateShortcuts(id, app, tx) => {
-                let s = self.input.create_shortcuts(app, qh, id);
-                self.shortcuts.insert(id, (s, tx));
-            }
-            Cmd::DestroyShortcuts(id) => {
-                if let Some((s, _)) = self.shortcuts.remove(&id) {
-                    s.destroy();
-                }
-            }
-            Cmd::CreateKeys(id, owner) => {
-                let k = match owner {
-                    Owner::App(app) => self.input.create_app_keys(app, qh, ()),
-                    Owner::Server => self.input.create_keys(qh, ()),
-                };
-                self.keys.insert(id, k);
-            }
-            Cmd::Key(id, code, pressed) => {
-                if let Some(k) = self.keys.get(&id) {
-                    k.key(code, key_state(pressed));
-                }
-            }
-            Cmd::Keysym(id, sym, pressed) => {
-                if let Some(k) = self.keys.get(&id) {
-                    k.keysym(sym, key_state(pressed));
-                }
-            }
-            Cmd::Pointer(id, input) => {
-                if let Some(k) = self.keys.get(&id) {
-                    send_pointer(k, input);
-                }
-            }
-            Cmd::DestroyKeys(id) => {
-                if let Some(k) = self.keys.remove(&id) {
-                    k.destroy();
-                }
-            }
-            Cmd::AnswerPrompts(id, allow) => {
-                let allow = u32::from(allow);
-                if let Some(e) = self.eis.get(&id) {
-                    e.answer_prompts(allow);
-                } else if let Some(k) = self.keys.get(&id) {
-                    k.answer_prompts(allow);
-                }
-            }
-            Cmd::DescribePrompt(id, pid, asks) => {
-                let (kind, app) = match asks {
-                    Asks::Control(app) => (PromptKind::Control, app),
-                    Asks::Permission(app) => (PromptKind::Permission, app),
-                };
-                let p = self.input.describe_prompt(pid, kind, app, qh, ());
-                self.prompts.insert(id, p);
-            }
-            Cmd::DestroyPrompt(id) => {
-                if let Some(p) = self.prompts.remove(&id) {
-                    p.destroy();
-                }
-            }
-            Cmd::PickColor(id, asker, tx) => {
-                let p = self.input.pick_color(qh, id);
-                if p.version() >= 18 {
-                    p.asker(asker);
-                }
-                self.picks.insert(id, Pick::Color(p, tx));
-            }
-            Cmd::PickArea(id, name, asker, tx) => {
-                let p = self.input.pick_area(name, qh, id);
-                if p.version() >= 18 {
-                    p.asker(asker);
-                }
-                self.picks.insert(id, Pick::Area(p, tx));
-            }
-            Cmd::ActiveWindow(id, tx) => {
-                let p = self.input.active_window(qh, id);
-                self.picks.insert(id, Pick::Window(p, tx));
-            }
-            Cmd::ExportX11(id, xid, pid, tx) => {
-                let p = self.input.export_x11_window(xid, pid, qh, id);
-                self.picks.insert(id, Pick::X11(p, tx));
-            }
-            Cmd::DestroyPick(id) => match self.picks.remove(&id) {
-                Some(Pick::Color(p, _)) => p.destroy(),
-                Some(Pick::Area(p, _)) => p.destroy(),
-                Some(Pick::Window(p, _)) => p.destroy(),
-                Some(Pick::X11(p, _)) => p.destroy(),
-                None => {}
-            },
-            Cmd::LockScreen(id, layout, events, ended) => {
-                let object = self.input.lock_screen(qh, id);
-                object.set_layout(layout);
-                let lock = LockScreen { object, screens: Vec::new(), events, ended };
-                self.locks.insert(id, lock);
-            }
-            Cmd::SetLayout(id, layout) => {
-                if let Some(l) = self.locks.get(&id) {
-                    l.object.set_layout(layout);
-                }
-            }
-            Cmd::SetClients(id, clients) => {
-                if let Some(l) = self.locks.get(&id) {
-                    l.object.set_clients(clients);
-                }
-            }
-            Cmd::DestroyLockScreen(id) => {
-                self.shared.lock().unwrap().lock_screens.remove(&id);
-                if let Some(l) = self.locks.remove(&id) {
-                    l.object.destroy();
-                }
-            }
-            Cmd::CreateClipboard(id, events) => {
-                if let Some((manager, seat)) = &self.data_control {
-                    let device = manager.get_data_device(seat, qh, id);
-                    let clip =
-                        Clip { device, offer: None, source: None, echoes: VecDeque::new(), events };
-                    self.clips.insert(id, clip);
-                }
-            }
-            Cmd::Offer(id, mimes) => {
-                let (Some(clip), Some((manager, _))) =
-                    (self.clips.get_mut(&id), &self.data_control)
-                else {
-                    return;
-                };
-                let source = manager.create_data_source(qh, id);
-                let mut echo = mimes.clone();
-                echo.sort();
-                for m in mimes {
-                    source.offer(m);
-                }
-                clip.device.set_selection(Some(&source));
-                clip.echoes.push_back(echo);
-                if let Some(old) = clip.source.replace(source) {
-                    old.destroy();
-                }
-                if let Some(offer) = clip.offer.take() {
-                    offer.destroy();
-                }
-            }
-            Cmd::Receive(id, mime, sink) => {
-                let offer = self.clips.get(&id).and_then(|c| c.offer.as_ref());
-                if let Some(offer) = offer.filter(|o| shown(o).contains(&mime)) {
-                    offer.receive(mime, sink.as_fd());
-                }
-            }
-            Cmd::DestroyClipboard(id) => {
-                if let Some(clip) = self.clips.remove(&id) {
-                    clip.destroy();
-                }
-            }
-        }
-    }
-
-    /// The clipboard has a new copy, `offer`, as `clip` sees it.
-    fn selection(&mut self, clip: u32, offer: Option<ExtDataControlOfferV1>) {
-        let Some(c) = self.clips.get_mut(&clip) else {
-            if let Some(o) = offer {
-                o.destroy();
-            }
-            return;
-        };
-        if let Some(old) = c.offer.take() {
-            old.destroy();
-        }
-        let mimes = offer.as_ref().map(shown).unwrap_or_default();
-        // This device's own `set_selection` requests come back in order, each as one event, with
-        // other programs' copies the compositor took in between.
-        let own = c.echoes.front() == Some(&offer.as_ref().map(offered).unwrap_or_default());
-        if own {
-            c.echoes.pop_front();
-        } else if c.echoes.is_empty() {
-            // The source's `cancelled` may come before or after this, and destroys it then.
-            c.source = None;
-        }
-        match offer {
-            Some(o) if !own && !mimes.is_empty() => c.offer = Some(o),
-            Some(o) => o.destroy(),
-            None => {}
-        }
-        let _ = c.events.try_send(ClipEvent::Owner { mimes, own });
     }
 }
 
@@ -1074,9 +840,8 @@ fn offered(offer: &ExtDataControlOfferV1) -> Vec<String> {
     offered
 }
 
-/// A session's data control device, with the copy it may read and the one it made.
+/// What a session's data control device heard: the copy it may read and the one it made.
 struct Clip {
-    device: ExtDataControlDeviceV1,
     /// The clipboard's copy while it is not the session's and shows the session a type.
     offer: Option<ExtDataControlOfferV1>,
     /// The session's copy while it may be the clipboard's.
@@ -1084,24 +849,55 @@ struct Clip {
     /// The sorted types of each of this device's own `set_selection` requests whose `selection`
     /// event is still to come.
     echoes: VecDeque<Vec<String>>,
+    /// Closed once the device is gone.
     events: async_channel::Sender<ClipEvent>,
 }
 
 impl Clip {
-    fn destroy(self) {
-        if let Some(s) = self.source {
+    fn end(&mut self) {
+        if let Some(s) = self.source.take() {
             s.destroy();
         }
-        if let Some(o) = self.offer {
+        if let Some(o) = self.offer.take() {
             o.destroy();
         }
-        self.device.destroy();
+        self.events.close();
+    }
+
+    /// The clipboard has a new copy, `offer`.
+    fn selection(&mut self, offer: Option<ExtDataControlOfferV1>) {
+        if self.events.is_closed() {
+            if let Some(o) = offer {
+                o.destroy();
+            }
+            return;
+        }
+        if let Some(old) = self.offer.take() {
+            old.destroy();
+        }
+        let mimes = offer.as_ref().map(shown).unwrap_or_default();
+        // This device's own `set_selection` requests come back in order, each as one event, with
+        // other programs' copies the compositor took in between.
+        let own = self.echoes.front() == Some(&offer.as_ref().map(offered).unwrap_or_default());
+        if own {
+            self.echoes.pop_front();
+        } else if self.echoes.is_empty() {
+            // The source's `cancelled` may come before or after this, and destroys it then.
+            self.source = None;
+        }
+        match offer {
+            Some(o) if !own && !mimes.is_empty() => self.offer = Some(o),
+            Some(o) => o.destroy(),
+            None => {}
+        }
+        let _ = self.events.try_send(ClipEvent::Owner { mimes, own });
     }
 }
 
+/// What a lock-screen object heard.
 struct LockScreen {
-    object: RepriseLockScreenV1,
-    screens: Vec<String>,
+    /// Since its last `done`.
+    screens: Mutex<Vec<String>>,
     events: async_channel::Sender<LockEvent>,
     ended: Arc<AtomicBool>,
 }
@@ -1124,28 +920,10 @@ fn key_state(pressed: bool) -> KeyState {
     if pressed { KeyState::Pressed } else { KeyState::Released }
 }
 
-fn run(
-    conn: Connection,
-    mut queue: wayland_client::EventQueue<State>,
-    mut state: State,
-    rx: std::sync::mpsc::Receiver<Cmd>,
-    wake: UnixStream,
-) {
-    let qh = queue.handle();
+fn run(mut queue: wayland_client::EventQueue<State>, mut state: State, wake: UnixStream) {
     loop {
-        loop {
-            match rx.try_recv() {
-                Ok(cmd) => state.handle(&qh, cmd),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                // Every Link clone is gone, so nothing can ask again. Let the connection close with the thread.
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    log::info!("input link: last handle dropped, closing the connection");
-                    return;
-                }
-            }
-        }
         if let Err(e) = queue.dispatch_pending(&mut state) {
-            log::warn!("input link: dispatch: {e}");
+            log::warn!("dispatch: {e}");
             break;
         }
         // A full socket keeps the rest for a later round; the poll below also wakes when it drains.
@@ -1153,7 +931,7 @@ fn run(
             Ok(()) => false,
             Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => true,
             Err(e) => {
-                log::warn!("input link: flush: {e}");
+                log::warn!("flush: {e}");
                 break;
             }
         };
@@ -1177,29 +955,27 @@ fn run(
         }
         if fds[1].revents & libc::POLLIN != 0 {
             let mut buf = [0u8; 64];
-            while (&wake).read(&mut buf).is_ok_and(|n| n > 0) {}
+            while let Ok(n) = (&wake).read(&mut buf) {
+                if n == 0 {
+                    // Every Link is gone, so nothing can ask again. The connection closes with them.
+                    log::info!("last handle dropped, closing the connection");
+                    return;
+                }
+            }
         }
         // A hangup or error with nothing left to read: poll would return on it at once, forever.
-        let dead = |p: &libc::pollfd| {
-            p.revents & (libc::POLLHUP | libc::POLLERR) != 0 && p.revents & libc::POLLIN == 0
-        };
-        if dead(&fds[0]) || dead(&fds[1]) {
-            log::warn!(
-                "input link: poll revents wayland {:#x} wake {:#x}",
-                fds[0].revents,
-                fds[1].revents
-            );
+        let gone = fds[0].revents & (libc::POLLHUP | libc::POLLERR) != 0;
+        if gone && fds[0].revents & libc::POLLIN == 0 {
+            log::warn!("poll revents {:#x}", fds[0].revents);
             break;
         }
         if fds[0].revents & libc::POLLIN != 0 {
-            // EAGAIN is not a lost connection: poll and the guard race when a command wakes us in the
-            // same turn as an event (a Session close sends destroy requests while the compositor's last
-            // deactivated is still in flight), and the socket is empty by the time we read. Go round again.
+            // EAGAIN is not a lost connection: the socket may be empty by the time we read.
             match guard.read() {
                 Ok(_) => {}
                 Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
                 Err(e) => {
-                    log::warn!("input link: read: {e}");
+                    log::warn!("read: {e}");
                     break;
                 }
             }
@@ -1207,8 +983,7 @@ fn run(
             drop(guard);
         }
     }
-    log::warn!("input link: connection lost");
-    drop(conn);
+    log::warn!("connection lost");
 }
 
 impl Dispatch<RepriseInputV1, ()> for State {
@@ -1256,25 +1031,25 @@ delegate_noop!(State: ignore ZxdgOutputManagerV1);
 delegate_noop!(State: ignore ExtDataControlManagerV1);
 delegate_noop!(State: ignore WlSeat);
 
-impl Dispatch<ExtDataControlDeviceV1, u32> for State {
+impl Dispatch<ExtDataControlDeviceV1, Arc<Mutex<Clip>>> for State {
     fn event(
-        state: &mut Self,
-        _: &ExtDataControlDeviceV1,
+        _: &mut Self,
+        device: &ExtDataControlDeviceV1,
         event: ext_data_control_device_v1::Event,
-        clip: &u32,
+        clip: &Arc<Mutex<Clip>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
-            ext_data_control_device_v1::Event::Selection { id } => state.selection(*clip, id),
+            ext_data_control_device_v1::Event::Selection { id } => {
+                clip.lock().unwrap().selection(id)
+            }
             ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
                 offer.destroy();
             }
-            // The device is gone; dropping the sender ends the session's clipboard events.
             ext_data_control_device_v1::Event::Finished => {
-                if let Some(c) = state.clips.remove(clip) {
-                    c.destroy();
-                }
+                clip.lock().unwrap().end();
+                device.destroy();
             }
             _ => {}
         }
@@ -1303,26 +1078,24 @@ impl Dispatch<ExtDataControlOfferV1, Mutex<Vec<String>>> for State {
     }
 }
 
-impl Dispatch<ExtDataControlSourceV1, u32> for State {
+impl Dispatch<ExtDataControlSourceV1, Arc<Mutex<Clip>>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         source: &ExtDataControlSourceV1,
         event: ext_data_control_source_v1::Event,
-        clip: &u32,
+        clip: &Arc<Mutex<Clip>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let clip = state.clips.get_mut(clip);
+        let mut clip = clip.lock().unwrap();
+        let current = clip.source.as_ref() == Some(source);
         match event {
-            ext_data_control_source_v1::Event::Send { mime_type, fd } => {
-                if let Some(c) = clip.filter(|c| c.source.as_ref() == Some(source)) {
-                    let paste = ClipEvent::Paste { mime: mime_type, sink: fd };
-                    let _ = c.events.try_send(paste);
-                }
+            ext_data_control_source_v1::Event::Send { mime_type, fd } if current => {
+                let _ = clip.events.try_send(ClipEvent::Paste { mime: mime_type, sink: fd });
             }
             ext_data_control_source_v1::Event::Cancelled => {
-                if let Some(c) = clip.filter(|c| c.source.as_ref() == Some(source)) {
-                    c.source = None;
+                if current {
+                    clip.source = None;
                 }
                 source.destroy();
             }
@@ -1406,18 +1179,15 @@ impl Dispatch<ZxdgOutputV1, u32> for State {
     }
 }
 
-impl Dispatch<RepriseInputCaptureV1, u32> for State {
+impl Dispatch<RepriseInputCaptureV1, async_channel::Sender<CaptureEvent>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseInputCaptureV1,
         ev: reprise_input_capture_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<CaptureEvent>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some((_, tx)) = state.captures.get(id) else {
-            return;
-        };
         let e = match ev {
             reprise_input_capture_v1::Event::Activated { activation_id, barrier_id, x, y } => {
                 CaptureEvent::Activated { activation_id, barrier_id, x, y }
@@ -1431,18 +1201,15 @@ impl Dispatch<RepriseInputCaptureV1, u32> for State {
     }
 }
 
-impl Dispatch<RepriseColorPickV1, u32> for State {
+impl Dispatch<RepriseColorPickV1, async_channel::Sender<Option<u32>>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseColorPickV1,
         ev: reprise_color_pick_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<Option<u32>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(Pick::Color(_, tx)) = state.picks.get(id) else {
-            return;
-        };
         let _ = tx.try_send(match ev {
             reprise_color_pick_v1::Event::Picked { rgb } => Some(rgb),
             reprise_color_pick_v1::Event::Cancelled => None,
@@ -1450,18 +1217,15 @@ impl Dispatch<RepriseColorPickV1, u32> for State {
     }
 }
 
-impl Dispatch<RepriseAreaPickV1, u32> for State {
+impl Dispatch<RepriseAreaPickV1, async_channel::Sender<Option<Rect>>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseAreaPickV1,
         ev: reprise_area_pick_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<Option<Rect>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(Pick::Area(_, tx)) = state.picks.get(id) else {
-            return;
-        };
         let _ = tx.try_send(match ev {
             reprise_area_pick_v1::Event::Picked { x, y, width, height } => {
                 Some(Rect::new(x, y, width, height))
@@ -1471,67 +1235,61 @@ impl Dispatch<RepriseAreaPickV1, u32> for State {
     }
 }
 
-impl Dispatch<RepriseActiveWindowV1, u32> for State {
+impl Dispatch<RepriseActiveWindowV1, async_channel::Sender<Option<String>>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseActiveWindowV1,
         ev: reprise_active_window_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<Option<String>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(Pick::Window(_, tx)) = state.picks.get(id) else {
-            return;
-        };
         let reprise_active_window_v1::Event::Window { identifier } = ev;
         let _ = tx.try_send(Some(identifier).filter(|i| !i.is_empty()));
     }
 }
 
-impl Dispatch<RepriseX11ExportV1, u32> for State {
+impl Dispatch<RepriseX11ExportV1, async_channel::Sender<Option<String>>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseX11ExportV1,
         ev: reprise_x11_export_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<Option<String>>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(Pick::X11(_, tx)) = state.picks.get(id) else {
-            return;
-        };
         let reprise_x11_export_v1::Event::Handle { handle } = ev;
         let _ = tx.try_send(Some(handle).filter(|h| !h.is_empty()));
     }
 }
 
-impl Dispatch<RepriseLockScreenV1, u32> for State {
+impl Dispatch<RepriseLockScreenV1, LockScreen> for State {
     fn event(
         state: &mut Self,
-        _: &RepriseLockScreenV1,
+        object: &RepriseLockScreenV1,
         ev: reprise_lock_screen_v1::Event,
-        id: &u32,
+        lock: &LockScreen,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(lock) = state.locks.get_mut(id) else {
-            return;
-        };
         match ev {
-            reprise_lock_screen_v1::Event::Screen { name } => lock.screens.push(name),
+            reprise_lock_screen_v1::Event::Screen { name } => {
+                lock.screens.lock().unwrap().push(name);
+            }
             reprise_lock_screen_v1::Event::Done => {
-                let screens = std::mem::take(&mut lock.screens);
+                let screens = std::mem::take(&mut *lock.screens.lock().unwrap());
                 let mut shared = state.shared.lock().unwrap();
-                shared.lock_screens.insert(*id, screens.clone());
+                if object.is_alive() {
+                    shared.lock_screens.insert(object.id(), screens.clone());
+                }
                 let _ = lock.events.try_send(LockEvent::Screens(screens));
             }
             reprise_lock_screen_v1::Event::Ended { reason } => {
-                state.shared.lock().unwrap().lock_screens.remove(id);
+                state.shared.lock().unwrap().lock_screens.remove(&object.id());
                 lock.ended.store(true, Ordering::Release);
                 let _ = lock.events.try_send(LockEvent::Ended(reason));
-                if let Some(l) = state.locks.remove(id) {
-                    l.object.destroy();
-                }
+                lock.events.close();
+                object.destroy();
             }
         }
     }
@@ -1559,18 +1317,15 @@ impl Dispatch<RepriseSandboxedV1, ()> for State {
     }
 }
 
-impl Dispatch<RepriseShortcutsV1, u32> for State {
+impl Dispatch<RepriseShortcutsV1, async_channel::Sender<ShortcutEvent>> for State {
     fn event(
-        state: &mut Self,
+        _: &mut Self,
         _: &RepriseShortcutsV1,
         ev: reprise_shortcuts_v1::Event,
-        id: &u32,
+        tx: &async_channel::Sender<ShortcutEvent>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some((_, tx)) = state.shortcuts.get(id) else {
-            return;
-        };
         let e = match ev {
             reprise_shortcuts_v1::Event::Activated { id, time_msec } => {
                 ShortcutEvent::Activated { id, time: time_msec }
@@ -1588,6 +1343,7 @@ impl Dispatch<RepriseShortcutsV1, u32> for State {
 pub(crate) mod tests {
     use super::*;
     use crate::inputproto::reprise_input_v1::Device;
+    use std::sync::mpsc::{Sender, channel};
     use std::time::{Duration, Instant};
 
     pub(crate) fn send(sock: &mut UnixStream, object: u32, opcode: u32, body: &[u8]) {
@@ -2328,5 +2084,89 @@ pub(crate) mod tests {
         let mut got = Vec::new();
         unread.read_to_end(&mut got).unwrap();
         assert!(got.is_empty(), "the secret copy's read closes unwritten");
+    }
+
+    #[test]
+    fn a_lock_screen_that_goes_while_its_done_is_read_lists_no_screens() {
+        const NAME: &str = "REMOTE-1";
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let (say_done, done) = channel::<()>();
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 18);
+            let lock = loop {
+                let (object, opcode, body) = request(&mut theirs).unwrap();
+                if (object, opcode) == (input, reprise_input_v1::REQ_LOCK_SCREEN_OPCODE.into()) {
+                    break u32::from_ne_bytes(body[..4].try_into().unwrap());
+                }
+            };
+            let mut name = Vec::new();
+            put_string(&mut name, NAME);
+            send(&mut theirs, lock, reprise_lock_screen_v1::EVT_SCREEN_OPCODE.into(), &name);
+            done.recv().unwrap();
+            send(&mut theirs, lock, reprise_lock_screen_v1::EVT_DONE_OPCODE.into(), &[]);
+            answer_syncs(&mut theirs);
+        });
+        let link = link_on(ours);
+        let lock = link.lock_screen(&[]);
+        let heard = &lock.object.data::<LockScreen>().unwrap().screens;
+        let until_heard = |names: usize| {
+            let end = Instant::now() + Duration::from_secs(60);
+            while heard.lock().unwrap().len() != names {
+                assert!(Instant::now() < end, "never {names} names");
+                std::thread::yield_now();
+            }
+        };
+        until_heard(1);
+        let mut shared = link.shared.lock().unwrap();
+        say_done.send(()).unwrap();
+        // The reader has taken the names and waits for `shared`; the handle's drop is ahead of it.
+        until_heard(0);
+        shared.lock_screens.remove(&lock.object.id());
+        lock.object.destroy();
+        drop(shared);
+        let told = lock.events().recv_blocking().unwrap();
+        assert_eq!(told, LockEvent::Screens(vec![NAME.to_string()]));
+        assert_eq!(link.lock_mode_screens(), None);
+    }
+
+    #[test]
+    fn the_compositor_hears_a_prompts_kind_a_picks_asker_and_a_lock_screens_end() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let compositor = std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 18);
+            let heard: Vec<_> = std::iter::from_fn(|| request(&mut theirs).ok()).collect();
+            (input, heard)
+        });
+        let link = link_on(ours);
+        drop(link.describe_prompt(77, Asks::Permission("org.example.Chat".into())));
+        drop(link.describe_prompt(78, Asks::Control("org.example.Desk".into())));
+        drop(link.pick_color("org.example.Chat"));
+        drop(link.pick_area("Paint", "org.example.Paint"));
+        drop(link.lock_screen(&[]));
+        drop(link);
+        let (input, heard) = compositor.join().unwrap();
+        let word =
+            |body: &[u8], i: usize| u32::from_ne_bytes(body[i * 4..][..4].try_into().unwrap());
+        let asked = |opcode: u16| {
+            let asked = heard.iter().filter(move |r| (r.0, r.1) == (input, opcode.into()));
+            asked.map(|r| &r.2)
+        };
+        let kinds: Vec<_> = asked(reprise_input_v1::REQ_DESCRIBE_PROMPT_OPCODE)
+            .map(|body| (word(body, 1), word(body, 2)))
+            .collect();
+        let want = [(77, PromptKind::Permission), (78, PromptKind::Control)];
+        assert_eq!(kinds, want.map(|(pid, kind)| (pid, kind.into())));
+        let next = |opcode: u16| {
+            let object = word(asked(opcode).next().unwrap(), 0);
+            heard.iter().filter(move |r| r.0 == object)
+        };
+        for (pick, asker) in [
+            (reprise_input_v1::REQ_PICK_COLOR_OPCODE, "org.example.Chat"),
+            (reprise_input_v1::REQ_PICK_AREA_OPCODE, "org.example.Paint"),
+        ] {
+            assert!(next(pick).any(|r| r.2.len() > 4 && get_string(&r.2) == asker), "{asker}");
+        }
+        let last = next(reprise_input_v1::REQ_LOCK_SCREEN_OPCODE).next_back().unwrap();
+        assert_eq!(last.1, u32::from(reprise_lock_screen_v1::REQ_DESTROY_OPCODE), "{last:?}");
     }
 }
