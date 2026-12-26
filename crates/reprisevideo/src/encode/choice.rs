@@ -72,11 +72,7 @@ mod tests {
         assert_eq!(order(EncoderChoice::Vaapi, &working), [VAAPI, Backend::Software]);
         assert_eq!(order(EncoderChoice::Vulkan, &[]), [], "nothing works");
         assert_eq!(label(EncoderChoice::Vulkan, None), BITMAP_LABEL);
-    }
-
-    #[test]
-    fn none_means_bitmaps_only() {
-        assert_eq!(order(EncoderChoice::None, &[VAAPI, Backend::Software]), []);
+        assert_eq!(order(EncoderChoice::None, &working), [], "none is bitmaps only");
         assert_eq!(label(EncoderChoice::None, None), NONE_LABEL);
     }
 
