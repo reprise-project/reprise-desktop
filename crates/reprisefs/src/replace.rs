@@ -1524,7 +1524,7 @@ mod tests {
         let inside = |under: &str| (2, Some(PathBuf::from(under)));
         assert_eq!(lost(&bins, &home, t.path()), [(0, None), inside("sub/big")].into());
         let stick = drive.join(".Trash-1");
-        assert!(lost(&bins, &stick, &drive).is_empty());
+        assert_eq!(lost(&bins, &stick, &drive), [(0, None), inside("sub/big")].into());
         bins.policy.global.remove_immediately = true;
         let all: BTreeSet<_> = [(0, None), inside("a"), inside("sub/big")].into();
         assert_eq!(lost(&bins, &home, t.path()), all);
