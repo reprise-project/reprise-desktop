@@ -121,7 +121,6 @@ mod tests {
 
     fn power(state: State, percent: u8, empty: u64, on_battery: bool) -> Power {
         Power {
-            lid: false,
             available: true,
             on_battery,
             battery: Some(Battery {
@@ -131,7 +130,7 @@ mod tests {
                 time_to_full: 0,
                 ..Battery::default()
             }),
-            limit: None,
+            ..Power::default()
         }
     }
 
@@ -148,9 +147,7 @@ mod tests {
     #[test]
     fn a_battery_held_by_the_charge_limit_says_where_it_stops() {
         let held = |stops_at| Power {
-            lid: false,
             available: true,
-            on_battery: false,
             battery: Some(Battery {
                 state: State::Charging,
                 percent: 79,
@@ -158,7 +155,7 @@ mod tests {
                 stops_at,
                 ..Battery::default()
             }),
-            limit: None,
+            ..Power::default()
         };
         assert_eq!(tooltip(&held(Some(80))), "Charging limited to 80%");
         assert_eq!(tooltip(&held(None)), "Charging limited (79%)");

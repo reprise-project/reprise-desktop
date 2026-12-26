@@ -93,11 +93,10 @@ mod tests {
 
     fn at(percent: u8, state: State) -> Power {
         Power {
-            lid: false,
             available: true,
             on_battery: state == State::Discharging,
             battery: Some(Battery { state, percent, ..Battery::default() }),
-            limit: None,
+            ..Power::default()
         }
     }
 

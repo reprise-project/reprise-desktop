@@ -397,9 +397,7 @@ mod tests {
             wifi: Some(nm::Wifi {
                 active_ssid: Some("Intrepid 5".into()),
                 strength: 70,
-                last_scan: 0,
-                saved: Default::default(),
-                aps: vec![],
+                ..nm::Wifi::default()
             }),
             ..wired()
         }

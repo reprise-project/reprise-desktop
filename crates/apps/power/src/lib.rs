@@ -963,11 +963,10 @@ mod tests {
         app.reload_settings();
         std::fs::write(&path, "[power]\nbattery_low = 50\n").unwrap();
         tx.send(Power {
-            lid: false,
             available: true,
             on_battery: true,
             battery: Some(Battery { state: State::Discharging, percent: 40, ..Battery::default() }),
-            limit: None,
+            ..Power::default()
         })
         .unwrap();
         app.wake();
@@ -979,11 +978,10 @@ mod tests {
     #[test]
     fn the_saver_holds_once_the_daemon_offers_power_saver() {
         let low = Power {
-            lid: false,
             available: true,
             on_battery: true,
             battery: Some(Battery { state: State::Discharging, percent: 8, ..Battery::default() }),
-            limit: None,
+            ..Power::default()
         };
         let offered = |active: &str| profiles::Profiles {
             available: vec!["power-saver".into(), "balanced".into()],
@@ -1146,7 +1144,6 @@ mod tests {
     fn a_refused_hold_is_asked_again_and_its_balloon_leaves_power_saver_out() {
         let mut app = PowerApp {
             power: Power {
-                lid: false,
                 available: true,
                 on_battery: true,
                 battery: Some(Battery {
@@ -1154,7 +1151,7 @@ mod tests {
                     percent: 8,
                     ..Battery::default()
                 }),
-                limit: None,
+                ..Power::default()
             },
             profiles: profiles::Profiles {
                 available: vec!["power-saver".into(), "balanced".into()],
@@ -1190,7 +1187,6 @@ mod tests {
         for (active, again) in [("power-saver", true), ("balanced", false)] {
             let mut app = PowerApp {
                 power: Power {
-                    lid: false,
                     available: true,
                     on_battery: true,
                     battery: Some(Battery {
@@ -1198,7 +1194,7 @@ mod tests {
                         percent: 8,
                         ..Battery::default()
                     }),
-                    limit: None,
+                    ..Power::default()
                 },
                 profiles: profiles::Profiles {
                     available: vec!["power-saver".into(), "balanced".into()],

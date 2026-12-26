@@ -47,16 +47,8 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         mem_kb,
         threads: 2,
         cmdline: format!("/usr/bin/{name} --flag"),
-        role: None,
-        hint: None,
-        io: None,
-        gpu: None,
         ppid: 1,
-        swap_kb: None,
-        gpu_mem: None,
-        net: None,
-        exe: None,
-        reprise: false,
+        ..ProcRow::default()
     }
 }
 

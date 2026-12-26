@@ -947,11 +947,7 @@ mod tests {
             ssid: ssid.into(),
             strength,
             security,
-            known: false,
-            keyless: false,
-            manual: false,
-            profiles: vec![],
-            active: false,
+            ..nm::AccessPoint::default()
         }
     }
 
@@ -1221,10 +1217,6 @@ mod tests {
 
     fn wep_wifi() -> nm::Wifi {
         nm::Wifi {
-            active_ssid: None,
-            strength: 0,
-            last_scan: 0,
-            saved: Default::default(),
             aps: vec![
                 nm::AccessPoint {
                     known: true,
@@ -1238,6 +1230,7 @@ mod tests {
                     ..ap("/ap/9", "Lab", 40, nm::Security::Wep)
                 },
             ],
+            ..nm::Wifi::default()
         }
     }
 
@@ -1384,15 +1377,12 @@ mod tests {
         let ctx = ctx();
         let mut d = device();
         d.wifi = Some(nm::Wifi {
-            active_ssid: None,
-            strength: 0,
-            last_scan: 0,
-            saved: Default::default(),
             aps: vec![nm::AccessPoint {
                 known: true,
                 keyless: true,
                 ..ap("/ap/6", "Office", 60, nm::Security::Psk)
             }],
+            ..nm::Wifi::default()
         });
         let mut c = Chooser::new(&d, TextUnits::ONE);
         c.refused.insert("Office".into());
@@ -1642,10 +1632,6 @@ mod tests {
         let ctx = ctx();
         let mut d = device();
         d.wifi = Some(nm::Wifi {
-            active_ssid: None,
-            strength: 0,
-            last_scan: 0,
-            saved: Default::default(),
             aps: vec![
                 ap("/ap/8", "eduroam", 60, nm::Security::Enterprise),
                 nm::AccessPoint {
@@ -1653,6 +1639,7 @@ mod tests {
                     ..ap("/ap/9", "Office", 40, nm::Security::Enterprise)
                 },
             ],
+            ..nm::Wifi::default()
         });
         let mut c = Chooser::new(&d, TextUnits::ONE);
         assert_eq!(ssids(&c), ["Office", "eduroam"]);
@@ -1685,11 +1672,8 @@ mod tests {
         let ctx = ctx();
         let mut d = device();
         d.wifi = Some(nm::Wifi {
-            active_ssid: None,
-            strength: 0,
-            last_scan: 0,
-            saved: Default::default(),
             aps: vec![ap("/ap/7", "Lab", 60, nm::Security::Sae)],
+            ..nm::Wifi::default()
         });
         let mut c = Chooser::new(&d, TextUnits::ONE);
         let (x, y) = slot_point(&ctx, &c, 0);
