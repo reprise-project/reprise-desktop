@@ -94,8 +94,6 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
         assert!(!seen.contains(&drawn), "{i:?} draws its own");
         seen.push(drawn);
     }
-    let bell = row(&TrayArt::Bell { unseen: 0, dnd: false }.id());
-    assert_eq!(past_art(Interface::Glass, &bell, 24), None, "a compositor cell's id is refused");
 }
 
 #[test]

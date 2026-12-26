@@ -299,7 +299,7 @@ async fn read_item(
 /// `org.reprise.TrayItem.Art`; None for an item without that interface.
 async fn art_of(conn: &Connection, bus: &str, path: &str) -> Option<TrayArt> {
     let proxy = reprisebus::uncached(conn, bus, path, ITEM_INTERFACE).await.ok()?;
-    TrayArt::from_item(&prop::<String>(&proxy, "Art").await?)
+    TrayArt::parse(&prop::<String>(&proxy, "Art").await?)
 }
 
 /// Refused unless `files`, read again now, is still `app_id`'s.

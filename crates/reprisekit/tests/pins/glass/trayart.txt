@@ -1,272 +1,272 @@
-net-wired 16 f1b644eae66cb29c
-net-wired 20 e7b58c61f1b5ee6d
-net-wired 24 dcf545687d82740f
-net-wired 32 17bd2ce2e4ca4fb3
-net-wired+vpn 16 59e6dc47784f17db
-net-wired+vpn 20 dd6636d85fec90e8
-net-wired+vpn 24 575fe29dc1cbeeba
-net-wired+vpn 32 f4e64b27268408f9
-net-wired+limited 16 d513f83ef551593d
-net-wired+limited 20 9270bdca283db92a
-net-wired+limited 24 5b5eb75af76cb334
-net-wired+limited 32 1a9867d7c8e5b97f
-net-wired+vpn+limited 16 b0ff7c98932d3282
-net-wired+vpn+limited 20 fea40c08e64de993
-net-wired+vpn+limited 24 c67d5bcf07457915
-net-wired+vpn+limited 32 f8c13a4a1b77d752
-net-unplugged 16 19dc1bf4f0ec447b
-net-unplugged 20 615ebeb105e4a714
-net-unplugged 24 90990b610f81ae1f
-net-unplugged 32 43d01b4b701da38c
-net-unplugged+vpn 16 44167af691bda888
-net-unplugged+vpn 20 d2ee16af480fc596
-net-unplugged+vpn 24 d58535ca87abddfd
-net-unplugged+vpn 32 c90f241f6987bf9d
-net-unplugged+limited 16 19dc1bf4f0ec447b
-net-unplugged+limited 20 615ebeb105e4a714
-net-unplugged+limited 24 90990b610f81ae1f
-net-unplugged+limited 32 43d01b4b701da38c
-net-unplugged+vpn+limited 16 44167af691bda888
-net-unplugged+vpn+limited 20 d2ee16af480fc596
-net-unplugged+vpn+limited 24 d58535ca87abddfd
-net-unplugged+vpn+limited 32 c90f241f6987bf9d
-net-wireless-0 16 c33e5e910f59f1c8
-net-wireless-0 20 fe0fdda338a8f644
-net-wireless-0 24 6d72561465f8f0f0
-net-wireless-0 32 d12817f0c081b37e
-net-wireless-0+vpn 16 1e7f2523f6e7e280
-net-wireless-0+vpn 20 1c603c58a34fa421
-net-wireless-0+vpn 24 30a185eeb44e9cf2
-net-wireless-0+vpn 32 2be8808fca0589d0
-net-wireless-0+limited 16 4b91ce64548e67c5
-net-wireless-0+limited 20 99e427036c7be9a1
-net-wireless-0+limited 24 a267777a976f46c4
-net-wireless-0+limited 32 96278d0e60bd25bd
-net-wireless-0+vpn+limited 16 e4b648b507d6cb71
-net-wireless-0+vpn+limited 20 38a1cffe31f31201
-net-wireless-0+vpn+limited 24 0ed5869e24dd3b36
-net-wireless-0+vpn+limited 32 8f5c38565ccd4a66
-net-wireless-4 16 0b18d8ae7207d7fc
-net-wireless-4 20 77f18b7858092c8d
-net-wireless-4 24 7ab56a85ce048a88
-net-wireless-4 32 fc20a3e70f77140b
-net-wireless-4+vpn 16 21d3191e9bb23678
-net-wireless-4+vpn 20 181d8e0e090b8ee9
-net-wireless-4+vpn 24 231c835f062d0643
-net-wireless-4+vpn 32 6e7565b3b6223b4e
-net-wireless-4+limited 16 df33a73e0fb62b0a
-net-wireless-4+limited 20 3e117efbe9007b31
-net-wireless-4+limited 24 9496ecb15cc3ca57
-net-wireless-4+limited 32 d5bba12fdc617c0a
-net-wireless-4+vpn+limited 16 b184132102c2d8ab
-net-wireless-4+vpn+limited 20 894149e860a99161
-net-wireless-4+vpn+limited 24 1e8404a479b8cc10
-net-wireless-4+vpn+limited 32 930b316b2602d8ec
-net-wireless-off 16 2ad3954e73167af5
-net-wireless-off 20 611e85f3a81170e8
-net-wireless-off 24 44db3c2fd0e80fc4
-net-wireless-off 32 b426f38e62e90d95
-net-wireless-off+vpn 16 56248df58dba1f9b
-net-wireless-off+vpn 20 a77f0a2a5e0ab23c
-net-wireless-off+vpn 24 1350e99596df9e89
-net-wireless-off+vpn 32 2298f9fc9db3bbe8
-net-wireless-off+limited 16 2ad3954e73167af5
-net-wireless-off+limited 20 611e85f3a81170e8
-net-wireless-off+limited 24 44db3c2fd0e80fc4
-net-wireless-off+limited 32 b426f38e62e90d95
-net-wireless-off+vpn+limited 16 56248df58dba1f9b
-net-wireless-off+vpn+limited 20 a77f0a2a5e0ab23c
-net-wireless-off+vpn+limited 24 1350e99596df9e89
-net-wireless-off+vpn+limited 32 2298f9fc9db3bbe8
-net-connecting 16 bd50446bd7fa08d4
-net-connecting 20 970abfb15481c214
-net-connecting 24 8a48d4d3eb8266b2
-net-connecting 32 c0357da50f1f5fdb
-net-connecting+vpn 16 dc7f9f41f32d6d95
-net-connecting+vpn 20 a9876a7e368edc5a
-net-connecting+vpn 24 99e801dfdad8aae4
-net-connecting+vpn 32 9f36b8b14e5836b8
-net-connecting+limited 16 bd50446bd7fa08d4
-net-connecting+limited 20 970abfb15481c214
-net-connecting+limited 24 8a48d4d3eb8266b2
-net-connecting+limited 32 c0357da50f1f5fdb
-net-connecting+vpn+limited 16 dc7f9f41f32d6d95
-net-connecting+vpn+limited 20 a9876a7e368edc5a
-net-connecting+vpn+limited 24 99e801dfdad8aae4
-net-connecting+vpn+limited 32 9f36b8b14e5836b8
-volume-muted 16 172250c1a25924d3
-volume-muted 20 e228043b9f0788dc
-volume-muted 24 656e0583c196f919
-volume-muted 32 5824383b439674c8
-volume-low 16 73471f3359f62994
-volume-low 20 a7c58b37cb75a78c
-volume-low 24 c643c60717a75221
-volume-low 32 91c0d9287058eedc
-volume-medium 16 ee56e1883dcb18b1
-volume-medium 20 a75ac470576dd4e7
-volume-medium 24 2a6a2ca1267bea12
-volume-medium 32 4688260ce7fd73e6
-volume-high 16 4bb3ff6c364d13d7
-volume-high 20 31c63cbcdb581310
-volume-high 24 40845715edd95b12
-volume-high 32 44777d81d4901a81
-volume-none 16 8339ccc24206f59e
-volume-none 20 0fe8ed5b13291123
-volume-none 24 3db590d2fdf4b70d
-volume-none 32 6455fe6dc4cc51ec
-updates-available 16 20b75f744711878d
-updates-available 20 6a2861805eba24c2
-updates-available 24 eb7180ba56ef2cc4
-updates-available 32 053d817a8f6d15d8
-updates-urgent 16 42d0e7553c8c5a2f
-updates-urgent 20 c0d1ce8d4a1a99f7
-updates-urgent 24 397300ac293222a0
-updates-urgent 32 e535baa40b3aa06d
-updates-restart 16 c2db2c7ad3a6e808
-updates-restart 20 15a0d078251d4ad4
-updates-restart 24 64f4be29660c98ea
-updates-restart 32 42a22f387e85da68
-updates-log-off 16 ede9a4aabaab7a27
-updates-log-off 20 f2d95fd5d4a7e3a3
-updates-log-off 24 88e6b5390fe813e2
-updates-log-off 32 e3eec08f438b0885
-mouse-keys-left 16 a6f45a1867dc2e4b
-mouse-keys-left 20 d8a44d9e5c9eae77
-mouse-keys-left 24 09c8e3d02d15efd0
-mouse-keys-left 32 8480707057b9d491
-mouse-keys-left+held 16 de46f5359b2e6b54
-mouse-keys-left+held 20 2ea4a1b797e1062e
-mouse-keys-left+held 24 668b190160b1d56c
-mouse-keys-left+held 32 7ec550ddbfe6e8af
-mouse-keys-left+paused 16 1d3e387dfd31a4eb
-mouse-keys-left+paused 20 a08dba8005907657
-mouse-keys-left+paused 24 b3fc1a0cb8a02fa3
-mouse-keys-left+paused 32 e15dbac6c57b744e
-mouse-keys-middle 16 91402119301d9ac2
-mouse-keys-middle 20 664843763118707e
-mouse-keys-middle 24 60f94f0c4b28e107
-mouse-keys-middle 32 ab3cb286052f5cf0
-mouse-keys-middle+held 16 c563289b585ec14a
-mouse-keys-middle+held 20 282a0c0c3285a72c
-mouse-keys-middle+held 24 f6bbd94f22ad2ccd
-mouse-keys-middle+held 32 85b4b478aa4ffbf1
-mouse-keys-middle+paused 16 4e48d081b2ad874a
-mouse-keys-middle+paused 20 acccf570c67002ea
-mouse-keys-middle+paused 24 6d854d50e2434228
-mouse-keys-middle+paused 32 098bc93a97c09d1b
-mouse-keys-right 16 995761fdb1ba480d
-mouse-keys-right 20 549d251bcc727104
-mouse-keys-right 24 0ce6bd59cec7cc40
-mouse-keys-right 32 961d09e2688d1366
-mouse-keys-right+held 16 53a4611bbf8ff415
-mouse-keys-right+held 20 83b8a76a34099594
-mouse-keys-right+held 24 8ec3b8484a001a35
-mouse-keys-right+held 32 c5d8c4cfe5895d76
-mouse-keys-right+paused 16 890ca322133b8c01
-mouse-keys-right+paused 20 dae1d2b1a4ab42ac
-mouse-keys-right+paused 24 df119994b949e793
-mouse-keys-right+paused 32 43283cad0227c92d
-battery-0+critical 16 3516004a82be5c6f
-battery-0+critical 20 a13212180e11d4f6
-battery-0+critical 24 f57dd9cc3e43e73e
-battery-0+critical 32 e4b58dcac3e04b19
-battery-0+charging+critical 16 ae21141c7594de01
-battery-0+charging+critical 20 93ceb931175b0ad3
-battery-0+charging+critical 24 46c3b13e089c1283
-battery-0+charging+critical 32 8fdcb1b446deb04e
-battery-7+low 16 232ffaac49294678
-battery-7+low 20 b72bccff6a8d73d1
-battery-7+low 24 4422af53825e64a0
-battery-7+low 32 4a62993d97532d59
-battery-7+charging+low 16 b63e3153f7a255c7
-battery-7+charging+low 20 7c6936e91ed415d5
-battery-7+charging+low 24 d86985cb426dbb89
-battery-7+charging+low 32 ff987d5911ed5150
-battery-100 16 3d7d09b02a6ada44
-battery-100 20 60cce20ceedbe8ae
-battery-100 24 940a5d2951b3bc6b
-battery-100 32 1df6dd63d3ea0ff9
-battery-100+charging 16 0602d57fce0f09d4
-battery-100+charging 20 ee1030e898a48a96
-battery-100+charging 24 5ddc1106ffd79a12
-battery-100+charging 32 d5311f28c173e67b
-power-ac 16 875f06d246f83e26
-power-ac 20 92473f59741e5652
-power-ac 24 29b72df08b2237e0
-power-ac 32 27403f3a440038fd
-bluetooth-on 16 fd6e12f4bb7e99b1
-bluetooth-on 20 1aad2b2ae85ffe43
-bluetooth-on 24 43e4d0adaf26df18
-bluetooth-on 32 09d689cbe2650857
-bluetooth-off 16 cafb373ea5d97ca4
-bluetooth-off 20 c736fb6f81a4377a
-bluetooth-off 24 20d89f7e1cf6c745
-bluetooth-off 32 3176afb6f63232d2
-phone 16 1b71598cb86e3a18
-phone 20 50eaf830e061422a
-phone 24 8621e49d8a02c360
-phone 32 ee5336d4e4912301
-printer 16 43fe91ed91e4761b
-printer 20 62664e963b4c5f31
-printer 24 24af20699a386edf
-printer 32 f39980dfec67948c
-printer+error 16 f73455098119ad6c
-printer+error 20 3910230e75fecd0b
-printer+error 24 62b137a2e53281c2
-printer+error 32 62cda2e06eb314fe
-eject 16 1328bec90f41b977
-eject 20 b07418f6aeb89d6f
-eject 24 73a76005dc770ce8
-eject 32 09a1901ceb28d8a4
-sticky-keys-0 16 73d14c6ee5016f68
-sticky-keys-0 20 24419869f6d094ec
-sticky-keys-0 24 76b605f4f641cf04
-sticky-keys-0 32 daa0447231f6f448
-sticky-keys-77 16 acd120e523ad455c
-sticky-keys-77 20 3102cdab96c1e644
-sticky-keys-77 24 761fd62d1bf2a570
-sticky-keys-77 32 b05f8277389f74b0
-sticky-keys-1+locked 16 9b206fa181d63d27
-sticky-keys-1+locked 20 5ae1e29aea65e4da
-sticky-keys-1+locked 24 e11b364aab1ed51c
-sticky-keys-1+locked 32 1635849e4c5ff271
-key-delay 16 a074eda4553d6907
-key-delay 20 704303ee125d79ca
-key-delay 24 404cb2f5342f6e87
-key-delay 32 0c481a3b421cddb9
-displays 16 1ce33760a5d07aa7
-displays 20 c9efe7835d25f976
-displays 24 cc5cd1fe225cb0cf
-displays 32 af2ddd9741f038be
-displays+warm 16 4c21e61f1e49bd29
-displays+warm 20 f43add0a08bd6729
-displays+warm 24 d0dde7d611ef723f
-displays+warm 32 12788be724126dfb
-bell-0 16 f8848e3f975fdd33
-bell-0 20 e5e45eba4237eda2
-bell-0 24 fa4df219f3ed08d1
-bell-0 32 0f3e49590bb5d15d
-bell-12+dnd 16 55826640930c7422
-bell-12+dnd 20 c66168da573cda33
-bell-12+dnd 24 682023a65db9f2fb
-bell-12+dnd 32 094a6f831faae5fd
-recording 16 9154010d24fa1f64
-recording 20 a2705e235ee16579
-recording 24 f0d35d62a5410658
-recording 32 854005fbf5541d16
-sharing 16 e3db9c36eff87c78
-sharing 20 cf9145948508a6c5
-sharing 24 3609de42a34ba695
-sharing 32 293a5d4c3522f321
-microphone 16 c993cb1554a03689
-microphone 20 e5d4e6b9fd868cb7
-microphone 24 2874ac80c0ce34a7
-microphone 32 c721b8dca7532997
-camera 16 8bb3549075d89c3c
-camera 20 557bd1e002b0c384
-camera 24 e669ecb92706c78c
-camera 32 029bc285773af9be
-location 16 5ce6f2ecfb57e3ac
-location 20 ff4aa0515680dd2e
-location 24 49eff194b97faf98
-location 32 966261119f27a60f
+Net { icon: Wired, vpn: false, limited: false } 16 f1b644eae66cb29c
+Net { icon: Wired, vpn: false, limited: false } 20 e7b58c61f1b5ee6d
+Net { icon: Wired, vpn: false, limited: false } 24 dcf545687d82740f
+Net { icon: Wired, vpn: false, limited: false } 32 17bd2ce2e4ca4fb3
+Net { icon: Wired, vpn: true, limited: false } 16 59e6dc47784f17db
+Net { icon: Wired, vpn: true, limited: false } 20 dd6636d85fec90e8
+Net { icon: Wired, vpn: true, limited: false } 24 575fe29dc1cbeeba
+Net { icon: Wired, vpn: true, limited: false } 32 f4e64b27268408f9
+Net { icon: Wired, vpn: false, limited: true } 16 d513f83ef551593d
+Net { icon: Wired, vpn: false, limited: true } 20 9270bdca283db92a
+Net { icon: Wired, vpn: false, limited: true } 24 5b5eb75af76cb334
+Net { icon: Wired, vpn: false, limited: true } 32 1a9867d7c8e5b97f
+Net { icon: Wired, vpn: true, limited: true } 16 b0ff7c98932d3282
+Net { icon: Wired, vpn: true, limited: true } 20 fea40c08e64de993
+Net { icon: Wired, vpn: true, limited: true } 24 c67d5bcf07457915
+Net { icon: Wired, vpn: true, limited: true } 32 f8c13a4a1b77d752
+Net { icon: WiredUnplugged, vpn: false, limited: false } 16 19dc1bf4f0ec447b
+Net { icon: WiredUnplugged, vpn: false, limited: false } 20 615ebeb105e4a714
+Net { icon: WiredUnplugged, vpn: false, limited: false } 24 90990b610f81ae1f
+Net { icon: WiredUnplugged, vpn: false, limited: false } 32 43d01b4b701da38c
+Net { icon: WiredUnplugged, vpn: true, limited: false } 16 44167af691bda888
+Net { icon: WiredUnplugged, vpn: true, limited: false } 20 d2ee16af480fc596
+Net { icon: WiredUnplugged, vpn: true, limited: false } 24 d58535ca87abddfd
+Net { icon: WiredUnplugged, vpn: true, limited: false } 32 c90f241f6987bf9d
+Net { icon: WiredUnplugged, vpn: false, limited: true } 16 19dc1bf4f0ec447b
+Net { icon: WiredUnplugged, vpn: false, limited: true } 20 615ebeb105e4a714
+Net { icon: WiredUnplugged, vpn: false, limited: true } 24 90990b610f81ae1f
+Net { icon: WiredUnplugged, vpn: false, limited: true } 32 43d01b4b701da38c
+Net { icon: WiredUnplugged, vpn: true, limited: true } 16 44167af691bda888
+Net { icon: WiredUnplugged, vpn: true, limited: true } 20 d2ee16af480fc596
+Net { icon: WiredUnplugged, vpn: true, limited: true } 24 d58535ca87abddfd
+Net { icon: WiredUnplugged, vpn: true, limited: true } 32 c90f241f6987bf9d
+Net { icon: Wireless(0), vpn: false, limited: false } 16 c33e5e910f59f1c8
+Net { icon: Wireless(0), vpn: false, limited: false } 20 fe0fdda338a8f644
+Net { icon: Wireless(0), vpn: false, limited: false } 24 6d72561465f8f0f0
+Net { icon: Wireless(0), vpn: false, limited: false } 32 d12817f0c081b37e
+Net { icon: Wireless(0), vpn: true, limited: false } 16 1e7f2523f6e7e280
+Net { icon: Wireless(0), vpn: true, limited: false } 20 1c603c58a34fa421
+Net { icon: Wireless(0), vpn: true, limited: false } 24 30a185eeb44e9cf2
+Net { icon: Wireless(0), vpn: true, limited: false } 32 2be8808fca0589d0
+Net { icon: Wireless(0), vpn: false, limited: true } 16 4b91ce64548e67c5
+Net { icon: Wireless(0), vpn: false, limited: true } 20 99e427036c7be9a1
+Net { icon: Wireless(0), vpn: false, limited: true } 24 a267777a976f46c4
+Net { icon: Wireless(0), vpn: false, limited: true } 32 96278d0e60bd25bd
+Net { icon: Wireless(0), vpn: true, limited: true } 16 e4b648b507d6cb71
+Net { icon: Wireless(0), vpn: true, limited: true } 20 38a1cffe31f31201
+Net { icon: Wireless(0), vpn: true, limited: true } 24 0ed5869e24dd3b36
+Net { icon: Wireless(0), vpn: true, limited: true } 32 8f5c38565ccd4a66
+Net { icon: Wireless(4), vpn: false, limited: false } 16 0b18d8ae7207d7fc
+Net { icon: Wireless(4), vpn: false, limited: false } 20 77f18b7858092c8d
+Net { icon: Wireless(4), vpn: false, limited: false } 24 7ab56a85ce048a88
+Net { icon: Wireless(4), vpn: false, limited: false } 32 fc20a3e70f77140b
+Net { icon: Wireless(4), vpn: true, limited: false } 16 21d3191e9bb23678
+Net { icon: Wireless(4), vpn: true, limited: false } 20 181d8e0e090b8ee9
+Net { icon: Wireless(4), vpn: true, limited: false } 24 231c835f062d0643
+Net { icon: Wireless(4), vpn: true, limited: false } 32 6e7565b3b6223b4e
+Net { icon: Wireless(4), vpn: false, limited: true } 16 df33a73e0fb62b0a
+Net { icon: Wireless(4), vpn: false, limited: true } 20 3e117efbe9007b31
+Net { icon: Wireless(4), vpn: false, limited: true } 24 9496ecb15cc3ca57
+Net { icon: Wireless(4), vpn: false, limited: true } 32 d5bba12fdc617c0a
+Net { icon: Wireless(4), vpn: true, limited: true } 16 b184132102c2d8ab
+Net { icon: Wireless(4), vpn: true, limited: true } 20 894149e860a99161
+Net { icon: Wireless(4), vpn: true, limited: true } 24 1e8404a479b8cc10
+Net { icon: Wireless(4), vpn: true, limited: true } 32 930b316b2602d8ec
+Net { icon: WirelessOff, vpn: false, limited: false } 16 2ad3954e73167af5
+Net { icon: WirelessOff, vpn: false, limited: false } 20 611e85f3a81170e8
+Net { icon: WirelessOff, vpn: false, limited: false } 24 44db3c2fd0e80fc4
+Net { icon: WirelessOff, vpn: false, limited: false } 32 b426f38e62e90d95
+Net { icon: WirelessOff, vpn: true, limited: false } 16 56248df58dba1f9b
+Net { icon: WirelessOff, vpn: true, limited: false } 20 a77f0a2a5e0ab23c
+Net { icon: WirelessOff, vpn: true, limited: false } 24 1350e99596df9e89
+Net { icon: WirelessOff, vpn: true, limited: false } 32 2298f9fc9db3bbe8
+Net { icon: WirelessOff, vpn: false, limited: true } 16 2ad3954e73167af5
+Net { icon: WirelessOff, vpn: false, limited: true } 20 611e85f3a81170e8
+Net { icon: WirelessOff, vpn: false, limited: true } 24 44db3c2fd0e80fc4
+Net { icon: WirelessOff, vpn: false, limited: true } 32 b426f38e62e90d95
+Net { icon: WirelessOff, vpn: true, limited: true } 16 56248df58dba1f9b
+Net { icon: WirelessOff, vpn: true, limited: true } 20 a77f0a2a5e0ab23c
+Net { icon: WirelessOff, vpn: true, limited: true } 24 1350e99596df9e89
+Net { icon: WirelessOff, vpn: true, limited: true } 32 2298f9fc9db3bbe8
+Net { icon: Connecting, vpn: false, limited: false } 16 bd50446bd7fa08d4
+Net { icon: Connecting, vpn: false, limited: false } 20 970abfb15481c214
+Net { icon: Connecting, vpn: false, limited: false } 24 8a48d4d3eb8266b2
+Net { icon: Connecting, vpn: false, limited: false } 32 c0357da50f1f5fdb
+Net { icon: Connecting, vpn: true, limited: false } 16 dc7f9f41f32d6d95
+Net { icon: Connecting, vpn: true, limited: false } 20 a9876a7e368edc5a
+Net { icon: Connecting, vpn: true, limited: false } 24 99e801dfdad8aae4
+Net { icon: Connecting, vpn: true, limited: false } 32 9f36b8b14e5836b8
+Net { icon: Connecting, vpn: false, limited: true } 16 bd50446bd7fa08d4
+Net { icon: Connecting, vpn: false, limited: true } 20 970abfb15481c214
+Net { icon: Connecting, vpn: false, limited: true } 24 8a48d4d3eb8266b2
+Net { icon: Connecting, vpn: false, limited: true } 32 c0357da50f1f5fdb
+Net { icon: Connecting, vpn: true, limited: true } 16 dc7f9f41f32d6d95
+Net { icon: Connecting, vpn: true, limited: true } 20 a9876a7e368edc5a
+Net { icon: Connecting, vpn: true, limited: true } 24 99e801dfdad8aae4
+Net { icon: Connecting, vpn: true, limited: true } 32 9f36b8b14e5836b8
+Volume(Muted) 16 172250c1a25924d3
+Volume(Muted) 20 e228043b9f0788dc
+Volume(Muted) 24 656e0583c196f919
+Volume(Muted) 32 5824383b439674c8
+Volume(Low) 16 73471f3359f62994
+Volume(Low) 20 a7c58b37cb75a78c
+Volume(Low) 24 c643c60717a75221
+Volume(Low) 32 91c0d9287058eedc
+Volume(Medium) 16 ee56e1883dcb18b1
+Volume(Medium) 20 a75ac470576dd4e7
+Volume(Medium) 24 2a6a2ca1267bea12
+Volume(Medium) 32 4688260ce7fd73e6
+Volume(High) 16 4bb3ff6c364d13d7
+Volume(High) 20 31c63cbcdb581310
+Volume(High) 24 40845715edd95b12
+Volume(High) 32 44777d81d4901a81
+Volume(NoDevice) 16 8339ccc24206f59e
+Volume(NoDevice) 20 0fe8ed5b13291123
+Volume(NoDevice) 24 3db590d2fdf4b70d
+Volume(NoDevice) 32 6455fe6dc4cc51ec
+Updates(Available) 16 20b75f744711878d
+Updates(Available) 20 6a2861805eba24c2
+Updates(Available) 24 eb7180ba56ef2cc4
+Updates(Available) 32 053d817a8f6d15d8
+Updates(Urgent) 16 42d0e7553c8c5a2f
+Updates(Urgent) 20 c0d1ce8d4a1a99f7
+Updates(Urgent) 24 397300ac293222a0
+Updates(Urgent) 32 e535baa40b3aa06d
+Updates(Restart) 16 c2db2c7ad3a6e808
+Updates(Restart) 20 15a0d078251d4ad4
+Updates(Restart) 24 64f4be29660c98ea
+Updates(Restart) 32 42a22f387e85da68
+Updates(LogOff) 16 ede9a4aabaab7a27
+Updates(LogOff) 20 f2d95fd5d4a7e3a3
+Updates(LogOff) 24 88e6b5390fe813e2
+Updates(LogOff) 32 e3eec08f438b0885
+MouseKeys { pick: Left, held: false, paused: false } 16 a6f45a1867dc2e4b
+MouseKeys { pick: Left, held: false, paused: false } 20 d8a44d9e5c9eae77
+MouseKeys { pick: Left, held: false, paused: false } 24 09c8e3d02d15efd0
+MouseKeys { pick: Left, held: false, paused: false } 32 8480707057b9d491
+MouseKeys { pick: Left, held: true, paused: false } 16 de46f5359b2e6b54
+MouseKeys { pick: Left, held: true, paused: false } 20 2ea4a1b797e1062e
+MouseKeys { pick: Left, held: true, paused: false } 24 668b190160b1d56c
+MouseKeys { pick: Left, held: true, paused: false } 32 7ec550ddbfe6e8af
+MouseKeys { pick: Left, held: false, paused: true } 16 1d3e387dfd31a4eb
+MouseKeys { pick: Left, held: false, paused: true } 20 a08dba8005907657
+MouseKeys { pick: Left, held: false, paused: true } 24 b3fc1a0cb8a02fa3
+MouseKeys { pick: Left, held: false, paused: true } 32 e15dbac6c57b744e
+MouseKeys { pick: Middle, held: false, paused: false } 16 91402119301d9ac2
+MouseKeys { pick: Middle, held: false, paused: false } 20 664843763118707e
+MouseKeys { pick: Middle, held: false, paused: false } 24 60f94f0c4b28e107
+MouseKeys { pick: Middle, held: false, paused: false } 32 ab3cb286052f5cf0
+MouseKeys { pick: Middle, held: true, paused: false } 16 c563289b585ec14a
+MouseKeys { pick: Middle, held: true, paused: false } 20 282a0c0c3285a72c
+MouseKeys { pick: Middle, held: true, paused: false } 24 f6bbd94f22ad2ccd
+MouseKeys { pick: Middle, held: true, paused: false } 32 85b4b478aa4ffbf1
+MouseKeys { pick: Middle, held: false, paused: true } 16 4e48d081b2ad874a
+MouseKeys { pick: Middle, held: false, paused: true } 20 acccf570c67002ea
+MouseKeys { pick: Middle, held: false, paused: true } 24 6d854d50e2434228
+MouseKeys { pick: Middle, held: false, paused: true } 32 098bc93a97c09d1b
+MouseKeys { pick: Right, held: false, paused: false } 16 995761fdb1ba480d
+MouseKeys { pick: Right, held: false, paused: false } 20 549d251bcc727104
+MouseKeys { pick: Right, held: false, paused: false } 24 0ce6bd59cec7cc40
+MouseKeys { pick: Right, held: false, paused: false } 32 961d09e2688d1366
+MouseKeys { pick: Right, held: true, paused: false } 16 53a4611bbf8ff415
+MouseKeys { pick: Right, held: true, paused: false } 20 83b8a76a34099594
+MouseKeys { pick: Right, held: true, paused: false } 24 8ec3b8484a001a35
+MouseKeys { pick: Right, held: true, paused: false } 32 c5d8c4cfe5895d76
+MouseKeys { pick: Right, held: false, paused: true } 16 890ca322133b8c01
+MouseKeys { pick: Right, held: false, paused: true } 20 dae1d2b1a4ab42ac
+MouseKeys { pick: Right, held: false, paused: true } 24 df119994b949e793
+MouseKeys { pick: Right, held: false, paused: true } 32 43283cad0227c92d
+Power(Battery { percent: 0, charging: false, low: false, critical: true }) 16 3516004a82be5c6f
+Power(Battery { percent: 0, charging: false, low: false, critical: true }) 20 a13212180e11d4f6
+Power(Battery { percent: 0, charging: false, low: false, critical: true }) 24 f57dd9cc3e43e73e
+Power(Battery { percent: 0, charging: false, low: false, critical: true }) 32 e4b58dcac3e04b19
+Power(Battery { percent: 0, charging: true, low: false, critical: true }) 16 ae21141c7594de01
+Power(Battery { percent: 0, charging: true, low: false, critical: true }) 20 93ceb931175b0ad3
+Power(Battery { percent: 0, charging: true, low: false, critical: true }) 24 46c3b13e089c1283
+Power(Battery { percent: 0, charging: true, low: false, critical: true }) 32 8fdcb1b446deb04e
+Power(Battery { percent: 7, charging: false, low: true, critical: false }) 16 232ffaac49294678
+Power(Battery { percent: 7, charging: false, low: true, critical: false }) 20 b72bccff6a8d73d1
+Power(Battery { percent: 7, charging: false, low: true, critical: false }) 24 4422af53825e64a0
+Power(Battery { percent: 7, charging: false, low: true, critical: false }) 32 4a62993d97532d59
+Power(Battery { percent: 7, charging: true, low: true, critical: false }) 16 b63e3153f7a255c7
+Power(Battery { percent: 7, charging: true, low: true, critical: false }) 20 7c6936e91ed415d5
+Power(Battery { percent: 7, charging: true, low: true, critical: false }) 24 d86985cb426dbb89
+Power(Battery { percent: 7, charging: true, low: true, critical: false }) 32 ff987d5911ed5150
+Power(Battery { percent: 100, charging: false, low: false, critical: false }) 16 3d7d09b02a6ada44
+Power(Battery { percent: 100, charging: false, low: false, critical: false }) 20 60cce20ceedbe8ae
+Power(Battery { percent: 100, charging: false, low: false, critical: false }) 24 940a5d2951b3bc6b
+Power(Battery { percent: 100, charging: false, low: false, critical: false }) 32 1df6dd63d3ea0ff9
+Power(Battery { percent: 100, charging: true, low: false, critical: false }) 16 0602d57fce0f09d4
+Power(Battery { percent: 100, charging: true, low: false, critical: false }) 20 ee1030e898a48a96
+Power(Battery { percent: 100, charging: true, low: false, critical: false }) 24 5ddc1106ffd79a12
+Power(Battery { percent: 100, charging: true, low: false, critical: false }) 32 d5311f28c173e67b
+Power(Ac) 16 875f06d246f83e26
+Power(Ac) 20 92473f59741e5652
+Power(Ac) 24 29b72df08b2237e0
+Power(Ac) 32 27403f3a440038fd
+Bluetooth { on: true } 16 fd6e12f4bb7e99b1
+Bluetooth { on: true } 20 1aad2b2ae85ffe43
+Bluetooth { on: true } 24 43e4d0adaf26df18
+Bluetooth { on: true } 32 09d689cbe2650857
+Bluetooth { on: false } 16 cafb373ea5d97ca4
+Bluetooth { on: false } 20 c736fb6f81a4377a
+Bluetooth { on: false } 24 20d89f7e1cf6c745
+Bluetooth { on: false } 32 3176afb6f63232d2
+Phone 16 1b71598cb86e3a18
+Phone 20 50eaf830e061422a
+Phone 24 8621e49d8a02c360
+Phone 32 ee5336d4e4912301
+Printer { error: false } 16 43fe91ed91e4761b
+Printer { error: false } 20 62664e963b4c5f31
+Printer { error: false } 24 24af20699a386edf
+Printer { error: false } 32 f39980dfec67948c
+Printer { error: true } 16 f73455098119ad6c
+Printer { error: true } 20 3910230e75fecd0b
+Printer { error: true } 24 62b137a2e53281c2
+Printer { error: true } 32 62cda2e06eb314fe
+Eject 16 1328bec90f41b977
+Eject 20 b07418f6aeb89d6f
+Eject 24 73a76005dc770ce8
+Eject 32 09a1901ceb28d8a4
+StickyKeys { held: 0, locked: false } 16 73d14c6ee5016f68
+StickyKeys { held: 0, locked: false } 20 24419869f6d094ec
+StickyKeys { held: 0, locked: false } 24 76b605f4f641cf04
+StickyKeys { held: 0, locked: false } 32 daa0447231f6f448
+StickyKeys { held: 77, locked: false } 16 acd120e523ad455c
+StickyKeys { held: 77, locked: false } 20 3102cdab96c1e644
+StickyKeys { held: 77, locked: false } 24 761fd62d1bf2a570
+StickyKeys { held: 77, locked: false } 32 b05f8277389f74b0
+StickyKeys { held: 1, locked: true } 16 9b206fa181d63d27
+StickyKeys { held: 1, locked: true } 20 5ae1e29aea65e4da
+StickyKeys { held: 1, locked: true } 24 e11b364aab1ed51c
+StickyKeys { held: 1, locked: true } 32 1635849e4c5ff271
+KeyDelay 16 a074eda4553d6907
+KeyDelay 20 704303ee125d79ca
+KeyDelay 24 404cb2f5342f6e87
+KeyDelay 32 0c481a3b421cddb9
+Displays { warm: false } 16 1ce33760a5d07aa7
+Displays { warm: false } 20 c9efe7835d25f976
+Displays { warm: false } 24 cc5cd1fe225cb0cf
+Displays { warm: false } 32 af2ddd9741f038be
+Displays { warm: true } 16 4c21e61f1e49bd29
+Displays { warm: true } 20 f43add0a08bd6729
+Displays { warm: true } 24 d0dde7d611ef723f
+Displays { warm: true } 32 12788be724126dfb
+Bell { unseen: 0, dnd: false } 16 f8848e3f975fdd33
+Bell { unseen: 0, dnd: false } 20 e5e45eba4237eda2
+Bell { unseen: 0, dnd: false } 24 fa4df219f3ed08d1
+Bell { unseen: 0, dnd: false } 32 0f3e49590bb5d15d
+Bell { unseen: 12, dnd: true } 16 55826640930c7422
+Bell { unseen: 12, dnd: true } 20 c66168da573cda33
+Bell { unseen: 12, dnd: true } 24 682023a65db9f2fb
+Bell { unseen: 12, dnd: true } 32 094a6f831faae5fd
+Recording 16 9154010d24fa1f64
+Recording 20 a2705e235ee16579
+Recording 24 f0d35d62a5410658
+Recording 32 854005fbf5541d16
+Sharing 16 e3db9c36eff87c78
+Sharing 20 cf9145948508a6c5
+Sharing 24 3609de42a34ba695
+Sharing 32 293a5d4c3522f321
+Microphone 16 c993cb1554a03689
+Microphone 20 e5d4e6b9fd868cb7
+Microphone 24 2874ac80c0ce34a7
+Microphone 32 c721b8dca7532997
+Camera 16 8bb3549075d89c3c
+Camera 20 557bd1e002b0c384
+Camera 24 e669ecb92706c78c
+Camera 32 029bc285773af9be
+Location 16 5ce6f2ecfb57e3ac
+Location 20 ff4aa0515680dd2e
+Location 24 49eff194b97faf98
+Location 32 966261119f27a60f
