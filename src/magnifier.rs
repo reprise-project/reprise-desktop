@@ -91,7 +91,7 @@ impl Zoom {
         (self.x + s.0 / self.level(), self.y + s.1 / self.level())
     }
 
-    /// The pointer's point `p` stays where the screen shows it.
+    /// The point `p` stays where the screen shows it.
     pub fn step(&self, step: ZoomStep, p: (f64, f64), size: (f64, f64)) -> Zoom {
         let halves = match step {
             ZoomStep::In => (self.halves + 1).min(MAX_HALVES),
@@ -174,19 +174,20 @@ struct Pan {
 struct Track {
     pointer: Option<(f64, f64)>,
     focus: Option<Area>,
+    /// The focus was typed into: the view holds it again, though it lies where it did.
+    typed: bool,
     pan: Option<Pan>,
     since: Instant,
 }
 
 impl Track {
     fn new(now: Instant) -> Track {
-        Track { pointer: None, focus: None, pan: None, since: now }
+        Track { pointer: None, focus: None, typed: false, pan: None, since: now }
     }
 }
 
-/// A moved `pointer` (None off the output) pushes the view and stops any pan, else a moved `focus`
-/// starts one. `pan` is read each frame, so zero lands one under way. A focus that shows up counts
-/// only after `SETTLE`.
+/// A moved `pointer` (None off the output) pushes the view, else a `focus` moved or typed into pans
+/// it. `pan` is read each frame, so zero lands one under way. A new focus counts after `SETTLE`.
 fn track(
     zoom: Zoom,
     t: &mut Track,
@@ -206,7 +207,7 @@ fn track(
         t.pan = None;
         return zoom.follow(p, size);
     }
-    if let (true, Some(f)) = (refocused, focus) {
+    if let (true, Some(f)) = (std::mem::take(&mut t.typed) || refocused, focus) {
         // Held from where a pan under way ends, so typing faster than a pan keeps it going.
         let (x, y) = t.pan.map_or((zoom.x, zoom.y), |p| (p.x.target(), p.y.target()));
         let want = Zoom { x, y, ..zoom }.hold(f, size);
@@ -234,6 +235,8 @@ pub struct Magnifier {
     last_filter: Option<Filter>,
     /// `[effects] reduce_motion`: the view jumps instead of panning.
     pub still: bool,
+    /// The pointer moved since the last key typed.
+    pub pointed: bool,
     pub focus_reports: crate::focusproto::Reports,
 }
 
@@ -331,9 +334,15 @@ impl State {
         }
     }
 
+    /// At the field with the keyboard, unless the pointer moved last.
     pub fn zoom(&mut self, step: ZoomStep) {
         let pointer = self.pointer_location();
-        let Some(output) = self.output_under(pointer.x, pointer.y) else {
+        let field = self.field().filter(|_| !self.magnifier.pointed);
+        let under_field = field.and_then(|r| {
+            let (x, y) = middle(r);
+            self.output_under(x.into(), y.into())
+        });
+        let Some(output) = under_field.or_else(|| self.output_under(pointer.x, pointer.y)) else {
             return;
         };
         let (geo, size) = geometry(&output);
@@ -341,29 +350,38 @@ impl State {
         m.retain(self.scene.outputs());
         let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
         let old = m.zoom_of(&output);
-        let zoom = old.step(step, p, size);
+        let zoom = match field.and_then(|r| on_output(&output, r)) {
+            Some(f) => old.step(step, (f.0, f.1), size).hold(f, size),
+            None => old.step(step, p, size),
+        };
         if zoom == old {
             return;
         }
-        let now = Instant::now();
+        let track = Track { pointer: Some(p), ..Track::new(Instant::now()) };
         match m.outputs.iter_mut().find(|z| z.output == output) {
             Some(z) => {
                 if !old.active() {
-                    z.track = Track::new(now);
+                    z.track = track;
                 }
                 z.zoom = zoom;
                 z.track.pan = None;
             }
-            None => m.outputs.push(OutputZoom {
-                output: output.clone(),
-                zoom,
-                track: Track::new(now),
-                frame: None,
-            }),
+            None => m.outputs.push(OutputZoom { output: output.clone(), zoom, track, frame: None }),
         }
         self.sync_focus_reports();
         self.sync_grey_text();
         crate::backend::schedule(self, &output);
+    }
+
+    /// A view the pointer led goes back to a field of Reprise's own, which lies still while its
+    /// caret moves. A client's caret is followed as it moves.
+    pub fn magnifier_typed(&mut self) {
+        let led = std::mem::take(&mut self.magnifier.pointed) && self.magnifier.any_zoomed();
+        if led && crate::access::focus_rect(self).is_some() {
+            for z in &mut self.magnifier.outputs {
+                z.track.typed = true;
+            }
+        }
     }
 
     /// Programs report their focused control (`focusproto`) while zoomed and following it.
@@ -423,33 +441,45 @@ impl State {
         })
     }
 
-    /// Output-local: the focused control of Reprise's own surface, else the client's text caret,
-    /// else the focused control the client reported (`focusproto`), else the focused window. None
-    /// unless following focus, or when it is on another output.
+    /// In layout coordinates: the focused control of Reprise's own surface, else the client's text
+    /// caret. None unless following focus.
+    fn field(&self) -> Option<Rect> {
+        if !self.config.accessibility.magnifier_follow.focus() {
+            return None;
+        }
+        crate::access::focus_rect(self).or_else(|| self.text_caret())
+    }
+
+    /// Output-local: [`State::field`], else the control the client reported (`focusproto`), else
+    /// the focused window. None unless following focus, or when it is on another output.
     pub fn magnifier_focus(&self, output: &Output) -> Option<Area> {
         if !self.config.accessibility.magnifier_follow.focus() || !self.magnifier.zooms(output) {
             return None;
         }
-        let r = crate::access::focus_rect(self)
-            .or_else(|| self.text_caret())
-            .or_else(|| crate::focusproto::reported(self))
-            .or_else(|| {
-                let w = self.win(self.focused?)?;
-                Some(w.frame_rect())
-            })?;
-        let geo = reprisescene::output_rect(output);
-        let on = Rect::new(geo.loc.x, geo.loc.y, geo.size.w, geo.size.h);
-        // A caret may be 0 px wide: its middle says which output it is on.
-        if !on.contains(r.x + r.width / 2, r.y + r.height / 2) {
-            return None;
-        }
-        Some((
-            f64::from(r.x - on.x),
-            f64::from(r.y - on.y),
+        let r = self.field().or_else(|| crate::focusproto::reported(self)).or_else(|| {
+            let w = self.win(self.focused?)?;
+            Some(w.frame_rect())
+        })?;
+        on_output(output, r)
+    }
+}
+
+/// A caret may be 0 px wide: its middle says which output it is on.
+fn middle(r: Rect) -> (i32, i32) {
+    (r.x + r.width / 2, r.y + r.height / 2)
+}
+
+/// Output-local; None on another output.
+fn on_output(output: &Output, r: Rect) -> Option<Area> {
+    let geo = reprisescene::output_rect(output);
+    geo.contains(middle(r)).then(|| {
+        (
+            f64::from(r.x - geo.loc.x),
+            f64::from(r.y - geo.loc.y),
             f64::from(r.width),
             f64::from(r.height),
-        ))
-    }
+        )
+    })
 }
 
 /// What `on` shows of `output`: itself, or one it copies at another size, without its night light.

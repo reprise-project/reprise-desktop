@@ -368,6 +368,15 @@ impl State {
         if k.pressed {
             self.stop_media_repeat();
             self.stop_field_repeat();
+            let modifier = k.syms.iter().any(|&s| crate::keyroute::modifier_key(s).is_some());
+            if !modifier
+                && matches!(
+                    routed.route,
+                    KeyRoute::Client | KeyRoute::Field(_) | KeyRoute::Greeter | KeyRoute::Lock
+                )
+            {
+                self.magnifier_typed();
+            }
         } else {
             self.media_key_up(keycode);
             crate::peek::key_up(self);

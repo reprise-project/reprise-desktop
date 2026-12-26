@@ -66,6 +66,7 @@ impl State {
             crate::console::pointer::to(self, pos);
             return;
         }
+        self.magnifier.pointed = true;
         self.note_app_led();
         self.look_under_pointer();
         let changes = self.scene.changes();
