@@ -1207,7 +1207,6 @@ impl App for AccountsApp {
         acct::follow(told);
         self.told = Some(rx);
         self.run(Vec::new(), After::Read);
-        self.read_remote(Duration::ZERO);
         repriseapp::Start::Continue
     }
 
