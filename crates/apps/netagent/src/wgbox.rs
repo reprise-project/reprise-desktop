@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn the_box_pins_its_pixels_in_every_look() {
         let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
-        pin_in_every_look("wg.txt", |text, px| {
+        pin_in_every_look("wg", |text, px| {
             let wrap = |s: &str| {
                 reprisekit::text::wrap(text, s, INTRO_W, px).into_iter().collect::<Vec<_>>()
             };

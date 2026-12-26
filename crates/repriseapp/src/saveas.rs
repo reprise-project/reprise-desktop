@@ -153,6 +153,8 @@ impl<T: Send + 'static> Worker<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form::Key;
+    use reprisekit::selection::Mods;
 
     #[test]
     fn extensions_pick_the_type() {
@@ -189,8 +191,6 @@ mod tests {
     fn a_picture_named_like_an_address_saves_beside_itself_under_any_type() {
         use crate::filedlg::{Host, Resolved};
         use reprisekit::controls::filedlg::{DlgMode, Event, Fields};
-        use reprisekit::controls::form::Key;
-        use reprisekit::selection::Mods;
         let t = tempfile::tempdir().unwrap();
         let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
         for (opened, down, saved) in [
@@ -228,8 +228,6 @@ mod tests {
     #[test]
     fn picking_png_for_a_dib_renames_it_and_writes_a_png() {
         use reprisekit::controls::filedlg::{DlgMode, Fields};
-        use reprisekit::controls::form::Key;
-        use reprisekit::selection::Mods;
         let mut dlg = FileDlg::new(
             Fields {
                 title: "Save As".into(),

@@ -9,7 +9,7 @@ use reprisekit::pins::fnv;
 use reprisekit::textedit::TextEdit;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings { mode, ..Default::default() };
+    let g = reprisekit::pins::glass(mode);
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
@@ -91,27 +91,16 @@ fn click(f: &mut Folder, r: Rect, s: &Snapshot, ctx: &Ctx) -> Option<Outcome> {
     f.shell_pointer(&release(x, y), s, ctx).0
 }
 
-fn key(sym: u32, mods: Mods, utf8: Option<&str>) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods,
-        edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8),
-    }
-}
-
 fn plain(sym: u32) -> KeyInput {
-    key(sym, Mods::default(), None)
+    KeyInput::pressed(sym, None, Mods::default())
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods { ctrl: true, ..Mods::default() };
-    key(ch as u32, mods, None)
+    KeyInput::pressed(ch as u32, None, Mods::CTRL)
 }
 
 fn typed(ch: char) -> KeyInput {
-    let s = ch.to_string();
-    key(ch as u32, Mods::default(), Some(&s))
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
 }
 
 fn crumbs(f: &Folder, ctx: &Ctx) -> reprisekit::controls::breadcrumb::Layout {
@@ -444,8 +433,7 @@ fn with_cups_down_the_list_says_why_and_only_add_a_printer_shows_greyed() {
 }
 
 fn alt(ch: char) -> KeyInput {
-    let mods = Mods { alt: true, ..Mods::default() };
-    key(ch as u32, mods, Some(&ch.to_string()))
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
 }
 
 #[test]
@@ -563,8 +551,7 @@ fn the_glass_folder_pins_per_state() {
     let own = ["selected Light", "folded Light", "cups down Light", "cups down Dark"];
     let mut got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
     got.retain(|(k, _)| own.iter().any(|o| k.starts_with(o)));
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("shell.txt"), &got);
+    reprisekit::check_pins!("shell", &got);
 }
 
 #[test]
@@ -641,8 +628,8 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     for ch in "las".chars() {
         f.key(&typed(ch), &s, &ctx);
     }
-    let shift = Mods { shift: true, ..Mods::default() };
-    f.key(&key(keysym::HOME, shift, None), &s, &ctx);
+    let shift = Mods::SHIFT;
+    f.key(&KeyInput::pressed(keysym::HOME, None, shift), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("las"));

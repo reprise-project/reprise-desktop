@@ -282,7 +282,7 @@ mod tests {
             row("password", "Password", "", true),
             row("cert-pass", "Certificate password", "", true),
         ]);
-        pin_in_every_look("vpn.txt", |text, px| {
+        pin_in_every_look("vpn", |text, px| {
             vec![("two", boxed(&intro_lines(text, &two, INTRO_W, px), &two))]
         });
     }

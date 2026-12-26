@@ -209,6 +209,7 @@ fn run(key: &str, path: &Path, handoff: &Handoff) {
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::PermissionsExt;
 
     fn text_doc() -> crate::print::Doc {
         crate::print::Doc::Text {
@@ -224,7 +225,6 @@ mod tests {
 
     #[test]
     fn a_failed_write_says_why_and_leaves_the_file_it_would_replace_as_it_was() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.file("report.pdf", b"old");
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
@@ -308,7 +308,6 @@ mod tests {
 
     #[test]
     fn a_replaced_pdf_keeps_its_permissions_and_the_symlink_to_it() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("report.pdf");
         let link = dir.path().join("latest.pdf");

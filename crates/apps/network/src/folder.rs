@@ -894,6 +894,7 @@ fn redraw(changed: bool) -> Outcome {
 mod tests {
     use super::*;
     use repriseapp::BTN_MIDDLE;
+    use repriseapp::Mods;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::controls::hosted::Chain;
     use reprisekit::textedit::TextEdit;
@@ -1268,7 +1269,7 @@ mod tests {
         assert_eq!(f.press(one(x, y), BTN_RIGHT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(1));
         assert!(f.popup.is_some());
-        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Disable("/dev/2".into()));
         assert!(f.popup.is_none(), "picking a row closes the menu");
@@ -1289,7 +1290,7 @@ mod tests {
         let key = |sym, shift| KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods { shift, ..Default::default() },
+            mods: Mods { shift, ..Default::default() },
             edit: None,
         };
         let picked = |f: &Folder| f.popup.as_ref().map(|p| p.chain().levels()[0].hovered);
@@ -1326,7 +1327,7 @@ mod tests {
         f.refresh(&s, None);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.press(two(x, y), BTN_LEFT, &s, &ctx), Outcome::VpnDown("/settings/7".into()));
-        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
         f.list.view.selection.set_only(None);
         f.list.view.selection.focus = None;
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
@@ -1345,7 +1346,7 @@ mod tests {
         let key = |ctrl, shift, alt| KeyInput {
             sym: keysym::DELETE,
             utf8: None,
-            mods: repriseapp::Mods { ctrl, shift, alt },
+            mods: Mods { ctrl, shift, alt },
             edit: None,
         };
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
@@ -1365,12 +1366,7 @@ mod tests {
         let ctx = ctx();
         let mut s = snapshot();
         let mut f = folder();
-        let alt_enter = KeyInput {
-            sym: keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods { alt: true, ..Default::default() },
-            edit: None,
-        };
+        let alt_enter = KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::ALT, edit: None };
         select(&mut f, &s, 2);
         assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::VpnProperties("/settings/7".into()));
         select(&mut f, &s, 0);
@@ -1449,7 +1445,7 @@ mod tests {
             let k = KeyInput {
                 sym,
                 utf8: None,
-                mods: repriseapp::Mods { shift, ..Default::default() },
+                mods: Mods { shift, ..Default::default() },
                 edit: None,
             };
             f.key(&k, &s, &ctx)
@@ -1631,8 +1627,7 @@ mod tests {
                 }
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/folder.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("folder", &got);
     }
 
     #[test]
@@ -1665,8 +1660,7 @@ mod tests {
                 got.push((format!("{} @{d}", i.name()), reprisekit::pins::fnv(&c)));
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/folder_200.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("folder_200", &got);
     }
 
     #[test]
@@ -1714,7 +1708,7 @@ mod tests {
         let mut f = Folder::new();
         f.refresh(&s, None);
         f.list.view.selection.set_only(Some(0));
-        let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::PAGE_DOWN), &s, &ctx), Outcome::Redraw);
         let at = f.list.view.selection.single().expect("a row stays selected");
         assert!(at > 1, "PageDown moves past the next row, to row {at}");
@@ -1752,7 +1746,7 @@ mod tests {
         sym: u32,
         edit: Option<reprisekit::textedit::EditKey>,
     ) -> Outcome {
-        let k = KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit };
+        let k = KeyInput { sym, utf8: None, mods: Mods::default(), edit };
         f.key(&k, s, ctx)
     }
 
@@ -1809,12 +1803,7 @@ mod tests {
         use reprisekit::textedit::EditKey;
         let (mut f, s, ctx) = renaming();
         key_in(&mut f, &s, &ctx, keysym::F2, None);
-        let ctrl = |edit| KeyInput {
-            sym: 0,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: Some(edit),
-        };
+        let ctrl = |edit| KeyInput { sym: 0, utf8: None, mods: Mods::CTRL, edit: Some(edit) };
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
@@ -1827,20 +1816,10 @@ mod tests {
 
         edit(&mut f).key(EditKey::Home { select: false });
         edit(&mut f).key(EditKey::Right { select: true, word: false });
-        f.key_up(&KeyInput {
-            sym: keysym::SHIFT_L,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        });
+        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, Mods::default()));
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
         assert_eq!(offered.as_deref(), Some("O"));
-        f.key_up(&KeyInput {
-            sym: keysym::SHIFT_L,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        });
+        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, Mods::default()));
         assert_eq!(
             repriseapp::keys::take_clipboard_for_tests().copy_primary,
             None,

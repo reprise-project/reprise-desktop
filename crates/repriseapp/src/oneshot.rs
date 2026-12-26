@@ -513,6 +513,7 @@ pub fn access_sheet(sheet: &PropSheet, tree: &mut Tree, text: &TextRenderer, px:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::interface::Interface;
     use reprisekit::textedit::{EditKey, keysym};
     use reprisekit::theme::{FontConfig, TextUnits};
 
@@ -617,7 +618,6 @@ mod tests {
 
     #[test]
     fn a_short_box_widens_for_its_title_up_to_the_output() {
-        use reprisekit::interface::Interface;
         let text = TextRenderer::load(&FontConfig::default());
         let px = 11;
         // Widths per look are pinned by look::caption_fit's own test.
@@ -698,12 +698,7 @@ mod tests {
     }
 
     fn enter() -> Event {
-        Event::Key(crate::KeyInput {
-            sym: keysym::RETURN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        })
+        Event::Key(crate::KeyInput::pressed(keysym::RETURN, None, Default::default()))
     }
 
     #[test]
@@ -882,7 +877,6 @@ mod tests {
 
     #[test]
     fn a_box_draws_its_ok_pressed_while_it_is_held() {
-        use reprisekit::interface::Interface;
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);

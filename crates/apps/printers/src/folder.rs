@@ -1237,12 +1237,8 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 0);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.key(&key(keysym::F2), &s, &ctx), Outcome::Redraw);
-        let ctrl = |edit| KeyInput {
-            sym: 0,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: Some(edit),
-        };
+        let ctrl =
+            |edit| KeyInput { sym: 0, utf8: None, mods: repriseapp::Mods::CTRL, edit: Some(edit) };
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
@@ -1258,12 +1254,7 @@ mod tests {
         f.key_up(&key(keysym::SHIFT_L));
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
         assert_eq!(offered.as_deref(), Some("L"));
-        f.key_up(&KeyInput {
-            sym: keysym::SHIFT_L,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        });
+        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, repriseapp::Mods::default()));
         assert_eq!(
             repriseapp::keys::take_clipboard_for_tests().copy_primary,
             None,

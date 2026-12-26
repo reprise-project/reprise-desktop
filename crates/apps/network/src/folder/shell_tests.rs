@@ -6,7 +6,7 @@ use reprisekit::glass::Mode;
 use reprisekit::pins::fnv;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings { mode, ..Default::default() };
+    let g = reprisekit::pins::glass(mode);
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
@@ -103,27 +103,16 @@ fn release(x: i32, y: i32) -> PointerInput {
     PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }
 }
 
-fn key(sym: u32, mods: Mods, utf8: Option<&str>) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods,
-        edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8),
-    }
-}
-
 fn plain(sym: u32) -> KeyInput {
-    key(sym, Mods::default(), None)
+    KeyInput::pressed(sym, None, Mods::default())
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods { ctrl: true, ..Mods::default() };
-    key(ch as u32, mods, None)
+    KeyInput::pressed(ch as u32, None, Mods::CTRL)
 }
 
 fn typed(ch: char) -> KeyInput {
-    let s = ch.to_string();
-    key(ch as u32, Mods::default(), Some(&s))
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
 }
 
 #[test]
@@ -191,7 +180,7 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some());
-    let d = key('d' as u32, Mods::default(), Some("d"));
+    let d = KeyInput::pressed('d' as u32, Some("d"), Mods::default());
     let step = f.popup.as_mut().unwrap().key(&d, &ctx);
     assert_eq!(f.popup_step(step, &s), Outcome::VpnDelete("/settings/7".into()));
     assert_eq!(f.shell.cmdbar.bar.pressed, None);
@@ -239,7 +228,7 @@ fn organize_renames_a_device_that_has_a_profile() {
     f.refresh(&s, None);
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
-    let m = key('m' as u32, Mods::default(), Some("m"));
+    let m = KeyInput::pressed('m' as u32, Some("m"), Mods::default());
     assert_eq!(f.key(&m, &s, &ctx), Outcome::Redraw);
     let (_, ed) = f.list.view.edit.as_ref().expect("Rename opens the name");
     assert_eq!(ed.text(), "Wired connection 1");
@@ -409,8 +398,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
 }
 
 fn alt(ch: char) -> KeyInput {
-    let mods = Mods { alt: true, ..Mods::default() };
-    key(ch as u32, mods, Some(&ch.to_string()))
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
 }
 
 #[test]
@@ -565,8 +553,7 @@ fn the_glass_folder_pins_per_state() {
     let own = ["selected Light", "folded Light"];
     let mut got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
     got.retain(|(k, _)| own.iter().any(|o| k.starts_with(o)));
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("shell.txt"), &got);
+    reprisekit::check_pins!("shell", &got);
 }
 
 #[test]
@@ -674,8 +661,7 @@ fn at_200_percent_the_glass_folder_pins_its_grown_rows() {
             got.push((format!("{mode:?} {scale}"), fnv(&c)));
         }
     }
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("shell_200.txt"), &got);
+    reprisekit::check_pins!("shell_200", &got);
 }
 
 #[test]
@@ -713,8 +699,8 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     for ch in "vp".chars() {
         f.key(&typed(ch), &s, &ctx);
     }
-    let shift = Mods { shift: true, ..Mods::default() };
-    f.key(&key(keysym::HOME, shift, None), &s, &ctx);
+    let shift = Mods::SHIFT;
+    f.key(&KeyInput::pressed(keysym::HOME, None, shift), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("vp"));

@@ -1975,10 +1975,7 @@ mod tests {
                 got.push((format!("{name} {scale}"), hash));
             }
         }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/audio_page.txt"),
-            &got,
-        );
+        reprisekit::check_pins!("audio_page", &got);
     }
 
     #[test]
@@ -2012,10 +2009,7 @@ mod tests {
             let hash = reprisekit::pins::fnv(&c);
             got.push((name.to_string(), hash));
         }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/audio_page_cut_short.txt"),
-            &got,
-        );
+        reprisekit::check_pins!("audio_page_cut_short", &got);
     }
 
     fn app(key: &str, label: &str, streams: &[u32], volume: f64, mute: bool) -> App {
