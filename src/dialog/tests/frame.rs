@@ -345,7 +345,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
     assert_eq!(c.get(r.right() - 1, r.bottom() - 1), cs.button_hilight.argb());
 }
 
-fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
+pub(super) fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
     let fields =
         reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
     let (px, u) = (theme.fonts.size_px, theme.text);

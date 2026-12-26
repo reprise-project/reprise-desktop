@@ -342,6 +342,7 @@ impl FormDialog {
     }
 
     pub(super) fn key(&mut self, key: Key) -> Outcome {
+        use reprisekit::controls::{form::Event, locationprompt::DENY};
         // The form turns it back into `Key::Backspace` (an insert into `Char` or `Space`) when no
         // edit field has the focus.
         let k = match key {
@@ -353,7 +354,14 @@ impl FormDialog {
         {
             return Outcome::SessionEnd(c);
         }
-        let ev = self.form.key(k);
+        let bare = !matches!(k, Key::Access(_));
+        let ev = match self.form.key(k) {
+            // Space may be typed for another window, so its Deny is not kept, as Enter's is not.
+            Event::Pressed(DENY) if bare && matches!(self.kind, FormKind::Location(_)) => {
+                Event::Cancel
+            }
+            ev => ev,
+        };
         self.event(ev)
     }
 
