@@ -1024,11 +1024,9 @@ mod tests {
             // The kernel wakes a vfork parent before the child's exec swaps in its new mm, so
             // for a moment `/proc/<pid>/exe` still names this test binary.
             let link = format!("/proc/{}/exe", child.id());
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while std::fs::read_link(&link).ok().as_ref() != Some(&exe) {
-                assert!(Instant::now() < deadline, "expected {link} to name {exe:?}");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            reprisebus::testbus::until(&format!("{link} names {exe:?}"), || {
+                std::fs::read_link(&link).ok().as_ref() == Some(&exe)
+            });
             child
         }
     }

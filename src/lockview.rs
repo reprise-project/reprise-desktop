@@ -1661,11 +1661,7 @@ mod tests {
 
     /// Turn the loop until the password's check ends (or 5 s pass).
     fn verified(h: &mut crate::harness::Harness) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while (h.state.lock.console.as_ref()).is_some_and(Lock::verifying) {
-            assert!(std::time::Instant::now() < end, "the check ends");
-            h.run_for(5);
-        }
+        h.until("the check ends", |s| !(s.lock.console.as_ref()).is_some_and(Lock::verifying));
     }
 
     fn message(h: &crate::harness::Harness) -> Option<String> {
@@ -1847,20 +1843,14 @@ mod tests {
         let finger = start_finger(&h.state, &user).expect("a fingerprint conversation");
         let pid = finger.conversation.pid();
         h.state.lock.console.as_mut().unwrap().finger = Some(finger);
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while (h.state.lock.console.as_ref()).is_some_and(|l| l.view.model.hint.is_none()) {
-            assert!(std::time::Instant::now() < end, "the child says ready");
-            h.run_for(5);
-        }
+        h.until("the child says ready", |s| {
+            (s.lock.console.as_ref()).is_none_or(|l| l.view.model.hint.is_some())
+        });
         let start = std::time::Instant::now();
         unlock(&mut h.state);
         assert!(!h.state.console_locked());
         assert!(!crate::lockfinger::tests::ended(pid), "unlock returns while the child runs");
-        let end = start + std::time::Duration::from_secs(5);
-        while !crate::lockfinger::tests::ended(pid) {
-            assert!(std::time::Instant::now() < end, "the child is killed");
-            h.run_for(20);
-        }
+        h.until("the child is killed", |_| crate::lockfinger::tests::ended(pid));
         assert!(start.elapsed() >= lockfinger::RELEASE_GRACE);
     }
 

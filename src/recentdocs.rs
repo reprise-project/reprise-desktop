@@ -496,11 +496,7 @@ mod tests {
                 Probe { found: &found, statting: &statting, mounts: &[], stat: open_then_stat };
             check(&paths, &probe)
         });
-        let end = Instant::now() + Duration::from_secs(5);
-        while docs.found(&folder).is_none() {
-            assert!(Instant::now() < end, "timed out waiting for the check");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        reprisebus::testbus::until("the check ends", || !docs.found(&folder).is_none());
         let listed = Instant::now();
         assert_eq!(docs.current(10), [kept.clone(), hang.clone(), later.clone()]);
         assert!(listed.elapsed() < Duration::from_secs(1));
@@ -543,11 +539,9 @@ mod tests {
                 Probe { found: &found, statting: &statting, mounts: &table, stat: open_then_stat };
             check_with_dirs(paths, &probe, Vec::new)
         });
-        let end = Instant::now() + Duration::from_secs(5);
-        while !docs.statting.lock().unwrap().contains(&mount) {
-            assert!(Instant::now() < end, "timed out waiting for the check");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        reprisebus::testbus::until("the check starts", || {
+            docs.statting.lock().unwrap().contains(&mount)
+        });
 
         std::fs::remove_file(&local).unwrap();
         let fresh = t0 + crate::fsjobs::STUCK / 2;

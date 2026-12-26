@@ -641,10 +641,7 @@ mod tests {
         h.state.apps_watch.scan_again = false;
 
         drop(answer);
-        let end = std::time::Instant::now() + Duration::from_secs(5);
-        while h.state.apps_watch.watch.syncing() && std::time::Instant::now() < end {
-            h.run_for(10);
-        }
+        h.until("the folders are watched", |s| !s.apps_watch.watch.syncing());
         assert!(!h.state.apps_watch.watch.syncing(), "the sync landed");
         std::fs::write(root.join("app.desktop"), "").unwrap();
         let watch = h.state.apps_watch.watch.watch.as_mut().unwrap();

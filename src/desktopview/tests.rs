@@ -1346,11 +1346,7 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
     h.state.desktop.as_mut().unwrap().entries.push(entry);
     let opened = |dir: &std::path::Path| {
         let marker = dir.join("opened-here");
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !marker.exists() {
-            assert!(std::time::Instant::now() < end, "the terminal opened in {dir:?}");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        reprisebus::testbus::until(&format!("the terminal opened in {dir:?}"), || marker.exists());
     };
     h.state.desktop_command(Item(Verb::OpenTerminal), Some(desktop::IconId::File(folder.clone())));
     opened(&folder);
@@ -1411,11 +1407,9 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
     assert_eq!(pin_row(&mut h.state, 2), None, "Computer is not a folder");
     assert_eq!(pin_row(&mut h.state, 3), None, "the Recycle Bin is not a folder");
     let wait_for = |state: &mut crate::compositor::State, i: usize, label: &str| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while pin_row(state, i).is_none_or(|(l, _)| l != label) {
-            assert!(std::time::Instant::now() < end, "row {i} reads {label}");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        reprisebus::testbus::until(&format!("row {i} reads {label}"), || {
+            !(pin_row(state, i).is_none_or(|(l, _)| l != label))
+        });
     };
     let bookmarks = || std::fs::read_to_string(&marks).unwrap_or_default();
     for (i, id, dir) in
@@ -2436,18 +2430,15 @@ fn a_file_whose_icon_name_never_decodes_wears_the_next_name() {
     h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     create(&mut h.state, desk, Default::default(), None);
     h.state.rescan_desktop();
-    let worn = |h: &crate::harness::Harness| {
-        let view = h.state.desktop.as_ref()?;
+    let worn = |s: &State| {
+        let view = s.desktop.as_ref()?;
         let i = view.entries.iter().position(|e| e.name == "photo.png")?;
         let drawn = view.drawn.get(i)?.as_ref().map(|k| k.icon.to_string());
         Some((view.entries[i].icon.clone(), drawn))
     };
     let want = "image-x-generic".to_string();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while worn(&h) != Some((want.clone(), Some(want.clone()))) {
-        assert!(std::time::Instant::now() < end, "the file wears and draws {want}: {:?}", worn(&h));
-        h.run_for(5);
-    }
+    let want = Some((want.clone(), Some(want)));
+    h.until("the file wears and draws its icon", |s| worn(s) == want);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -3503,12 +3494,7 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
         h.roundtrip(&mut c);
         h.until("the drag ends", |s| !s.drag_running());
         if files == Some(true) {
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while c.side.source_ends.is_empty() {
-                assert!(std::time::Instant::now() < end, "the drop never ended");
-                h.roundtrip(&mut c);
-                h.run_for(5);
-            }
+            h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
             assert_eq!(c.side.source_ends, [true], "the launcher took the drop");
             assert_eq!(c.side.source_sends, [URI_LIST], "the list is read once");
         }

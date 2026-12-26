@@ -478,7 +478,8 @@ mod tests {
         assert_eq!(width(&a), 1280);
         h.run_for(500);
         assert_eq!(width(&a), 1280, "held for its second");
-        h.until("the trial runs out", |_| width(&a) == 1920);
+        h.run_for(700);
+        assert_eq!(width(&a), 1920, "the trial runs out");
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "reverted"]);
     }
@@ -973,6 +974,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.run_for(500);
         assert_eq!(t.heard(), ["started"], "a trial of 0 s is held for 1 s");
-        h.until("the trial runs out", |_| width(&a) == 1920);
+        h.run_for(700);
+        assert_eq!(width(&a), 1920, "the trial runs out");
     }
 }

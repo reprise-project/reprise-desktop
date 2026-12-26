@@ -647,6 +647,21 @@ impl Harness {
         }
     }
 
+    /// [`Harness::until`] for what client `c` hears, a round trip of it on each turn.
+    pub fn until_heard(
+        &mut self,
+        c: &mut TestClient,
+        what: &str,
+        done: impl Fn(&State, &TestClient) -> bool,
+    ) {
+        let end = std::time::Instant::now() + CEILING;
+        while !done(&self.state, c) {
+            assert!(std::time::Instant::now() < end, "{what} within {CEILING:?}");
+            self.roundtrip(c);
+            self.turn(SHORT);
+        }
+    }
+
     /// Every output shows a frame as the backend's render does afterwards: client surfaces enter
     /// the outputs they lie on. The harness has no backend, so nothing else does.
     pub fn show_frames(&mut self) {
@@ -994,11 +1009,7 @@ impl Harness {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut read, &mut bytes).map(|_| bytes)
         });
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while !reader.is_finished() {
-            assert!(std::time::Instant::now() < end, "the paste never ended");
-            self.run_for(5);
-        }
+        self.until("the paste ends", |_| reader.is_finished());
         reader.join().expect("reader").expect("read")
     }
 

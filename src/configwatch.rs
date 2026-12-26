@@ -723,10 +723,7 @@ mod tests {
         assert_ne!(h.state.config.window_snapping.distance, 15, "not reloaded yet");
 
         answer.send(()).unwrap();
-        let end = Instant::now() + Duration::from_secs(5);
-        while h.state.config_watch.syncing() && Instant::now() < end {
-            h.run_for(10);
-        }
+        h.until("the folders are watched", |s| !s.config_watch.syncing());
         assert_eq!(h.state.config.window_snapping.distance, 15, "reloaded");
     }
 
@@ -791,10 +788,7 @@ mod tests {
                 },
                 Some(startup),
             );
-            let end = Instant::now() + Duration::from_secs(5);
-            while h.state.config_watch.syncing() && Instant::now() < end {
-                h.run_for(10);
-            }
+            h.until("the folders are watched", |s| !s.config_watch.syncing());
             h.state.config.window_snapping.distance
         };
         assert_eq!(first(true), 15, "written before the watch: reloaded");
@@ -806,10 +800,7 @@ mod tests {
         std::fs::write(&h.state.config_path, text).unwrap();
         let path = h.state.config_path.clone();
         sync_with(&mut h.state, move || wants(&path), Some(Stamp(None)));
-        let end = Instant::now() + Duration::from_secs(5);
-        while h.state.config_watch.syncing() && Instant::now() < end {
-            h.run_for(10);
-        }
+        h.until("the folders are watched", |s| !s.config_watch.syncing());
     }
 
     #[test]

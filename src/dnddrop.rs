@@ -1256,12 +1256,7 @@ mod tests {
                     Some(Answer { action: DndAction::Copy, plan: Plan::Put(Some(DropOp::Copy)) });
                 assert!(over.answer.is_some(), "the desktop takes the list");
                 h.state.drop_released(source, Over { answer: copy, ..over }, None);
-                let end = std::time::Instant::now() + Duration::from_secs(3);
-                while c.side.source_ends.is_empty() {
-                    assert!(std::time::Instant::now() < end, "the drop never ended");
-                    h.run_for(5);
-                    h.roundtrip(&mut c);
-                }
+                h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
             }
             // The box a refused list raises would take the next drop.
             close_boxes(&mut h.state);
@@ -1327,12 +1322,7 @@ mod tests {
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{mimes:?}");
             h.state.drop_released(source, over, None);
-            let end = std::time::Instant::now() + Duration::from_secs(3);
-            while c.side.source_ends.is_empty() {
-                assert!(std::time::Instant::now() < end, "the drop never ended");
-                h.run_for(5);
-                h.roundtrip(&mut c);
-            }
+            h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
             let boxes = close_boxes(&mut h.state);
             (c.side.source_ends[0], boxes)
         };
@@ -1348,11 +1338,7 @@ mod tests {
         let picture = &[MOZ_URL, named][..];
         assert_eq!(drop(picture, gif), (true, 0), "a picture is taken");
         assert_eq!(drop(picture, b"#!/bin/sh\n"), (false, 1), "a script is none");
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while !dir.join("cat.gif").exists() {
-            assert!(std::time::Instant::now() < end, "no picture came");
-            h.run_for(5);
-        }
+        h.until("the picture comes", |_| dir.join("cat.gif").exists());
         assert_eq!(std::fs::read(dir.join("cat.gif")).unwrap(), gif);
         assert!(h.state.filejobs.jobs.is_empty(), "nothing goes to Explorer");
     }
@@ -1584,11 +1570,9 @@ mod tests {
             (taken, close_boxes(&mut h.state))
         };
         let came = |name: &str| {
-            let end = std::time::Instant::now() + Duration::from_secs(3);
-            while !dir.join(name).exists() {
-                assert!(std::time::Instant::now() < end, "no picture {name}");
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            reprisebus::testbus::until(&format!("the picture {name} comes"), || {
+                dir.join(name).exists()
+            });
             assert_eq!(std::fs::read(dir.join(name)).unwrap(), GIF);
         };
         let (host, boxed) = (crate::dnd::X11Mark::Cleared, crate::dnd::X11Mark::Held);
@@ -1664,12 +1648,9 @@ mod tests {
             h.roundtrip(&mut c);
             assert_eq!(c.side.source_targets, [Some(dropdata::URI_LIST.to_string())], "{list}");
             assert!(h.state.field_drag_ended(&source, true));
-            let end = std::time::Instant::now() + Duration::from_secs(3);
-            while c.side.source_ends.is_empty() {
-                assert!(std::time::Instant::now() < end, "{list}: the drop never ended");
-                h.roundtrip(&mut c);
-                h.run_for(5);
-            }
+            h.until_heard(&mut c, &format!("{list}: the drop ends"), |_, c| {
+                !c.side.source_ends.is_empty()
+            });
             assert_eq!(c.side.source_ends, [true], "{list}: the text is taken");
             let d = &h.state.dialogs.views[0].dialog;
             assert_eq!(d.field_edit().expect("the Run field").text().to_string(), list);
@@ -1730,15 +1711,11 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        let titles = |h: &crate::harness::Harness| -> Vec<String> {
-            (h.state.dialogs.views.iter()).map(|v| v.dialog.title.clone()).collect()
+        let titles = |s: &State| -> Vec<String> {
+            (s.dialogs.views.iter()).map(|v| v.dialog.title.clone()).collect()
         };
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while titles(&h).is_empty() {
-            assert!(std::time::Instant::now() < end, "timed out waiting for the give-up");
-            h.run_for(5);
-        }
-        assert_eq!(titles(&h), ["Error Moving File or Folder"]);
+        h.until("the box over the given-up drop", |s| !titles(s).is_empty());
+        assert_eq!(titles(&h.state), ["Error Moving File or Folder"]);
         assert!(
             stall.cancelled.load(std::sync::atomic::Ordering::Acquire),
             "the source hears the drop is refused"
@@ -1747,7 +1724,7 @@ mod tests {
         stall.pipes.lock().unwrap().clear();
         h.run_for(100);
         assert_eq!(
-            titles(&h),
+            titles(&h.state),
             ["Error Moving File or Folder"],
             "the read ending later changes nothing"
         );
@@ -1803,12 +1780,7 @@ mod tests {
         assert_eq!(run_box_text(&h), "", "nothing read yet");
 
         h.state.fsjobs.hold(Queue::Drops, false);
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while c.side.source_ends.is_empty() {
-            assert!(std::time::Instant::now() < end, "the drop never ended");
-            h.roundtrip(&mut c);
-            h.run_for(5);
-        }
+        h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
         assert_eq!(run_box_text(&h), "notepad");
         assert_eq!(c.side.source_ends, [true], "the text is taken");
         stall.pipes.lock().unwrap().clear();
@@ -1847,12 +1819,7 @@ mod tests {
         h.state.fsjobs.drop_wait = Some(Duration::from_millis(100));
         h.state.fsjobs.hold(Queue::Drops, true);
         let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while c.side.source_ends.is_empty() {
-            assert!(std::time::Instant::now() < end, "the drop never ended");
-            h.roundtrip(&mut c);
-            h.run_for(5);
-        }
+        h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
         assert_eq!(c.side.source_ends, [false], "the source hears a refusal");
         assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");
         h.state.fsjobs.hold(Queue::Drops, false);

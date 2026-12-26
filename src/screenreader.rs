@@ -275,11 +275,9 @@ mod tests {
         let pid = h.state.greeter.reader.as_ref().expect("started").id() as libc::pid_t;
         assert!(h.state.osd.is_up(), "the switch shows its line");
         let env_file = dir.join("reader.env");
-        let end = std::time::Instant::now() + Duration::from_secs(5);
-        while !std::fs::read_to_string(&env_file).is_ok_and(|e| e.ends_with('\n')) {
-            assert!(std::time::Instant::now() < end, "the reader ran");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        reprisebus::testbus::until("the reader ran", || {
+            std::fs::read_to_string(&env_file).is_ok_and(|e| e.ends_with('\n'))
+        });
         let fd = std::fs::read_to_string(dir.join("reader.fd")).unwrap();
         assert!(fd.starts_with("socket:"), "{fd}");
         let env = std::fs::read_to_string(&env_file).unwrap();
@@ -288,13 +286,11 @@ mod tests {
 
         h.state.toggle_greeter_reader(&reader);
         assert!(h.state.greeter.reader.is_none(), "stopped");
-        let end = std::time::Instant::now() + Duration::from_secs(5);
-        // SAFETY: kill with signal 0 only checks; the adopted pid is reaped below.
-        while unsafe { libc::kill(pid, 0) } == 0 {
-            assert!(std::time::Instant::now() < end, "the reader quit");
+        reprisebus::testbus::until("the reader quits", || {
             crate::spawn::reap_children();
-            std::thread::sleep(Duration::from_millis(20));
-        }
+            // SAFETY: kill with signal 0 only checks; the adopted pid is reaped above.
+            unsafe { libc::kill(pid, 0) != 0 }
+        });
     }
 
     #[test]

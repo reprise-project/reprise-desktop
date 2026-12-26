@@ -57,17 +57,13 @@ fn remote_submit(h: &mut Harness, password: &str) {
     h.remote_key(KEY_ENTER, false);
 }
 
-fn verifying(h: &Harness, side: Side) -> bool {
-    h.state.lock.on(side).is_some_and(|l| l.verifying())
+fn verifying(s: &crate::compositor::State, side: Side) -> bool {
+    s.lock.on(side).is_some_and(|l| l.verifying())
 }
 
 /// Turns the loop until neither side is verifying.
 pub(super) fn settle(h: &mut Harness) {
-    let end = Instant::now() + Duration::from_secs(5);
-    while verifying(h, Side::Console) || verifying(h, Side::Remote) {
-        assert!(Instant::now() < end, "the checks end");
-        h.run_for(5);
-    }
+    h.until("the checks end", |s| !verifying(s, Side::Console) && !verifying(s, Side::Remote));
 }
 
 fn message(h: &Harness, side: Side) -> Option<String> {
@@ -137,11 +133,7 @@ fn the_remote_password_unlocks_the_remote_side_and_not_the_console() {
     assert_eq!(field(&h, Side::Console), "", "the console's field is apart");
     h.remote_key(KEY_ENTER, true);
     h.remote_key(KEY_ENTER, false);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while h.state.desktop_locked() {
-        assert!(std::time::Instant::now() < end, "the remote side unlocks");
-        h.run_for(5);
-    }
+    h.until("the remote side unlocks", |s| !s.desktop_locked());
     assert!(h.state.console_locked(), "the console stays locked");
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
     let console = h.state.lock.console.as_ref().unwrap();
@@ -543,7 +535,7 @@ fn both_sides_verifying_at_once_each_get_their_own_verdict() {
     h.from(InputSource::Remote, lockview::lock_desktop);
     remote_submit(&mut h, "hunter2");
     tap(&mut h, &[KEY_X, KEY_ENTER]);
-    assert!(verifying(&h, Side::Remote) && verifying(&h, Side::Console));
+    assert!(verifying(&h.state, Side::Remote) && verifying(&h.state, Side::Console));
     std::fs::write(verdict_gate(), b"").unwrap();
     settle(&mut h);
     let _ = std::fs::remove_file(verdict_gate());
