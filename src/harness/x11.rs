@@ -5,7 +5,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 
 use x11rb::{
     connection::Connection,
-    properties::{WmHints, WmSizeHints},
+    properties::{WmHints, WmHintsState, WmSizeHints},
     protocol::xproto::{
         AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode,
     },
@@ -77,6 +77,13 @@ impl X11Client {
             .value32()
             .and_then(|mut v| v.next())
             .expect("the window manager's window")
+    }
+
+    /// The first number of X window `xid`'s property `name`, whose type is `name` too.
+    pub fn first_value(&self, xid: u32, name: &str) -> Option<u32> {
+        let atom = self.atom(name);
+        let reply = self.conn.get_property(false, xid, atom, atom, 0, 1).expect("get_property");
+        reply.reply().expect("the property").value32().and_then(|mut v| v.next())
     }
 
     /// WM_HINTS on X window `xid` that refuse input.
@@ -311,6 +318,14 @@ impl Harness {
                 .expect("the property");
         }
         id
+    }
+
+    /// [`Harness::map_x11`] for a window whose WM_HINTS ask to start minimized.
+    pub fn map_x11_iconic(&mut self, x: &X11Client, class: &str) -> WindowId {
+        let xid = Self::create_x11(x, class, (300, 200), None, &[], None);
+        let hints = WmHints { initial_state: Some(WmHintsState::Iconic), ..WmHints::new() };
+        hints.set(&x.conn, xid).expect("WM_HINTS");
+        self.show_x11(x, xid)
     }
 
     /// [`Harness::map_x11`] for a program started with startup id `id`, which it gives in its
