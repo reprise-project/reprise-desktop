@@ -353,12 +353,7 @@ impl EapDialog {
         };
         self.form.set_lines("warning", &warning);
         let ok = self.login().is_some();
-        let focused = self.form.focus() == self.form.index_of("connect");
         self.form.set_enabled("connect", ok);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !ok {
-            self.form.focus_edge(false);
-        }
     }
 
     pub fn remembered(&self) -> bool {
