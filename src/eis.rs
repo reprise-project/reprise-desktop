@@ -1341,27 +1341,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pointer_only_bind_gets_the_relative_pointer_alone() {
-        let plan = device_plan(
-            DeviceCapability::Pointer | DeviceCapability::Button | DeviceCapability::Scroll,
-        );
-        assert_eq!(
-            plan.pointer,
-            Some(DeviceCapability::Pointer | DeviceCapability::Button | DeviceCapability::Scroll)
-        );
-        assert_eq!(plan.pointer_abs, None);
-        assert!(!plan.keyboard);
-    }
-
-    #[test]
-    fn a_keyboard_only_bind_gets_no_pointer() {
-        let plan = device_plan(DeviceCapability::Keyboard.into());
-        assert_eq!(plan.pointer, None);
-        assert_eq!(plan.pointer_abs, None);
-        assert!(plan.keyboard);
-    }
-
-    #[test]
     fn the_grant_mask_caps_what_a_bind_gets() {
         let pointer_only = allowed_caps(crate::inputproto::DEVICE_POINTER);
         assert!(!pointer_only.contains(DeviceCapability::Keyboard));
@@ -1378,42 +1357,50 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_bind_gets_nothing() {
-        let plan = device_plan(BitFlags::empty());
-        assert_eq!(plan.pointer, None);
-        assert_eq!(plan.pointer_abs, None);
-        assert!(!plan.keyboard);
+    fn a_bind_gets_the_devices_it_asked_for() {
+        use DeviceCapability::{Button, Keyboard, Pointer, PointerAbsolute, Scroll};
+        let rows: [(&str, BitFlags<DeviceCapability>, _, _, bool); 4] = [
+            (
+                "a relative pointer",
+                Pointer | Button | Scroll,
+                Some(Pointer | Button | Scroll),
+                None,
+                false,
+            ),
+            (
+                "an absolute pointer",
+                PointerAbsolute | Button,
+                Some(Button.into()),
+                Some(PointerAbsolute | Button),
+                false,
+            ),
+            ("a keyboard", Keyboard.into(), None, None, true),
+            ("nothing", BitFlags::empty(), None, None, false),
+        ];
+        for (what, asked, pointer, pointer_abs, keyboard) in rows {
+            let plan = device_plan(asked);
+            assert_eq!(plan.pointer, pointer, "{what}");
+            assert_eq!(plan.pointer_abs, pointer_abs, "{what}");
+            assert_eq!(plan.keyboard, keyboard, "{what}");
+        }
     }
 
     #[test]
-    fn an_absolute_bind_carries_the_button_and_scroll_caps() {
-        let plan = device_plan(DeviceCapability::PointerAbsolute | DeviceCapability::Button);
-        assert_eq!(plan.pointer, Some(DeviceCapability::Button.into()));
-        assert_eq!(
-            plan.pointer_abs,
-            Some(DeviceCapability::PointerAbsolute | DeviceCapability::Button)
-        );
-        assert!(!plan.keyboard);
-    }
-
-    #[test]
-    fn a_key_outside_key_max_is_dropped() {
-        let mut held = Vec::new();
-        assert!(!track(&mut held, KEYS, 0x300, true));
-        assert!(!track(&mut held, KEYS, u32::MAX, true));
-        assert!(held.is_empty());
-        assert!(track(&mut held, KEYS, 30, true));
-        assert_eq!(held, [30]);
-    }
-
-    #[test]
-    fn a_button_outside_the_mouse_range_is_dropped() {
-        let mut held = Vec::new();
-        assert!(!track(&mut held, BUTTONS, 0xff, true));
-        assert!(!track(&mut held, BUTTONS, 0x118, true));
-        assert!(track(&mut held, BUTTONS, 0x110, true));
-        assert!(track(&mut held, BUTTONS, 0x110, false));
-        assert!(held.is_empty());
+    fn a_code_outside_its_devices_range_is_dropped() {
+        for (range, code, taken) in [
+            (KEYS, 30, true),
+            (KEYS, 0x300, false),
+            (KEYS, u32::MAX, false),
+            (BUTTONS, 0x110, true),
+            (BUTTONS, 0xff, false),
+            (BUTTONS, 0x118, false),
+        ] {
+            let mut held = Vec::new();
+            assert_eq!(track(&mut held, range.clone(), code, true), taken, "{code:#x}");
+            assert_eq!(held, if taken { vec![code] } else { vec![] }, "{code:#x}");
+            assert_eq!(track(&mut held, range, code, false), taken, "{code:#x} let go");
+            assert!(held.is_empty(), "{code:#x}");
+        }
     }
 
     #[test]
@@ -1502,35 +1489,28 @@ mod tests {
     }
 
     #[test]
-    fn a_text_keysym_a_key_gives_unshifted_taps_that_key() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
-        let (peer, keyboard) = sender_keyboard(&mut h);
-        h.roundtrip(&mut c);
-        c.side.keys.clear();
-        send_keysym(&mut h, &peer, &keyboard, 'a' as u32);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.keys, [(30, true), (30, false)]);
-    }
-
-    #[test]
-    fn a_text_keysym_no_key_gives_is_typed_as_text() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
-        let (peer, keyboard) = sender_keyboard(&mut h);
-        h.roundtrip(&mut c);
-        c.side.keys.clear();
-        send_keysym(&mut h, &peer, &keyboard, 0x0101_F600);
-        h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keys,
-            [(1, true), (1, false)],
-            "the first key of a keymap made for the emoji"
-        );
+    fn a_text_keysym_taps_the_key_that_gives_it_and_else_is_typed_as_text() {
+        const FIRST_OF_A_MADE_KEYMAP: u32 = 1;
+        for (what, caps_lock, keysym, key) in [
+            ("an a", false, 'a' as u32, 30),
+            ("an emoji", false, 0x0101_F600, FIRST_OF_A_MADE_KEYMAP),
+            ("an a under Caps Lock", true, 'a' as u32, FIRST_OF_A_MADE_KEYMAP),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (peer, keyboard) = sender_keyboard(&mut h);
+            if caps_lock {
+                h.key(58, true);
+                h.key(58, false);
+            }
+            h.roundtrip(&mut c);
+            c.side.keys.clear();
+            send_keysym(&mut h, &peer, &keyboard, keysym);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.keys, [(key, true), (key, false)], "{what}");
+        }
     }
 
     #[test]
@@ -1566,26 +1546,6 @@ mod tests {
             job.destroy(next);
             h.roundtrip(&mut job);
         }
-    }
-
-    #[test]
-    fn a_text_keysym_under_caps_lock_is_typed_as_text() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
-        let (peer, keyboard) = sender_keyboard(&mut h);
-        h.key(58, true);
-        h.key(58, false);
-        h.roundtrip(&mut c);
-        c.side.keys.clear();
-        send_keysym(&mut h, &peer, &keyboard, 'a' as u32);
-        h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keys,
-            [(1, true), (1, false)],
-            "the first key of a keymap made for the a"
-        );
     }
 
     #[test]
@@ -2044,18 +2004,13 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let plain = h.ei_keyboard(Kind::Sender);
         assert!(!h.state.remote_controlled(), "a plain sender, as Deskflow's, does not count");
+        let _capture = h.ei_keyboard(Kind::Receiver);
+        assert!(!h.state.remote_controlled(), "nor does an input capture's receiver");
         let remote = h.ei_remote_session();
         assert!(h.state.remote_controlled());
         h.ei_close(remote);
         assert!(!h.state.remote_controlled(), "the plain sender still connected does not count");
         h.ei_close(plain);
-    }
-
-    #[test]
-    fn an_input_capture_receiver_is_not_remote_control() {
-        let mut h = crate::harness::Harness::new();
-        let _peer = h.ei_keyboard(Kind::Receiver);
-        assert!(!h.state.remote_controlled());
     }
 
     /// Flushes `peer` and turns the loop until the compositor lets it go, at most `ms` of the

@@ -280,9 +280,10 @@ mod tests {
         drag(&mut h, d.id, (40, 60));
         c.destroy(d);
         h.roundtrip(&mut c);
+        h.state.move_to(main.id, 500, 300);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
         assert_eq!(h.state.file_dialog_size(d.id), None, "only moved");
-        assert_eq!(at_of(&h, d.id), (40, 60));
+        assert_eq!(at_of(&h, d.id), (40, 60), "where it was dragged, wherever its owner went");
         let f = h.state.win(d.id).unwrap().frame_rect();
         let corner = (f64::from(f.right()) - 1.0, f64::from(f.bottom()) - 1.0);
         h.pointer_to(corner.0, corner.1);
@@ -331,23 +332,6 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(h.state.win(d.id).unwrap().frame_rect(), f, "undone");
         assert_eq!(h.state.file_dialog_size(d.id), None);
-    }
-
-    #[test]
-    fn a_dialog_dragged_away_and_closed_opens_where_it_was_dragged() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
-        let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
-        drag(&mut h, d.id, (40, 60));
-        c.destroy(d);
-        h.roundtrip(&mut c);
-        assert!(h.state.win(d.id).is_none(), "the dialog went");
-        h.state.move_to(main.id, 500, 300);
-        let again = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
-        let f = h.state.win(again.id).unwrap().frame_rect();
-        assert_eq!((f.x, f.y), (40, 60), "the next one opens there");
     }
 
     #[test]

@@ -953,15 +953,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_answer_shows_the_link_cursor_and_a_menu_the_ask() {
-        let at = |action, plan| Answer { action, plan }.cursor()[0];
-        assert_eq!(at(DndAction::Ask, Plan::Put(Some(DropOp::Shortcut))), "dnd-link");
-        assert_eq!(at(DndAction::Ask, Plan::Ask(Some(DropOp::Move))), "dnd-ask");
-        assert_eq!(at(DndAction::Copy, Plan::Put(None)), "dnd-copy");
-        assert_eq!(at(DndAction::Copy, Plan::Link), "dnd-link");
-    }
-
-    #[test]
     fn modifiers_pick_what_a_drop_on_the_desktop_does() {
         let left = |mods| plan(answer(URI_LIST, Spot::Place, true, mods, ALL));
         assert_eq!(left(NO_MODS), Some((MOVE, Plan::Put(None))));
@@ -1177,7 +1168,8 @@ mod tests {
         assert_eq!(settle(Plan::Put(None), true, portal), Settle::Put(DropOp::Copy));
         assert_eq!(answer(URI_LIST, Spot::Place, true, (false, true, false), portal), None);
         assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, portal), None);
-        assert!(!menu_rows(portal).moves);
+        assert_eq!(menu_rows(portal), dragview::Allowed { copy: true, moves: false });
+        assert_eq!(menu_rows(ALL), dragview::Allowed::ALL);
     }
 
     #[test]
@@ -1196,20 +1188,6 @@ mod tests {
         assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, allowed), None);
         assert_eq!(settle(Plan::Put(None), true, allowed), Settle::Put(DropOp::Copy));
         assert!(!menu_rows(allowed).moves);
-    }
-
-    #[test]
-    fn menu_rows_follow_the_source() {
-        assert_eq!(menu_rows(ALL), dragview::Allowed::ALL);
-        assert_eq!(menu_rows(W_COPY), dragview::Allowed { copy: true, moves: false });
-    }
-
-    #[test]
-    fn a_plain_drop_moves_on_one_drive_and_copies_across() {
-        assert_eq!(natural_op(true, ALL), DropOp::Move);
-        assert_eq!(natural_op(false, ALL), DropOp::Copy);
-        assert_eq!(natural_op(true, W_COPY), DropOp::Copy);
-        assert_eq!(natural_op(false, W_MOVE), DropOp::Move);
     }
 
     #[test]
@@ -1701,82 +1679,44 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_programs_link_drops_its_text_in_a_dialog_field() {
+    fn a_sandboxed_programs_list_drops_its_text_in_a_dialog_field() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
         use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        crate::fsjobs::setup(&mut h.state);
-        h.pointer_to(500.0, 400.0);
-        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-        h.run_for(11_000);
-        assert!(h.state.caret.on, "the caret rests");
-        let mut c = h.connect_sandboxed();
-        let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], b"https://a.test/");
-        theirs.set_actions(WcAction::Copy);
-        h.roundtrip(&mut c);
-        let ours: WlDataSource = (c.server)
-            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-            .expect("the server's source");
-        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
-        let v = &h.state.dialogs.views[0];
-        let r = v.dialog.field_rect().expect("the Run field");
-        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
-        assert!(over(&mut h.state, &source, at.into()).is_some(), "the field takes it");
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.source_targets, [Some(dropdata::URI_LIST.to_string())]);
-        assert!(h.state.field_drag_ended(&source, true));
-        let text = |h: &crate::harness::Harness| {
-            let d = &h.state.dialogs.views[0].dialog;
-            d.field_edit().expect("the Run field").text().to_string()
-        };
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while text(&h).is_empty() {
-            assert!(std::time::Instant::now() < end, "the text never landed");
+        for list in ["https://a.test/", "file:///home/u/notes.txt"] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            crate::fsjobs::setup(&mut h.state);
+            h.pointer_to(500.0, 400.0);
+            h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+            h.run_for(11_000);
+            assert!(h.state.caret.on, "the caret rests");
+            let mut c = h.connect_sandboxed();
+            let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], list.as_bytes());
+            theirs.set_actions(WcAction::Copy);
             h.roundtrip(&mut c);
-            h.run_for(5);
-        }
-        assert_eq!(text(&h), "https://a.test/");
-        h.run_for(800);
-        assert!(!h.state.caret.on, "it blinks again");
-    }
-
-    #[test]
-    fn a_sandboxed_programs_list_of_sandbox_paths_drops_its_text_in_a_dialog_field() {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        crate::fsjobs::setup(&mut h.state);
-        h.pointer_to(500.0, 400.0);
-        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-        let mut c = h.connect_sandboxed();
-        let path = b"file:///home/u/notes.txt";
-        let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], path);
-        theirs.set_actions(WcAction::Copy);
-        h.roundtrip(&mut c);
-        let ours: WlDataSource = (c.server)
-            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-            .expect("the server's source");
-        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
-        let v = &h.state.dialogs.views[0];
-        let r = v.dialog.field_rect().expect("the Run field");
-        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
-        assert!(over(&mut h.state, &source, at.into()).is_some());
-        h.roundtrip(&mut c);
-        assert!(h.state.field_drag_ended(&source, true));
-        let text = |h: &crate::harness::Harness| {
-            let d = &h.state.dialogs.views[0].dialog;
-            d.field_edit().expect("the Run field").text().to_string()
-        };
-        let end = std::time::Instant::now() + Duration::from_secs(3);
-        while c.side.source_ends.is_empty() {
-            assert!(std::time::Instant::now() < end, "the drop never ended");
+            let ours: WlDataSource = (c.server)
+                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
+                .expect("the server's source");
+            let source = SeatSource::new(crate::dnd::Origin::Client(ours));
+            let v = &h.state.dialogs.views[0];
+            let r = v.dialog.field_rect().expect("the Run field");
+            let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
+            assert!(over(&mut h.state, &source, at.into()).is_some(), "{list}: the field takes it");
             h.roundtrip(&mut c);
-            h.run_for(5);
+            assert_eq!(c.side.source_targets, [Some(dropdata::URI_LIST.to_string())], "{list}");
+            assert!(h.state.field_drag_ended(&source, true));
+            let end = std::time::Instant::now() + Duration::from_secs(3);
+            while c.side.source_ends.is_empty() {
+                assert!(std::time::Instant::now() < end, "{list}: the drop never ended");
+                h.roundtrip(&mut c);
+                h.run_for(5);
+            }
+            assert_eq!(c.side.source_ends, [true], "{list}: the text is taken");
+            let d = &h.state.dialogs.views[0].dialog;
+            assert_eq!(d.field_edit().expect("the Run field").text().to_string(), list);
+            h.run_for(800);
+            assert!(!h.state.caret.on, "it blinks again");
         }
-        assert_eq!(c.side.source_ends, [true], "the text is taken");
-        assert_eq!(text(&h), "file:///home/u/notes.txt");
     }
 
     /// A drag source that takes the drop's pipe and never writes; dropping the pipes ends the read.

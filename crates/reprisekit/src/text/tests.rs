@@ -902,6 +902,7 @@ fn wrap_keeps_words_that_fit_whole() {
     let body = "Original folder /srv/projects/Documents";
     let max_w = r.measure("/srv/projects/Documents", false, 11);
     assert_eq!(wrap(&r, body, max_w, 11), vec!["Original folder", "/srv/projects/Documents"]);
+    assert!(wrap(&r, "   ", max_w, 11).is_empty(), "only spaces");
 }
 
 #[test]

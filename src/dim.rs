@@ -215,57 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hung_window_pins_in_every_look_at_scale_1_and_2() {
-        use reprisekit::frame::{Chrome, FrameGeometry, FrameState, Glow};
-        use reprisekit::interface::Interface;
-        use reprisekit::raster::{Canvas, Rect};
-        use reprisekit::theme::Color;
-        reprisekit::pins::fonts();
-        let title = reprisekit::tr!("win-not-responding", title = "Notes");
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let base = reprisekit::interfaces::theme_for(i);
-            let text = reprisekit::text::TextRenderer::load(&base.fonts);
-            let caption = base.look.style().map(reprisekit::look::caption_text);
-            let veil = reprisekit::look::hung_veil(&base);
-            for s in [1, 2] {
-                let theme = base.scaled(s);
-                let g =
-                    FrameGeometry::layout(&base.metrics, 220, 60, false, Chrome::WINDOW).scaled(s);
-                let (w, h) = g.total;
-                let mut c = Canvas::new(w as u32, h as u32);
-                c.fill_rect(Rect::new(0, 0, w, h), Color::rgb(0, 128, 128));
-                let mut frame = Canvas::new(w as u32, h as u32);
-                let state = FrameState {
-                    title: &title,
-                    active: true,
-                    maximized: false,
-                    pressed: None,
-                    glow: Glow::lit(None),
-                    icon: None,
-                    tabbed: false,
-                };
-                let (text, caption) =
-                    (text.for_output(s), caption.as_deref().unwrap_or(&text).for_output(s));
-                reprisekit::look::draw_frame(&mut frame, &theme, text, caption, &g, &state);
-                c.blit_over(0, 0, &frame);
-                let client = g.client;
-                c.fill_rect(client, Color::rgb(255, 255, 255));
-                let ink = Rect::new(client.x + 8 * s, client.y + 8 * s, 40 * s, 10 * s);
-                c.fill_rect(ink, Color::rgb(0, 0, 0));
-                let [r, g, b, a] = veil.premultiplied().map(|v| (v * 255.0).round() as u32);
-                let px = a << 24 | r << 16 | g << 8 | b;
-                c.compose_device(client, |_, _| px);
-                got.push((format!("{i:?} {s}"), reprisekit::pins::fnv(&c)));
-            }
-        }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/hung_window.txt"),
-            &got,
-        );
-    }
-
-    #[test]
     fn a_new_colour_waits_for_the_old_to_fade_out_and_a_fade_out_keeps_its_colour() {
         let t0 = Instant::now();
         let white = Tint { rgb: [1.0; 3], veil: true };

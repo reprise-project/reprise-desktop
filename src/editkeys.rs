@@ -142,12 +142,8 @@ pub(crate) mod tests {
         assert_eq!(t.as_str(), "é");
         let t = KeyText::from_xkb(xkb_writes(&"é".repeat(31))).expect("62 bytes fit");
         assert_eq!(t.as_str(), "é".repeat(31));
-    }
-
-    #[test]
-    fn key_text_drops_a_result_that_does_not_fit_or_is_empty() {
-        assert!(KeyText::from_xkb(xkb_writes(&"é".repeat(32))).is_none());
-        assert!(KeyText::from_xkb(xkb_writes("")).is_none());
-        assert!(KeyText::from_xkb(|_| -1).is_none());
+        assert!(KeyText::from_xkb(xkb_writes(&"é".repeat(32))).is_none(), "64 bytes");
+        assert!(KeyText::from_xkb(xkb_writes("")).is_none(), "nothing");
+        assert!(KeyText::from_xkb(|_| -1).is_none(), "a failed call");
     }
 }
