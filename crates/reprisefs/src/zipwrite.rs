@@ -1344,7 +1344,13 @@ fn rewrite_watched(
     }
     let ours = out.metadata().map_err(io)?;
     replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
-    m.flush_wait(|| crate::ops::sync_renamed(zip, zip)).map_err(io)?;
+    if let Err(e) = m.flush_wait(|| crate::ops::sync_renamed(zip, zip)) {
+        // The history still takes a Delete's copy: the zip may be without its entries by now.
+        if kept.is_none() {
+            return Err(io(e));
+        }
+        log::warn!("reprisefs: flushing {}: {e}", zip.display());
+    }
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = m.flush_wait(|| d.sync_all());
     }
@@ -3737,6 +3743,10 @@ mod tests {
             let out = crate::testfs::unflushable(fs, || paste(&zip, &["b.txt"]));
             assert_eq!(out.is_ok(), lands, "{fs:x}: {out:?}");
         }
+        let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
+        let keep = t.path().join("keep");
+        let kept = crate::testfs::unflushable(0x4d44, || kept(&zip, &["a.txt"], &keep));
+        assert!(kept.copy.exists(), "a Delete still hands over its copy");
     }
 
     #[test]

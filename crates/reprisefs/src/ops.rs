@@ -295,9 +295,10 @@ pub fn write_numbered(
     write(&mut file)
         .and_then(|()| file.sync_all())
         .and_then(|()| rename_numbered(&tmp, path))
-        .and_then(|landed| sync_renamed(&tmp, &landed).map(|()| landed))
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
+        .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
+        .and_then(|landed| {
+            sync_renamed(&tmp, &landed).inspect_err(|_| drop(std::fs::remove_file(&landed)))?;
+            Ok(landed)
         })
 }
 
