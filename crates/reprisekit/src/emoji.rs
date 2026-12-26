@@ -53,6 +53,11 @@ pub(crate) fn may_draw_in_colour(ch: char) -> bool {
     !ch.is_ascii() && in_table(ch)
 }
 
+/// Can stand on either side of the joiner in an emoji sequence.
+pub(crate) fn is_joined(ch: char) -> bool {
+    !ch.is_ascii() && ch.is_emoji_char()
+}
+
 /// A binary search, so callers ask what a range answers first.
 fn in_table(ch: char) -> bool {
     #[cfg(test)]
