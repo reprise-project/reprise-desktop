@@ -671,9 +671,8 @@ impl Explorer {
         Reply::none()
     }
 
-    /// Commits the rename that a press at `at` off its box ends, and goes on with `press`, unless
-    /// a box came up. When the rename moved the rows, what was pressed is only picked, and a
-    /// folder of the tree shown.
+    /// Goes on with `press` after the rename that it ends, unless the rename raised a box. Where
+    /// the rows moved, it only picks what was under `at`, or opens the tree's folder.
     fn end_rename(
         &mut self,
         at: (i32, i32),
