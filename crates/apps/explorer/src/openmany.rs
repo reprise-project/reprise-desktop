@@ -5,14 +5,11 @@ use crate::shares::Asking;
 use crate::{Explorer, Follow, Opened};
 use repriseapp::{Ctx, Reply};
 use reprisefs::listing::Item;
-use reprisefs::program::Confirm;
+use reprisefs::program::{Confirm, OPEN_UNASKED, open_many_text, open_many_title};
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
-
-/// The most items opened at once without a question.
-const UNASKED: usize = 10;
 
 /// Several items opened together: those ready to start wait for the questions about the others
 /// ([`Explorer::open_held`]).
@@ -25,7 +22,7 @@ pub(crate) struct Pick {
 }
 
 impl Explorer {
-    /// After a question when they are more than [`UNASKED`]; `only_folders` leaves the files out.
+    /// After a question when they are more than [`OPEN_UNASKED`]; `only_folders` leaves the files out.
     pub(crate) fn open_picked(&mut self, to: Follow, only_folders: bool, ctx: &mut Ctx) -> Reply {
         // A server connects in this tab, so several have nowhere to go.
         if matches!(self.place, Place::Network(_)) {
@@ -37,12 +34,11 @@ impl Explorer {
             .cloned()
             .collect();
         let opens = items.iter().filter(|it| !self.waits_for_mount(it)).count();
-        if opens <= UNASKED {
+        if opens <= OPEN_UNASKED {
             return self.open_items(items, to, ctx);
         }
-        let text = tr!("open-many", count = opens);
         let about = Asking::OpenMany(items, to);
-        self.ask_yes_no(tr!("open-many-title"), text, about, ctx)
+        self.ask_yes_no(open_many_title(), open_many_text(opens), about, ctx)
     }
 
     /// A folder opens `to` a tab or window of its own, an archive that opens as one in a tab. This
@@ -81,7 +77,7 @@ impl Explorer {
             return reply;
         };
         let text = tr!("open-many-unmounted", count = unmounted.len(), name = first.label());
-        reply.and(self.message_box(&tr!("open-many-title"), text, ctx))
+        reply.and(self.message_box(&open_many_title(), text, ctx))
     }
 
     /// Starts the programs of each [`Pick`] once its items have been read, or
@@ -284,13 +280,13 @@ mod tests {
 
     #[test]
     fn more_than_ten_items_open_only_after_a_yes() {
-        let (_dir, mut ctx, mut ex) = picked(UNASKED + 1);
+        let (_dir, mut ctx, mut ex) = picked(OPEN_UNASKED + 1);
         ex.run(Command::OpenInNewTab, &mut ctx);
         assert_eq!(tab_places(&ex), []);
         ex.question_answered(None, &mut ctx);
         assert_eq!(tab_places(&ex), []);
         ex.run(Command::OpenInNewTab, &mut ctx);
         ex.question_answered(Some(0), &mut ctx);
-        assert_eq!(tab_places(&ex).len(), UNASKED + 1);
+        assert_eq!(tab_places(&ex).len(), OPEN_UNASKED + 1);
     }
 }

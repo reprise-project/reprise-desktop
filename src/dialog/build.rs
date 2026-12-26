@@ -501,6 +501,19 @@ impl Dialog {
         message(tr!("dlg-edit-rename"), Some("dialog-warning"), t, answers)
     }
 
+    /// For more `icons` than open unasked ([`reprisefs::program::OPEN_UNASKED`]).
+    pub fn ask_open_many(
+        icons: Vec<crate::desktop::IconId>,
+        open: reprisefs::program::ScriptOpen,
+        run: Option<crate::desktop::IconId>,
+    ) -> Dialog {
+        use reprisefs::program::{open_many_text, open_many_title};
+        let buttons = vec![kit_tr!("yes"), kit_tr!("no")];
+        let t = TemplateBox::new(Template::MessageBox, open_many_text(icons.len()), buttons, 1);
+        let answers = vec![Outcome::OpenIcons { icons, open, run }, Outcome::Close];
+        message(open_many_title(), Some("dialog-warning"), t, answers)
+    }
+
     pub fn ask_mount(path: std::path::PathBuf) -> Dialog {
         use reprisefs::udisks::{mount_buttons, mount_text, mount_title};
         let name = path.file_name().unwrap_or_default().to_string_lossy();

@@ -332,11 +332,6 @@ rename-replan-folder-unread = Cannot read the folder { $name }: { $why }
 rename-replan-each-by-itself = With Keep extensions off, each file is renamed by itself.
 
 ## Open over many items
-open-many-title = Open
-# $count is more than ten.
-open-many = This opens { $count } items at once, each in a program, tab or window of its own.
-
-    Do you want to open them all?
 # Drives among the items, which only mount when opened alone. $name is the one there is.
 open-many-unmounted =
     { $count ->

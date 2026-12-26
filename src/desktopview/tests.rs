@@ -1926,6 +1926,48 @@ fn open_with_and_edit_start_a_program_that_takes_a_list_once_for_all_files() {
 }
 
 #[test]
+fn more_than_ten_icons_open_only_after_a_yes() {
+    use reprisefs::program::{OPEN_UNASKED, ScriptOpen};
+    const ENTER: u32 = 28;
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("open-many", &[]);
+    let tool = desk.join("tool.sh");
+    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    for i in 0..OPEN_UNASKED {
+        std::fs::create_dir(desk.join(format!("d{i:02}"))).unwrap();
+    }
+    h.state.rescan_desktop();
+    h.state.config.confirm_scripts = true;
+    h.state.focus_desktop();
+    let pick = |h: &mut crate::harness::Harness, some: &[usize]| {
+        h.state.desktop.as_mut().unwrap().selection.set = some.iter().copied().collect();
+    };
+    let folders: Vec<usize> = (0..OPEN_UNASKED).map(|i| icon(&h, &format!("d{i:02}"))).collect();
+    pick(&mut h, &folders);
+    h.state.open_selection(folders[0]);
+    assert_eq!(crate::spawn::recorded(), vec!["reprise-explorer"; OPEN_UNASKED]);
+    assert!(h.state.dialogs.views.is_empty());
+
+    crate::spawn::record();
+    let script = icon(&h, "tool.sh");
+    pick(&mut h, &[&folders[..], &[script]].concat());
+    let run = |h: &mut crate::harness::Harness| {
+        let id = desktop::IconId::File(tool.clone());
+        h.state.desktop_command(DesktopCommand::Run(ScriptOpen::Run), Some(id));
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+        asked(h)
+    };
+    run(&mut h);
+    chord(&mut h, &[], ENTER);
+    assert!(h.state.dialogs.views.is_empty());
+    let yes = run(&mut h).swap_remove(0);
+    h.state.apply_dialog(yes);
+    assert_eq!(crate::spawn::recorded().len(), OPEN_UNASKED + 1);
+    assert!(h.state.dialogs.views.is_empty(), "Run was picked for the script");
+}
+
+#[test]
 fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     let names = ["photo.jpg", "stuff.zip"];
     let entry = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";

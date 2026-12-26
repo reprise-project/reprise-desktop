@@ -116,6 +116,10 @@ impl State {
                 self.close_dialog();
                 self.retype_name(&path, &typed);
             }
+            Outcome::OpenIcons { icons, open, run } => {
+                self.close_dialog();
+                self.open_icons(&icons, open, run.as_ref());
+            }
             Outcome::MountImage(path) => {
                 self.close_dialog();
                 self.mount_image(&path);

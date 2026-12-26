@@ -2,14 +2,16 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::appimage::OpenIn;
 use reprisefs::apps::AppEntry;
-use reprisefs::program::{Asked, Confirm, LauncherAsk, Program, Question, ScriptOpen, Shown};
+use reprisefs::program::{
+    Asked, Confirm, LauncherAsk, OPEN_UNASKED, Program, Question, ScriptOpen, Shown,
+};
 use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
 
 use crate::{
     compositor::State,
-    desktop::{self, IconId, Target},
+    desktop::{self, DesktopEntry, IconId, Target},
     dialog::{Dialog, InImage},
     dragview::DropTarget,
     fsjobs::Action,
@@ -589,20 +591,36 @@ impl State {
     /// A script's Run row: the icon `index` it was aimed at runs unasked as `open` says; the rest
     /// of the selection opens as a double-click would.
     fn run_aimed(&mut self, index: usize, open: ScriptOpen) {
-        let how = Confirm::on_open(self.config.confirm_scripts);
-        for i in self.selection_around(index) {
-            let how = if i == index { Confirm::Skip } else { how };
-            self.open_icon_as(i, open, how);
-        }
+        self.open_around(index, open, true);
     }
 
     pub(crate) fn open_selection(&mut self, index: usize) {
-        let how = Confirm::on_open(self.config.confirm_scripts);
-        self.open_selection_as(index, self.config.script_open, how);
+        self.open_around(index, self.config.script_open, false);
     }
 
-    pub(crate) fn open_selection_as(&mut self, index: usize, open: ScriptOpen, how: Confirm) {
-        for i in self.selection_around(index) {
+    /// Asks first when they are many ([`Dialog::ask_open_many`]). `run`: icon `index` runs unasked.
+    fn open_around(&mut self, index: usize, open: ScriptOpen, run: bool) {
+        let entries = self.desktop.as_ref().map_or(&[][..], |v| &v.entries);
+        let id = |i: usize| entries.get(i).map(DesktopEntry::id);
+        let icons: Vec<IconId> = self.selection_around(index).into_iter().filter_map(id).collect();
+        let run = id(index).filter(|_| run);
+        if icons.len() > OPEN_UNASKED {
+            return self.open_dialog(Dialog::ask_open_many(icons, open, run));
+        }
+        self.open_icons(&icons, open, run.as_ref());
+    }
+
+    /// `run` runs unasked. One gone since is left out.
+    pub(crate) fn open_icons(&mut self, icons: &[IconId], open: ScriptOpen, run: Option<&IconId>) {
+        for id in icons {
+            let found = self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
+            let Some(i) = found else {
+                continue;
+            };
+            let how = match run == Some(id) {
+                true => Confirm::Skip,
+                false => Confirm::on_open(self.config.confirm_scripts),
+            };
             self.open_icon_as(i, open, how);
         }
     }

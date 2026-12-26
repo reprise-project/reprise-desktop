@@ -512,6 +512,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             "ask_new_ending",
             Dialog::ask_new_ending(tool.clone(), "Sunset.txt".into(), "Sunset.txt".into(), ".png"),
         ),
+        ("ask_open_many", {
+            let icons = vec![crate::desktop::IconId::File(tool.clone()); 11];
+            Dialog::ask_open_many(icons, ScriptOpen::Run, None)
+        }),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
         ("ask_remove_from_start", Dialog::ask_remove_from_start(tool.clone())),
         (
@@ -1018,6 +1022,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_open_in",
         "ask_allow",
         "ask_new_ending",
+        "ask_open_many",
         "ask_mount",
         "ask_remove_from_start",
         "ask_remove_pin",
