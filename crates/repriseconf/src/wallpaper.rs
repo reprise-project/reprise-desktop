@@ -39,7 +39,7 @@ impl Seen {
 /// The screens [`set_background`] gives the picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screens {
-    /// `[wallpaper] image`: of two or more, a screen with a picture of its own keeps it.
+    /// `[wallpaper] image`: a screen with a picture of its own keeps it, unless all have one.
     Desktop,
     /// `[wallpaper] image`, each output named here (the connected ones) giving up a picture of
     /// its own; a monitor not connected keeps its own.
@@ -110,6 +110,12 @@ fn change(
 
 /// [`set_background`] in a config already read, with `image` as it is.
 pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> Result<(), String> {
+    let own = |screen: &String| {
+        let entries = doc.get("outputs").and_then(Item::as_array_of_tables);
+        entries.into_iter().flatten().any(|t| {
+            t.get("name").and_then(Item::as_str) == Some(screen) && t.contains_key("wallpaper")
+        })
+    };
     let names = match (on, &*seen.screens) {
         (Screens::One(name), _) => {
             check_outputs(doc)?;
@@ -117,7 +123,7 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
             return Ok(());
         }
         (Screens::All(names), _) => names,
-        (Screens::Desktop, one @ [_]) => one,
+        (Screens::Desktop, shown) if shown.iter().all(own) => shown,
         (Screens::Desktop, _) => &[],
     };
     crate::set(doc, &IMAGE, toml_edit::Value::from(image))?;
@@ -232,7 +238,9 @@ mod tests {
         assert_eq!(alone.own_pictures().map(|(name, _)| name).collect::<Vec<_>>(), ["DP-1"]);
         let both = after(&["eDP-1", "DP-1"], Some(5));
         assert_eq!(both.for_desktop(1), Some(Path::new("/2.png")));
-        assert_eq!(both.own_pictures().count(), 2, "each keeps its own");
+        assert_eq!(both.own_pictures().count(), 0, "no other screen would show it");
+        let third = after(&["eDP-1", "DP-1", "HDMI-A-1"], Some(5));
+        assert_eq!(third.own_pictures().count(), 2, "each keeps its own");
     }
 
     #[test]
