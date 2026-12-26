@@ -33,7 +33,7 @@ fn under_glass_the_row_tops_the_window_and_names_the_open_page() {
     let mut ctx = under(Interface::Glass);
     a.event(MAIN, Event::Resized, &mut ctx);
     let h = a.sheet.row_height();
-    assert!(h > 0, "the row is on");
+    assert!(h > 0);
     assert!(a.bare_caption(MAIN, &ctx.theme));
     assert_eq!(crumbs(&a), ["Control Panel", "Personalize", "Appearance"]);
     let row = a.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).row;
@@ -61,7 +61,7 @@ fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() 
     let side =
         |button| PointerInput::Press { x: 400, y: 300, button, time: 0, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(side(0x113)), &mut ctx);
-    assert_eq!(registry::open(&a.sheet), Page::Mouse, "the side button goes back");
+    assert_eq!(registry::open(&a.sheet), Page::Mouse);
     a.event(MAIN, Event::Pointer(side(0x115)), &mut ctx);
     assert_eq!(registry::open(&a.sheet), Page::Sound, "the other pair of codes");
     a.event(MAIN, Event::Pointer(side(0x116)), &mut ctx);
@@ -73,8 +73,8 @@ fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() 
     a.event(MAIN, Event::Key(alt(keysym::LEFT)), &mut blue);
     assert_eq!(registry::open(&a.sheet), Page::Mouse, "Blue has no history to walk");
     a.event(MAIN, Event::Resized, &mut ctx);
-    assert!(a.sheet.row_height() > 0, "the row comes back");
-    assert_eq!(a.sheet.row.search.text(), "wall", "the search survives");
+    assert!(a.sheet.row_height() > 0);
+    assert_eq!(a.sheet.row.search.text(), "wall");
     a.event(MAIN, Event::Key(alt(keysym::RIGHT)), &mut ctx);
     assert_eq!(registry::open(&a.sheet), Page::Sound);
     let recent = labels(a.nav_rows(RowMenu::Recent, &ctx));
@@ -102,7 +102,7 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     a.nav_go("Control Panel\\Display and Sound\\Night Light");
     assert_eq!(registry::open(&a.sheet), Page::NightLight);
     let bluetooth = a.nav_go("Bluetooth");
-    assert!(bluetooth.spawn.is_empty(), "typed text starts no program");
+    assert!(bluetooth.spawn.is_empty());
     a.nav_go("zzz");
     assert_eq!(a.sheet.row.search.text(), "zzz");
     assert!(a.sheet.search_focused);
@@ -190,7 +190,7 @@ fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 1000, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), &mut ctx);
     assert!(a.side_held.is_none(), "the hidden list takes no keyboard");
-    assert_eq!(a.permissions.selection.picked(), None, "and picks no row");
+    assert_eq!(a.permissions.selection.picked(), None);
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn tab_from_a_link_the_list_rests_on_reaches_the_startup_list() {
         .expect("a Printers link");
     a.sheet.list_mut().expect("the page list").cursor = Some(printers);
     tab(&mut a, &ctx, false);
-    assert_eq!(a.side_held, Some(Page::Startup), "the Startup list holds the keyboard");
+    assert_eq!(a.side_held, Some(Page::Startup));
     assert_eq!(a.sheet.resting_link(), None, "the page shows again");
 }
 
@@ -230,7 +230,7 @@ fn a_query_opens_the_best_page_it_finds() {
         a.sheet_event(propsheet::Event::Search);
     }
     assert_eq!(registry::open(&a.sheet), first("night"));
-    assert!(a.sheet.search_focused, "the keyboard stays in the field");
+    assert!(a.sheet.search_focused);
     let ev = a.sheet.history_step(-1);
     a.sheet_event(ev);
     assert_eq!(registry::open(&a.sheet), Page::Sound);
@@ -289,7 +289,7 @@ fn a_query_that_matches_nothing_returns_to_the_page_it_began_on() {
     }
     assert_eq!(registry::open(&a.sheet), Page::Sound);
     assert!(a.sheet.list_mut().unwrap().shows_none());
-    assert!(a.sheet.search_focused, "the keyboard stays in the field");
+    assert!(a.sheet.search_focused);
     assert!(!a.sheet.row.buttons.can_back, "the history holds only Sound");
 }
 
@@ -374,7 +374,7 @@ fn a_middle_click_on_the_row_search_pastes_the_primary_selection_at_the_press() 
     };
     a.event(MAIN, Event::Pointer(press), &mut ctx);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
-    assert!(a.sheet.search_focused, "the search took the keyboard");
+    assert!(a.sheet.search_focused);
     a.event(MAIN, Event::PastedPrimary("x".into()), &mut ctx);
     assert_eq!(a.sheet.row.search.text(), "xmouse");
 }

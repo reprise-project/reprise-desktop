@@ -198,7 +198,7 @@ mod tests {
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o600)).unwrap();
         let to = land(&from, &dir.join("Downloads"), "a.txt").unwrap();
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o666 & !reprisefs::ops::umask(), "0666 under the umask");
+        assert_eq!(mode, 0o666 & !reprisefs::ops::umask());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

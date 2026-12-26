@@ -691,7 +691,7 @@ mod tests {
         let dy = w.page.fit.offset().1;
         let r = w.list_rect();
         assert_eq!(r.y, u.rect(Rect { y: LIST.y - dy, ..LIST }).y);
-        assert_eq!(r.height, top.height, "the list keeps its height");
+        assert_eq!(r.height, top.height);
         let clip = w.page.fit.clip(&w.page.form);
         assert!(r.y < clip.y, "{r:?} starts under the header {clip:?}");
         assert!(!w.on_list(r.x + 4, r.y + 1), "the hidden top takes no press");
@@ -714,7 +714,7 @@ mod tests {
             .find(|s| w.list.entries[s.entry] == Entry::Row(0))
             .expect("the list shows its first row");
         let clip = w.page.fit.clip(&w.page.form);
-        assert!(w.page.fit.offset().1 < end, "the body scrolled back up");
+        assert!(w.page.fit.offset().1 < end);
         let shown = clip.intersect(&slot.rect);
         assert_eq!(shown, slot.rect, "{slot:?} shows in {clip:?}");
     }
@@ -735,7 +735,7 @@ mod tests {
             .map(|(id, _)| id)
             .expect("the device list");
         let under = tree.get(view.0).unwrap().children().contains(&list);
-        assert!(under, "the list hangs under the view");
+        assert!(under);
         let next = forms.text.rect(w.page.form.item(wizard::NEXT).unwrap().rect);
         let rows = tree.nodes().filter(|(_, n)| n.role() == Role::ListBoxOption);
         let mut cut = 0;
@@ -992,7 +992,7 @@ mod tests {
         let shown = AgentRequest::shown("/a/pad", Ask::ShowPasskey(123456));
         assert!(w.agent(shown, &t.text, &t.forms).is_ok());
         assert!(!w.agent_cancel(&t.text, &t.forms), "a shown code is not claimed");
-        assert!(w.ask.is_some(), "and stays up");
+        assert!(w.ask.is_some());
         let (waiting, _wait) = AgentRequest::waiting("/a/pad", Ask::Passkey);
         assert!(w.agent(waiting, &t.text, &t.forms).is_ok());
         assert!(w.agent_cancel(&t.text, &t.forms));
@@ -1017,7 +1017,7 @@ mod tests {
         w.event(form::Event::Default, &t.text, &t.forms);
         w.paired("/a/pad", None, &t.text, &t.forms);
         assert_eq!(w.step, Step::Finish);
-        assert_eq!(w.page.header.subtitle, None, "the band shows only the title");
+        assert_eq!(w.page.header.subtitle, None);
         assert_eq!(w.event(form::Event::Default, &t.text, &t.forms), Outcome::Close);
     }
 

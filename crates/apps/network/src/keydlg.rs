@@ -433,12 +433,12 @@ mod tests {
     #[test]
     fn remember_off_greys_and_empties_the_key_and_joins_without_one() {
         let mut d = dialog();
-        assert!(d.remembered(), "Remember starts checked");
+        assert!(d.remembered());
         type_into(&mut d, "key", "hunter22");
         d.form.set_check("remember", false);
         d.event(form::Event::Changed("remember"));
         assert!(!live(&d, "key"));
-        assert_eq!(d.field("key"), "", "the typed key is wiped");
+        assert_eq!(d.field("key"), "");
         assert!(enabled(&d, "connect"), "no key is needed now");
         assert_eq!(d.event(form::Event::Default), Outcome::Connect(Some(Key::Psk(Psk::new("")))));
         let mut hidden = KeyDialog::hidden("/dev/1");
@@ -484,7 +484,7 @@ mod tests {
             Outcome::Connect(Some(Key::Psk(Psk::new("hunter22"))))
         );
         pick_security(&mut d, Security::Sae);
-        assert!(live(&d, "key"), "WPA3-SAE takes a key");
+        assert!(live(&d, "key"));
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Sae(Psk::new("hunter22"))))
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(rect(&d, "key").right(), CLIENT.0 - MARGIN);
         assert!(rect(&d, "key").x > rect(&d, "key_l").right());
         assert!(rect(&d, "show").y > rect(&d, "key").bottom());
-        assert!(rect(&d, "key").y > rect(&d, "intro").bottom(), "the fields clear the paragraphs");
+        assert!(rect(&d, "key").y > rect(&d, "intro").bottom());
         assert!(rect(&d, "remember").y > rect(&d, "show").bottom());
         assert!(rect(&d, "status").y > rect(&d, "remember").bottom());
         for id in ["connect", "cancel"] {

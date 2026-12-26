@@ -346,7 +346,7 @@ fn a_layout_that_does_not_parse_empties_the_preview_and_the_note_says_which_and_
     };
     let (hint_rect, hint) = note(&f);
     show_snap_preview(&mut f, &theme, "1|1 2|x", 1);
-    assert!(!preview(&f), "nothing drawn while an entry does not parse");
+    assert!(!preview(&f));
     let (rect, lines) = note(&f);
     assert_eq!(lines, [r#"Layout 2 (2|x): "x" is not a size. A band's size is a number above 0."#]);
     let shown = f.item(SNAP_PREVIEW).unwrap().rect;
@@ -403,11 +403,11 @@ fn the_switcher_preview_greys_with_thumbnails() {
     };
     let mut want = Settings { switcher_style: "thumbnails".into(), ..Settings::default() };
     let mut s = with(&want);
-    assert!(!enabled(&s), "thumbnails grey the preview check box");
+    assert!(!enabled(&s));
     assert_eq!(s.pages[Page::Switcher.index()].checked("switcher_preview"), Some(true));
     want.switcher_style = "icons".into();
     follow(&mut s, &want);
-    assert!(enabled(&s), "icons bring the preview check box back");
+    assert!(enabled(&s));
 }
 
 #[test]

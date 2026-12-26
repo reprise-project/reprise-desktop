@@ -389,7 +389,7 @@ mod tests {
         let out = set_output(&out, "Virtual-1", &at(2.0)).unwrap();
         assert!(out.contains("scale = 2\n"), "{out}");
         let out = set_output(&out, "Virtual-1", &at(1.0)).unwrap();
-        assert_eq!(out, format!("{text}scale = 1\n"), "100% is written like any other");
+        assert_eq!(out, format!("{text}scale = 1\n"));
         let text = format!("{} # the TV's own\n", text.trim_end());
         let all = OutputKeys {
             mode: Some((1920, 1080, 60_000)),
@@ -446,8 +446,7 @@ mod tests {
                 "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
                  again."
                     .into()
-            ),
-            "a refused value says why"
+            )
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -202,12 +202,12 @@ mod tests {
         let (mut app, rx, ctx) = app();
         let at = row_point(&app, &ctx, "Inkjet");
         let r = enter(&mut app, &ctx, at);
-        assert!(matches!(r.drag_accept, Some(Some(_))), "a row takes the drag");
+        assert!(matches!(r.drag_accept, Some(Some(_))));
         assert_eq!(app.folder.drop_printer(), Some("Inkjet"));
         let r = drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), "/tmp/b.txt".into()]);
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
         assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf /tmp/b.txt"]);
-        assert_eq!(app.folder.drop_printer(), None, "the drop row is let go");
+        assert_eq!(app.folder.drop_printer(), None);
     }
 
     #[test]
@@ -216,7 +216,7 @@ mod tests {
         let laser = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, laser);
         land(&mut app, &ctx, laser, 1);
-        assert_eq!(app.folder.drop_printer(), None, "the landing lets the row go");
+        assert_eq!(app.folder.drop_printer(), None);
         let mut snap = app.snapshot.clone();
         let atlas = crate::cups::Printer { name: "Atlas".into(), ..Default::default() };
         snap.printers.insert(0, atlas);
@@ -243,7 +243,7 @@ mod tests {
         let gone = Event::DragLeave { landed: Some(repriseapp::DropId(2)) };
         app.drag_event(&gone, &ctx);
         let r = data(&mut app, &ctx, 2, vec!["/tmp/a.pdf".into()]);
-        assert!(sent(&rx).is_empty(), "nothing is queued");
+        assert!(sent(&rx).is_empty());
         assert_eq!(r.answer_drop, Some(None), "an asked drop is declined");
     }
 
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(app.folder.drop_printer(), None);
         let below = (x, folder::CLIENT.1 - 4);
         drop(&mut app, &ctx, below, vec!["/tmp/a.pdf".into()]);
-        assert!(sent(&rx).is_empty(), "nothing is queued");
+        assert!(sent(&rx).is_empty());
     }
 
     #[test]
@@ -266,7 +266,7 @@ mod tests {
         let (x, _) = row_point(&app, &ctx, "Laser");
         let empty = (x, folder::CLIENT.1 - 4);
         enter(&mut app, &ctx, empty);
-        assert_eq!(app.folder.drop_printer(), Some("Laser"), "the only printer lights");
+        assert_eq!(app.folder.drop_printer(), Some("Laser"));
         drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
         assert_eq!(sent(&rx), ["Laser /tmp/a.pdf"]);
     }
@@ -278,9 +278,9 @@ mod tests {
         let empty = (x, folder::CLIENT.1 - 4);
         let r = enter(&mut app, &ctx, empty);
         assert!(matches!(r.drag_accept, Some(Some(_))), "the empty list takes the drag");
-        assert_eq!(app.folder.drop_printer(), None, "no row lights");
+        assert_eq!(app.folder.drop_printer(), None);
         let r = drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
-        assert!(sent(&rx).is_empty(), "nothing is queued");
+        assert!(sent(&rx).is_empty());
         assert_eq!(r.answer_drop, Some(None), "the drop is declined");
         let shown = app.note.shown().expect("the box is up");
         assert_eq!(shown.title, "Could not print a.pdf");
@@ -296,7 +296,7 @@ mod tests {
         let (x, _) = row_point(&app, &ctx, "Inkjet");
         let empty = (x, folder::CLIENT.1 - 4);
         let r = enter(&mut app, &ctx, empty);
-        assert!(matches!(r.drag_accept, Some(Some(_))), "the empty list takes the drag");
+        assert!(matches!(r.drag_accept, Some(Some(_))));
         assert_eq!(app.folder.drop_printer(), Some("Inkjet"), "the default lights");
         drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
         let button = reprisefs::dropdata::TASK_BUTTON_POINT;
@@ -313,6 +313,6 @@ mod tests {
         let dir = std::env::temp_dir();
         drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
         assert_eq!(sent(&rx), [format!("Laser /tmp/a.pdf {}", dir.display())]);
-        assert!(app.note.shown().is_none(), "no box shows at the drop");
+        assert!(app.note.shown().is_none());
     }
 }

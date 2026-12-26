@@ -74,13 +74,13 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
     let start = Instant::now();
     assert!(a.apply(), "the write is out");
     assert!(start.elapsed() < CEILING / 8, "Apply waited on the list");
-    assert!(a.hold_quit(), "the close waits for the write");
+    assert!(a.hold_quit());
     assert!(!a.closed());
 
     go.send(()).expect("release");
     answer(&list);
     wake_until(&mut a, "the write never landed", |a| a.defaults_writes.is_empty());
-    assert!(a.closed(), "the close is due");
+    assert!(a.closed());
     let text = std::fs::read_to_string(&list).expect("the list");
     assert!(text.contains("text/plain=zed.desktop"), "{text}");
     assert!(a.defaults.as_ref().is_some_and(|d| !d.dirty()));
@@ -103,7 +103,7 @@ fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
         }
         assert!(a.apply(), "the write is out");
     }
-    assert_eq!(a.defaults_writes.len(), 3, "each Apply is out");
+    assert_eq!(a.defaults_writes.len(), 3);
 
     go.send(()).expect("release");
     answer(&list);
@@ -125,11 +125,11 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
         d.set("text/plain", Some("zed.desktop"));
     }
     let _held = held(a.home());
-    assert!(a.apply(), "the write is out");
-    assert!(a.hold_quit(), "the close waits for the write");
+    assert!(a.apply());
+    assert!(a.hold_quit());
     close_wait_passed(&mut a);
     until("the close never ended", || a.wake().quit);
-    assert!(!a.defaults_writes.is_empty(), "the write is still out");
+    assert!(!a.defaults_writes.is_empty());
 }
 
 /// Home's Pictures until the start scan's read of `user-dirs.dirs` lands.
@@ -159,7 +159,7 @@ fn a_config_change_read_while_home_is_stuck_lands_on_a_wake() {
     std::fs::write(&a.path, "[taskbar]\nauto_hide = true\n").expect("write");
     let go = held(a.home());
     let start = Instant::now();
-    assert!(!a.config_changed(), "nothing changes before the read lands");
+    assert!(!a.config_changed());
     assert!(start.elapsed() < CEILING / 8, "the loop waited on config.toml");
     assert!(!a.loaded.taskbar_auto_hide);
 
@@ -260,7 +260,7 @@ fn start_the_reader_at_logon_writes_its_entry_on_home_and_lists_it_once_home_ans
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     let file = (a.user_autostart()).join(format!("{}.desktop", autostart::READER));
     assert!(!file.exists(), "the entry is written on home, not on the loop");
-    assert_eq!(reader_logon_checked(&a), Some(true), "the tick stays");
+    assert_eq!(reader_logon_checked(&a), Some(true));
     a.show_reader();
     assert_eq!(reader_logon_checked(&a), Some(true), "a reader poll keeps the tick");
 
@@ -313,7 +313,7 @@ fn a_close_waits_for_start_the_reader_at_logon_out_on_a_stuck_home() {
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     assert!(a.writes.pending(), "the tick is a write a close waits for");
-    assert!(!a.quit_now(true), "the close waits for the write");
+    assert!(!a.quit_now(true));
 
     go.send(()).expect("release");
     wake_until(&mut a, "the close never ended", |a| a.closed());
@@ -332,7 +332,7 @@ fn the_first_of_two_reader_at_logon_writes_landing_together_says_it_failed() {
     go.send(()).expect("release");
     until("the writes never ran", || a.home().idle());
     a.wake();
-    assert!(a.error.is_shown(), "the tick's failure is said");
+    assert!(a.error.is_shown());
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn start_the_reader_at_logon_keeps_the_last_choice_while_a_later_write_is_out() 
     first.send(()).expect("release");
     wake_until(&mut a, "the first untick was never taken in", |a| a.writes.reader_logon_out() == 2);
     a.show_reader();
-    assert_eq!(reader_logon_checked(&a), Some(false), "the last choice");
+    assert_eq!(reader_logon_checked(&a), Some(false));
 
     rest.send(()).expect("release");
     wake_until(&mut a, "the later writes never landed", |a| a.reader_logon_due.is_none());
@@ -380,7 +380,7 @@ fn start_the_reader_at_logon_unticked_writes_no_override_for_an_entry_a_session_
 
     set_reader_logon(&mut a, false);
     let file = a.user_autostart().join("orca-autostart.desktop");
-    assert!(!file.exists(), "a session unit's entry gets no override");
+    assert!(!file.exists());
     assert!(!a.error.is_shown());
 }
 
@@ -447,7 +447,7 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
     let page = &mut a.sheet.pages[cursor];
     page.focus_id("cursor_theme");
     if let Some(form::Control::Combo(c)) = page.item_mut("cursor_theme").map(|i| &mut i.control) {
-        assert!(c.toggle(), "the list opens");
+        assert!(c.toggle());
     }
     let themes = homeread::Themes {
         cursors: vec!["Alpha".into(), "Beta".into(), "Gamma".into()],
@@ -456,7 +456,7 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
     a.themes_read(&themes);
     let page = &a.sheet.pages[cursor];
     assert_eq!(cursor_rows(&a), 4, "the default row and three themes");
-    assert_eq!(page.focus().map(|i| page.items[i].id), Some("cursor_theme"), "the focus stays");
+    assert_eq!(page.focus().map(|i| page.items[i].id), Some("cursor_theme"));
     let open = match page.item("cursor_theme").map(|i| &i.control) {
         Some(form::Control::Combo(c)) => c.open,
         _ => None,
@@ -473,7 +473,7 @@ fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_th
     let start = Instant::now();
     let mut a = SettingsApp::open_on(home, path, "us".into());
     assert!(start.elapsed() < CEILING / 8, "the start waited on home");
-    assert!(!a.loaded.taskbar_auto_hide, "the defaults until config.toml lands");
+    assert!(!a.loaded.taskbar_auto_hide);
     assert_eq!(cursor_rows(&a), 1, "only the default row until the themes land");
     go.send(()).expect("release");
     let themes = homeread::Themes::read();
@@ -563,11 +563,7 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     let mut edited = a.custom_colors;
     edited[0] = Color::rgb(0xFF, 0, 0);
     a.set_custom_colors(edited);
-    assert_eq!(
-        crate::winstate::read_all(&state).custom_colors,
-        kept,
-        "nothing is written before the read lands"
-    );
+    assert_eq!(crate::winstate::read_all(&state).custom_colors, kept);
     go.send(()).expect("release");
     wake_until(&mut a, "the state file never landed", |a| a.state_unread.is_none());
     let mut want = kept;
@@ -633,7 +629,7 @@ fn quick_launch_add_stays_greyed_until_the_folder_lands() {
     let start = Instant::now();
     a.quick_reload(None);
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the folder");
-    assert!(!lit(&a, Page::StartMenu, quickpage::ADD), "greyed until listed");
+    assert!(!lit(&a, Page::StartMenu, quickpage::ADD));
     assert!(a.quick.is_empty());
 
     go.send(()).expect("release");
@@ -675,17 +671,13 @@ fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lan
     let go = held(a.home());
     a.find_links();
     let r = a.open_program("reprise-sound.desktop", &[]);
-    assert!(r.spawn.is_empty(), "nothing starts before the entry lands");
+    assert!(r.spawn.is_empty());
 
     go.send(()).expect("release");
     wake_until(&mut a, "the entries never landed", |a| lit(a, Page::Sound, pages::AUDIO_DEVICES));
     std::fs::remove_file(&entry).expect("remove");
     let r = a.open_program("reprise-sound.desktop", &[]);
-    assert_eq!(
-        r.spawn,
-        [vec![std::ffi::OsString::from("reprise-sound")]],
-        "the entry read off the loop starts it"
-    );
+    assert_eq!(r.spawn, [vec![std::ffi::OsString::from("reprise-sound")]]);
 }
 
 #[test]
@@ -734,7 +726,7 @@ fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
     a.open_page(Page::Mouse, None);
     a.event(MAIN, Event::Focus(false), &mut ctx);
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the state file");
-    assert!(!state.exists(), "nothing is written while home is stuck");
+    assert!(!state.exists());
 
     go.send(()).expect("release");
     writes_landed(&mut a);
@@ -748,7 +740,7 @@ fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
     a.state_path = Some(state.clone());
     let go = held(a.home());
     a.open_page(Page::Mouse, None);
-    assert!(!a.quit_now(true), "the close waits for the write");
+    assert!(!a.quit_now(true));
     assert!(!a.closed());
 
     go.send(()).expect("release");
@@ -764,10 +756,10 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     a.state_path = Some(state.clone());
     let _held = held(a.home());
     a.open_page(Page::Mouse, None);
-    assert!(!a.quit_now(true), "the close waits for the write");
+    assert!(!a.quit_now(true));
     close_wait_passed(&mut a);
     until("the close never ended", || a.wake().quit);
-    assert!(a.writes.pending(), "the write is still out");
+    assert!(a.writes.pending());
     assert!(!state.exists());
 }
 
@@ -800,7 +792,7 @@ fn apply_past_its_wait_says_home_does_not_answer_and_a_later_apply_writes_once()
         "Apply waits its bound: {waited:?}"
     );
     assert!(says_home_does_not_answer(&a));
-    assert!(a.dirty() && !a.loaded.slow_keys, "the change stays unapplied");
+    assert!(a.dirty() && !a.loaded.slow_keys);
 
     go.send(()).expect("release");
     wake_until(&mut a, "the write never answered", home_idle);
@@ -812,7 +804,7 @@ fn apply_past_its_wait_says_home_does_not_answer_and_a_later_apply_writes_once()
     assert!(a.dirty() && !a.loaded.slow_keys);
     let sent = a.late.writes_sent;
     assert!(a.apply());
-    assert_eq!(a.late.writes_sent, sent + 1, "written once");
+    assert_eq!(a.late.writes_sent, sent + 1);
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("slow_keys = true"), "{text}");
 }
@@ -834,14 +826,14 @@ fn ok_while_home_is_stuck_keeps_the_sheet_open_and_the_given_up_writes_leave_the
     let start = Instant::now();
     a.sheet_event(propsheet::Event::Ok);
     assert!(start.elapsed() < CEILING / 8, "OK waits its bound only");
-    assert!(a.display.pending.is_none(), "the sheet stays open");
+    assert!(a.display.pending.is_none());
     assert!(says_home_does_not_answer(&a));
 
     go.send(()).expect("release");
     wake_until(&mut a, "the writes never answered", home_idle);
     assert!(!a.loaded.slow_keys && !a.loaded.mouse_keys, "the given-up writes applied nothing");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
-    assert!(a.want.mouse_keys && !a.want.slow_keys, "the newer values stay");
+    assert!(a.want.mouse_keys && !a.want.slow_keys);
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("mouse_keys = true") && !text.contains("slow_keys"), "{text}");
@@ -877,11 +869,11 @@ fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until
     let sent = Sent { want: Some(a.want.clone()), region: Some(choice), ..Sent::default() };
     assert_eq!(a.write_home(writes, sent), Pressed::Landing);
     assert!(!says_home_does_not_answer(&a), "no box for writes under way");
-    assert!(!a.quit_now(true), "the close waits for the writes");
+    assert!(!a.quit_now(true));
 
     go.send(()).expect("release");
     until("the close never ended", || a.wake().quit);
-    assert!(a.loaded.slow_keys && !a.dirty(), "the sheet shows it applied");
+    assert!(a.loaded.slow_keys && !a.dirty());
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("slow_keys = true"), "{text}");
     let locale = std::fs::read_to_string(&conf).expect("the later part landed too");
@@ -904,7 +896,7 @@ fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
     a.wake();
     assert!(!a.want.slow_keys && !a.loaded.slow_keys);
     let page = &a.sheet.pages[Page::TextKeys.index()];
-    assert_eq!(page.checked("slow_keys"), Some(false), "the page shows the default");
+    assert_eq!(page.checked("slow_keys"), Some(false));
 }
 
 #[test]
@@ -969,7 +961,7 @@ fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
     held.send(()).expect("release");
     wake_until(&mut a, "the reread never landed", |a| !a.writes_late() && home_idle(a));
     a.wake();
-    assert!(a.loaded.mouse_keys && a.want.mouse_keys, "the Import shows");
+    assert!(a.loaded.mouse_keys && a.want.mouse_keys);
 }
 
 #[test]
@@ -982,15 +974,15 @@ fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_
     let (go, edit) = held_edit(move |text| model::save(text, &want, &loaded));
     let writes = Writes { config: Some((path.clone(), edit)), ..Writes::default() };
     assert_eq!(a.write_home(writes, Sent::default()), Pressed::Landing);
-    assert!(!a.quit_now(true), "the close waits for the writes");
+    assert!(!a.quit_now(true));
     close_wait_passed(&mut a);
     let told = reprisekit::tr!("apply-home-still-saving-at-close");
     wake_until(&mut a, "the close never said so", |a| {
         a.error.boxes().any(|b| b.fields.text == told)
     });
-    assert!(!a.closing, "the sheet shows again");
+    assert!(!a.closing);
     a.error.close();
-    assert!(a.quit_now(true), "a second close quits");
+    assert!(a.quit_now(true));
     drop(go);
 }
 

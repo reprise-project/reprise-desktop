@@ -793,7 +793,7 @@ mod tests {
         assert_eq!(wait.try_recv(), Ok(Answer::Pin("0000".into())));
         let (req, wait) = AgentRequest::waiting("/d", Ask::PinCode);
         drop(req);
-        assert!(wait.try_recv().is_err(), "a dropped request closes its channel");
+        assert!(wait.try_recv().is_err());
     }
 
     fn everything() -> Objects {

@@ -190,11 +190,11 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     let cl = f.cmdbar_layout(sl.command, &ctx);
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
-    assert!(f.popup.is_some(), "Organize opens on the press");
+    assert!(f.popup.is_some());
     let d = key('d' as u32, Mods::default(), Some("d"));
     let step = f.popup.as_mut().unwrap().key(&d, &ctx);
     assert_eq!(f.popup_step(step, &s), Outcome::VpnDelete("/settings/7".into()));
-    assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
+    assert_eq!(f.shell.cmdbar.bar.pressed, None);
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn the_search_keeps_the_rows_named_by_its_text_and_esc_brings_them_back() {
     assert_eq!(f.rows.len(), 3);
     assert_eq!(f.list.selected(), Some(1));
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert_eq!(f.shell.focus, Part::List, "the list takes the keyboard back");
+    assert_eq!(f.shell.focus, Part::List);
 }
 
 #[test]
@@ -378,8 +378,8 @@ fn glass_to_blue_and_back_closes_menus_and_keeps_the_selection_and_the_list_focu
     assert!(f.popup.is_some());
     let blue = blue();
     assert!(f.follow_look(&s, &blue));
-    assert!(f.popup.is_none(), "the menu closes");
-    assert!(!f.shell.nav.row.crumbs.editing(), "the edit ends");
+    assert!(f.popup.is_none());
+    assert!(!f.shell.nav.row.crumbs.editing());
     assert_eq!(f.list.selected(), Some(2));
     assert_eq!(f.shell.focus, Part::List);
     assert!(f.follow_look(&s, &ctx));
@@ -400,7 +400,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     assert_eq!(f.shell.details.facts.title, "Work\nVPN \u{202E}nip");
     let crumbs: Vec<&str> =
         (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
-    assert!(crumbs.iter().all(|c| !c.contains("Work")), "crumbs never show it");
+    assert!(crumbs.iter().all(|c| !c.contains("Work")));
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     f.draw(&mut c, &ctx);
     f.shell.nav.row.search.edit = reprisekit::textedit::TextEdit::new("vpn", false);
@@ -450,7 +450,7 @@ fn alt_o_opens_organize_and_disable_keeps_its_own_letter() {
     let s = snapshot();
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
-    assert!(f.popup.is_some(), "Organize opens");
+    assert!(f.popup.is_some());
     f.popup_step(Step::Closed, &s);
     assert_eq!(f.key(&alt('b'), &s, &ctx), Outcome::Disable("/dev/1".into()));
 }
@@ -577,7 +577,7 @@ fn at_a_narrow_width_the_commands_fold_into_more() {
     select(&mut f, Some(1));
     let sl = f.shell_layout(&ctx).unwrap();
     let cl = f.cmdbar_layout(sl.command, &ctx);
-    assert!(cl.more.is_some(), "» holds the rest");
+    assert!(cl.more.is_some());
     assert!(!f.shell.cmdbar.folded(&cl).is_empty());
 }
 
@@ -636,10 +636,10 @@ fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
     let cl = f.cmdbar_layout(sl.command, &ctx);
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
-    assert!(f.popup.is_some(), "Organize opens");
+    assert!(f.popup.is_some());
     assert!(drawn(&mut f, &ctx), "Organize's menu has the keyboard");
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert!(f.popup.is_none(), "Esc closes the menu");
+    assert!(f.popup.is_none());
     assert!(!drawn(&mut f, &ctx), "the list has the keyboard back");
     f.key(&alt('o'), &s, &ctx);
     assert_eq!(f.shell.cmdbar.bar.pressed, Some(BarHit::Item(0)), "Alt+O holds Organize");
@@ -743,7 +743,7 @@ fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
     let mut f = folder(&blue);
     select(&mut f, Some(0));
     f.key(&plain(keysym::TAB), &s, &blue);
-    assert!(f.pane.focus.is_some(), "Tab under Blue takes the task pane");
+    assert!(f.pane.focus.is_some());
     assert!(f.follow_look(&s, &ctx));
     assert_eq!(f.pane.focus, None);
     f.key(&plain(keysym::DOWN), &s, &ctx);

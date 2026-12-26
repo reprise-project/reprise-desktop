@@ -759,7 +759,7 @@ mod tests {
         let b = generate_key().unwrap();
         assert_ne!(a, b);
         let k = decode_key(&a).unwrap();
-        assert_eq!(k[0] & 7, 0, "the low three bits are clear");
+        assert_eq!(k[0] & 7, 0);
         assert_eq!(k[31] & 0xc0, 0x40, "bit 254 set, bit 255 clear");
         assert!(public_key(&a).is_some());
     }
@@ -848,8 +848,7 @@ AllowedIPs = 0.0.0.0/0
         let wg = &merge(saved, edited)["wireguard"];
         assert_eq!(
             ["ip4-auto-default-route", "ip6-auto-default-route"].map(|k| wg.get(k).cloned()),
-            off(),
-            "an edit keeps them"
+            off()
         );
         for bad in ["Table = main", "FwMark = 0xzz"] {
             let text = format!("[Interface]\n{bad}\n");
@@ -1313,11 +1312,7 @@ AllowedIPs = 0.0.0.0/0
         let m = merge(current, settings(&good(), Some("alice")));
         assert_eq!(m["connection"]["id"], Variant::from("Away"));
         assert_eq!(m["connection"]["uuid"], Variant::from("1234"));
-        assert_eq!(
-            m["connection"]["autoconnect"],
-            Variant::from(true),
-            "autoconnect stays as it was"
-        );
+        assert_eq!(m["connection"]["autoconnect"], Variant::from(true));
         assert!(!m["connection"].contains_key("permissions"));
         assert!(!m["ipv4"].contains_key("addresses"), "the old form goes");
         assert_eq!(m["ipv4"]["route-metric"], Variant::from(50i64));

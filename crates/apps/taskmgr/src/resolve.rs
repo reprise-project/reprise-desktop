@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(h.name(ip, t0 + Duration::from_secs(1)), None);
         assert!(h.asked.is_empty(), "the failure is kept");
         h.name(ip, t0 + FAILED_TTL);
-        assert!(h.asked.contains(&ip), "and asked again after a while");
+        assert!(h.asked.contains(&ip));
     }
 
     #[test]

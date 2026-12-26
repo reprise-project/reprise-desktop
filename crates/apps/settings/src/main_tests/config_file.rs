@@ -57,7 +57,7 @@ fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
     assert!(a.config_changed());
     let e = edit(&mut a.sheet.pages[p], id);
     assert_eq!(e.text(), "htop --tree");
-    assert_eq!(e.selection(), 0..4, "the selection stays");
+    assert_eq!(e.selection(), 0..4);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
     a.restore_defaults(Page::StartMenu);
     assert_eq!(text(), "");
     assert_eq!(a.want.startmenu, startmenu::default_menu());
-    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert_eq!(a.loaded, a.want);
     assert!(!lit(&a));
 
     std::fs::write(&path, "[[startmenu]]\nlabel = \"A\"\ncommand = \"a\"\n").unwrap();
@@ -236,7 +236,7 @@ fn a_row_moved_here_and_renamed_in_the_file_shows_the_files_menu_and_a_box() {
     startmenu::put(&mut a.want.startmenu, &[0], row).unwrap();
     std::fs::write(&path, file.replace("\"x\",", "\"y\",")).unwrap();
     assert!(a.config_changed());
-    assert_eq!(a.want, a.loaded, "nothing is left to apply");
+    assert_eq!(a.want, a.loaded);
     assert!(a.error.shown().is_some());
 }
 

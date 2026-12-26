@@ -940,7 +940,7 @@ mod tests {
         let advance = built().list_advance();
         assert_eq!(advance, pages::LIST_ADVANCE);
         assert_eq!(Area::MIN.sheet_size(advance), built().size);
-        assert_eq!(open(&built()), Page::Appearance, "the first page opens");
+        assert_eq!(open(&built()), Page::Appearance);
         assert_eq!(Area::of_size((100, 100), advance), Area::MIN, "never smaller");
         let a = Area::of_size(crate::winstate::DEFAULT, advance);
         assert_eq!(a.sheet_size(advance), crate::winstate::DEFAULT);

@@ -773,13 +773,10 @@ fn an_unknown_quality_shows_balanced() {
     let s = with(&got);
     let page = &s.pages[Page::RemoteDesktop.index()];
     assert_eq!(page.track_pos("quality"), Some(1));
-    assert!(
-        matches!(
-            &page.item("quality_value").unwrap().control,
-            Control::Label { text, .. } if text == "Balanced"
-        ),
-        "the name above the trackbar is Balanced"
-    );
+    assert!(matches!(
+        &page.item("quality_value").unwrap().control,
+        Control::Label { text, .. } if text == "Balanced"
+    ));
 }
 
 #[test]
@@ -1100,7 +1097,7 @@ fn the_lock_radio_greys_with_a_note_while_a_locker_is_set() {
     let status = serving(Vec::new());
     show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None);
     assert!(enabled_on(&s, p, "remote_screen_show"), "Stays on is lit");
-    assert!(!enabled_on(&s, p, "remote_screen_lock"), "the Lock radio greys while a locker is set");
+    assert!(!enabled_on(&s, p, "remote_screen_lock"));
     assert_eq!(lines(&s, p, "remote_screen_note"), [note]);
     assert!(enabled_on(&s, p, "remote_screen_note"), "its note says why, so it stays lit");
     for power_locker in ["", "  "] {

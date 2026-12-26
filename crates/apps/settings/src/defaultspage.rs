@@ -879,7 +879,7 @@ pub(crate) mod tests {
         );
         let id = d.chosen("/opt/view", "text/plain", Some(&dir)).unwrap();
         assert_eq!(id, "reprise-userapp-view.desktop");
-        assert!(dir.join(&id).is_file(), "the entry is written");
+        assert!(dir.join(&id).is_file());
         d.set("text/plain", Some(&id));
         assert_eq!(d.current("text/plain").map(|i| d.apps[i].id.as_str()), Some(id.as_str()));
         assert_eq!(d.chosen("/opt/view", "text/x-rust", Some(&dir)).unwrap(), id);
@@ -1235,7 +1235,7 @@ pub(crate) mod tests {
         assert_eq!(rows[at], "wezterm", "an unknown program's own row, without its arguments");
         assert_eq!(args(&form), "start --cwd .");
         fill(&mut form, &d, "foot", None);
-        assert_eq!(args(&form), "", "no arguments");
+        assert_eq!(args(&form), "");
     }
 
     #[test]

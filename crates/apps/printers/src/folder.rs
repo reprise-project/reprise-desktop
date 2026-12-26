@@ -1023,11 +1023,7 @@ mod tests {
         let f = folder(Some(&icon));
         let inkjet = f.list.view.rows[0].icon.as_deref().unwrap();
         let laser = f.list.view.rows[1].icon.as_deref().unwrap();
-        assert_eq!(
-            inkjet,
-            &printbadge::apply(&icon, &[Badge::Default]),
-            "the default printer's check"
-        );
+        assert_eq!(inkjet, &printbadge::apply(&icon, &[Badge::Default]));
         assert_eq!(laser, &printbadge::apply(&icon, &[Badge::Paused]));
         let mut err = printer("x");
         err.state = PrinterState::Stopped;

@@ -216,7 +216,7 @@ mod tests {
         let nodes = menu_nodes(&s);
         assert_eq!(nodes[3].label, "Airplane Mode");
         assert_eq!(nodes[3].toggle, Some(true));
-        assert!(!nodes[3].enabled, "the row greys");
+        assert!(!nodes[3].enabled);
         assert_eq!(nodes[4].label, "Turned off by a hardware switch");
         assert!(!nodes[4].enabled);
         assert_eq!(nodes.len(), 5);

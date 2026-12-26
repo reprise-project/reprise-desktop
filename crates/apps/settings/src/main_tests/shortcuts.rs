@@ -28,7 +28,7 @@ fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_turns_it_off_th
     a.config_changed();
     assert_eq!(a.shortcuts.rows[e].cells, ["Super+F", "Explorer"]);
     assert_eq!(a.want.shortcuts.len(), n, "no Nothing row is left");
-    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert_eq!(a.loaded, a.want);
 
     a.shortcuts.selection.set_only(Some(e));
     a.remove_shortcut();
@@ -182,7 +182,7 @@ fn restore_defaults_on_shortcuts_takes_every_bind_out_of_the_file() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     assert_eq!(a.shortcuts.rows[row_of(&a, "Super+e")].cells[1], "Explorer");
     assert!(!a.want.shortcuts.iter().any(|b| b.keys == "Super+F9"));
-    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert_eq!(a.loaded, a.want);
     assert!(!restore_lit(&a));
 
     let mut a = app("shortcut-restore-unapplied");

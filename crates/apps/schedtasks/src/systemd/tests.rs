@@ -784,7 +784,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
         let refused = delete(&conn, Some(&folders), "backup.timer").await;
         assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
-        assert!(theirs.exists() && lock(&calls).is_empty(), "nothing touched");
+        assert!(theirs.exists() && lock(&calls).is_empty());
         let service = timer.replace(".timer", ".service");
         let runs = folders.runs.clone().unwrap();
         crate::runs::keep(&runs, &service, &Run::default()).unwrap();
@@ -916,15 +916,11 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
         assert!(edit(&conn, Some(&own(&dir)), &timer, &was, &unwritable).await.is_err());
         assert_eq!(left(&stamps).len(), 2, "a refused edit leaves it run since startup");
         edit(&conn, Some(&own(&dir)), &timer, &was, &daily).await.unwrap();
-        assert_eq!(left(&stamps), std::slice::from_ref(&other), "another task's stamp stays");
+        assert_eq!(left(&stamps), std::slice::from_ref(&other));
         std::fs::write(stamps.join(&stamp), "").unwrap();
         let hourly = NewTask { schedule: units::Schedule::Hourly, ..new_task() };
         edit(&conn, Some(&own(&dir)), &timer, &daily, &hourly).await.unwrap();
-        assert_eq!(
-            left(&stamps),
-            [other, stamp],
-            "only an edit away from Once per startup drops them"
-        );
+        assert_eq!(left(&stamps), [other, stamp]);
     });
 }
 

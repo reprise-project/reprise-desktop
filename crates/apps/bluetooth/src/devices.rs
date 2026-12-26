@@ -761,7 +761,7 @@ mod tests {
             Options { powered: true, discoverable: false, battery_warning: 0, receive: true };
         assert_eq!(d.event(propsheet::Event::Apply), Outcome::Apply(want));
         d.refresh(&four());
-        assert_eq!(d.pending, want, "the applied level outlives a snapshot");
+        assert_eq!(d.pending, want);
     }
 
     #[test]

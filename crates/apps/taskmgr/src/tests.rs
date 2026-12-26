@@ -349,7 +349,7 @@ fn a_selection_follows_its_process_across_samples() {
     s.procs[1].cpu = 50.0;
     t.take(s, &mut ctx);
     assert_eq!(t.proc_rows[0].pid, 40, "it rose to the top");
-    assert_eq!(t.selected_proc().unwrap().pid, 40, "and stayed selected");
+    assert_eq!(t.selected_proc().unwrap().pid, 40);
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(focused(&mut t, &ctx).1.as_deref(), Some("Show processes from all users"));
     t.event(MAIN, typed(' '), &mut ctx);
-    assert!(t.all_users, "Space ticks the focused box");
+    assert!(t.all_users);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
     t.event(MAIN, key(keysym::TAB), &mut ctx);
@@ -474,7 +474,7 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
     assert_eq!(t.form.focus(), None);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(!t.tabs.focused);
-    assert!(t.procs.view.focus_ring, "the list's row rings");
+    assert!(t.procs.view.focus_ring);
     let at = t.procs.selected();
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_ne!(t.procs.selected(), at, "the list has the keyboard back");
@@ -495,8 +495,8 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
     repriseapp::fake_focus_cues(false);
     let (mut ctx, mut t) = loaded(ctx);
     let v = &t.apps.view;
-    assert_eq!(v.selection.focus, Some(0), "the open page's list is on its first row");
-    assert!(v.selection.is_empty(), "with nothing picked");
+    assert_eq!(v.selection.focus, Some(0));
+    assert!(v.selection.is_empty());
     assert!(!v.focus_ring, "opened with the pointer, no ring");
 
     repriseapp::fake_focus_cues(true);
@@ -523,11 +523,11 @@ fn a_clicked_check_box_takes_the_keyboard_from_the_list() {
     click_row(&mut t, &mut ctx, 2);
     let at = centre(t.form.item(pages::ALL_USERS).unwrap().rect);
     click(&mut t, &mut ctx, at);
-    assert!(t.all_users, "the click ticks the box");
+    assert!(t.all_users);
     assert_eq!(t.keys, crate::focus::Stop::Form);
     assert!(!t.procs.view.focus_ring);
     t.event(MAIN, typed(' '), &mut ctx);
-    assert!(!t.all_users, "Space unticks it");
+    assert!(!t.all_users);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
 }
@@ -540,7 +540,7 @@ fn tab_after_a_clicked_button_goes_on_from_that_button() {
     click_row(&mut t, &mut ctx, 2);
     let at = centre(t.form.item(pages::END_PROCESS).unwrap().rect);
     click(&mut t, &mut ctx, at);
-    assert!(t.asks.up().is_some(), "End Process asks");
+    assert!(t.asks.up().is_some());
     t.asks.close();
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(t.tabs.focused, "the tab strip follows the last button");
@@ -559,7 +559,7 @@ fn enter_on_a_clicked_or_access_keyed_check_box_opens_no_log() {
     assert!(LOGS.take().is_empty());
     let system = t.svc.system;
     t.event(MAIN, alt('y'), &mut ctx);
-    assert_ne!(t.svc.system, system, "Alt+Y flips the box");
+    assert_ne!(t.svc.system, system);
     assert_eq!(t.form.focus(), t.form.index_of(pages::SYSTEM));
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert!(LOGS.take().is_empty(), "Enter after the access key");
@@ -574,13 +574,13 @@ fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyb
     t.event(MAIN, shift_tab(), &mut ctx);
     assert!(t.tabs.focused);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert!(t.asks.up().is_none(), "Delete asks nothing");
+    assert!(t.asks.up().is_none());
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     assert!(t.popup.is_none(), "the Menu key opens no menu");
     t.event(MAIN, key(keysym::END), &mut ctx);
-    assert_eq!(t.page(), Page::Users, "End turns to the last page");
+    assert_eq!(t.page(), Page::Users);
     t.event(MAIN, key(keysym::UP), &mut ctx);
-    assert_eq!(t.page(), Page::Services, "Up turns back a page");
+    assert_eq!(t.page(), Page::Services);
     t.event(MAIN, key(keysym::UP), &mut ctx);
     assert_eq!(t.page(), Page::Networking);
     t.event(MAIN, key(keysym::UP), &mut ctx);
@@ -588,7 +588,7 @@ fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyb
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     assert!(t.popup.is_none(), "nor the graph's");
     t.event(MAIN, key(keysym::HOME), &mut ctx);
-    assert_eq!(t.page(), Page::Applications, "Home turns to the first");
+    assert_eq!(t.page(), Page::Applications);
 }
 
 #[test]
@@ -607,10 +607,7 @@ fn a_focused_button_that_greys_hands_the_keyboard_on() {
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::START));
     assert_ne!(t.form.focus(), t.form.index_of(pages::START));
-    assert!(
-        t.form.focus().is_some_and(|i| t.form.can_focus(t.form.items[i].id)),
-        "the focus moves to a live control"
-    );
+    assert!(t.form.focus().is_some_and(|i| t.form.can_focus(t.form.items[i].id)));
     assert_eq!(t.keys, crate::focus::Stop::Form);
 }
 
@@ -775,7 +772,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     assert!(row("Image Name").is_disabled() && row("Image Name").is_selected() == Some(true));
     assert!(!row("User Name").is_disabled());
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
-    assert!(t.pick.is_none(), "Escape cancels");
+    assert!(t.pick.is_none());
     assert_eq!(titles(&t).len(), 5);
 }
 
@@ -800,14 +797,14 @@ fn picked_columns_show_in_table_order_with_command_line_last() {
     assert_eq!(t.procs.view.rows[1].cells[6], "[notepad]");
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
-    assert_eq!(t.procs.view.columns[6].width, 200, "Command Line keeps its own width");
+    assert_eq!(t.procs.view.columns[6].width, 200);
     assert!(
         t.procs.view.columns[0].width >= columns::spec(ProcColumn::Name).width,
         "Image Name fills what the others leave"
     );
     let edges = edges(&t, &l);
     click(&mut t, &mut ctx, (edges[5] + 20, l.header.y + 4));
-    assert_eq!(t.procs.view.sort, Some((6, true)), "it sorts");
+    assert_eq!(t.procs.view.sort, Some((6, true)));
     let names: Vec<&str> = t.proc_rows.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["ark", "helper", "notepad"]);
 }
@@ -965,7 +962,7 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
         columns::spec(last).width
     );
     let r = pages::layout(&t, &ctx).list_area;
-    assert!(t.procs.layout(r, &ctx).hscroll.is_some(), "the list scrolls across to it");
+    assert!(t.procs.layout(r, &ctx).hscroll.is_some());
     t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     let mut got = Vec::new();
     for d in [1, 2] {
@@ -1139,12 +1136,12 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
     let (mut ctx, mut again) = loaded(ctx);
     again.restore(path);
-    assert_eq!(titles(&again), titles(&t), "a restart keeps the order");
+    assert_eq!(titles(&again), titles(&t));
 
     drag_title(&mut t, &mut ctx, 3, 0, false);
     assert!(t.procs.view.moving.is_some_and(|m| m.live));
     t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
-    assert_eq!(t.procs.view.moving, None, "Esc drops it");
+    assert_eq!(t.procs.view.moving, None);
     click_release(&mut t, &mut ctx, (0, 0));
     assert_eq!(titles(&t), titles(&again), "Esc moved nothing");
 }
@@ -1696,10 +1693,7 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
     t.ending[0].since -= END_WAIT;
     t.take(sandboxed_ark(), &mut ctx);
     hang(&mut t, 9999, true, &mut ctx);
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndNow(t))) if *t == client),
-        "End Now ends the sandboxed client, not the scope"
-    );
+    assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(t))) if *t == client));
 }
 
 #[test]
@@ -1736,10 +1730,7 @@ fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client(
     hang(&mut t, 9999, true, &mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { pid: 9999, .. })))),
-        "End Now names the hung client"
-    );
+    assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Client { pid: 9999, .. })))));
     assert_eq!(t.asks.len(), 1, "and nothing ends the scope");
 }
 
@@ -1806,10 +1797,7 @@ fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
-    assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit),
-        "End Now ends the scope"
-    );
+    assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit));
 }
 
 #[test]
@@ -1825,8 +1813,8 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
     ENDED.take();
     t.ending[0].since -= END_WAIT;
     t.take(showing(Vec::new()), &mut ctx);
-    assert!(t.ending.is_empty(), "its window closed, so End Task is done");
-    assert!(t.asks.is_empty(), "no End Now for a program left running");
+    assert!(t.ending.is_empty());
+    assert!(t.asks.is_empty());
 
     t.take(showing(vec![window("org.kde.ark", 41)]), &mut ctx);
     click_row(&mut t, &mut ctx, 0);
@@ -1835,7 +1823,7 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
     t.take(showing(vec![hung(window("org.kde.ark", 41))]), &mut ctx);
     assert!(end_now_up(&t));
     t.take(showing(Vec::new()), &mut ctx);
-    assert!(t.asks.is_empty(), "End Now goes once the window does");
+    assert!(t.asks.is_empty());
 }
 
 #[test]
@@ -1845,7 +1833,7 @@ fn end_now_lets_go_of_the_processes_it_ended_at_once() {
     let held = Held { pid: 42, start: 0, fd: fd.clone() };
     t.wait_for(Target::Processes(vec![held.clone()]), "helper".into());
     t.answered(Ask::EndNow(Target::Processes(vec![held])), Some(0));
-    assert!(t.ending.is_empty(), "nothing waits on it");
+    assert!(t.ending.is_empty());
     assert_eq!(
         Rc::strong_count(&fd),
         1,
@@ -1890,12 +1878,12 @@ fn always_on_top_is_ticked_kept_and_follows_the_window_menu() {
     assert!(ticked(&t) && t.on_top() == Some(true));
     let (mut ctx, mut again) = loaded(ctx);
     again.restore(path.clone());
-    assert_eq!(again.on_top(), Some(true), "it survives a restart");
+    assert_eq!(again.on_top(), Some(true));
     again.event(MAIN, Event::OnTop(false), &mut ctx);
     assert!(!ticked(&again), "the window menu unticks it");
     let (_, mut third) = loaded(ctx);
     third.restore(path);
-    assert_eq!(third.on_top(), Some(false), "and that is kept too");
+    assert_eq!(third.on_top(), Some(false));
 }
 
 #[test]
@@ -2456,11 +2444,11 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     click_release(&mut t, &mut ctx, (edge - 60, y));
     pages::follow_form(&mut t, &ctx);
     let dragged = svc_widths(&t)[0];
-    assert_eq!(dragged, whole - 60, "the drag holds");
+    assert_eq!(dragged, whole - 60);
     list_services(&mut t, &mut ctx, service_rows(), true);
     t.event(MAIN, Event::Resized, &mut ctx);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(svc_widths(&t)[0], dragged, "a reread and a resize keep it");
+    assert_eq!(svc_widths(&t)[0], dragged);
 }
 
 #[test]
@@ -2555,7 +2543,7 @@ fn a_maximized_services_list_gives_a_description_wider_than_the_room_all_of_it()
     assert!(w[1] < whole, "the description runs past the room: {w:?}");
     let used: i32 = w.iter().map(|&w| lay.text.len(w)).sum();
     assert_eq!(used, lay.body.width, "the columns fill the list: {w:?}");
-    assert!(lay.hscroll.is_none(), "no sideways bar");
+    assert!(lay.hscroll.is_none());
 }
 
 #[test]
@@ -2868,7 +2856,7 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
     let lay = pages::layout(&t, &ctx).perf.unwrap();
     right_click(&mut t, &mut ctx, centre(perf::cpu_graph(&lay).unwrap()));
     assert!(t.popup.is_some());
-    assert!(t.popup(MAIN, &ctx).is_some(), "the menu is hosted on a popup");
+    assert!(t.popup(MAIN, &ctx).is_some());
     for k in [keysym::DOWN, keysym::DOWN, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
@@ -2969,7 +2957,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
     assert_eq!(t.proc_rows[0].pid, 41);
     let at = row_point(&t, &ctx, 0);
     right_click(&mut t, &mut ctx, at);
-    assert_eq!(t.selected_proc().map(|p| p.pid), Some(41), "the click selects");
+    assert_eq!(t.selected_proc().map(|p| p.pid), Some(41));
     assert!(t.popup.is_some());
     assert_eq!(
         live_rows(&t),
@@ -3044,7 +3032,7 @@ fn a_covered_window_lets_go_of_a_held_thumb_and_divider() {
     repriseapp::cover(&mut t, MAIN, &ctx);
     let motion = PointerInput::Motion { x, y: sb.bottom() };
     t.event(MAIN, Event::Pointer(motion), &mut ctx);
-    assert_eq!(t.procs.view.top, 0, "the list stays at its top");
+    assert_eq!(t.procs.view.top, 0);
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
     let (edge, y) = (edges(&t, &l)[1], l.header.y + 4);
@@ -3093,7 +3081,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
     let (mut ctx, mut t) = loaded(ctx);
     let px = listview::icon_px(ctx.theme.text);
     let names: Vec<String> = t.lines.iter().filter_map(|l| l.icon.clone()).collect();
-    assert!(!names.is_empty(), "the snapshot has rows with icons");
+    assert!(!names.is_empty());
     let mut ic = Canvas::new(px as u32, px as u32);
     ic.pixels.fill(0xFF12_3456);
     let ic = Rc::new(ic);
@@ -3107,7 +3095,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
         "the rows take the {px} px icons"
     );
     let slot = listview::Rows::icon_slot(rows, ctx.theme.text);
-    assert_eq!(slot, px, "the column holds them");
+    assert_eq!(slot, px);
     let (w, h) = ctx.size;
     let mut c = Canvas::new(w as u32, h as u32);
     t.draw(MAIN, &mut c, &ctx);
@@ -3203,7 +3191,7 @@ fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
     let mut s = snapshot();
     s.procs[1].cpu = 20.0;
     t.take(s, &mut ctx);
-    assert_eq!(t.proc_rows[0].name, "notepad", "notepad sorts first");
+    assert_eq!(t.proc_rows[0].name, "notepad");
     assert_eq!(tip(&mut t, &mut ctx), None, "ark's tip closes");
     assert!(t.tips.shown().is_none(), "and does not come back over notepad");
 }
@@ -3572,11 +3560,7 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
     t.svc.post.post(post("other.service", Ok("x".into())));
     t.svc.post.post(post("pipewire.service", Ok(json.clone())));
     t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(
-        t.svc.log.as_ref().unwrap().text(),
-        format!("{when} one\n{when} two"),
-        "each entry as its time and message"
-    );
+    assert_eq!(t.svc.log.as_ref().unwrap().text(), format!("{when} one\n{when} two"));
     t.svc.post.post(post("pipewire.service", Ok(String::new())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
@@ -3598,7 +3582,7 @@ fn hiding_system_services_drops_their_rows_at_once() {
     let (_, mut t) = services_mgr(ctx());
     t.svc.system = true;
     t.set_system_services(false);
-    assert!((t.svc.rows.iter()).all(|s| s.manager == Manager::User), "only user services stay");
+    assert!((t.svc.rows.iter()).all(|s| s.manager == Manager::User));
 }
 
 #[test]
@@ -3722,7 +3706,7 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
     assert_eq!(t.svc.filter, "SY");
     assert_eq!(t.selected_service().unwrap().name, "sync.service", "the selection stays");
     t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
-    assert!(!t.filter_focused(), "Esc goes back to the list");
+    assert!(!t.filter_focused());
     t.form_event(form::Event::Pressed(pages::START), &mut ctx);
     assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Start)]);
     t.event(MAIN, alt('i'), &mut ctx);
@@ -3730,7 +3714,7 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
     t.event(MAIN, backspace(), &mut ctx);
     assert_eq!(shown_names(&t), ["pipewire", "sshd", "sync"]);
     click_row(&mut t, &mut ctx, 0);
-    assert!(!t.filter_focused(), "a click in the list takes the keyboard back");
+    assert!(!t.filter_focused());
 }
 
 #[test]
@@ -3743,12 +3727,12 @@ fn down_from_the_filter_picks_the_first_result_or_keeps_the_pick() {
     assert!(!t.filter_focused());
     let first = shown_names(&t).remove(0);
     let picked = |t: &TaskMgr| t.svc.list.selected().map(|i| shown_names(t).remove(i));
-    assert_eq!(picked(&t), Some(first.clone()), "the first result");
+    assert_eq!(picked(&t), Some(first.clone()));
     pages::follow_form(&mut t, &ctx);
-    assert!([pages::START, pages::STOP].iter().any(|id| enabled(&t, id)), "its buttons are live");
+    assert!([pages::START, pages::STOP].iter().any(|id| enabled(&t, id)));
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
-    assert_eq!(picked(&t), Some(first), "the pick stays");
+    assert_eq!(picked(&t), Some(first));
 }
 
 #[test]
@@ -3815,7 +3799,7 @@ fn the_first_down_on_a_list_turned_to_by_ctrl_tab_picks_its_first_row() {
     assert_eq!((sel(&t).focus, sel(&t).picked()), (Some(0), None));
     assert!(t.svc.list.view.focus_ring);
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
-    assert_eq!(sel(&t).picked(), Some(0), "the first Down picks row 0");
+    assert_eq!(sel(&t).picked(), Some(0));
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(sel(&t).picked(), Some(1), "the next moves on");
 }
@@ -3824,8 +3808,8 @@ fn the_first_down_on_a_list_turned_to_by_ctrl_tab_picks_its_first_row() {
 fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
     let (mut ctx, mut t) = services_mgr(ctx());
     let sel = |t: &TaskMgr| t.svc.list.view.selection.clone();
-    assert_eq!(sel(&t).focus, Some(0), "the turned page's list is on row 0");
-    assert!(sel(&t).is_empty(), "with nothing picked");
+    assert_eq!(sel(&t).focus, Some(0));
+    assert!(sel(&t).is_empty());
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, typed('s'), &mut ctx);
     assert!(t.filter_focused());
@@ -3835,7 +3819,7 @@ fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
         "the narrowed list stays off its rows while the field holds the keyboard"
     );
     t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
-    assert_eq!(sel(&t).focus, Some(0), "Esc hands the list row 0");
+    assert_eq!(sel(&t).focus, Some(0));
     assert!(sel(&t).is_empty());
 }
 
@@ -3857,7 +3841,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
     repriseapp::keys::take_clipboard_for_tests();
     t.event(MAIN, key_up(keysym::SHIFT_L), &mut ctx);
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
-    assert_eq!(offered.as_deref(), Some("sy"), "letting Shift go offers the pick");
+    assert_eq!(offered.as_deref(), Some("sy"));
     click_row(&mut t, &mut ctx, 0);
     assert!(!t.filter_focused());
     let r = t.form.rect(pages::FILTER).expect("the filter field");
@@ -3869,7 +3853,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
         mods: Mods::default(),
     };
     t.event(MAIN, Event::Pointer(press), &mut ctx);
-    assert!(t.filter_focused(), "the middle click takes the keyboard to the field");
+    assert!(t.filter_focused());
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     t.event(MAIN, Event::PastedPrimary("nc".into()), &mut ctx);
     assert_eq!(t.svc.filter, "sync");
@@ -4226,7 +4210,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     p.tick(at(TreeCol::CommandLine), true);
     p.tick(at(TreeCol::Swap), false);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
-    assert!(t.pick.is_none(), "OK closes it");
+    assert!(t.pick.is_none());
     let titles = |t: &TaskMgr| -> Vec<String> {
         (t.apps.view.columns.iter()).map(|c| c.title.clone()).collect()
     };
@@ -4240,7 +4224,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     assert!(kept.contains("command_line") && !kept.contains("swap"), "{kept}");
     let (_, mut again) = loaded(ctx);
     again.restore(path);
-    assert_eq!(titles(&again), want, "a restart keeps them");
+    assert_eq!(titles(&again), want);
 }
 
 fn key_up(sym: u32) -> Event {
@@ -4296,7 +4280,7 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     assert_eq!(t.procs.view.columns[2].width, width, "and the column takes its width back");
     click_release(&mut t, &mut ctx, (edge + 30, y));
     t.focus(focus::Stop::List);
-    assert!(esc(&mut t, &mut ctx), "on the list it closes the window");
+    assert!(esc(&mut t, &mut ctx));
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(t.keys, focus::Stop::Form);
     assert!(esc(&mut t, &mut ctx), "on a page button too");
@@ -4318,7 +4302,7 @@ fn a_held_esc_that_closed_a_menu_or_a_box_never_closes_the_window() {
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(t.asks.up().is_some());
     t.event(ASK, key(keysym::ESCAPE), &mut ctx);
-    assert!(t.asks.is_empty(), "Esc closes the box");
+    assert!(t.asks.is_empty());
     assert!(
         !t.event(MAIN, key_up(keysym::ESCAPE), &mut ctx).quit,
         "its release on the window closes nothing"
@@ -4338,14 +4322,14 @@ fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
     for k in [keysym::DOWN, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
-    assert!(matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))), "End Process asks");
+    assert!(matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))));
     // The host hands the box the pointer: the window never sees the right button's release.
     t.cancel_pointer(MAIN);
     t.event(ASK, key(keysym::ESCAPE), &mut ctx);
     t.event(ASK, key_up(keysym::ESCAPE), &mut ctx);
-    assert!(t.asks.is_empty(), "Esc closes the box");
+    assert!(t.asks.is_empty());
     t.focus(focus::Stop::List);
-    assert!(esc(&mut t, &mut ctx), "Esc on the list then closes the window");
+    assert!(esc(&mut t, &mut ctx));
 }
 
 #[test]
@@ -4370,7 +4354,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     assert_eq!(t.all_details, AllDetails::Starting, "checked while the prompt is up");
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off, "a dismissed prompt unchecks it");
-    assert!(t.errors.shown().is_none(), "and says nothing");
+    assert!(t.errors.shown().is_none());
     t.start_details = |told| {
         told.post(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
     };
@@ -4556,11 +4540,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let about = repriseapp::about::ABOUT;
     let kids = t.children(&ctx);
     let child = kids.iter().find(|k| k.id == about);
-    assert_eq!(
-        child.map(|k| k.title.as_str()),
-        Some("About Task Manager"),
-        "Help > About opens the About box"
-    );
+    assert_eq!(child.map(|k| k.title.as_str()), Some("About Task Manager"));
     t.event(about, key(keysym::ESCAPE), &mut ctx);
     assert!(t.children(&ctx).iter().all(|k| k.id != about));
 }

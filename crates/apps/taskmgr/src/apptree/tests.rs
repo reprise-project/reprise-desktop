@@ -305,7 +305,7 @@ fn a_scope_showing_no_window_is_listed_under_background_and_not_counted_as_a_pro
         "the programs showing a window, then the background ones"
     );
     assert_eq!(at.background, 2);
-    assert_eq!(programs(&f), 2, "only programs showing a window count");
+    assert_eq!(programs(&f), 2);
     assert_eq!(count(&f), 11, "a background program's processes still count");
     let by_app = |app: &str| {
         (f.programs.iter()).find(|p| p.app.as_ref().is_some_and(|a| a.as_str() == app)).unwrap()

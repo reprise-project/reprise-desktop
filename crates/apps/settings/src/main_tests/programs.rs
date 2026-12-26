@@ -22,7 +22,7 @@ fn a_double_click_on_a_file_type_opens_the_chooser_like_enter() {
 
     a.chooser = None;
     plain_key(&mut a, &ctx, keysym::RETURN);
-    assert_eq!(mime(&a), Some(double), "Enter opens it for the same type");
+    assert_eq!(mime(&a), Some(double));
 }
 
 #[test]
@@ -43,11 +43,7 @@ fn picking_a_terminal_keeps_its_arguments_and_typed_arguments_follow_the_program
     }
     a.defaults_changed(defaultspage::TERMINAL_ARGS);
     assert_eq!(a.want.terminal, "/usr/bin/kitty --hold");
-    assert_eq!(
-        a.sheet.pages[page].combo_selected(defaultspage::TERMINAL),
-        Some(1),
-        "the program stays picked"
-    );
+    assert_eq!(a.sheet.pages[page].combo_selected(defaultspage::TERMINAL), Some(1));
 }
 
 #[test]
@@ -82,7 +78,7 @@ fn ok_on_the_twin_of_a_hidden_default_keeps_or_restores_the_default() {
     assert_eq!(chosen.as_deref(), Some("notepad_notepad.desktop"));
     let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
     a.event(CHOOSER_WIN, enter.clone(), &mut ctx);
-    assert!(a.chooser.is_none(), "OK closes the chooser");
+    assert!(a.chooser.is_none());
     let d = a.defaults.as_mut().expect("the defaults");
     assert!(d.edits.is_empty() && !d.dirty(), "{:?}", d.edits);
 
@@ -111,7 +107,7 @@ fn the_add_dialog_opens_at_the_text_size() {
     let client = a.add.as_ref().map(|d| d.client()).expect("the dialog is open");
     assert_ne!(client, filedlg::CLIENT, "the dialog grows at 200%");
     let kid = a.children(&ctx).into_iter().find(|k| k.id == ADD_WIN);
-    assert_eq!(kid.map(|k| k.size), Some(client), "its window opens at the grown size");
+    assert_eq!(kid.map(|k| k.size), Some(client));
 }
 
 #[test]
@@ -130,7 +126,7 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     assert!(a.add.is_some() && a.add_for == Pick::Program, "Browse... opens the file dialog");
     let kids = a.children(&ctx);
     assert!(kids.iter().any(|k| k.id == ADD_WIN && k.modal));
-    assert!(kids.iter().any(|k| k.id == CHOOSER_WIN), "the chooser stays up under it");
+    assert!(kids.iter().any(|k| k.id == CHOOSER_WIN));
     a.browsed_program(std::path::Path::new("/opt/view"));
     let picked = a.chooser.as_ref().and_then(|c| c.ow.chosen()).map(|p| p.id.clone());
     assert_eq!(picked.as_deref(), Some("/opt/view"));
@@ -173,7 +169,7 @@ fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
 fn a_box_raised_from_the_chooser_names_the_chooser_as_its_parent() {
     let mut ctx = test_ctx();
     let mut a = browsing_from_the_chooser("browse-parent", &mut ctx);
-    assert_eq!(a.parent(ADD_WIN), Some(CHOOSER_WIN), "Browse... covers the chooser");
+    assert_eq!(a.parent(ADD_WIN), Some(CHOOSER_WIN));
     a.fail("The folder cannot be read.");
     let error = a.error.win().expect("the error is up");
     assert_eq!(a.parent(error), Some(ADD_WIN), "an error covers the file dialog that was up");
@@ -293,7 +289,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
     };
     assert_eq!(app.accept_shortcut(sc), n);
     assert_eq!(app.want.programs[0].keys, "");
-    assert_eq!(app.want.shortcuts.len(), n, "no bind was added");
+    assert_eq!(app.want.shortcuts.len(), n);
     assert_eq!(app.shortcuts.rows[n].cells[0], "None");
 
     app.shortcuts.selection.set_only(Some(n + 1));
@@ -410,7 +406,7 @@ fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     let r = a.sheet_event(propsheet::Event::Link(net));
     assert_eq!(r.spawn, [vec![OsString::from("reprise-network")]]);
     assert_eq!(r.spawn_app.as_ref().map(|a| a.as_str()), Some("reprise-network"));
-    assert_eq!(registry::open(&a.sheet), Page::Appearance, "Settings stays on its page");
+    assert_eq!(registry::open(&a.sheet), Page::Appearance);
     let list = a.sheet.list_mut().unwrap();
     assert!(list.links[net].enabled);
     assert_eq!(

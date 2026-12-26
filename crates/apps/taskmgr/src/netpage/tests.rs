@@ -290,7 +290,7 @@ fn go_to_process_selects_the_socket_s_process_and_greys_for_an_unknown_one() {
     click_row(&mut t, &mut ctx, 0);
     assert_eq!(t.selected_conn().unwrap().name.as_deref(), Some("ark"));
     t.event(MAIN, crate::tests::key(reprisekit::textedit::keysym::MENU), &mut ctx);
-    assert!(t.popup.is_some(), "the menu key opens the row's menu");
+    assert!(t.popup.is_some());
     t.event(MAIN, crate::tests::key(reprisekit::textedit::keysym::RETURN), &mut ctx);
     assert_eq!(t.page(), Page::Processes);
     assert_eq!(t.selected_proc().map(|p| p.pid), Some(41));

@@ -74,11 +74,7 @@ fn the_format_rate_and_audio_rows_swap_their_controls() {
     assert!(f.item(cap::PNG_COMPRESSION).is_none());
     assert_eq!(f.checked(cap::JXL_LOSSLESS), Some(true));
     assert!(!enabled(f, cap::JXL_QUALITY), "lossless takes no quality");
-    assert_eq!(
-        f.focus().map(|i| f.items[i].id),
-        Some(cap::FORMAT),
-        "the format combo keeps the keyboard"
-    );
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some(cap::FORMAT));
     tick(&mut sheet, &mut got, p, cap::JXL_LOSSLESS, false);
     assert!(!got.screenshot_jxl_lossless);
     assert!(enabled(capture(&sheet), cap::JXL_QUALITY));
@@ -126,11 +122,11 @@ fn the_sound_rows_grey_with_record_off_and_vbr_needs_opus() {
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, true);
     assert!(enabled(capture(&sheet), cap::AUDIO_BITRATE));
     assert!(enabled(capture(&sheet), cap::RECORD_MICROPHONE));
-    assert!(!got.screenshot_record_microphone, "the microphone stays off");
+    assert!(!got.screenshot_record_microphone);
     tick(&mut sheet, &mut got, p, cap::RECORD_MICROPHONE, true);
     assert!(got.screenshot_record_microphone && got.screenshot_record_sound);
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, false);
-    assert!(!enabled(capture(&sheet), cap::RECORD_MICROPHONE), "greys again, still ticked");
+    assert!(!enabled(capture(&sheet), cap::RECORD_MICROPHONE));
     assert_eq!(capture(&sheet).checked(cap::RECORD_MICROPHONE), Some(true));
     tick(&mut sheet, &mut got, p, cap::RECORD_SOUND, true);
     assert!(!enabled(capture(&sheet), cap::AUDIO_VBR), "AAC has no VBR");
@@ -296,7 +292,7 @@ fn a_resize_drops_the_record_note_with_the_foot_and_brings_it_back() {
     let short = cap::page(&Settings::default(), short);
     let mut page = full.clone();
     cap::follow_foot(&mut page, &short);
-    assert!(page.item(cap::RECORD_NOTE).is_none(), "a cut foot drops it");
+    assert!(page.item(cap::RECORD_NOTE).is_none());
     cap::follow_foot(&mut page, &full);
-    assert!(page.item(cap::RECORD_NOTE).is_some(), "a whole foot has it");
+    assert!(page.item(cap::RECORD_NOTE).is_some());
 }

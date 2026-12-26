@@ -522,7 +522,7 @@ fn the_side_lists_move_with_their_pages() {
     assert_eq!((list.x, list.y, list.width), (178, 44, 358));
     assert!(list.x >= page.x && list.right() <= page.right() && list.bottom() <= page.bottom());
     let remove = s.pages[Page::Startup.index()].item(REMOVE).unwrap().rect;
-    assert_eq!(remove.right(), list.right(), "Remove is flush with the list");
+    assert_eq!(remove.right(), list.right());
     let shortcuts = s.on_page(shortcuts(Area::MIN));
     let delete = s.pages[Page::Shortcuts.index()].item(SC_REMOVE).unwrap().rect;
     assert_eq!(delete.right(), shortcuts.right());

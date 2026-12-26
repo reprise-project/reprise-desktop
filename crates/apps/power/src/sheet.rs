@@ -1042,7 +1042,7 @@ mod tests {
             panic!("the intro icon is a picture with a canvas");
         };
         let plug = icons::sized(icons::PLUG, 32);
-        assert!(c.pixels == plug.pixels, "the 32 px plug");
+        assert!(c.pixels == plug.pixels);
     }
 
     #[test]
@@ -1191,7 +1191,7 @@ mod tests {
         assert_eq!(c.selected, 1, "the active profile is selected");
         assert!(c.enabled);
         assert!(schemes_group_enabled(&s));
-        assert!(!s.dirty(), "opens clean");
+        assert!(!s.dirty());
 
         let s = sheet();
         let c = profile_combo(&s);
@@ -1231,7 +1231,7 @@ mod tests {
         assert!(s.dirty());
         assert!(apply_on(&s));
         s.refresh_profiles(&profiles("balanced"));
-        assert_eq!(profile_combo(&s).selected, 0, "the pick stays");
+        assert_eq!(profile_combo(&s).selected, 0);
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(Settings::default(), Some("power-saver".into()))
@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!((s.sheet.tabs.open, s.sheet.tabs.focused), (TAB_ALARMS, true));
         assert_ne!(s.sheet.key(form::Key::Enter, None), propsheet::Event::Ok);
         assert!(!s.sheet.tabs.focused);
-        assert!(s.sheet.open().focus().is_some(), "the page holds the keyboard");
+        assert!(s.sheet.open().focus().is_some());
     }
 
     #[test]
@@ -1433,11 +1433,11 @@ mod tests {
         let mut s = Sheet::new(&Settings::default(), &laptop(), &p, None);
         s.set_awake(true);
         s.restyle(true);
-        assert!(s.sheet.list_mut().is_some(), "the tabs are a page list");
+        assert!(s.sheet.list_mut().is_some());
         let page = &s.sheet.pages[TAB_SCHEMES];
         assert_eq!(page.checked("plan_balanced"), Some(true));
         assert_eq!(page.checked("plan_saver"), Some(false));
-        assert_eq!(page.checked(KEEP_AWAKE), Some(true), "Keep Awake survives");
+        assert_eq!(page.checked(KEEP_AWAKE), Some(true));
         let live = |id| match &page.item(id).unwrap().control {
             Control::Radio { enabled, .. } | Control::Label { enabled, .. } => *enabled,
             _ => unreachable!("{id} is a radio or a label"),
@@ -1451,11 +1451,11 @@ mod tests {
         page.set_check("plan_balanced", false);
         page.set_check("plan_saver", true);
         changed(&mut s, "plan_saver");
-        assert!(s.dirty(), "a picked plan waits for Apply");
+        assert!(s.dirty());
         s.open_tab(TAB_ALARMS);
         s.restyle(false);
         assert_eq!(s.sheet.tabs.open, TAB_ALARMS);
-        assert_eq!(profile_combo(&s).selected, 0, "the pick shows in the combo");
+        assert_eq!(profile_combo(&s).selected, 0);
         assert_eq!(s.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE), Some(true));
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1734,7 +1734,7 @@ mod tests {
 
         s.refresh_power(&laptop());
         assert_eq!(s.sheet.tabs.labels.len(), 4, "a battery brings Alarms back");
-        assert_eq!(s.open(), TAB_ADVANCED, "the open page stays open");
+        assert_eq!(s.open(), TAB_ADVANCED);
         assert!(ids(&s.sheet.pages[TAB_ADVANCED]).contains(&"lid"));
         assert!(ids(&s.sheet.pages[TAB_SCHEMES]).contains(&"bat_standby"));
         assert_eq!(

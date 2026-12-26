@@ -1135,7 +1135,7 @@ mod tests {
         d.pick_resolution(0);
         d.set_heads(vec![test_head("DP-1"), test_head("HDMI-A-1")]);
         assert_eq!(d.head().unwrap().name, "HDMI-A-1", "the monitor stays");
-        assert!(d.dirty(), "the pick stays");
+        assert!(d.dirty());
         let mut moved = test_head("HDMI-A-1");
         moved.current = Some(2);
         d.set_heads(vec![test_head("DP-1"), moved]);
@@ -1167,7 +1167,7 @@ mod tests {
         d.pick_refresh(0);
         d.pick_scale(4);
         let ch = d.changes().expect("the scale still moves");
-        assert_eq!(ch.set[0].1.mode, None, "no mode is asked for");
+        assert_eq!(ch.set[0].1.mode, None);
         assert_eq!(ch.set[0].1.scale, Some(2.0));
         d.set_heads(vec![test_head("DP-1")]);
         assert!(!d.mode_locked());
@@ -1396,7 +1396,7 @@ mod tests {
         assert!(read(&mut d, &f, PRIMARY));
         assert_eq!(d.primary_index(), Some(1));
         assert_eq!(d.changes().unwrap().primary.as_deref(), Some("HDMI-A-1"));
-        assert!(d.changes().unwrap().set.is_empty(), "nothing for the outputs");
+        assert!(d.changes().unwrap().set.is_empty());
         d.set_primary_saved(Some("HDMI-A-1".into()));
         assert!(!d.dirty());
         d.set_primary_saved(Some("HDMI-A-9".into()));
@@ -1713,7 +1713,7 @@ mod tests {
         let mut d = Display::with_heads(vec![test_head("DP-1"), test_head("HDMI-A-1")]);
         d.pick_resolution(0);
         d.pick_monitor(0);
-        assert!(d.dirty(), "the same monitor keeps its picks");
+        assert!(d.dirty());
         d.pick_monitor(1);
         assert_eq!(
             d.pick(),

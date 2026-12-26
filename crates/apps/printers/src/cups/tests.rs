@@ -277,7 +277,7 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
         Prompts::default(),
         "cupsd lets the account change printers itself"
     );
-    assert_eq!(refusing.requests().len(), 1, "cupsd is asked once");
+    assert_eq!(refusing.requests().len(), 1);
     let system_group = FakeCupsd::start(|_| ok());
     assert_eq!(refuses_admin(&system_group.client()), Some(false));
     let failing = FakeCupsd::start(|_| refused(0x0500));
@@ -1450,7 +1450,7 @@ fn setting_the_default_keeps_an_lpoptions_it_cannot_read_and_a_link_to_one() {
     std::fs::write(&path, latin1).unwrap();
     assert!(matches!(set(), Err(Error::Refused(_))));
     assert_eq!(std::fs::read(&path).unwrap(), latin1);
-    assert!(cupsd.requests().is_empty(), "cupsd keeps its default too");
+    assert!(cupsd.requests().is_empty());
     std::fs::remove_file(&path).unwrap();
 
     let real = dir.path().join("dotfiles-lpoptions");

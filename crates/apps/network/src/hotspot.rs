@@ -226,7 +226,7 @@ mod tests {
         );
         let (warning, start) =
             (d.form.item("warning").unwrap().rect, d.form.item("start").unwrap().rect);
-        assert!(warning.bottom() < start.y, "above Start");
+        assert!(warning.bottom() < start.y);
         assert!(warning.y > d.form.item("hint").unwrap().rect.bottom());
         assert_eq!(start.bottom(), d.client.1 - MARGIN, "the dialog grows by the warning");
     }

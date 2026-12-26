@@ -266,7 +266,7 @@ fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     let sent = SENT.with(|s| s.borrow().clone());
-    assert_eq!(sent.len(), 1, "one save");
+    assert_eq!(sent.len(), 1);
     let got = MachineConfig::parse(&sent[0]).0;
     assert_eq!(got.login.color_scheme.as_deref(), Some("High Contrast White"));
 }
@@ -451,7 +451,7 @@ fn apply_sends_the_edited_machine_settings_to_the_helper() {
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     let sent = SENT.with(|s| s.borrow().clone());
-    assert_eq!(sent.len(), 1, "one save");
+    assert_eq!(sent.len(), 1);
     let (got, warnings) = MachineConfig::parse(&sent[0]);
     assert_eq!(warnings, Vec::<String>::new());
     assert_eq!(
@@ -549,7 +549,7 @@ fn ok_during_a_save_closes_once_the_edits_after_it_are_saved() {
     pick(&mut a, "login_interface", 1);
     a.sheet_event(propsheet::Event::Ok);
     assert!(!settle(&mut a, &mut ctx).quit, "OK waits for the save");
-    assert!(!a.wake().quit, "an edit is left to save");
+    assert!(!a.wake().quit);
     assert!(a.wake().quit, "nothing left: the sheet closes");
     assert_eq!(sent_interfaces(), [Some(Interface::Glass), Some(Interface::Blue)]);
 }
@@ -561,10 +561,10 @@ fn ok_during_a_failed_save_keeps_the_sheet_open_with_why() {
     apply_glass(&mut a);
     a.sheet_event(propsheet::Event::Ok);
     assert!(!settle(&mut a, &mut ctx).quit);
-    assert!(!a.wake().quit, "the sheet stays open");
+    assert!(!a.wake().quit);
     let text = a.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(text.as_deref(), Some("The change was not authorized."));
-    assert!(a.dirty(), "the change stays to apply");
+    assert!(a.dirty());
     assert!(!a.wake().quit, "the close it waited on is spent");
 }
 
@@ -654,7 +654,7 @@ fn a_close_after_a_save_remembers_the_window() {
     a.sheet_event(propsheet::Event::Ok);
     assert!(!settle(&mut a, &mut ctx).quit);
     reprisebus::testbus::until("the close waits for the window's place", || a.wake().quit);
-    assert!(state.exists(), "the window's place is saved");
+    assert!(state.exists());
 }
 
 #[test]
@@ -674,7 +674,7 @@ fn a_refused_helper_shows_its_reasons() {
              remote_desktop.port: 0 is not between 1 and 65535"
         )
     );
-    assert!(a.dirty(), "the change stays to apply");
+    assert!(a.dirty());
 }
 
 #[test]
@@ -865,7 +865,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
     std::fs::write(&path, "[login]\ninterface = \"blue\"\nautologin_user = \"zoe\"\n").unwrap();
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
-    assert_eq!(SENT.with(|s| s.borrow().len()), 0, "nothing is sent");
+    assert_eq!(SENT.with(|s| s.borrow().len()), 0);
     assert_eq!(error_text(&a).as_deref(), Some(CHANGED));
     assert_eq!(combo_text(login(&a), "login_autologin"), "zoe");
     assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Blue");
@@ -877,11 +877,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
     a.wake();
     let sent = SENT.with(|s| s.borrow().clone());
     assert_eq!(sent.len(), 1, "an edit on the new file saves");
-    assert_eq!(
-        MachineConfig::parse(&sent[0]).0.login.autologin_user.as_deref(),
-        Some("zoe"),
-        "the other change is kept"
-    );
+    assert_eq!(MachineConfig::parse(&sent[0]).0.login.autologin_user.as_deref(), Some("zoe"));
 }
 
 #[test]
@@ -1262,7 +1258,7 @@ fn a_browsed_picture_goes_with_the_next_save_and_then_shows_as_picture() {
         "the settings name the copy"
     );
     assert_eq!(PICTURES.with(|p| p.borrow().clone()), [Some(png())]);
-    assert!(!a.dirty(), "the picture went with the save");
+    assert!(!a.dirty());
 
     dir.file("login.toml", format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n"));
     let a = saving_app_in(&dir, helper_saves);
@@ -1278,10 +1274,7 @@ fn picking_another_background_drops_the_browsed_picture() {
     assert!(a.dirty());
     pick(&mut a, "login_background", 0);
     assert!(!a.dirty(), "back to the file's Default");
-    assert!(
-        !combo_rows(login(&a), "login_background").contains(&"sunset.png".to_string()),
-        "the picture's row goes"
-    );
+    assert!(!combo_rows(login(&a), "login_background").contains(&"sunset.png".to_string()));
 }
 
 #[test]
@@ -1389,7 +1382,7 @@ fn a_picture_browsed_while_a_save_waits_goes_with_the_next_apply() {
     a.login_picture(photo);
     a.wake();
     assert_eq!(combo_text(login(&a), "login_background"), "lake.png");
-    assert!(a.dirty(), "the picture is left to save");
+    assert!(a.dirty());
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     assert_eq!(PICTURES.with(|p| p.borrow().clone()), [None, Some(png())]);
@@ -1421,7 +1414,7 @@ fn settings_the_helper_would_refuse_are_never_sent() {
     assert!(SENT.with(|s| s.borrow().is_empty()), "no password asked");
     let why = error_text(&a).expect("why it was not saved");
     assert!(why.starts_with("The login manager's settings could not be saved.\n\n"), "{why}");
-    assert!(a.dirty(), "the edit stays");
+    assert!(a.dirty());
 }
 
 #[test]
@@ -1453,7 +1446,7 @@ fn the_animate_box_reads_and_saves_the_login_screens_animation() {
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     let sent = SENT.with(|s| s.borrow().clone());
-    assert_eq!(sent.len(), 1, "one save");
+    assert_eq!(sent.len(), 1);
     assert!(MachineConfig::parse(&sent[0]).0.login.animation);
     assert!(!sent[0].contains("animation"), "on is the default: {}", sent[0]);
 }

@@ -175,7 +175,7 @@ fn a_request_with_a_control_opens_its_page_with_the_keyboard_on_it() {
     };
     assert!(a.request(&req("accessibility", "slow_keys")));
     assert_eq!(a.sheet.tabs.open, Page::TextKeys.index());
-    assert!(!a.sheet.tabs.focused, "the page strip lets go of the keyboard");
+    assert!(!a.sheet.tabs.focused);
     assert_eq!(focused(&a), Some("slow_keys"));
     assert!(a.request(&req("accessibility", "sticky_keys")), "the open page still moves the focus");
     assert_eq!(focused(&a), Some("sticky_keys"));

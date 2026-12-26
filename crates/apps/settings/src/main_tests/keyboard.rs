@@ -44,7 +44,7 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
         form::Control::Edit { edit, .. } => edit.text().to_string(),
         _ => unreachable!(),
     };
-    assert_eq!(text, "2|2 1|1 2", "the text lands where the middle button went down");
+    assert_eq!(text, "2|2 1|1 2");
 }
 
 #[test]
@@ -52,16 +52,13 @@ fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() 
     let mut a = app("privacy-tab");
     let ctx = test_ctx();
     a.open_page(Page::Privacy, None);
-    assert!(a.side_held.is_none(), "opening the page leaves the list unfocused");
+    assert!(a.side_held.is_none());
 
     let page = a.sheet.open_mut();
     let check = page.index_of(pages::PRIVACY_LOCATION).unwrap();
     page.set_focus(Some(check));
     tab(&mut a, &ctx, false);
-    assert!(
-        a.side_held == Some(Page::Privacy) && a.permissions.focus_ring,
-        "Tab from the check enters the list"
-    );
+    assert!(a.side_held == Some(Page::Privacy) && a.permissions.focus_ring);
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 
     tab(&mut a, &ctx, false);
@@ -70,10 +67,10 @@ fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() 
     assert!(next > check, "Tab leaves the list onward, got item {next}");
 
     tab(&mut a, &ctx, true);
-    assert_eq!(a.side_held, Some(Page::Privacy), "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::Privacy));
     tab(&mut a, &ctx, true);
     assert!(a.side_held.is_none());
-    assert_eq!(a.sheet.open().focus(), Some(check), "Shift+Tab leaves it for its check");
+    assert_eq!(a.sheet.open().focus(), Some(check));
 }
 
 #[test]
@@ -81,23 +78,20 @@ fn the_shortcut_list_takes_its_tab_stop_after_the_delay() {
     let mut a = app("keyboard-tab");
     let ctx = test_ctx();
     a.open_page(Page::Shortcuts, None);
-    assert_eq!(a.side_held, Some(Page::Shortcuts), "the page opens on its shortcut list");
+    assert_eq!(a.side_held, Some(Page::Shortcuts));
 
     tab(&mut a, &ctx, false);
     assert!(a.side_held.is_none());
-    assert_eq!(focused_id(&a), Some(pages::SC_ADD), "Tab goes on to Add...");
+    assert_eq!(focused_id(&a), Some(pages::SC_ADD));
 
     tab(&mut a, &ctx, true);
-    assert_eq!(a.side_held, Some(Page::Shortcuts), "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::Shortcuts));
     tab(&mut a, &ctx, true);
     assert!(a.side_held.is_none());
-    assert_eq!(focused_id(&a), Some(pages::SC_OVERLAY_MS), "Shift+Tab leaves it for the delay");
+    assert_eq!(focused_id(&a), Some(pages::SC_OVERLAY_MS));
 
     tab(&mut a, &ctx, false);
-    assert!(
-        a.side_held == Some(Page::Shortcuts) && a.shortcuts.focus_ring,
-        "Tab from the delay enters the list"
-    );
+    assert!(a.side_held == Some(Page::Shortcuts) && a.shortcuts.focus_ring);
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 }
 
@@ -195,10 +189,7 @@ fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     let filter = page_index(&a, defaultspage::FILTER);
     a.sheet.open_mut().set_focus(Some(filter));
     tab(&mut a, &ctx, false);
-    assert!(
-        a.side_held == Some(Page::DefaultPrograms) && a.types.focus_ring,
-        "Tab from the filter enters the list"
-    );
+    assert!(a.side_held == Some(Page::DefaultPrograms) && a.types.focus_ring);
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
     tab(&mut a, &ctx, false);
     assert!(a.side_held.is_none());
@@ -207,10 +198,10 @@ fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     assert!(next > filter, "Tab leaves the list onward, got {}", page.items[next].id);
 
     tab(&mut a, &ctx, true);
-    assert_eq!(a.side_held, Some(Page::DefaultPrograms), "Shift+Tab comes back into the list");
+    assert_eq!(a.side_held, Some(Page::DefaultPrograms));
     tab(&mut a, &ctx, true);
     assert!(a.side_held.is_none());
-    assert_eq!(focused_id(&a), Some(defaultspage::FILTER), "Shift+Tab leaves it for the filter");
+    assert_eq!(focused_id(&a), Some(defaultspage::FILTER));
 }
 
 const FIELD: [bool; 4] = [true, false, false, false];
@@ -250,7 +241,7 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     let mut a = app("search-side-list");
     let mut ctx = test_ctx();
     a.open_page(Page::Shortcuts, None);
-    assert_eq!(holders(&a), SIDE_LIST, "the page opens on its shortcut list");
+    assert_eq!(holders(&a), SIDE_LIST);
 
     press_search_field(&mut a, &mut ctx);
     assert_eq!(holders(&a), FIELD, "a press in the field");
@@ -322,7 +313,7 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     assert_eq!(holders(&a), SIDE_LIST, "a press on the permission list");
 
     press_search_field(&mut a, &mut ctx);
-    assert_eq!(holders(&a), FIELD, "a press in the field takes it from the list");
+    assert_eq!(holders(&a), FIELD);
 
     let tab_sym = keysym::TAB;
     ctrl_key(&mut a, &ctx, tab_sym, true);
@@ -390,7 +381,7 @@ fn an_error_box_mid_drag_lets_go_of_the_side_list_thumb() {
     fail_under_box(&mut a, &ctx, "refused");
     close_box(&mut a, &mut ctx);
     send(&mut a, &mut ctx, PointerInput::Motion { x: x + 40, y: sb.bottom() });
-    assert_eq!(top(&mut a), 0, "the list stays at its top");
+    assert_eq!(top(&mut a), 0);
     assert!(!a.dirty());
 }
 
@@ -418,7 +409,7 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
         _ => panic!("the speed is a trackbar"),
     };
     assert_eq!(now, pos, "the thumb stays where the press found it");
-    assert!(!a.dirty(), "Apply stays grey");
+    assert!(!a.dirty());
 }
 
 #[test]
@@ -495,7 +486,7 @@ fn a_header_lit_during_a_thumb_drag_redraws_at_once() {
     let (hx, hy) = (lay.header.x + 8, lay.header.y + lay.header.height / 2);
     let over = PointerInput::Motion { x: hx, y: hy };
     let r = a.event(MAIN, Event::Pointer(over), &mut ctx);
-    assert_eq!(top(&mut a), 0, "the thumb stays at the top");
+    assert_eq!(top(&mut a), 0);
     assert!(
         r.changed.iter().any(|c| c.contains(hx, hy)),
         "the header column the drag passes lights"
@@ -513,7 +504,7 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
     assert_eq!(holders(&a), PAGE);
     plain_key(&mut a, &ctx, keysym::UP);
     assert_eq!(registry::open(&a.sheet), Page::ScreenCapture);
-    assert_eq!(a.want.screenshot_delay, 1, "Up steps the delay");
+    assert_eq!(a.want.screenshot_delay, 1);
 }
 
 #[test]
@@ -534,7 +525,7 @@ fn alt_a_applies_a_change_on_the_glass_appearance_page() {
     alt(&mut a, "r");
     assert!(a.dirty(), "Alt+R unticks Show reflections");
     alt(&mut a, "a");
-    assert!(!a.dirty(), "Alt+A applies it");
+    assert!(!a.dirty());
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("streaks = false"), "{text}");
 }
@@ -584,7 +575,7 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
     assert_eq!(name(&a).as_deref(), Some("Test folder, open"));
     press(&mut a, &mut ctx, 3000);
     press(&mut a, &mut ctx, 3100);
-    assert!(!open(&a), "the next double click closes it");
+    assert!(!open(&a));
     assert_eq!(name(&a).as_deref(), Some("Test folder, closed"));
     press(&mut a, &mut ctx, 4000);
     press_at(&mut a, &mut ctx, (folder.0 + 60, folder.1), 4050);
