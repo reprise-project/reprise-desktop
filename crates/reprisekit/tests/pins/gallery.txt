@@ -43,7 +43,7 @@ glass-sheet-clock b8c5085f3e565c6c 8fe0d4d1db658839
 breadcrumb 7efb4614fdfcb1b2 9897a10b54e97597
 glass-cpwindow 02c125262a8c51c2 b5f00ad09add252a
 onyx-cpwindow 3a2c9e4864bbe72b edfaf11f364eebe3
-doc-tabs dffdc2a765043f1e 037aadc080a0bb7e
+doc-tabs 3c8435c707ee02cb f5cc2791aae8d6d7
 command-bar fccd658d09d176ec 74232b890a7d6225
 command-menus 8790ee648bf9c229 7e342a5086ce7852
 ribbon a4739b24f08578b6 b6643254947b4832
@@ -83,7 +83,7 @@ locate-pointer 54e4e048544c8fd2 ef81570a9df738d0
 windowed-dialog d6878bb55796841c e92c72f57e9a1810
 label-ellipsis a843cc3de61050b3 46329ab52edd297f
 desktop-labels 81da69ea075ac7f4 de7ec1e61da384ce
-blue-start-menu 91ccc5deca768555 3eecac86babf042e
+blue-start-menu e68c8179f6c41a9e 9cffc407387aa2e6
 blue-start-menus 0b5588601ba3d3fe b577d9da15fc706f
 start-menu-edits d9fdc6387f1a4994 4bdf6244be9ca5b0
 path-complete 00b08181bee3a76e eccd899e02492132

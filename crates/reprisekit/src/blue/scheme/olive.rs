@@ -524,11 +524,11 @@ pub const OLIVE: Scheme = Scheme {
         },
         pressed: Face {
             down: stops![0.0294: 0xEDEEE4, 0.0882: 0xFAFCFA, 0.1471: 0x72805F, 0.2059: 0x869B71,
-                0.3824: 0x8DA275, 0.7353: 0x89A06B, 0.7941: 0x72805F, 0.8529: 0xFFFFFF,
+                0.3824: 0x8DA275, 0.7353: 0x89A06B, 0.7941: 0x89A06B, 0.8529: 0x72805F,
                 0.9118: 0xFAFCFA, 0.9706: 0x87B266],
-            across: stops![0.0294: 0xF5F2F4, 0.0882: 0x72805F, 0.1471: 0x829270, 0.2647: 0x8BA074,
+            across: stops![0.0294: 0xFAFCFA, 0.0882: 0x72805F, 0.1471: 0x829270, 0.2647: 0x8BA074,
                 0.5588: 0x8DA277, 0.6765: 0x8BA074, 0.7941: 0x829270, 0.8529: 0x72805F,
-                0.9118: 0xFAFCFA, 0.9706: 0xDFD7E0],
+                0.9118: 0xFAFCFA, 0.9706: 0xC2C6B9],
             mark: Some(Color::rgb(0xFF, 0xFF, 0xFF)),
             ..Face::BLANK
         },
