@@ -20,10 +20,9 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
     Axis, BarHit, ScrollHit, ScrollParts, axis_lit, bar_hit, draw_focus_ring, edit_first_visible,
-    scrollbar_parts, scrollbar_pos_at,
 };
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::{self, ThumbDrag};
+use crate::controls::scrollbar::{self, RowScroll, ThumbDrag};
 use crate::controls::shellview::note;
 use crate::look::Paint;
 use crate::look::widgets::header as header_widgets;
@@ -981,15 +980,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             return Hit::Nothing;
         }
         if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
-            let p = scrollbar_parts(
-                sb,
-                1,
-                self.top_slot(lay),
-                lay.rows,
-                self.slots(),
-                false,
-                lay.thumb_min,
-            );
+            let p = self.at(lay).parts(sb, lay.thumb_min);
             return Hit::VBar(bar_hit(&p, x, y, false));
         }
         if let Some(hb) = lay.hscroll.filter(|hb| hb.contains(x, y)) {
@@ -1158,16 +1149,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let Some(sb) = lay.scrollbar else {
             return self.top_in(lay);
         };
-        let p = scrollbar_parts(
-            sb,
-            1,
-            self.top_slot(lay),
-            lay.rows,
-            self.slots(),
-            false,
-            lay.thumb_min,
-        );
-        let slot = scrollbar_pos_at(&p, y - grab, lay.rows, self.slots(), false);
+        let slot = self.at(lay).top_at(sb, lay.thumb_min, y, grab);
         let row = match self.slots_from(0).nth(slot) {
             Some(Slot::Header(g)) => self.groups.as_ref()[g].first,
             Some(Slot::Row(i)) => i,
@@ -1220,6 +1202,10 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// `left` held to what overflows the body, so after a narrowing the last column's end stays at the body's.
     pub fn left_in(&self, lay: &Layout) -> i32 {
         scrollbar::held(self.left, lay.body.width, lay.total_w)
+    }
+
+    fn at(&self, lay: &Layout) -> RowScroll {
+        RowScroll { top: self.top_slot(lay), visible: lay.rows, total: self.slots() }
     }
 
     fn hparts(&self, lay: &Layout, hb: Rect) -> ScrollParts {
