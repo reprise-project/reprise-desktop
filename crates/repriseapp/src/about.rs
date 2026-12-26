@@ -25,6 +25,11 @@ pub fn set_build(id: Option<&'static str>) {
     }
 }
 
+/// This program's `--version`, without its name.
+pub fn version() -> String {
+    reprisebus::journal::version_line(BUILD.get().copied())
+}
+
 /// `icon` is 32x32.
 pub fn fields(product: &str, icon: Option<Canvas>) -> Fields {
     Machine::read().fields(product, icon)
@@ -162,6 +167,8 @@ impl Machine {
 pub struct SystemFacts {
     pub version: String,
     pub build: Option<String>,
+    /// The version of the session, when an update replaced it since it started.
+    pub running: Option<String>,
     pub interface: String,
     pub renderer: Option<String>,
     /// The software rasteriser's name, when the compositor draws on the CPU.
@@ -196,6 +203,9 @@ impl SystemFacts {
         SystemFacts {
             version: env!("CARGO_PKG_VERSION").into(),
             build: BUILD.get().copied().map(str::to_string),
+            running: std::env::var(si::VERSION_ENV)
+                .ok()
+                .filter(|v| !v.is_empty() && *v != version()),
             interface: String::new(),
             renderer: std::env::var(si::RENDERER_ENV).ok().and_then(|k| renderer_name(&k)),
             software: std::env::var(si::GL_RENDERER_ENV)
@@ -226,6 +236,7 @@ impl SystemFacts {
                 }
                 None => tr!("about-version", version = self.version.as_str()),
             }),
+            (self.running.as_ref()).map(|v| tr!("system-version-running", version = v.as_str())),
             some(&self.interface).map(|i| tr!("system-interface", interface = i)),
             (self.renderer.as_ref()).map(|r| match &self.software {
                 Some(s) => {
@@ -457,6 +468,7 @@ mod tests {
         SystemFacts {
             version: "0.1.0".into(),
             build: Some("a1b2c3d".into()),
+            running: None,
             interface: "Classic".into(),
             renderer: renderer_name("vulkan"),
             software: None,
@@ -510,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unread_fact_leaves_no_line() {
+    fn a_line_shows_only_when_there_is_something_to_say() {
         let bare = SystemFacts { version: "0.1.0".into(), ..SystemFacts::default() };
         assert_eq!(bare.table(), vec![("Reprise:".to_string(), vec!["Version 0.1.0".to_string()])]);
         let f = SystemFacts {
@@ -533,6 +545,11 @@ mod tests {
             "threads equal to cores are not repeated"
         );
         assert!(group("Displays:").is_some(), "two displays are plural");
+        let updated = SystemFacts { running: Some("0.1.0 (0f1e2d3)".into()), ..facts() };
+        assert_eq!(
+            updated.table()[0].1[..2],
+            ["Version 0.1.0 (build a1b2c3d)", "Still running 0.1.0 (0f1e2d3) until you log off"]
+        );
     }
 
     #[test]

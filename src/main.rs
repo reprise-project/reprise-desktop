@@ -279,18 +279,12 @@ use compositor::State;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
 use std::path::PathBuf;
 
-/// `reprise --version`'s line: the package version, then the build a package compiles in
-/// (`REPRISE_BUILD`, which its PKGBUILD exports as the commit); none in a plain cargo build.
-fn version_line(version: &str, build: Option<&str>) -> String {
-    match build.filter(|b| !b.is_empty()) {
-        Some(b) => format!("{version} ({b})"),
-        None => version.to_string(),
-    }
-}
+/// The commit a package is built from, which its PKGBUILD exports.
+const BUILD: Option<&str> = option_env!("REPRISE_BUILD");
 
 fn version() -> &'static str {
     static LINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    LINE.get_or_init(|| version_line(env!("CARGO_PKG_VERSION"), option_env!("REPRISE_BUILD")))
+    LINE.get_or_init(|| reprisebus::journal::version_line(BUILD))
 }
 
 /// The binary this compositor started from; empty when the kernel does not say.
@@ -388,10 +382,6 @@ fn main() {
     if !locale.is_empty() {
         log::info!("locale from locale.conf: {locale:?}");
     }
-    // Before the crash restart: a greeter that dies is reprise-login's to count.
-    if cli.greeter {
-        std::process::exit(greeter::main(cli.greeter_socket));
-    }
     if let Some(user) = cli.fingerprint_conversation.as_deref() {
         std::process::exit(lockfinger::child_main(user));
     }
@@ -403,6 +393,11 @@ fn main() {
     }
     if cli.remote_desktop_failed {
         std::process::exit(tell_remote_desktop_failed());
+    }
+    reprisebus::journal::started("reprise", BUILD);
+    // Before the crash restart: a greeter that dies is reprise-login's to count.
+    if cli.greeter {
+        std::process::exit(greeter::main(cli.greeter_socket));
     }
     // A crash restart skips it: the crashed process's bus names may not be released yet.
     if cli.headless
@@ -633,13 +628,6 @@ mod cli_tests {
             assert_eq!(shown.kind(), clap::error::ErrorKind::DisplayVersion, "{flag}");
             assert_eq!(shown.to_string(), format!("reprise {}\n", super::version()));
         }
-    }
-
-    #[test]
-    fn the_version_names_the_build_a_package_compiles_in() {
-        assert_eq!(super::version_line("0.1.0", Some("c46251825")), "0.1.0 (c46251825)");
-        assert_eq!(super::version_line("0.1.0", None), "0.1.0", "a plain cargo build");
-        assert_eq!(super::version_line("0.1.0", Some("")), "0.1.0");
     }
 
     #[test]

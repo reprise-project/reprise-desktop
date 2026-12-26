@@ -134,6 +134,7 @@ fn name_worker() {
 
 fn daemon() -> ExitCode {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    reprisebus::journal::started("reprise-login", option_env!("REPRISE_BUILD"));
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(LOOKUP_THREADS)
