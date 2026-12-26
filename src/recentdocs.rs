@@ -6,6 +6,7 @@ use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisefs::places::UserDirs;
 use reprisefs::recent::{Bookmark, RecentFiles};
+use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::compositor::State;
+use crate::dialog::Dialog;
 use crate::fsjobs::Reads;
 use crate::menuview::MenuKind;
 use crate::raster::Rect;
@@ -250,42 +252,51 @@ impl State {
         });
     }
 
-    /// Off the list of program `entry`, on a file job.
+    /// Off the list of program `entry`.
     pub fn forget_recent(&mut self, path: PathBuf, entry: AppEntry) {
-        let Some(xbel) = self.recent.xbel.clone() else {
-            return;
-        };
-        self.spawn_fs_job(move || {
-            if let Err(e) = reprisefs::recent::forget_at(&xbel, &path, &entry) {
-                log::warn!("recent files: could not forget a file: {e}");
-            }
-            Box::new(|s: &mut State| s.refresh_recent())
-        });
+        self.edit_recent(
+            move |xbel| reprisefs::recent::forget_at(xbel, &path, &entry),
+            |why| tr!("start-recent-not-removed", why = why),
+        );
     }
 
-    /// Off the lists of every program, on a file job.
+    /// Off the lists of every program.
     pub fn remove_recent(&mut self, path: PathBuf) {
-        let Some(xbel) = self.recent.xbel.clone() else {
-            return;
-        };
-        self.spawn_fs_job(move || {
-            if let Err(e) = reprisefs::recent::remove_at(&xbel, &path) {
-                log::warn!("recent files: could not remove a file: {e}");
-            }
-            Box::new(|s: &mut State| s.refresh_recent())
+        self.edit_recent(
+            move |xbel| reprisefs::recent::remove_at(xbel, &path),
+            |why| tr!("start-recent-not-removed", why = why),
+        );
+    }
+
+    /// Also the places programs keep for recent files.
+    pub fn clear_recent(&mut self) {
+        self.edit_recent(repriseconf::statefile::clear_recent, |why| {
+            tr!("start-recent-not-cleared", why = why)
         });
     }
 
-    /// Also the places programs keep for recent files, on a file job.
-    pub fn clear_recent(&mut self) {
+    /// Runs `edit` on the xbel on a file job, a box saying `failed` with the reason of its error.
+    fn edit_recent(
+        &mut self,
+        edit: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
+        failed: fn(String) -> String,
+    ) {
         let Some(xbel) = self.recent.xbel.clone() else {
             return;
         };
         self.spawn_fs_job(move || {
-            if let Err(e) = repriseconf::statefile::clear_recent(&xbel) {
-                log::warn!("recent files: could not clear them: {e}");
-            }
-            Box::new(|s: &mut State| s.refresh_recent())
+            let edited = edit(&xbel);
+            Box::new(move |s: &mut State| {
+                s.refresh_recent();
+                if let Err(e) = edited {
+                    log::warn!("recent files: {e}");
+                    // An open menu would keep the keyboard from the box.
+                    s.close_menu();
+                    s.close_start_panel();
+                    let text = failed(reprisekit::ioerr::why(&e));
+                    s.open_dialog(Dialog::error(&tr!("start-recent-items"), text));
+                }
+            })
         });
     }
 

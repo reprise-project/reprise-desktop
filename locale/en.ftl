@@ -216,6 +216,8 @@ start-menu-all-programs = All Programs
 start-menu-shut-down-options = Shut down options
 start-empty = (Empty)
 start-clear-recent = &Clear Recent Items
+start-recent-not-cleared = The recent items could not be cleared: { $why }.
+start-recent-not-removed = The item could not be removed from the list: { $why }.
 
 ## Start panel and launcher
 start-panel-name = Start menu
