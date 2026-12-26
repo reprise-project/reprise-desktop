@@ -239,6 +239,7 @@ pub enum DesktopCommand {
     Paste,
     PasteShortcut,
     Undo(reprisefs::undo::EntryId),
+    Redo(reprisefs::undo::EntryId),
     /// Paste on a launcher: the clipboard's files open in its program.
     PasteOpen,
     ArrangeIcons,

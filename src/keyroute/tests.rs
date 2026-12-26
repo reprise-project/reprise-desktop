@@ -1581,6 +1581,9 @@ fn ctrl_z_undoes_on_the_bare_desktop_and_goes_to_what_holds_the_keyboard() {
     let ctrl_z = press(KEY_z, MOD_CTRL);
     let bare = Modes { desktop_has_keyboard: true, has_icons: true, ..Modes::default() };
     assert_eq!(r(&bare, &ctrl_z), KeyRoute::IconUndo);
+    for redo in [press(KEY_y, MOD_CTRL), press(KEY_z, MOD_CTRL | MOD_SHIFT)] {
+        assert_eq!(r(&bare, &redo), KeyRoute::IconRedo);
+    }
     let held: [(Modes, KeyRoute); 4] = [
         (Modes { renaming: true, ..bare.clone() }, KeyRoute::Field(Editor::Rename)),
         (Modes { dialog_has_keyboard: true, ..bare.clone() }, KeyRoute::Field(Editor::Dialog)),

@@ -83,7 +83,7 @@ Snap assist then offers your other windows for the free zones. Drag the edge bet
 
 ## Desktop
 
-The desktop shows Documents, Computer, Home, Recycle Bin and the files of `~/Desktop`. Its `Ctrl+Z` is shared with Explorer.
+The desktop shows Documents, Computer, Home, Recycle Bin and the files of `~/Desktop`. Its `Ctrl+Z` and `Ctrl+Y` are shared with Explorer.
 
 - **New** in its menu lists your templates from `~/Templates` (`XDG_TEMPLATES_DIR`).
 - **Icons** stand on every screen and stay on the one you put them on. When it is unplugged they move to the primary screen until it returns.

@@ -2350,7 +2350,7 @@ impl Explorer {
                 self.print_paths(paths.clone(), pictures, ctx)
             }
             Some(Alone::Extract(at, paths)) => self.extract_alone(*at, paths.clone(), ctx),
-            Some(Alone::Undo(entry)) => self.start_reverse(*entry, false, ctx),
+            Some(Alone::Undo { entry, redo }) => self.start_reverse(*entry, *redo, ctx),
             Some(Alone::ZipPassword(rekey, zip)) => self.zip_password_on(zip.clone(), *rekey, ctx),
             Some(Alone::RunAppImage(path)) => {
                 let conf = repriseconf::current();

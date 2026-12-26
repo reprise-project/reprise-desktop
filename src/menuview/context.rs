@@ -263,13 +263,17 @@ impl State {
 
     pub fn open_desktop_menu(&mut self, at: (i32, i32)) {
         self.close_menu();
+        let history = self.desktop.as_ref().map(|v| &v.undos);
+        let (undo, redo) = history.map_or((None, None), |h| h.heads());
+        let live = undo.or(redo).is_some()
+            && !self.undo_job_running()
+            && history.is_some_and(|h| h.held_by_job().is_none());
+        let [undo, redo] = [undo, redo].map(|head| head.map(|(id, label)| (id, label, live)));
         let (items, commands) = split(crate::desktopview::desktop_menu(
             self.clip_pastable(),
             self.config.desktop_icons,
-            (self.desktop.as_ref()).and_then(|v| {
-                let (id, label) = v.undos.head()?;
-                Some((id, label, !self.undo_job_running() && v.undos.held_by_job().is_none()))
-            }),
+            undo,
+            redo,
             self.slideshow_running(),
         ));
         self.desktop_menu_at = Some(at);

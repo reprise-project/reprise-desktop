@@ -44,12 +44,16 @@ pub enum Pastable {
     Files,
 }
 
+/// `true` when its row can run now.
+type Head = (reprisefs::undo::EntryId, reprisefs::undo::Label, bool);
+
 /// With `show_files` false, New, Paste and Undo are greyed: what they make would land in ~/Desktop,
-/// which is not shown. `undo` is the entry the history's head names and whether it can run now.
+/// which is not shown. `undo` and `redo` are the history's heads; without a `redo` it has no row.
 pub fn desktop_menu(
     paste: Pastable,
     show_files: bool,
-    undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
+    undo: Option<Head>,
+    redo: Option<Head>,
     slideshow: bool,
 ) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
@@ -82,16 +86,19 @@ pub fn desktop_menu(
         SEP,
         (entry(&tr!("desk-menu-properties")), Some(DesktopProperties)),
     ];
+    if let Some((id, kind, live)) = redo {
+        let command = (live && show_files).then_some(Redo(id));
+        let row = entry(&reprisekit::kit_tr!("redo-kind", kind = kind.name()));
+        let row = row.shortcut(Some("Ctrl+Y".into())).enabled(command.is_some());
+        rows.insert(8, (row, command));
+    }
     if slideshow {
         rows.insert(3, (entry(&tr!("desk-menu-next-desktop-background")), Some(NextBackground)));
     }
     rows
 }
 
-fn undo_row(
-    undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
-    show_files: bool,
-) -> (MenuItem, Option<DesktopCommand>) {
+fn undo_row(undo: Option<Head>, show_files: bool) -> (MenuItem, Option<DesktopCommand>) {
     let (label, command) = match undo {
         Some((id, kind, live)) => (
             reprisekit::kit_tr!("undo-kind", kind = kind.name()),

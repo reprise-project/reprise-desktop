@@ -349,6 +349,8 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
     use reprisefs::undo::item_id;
     let bare = parse_args(std::iter::once(std::ffi::OsString::from("--undo")));
     assert!(bare.alone.is_none(), "--undo names its entry");
+    let redo = parse_args(["--redo", "1:1"].map(std::ffi::OsString::from));
+    assert!(matches!(redo.alone, Some(crate::Alone::Undo { redo: true, .. })));
     let dir = tempfile::tempdir().expect("a temp dir");
     let [first, second] = ["first", "second"].map(|n| dir.path().join(n));
     let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());

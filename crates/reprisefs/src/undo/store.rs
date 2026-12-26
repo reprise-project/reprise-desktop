@@ -545,7 +545,15 @@ impl SharedUndo {
 
     /// `f` on the entry Undo would reverse next, as the file holds it now.
     pub fn top<R>(&self, f: impl FnOnce(EntryId, &Undoable) -> R) -> Option<R> {
-        self.read(|s| s.entries.last().map(|(id, u)| f(*id, u)))
+        self.top_of(false, f)
+    }
+
+    /// [`SharedUndo::top`], or with `redo` that of the Redo list, whose reversal redoes.
+    pub fn top_of<R>(&self, redo: bool, f: impl FnOnce(EntryId, &Undoable) -> R) -> Option<R> {
+        self.read(|s| match redo {
+            true => s.redo.last().map(|r| f(r.id, &r.item)),
+            false => s.entries.last().map(|(id, u)| f(*id, u)),
+        })
     }
 
     /// The most recent entry; None while another undo runs. A shared history keeps it until it is

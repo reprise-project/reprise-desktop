@@ -610,7 +610,8 @@ impl State {
             KeyRoute::IconCut(i) => self.copy_icons(i, true),
             KeyRoute::IconCopy(i) => self.copy_icons(i, false),
             KeyRoute::IconPaste => self.paste_on_desktop(),
-            KeyRoute::IconUndo => self.undo_icons_head(),
+            KeyRoute::IconUndo => self.undo_icons_head(false),
+            KeyRoute::IconRedo => self.undo_icons_head(true),
             KeyRoute::IconRefresh => self.rescan_desktop(),
             KeyRoute::Binds(actions) => {
                 self.close_popups_past(&modes, &actions);

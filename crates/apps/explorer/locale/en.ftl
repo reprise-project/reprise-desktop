@@ -1,20 +1,6 @@
 # Explorer. An & marks the next letter as the access key.
 
 menu-undo-row-undo = &Undo
-# The Redo row naming what it redoes; $kind as for menu-undo-row-undo-kind.
-menu-redo-row-redo-kind = { $kind ->
-    [move] Red&o Move
-    [rename] Red&o Rename
-    [delete] Red&o Delete
-    [copy] Red&o Copy
-    [extract] Red&o Extract
-    [new] Red&o New
-    [rotate] Red&o Rotate
-    [rights] Red&o Permissions
-    [shortcut] Red&o Create Shortcut
-    [sort] Red&o Sort
-   *[restore] Red&o Restore
-}
 menu-redo-row-redo = Red&o
 menu-modes-large-thumbnails = L&arge Thumbnails
 menu-modes-thumbnails = T&humbnails

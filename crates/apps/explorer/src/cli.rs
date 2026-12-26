@@ -70,8 +70,9 @@ pub(crate) enum Alone {
     /// `--extract all|here|to ARCHIVES...`: Extract All..., Extract Here or Extract to on the
     /// ARCHIVES.
     Extract(reprisefs::extract::ExtractAt, Vec<PathBuf>),
-    /// `--undo ENTRY`: Undo on the session's history, of that entry while it is the top one.
-    Undo(reprisefs::undo::EntryId),
+    /// `--undo ENTRY` and `--redo ENTRY`: Undo or Redo (`redo`) on the session's history, of that
+    /// entry while it is the top one.
+    Undo { entry: reprisefs::undo::EntryId, redo: bool },
     /// `--zip-password add|remove|change ZIP`: Add a Password..., Remove Password... or Change
     /// Password... on the zip ZIP.
     ZipPassword(reprisekit::controls::copyprogress::Rekey, PathBuf),
@@ -188,7 +189,9 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> 
             .and_then(|a| reprisefs::extract::ExtractAt::named(a.to_str()?))
             .zip(absolute_paths(args.by_ref()))
             .map(|(at, paths)| Alone::Extract(at, paths)),
-        Some("--undo") => (args.next()).and_then(|a| a.to_str()?.parse().ok()).map(Alone::Undo),
+        Some(flag @ ("--undo" | "--redo")) => (args.next())
+            .and_then(|a| a.to_str()?.parse().ok())
+            .map(|entry| Alone::Undo { entry, redo: flag == "--redo" }),
         Some("--zip-password") => (args.next())
             .and_then(|a| reprisekit::controls::copyprogress::Rekey::named(a.to_str()?))
             .zip(absolute_paths(args.by_ref()).filter(|p| p.len() == 1))
@@ -211,7 +214,7 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> 
             }
             Alone::NewShortcut(dir) => Place::from_path(dir),
             Alone::BinProperties | Alone::EmptyBin => Place::RecycleBin,
-            Alone::Undo(_) => Place::Home,
+            Alone::Undo { .. } => Place::Home,
             Alone::Put { target, .. } => Place::from_path(target),
             Alone::AddToZip { zip, .. } | Alone::ZipPassword(_, zip) => {
                 zip.parent().map_or(Place::Home, Place::from_path)
