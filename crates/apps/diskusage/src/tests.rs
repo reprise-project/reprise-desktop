@@ -1045,6 +1045,9 @@ fn a_file_wears_its_types_icon() {
         "a text file wears the lined page the theme lacks"
     );
     assert_eq!(worn("README"), Some("text-x-generic"), "an unknown type is a document");
+    ctx.icons.set_scale(2);
+    repriseapp::Extended::follow_scale(&mut d, MAIN, 2, &mut ctx);
+    assert_eq!(d.list.view.rows.icon(notes.unwrap()).map(Canvas::scale), Some(2));
 }
 
 fn glass() -> reprisekit::theme::Theme {

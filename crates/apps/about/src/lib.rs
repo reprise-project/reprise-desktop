@@ -25,6 +25,8 @@ const REPORT_FLAG: &str = "--report";
 struct AboutBox {
     facts: SystemFacts,
     logo: Option<Canvas>,
+    /// The icon scale the logo was fetched at.
+    icons_scale: i32,
     form: Option<Form>,
     /// Until the first `Event::Heads` the window has no surface: the display lines set its height.
     heard_outputs: bool,
@@ -40,6 +42,7 @@ impl AboutBox {
         AboutBox {
             facts,
             logo: None,
+            icons_scale: 0,
             form: None,
             heard_outputs: false,
             report,
@@ -73,6 +76,17 @@ impl AboutBox {
             Err(why) => {
                 self.told.ask(MsgBox::warn(tr!("title"), why, icon(repriseapp::WARNING_ICON)), None)
             }
+        }
+    }
+
+    /// Fetched again once the icon scale moved.
+    fn load_logo(&mut self, ctx: &mut Ctx) {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            let (icons, own) = (&mut ctx.icons, self.facts.pc.os.logo.as_deref());
+            self.logo = own
+                .and_then(|l| icons.get(l, aboutbox::LOGO))
+                .or_else(|| icons.get("computer", aboutbox::LOGO));
+            self.form = None;
         }
     }
 
@@ -122,17 +136,7 @@ impl AboutBox {
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
             Event::Heads(heads) => {
-                if !self.heard_outputs {
-                    let icons = &mut ctx.icons;
-                    self.logo = self
-                        .facts
-                        .pc
-                        .os
-                        .logo
-                        .as_deref()
-                        .and_then(|l| icons.get(l, aboutbox::LOGO))
-                        .or_else(|| icons.get("computer", aboutbox::LOGO));
-                }
+                self.load_logo(ctx);
                 self.facts.displays = about::display_lines(&heads);
                 self.heard_outputs = true;
                 self.form = None;
@@ -206,6 +210,12 @@ impl App for AboutBox {
 }
 
 impl repriseapp::Extended for AboutBox {
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == MAIN {
+            self.load_logo(ctx);
+        }
+    }
+
     fn fixed(&self) -> bool {
         true
     }
@@ -250,6 +260,18 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
 
+    fn test_ctx() -> Ctx {
+        Ctx::new(
+            reprisekit::theme::Theme::default(),
+            reprisekit::text::TextRenderer::load(&Default::default()).into(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+                "test",
+                &[],
+            )),
+            repriseapp::waker(),
+        )
+    }
+
     #[test]
     fn the_system_view_fits_its_text() {
         let mut facts = SystemFacts {
@@ -289,16 +311,23 @@ mod tests {
     }
 
     #[test]
+    fn the_logo_is_fetched_again_at_a_new_scale() {
+        use repriseapp::Extended;
+        let mut ctx = test_ctx();
+        let mut a = AboutBox::new(SystemFacts::default(), false);
+        a.dispatch(Event::Heads(Vec::new()), &mut ctx);
+        assert!(a.system().logo.is_none());
+        ctx.icons.set_scale(2);
+        let logo = Canvas::new(128, 128).at_scale(2);
+        let theme = ctx.icons.theme();
+        ctx.icons.put_icons(&theme, vec![("computer".into(), aboutbox::LOGO, Some(logo))]);
+        a.follow_scale(MAIN, 2, &mut ctx);
+        assert_eq!(a.system().logo.map(|c| c.scale()), Some(2));
+    }
+
+    #[test]
     fn the_report_of_a_crash_is_saved_as_the_window_opens_and_open_shows_it() {
-        let mut ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&Default::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        );
+        let mut ctx = test_ctx();
         let mut a = AboutBox::new(SystemFacts::default(), true);
         a.dispatch(Event::Heads(Vec::new()), &mut ctx);
         let enabled = |a: &AboutBox| {

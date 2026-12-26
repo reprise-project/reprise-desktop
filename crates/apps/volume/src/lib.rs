@@ -137,6 +137,8 @@ struct Volume {
     /// Glass: the output device's and a recording device's icons, `icon_px` px.
     device_icons: [Option<Canvas>; 2],
     icon_px: i32,
+    /// The icon scale the speaker and `device_icons` were fetched at.
+    icons_scale: i32,
     /// The edge the mixer's speaker was loaded at.
     speaker_px: i32,
     /// The recorders behind the meters; `None` before the event loop starts.
@@ -182,11 +184,23 @@ impl Volume {
             app_icons: Resolver::default(),
             device_icons: [None, None],
             icon_px: 0,
+            icons_scale: 0,
             speaker_px: 0,
             meters: None,
             suspended: false,
             tips: Tips::default(),
         }
+    }
+
+    fn load_speaker(&mut self, ctx: &mut Ctx) {
+        self.speaker_px = mixer::speaker_px(ctx.theme.text);
+        self.mixer.speaker = ctx.icons.get(SPEAKER, self.speaker_px);
+    }
+
+    fn load_device_icons(&mut self, ctx: &mut Ctx) {
+        self.icon_px = mixer::icon_px(ctx.theme.text);
+        self.device_icons = [SPEAKERS_ICON, MIC_ICON].map(|n| ctx.icons.get(n, self.icon_px));
+        self.dress(ctx);
     }
 
     /// Under Glass: each column's icon, and a recorder for each line the Playback view meters.
@@ -711,14 +725,10 @@ impl Volume {
     fn styled_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let glass = ctx.theme.glass().is_some();
         let restyled = glass != self.glass;
-        let px = mixer::icon_px(ctx.theme.text);
-        let regrown = glass && px != self.icon_px;
-        if regrown {
-            self.icon_px = px;
-            self.device_icons = [SPEAKERS_ICON, MIC_ICON].map(|n| ctx.icons.get(n, px));
-        }
-        if restyled || regrown {
-            self.glass = glass;
+        self.glass = glass;
+        if glass && mixer::icon_px(ctx.theme.text) != self.icon_px {
+            self.load_device_icons(ctx);
+        } else if restyled {
             self.dress(ctx);
         }
         if win == repriseapp::MAIN {
@@ -817,10 +827,8 @@ impl App for Volume {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let speaker_px = mixer::speaker_px(ctx.theme.text);
-        if self.mixer.speaker.is_none() || speaker_px != self.speaker_px {
-            self.speaker_px = speaker_px;
-            self.mixer.speaker = ctx.icons.get(SPEAKER, speaker_px);
+        if self.mixer.speaker.is_none() || mixer::speaker_px(ctx.theme.text) != self.speaker_px {
+            self.load_speaker(ctx);
         }
         if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
             self.suspended = *on;
@@ -858,6 +866,13 @@ impl App for Volume {
 impl repriseapp::Extended for Volume {
     fn fixed(&self) -> bool {
         true
+    }
+
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN && ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.load_speaker(ctx);
+            self.load_device_icons(ctx);
+        }
     }
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
@@ -1323,6 +1338,13 @@ mod tests {
             v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
             assert_eq!((v.speaker_px, v.icon_px), (speaker, column), "{pct}%");
         }
+        ctx.icons.set_scale(2);
+        let icon = |n: &str, px: i32| (n.into(), px, Some(Canvas::new(64, 64).at_scale(2)));
+        let theme = ctx.icons.theme();
+        ctx.icons.put_icons(&theme, vec![icon(SPEAKER, 16), icon(SPEAKERS_ICON, 32)]);
+        repriseapp::Extended::follow_scale(&mut v, repriseapp::MAIN, 2, &mut ctx);
+        let scale = |c: &Option<Canvas>| c.as_ref().map(Canvas::scale);
+        assert_eq!((scale(&v.mixer.speaker), scale(&v.device_icons[0])), (Some(2), Some(2)));
     }
 
     #[test]
