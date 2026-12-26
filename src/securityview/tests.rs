@@ -312,3 +312,32 @@ fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
     assert!(h.state.security.is_open());
     h.key(ALT, false);
 }
+
+#[test]
+fn a_hover_draws_the_pages_own_output_alone() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 1024, 768);
+    h.pointer_to(100.0, 100.0);
+    open(&mut h.state);
+    crate::backend::take_asked_outputs();
+    hover(&mut h.state, Some(Part::Item(Item::TaskManager)));
+    assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
+}
+
+#[test]
+fn closing_the_page_drops_blues_backdrop_unless_a_lock_shows_it_too() {
+    use reprisekit::blue::logon::kept_art;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.interface = Interface::Blue;
+    open(&mut h.state);
+    assert!(kept_art() > 0, "kept between two hovers");
+    hide(&mut h.state);
+    assert_eq!(kept_art(), 0);
+    let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+    h.state.config.interface = Interface::Blue;
+    h.from(InputSource::Remote, open);
+    h.from(InputSource::Remote, hide);
+    assert!(kept_art() > 0, "the computer's own lock still draws it");
+}
