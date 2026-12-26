@@ -25,32 +25,29 @@ impl State {
     /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
     /// exclusive layer surface with the keyboard keeps it, as does the desktop after a press on it.
     pub fn focus_top(&mut self) {
-        let top = next_focus(
-            self.dialogs.active,
-            crate::layer::holds_keyboard(self),
-            &self.focus_order,
-            |p| self.falls_to(p),
-        );
-        match top {
-            Next::Window(_) if self.desktop_holds() => {
-                self.enter_keyboard(None);
-                self.restack();
+        if self.dialogs.active {
+            return;
+        }
+        if crate::layer::holds_keyboard(self) {
+            if let Some(s) = self.layers_shell.focused.clone() {
+                crate::layer::focus_layer(self, &s);
             }
-            Next::Keep => {}
-            Next::Layer => {
-                if let Some(s) = self.layers_shell.focused.clone() {
-                    crate::layer::focus_layer(self, &s);
-                }
-            }
-            Next::Window(w) => {
+            return;
+        }
+        match self.next_window().filter(|_| !self.desktop_holds()) {
+            Some(w) => {
                 let to = self.waiting_over(w);
                 self.focus_window(to);
             }
-            Next::Nobody => {
+            None => {
                 self.enter_keyboard(None);
                 self.restack();
             }
         }
+    }
+
+    fn next_window(&self) -> Option<WindowId> {
+        self.focus_order.iter().rev().copied().find(|&w| self.falls_to(w))
     }
 
     /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
@@ -74,7 +71,7 @@ impl State {
         }
         let heir = match self.dialogs.active || crate::layer::holds_keyboard(self) {
             true => None,
-            false => (self.focus_order.iter().rev().copied()).find(|&p| self.falls_to(p)),
+            false => self.next_window(),
         };
         let x11 = self.win(w).is_some_and(|x| x.x11().is_some());
         self.focus_handover = self.program_key(w).map(|client| mapfocus::Handover {
@@ -1160,32 +1157,6 @@ impl State {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Next<T> {
-    Keep,
-    Layer,
-    Window(T),
-    Nobody,
-}
-
-/// `focus_top`'s choice: a dialog with the keyboard (`dialog`) keeps it,
-/// then an exclusive layer surface (`layer`), then the last window in
-/// `order` that is `shown`.
-fn next_focus<T: Copy>(
-    dialog: bool,
-    layer: bool,
-    order: &[T],
-    shown: impl Fn(T) -> bool,
-) -> Next<T> {
-    if dialog {
-        Next::Keep
-    } else if layer {
-        Next::Layer
-    } else {
-        order.iter().rev().copied().find(|&w| shown(w)).map_or(Next::Nobody, Next::Window)
-    }
-}
-
 /// A client's connection as a number `mapfocus` compares.
 fn client_key(c: &smithay::reexports::wayland_server::Client) -> usize {
     use std::hash::{Hash, Hasher};
@@ -1207,16 +1178,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_dialog_with_the_keyboard_keeps_it_when_a_window_goes() {
-        assert_eq!(next_focus(true, false, &[1, 2], |_| true), Next::Keep);
-        assert_eq!(next_focus(false, false, &[1, 2], |_| true), Next::Window(2));
-    }
-
-    #[test]
-    fn the_top_shown_window_takes_the_keyboard() {
-        assert_eq!(next_focus(false, true, &[1, 2], |_| true), Next::Layer);
-        assert_eq!(next_focus(false, false, &[1, 2], |w| w == 1), Next::Window(1));
-        assert_eq!(next_focus(false, false, &[1, 2], |_| false), Next::Nobody);
+    fn a_box_a_panel_and_a_pressed_desktop_keep_the_keyboard_from_the_next_window() {
+        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+        for holder in ["a box", "a panel", "the desktop"] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "test.next", 300, 200);
+            let top = h.map_toplevel(&mut c, "test.top", 300, 200);
+            match holder {
+                "a box" => h.state.open_dialog(crate::dialog::Dialog::run(&[])),
+                "a panel" => _ = h.map_exclusive_layer(&mut c, Layer::Top),
+                _ => h.click(900.0, 600.0),
+            }
+            let hearing = h.state.client_hearing_keys();
+            assert_eq!(hearing.is_some(), holder == "a panel");
+            c.destroy(top);
+            h.roundtrip(&mut c);
+            h.state.set_desktop_count(3);
+            assert_eq!(h.state.focused, None, "{holder}");
+            assert_eq!(h.state.dialogs.active, holder == "a box");
+            assert_eq!(h.state.client_hearing_keys(), hearing, "{holder}");
+        }
     }
 
     #[test]
