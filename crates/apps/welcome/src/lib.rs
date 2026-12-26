@@ -466,6 +466,7 @@ impl WelcomeApp {
         let forms = ctx.forms();
         let w = self.welcome(ctx);
         let was = w.page;
+        let mut before = None;
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
             Event::Blink => {
@@ -482,25 +483,16 @@ impl WelcomeApp {
                 }
                 return Reply::redraw();
             }
-            ev => {
+            ref ev => {
                 let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
-                if let Some(r) = formscroll::bar_input(fit, form, &ev) {
+                if let Some(r) = formscroll::bar_input(fit, form, ev) {
                     return r;
                 }
-                let (before, page) = (formscroll::focus(form), w.page);
-                let out = match form_input(form, &ev, ctx) {
+                before = Some(formscroll::focus(form));
+                match form_input(form, ev, ctx) {
                     Some(e) => w.event(e, &ctx.text, &forms),
                     None => Outcome::None,
-                };
-                if w.page == page && matches!(out, Outcome::None | Outcome::Redraw) {
-                    let reply = match out {
-                        Outcome::Redraw => Reply::redraw(),
-                        _ => Reply::none(),
-                    };
-                    let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
-                    return formscroll::after_input(fit, form, &ev, before, reply);
                 }
-                out
             }
         };
         let reply = match out {
@@ -520,7 +512,13 @@ impl WelcomeApp {
             Outcome::Close => self.close(),
         };
         self.follow_page(was, ctx);
-        reply
+        match (before, &mut self.welcome) {
+            (Some(before), Some(w)) if w.page == was => {
+                let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
+                formscroll::after_input(fit, form, &ev, before, reply)
+            }
+            _ => reply,
+        }
     }
 
     /// After a turn from page `was`: a page's slow reads start the first time it shows.
@@ -1366,6 +1364,31 @@ mod tests {
                 w.event(next, &ctx.text, &forms);
             }
         }
+    }
+
+    #[test]
+    fn a_pick_by_key_scrolls_the_radio_it_went_to_into_view() {
+        let mut app = WelcomeApp::new(scratch("picked").join("config.toml"), home(), None);
+        let mut ctx = test_ctx(200);
+        ctx.size = ctx.forms().text.size((welcome::CLIENT.0, welcome::CLIENT.1 / 2));
+        let shows = |app: &mut WelcomeApp, ctx: &Ctx| {
+            let w = &app.welcome(ctx).wizard;
+            let part = w.form.focus_part_px().unwrap();
+            w.fit.clip(&w.form).intersect(&part) == part
+        };
+        assert!(shows(&mut app, &ctx), "the first page opens on its radio");
+        let w = &mut app.welcome(&ctx).wizard;
+        w.fit.wheel(&mut w.form, -1000);
+        assert!(!shows(&mut app, &ctx));
+        let picks = app.welcome(&ctx).picks.clone();
+        let down = repriseapp::KeyInput::pressed(
+            reprisekit::textedit::keysym::DOWN,
+            None,
+            Default::default(),
+        );
+        app.event(repriseapp::MAIN, Event::Key(down), &mut ctx);
+        assert_ne!(app.welcome(&ctx).picks, picks);
+        assert!(shows(&mut app, &ctx));
     }
 
     /// [`home`] whose worker also signals the returned receiver after each job.

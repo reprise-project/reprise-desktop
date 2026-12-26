@@ -46,6 +46,9 @@ const OK_X: i32 = 208;
 /// 4 px between these two, not the usual 6.
 const CANCEL_X: i32 = 287;
 
+const BELOW_MESSAGE: [&str; 8] =
+    ["following", "user_l", "user", "password_l", "password", "status", OK, CANCEL];
+
 pub fn failed() -> String {
     kit_tr!("logon-incorrect")
 }
@@ -178,11 +181,12 @@ impl RunAs {
             Item::push_button(OK, OK_X, BTN_Y + extra, &kit_tr!("ok")).enabled(false).default(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y + extra, &kit_tr!("cancel")),
         ];
-        let fit = FormScroll::new(&[OK, CANCEL], |form, _| {
+        // The message scrolls alone, so who asks, the field and a refusal show at once.
+        let fit = FormScroll::new(&BELOW_MESSAGE, |form, _| {
             let moved = form.item(CANCEL).map_or(0, |it| it.rect.y - BTN_Y);
             (CLIENT.0, CLIENT.1 + moved)
         });
-        let mut form = Form::new(items).fits(fit.head(&["message"]).inset(0, 0));
+        let mut form = Form::new(items).fits(fit.inset(0, 0));
         form.focus_id("password");
         // Any program can start a request while the user types; a queued one opens in the
         // window the last one had, which gets no new focus, so its wait starts here.
@@ -574,6 +578,35 @@ mod tests {
             let rects =
                 |d: &RunAs| -> Vec<_> { d.form.items.iter().map(|i| (i.id, i.rect)).collect() };
             assert_eq!(rects(&d), rects(&fresh), "{n} lines");
+        }
+    }
+
+    #[test]
+    fn on_a_small_screen_the_message_alone_scrolls_from_its_first_line() {
+        use reprisekit::interface::Interface;
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = reprisekit::interfaces::theme_for(look).with_form_text(150);
+            let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+            let lines = vec!["line".to_string(); 18];
+            let mut d = RunAs::new(&lines, &["root".into()], 0, None, None);
+            d.form.drawn_with(&theme.paint());
+            let u = theme.text;
+            let client = (u.len(CLIENT.0) + theme.controls().scroll, 450);
+            let mut fit = d.form.fit.take().unwrap();
+            fit.fit(&mut d.form, client, &text, theme.fonts.size_px);
+            d.fail(None);
+            let view = fit.clip(&d.form);
+            let shown = |d: &RunAs, id: &str| u.rect(rect(d, id));
+            assert_eq!(rect(&d, "message").y, MSG_Y, "{look:?}");
+            assert!(view.height > u.len(8 * LINE_H), "{look:?}: {view:?}");
+            let below = BELOW_MESSAGE.map(|id| shown(&d, id));
+            for (r, id) in below.iter().zip(BELOW_MESSAGE) {
+                assert!(view.bottom() <= r.y && r.bottom() <= client.1, "{look:?} {id}: {r:?}");
+            }
+            assert!(fit.wheel(&mut d.form, 1000));
+            let last = d.form.units().rect(d.form.flowed(d.form.item("message").unwrap()));
+            assert!(last.bottom() <= view.bottom(), "{look:?}: the message shows to its end");
+            assert_eq!(BELOW_MESSAGE.map(|id| shown(&d, id)), below, "{look:?}");
         }
     }
 
