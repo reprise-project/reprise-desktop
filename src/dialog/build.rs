@@ -592,6 +592,11 @@ impl Dialog {
         Dialog::error(word, tr!("dlg-run-not-found", word = word))
     }
 
+    /// Over the Run box, whose line may still open.
+    pub fn run_waits() -> Dialog {
+        Dialog::notice(&tr!("dlg-run-title"), tr!("dlg-run-waits"))
+    }
+
     /// `share` is the SMB address to type instead; the Run box stays open under it.
     pub fn run_other_computer(address: &str, share: &str) -> Dialog {
         let text = tr!("dlg-run-other-computer", address = address, share = share);

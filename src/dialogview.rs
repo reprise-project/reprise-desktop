@@ -16,6 +16,7 @@ mod stack;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 
 use reprisekit::cues::Cues;
@@ -49,8 +50,8 @@ pub struct Dialogs {
     pub pins: Option<reprisefs::pins::Pins>,
     /// The file dialog children Browse... started, each over its dialog.
     pub browsing: Vec<browse::Browsing>,
-    /// Run boxes whose line is being checked; each takes no second OK meanwhile.
-    pub checking: Vec<u64>,
+    /// The line being checked of each Run box; an answer for another line starts nothing.
+    pub checking: BTreeMap<u64, String>,
     /// The dialog last seen with the keyboard ([`State::follow_consent_keyboard`]).
     pub keyboard_holder: Option<u64>,
     /// The clock's start for moving parts ([`reprisekit::raster::Canvas::set_clock`]).

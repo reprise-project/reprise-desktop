@@ -1029,18 +1029,10 @@ impl State {
         self.spawn_in_folder(&argv, app.as_ref(), Some(dir), &launch, |_, _| {});
     }
 
-    /// The line typed in Run box `from`: one that names a folder opens it in Explorer, a document
-    /// opens as its icon does ([`State::open_document`]), anything else runs as
-    /// [`State::spawn_command_activated`]. A path may stand in quotes, or with its spaces bare when
-    /// it is there ([`crate::spawn::spaced_path`]). Each closes the box. A line whose program is
-    /// not there keeps the box open under a notice, a name typed from habit runs the Reprise
-    /// program instead, and a line that is a Start menu name starts that entry ([`program_line`]).
-    /// A `file://` address is read as its path, and any other as [`address_line`] says. The paths
-    /// are checked off the loop on a [`State::spawn_job`], so a mount that does not answer stalls
-    /// neither the loop nor the launch. The box takes no second OK while its line is checked, and a
-    /// check that lands after the box closed runs nothing.
+    /// Opens or runs what the line typed in Run box `from` names, read off the loop, as a mount may
+    /// be silent. An OK on a line that is being checked does nothing.
     pub fn run_line_activated(&mut self, cmd: &str, from: u64) {
-        if self.dialogs.checking.contains(&from) {
+        if self.dialogs.checking.get(&from).is_some_and(|line| line == cmd) {
             return;
         }
         let typed = cmd.to_string();
@@ -1069,14 +1061,13 @@ impl State {
         let web = bare_address(&address);
         let cmd = cmd.to_string();
         let terminal = self.config.terminal.clone();
-        self.dialogs.checking.push(from);
-        let started = self.spawn_job(move || {
+        self.check_run_line(typed, from, move || {
             let quoted = reprisefs::apps::unquoted(cmd.trim());
             // What `sh` would expand inside double quotes is its own to read.
             let expands = cmd.trim().starts_with('"') && cmd.contains(['$', '`', '\\']);
             let bare = folder.is_some() && quoted.is_none();
             let folder = folder.or_else(|| crate::spawn::spaced_path(&cmd, home.as_deref()));
-            let line = match (folder, program) {
+            match (folder, program) {
                 (Some(dir), _) => match std::fs::metadata(&dir) {
                     Ok(m) if m.is_dir() => RunLine::Folder(dir),
                     Ok(m) => {
@@ -1120,12 +1111,39 @@ impl State {
                         line => line,
                     },
                 },
-            };
-            Box::new(move |state: &mut State| state.run_line_checked(&typed, from, line))
+            }
+        });
+    }
+
+    /// `read` looks `typed` up on a thread. A place silent for [`LINE_WAIT`] still opens once it
+    /// answers, unless an OK on another line came first.
+    fn check_run_line(
+        &mut self,
+        typed: String,
+        from: u64,
+        read: impl FnOnce() -> RunLine + Send + 'static,
+    ) {
+        self.dialogs.checking.insert(from, typed.clone());
+        let line = typed.clone();
+        let started = self.spawn_job(move || {
+            let found = read();
+            Box::new(move |state: &mut State| {
+                if state.dialogs.checking.get(&from) == Some(&typed) {
+                    state.run_line_checked(&typed, from, found);
+                }
+            })
         });
         if !started {
-            self.dialogs.checking.retain(|&id| id != from);
+            self.dialogs.checking.remove(&from);
+            return;
         }
+        crate::timers::once(&self.handle, LINE_WAIT, move |state| {
+            if state.dialogs.checking.get(&from) == Some(&line)
+                && state.dialog_index(from).is_some()
+            {
+                state.open_answer_over(crate::dialog::Dialog::run_waits(), from);
+            }
+        });
     }
 
     /// Open Run box `d` (Run, or Task Manager's New Task) with the Start menu names its
@@ -1151,7 +1169,11 @@ impl State {
     }
 
     fn run_line_checked(&mut self, cmd: &str, from: u64, line: RunLine) {
-        self.dialogs.checking.retain(|&id| id != from);
+        self.dialogs.checking.remove(&from);
+        // The notice that its place was silent.
+        if let Some(i) = self.dialogs.views.iter().position(|v| v.parent == Some(from)) {
+            self.close_dialog_at(i);
+        }
         let Some(i) = self.dialog_index(from) else {
             return;
         };
@@ -1163,7 +1185,7 @@ impl State {
             _ => None,
         };
         if let Some(d) = refused {
-            return self.open_dialog_over_id(d, Some(from));
+            return self.open_answer_over(d, from);
         }
         self.close_dialog_at(i);
         let mut history = std::mem::take(&mut self.dialogs.run_history);
@@ -1629,6 +1651,9 @@ impl State {
         self.open_document_at(doc, None, how, false)
     }
 }
+
+/// How long the check of a Run line may be silent before the box says so.
+const LINE_WAIT: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 5000 });
 
 /// What a Run line was found to name, off the loop.
 /// How a desktop entry's start that its running instance does not take over D-Bus runs.
@@ -4995,6 +5020,47 @@ pub(crate) mod tests {
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded().len(), 1);
         assert!(h.state.dialogs.views.is_empty());
+    }
+
+    #[test]
+    fn a_silent_place_is_told_of_over_run_and_opens_late_unless_another_line_was_run() {
+        /// The check of `line` in the open box, its notice up; `found` comes once the sender is gone.
+        fn silent(h: &mut Harness, line: &str, found: RunLine) -> std::sync::mpsc::Sender<()> {
+            let id = h.state.dialogs.views[0].id;
+            let (answer, waits) = std::sync::mpsc::channel();
+            h.state.check_run_line(line.into(), id, move || {
+                let _ = waits.recv();
+                found
+            });
+            h.until("the notice", |s| s.dialogs.views.len() == 2);
+            answer
+        }
+        let mut h = run_box("true");
+        drop(silent(&mut h, "late", RunLine::Command));
+        h.until("it starts", |_| !crate::spawn::recorded().is_empty());
+        assert_eq!(crate::spawn::recorded(), ["late"]);
+        assert!(h.state.dialogs.views.is_empty(), "the notice goes with the box");
+
+        let mut h = run_box("true");
+        let first = silent(&mut h, "first", RunLine::Command);
+        tap(&mut h, KEY_ENTER);
+        let _second = silent(&mut h, "second", RunLine::Command);
+        tap(&mut h, KEY_ENTER);
+        drop(first);
+        h.run_for(50);
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "of the line before");
+        tap(&mut h, KEY_ENTER);
+        h.until("the line in the field is checked", |s| s.dialogs.checking.is_empty());
+        assert_eq!(crate::spawn::recorded(), ["true"]);
+
+        let mut h = run_box("true");
+        h.state.deactivate_dialogs();
+        let answer = silent(&mut h, "gone", RunLine::Missing("gone".into()));
+        assert!(!h.state.dialog_has_keyboard(), "the notice, over the window I went on in");
+        drop(answer);
+        h.until("the refusal", |s| s.dialogs.checking.is_empty());
+        assert_eq!(h.state.dialogs.views.len(), 2);
+        assert!(!h.state.dialog_has_keyboard(), "the refusal");
     }
 
     #[test]

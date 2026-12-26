@@ -518,6 +518,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ("error", Dialog::error("Run", "Not found.".into())),
         ("notice", Dialog::notice("Start Menu", "Added.".into())),
         ("run_not_found", Dialog::run_not_found("nothing")),
+        ("run_waits", Dialog::run_waits()),
         ("run_other_computer", Dialog::run_other_computer("file://nas/share", "smb://nas/share")),
         ("not_utf8_program", Dialog::not_utf8_program("Run", &tool)),
         ("log_off", Dialog::log_off(Leave::SwitchUser { live: false })),
@@ -969,6 +970,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "error",
         "notice",
         "run_not_found",
+        "run_waits",
         "run_other_computer",
         "not_utf8_program",
     ];
