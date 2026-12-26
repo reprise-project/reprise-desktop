@@ -568,14 +568,14 @@ fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool) -> FileClip {
     clip
 }
 
-/// None unless [`reprisefs::fileclip::sandboxed_list_taken`] takes the clip for the document portal
+/// None unless [`reprisefs::fileclip::sandboxed_list`] takes the clip for the document portal
 /// `app` below `root`. The check can wait on the portal's mount.
 fn sandboxed_files(root: &Path, app: Option<&str>, clip: FileClip) -> FileClip {
-    if !reprisefs::fileclip::sandboxed_list_taken(root, app, &clip) {
+    let paths = reprisefs::fileclip::sandboxed_list(root, app, &clip).unwrap_or_else(|| {
         log::info!("paste: a sandboxed program's file list is refused");
-        return FileClip::default();
-    }
-    clip
+        Vec::new()
+    });
+    FileClip { paths, cut: false }
 }
 
 /// A copy whose files are still to come ([`Reply::copy_later`]).
@@ -869,8 +869,10 @@ mod tests {
             sandboxed_files(&root, app, pasted_files(mime, body.as_bytes(), kde_cut))
         };
         let got = paste(GNOME_FILES, &format!("copy\n{doc_uri}"), false, app);
-        assert_eq!(got.paths, [doc], "a copy of a document lent to it");
+        assert_eq!(got.paths, std::slice::from_ref(&doc), "a copy of a document lent to it");
         assert!(!got.cut);
+        let got = paste(URI_LIST, "file:///run/flatpak/doc/abc/x.png\r\n", false, app);
+        assert_eq!(got.paths, [doc], "as its sandbox names it");
         for (mime, body, kde_cut, app, why) in [
             (GNOME_FILES, format!("copy\n{key}"), false, app, "a path in the sandbox"),
             (GNOME_FILES, format!("copy\n{doc_uri}\n{key}"), false, app, "one path outside"),

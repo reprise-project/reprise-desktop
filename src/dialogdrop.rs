@@ -36,16 +36,20 @@ enum Field {
     Rename(usize),
 }
 
-/// Whether a field takes a sandboxed program's URI list: its links, and files only from the
-/// document portal, as any other path names a file inside its sandbox.
-fn sandboxed_list_taken(bytes: &[u8]) -> bool {
+/// What a field takes of a URI list. None refuses a `sandboxed` program's that is empty or names a
+/// file outside the document portal, as such a path is one inside its sandbox.
+fn listed(bytes: &[u8], sandboxed: bool) -> Option<Vec<Dropped>> {
     let items = dropdata::decode(dropdata::URI_LIST, bytes);
-    !items.is_empty()
-        && items.iter().all(|d| match d {
-            Dropped::File(p) => reprisefs::dropdata::portal_exported(p),
-            Dropped::Url { .. } => true,
-            Dropped::Picture { .. } => false,
-        })
+    if !sandboxed {
+        return Some(items);
+    }
+    let taken = |d| match d {
+        Dropped::File(p) => dropdata::portal_exported(&p).map(Dropped::File),
+        Dropped::Url { .. } => Some(d),
+        Dropped::Picture { .. } => None,
+    };
+    let items: Option<Vec<Dropped>> = items.into_iter().map(taken).collect();
+    items.filter(|i| !i.is_empty())
 }
 
 /// The mime a field reads a drag offering `offered` as: a file manager's URI list (its paths),
@@ -59,40 +63,32 @@ pub fn field_mime<S: AsRef<str>>(offered: &[S]) -> Option<&'static str> {
     TEXT_MIMES.into_iter().find(|m| has(m))
 }
 
-/// The line a field takes for a drop read as `mime`: a URI list's files and links, a path
-/// holding a space quoted ([`reprisekit::textedit::paths_line`]); text as it came.
-pub fn field_line(mime: &str, bytes: &[u8]) -> DropLine {
-    if mime != dropdata::URI_LIST {
-        return DropLine::Text(String::from_utf8_lossy(bytes).into_owned());
-    }
-    let items: Vec<String> = dropdata::decode(mime, bytes)
-        .into_iter()
+/// The line a field takes for a URI list's files and links, a path holding a space quoted
+/// ([`reprisekit::textedit::paths_line`]).
+fn field_line(items: &[Dropped]) -> String {
+    let items: Vec<String> = (items.iter())
         .map(|d| match d {
             Dropped::File(p) => p.to_string_lossy().into_owned(),
-            Dropped::Url { url, .. } => url,
-            Dropped::Picture { name, .. } => name,
+            Dropped::Url { url, .. } => url.clone(),
+            Dropped::Picture { name, .. } => name.clone(),
         })
         .collect();
-    DropLine::Paths(reprisekit::textedit::paths_line(&items))
+    reprisekit::textedit::paths_line(&items)
 }
 
-/// The line a name field (a search query, a rename box) takes for a drop read as `mime`: a URI
-/// list's files by their names and links whole, space-separated; text as it came.
-pub fn name_line(mime: &str, bytes: &[u8]) -> DropLine {
-    if mime != dropdata::URI_LIST {
-        return DropLine::Text(String::from_utf8_lossy(bytes).into_owned());
-    }
-    let names: Vec<String> = dropdata::decode(mime, bytes)
-        .into_iter()
+/// The line a name field (a search query, a rename box) takes for a URI list: its files by their
+/// names and its links whole, space-separated.
+fn name_line(items: &[Dropped]) -> String {
+    let names: Vec<String> = (items.iter())
         .map(|d| match d {
             Dropped::File(p) => {
                 p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned()
             }
-            Dropped::Url { url, .. } => url,
-            Dropped::Picture { name, .. } => name,
+            Dropped::Url { url, .. } => url.clone(),
+            Dropped::Picture { name, .. } => name.clone(),
         })
         .collect();
-    DropLine::Paths(names.join(" "))
+    names.join(" ")
 }
 
 impl State {
@@ -320,10 +316,13 @@ impl State {
                 Vec::new()
             }
         };
-        let refused =
-            over.mime == dropdata::URI_LIST && source.sandboxed() && !sandboxed_list_taken(&bytes);
+        let list = over.mime == dropdata::URI_LIST;
+        let items = match list {
+            true => listed(&bytes, source.sandboxed()),
+            false => Some(Vec::new()),
+        };
         // A list naming paths inside the sandbox drops the text offered with it.
-        if refused
+        if items.is_none()
             && source.alive()
             && let Some(meta) = source.metadata()
             && let Some(mime) =
@@ -331,16 +330,19 @@ impl State {
         {
             return self.field_read(source, FieldOver { mime, ..over });
         }
-        if !refused {
+        let took = items.is_some_and(|items| {
             self.restart_caret();
-        }
-        let took = !refused
-            && match over.field {
-                Field::Dialog(id) => self.dialog_field_dropped(id, &field_line(over.mime, &bytes)),
-                Field::Launcher => self.launcher_dropped(name_line(over.mime, &bytes).text()),
-                Field::StartPanel => self.start_panel_dropped(name_line(over.mime, &bytes).text()),
-                Field::Rename(_) => self.rename_dropped(&name_line(over.mime, &bytes)),
+            let line = |of: fn(&[Dropped]) -> String| match list {
+                true => DropLine::Paths(of(&items)),
+                false => DropLine::Text(String::from_utf8_lossy(&bytes).into_owned()),
             };
+            match over.field {
+                Field::Dialog(id) => self.dialog_field_dropped(id, &line(field_line)),
+                Field::Launcher => self.launcher_dropped(line(name_line).text()),
+                Field::StartPanel => self.start_panel_dropped(line(name_line).text()),
+                Field::Rename(_) => self.rename_dropped(&line(name_line)),
+            }
+        });
         self.field_let_go(over);
         if source.alive() {
             if took {
@@ -401,36 +403,30 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_list_drops_in_a_field_only_with_document_portal_files() {
-        let root = reprisefs::dropdata::document_root();
-        let exported = format!("file://{}/abc/x.png\r\n", root.display());
-        assert!(sandboxed_list_taken(exported.as_bytes()));
-        assert!(sandboxed_list_taken(b"https://a.test/\r\n"));
-        assert!(!sandboxed_list_taken(b"file:///home/u/.ssh/id_ed25519\r\n"));
-        let mixed = format!("{exported}file:///home/u/notes.txt\r\n");
-        assert!(!sandboxed_list_taken(mixed.as_bytes()));
-        assert!(!sandboxed_list_taken(b""));
+        let root = dropdata::document_root();
+        let line = |list: &str, sandboxed| {
+            listed(list.as_bytes(), sandboxed).map(|items| field_line(&items))
+        };
+        let exported = format!("{}/abc/x.png", root.display());
+        for (list, taken) in [
+            (format!("file://{exported}\r\n"), Some(exported.as_str())),
+            ("file:///run/flatpak/doc/abc/x.png\r\n".into(), Some(&exported)),
+            ("https://a.test/\r\n".into(), Some("https://a.test/")),
+            ("file:///home/u/.ssh/id_ed25519\r\n".into(), None),
+            (format!("file://{exported}\r\nfile:///home/u/notes.txt\r\n"), None),
+            (String::new(), None),
+        ] {
+            assert_eq!(line(&list, true).as_deref(), taken, "{list:?}");
+        }
+        let own = "/run/flatpak/doc/abc/x.png";
+        assert_eq!(line(&format!("file://{own}\r\n"), false).as_deref(), Some(own), "a host's");
     }
 
     #[test]
-    fn a_uri_list_drops_its_paths_on_one_line() {
+    fn dropped_files_are_paths_in_a_field_and_names_in_a_name_field() {
         let list = b"file:///usr/bin/foot\r\nfile:///tmp/my%20notes.txt\r\n";
-        assert_eq!(
-            field_line(dropdata::URI_LIST, list),
-            DropLine::Paths("/usr/bin/foot '/tmp/my notes.txt'".into())
-        );
-        assert_eq!(
-            field_line(dropdata::TEXT_UTF8, "ls -l".as_bytes()),
-            DropLine::Text("ls -l".into())
-        );
-    }
-
-    #[test]
-    fn a_name_field_takes_dropped_files_by_their_names() {
-        let list = b"file:///usr/bin/foot\r\nfile:///tmp/my%20notes.txt\r\n";
-        assert_eq!(
-            name_line(dropdata::URI_LIST, list),
-            DropLine::Paths("foot my notes.txt".into())
-        );
-        assert_eq!(name_line(dropdata::TEXT_UTF8, b"a/b"), DropLine::Text("a/b".into()));
+        let items = dropdata::decode(dropdata::URI_LIST, list);
+        assert_eq!(field_line(&items), "/usr/bin/foot '/tmp/my notes.txt'");
+        assert_eq!(name_line(&items), "foot my notes.txt");
     }
 }

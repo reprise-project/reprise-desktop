@@ -197,15 +197,26 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Whether `path` names a file or folder inside one document under [`document_root`]
-/// (`<id>/<name>` or below), outside the per-program `by-app` views: a sandboxed program can
-/// name a host file only there. A copy reads it beneath the root, following no link and refusing
-/// one it would copy ([`crate::ops::links::read`]).
-pub fn portal_exported(path: &Path) -> bool {
-    exported_below(&document_root(), path)
+/// Where a Flatpak sandbox has the [`document_root`]: `$XDG_RUNTIME_DIR/doc` is a link to it there,
+/// which GTK resolves before it lists a file.
+const SANDBOX_DOCUMENTS: &str = "/run/flatpak/doc";
+
+/// `path`, which a sandboxed program listed, as the session has it.
+fn in_session(root: &Path, path: &Path) -> PathBuf {
+    match path.strip_prefix(SANDBOX_DOCUMENTS) {
+        Ok(rel) => root.join(rel),
+        Err(_) => path.to_path_buf(),
+    }
 }
 
-/// [`portal_exported`] with the document portal's root at `root`, by the path's text alone.
+/// `path`, which a sandboxed program listed, as the session has it. None unless it lies inside one
+/// document (`<id>/<name>` or below), not in a `by-app` view: a host file it can name lies there.
+pub fn portal_exported(path: &Path) -> Option<PathBuf> {
+    let root = document_root();
+    Some(in_session(&root, path)).filter(|p| exported_below(&root, p))
+}
+
+/// By the path's text alone.
 fn exported_below(root: &Path, path: &Path) -> bool {
     use std::path::Component;
     let Ok(rel) = path.strip_prefix(root) else {
@@ -216,23 +227,27 @@ fn exported_below(root: &Path, path: &Path) -> bool {
         && rel.components().next() != Some(Component::Normal(OsStr::new("by-app")))
 }
 
-/// [`portal_exported`], and opens with no link on the way. The open can wait on the mount.
+/// [`exported_below`], and opens with no link on the way. The open can wait on the mount.
 fn exported_unlinked(root: &Path, path: &Path) -> bool {
     exported_below(root, path) && open_unlinked_below(root, path, libc::O_PATH).is_ok()
 }
 
-/// Whether `path` is [`exported_unlinked`] below `root` in a document the portal lends `app`: its
-/// `by-app/<app>/<document>` view is there. A None `app` is lent nothing. The opens can wait on
-/// the portal's mount.
-pub fn lent_unlinked(root: &Path, app: Option<&str>, path: &Path) -> bool {
-    let Some(app) = app.filter(|a| portal_app_valid(a)) else {
-        return false;
-    };
-    let Some(doc) = (path.strip_prefix(root).ok()).and_then(|r| r.components().next()) else {
-        return false;
-    };
+/// `path`, which `app` listed, as the session has it: read this one. None unless the portal lends
+/// `app` its document and no link is on the way. Can wait on the portal's mount.
+pub fn lent_unlinked(root: &Path, app: Option<&str>, path: &Path) -> Option<PathBuf> {
+    let app = app.filter(|a| portal_app_valid(a))?;
+    let path = in_session(root, path);
+    let doc = path.strip_prefix(root).ok()?.components().next()?;
     let view = root.join("by-app").join(app).join(doc);
-    exported_unlinked(root, path) && open_unlinked_below(root, &view, libc::O_PATH).is_ok()
+    let lent =
+        exported_unlinked(root, &path) && open_unlinked_below(root, &view, libc::O_PATH).is_ok();
+    lent.then_some(path)
+}
+
+/// Each of `paths` as [`lent_unlinked`] gives it; None when one is not lent, or none came.
+pub fn all_lent(root: &Path, app: Option<&str>, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    let lent: Option<Vec<PathBuf>> = paths.iter().map(|p| lent_unlinked(root, app, p)).collect();
+    lent.filter(|l| !l.is_empty())
 }
 
 /// Below `root` (the [`document_root`]) it follows no link, the last step included, as a sandboxed
@@ -326,10 +341,14 @@ pub fn made_by(links: &[Dropped]) -> crate::ops::DropOp {
     }
 }
 
-/// Files only, each [`lent_unlinked`] to `app` below `root`.
-pub fn all_lent(root: &Path, app: Option<&str>, items: &[Dropped]) -> bool {
-    !items.is_empty()
-        && (items.iter()).all(|d| matches!(d, Dropped::File(p) if lent_unlinked(root, app, p)))
+/// [`all_lent`] of a drop that holds files only.
+pub fn items_lent(root: &Path, app: Option<&str>, items: &[Dropped]) -> Option<Vec<Dropped>> {
+    let file = |d: &Dropped| match d {
+        Dropped::File(p) => Some(p.clone()),
+        Dropped::Url { .. } | Dropped::Picture { .. } => None,
+    };
+    let paths: Option<Vec<PathBuf>> = items.iter().map(file).collect();
+    Some(all_lent(root, app, &paths?)?.into_iter().map(Dropped::File).collect())
 }
 
 /// The mime type to read a drag as, best first: a browser's link, which names the page, files
@@ -499,21 +518,23 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
-    fn a_document_portal_path_climbing_out_of_it_is_not_exported() {
-        let root = document_root();
-        assert!(portal_exported(&root.join("abc/x.png")));
-        assert!(!portal_exported(&root.join("abc/../../../etc/passwd")));
-        assert!(!portal_exported(Path::new("/home/u/x.png")));
-    }
-
-    #[test]
     fn a_document_portal_path_names_a_file_in_one_document() {
         let root = document_root();
-        assert!(portal_exported(&root.join("abc/dir/x.png")), "a file in a folder");
-        assert!(!portal_exported(&root), "the root");
-        assert!(!portal_exported(&root.join("abc")), "a document itself");
-        assert!(!portal_exported(&root.join("by-app/org.example.App/abc/x.png")));
-        assert!(!portal_exported(&root.join("by-app")));
+        for (rel, named) in [
+            ("abc/x.png", true),
+            ("abc/dir/x.png", true),
+            ("", false),
+            ("abc", false),
+            ("abc/../../../etc/passwd", false),
+            ("by-app", false),
+            ("by-app/org.example.App/abc/x.png", false),
+        ] {
+            let path = root.join(rel);
+            assert_eq!(portal_exported(&path), named.then(|| path.clone()), "{rel:?}");
+            let sandbox = Path::new(SANDBOX_DOCUMENTS).join(rel);
+            assert_eq!(portal_exported(&sandbox), named.then_some(path), "a sandbox's {rel:?}");
+        }
+        assert_eq!(portal_exported(Path::new("/home/u/x.png")), None);
     }
 
     const APP: &str = "org.example.App";
@@ -536,34 +557,59 @@ pub(crate) mod tests {
         let root = lending_root(t.path());
         let doc = Dropped::File(root.join("abc/x.png"));
         let app = Some(APP);
-        assert!(all_lent(&root, app, std::slice::from_ref(&doc)));
-        assert!(!all_lent(&root, app, &[]), "an empty list");
-        assert!(
-            !all_lent(&root, app, &[doc.clone(), file("/home/u/.ssh/id_ed25519")]),
-            "one path outside the document portal"
-        );
+        let listed = [doc.clone(), file("/run/flatpak/doc/abc/x.png")];
+        let lent = items_lent(&root, app, &listed);
+        assert_eq!(lent, Some(vec![doc.clone(), doc.clone()]), "as the session has them");
+        assert_eq!(items_lent(&root, app, &[]), None, "an empty list");
         let link = Dropped::Url { url: "https://example.com".into(), title: None };
-        assert!(!all_lent(&root, app, &[doc.clone(), link]), "a link");
         let other = Dropped::File(root.join("def/y.png"));
-        assert!(!all_lent(&root, app, &[doc.clone(), other]), "a document lent to another app");
-        assert!(!all_lent(&root, None, std::slice::from_ref(&doc)), "no app");
-        assert!(!all_lent(&root, Some("../abc"), &[doc]), "an app id the portal could not name");
+        for (item, why) in [
+            (file("/home/u/.ssh/id_ed25519"), "one path outside the document portal"),
+            (link, "a link"),
+            (other, "a document lent to another app"),
+        ] {
+            assert_eq!(items_lent(&root, app, &[doc.clone(), item]), None, "{why}");
+        }
+        let doc = std::slice::from_ref(&doc);
+        assert_eq!(items_lent(&root, None, doc), None, "no app");
+        assert_eq!(items_lent(&root, Some("../abc"), doc), None, "no id the portal could name");
     }
 
     #[test]
     fn a_document_is_lent_only_through_its_own_view_and_never_by_app() {
         let t = tempfile::tempdir().unwrap();
         let root = lending_root(t.path());
-        let app = Some(APP);
-        assert!(lent_unlinked(&root, app, &root.join("abc/x.png")));
-        assert!(!lent_unlinked(&root, app, &root.join("abc")), "a document itself");
-        assert!(
-            !lent_unlinked(&root, app, &root.join("by-app").join(APP).join("abc/x.png")),
-            "a path through by-app"
-        );
-        let snap = root.join("by-app/snap.chat/abc");
-        std::fs::create_dir_all(snap).unwrap();
-        assert!(lent_unlinked(&root, Some("snap.chat"), &root.join("abc/x.png")), "a snap");
+        std::os::unix::fs::symlink("/etc", root.join("abc/link")).unwrap();
+        let doc = root.join("abc/x.png");
+        let roots = [root.to_str().unwrap(), SANDBOX_DOCUMENTS, "/run//flatpak/./doc/"];
+        for (rel, lent) in [
+            ("abc/x.png", true),
+            ("abc//./x%2Epng", true),
+            ("abc%2Fx.png", true),
+            ("", false),
+            ("abc", false),
+            ("def/y.png", false),
+            ("abc/../def/y.png", false),
+            ("abc/%2E%2E/def/y.png", false),
+            ("../..", false),
+            ("../../../etc/passwd", false),
+            ("/etc/passwd", false),
+            ("abc/link/passwd", false),
+            ("abc/x.png%00", false),
+            ("by-app/org.example.App/abc/x.png", false),
+            ("by-app/org.example.Other/def/y.png", false),
+        ] {
+            for root_named in roots {
+                let path = file_uri_path(&format!("file://{root_named}/{rel}")).unwrap();
+                let got = lent_unlinked(&root, Some(APP), &path);
+                assert_eq!(got, lent.then(|| doc.clone()), "{path:?}");
+            }
+        }
+        for near in ["/run/flatpak/docs/abc/x.png", "/run/flatpak/abc/x.png", "abc/x.png"] {
+            assert_eq!(lent_unlinked(&root, Some(APP), Path::new(near)), None, "{near}");
+        }
+        std::fs::create_dir_all(root.join("by-app/snap.chat/abc")).unwrap();
+        assert_eq!(lent_unlinked(&root, Some("snap.chat"), &doc), Some(doc), "a snap");
     }
 
     #[test]
