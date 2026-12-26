@@ -839,6 +839,18 @@ mod tests {
         PageText::new(g)
     }
 
+    /// 6 pt wide on a 10 pt line, its left edge at `x`.
+    fn glyph(text: &str, x: f32) -> Glyph {
+        Glyph { text: text.into(), rect: [x, 0.0, x + 6.0, 10.0], vertical: false }
+    }
+
+    /// A [`glyph`] per char of `s` but spaces, the first at `from`, each `step` after the last.
+    fn run(s: &str, from: f32, step: f32) -> Vec<Glyph> {
+        (s.chars().enumerate().filter(|(_, c)| *c != ' '))
+            .map(|(k, c)| glyph(&c.to_string(), from + step * k as f32))
+            .collect()
+    }
+
     #[test]
     fn lines_and_words_are_read_from_where_the_glyphs_sit() {
         let t = page(&["one two", "three"]);
@@ -849,12 +861,7 @@ mod tests {
 
     #[test]
     fn a_glyph_that_spaces_itself_gets_no_second_space() {
-        let g = |text: &str, x: f32| Glyph {
-            text: text.into(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
-        let t = PageText::new(vec![g("a", 0.0), g(" ", 20.0), g("b", 40.0)]);
+        let t = PageText::new(vec![glyph("a", 0.0), glyph(" ", 20.0), glyph("b", 40.0)]);
         assert_eq!(t.text(0..3), "a b");
     }
 
@@ -890,12 +897,12 @@ mod tests {
 
     #[test]
     fn find_takes_a_match_inside_a_glyph_of_several_letters_whole() {
-        let g = |text: &str, x: f32| Glyph {
-            text: text.into(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
-        let t = PageText::new(vec![g("o", 0.0), g("ffi", 6.0), g("c", 12.0), g("e", 18.0)]);
+        let t = PageText::new(vec![
+            glyph("o", 0.0),
+            glyph("ffi", 6.0),
+            glyph("c", 12.0),
+            glyph("e", 18.0),
+        ]);
         assert_eq!(t.find("fice", false, 0, true), Some(1..4));
         assert_eq!(t.find("fi", false, 0, true), Some(1..2));
     }
@@ -909,29 +916,19 @@ mod tests {
 
     #[test]
     fn find_passes_over_the_joiners_the_text_keeps() {
-        let g = |text: &str, x: f32| Glyph {
-            text: text.into(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
-        let t = PageText::new(vec![g("a\u{200c}", 0.0), g("b", 6.0)]);
+        let t = PageText::new(vec![glyph("a\u{200c}", 0.0), glyph("b", 6.0)]);
         assert_eq!(t.text, "a\u{200c}b");
         assert_eq!(t.find("ab", false, 0, true), Some(0..2));
     }
 
     #[test]
     fn find_matches_ligatures_accents_and_no_break_spaces_by_their_letters() {
-        let g = |text: &str, x: f32| Glyph {
-            text: text.into(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
         let t = PageText::new(vec![
-            g("\u{fb01}", 0.0),
-            g("e", 6.0),
-            g("\u{301}", 12.0),
-            g("\u{a0}", 18.0),
-            g("X", 24.0),
+            glyph("\u{fb01}", 0.0),
+            glyph("e", 6.0),
+            glyph("\u{301}", 12.0),
+            glyph("\u{a0}", 18.0),
+            glyph("X", 24.0),
         ]);
         assert_eq!(t.find("fi", false, 0, true), Some(0..1), "a ligature");
         assert_eq!(t.find("f", false, 0, true), Some(0..1), "half a ligature");
@@ -956,24 +953,6 @@ mod tests {
         assert!(t.hits("", false).is_empty());
     }
 
-    /// One glyph per char of `s` but spaces, 6 pt wide on a 10 pt line, from x 10 rightwards
-    /// or, with `leftwards`, from x 200 leftwards.
-    fn drawn(s: &str, leftwards: bool) -> Vec<Glyph> {
-        let mut x = if leftwards { 194.0 } else { 10.0 };
-        let mut g = Vec::new();
-        for c in s.chars() {
-            if c != ' ' {
-                g.push(Glyph {
-                    text: c.to_string(),
-                    rect: [x, 0.0, x + 6.0, 10.0],
-                    vertical: false,
-                });
-            }
-            x += if leftwards { -6.0 } else { 6.0 };
-        }
-        g
-    }
-
     fn reversed(s: &str) -> String {
         s.chars().rev().collect()
     }
@@ -981,7 +960,7 @@ mod tests {
     #[test]
     fn right_to_left_text_drawn_left_to_right_reads_from_its_right_end() {
         let read = |visual: &str| {
-            let t = PageText::new(drawn(visual, false));
+            let t = PageText::new(run(visual, 10.0, 6.0));
             t.text(0..t.len()).to_string()
         };
         let (peace, world) = ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}");
@@ -1010,40 +989,20 @@ mod tests {
 
     #[test]
     fn a_right_to_left_line_drawn_in_reading_order_keeps_a_number_in_it() {
-        let g = |c: char, x: f32| Glyph {
-            text: c.to_string(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
         // The letters drawn leftwards from x 194, then the number left of them, left to right.
-        let mut glyphs: Vec<Glyph> = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}"
-            .chars()
-            .enumerate()
-            .map(|(k, c)| g(c, 194.0 - 6.0 * k as f32))
-            .collect();
-        glyphs.extend("123".chars().enumerate().map(|(k, c)| g(c, 152.0 + 6.0 * k as f32)));
-        let t = PageText::new(glyphs);
+        let peace = run("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", 194.0, -6.0);
+        let t = PageText::new([peace, run("123", 152.0, 6.0)].concat());
         assert_eq!(t.text(0..t.len()), "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 123");
         assert_eq!(t.line_texts().count(), 1, "one line");
     }
 
     #[test]
     fn a_number_wider_than_the_reading_step_stays_on_its_right_to_left_line() {
-        let g = |c: char, x: f32| Glyph {
-            text: c.to_string(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
-        let leftwards = |s: &str, from: f32| {
-            (s.chars().enumerate()).map(|(k, c)| g(c, from - 6.0 * k as f32)).collect::<Vec<_>>()
-        };
         let (peace, world, phone) =
             ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}", "0501234567");
         // A word, the 60 pt number left of it drawn left to right, a word left of that.
-        let mut glyphs = leftwards(peace, 194.0);
-        glyphs.extend((phone.chars().enumerate()).map(|(k, c)| g(c, 110.0 + 6.0 * k as f32)));
-        glyphs.extend(leftwards(world, 98.0));
-        let t = PageText::new(glyphs);
+        let line = [run(peace, 194.0, -6.0), run(phone, 110.0, 6.0), run(world, 98.0, -6.0)];
+        let t = PageText::new(line.concat());
         assert_eq!(t.line_texts().count(), 1, "one line");
         assert_eq!(t.text(0..t.len()), format!("{peace} {phone} {world}"));
         assert_eq!(t.byte_box(9, false), [110.0, 0.0, 116.0, 10.0], "the first digit");
@@ -1061,38 +1020,20 @@ mod tests {
 
     #[test]
     fn a_short_number_two_ems_left_of_a_right_to_left_line_joins_it() {
-        let g = |c: char, x: f32| Glyph {
-            text: c.to_string(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
-        let leftwards = |s: &str, from: f32| {
-            (s.chars().enumerate()).map(|(k, c)| g(c, from - 6.0 * k as f32)).collect::<Vec<_>>()
-        };
         let (peace, world) = ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}");
         // A word, "12" ending 20 pt left of it, a word left of that.
-        let mut glyphs = leftwards(peace, 194.0);
-        glyphs.extend([g('1', 144.0), g('2', 150.0)]);
-        glyphs.extend(leftwards(world, 126.0));
-        let t = PageText::new(glyphs);
+        let line = [run(peace, 194.0, -6.0), run("12", 144.0, 6.0), run(world, 126.0, -6.0)];
+        let t = PageText::new(line.concat());
         assert_eq!(t.line_texts().count(), 1, "one line");
         assert_eq!(t.text(0..t.len()), format!("{peace} 12 {world}"));
     }
 
     #[test]
     fn a_space_beside_a_right_to_left_word_in_a_left_to_right_line_sits_outside_the_word() {
-        let g = |c: char, x: f32| Glyph {
-            text: c.to_string(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
         // "hello" at 10..40, the word drawn leftwards from x 70 to 52, "world" from x 82.
-        let mut glyphs: Vec<Glyph> =
-            ("hello".chars().enumerate()).map(|(k, c)| g(c, 10.0 + 6.0 * k as f32)).collect();
-        glyphs.extend((peace.chars().enumerate()).map(|(k, c)| g(c, 70.0 - 6.0 * k as f32)));
-        glyphs.extend(("world".chars().enumerate()).map(|(k, c)| g(c, 82.0 + 6.0 * k as f32)));
-        let t = PageText::new(glyphs);
+        let line = [run("hello", 10.0, 6.0), run(peace, 70.0, -6.0), run("world", 82.0, 6.0)];
+        let t = PageText::new(line.concat());
         assert_eq!(t.text(0..t.len()), format!("hello {peace} world"));
         assert_eq!(
             t.byte_box(5, false),
@@ -1108,25 +1049,17 @@ mod tests {
 
     #[test]
     fn a_left_column_line_beside_a_right_to_left_line_stays_its_own_line() {
-        let g = |c: char, x: f32| Glyph {
-            text: c.to_string(),
-            rect: [x, 0.0, x + 6.0, 10.0],
-            vertical: false,
-        };
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
         // The right column's line drawn leftwards from x 118, then the left column's line
         // ending at x 82, an 18 pt gutter left of it.
-        let mut glyphs: Vec<Glyph> =
-            (peace.chars().enumerate()).map(|(k, c)| g(c, 118.0 - 6.0 * k as f32)).collect();
-        glyphs.extend(("Hello".chars().enumerate()).map(|(k, c)| g(c, 52.0 + 6.0 * k as f32)));
-        let t = PageText::new(glyphs);
+        let t = PageText::new([run(peace, 118.0, -6.0), run("Hello", 52.0, 6.0)].concat());
         assert_eq!(t.line_texts().count(), 2, "{:?}", t.all());
     }
 
     #[test]
     fn a_sign_next_to_a_number_in_a_right_to_left_line_reads_with_it() {
         let read = |visual: &str| {
-            let t = PageText::new(drawn(visual, false));
+            let t = PageText::new(run(visual, 10.0, 6.0));
             t.text(0..t.len()).to_string()
         };
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
@@ -1143,7 +1076,7 @@ mod tests {
     #[test]
     fn a_sign_next_to_an_arabic_number_reads_on_its_own() {
         let read = |visual: &str| {
-            let t = PageText::new(drawn(visual, false));
+            let t = PageText::new(run(visual, 10.0, 6.0));
             t.text(0..t.len()).to_string()
         };
         let word = "\u{643}\u{644}\u{645}\u{629}";
@@ -1166,14 +1099,14 @@ mod tests {
     #[test]
     fn right_to_left_text_drawn_in_reading_order_stays_one_line_in_that_order() {
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}";
-        let t = PageText::new(drawn(peace, true));
+        let t = PageText::new(run(peace, 194.0, -6.0));
         assert_eq!(t.text(0..t.len()), peace);
     }
 
     #[test]
     fn a_right_to_left_line_takes_carets_and_boxes_from_its_right() {
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
-        let t = PageText::new(drawn(&reversed(peace), false));
+        let t = PageText::new(run(&reversed(peace), 10.0, 6.0));
         // The first letter is drawn rightmost, at 28..34.
         assert_eq!(t.caret_at(33.0, 5.0), 0, "right half of the first letter");
         assert_eq!(t.caret_at(29.0, 5.0), 1, "its left half");
@@ -1224,7 +1157,7 @@ mod tests {
         assert_eq!(t.byte_box(1, false), [16.0, 10.0, 22.0, 20.0], "b");
         assert_eq!(t.byte_box(2, false), [22.0, 10.0, 28.0, 20.0], "the space");
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}";
-        let t = PageText::new(drawn(&reversed(peace), false));
+        let t = PageText::new(run(&reversed(peace), 10.0, 6.0));
         assert_eq!(t.all(), peace);
         assert_eq!(
             t.byte_box(8, false),
