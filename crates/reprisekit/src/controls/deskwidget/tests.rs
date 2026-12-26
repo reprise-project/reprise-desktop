@@ -16,15 +16,12 @@ fn the_clock_ticks_on_the_next_second_or_minute() {
 }
 
 #[test]
-fn a_clock_keeps_only_what_its_face_draws() {
-    let a = Clock::new(Face::Analog, false, (9, 30, 15), "9:30", "Monday");
-    assert_eq!(a, Clock::new(Face::Analog, false, (9, 30, 59), "9:31", "Tuesday"));
-    assert_eq!(a.time, (9, 30, 0));
-    let s = Clock::new(Face::Analog, true, (9, 30, 15), "", "");
-    assert_ne!(s, Clock::new(Face::Analog, true, (9, 30, 16), "", ""));
-    let d = Clock::new(Face::Digital, false, (9, 30, 15), "9:30", "Monday");
-    assert_eq!(d, Clock::new(Face::Digital, false, (1, 2, 3), "9:30", "Monday"));
-    assert_ne!(d, Clock::new(Face::Digital, false, (9, 30, 15), "9:31", "Monday"));
+fn a_clock_without_seconds_stays_the_same_through_its_minute() {
+    for face in [Face::Analog, Face::Digital] {
+        let at = |seconds, s| Clock::new(face, seconds, (9, 30, s), "9:30", "Monday");
+        assert_eq!(at(false, 15), at(false, 59));
+        assert_ne!(at(true, 15), at(true, 16));
+    }
 }
 
 #[test]
@@ -163,6 +160,27 @@ fn under_high_contrast_glass_a_widget_writes_and_graphs_in_the_schemes_colors() 
 }
 
 #[test]
+fn a_columns_few_points_draw_it_as_the_whole_line_would() {
+    for (w, k) in [(89.0, 1.0), (178.0, 2.0), (267.0, 3.0), (40.0, 1.0)] {
+        for n in [1, 2, 30, HISTORY] {
+            let step = w / (HISTORY - 1) as f64;
+            let pts: Vec<(f64, f64)> =
+                (0..n).map(|i| (w - i as f64 * step, 0.5 + (i * 37 % 30) as f64)).collect();
+            for x in 0..w as i32 {
+                let x = f64::from(x);
+                let few = near(&pts, step, x, k);
+                assert!(few.len() as f64 <= (3.0 * k + 1.0) / step + 3.0, "{w} {n}: {}", few.len());
+                for y in 0..32 {
+                    let y = f64::from(y);
+                    let on = |pts| shape::stroke(x, y, pts, k);
+                    assert_eq!(on(few), on(&pts), "{w} {n}: ({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_graph_draws_its_line_at_the_level_of_its_samples() {
     let theme = theme_for(Interface::Classic);
     let p = theme.paint();
@@ -207,12 +225,11 @@ fn the_meter_reads_out_two_ranges_and_the_clock_its_time() {
     assert_eq!(tree.get(g).and_then(|n| n.label()), Some("System Meter"));
     let cpu = tree.find(Role::ProgressIndicator, "CPU").and_then(|id| tree.get(id));
     assert_eq!(cpu.and_then(|n| n.numeric_value()), Some(95.0));
-    let clock = Content::Clock(Clock::new(Face::Analog, false, (9, 5, 0), "", ""));
-    access(&clock, Rect::new(0, 0, 129, 129), &cm, &text, 11, &mut tree, access::ROOT, "c");
-    let said = tree.nodes().find(|(_, n)| n.value() == Some("9:05"));
-    assert!(said.is_some(), "the time read out");
-    let digital = Content::Clock(Clock::new(Face::Digital, false, (9, 5, 0), "9:05", "Mo & Tu"));
-    access(&digital, Rect::new(0, 0, 129, 129), &cm, &text, 11, &mut tree, access::ROOT, "d");
-    let said = tree.nodes().find(|(_, n)| n.value() == Some("9:05, Mo & Tu"));
-    assert!(said.is_some(), "the date keeps its &");
+    for face in [Face::Analog, Face::Digital] {
+        let clock = Content::Clock(Clock::new(face, false, (15, 39, 0), "3:39 PM", "Mo & Tu"));
+        let r = Rect::new(0, 0, 129, 129);
+        access(&clock, r, &cm, &text, 11, &mut tree, access::ROOT, format!("{face:?}"));
+    }
+    let said = tree.nodes().filter(|(_, n)| n.value() == Some("3:39 PM, Mo & Tu"));
+    assert_eq!(said.count(), 2, "each face reads out the time and the date with its &");
 }
