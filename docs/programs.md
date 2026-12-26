@@ -109,7 +109,7 @@ The General page also sets what the group and everyone else may do with an item 
 
 Notepad edits plain text. Beside Find and Replace it has:
 
-- **Keys.** `F3` finds the next match and `Shift+F3` the one before, `F5` puts in time and date, `Ctrl+Z` and `Ctrl+Y` undo and redo 1000 steps. `Ctrl+Plus`, `Ctrl+Minus`, `Ctrl`+wheel and `Ctrl+0` zoom. Here and in every text field, `Shift+Insert` pastes, `Ctrl+Insert` copies and `Shift+Delete` cuts.
+- **Keys.** `F3` finds the next match and `Shift+F3` the one before, `F5` puts in time and date, `Ctrl+Z` and `Ctrl+Y` undo and redo 1000 steps. `Ctrl++`, `Ctrl+-`, `Ctrl`+wheel and `Ctrl+0` zoom. Here and in every text field, `Shift+Insert` pastes, `Ctrl+Insert` copies and `Shift+Delete` cuts.
 - **Encodings.** UTF-8, UTF-16, Western (CP1252) and Central European (CP1250, ISO 8859-2). A file keeps its encoding and line endings unless you change them in `Save As`. A name without an extension gets `.txt`; put it in double quotes to keep it as typed. If a file opens with the wrong letters, click the encoding in the status bar or use `Format > Read Again As`.
 - **Large files.** Over 32 MB a file opens read-only, a page of about 1 MB at a time. `Page Down` and `Page Up` go on past a page's end, `Ctrl+Home` and `Ctrl+End` to the file's start and end. Find and Go To cover the whole file.
 - **Changed elsewhere.** If another program changed the file, saving asks first. `Show Other Text` opens that version beside yours.
@@ -262,7 +262,7 @@ Open it with `Ctrl+Shift+Escape` or from the taskbar menu. `task_manager` names 
 
 - **Applications** lists running programs, then the `Background` ones, `Reprise processes` and your other processes. Each row opens to its processes.
   - `End Task` closes a program and `End Process` ends a process. `End Now` comes when a program does not respond for 5 s.
-  - A right click has `Switch To`, `Go To Process`, `End Process Tree`, `Open File Location` and more. `New Task...` opens the Run box.
+  - A right click has `Switch To`, `Go To Process`, `End Process Tree`, `Show in Folder` and more. `New Task...` opens the Run box.
 - **Processes** lists every process. `Connections` counts its TCP and UDP sockets. `TCP In` and `TCP Out` leave out UDP (QUIC, HTTP/3), for which the kernel keeps no numbers. All three are blank for other users' processes.
 - **Details...** (`Alt+Enter`) opens a sheet for one process: times, memory, threads, open files and network connections. What the system keeps from you reads `Access denied`.
 - **Performance** graphs CPU, memory, disk, network, GPU (NVIDIA needs NVML) and sensors. A disk's pane warns when its slot or cable holds it back.

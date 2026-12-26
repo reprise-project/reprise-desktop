@@ -91,7 +91,7 @@ menu-maximize = Ma&ximize
 menu-go-to-process = &Go To Process
 
 ## Process menu
-menu-open-location = Open File &Location
+menu-show-in-folder = Show in &Folder
 menu-end-process = &End Process
 menu-details = &Details...
 menu-properties = P&roperties
