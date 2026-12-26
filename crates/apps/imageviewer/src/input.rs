@@ -249,8 +249,8 @@ impl Viewer {
             }
             PointerInput::Motion { x, y } => {
                 if menus && self.bar.open.is_some() {
-                    self.bar.motion(x, y, &blay, &ctx.text, m);
-                    return Reply::redraw();
+                    let redraw = self.bar.motion(x, y, &blay, &ctx.text, m);
+                    return Reply { redraw, ..Reply::none() };
                 }
                 if let Some(r) = self.crop_drag((x, y), &lay) {
                     return r;

@@ -883,6 +883,19 @@ fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
 }
 
 #[test]
+fn a_motion_within_a_row_of_the_open_menu_draws_nothing() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.event(MAIN, typed(keysym::F10, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::DOWN, None, false), &mut ctx);
+    let r = np.popup(MAIN, &ctx).unwrap().spots()[0].rect;
+    let y = r.bottom() - 10;
+    assert!(np.pointer(PointerInput::Motion { x: r.x + 10, y }, &ctx).redraw, "onto Exit");
+    let along = np.pointer(PointerInput::Motion { x: r.x + 12, y }, &ctx);
+    assert_eq!(along, Reply::none());
+}
+
+#[test]
 fn a_narrow_window_s_menus_keep_their_rows_whole() {
     let widths = |size: (i32, i32)| {
         let mut ctx = test_ctx();

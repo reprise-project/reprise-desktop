@@ -664,8 +664,8 @@ impl Paint {
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
-                    self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
-                    return Reply::redraw();
+                    let redraw = self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
+                    return Reply { redraw, ..Reply::none() };
                 }
                 let title = self.bar.hover(x, y, &lay);
                 let near = l.status.is_some_and(|r| r.contains(x, y));

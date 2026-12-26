@@ -293,8 +293,8 @@ impl Viewer {
         let blay = self.bar_layout(ctx);
         let menus = self.menu_shown(ctx);
         if menus && self.bar.open.is_some() {
-            self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme);
-            return Reply::redraw();
+            let redraw = self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme);
+            return Reply { redraw, ..Reply::none() };
         }
         if self.selecting.is_some() {
             let tick = self.drag_text(x, y, ctx);

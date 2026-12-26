@@ -808,8 +808,11 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
     let rows = ex.tree.visible().len();
     let tl = lay(&ex, &ctx);
     assert!(rows > tl.rows, "{rows} rows overflow the pane's {}", tl.rows);
-    ex.tree.scroll(rows as i64, &tl);
+    let (x, y) = (tl.body.x + 5, tl.body.y + 5);
+    let wheel = repriseapp::PointerInput::Scroll { x, y, rows: rows as i32 };
+    assert!(ex.pointer(wheel, &mut ctx).draws());
     assert!(ex.tree.top > 0, "scrolled down");
+    assert!(!ex.pointer(wheel, &mut ctx).draws(), "at its end");
 
     // The tree's reads answer after the window went on, as a slow disk's do, and after the
     // listing, which follows the tree to its place.
