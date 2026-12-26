@@ -2424,7 +2424,7 @@ mod tests {
         snap.apps.push(app("mystery-player", "Mystery Player", &[93], 0.3, false));
         let mut s = sheet(&snap);
         let cache = IconCache::new(IconTheme::load(
-            reprisebus::testsession::ICONS,
+            reprisebus::testsession::icons(),
             &IconTheme::default_roots(),
         ));
         let icons = crate::appicons::Resolver::default().icons(&snap.apps, &cache, (16, 32));

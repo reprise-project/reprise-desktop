@@ -1,8 +1,7 @@
 //! A test binary's own session: `#[cfg(test)] reprisebus::test_session!();` at its crate root
 //! points HOME, the XDG folders, the runtime folder and TMPDIR at empty folders of the process's
 //! own and drops the buses, the print service and displays, before `main`, so no test reads or
-//! writes the user's session. The system data folder links the machine's [`MIME`] and holds the
-//! [`ICONS`] theme.
+//! writes the user's session. The system data folder links the machine's [`MIME`].
 
 mod cursors;
 
@@ -36,8 +35,16 @@ const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DI
 /// Where CI's shared-mime-info package installs the database the file type tests read.
 const MIME: &str = "/usr/share/mime";
 
-/// The icon and cursor theme the session's data folder holds, for preview tests to draw.
-pub const ICONS: &str = "reprise-fixture";
+/// The icon and cursor theme for preview tests to draw, put in the session's data folder at the
+/// first call.
+pub fn icons() -> &'static str {
+    static THEME: OnceLock<&str> = OnceLock::new();
+    THEME.get_or_init(|| {
+        let name = "reprise-fixture";
+        fixture_theme(&dir().join("share/icons").join(name));
+        name
+    })
+}
 
 const FIXTURE: &str = "crates/reprisebus/tests/fixtures/icons/reprise-fixture";
 
@@ -148,7 +155,6 @@ pub fn enter() {
     if Path::new(MIME).join("globs2").is_file() {
         let _ = std::os::unix::fs::symlink(MIME, dir().join("share/mime"));
     }
-    fixture_theme(&dir().join("share/icons").join(ICONS));
     let _ = std::fs::create_dir_all(&runtime);
     let _ = std::fs::create_dir_all(&tmp);
     // SAFETY: `.init_array` runs `enter` before `main`, so no other thread reads the environment,
@@ -195,10 +201,10 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert!(
-            shared.iter().all(|n| n == "mime" || n == "icons"),
-            "the system data folder holds the mime database and the fixture icons alone: {shared:?}"
+            shared.iter().all(|n| n == "mime"),
+            "the system data folder holds the mime database alone: {shared:?}"
         );
-        let fixture = dir().join("share/icons").join(ICONS);
+        let fixture = dir().join("share/icons").join(icons());
         assert!(fixture.join("index.theme").is_file(), "the fixture theme is there");
         assert!(
             fixture.join("32x32/apps/system-run.png").is_file(),

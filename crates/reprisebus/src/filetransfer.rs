@@ -301,62 +301,12 @@ fn open_path(path: &Path) -> std::io::Result<OwnedFd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testbus::{Bus, bus, bus_with_no_services};
     use std::collections::HashMap;
-    use std::io::{BufRead, BufReader};
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStringExt;
-    use std::process::{Child, Command, Stdio};
+    use std::process::Command;
     use zbus::OwnedVariant;
-
-    /// A bus daemon, its address and the folder of its config and socket. Drop removes the folder,
-    /// as the killed daemon leaves its socket behind.
-    struct Bus(Child, String, PathBuf);
-
-    impl Drop for Bus {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-            let _ = std::fs::remove_dir_all(&self.2);
-        }
-    }
-
-    const BARE: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:tmpdir=/tmp</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-"#;
-
-    /// The session's or a bare one.
-    fn bus(session: bool, env: &[(&str, &Path)]) -> Bus {
-        let dir = tempfile::tempdir().unwrap().keep();
-        let config = dir.join("bus.conf");
-        std::fs::write(&config, BARE).unwrap();
-        let mut cmd = Command::new("dbus-daemon");
-        if session {
-            cmd.arg("--session");
-        } else {
-            cmd.arg(format!("--config-file={}", config.display()));
-        }
-        let mut child = cmd
-            .args(["--nofork", "--print-address"])
-            .arg(format!("--address=unix:dir={}", dir.display()))
-            .envs(env.iter().copied())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect(crate::testbus::NEEDED);
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        Bus(child, line.trim().to_string(), dir)
-    }
 
     fn connect(address: &str) -> Connection {
         crate::connect(zbus::connection::Builder::address(address)).expect("connect")
@@ -427,7 +377,7 @@ mod tests {
     }
 
     fn fake() -> (Bus, Connection, Arc<Mutex<Seen>>) {
-        let bus = bus(false, &[]);
+        let bus = bus_with_no_services();
         let seen = Arc::new(Mutex::new(Seen::default()));
         let portal = crate::connect(
             zbus::connection::Builder::address(bus.1.as_str())
@@ -564,7 +514,7 @@ mod tests {
 
     #[test]
     fn no_portal_on_the_bus_is_no_file_transfer() {
-        let bus = bus(false, &[]);
+        let bus = bus_with_no_services();
         assert!(FileTransfer::on(connect(&bus.1)).is_err());
     }
 
@@ -582,17 +532,11 @@ mod tests {
     #[test]
     #[ignore = "needs dbus-daemon, xdg-document-portal and FUSE"]
     fn the_document_portal_hands_a_program_outside_a_sandbox_its_files() {
-        let home = tempfile::tempdir().unwrap();
-        let runtime = home.path().join("run");
-        std::fs::create_dir(&runtime).unwrap();
+        let runtime = crate::testsession::dir().join("runtime");
         std::fs::set_permissions(&runtime, std::os::unix::fs::PermissionsExt::from_mode(0o700))
             .unwrap();
-        let env = [
-            ("HOME", home.path()),
-            ("XDG_RUNTIME_DIR", runtime.as_path()),
-            ("XDG_DATA_HOME", home.path()),
-        ];
-        let bus = bus(true, &env);
+        let home = tempfile::tempdir().unwrap();
+        let bus = bus();
         let paths = files(home.path(), ["a b.txt".to_string(), "c".to_string()]);
         let source = FileTransfer::on(connect(&bus.1)).expect("the portal answers");
         let key = source.send(&paths).unwrap();
