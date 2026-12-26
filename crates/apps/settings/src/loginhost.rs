@@ -446,7 +446,7 @@ impl SettingsApp {
                     l.picked = None;
                 }
             } else {
-                pages::read_login(page, id, &mut l.want, &l.users);
+                pages::read_login(page, id, &mut l.want);
             }
         }
         let show_users = match &self.login {

@@ -324,7 +324,6 @@ pages-login-login-screen = Login Screen
 pages-login-remote-logins = Remote Logins
 pages-login-screens-automatic = Screens: automatic
 pages-login-screens-1-from-your-display-settings = Screens: 1, from your display settings
-pages-login-minutes = { " minutes" }
 pages-login-screens-n = Screens: { $n }, from your display settings
 pages-login-screens-at-100 =
     { $more ->
@@ -489,6 +488,7 @@ backgroundpage-variant-grey-dark = { $cap } (gray, dark)
 backgroundpage-reprise = Reprise
 backgroundpage-desktop-widgets = Desktop Widgets
 backgroundpage-desktop-icons = Desktop icons
+backgroundpage-home-of = { $user }'s &Home
 backgroundpage-drag-on-the-desktop-to-stir = Drag on the desktop to stir.
 backgroundpage-none = (None)
 # The row that leaves a desktop or a monitor without a background of its own.
@@ -846,7 +846,6 @@ permissions-controls-on = The next time { $name } wants to control this computer
 
 proxyhost-the-proxy-settings-could-not-be = The proxy settings could not be written: { $why }
 proxyhost-the-proxy-settings-were-saved-and = The proxy settings were saved and take effect at the next log on; this session could not take them.
-proxyhost-refused = the user manager did not take { $names }: { $why }
 
 readerhost-not-started =
     The screen reader could not be started.
@@ -891,6 +890,8 @@ ruledlg-the-title-matches-whole-once-as = The title matches whole, once, as the 
 ruledlg-open-it = Open It
 ruledlg-size = &Size:
 ruledlg-position = &Position:
+ruledlg-wide = wide
+ruledlg-high = high
 ruledlg-from-left = from left
 ruledlg-from-top = from top
 ruledlg-screen = Scr&een:
@@ -938,7 +939,6 @@ shortcutdlg-already-used-press = "{ $what }". Press other keys.
 shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
 wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)
-wallpapers-pictures = Pictures
 wallpapers-not-a-picture = '{ $name }' is not a picture.
 
 model-io-the-night-lights-from-and-to = The night light's From and To times must differ.
@@ -968,6 +968,7 @@ model-shortcuts-program-mouse = A program shortcut ends in a key, not the mouse.
 model-shortcuts-run-a-command = Run a command
 model-shortcuts-nothing = Nothing
 model-shortcuts-and = { $init } and { $last }
+model-shortcuts-or = { $init } or { $last }
 model-shortcuts-kept-by-desktop = { $shown } is kept by the desktop.
 model-shortcuts-types-text = { $shown } types text; add { $ctrl }, { $alt } or { $super_key }.
 model-shortcuts-run = Run { $command }
@@ -1108,7 +1109,7 @@ label-background-background = &Color:
 label-background-wallpaper_for = Use &for:
 label-background-documents = Docume&nts
 label-background-computer = Co&mputer
-label-background-home = { $owner }&Home
+label-background-home = &Home
 label-background-desktop_icons = &Show the desktop's files
 label-background-extensions = File name e&xtensions:
 label-background-slideshow_interval = Change picture &every:

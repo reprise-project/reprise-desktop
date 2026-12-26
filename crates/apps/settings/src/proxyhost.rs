@@ -71,7 +71,7 @@ fn manager(c: &proxy::Change) -> Result<(), String> {
 /// The log line for a change the manager refused: the variables' names, never their values,
 /// which may hold a password.
 pub(crate) fn refused(c: &proxy::Change, why: &str) -> String {
-    tr!("proxyhost-refused", names = c.names().join(" "), why = why.to_string())
+    format!("the user manager did not take {}: {why}", c.names().join(" "))
 }
 
 impl SettingsApp {

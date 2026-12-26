@@ -192,7 +192,7 @@ fn the_pictures_folder_is_never_read_on_the_loop() {
     fifo(&file);
     let home = PathBuf::from(std::env::var_os("HOME").expect("a home"));
     let start = Instant::now();
-    assert_eq!(wallpapers::pictures("Pictures"), Some(home.join("Pictures")));
+    assert_eq!(wallpapers::pictures(), Some(home.join("Pictures")));
     wallpapers::start_dir();
     assert!(start.elapsed() < HANG / 4, "the loop waited on user-dirs.dirs");
 
@@ -200,7 +200,7 @@ fn the_pictures_folder_is_never_read_on_the_loop() {
     answer_with(&file, "XDG_PICTURES_DIR=\"$HOME/Pics\"\n");
     let dirs = scan.join().expect("the scan");
     assert!(dirs.contains(&home.join("Pics")), "{dirs:?}");
-    assert_eq!(wallpapers::pictures("Pictures"), Some(home.join("Pics")));
+    assert_eq!(wallpapers::pictures(), Some(home.join("Pics")));
 }
 
 #[test]

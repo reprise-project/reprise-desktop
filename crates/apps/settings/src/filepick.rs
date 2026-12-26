@@ -90,7 +90,7 @@ impl SettingsApp {
                 (self.saver_dlg.as_ref())
                     .and_then(|d| wallpapers::expand(&d.folder()?))
                     .filter(|p| wallpapers::is_folder(p.clone()) == Some(true))
-                    .or_else(|| crate::wallpapers::pictures("Pictures"))
+                    .or_else(crate::wallpapers::pictures)
                     .unwrap_or_else(home),
                 false,
                 Fields {

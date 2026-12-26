@@ -31,22 +31,22 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
+/// The folder on a disk whose `user-dirs.dirs` names none.
+const PICTURES: &str = "Pictures";
+
 /// As the start read it, off the loop.
 static USER_DIRS: std::sync::OnceLock<UserDirs> = std::sync::OnceLock::new();
 
 /// Reads `user-dirs.dirs` for [`pictures`], so off the loop.
 pub fn dirs() -> Vec<PathBuf> {
     let read = USER_DIRS.get_or_init(UserDirs::read);
-    dirs_for(
-        read.dir("PICTURES", &tr!("wallpapers-pictures")),
-        std::env::var_os("HOME").map(PathBuf::from),
-    )
+    dirs_for(read.dir("PICTURES", PICTURES), std::env::var_os("HOME").map(PathBuf::from))
 }
 
-/// Never reads on the loop: `fallback` under home also stands in while the read has not landed.
-pub fn pictures(fallback: &str) -> Option<PathBuf> {
+/// Never reads on the loop: [`PICTURES`] under home also stands in while the read has not landed.
+pub fn pictures() -> Option<PathBuf> {
     static UNREAD: std::sync::LazyLock<UserDirs> = std::sync::LazyLock::new(UserDirs::default);
-    USER_DIRS.get().unwrap_or(&UNREAD).dir("PICTURES", fallback)
+    USER_DIRS.get().unwrap_or(&UNREAD).dir("PICTURES", PICTURES)
 }
 
 /// Leaves out a Pictures folder set to home itself (`XDG_PICTURES_DIR="$HOME/"`, how the user turns
@@ -139,7 +139,7 @@ pub fn place(list: &mut Vec<PathBuf>, p: &Path) {
 }
 
 pub fn start_dir() -> PathBuf {
-    pictures(&tr!("wallpapers-pictures"))
+    pictures()
         .filter(|p| is_folder(p.clone()) == Some(true))
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"))

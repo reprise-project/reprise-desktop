@@ -28,7 +28,6 @@ fn args(message: &str) -> Vec<(&'static str, Value<'static>)> {
         "label-shortcuts-shortcut_overlay" => chord("super_key", "Super"),
         "label-privacy-clipboard_terminal_apps" => chord("keys", "Ctrl+Shift+V"),
         "label-text-and-keys-high_contrast_shortcut" => chord("keys", "Super+Alt+H"),
-        "label-background-home" => vec![("owner", Value::from(""))],
         _ => Vec::new(),
     }
 }

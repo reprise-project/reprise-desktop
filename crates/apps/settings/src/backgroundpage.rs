@@ -529,10 +529,11 @@ pub fn slideshow_start(last: &str, wallpaper: &str) -> Option<String> {
 
 /// Its desktop label, "<user>'s Home", H its access key.
 fn home_check() -> String {
-    let label = reprisekit::text::escape_mnemonic(&reprisefs::places::home_label());
-    match label.strip_suffix("Home") {
-        Some(owner) => tr!("label-background-home", owner = owner),
-        None => label,
+    match reprisefs::sysinfo::own_name() {
+        Some(user) => {
+            tr!("backgroundpage-home-of", user = reprisekit::text::escape_mnemonic(&user))
+        }
+        None => tr!("label-background-home"),
     }
 }
 
