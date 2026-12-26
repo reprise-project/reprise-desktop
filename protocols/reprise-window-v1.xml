@@ -4,7 +4,7 @@
     reprise private protocol: what a program asks for and hears about its own windows.
   </copyright>
 
-  <interface name="reprise_window_v1" version="1">
+  <interface name="reprise_window_v1" version="2">
     <description summary="what a program's own toplevels ask for beyond xdg-shell">
       One global. Each request and event names one toplevel of the client
       that bound it; a request about another client's is ignored. What is
@@ -87,6 +87,17 @@
       <arg name="y" type="int"/>
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
+    </event>
+
+    <event name="keyboard_kept" since="2">
+      <description summary="toplevel got its keyboard back from a picker">
+        Sent right after the wl_keyboard.enter that gives toplevel back the
+        keyboard which the clipboard history or the emoji panel took from
+        it. Nothing else had the keyboard in between, so a box that ignores
+        input when it gets the keyboard may go on where it was. Not sent
+        after a wake or an unlock, nor for a permission prompt.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
     </event>
   </interface>
 </protocol>

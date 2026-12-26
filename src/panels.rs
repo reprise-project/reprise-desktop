@@ -6,6 +6,7 @@ use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 use crate::raster::Rect;
+use crate::window::WindowId;
 
 #[derive(Default)]
 pub struct Panels {
@@ -18,6 +19,8 @@ pub struct Panels {
     pub colorpick: Option<crate::colorpickview::ColorPickView>,
     /// A picker's bind waits for the focused client's caret report ([`State::open_at_caret`]).
     pub caret_wait: Option<(Picker, RegistrationToken)>,
+    /// The window whose keyboard a picker took, while no other popup took it since.
+    pub over: Option<WindowId>,
     /// The wheel's carry over the emoji picker or the clipboard history.
     pub wheel: reprisekit::pointer::WheelCarry,
 }

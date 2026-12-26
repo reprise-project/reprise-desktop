@@ -129,6 +129,29 @@ impl State {
         }
     }
 
+    /// The window a picker takes the keyboard from. None when a panel had it, and for a consent
+    /// prompt, whose wait starts again whatever took its keyboard.
+    pub(crate) fn picker_took_keyboard(&mut self) -> Option<WindowId> {
+        if self.layers_shell.focused.is_some() {
+            return None;
+        }
+        if let Some(arm) = self.keyring_arm() {
+            arm.left(Instant::now());
+        }
+        self.focused.filter(|&w| self.win(w).is_some_and(|x| !x.consent))
+    }
+
+    /// The picker closed: `w`, with its keyboard back, need not wait as after a real absence.
+    pub(crate) fn picker_gave_back(&mut self, w: WindowId) {
+        if self.focused != Some(w) {
+            return;
+        }
+        if let Some(arm) = self.keyring_arm() {
+            arm.kept(Instant::now());
+        }
+        self.tell_keyboard_kept(w);
+    }
+
     /// Whether the dialog with the keyboard shows a consent form.
     pub(crate) fn consent_form_has_keyboard(&self) -> bool {
         let id = self.active_dialog_id();
@@ -373,6 +396,7 @@ impl State {
     /// `wl_keyboard.leave` and `enter` on its own surface, its xdg popups and every menu grab
     /// closed first; no other window hears a keyboard event.
     pub fn rearm_consent(&mut self) {
+        self.panels.over = None;
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
         }
@@ -1275,6 +1299,69 @@ pub(crate) mod tests {
             h.roundtrip(&mut gcr);
             assert!(!gcr.side.keys.is_empty(), "{what} after the arm types");
         }
+    }
+
+    #[test]
+    fn only_a_wait_that_was_over_as_a_picker_opened_stays_over_once_that_closes() {
+        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+        type Open = fn(&mut Harness);
+        let emoji: Open = |h| h.state.toggle_emoji();
+        let start: Open = |h| h.state.toggle_start_from_keys();
+        let woken: Open = |h| {
+            h.state.toggle_emoji();
+            h.dispatch();
+            h.state.rearm_consent();
+        };
+        let started: Open = |h| {
+            h.state.toggle_emoji();
+            h.dispatch();
+            h.state.toggle_emoji();
+            h.state.toggle_start_from_keys();
+        };
+        let paneled: Open = |h| {
+            let mut panel = h.connect();
+            h.map_exclusive_layer(&mut panel, Layer::Top);
+            h.state.toggle_emoji();
+            h.dispatch();
+        };
+        // How long the prompt had the keyboard, what opens over it, whether its program is told,
+        // and whether a paste after Escape reaches it.
+        let table = [
+            ("a picker", CONSENT_ARM, emoji, 1, true),
+            ("a picker within the wait", CONSENT_ARM / 10, emoji, 1, false),
+            ("a wake under the picker", CONSENT_ARM, woken, 0, false),
+            ("Start", CONSENT_ARM, start, 0, false),
+            ("Start after the picker", CONSENT_ARM, started, 0, false),
+            ("a panel, then the picker over it", CONSENT_ARM, paneled, 0, false),
+        ];
+        for (what, had, open, told, pastes) in table {
+            let mut h = Harness::new();
+            let (mut gcr, prompt) = granted_prompt(&mut h);
+            let _manager = gcr.bind_window();
+            age_keyring_arm(&mut h, prompt.id, had);
+            open(&mut h);
+            h.dispatch();
+            h.roundtrip(&mut gcr);
+            assert_eq!(gcr.side.keyboard_focus, None, "{what} takes the keyboard");
+            tap(&mut h, InputSource::Physical, KEY_ESC);
+            h.state.send_paste();
+            h.roundtrip(&mut gcr);
+            assert!(gcr.side.keyboard_focus.is_some(), "{what}: the prompt has it back");
+            assert_eq!(!gcr.side.keys.is_empty(), pastes, "{what}");
+            assert_eq!(gcr.side.keyboard_kept, told, "{what}");
+        }
+        let mut h = Harness::new();
+        let ((mut p, _), _app) = prompt_and_window(&mut h);
+        let _manager = p.bind_window();
+        emoji(&mut h);
+        h.dispatch();
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keyboard_focus, None, "the picker takes the keyboard");
+        tap(&mut h, InputSource::Physical, KEY_ESC);
+        h.dispatch();
+        h.roundtrip(&mut p);
+        assert!(p.side.keyboard_focus.is_some(), "the prompt has it back");
+        assert_eq!(p.side.keyboard_kept, 0, "a permission prompt always waits again");
     }
 
     #[test]

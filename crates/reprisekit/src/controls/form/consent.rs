@@ -35,6 +35,8 @@ pub struct Arm {
     built: Option<Instant>,
     /// See [`Arm::clicked_in`].
     clicked: bool,
+    /// Whether the wait was over when the window last lost the keyboard.
+    passed: bool,
 }
 
 impl Arm {
@@ -55,6 +57,19 @@ impl Arm {
         self.held.clear();
         self.ready = false;
         self.clicked = false;
+    }
+
+    /// The window lost the keyboard.
+    pub fn left(&mut self, now: Instant) {
+        self.passed = self.open(now);
+    }
+
+    /// The keyboard that just came back was only away to a picker, whose pick comes next: a wait
+    /// that was over before stays over.
+    pub fn kept(&mut self, now: Instant) {
+        if self.passed {
+            self.since = now.checked_sub(ARM);
+        }
     }
 
     /// The keyboard came with a click on the window: on an [`Arm::prompt`] up for [`ARM`], that

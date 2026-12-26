@@ -154,10 +154,17 @@ impl State {
         if closes && !was_closing && keyboard.current_focus().is_some() {
             self.handle.insert_idle(crate::xwayland::menus::dismiss);
         }
+        let picker = self.panels.clipview.is_some() || self.panels.emojiview.is_some();
+        if withhold && !picker {
+            self.panels.over = None;
+        }
         if withhold != keyboard.is_withheld() {
             self.flush_motion();
             let serial = SERIAL_COUNTER.next_serial();
             if withhold {
+                if picker {
+                    self.panels.over = self.picker_took_keyboard();
+                }
                 // Smithay deactivates the input method on the leave, as on any.
                 if keyboard.current_focus().is_some() {
                     self.ime.vk.im_deactivated();
@@ -166,6 +173,9 @@ impl State {
             } else {
                 // The enter reaches `focus_changed`, as any enter does.
                 keyboard.restore(self, serial);
+                if let Some(w) = self.panels.over.take() {
+                    self.picker_gave_back(w);
+                }
             }
         }
         // After the withhold, so the keyboard going back to the popup's parent only records it.
