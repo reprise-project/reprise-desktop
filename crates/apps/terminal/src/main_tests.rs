@@ -2489,6 +2489,36 @@ fn the_right_click_menu_off_a_link_copies_pastes_and_selects_all() {
 }
 
 #[test]
+fn the_key_that_a_right_click_row_shows_runs_the_row() {
+    let mut ctx = test_ctx();
+    for row in 0..5 {
+        let mut ran = |by_key: bool| {
+            let mut t = printed("one two", &mut ctx);
+            t.event(MAIN, key(0x41, true, true), &mut ctx);
+            t.event(MAIN, key(keysym::F10, false, true), &mut ctx);
+            let press = if by_key {
+                let mut tree = Tree::window("Terminal", ctx.size);
+                t.access(MAIN, &mut tree, &ctx);
+                let mut rows = tree.nodes().filter(|(_, n)| n.role() == Role::MenuItem);
+                let shown = rows.nth(row).and_then(|(_, n)| n.keyboard_shortcut());
+                let letter = shown.and_then(|k| k.strip_prefix("Ctrl+Shift+")?.chars().next());
+                t.event(MAIN, key(keysym::ESCAPE, false, false), &mut ctx);
+                key(letter.expect("a key on each row") as u32, true, true)
+            } else {
+                for _ in 0..row {
+                    t.event(MAIN, key(keysym::DOWN, false, false), &mut ctx);
+                }
+                key(keysym::RETURN, false, false)
+            };
+            let r = t.event(MAIN, press, &mut ctx);
+            let find = t.children(&ctx).iter().any(|c| c.id == FIND);
+            (r.copy, r.paste, r.copy_primary, find, t.w.tabs.list.len())
+        };
+        assert_eq!(ran(true), ran(false), "row {row}");
+    }
+}
+
+#[test]
 fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     let mut ctx = test_ctx();
     let mut t = linked(Settings::default(), "https://example.org/a", "here", &mut ctx);
