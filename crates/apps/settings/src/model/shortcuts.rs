@@ -1,5 +1,5 @@
 use super::Settings;
-use repriseconf::startmenu::{in_blocks, paired, tables, write_list};
+use repriseconf::startmenu::{paired, tables, write_list};
 use repriseconf::{Key, key as k};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::keycap::shown_chord;
@@ -235,9 +235,8 @@ pub(super) fn write_shortcuts(
     have: &[Shortcut],
 ) -> Result<(), String> {
     use repriseconf::keybind;
-    in_blocks(doc, &KEYBINDS)?;
-    let listed = doc.get(KEYBINDS.name).and_then(Item::as_array_of_tables);
-    let file: Vec<(Shortcut, bool)> = (listed.into_iter().flatten())
+    let listed = doc.get(KEYBINDS.name).and_then(|l| l.clone().into_array_of_tables().ok());
+    let file: Vec<(Shortcut, bool)> = (listed.iter().flatten())
         .filter_map(|t| Some((read_shortcut(t)?, has_comment(t))))
         .collect();
     let rows: Vec<Shortcut> = file.iter().map(|(r, _)| r.clone()).collect();

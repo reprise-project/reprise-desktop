@@ -8,8 +8,9 @@ reprisebus::test_session!();
 reprisekit::strings!("repriseconf");
 
 use reprisekit::tr;
+pub use rewrite::change;
 use std::path::{Path, PathBuf};
-use toml_edit::{Decor, DocumentMut, Item, TableLike, Value};
+use toml_edit::{Document, DocumentMut, Item, TableLike, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -253,23 +254,21 @@ fn save_key(table: &'static str, name: &'static str, value: Option<Value>) -> Re
     edit_config(&config_path(), |text| with_key(text, table, name, value)).map(drop)
 }
 
-/// `text` with `[table] name` set to `value`, or removed for None along with a table left empty.
+/// `text` with `[table] name` set to `value`, or removed for None.
 fn with_key(
     text: &str,
     table: &'static str,
     name: &'static str,
     value: Option<Value>,
 ) -> Result<String, String> {
-    let mut doc = parse(text)?;
     let k = key(table, name);
-    match value {
-        Some(v) => set(&mut doc, &k, v)?,
+    change(text, |doc| match value {
+        Some(v) => set(doc, &k, v),
         None => {
-            remove(&mut doc, &k);
-            remove_table_if_empty(&mut doc, k.table);
+            remove(doc, &k);
+            Ok(())
         }
-    }
-    Ok(doc.to_string())
+    })
 }
 
 pub type ConfigWatch = reprisefs::folderwatch::Watch;
@@ -355,7 +354,12 @@ pub fn edit_config(
 
 /// config.toml's `text`. Err, worded for an error box, names the line of the first mistake.
 pub fn parse(text: &str) -> Result<DocumentMut, String> {
-    text.parse::<DocumentMut>().map_err(|e| {
+    spanned(text).map(Document::into_mut)
+}
+
+/// [`parse`], each piece with its place in `text`.
+fn spanned(text: &str) -> Result<Document<&str>, String> {
+    Document::parse(text).map_err(|e| {
         let before = e.span().and_then(|at| text.get(..at.start)).unwrap_or_default();
         let line = before.matches('\n').count() + 1;
         let what = e.message().lines().next().unwrap_or_default().trim_end_matches('.');
@@ -374,10 +378,6 @@ pub fn edit_or_reset<E>(
 
 pub fn get<'a>(doc: &'a DocumentMut, key: &Key) -> Option<&'a Item> {
     table_of(doc, key.table)?.get(key.name)
-}
-
-fn prefix_of(d: &Decor) -> String {
-    d.prefix().and_then(|s| s.as_str()).unwrap_or_default().to_string()
 }
 
 fn segments(path: &str) -> impl Iterator<Item = &str> {
@@ -400,225 +400,27 @@ fn table_of_mut<'a>(doc: &'a mut DocumentMut, path: &str) -> Option<&'a mut dyn 
     Some(t)
 }
 
-fn split_last(path: &str) -> Option<(&str, &str)> {
-    let last = segments(path).last()?;
-    let parent = &path[..path.len() - last.len()];
-    Some((parent.trim_end_matches('.'), last))
-}
-
-/// Remove `key`, handing the comments above it to whatever comes next (they are as often about the
-/// next key). The file stays byte-identical but for the removed line.
 pub fn remove(doc: &mut DocumentMut, key: &Key) {
-    let Some(table) = table_of(doc, key.table) else {
-        return;
-    };
-    if table.get(key.name).is_none() {
-        return;
-    }
-    let prefix = entry_prefix(table, key.name);
-    let top_table = key.table.is_empty() && table.get(key.name).is_some_and(|i| !i.is_value());
-    let next = table.iter().map(|(n, _)| n.to_string()).skip_while(|n| n != key.name).nth(1);
     if let Some(t) = table_of_mut(doc, key.table) {
         t.remove(key.name);
     }
-    if !prefix.contains('#') {
-        return;
-    }
-    if let Some(next) = next {
-        let (parent, next) = printed(doc, key.table.to_string(), next);
-        if let Some(t) = table_of_mut(doc, &parent) {
-            prepend_entry_prefix(t, &next, &prefix);
-        }
-        return;
-    }
-    // Under the last top-level table comes the file's end, not the first table.
-    match top_table {
-        true => carry_to_end(doc, &prefix),
-        false => carry_past_table(doc, key.table, &prefix),
-    }
 }
 
-fn entry_prefix(t: &dyn TableLike, name: &str) -> String {
-    match t.get(name) {
-        Some(Item::Table(tb)) => prefix_of(tb.decor()),
-        Some(Item::ArrayOfTables(a)) => {
-            a.get(0).map(|tb| prefix_of(tb.decor())).unwrap_or_default()
-        }
-        _ => t.key(name).map(|k| prefix_of(k.leaf_decor())).unwrap_or_default(),
-    }
-}
-
-fn prepend_entry_prefix(t: &mut dyn TableLike, name: &str, prefix: &str) {
-    match t.get_mut(name) {
-        Some(Item::Table(tb)) => prepend(tb.decor_mut(), prefix),
-        Some(Item::ArrayOfTables(a)) => {
-            if let Some(tb) = a.get_mut(0) {
-                prepend(tb.decor_mut(), prefix);
-            }
-        }
-        _ => {
-            if let Some(mut k) = t.key_mut(name) {
-                prepend(k.leaf_decor_mut(), prefix);
-            }
-        }
-    }
-}
-
-fn prepend(d: &mut Decor, prefix: &str) {
-    let old = prefix_of(d);
-    let old = if prefix.ends_with("\n\n") { old.trim_start_matches('\n') } else { &old };
-    d.set_prefix(format!("{prefix}{old}"));
-}
-
-fn carry_past_table(doc: &mut DocumentMut, table: &str, prefix: &str) {
-    match after_table(doc, table) {
-        Some((parent, next)) => {
-            if let Some(pt) = table_of_mut(doc, &parent) {
-                prepend_entry_prefix(pt, &next, prefix);
-            }
-        }
-        None => carry_to_end(doc, prefix),
-    }
-}
-
-fn carry_to_end(doc: &mut DocumentMut, prefix: &str) {
-    let old = doc.trailing().as_str().unwrap_or_default().to_string();
-    // A blank line kept above a header has nothing to part at the end of the file.
-    let prefix = match prefix.strip_suffix('\n') {
-        Some(p) if old.is_empty() && p.ends_with('\n') => p,
-        _ => prefix,
-    };
-    doc.set_trailing(format!("{prefix}{old}"));
-}
-
-/// The entry `name` of the table `parent`, or the first one under it when it is a table that only
-/// `[idle.battery]` makes: nothing prints the prefix of an `[idle]` the file does not have.
-fn printed(doc: &DocumentMut, mut parent: String, mut name: String) -> (String, String) {
-    while let Some(Item::Table(t)) = table_of(doc, &parent).and_then(|t| t.get(&name))
-        && t.is_implicit()
-        && t.get_values().is_empty()
-        && let Some((first, _)) = t.iter().find(|(_, i)| !i.is_none())
-    {
-        let first = first.to_string();
-        parent = if parent.is_empty() { name } else { format!("{parent}.{name}") };
-        name = first;
-    }
-    (parent, name)
-}
-
-/// The entry whose prefix holds the text below `table`'s last entry, as `(parent, name)`; None
-/// for the document's trailing text.
-fn after_table(doc: &DocumentMut, table: &str) -> Option<(String, String)> {
-    let (parent, name) = split_last(table).unwrap_or(("", ""));
-    let names: Vec<String> = table_of(doc, parent)
-        .map(|t| t.iter().map(|(n, _)| n.to_string()).collect())
-        .unwrap_or_default();
-    let next = if name.is_empty() {
-        names
-            .iter()
-            .find(|n| {
-                doc.get(n.as_str())
-                    .map(|i| i.is_table_like() || i.is_array_of_tables())
-                    .unwrap_or(false)
-            })
-            .cloned()
-    } else {
-        names.iter().position(|n| n == name).and_then(|i| names.get(i + 1)).cloned()
-    };
-    match next {
-        Some(next) => Some(printed(doc, parent.to_string(), next)),
-        None if name.is_empty() || parent.is_empty() => None,
-        None => after_table(doc, parent),
-    }
-}
-
-/// Remove the table at `path` (dotted for a nested one) when it holds no entry and no comment
-/// sits on its header line or under it. A comment above it moves on, as [`remove`] moves it.
-pub fn remove_table_if_empty(doc: &mut DocumentMut, path: &'static str) {
-    let Some((parent, name)) = split_last(path) else {
-        return;
-    };
-    let Some(table) = table_of(doc, parent).and_then(|t| t.get(name)) else {
-        return;
-    };
-    if !table.as_table_like().is_some_and(|t| t.is_empty()) {
-        return;
-    }
-    let on_header = (table.as_table())
-        .and_then(|t| t.decor().suffix())
-        .and_then(|r| r.as_str())
-        .is_some_and(|s| s.contains('#'));
-    let below = match after_table(doc, path) {
-        Some((p, next)) => table_of(doc, &p).map(|t| entry_prefix(t, &next)),
-        None => doc.trailing().as_str().map(str::to_string),
-    };
-    if !on_header && !below.is_some_and(|text| text.contains('#')) {
-        remove(doc, &key(parent, name));
-    }
-}
-
-/// Set `key` to `value`, creating tables on the way; an existing key keeps its decor. `Err` when a
-/// scalar sits where a table is wanted or the reverse; the user wrote that, so it stays.
+/// Set `key` to `value`, creating tables on the way. `Err` when a scalar sits where a table is
+/// wanted or the reverse; the user wrote that, so it stays.
 pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), String> {
     let segs: Vec<&str> = segments(key.table).collect();
-    let mut made = false;
     let mut t: &mut dyn TableLike = doc.as_table_mut();
     for (i, seg) in segs.iter().enumerate() {
-        match t.get(seg) {
-            None => {
-                let mut table = toml_edit::Table::new();
-                table.set_implicit(i + 1 < segs.len());
-                t.insert(seg, Item::Table(table));
-                made |= i + 1 == segs.len();
-            }
-            Some(item) if !item.is_table_like() => {
-                let key = segs[..=i].join(".");
-                return Err(tr!("config-no-table", key = key));
-            }
-            Some(_) => {}
-        }
-        t = t
-            .get_mut(seg)
-            .and_then(Item::as_table_like_mut)
-            .expect("just checked or inserted a table");
+        let no_table = || tr!("config-no-table", key = segs[..=i].join("."));
+        t = reprisefs::configfile::table_in(t, seg).ok_or_else(no_table)?;
     }
-    match t.get_mut(key.name) {
-        Some(Item::Value(old)) => {
-            let decor = old.decor().clone();
-            *old = value;
-            *old.decor_mut() = decor;
-        }
-        Some(_) => {
-            let key = format!("{}.{}", key.table, key.name);
-            return Err(tr!("config-no-value", key = key));
-        }
-        None => {
-            t.insert(key.name, Item::Value(value));
-        }
+    if t.get(key.name).is_some_and(|old| !old.is_value()) {
+        let key = format!("{}.{}", key.table, key.name);
+        return Err(tr!("config-no-value", key = key));
     }
-    if made {
-        lift_trailing(doc, key.table);
-    }
+    t.insert(key.name, Item::Value(value));
     Ok(())
-}
-
-/// A table [`set`] made renders at the end, under the text that ended the file: that text goes
-/// above its header instead, so comments that closed the file never read as the new table's.
-fn lift_trailing(doc: &mut DocumentMut, path: &str) {
-    let trailing = doc.trailing().as_str().unwrap_or_default().to_string();
-    if trailing.trim().is_empty() {
-        return;
-    }
-    let Some((parent, name)) = split_last(path) else {
-        return;
-    };
-    let Some(Item::Table(tb)) = table_of_mut(doc, parent).and_then(|t| t.get_mut(name)) else {
-        return;
-    };
-    let gap = tb.decor().prefix().and_then(|p| p.as_str()).unwrap_or("\n");
-    let prefix = format!("{trailing}{gap}");
-    tb.decor_mut().set_prefix(prefix);
-    doc.set_trailing("");
 }
 
 pub mod appforget;
@@ -633,6 +435,7 @@ pub mod pages;
 pub mod projection;
 pub mod recording;
 pub mod remote;
+mod rewrite;
 pub mod search;
 pub mod startmenu;
 pub mod statefile;
@@ -1070,139 +873,5 @@ x = 1
 x = 1
 "
         );
-    }
-
-    #[test]
-    fn set_creates_a_nested_table_with_its_own_header() {
-        let mut d = doc("");
-        set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900)).unwrap();
-        assert_eq!(d.to_string(), "[idle.battery]\nsuspend_after = 900\n");
-    }
-
-    #[test]
-    fn set_leaves_an_existing_parent_alone() {
-        let mut d = doc("[idle]\nlock_after = 1\n");
-        set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900)).unwrap();
-        assert_eq!(
-            d.to_string(),
-            "[idle]\nlock_after = 1\n\n[idle.battery]\nsuspend_after = 900\n"
-        );
-        assert_eq!(
-            get(&d, &key("idle.battery", "suspend_after")).and_then(Item::as_integer),
-            Some(900)
-        );
-    }
-
-    /// Comments parked above `[[keybinds]]` are about `[[outputs]]`, so removing the array carries
-    /// them to the next table.
-    #[test]
-    fn remove_of_an_array_of_tables_carries_its_comments_on() {
-        let text = "\
-terminal = \"foot\"
-
-# [[outputs]]                # per-output settings
-# name = \"DP-1\"
-
-[[keybinds]]
-keys = \"Super+t\"
-action = \"terminal\"
-
-[[outputs]]
-name = \"Virtual-1\"
-";
-        let mut d = doc(text);
-        remove(&mut d, &key("", "keybinds"));
-        assert_eq!(
-            d.to_string(),
-            "\
-terminal = \"foot\"
-
-# [[outputs]]                # per-output settings
-# name = \"DP-1\"
-
-[[outputs]]
-name = \"Virtual-1\"
-"
-        );
-    }
-
-    #[test]
-    fn remove_carries_a_comment_past_the_end_of_its_table() {
-        let battery = "\n[idle.battery]\nlock_after = 60\n";
-        for (text, key, left) in [
-            (
-                "# about power\n[idle]\nlock_after = 1\n\n[power]\nstandby = \"x\"\n",
-                key("", "idle"),
-                "# about power\n\n[power]\nstandby = \"x\"\n",
-            ),
-            (
-                &format!("[power]\n# why\nlid_close = \"nothing\"\n{battery}"),
-                key("power", "lid_close"),
-                &format!("[power]\n# why\n{battery}"),
-            ),
-            (
-                &format!("# why\n[power]\nlid_close = \"nothing\"\n{battery}"),
-                key("", "power"),
-                &format!("# why\n{battery}"),
-            ),
-        ] {
-            let mut d = doc(text);
-            remove(&mut d, &key);
-            assert_eq!(d.to_string(), left);
-        }
-    }
-
-    #[test]
-    fn remove_from_a_nested_table_keeps_the_rest() {
-        let mut d =
-            doc("[idle]\nlock_after = 1\n\n[idle.battery]\n# a note\nsuspend_after = 900\n");
-        remove(&mut d, &key("idle.battery", "suspend_after"));
-        assert!(get(&d, &key("idle.battery", "suspend_after")).is_none());
-        assert_eq!(get(&d, &key("idle", "lock_after")).and_then(Item::as_integer), Some(1));
-        assert!(d.to_string().contains("# a note"), "{}", d);
-    }
-
-    #[test]
-    fn an_empty_table_goes_only_when_no_comment_is_on_or_under_its_header() {
-        let emptied = |text: &str, path: &'static str| {
-            let mut d = doc(text);
-            remove_table_if_empty(&mut d, path);
-            d.to_string()
-        };
-        assert_eq!(emptied("[a]\n\n[b]\nx = 1\n", "a"), "\n[b]\nx = 1\n");
-        assert_eq!(emptied("[a]\nx = 1\n[b]\n", "b"), "[a]\nx = 1\n");
-        assert_eq!(emptied("[a]\ny = 1\n[a.b]\n", "a.b"), "[a]\ny = 1\n");
-        for kept in [
-            "[a] # about a\n\n[b]\nx = 1\n",
-            "[a]\n# x = 2\n\n[b]\nx = 1\n",
-            "[b]\nx = 1\n[a]\n# x = 2\n",
-        ] {
-            assert_eq!(emptied(kept, "a"), kept);
-        }
-        assert_eq!(
-            emptied("# about a\n[a]\n\n[b]\nx = 1\n", "a"),
-            "# about a\n\n[b]\nx = 1\n",
-            "a comment above the header moves on"
-        );
-        let full = "[a]\nx = 1\n";
-        assert_eq!(emptied(full, "a"), full, "a table with a key stays");
-    }
-
-    #[test]
-    fn a_table_set_makes_goes_under_the_comments_that_end_the_file_and_leaves_with_them() {
-        let text = "[a]\nx = 1\n\n# the end\n";
-        let mut d = doc(text);
-        set(&mut d, &key("b", "y"), Value::from(2)).unwrap();
-        assert_eq!(d.to_string(), "[a]\nx = 1\n\n# the end\n\n[b]\ny = 2\n");
-        remove(&mut d, &key("b", "y"));
-        remove_table_if_empty(&mut d, "b");
-        assert_eq!(d.to_string(), text, "emptied, the table goes with no header left");
-    }
-
-    #[test]
-    fn remove_carries_a_comment_to_the_next_key() {
-        let mut d = doc("# about b\na = 1\nb = 2\n");
-        remove(&mut d, &key("", "a"));
-        assert_eq!(d.to_string(), "# about b\nb = 2\n");
     }
 }

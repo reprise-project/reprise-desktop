@@ -122,10 +122,8 @@ mod tests {
     use super::*;
 
     fn saved(text: &str, want: &[Rule]) -> String {
-        let mut doc: DocumentMut = text.parse().unwrap();
-        let have = read(&doc);
-        write(&mut doc, want, &have, &have).unwrap();
-        doc.to_string()
+        let have = read(&text.parse().unwrap());
+        repriseconf::change(text, |doc| write(doc, want, &have, &have)).unwrap()
     }
 
     fn rule(app_id: &str) -> Rule {
@@ -281,7 +279,7 @@ restore = false   # keep
     }
 
     #[test]
-    fn an_inline_list_is_written_in_block_form_under_its_comment() {
+    fn an_inline_list_stays_inline() {
         let text = "\
 # my rules
 window_rules = [{ app_id = \"foot\", desktop = 3 }, { app_id = \"kitty\" }]
@@ -289,19 +287,7 @@ window_rules = [{ app_id = \"foot\", desktop = 3 }, { app_id = \"kitty\" }]
         let mut rules = read(&text.parse().unwrap());
         rules[1].sticky = Some(true);
         let out = saved(text, &rules);
-        assert_eq!(
-            out,
-            "\
-# my rules
-[[window_rules]]
-app_id = \"foot\"
-desktop = 3
-
-[[window_rules]]
-app_id = \"kitty\"
-sticky = true
-"
-        );
+        assert_eq!(out, text.replace("\"kitty\" }", "\"kitty\", sticky = true }"));
         repriseconf::config::Config::parse(&out).expect("the compositor reads it");
     }
 

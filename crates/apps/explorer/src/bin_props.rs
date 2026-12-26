@@ -208,11 +208,7 @@ impl Explorer {
         let policy = settings.clone();
         let turn = self.bin_saves.next();
         let action = Action::changes(title()).of(sheet);
-        let edit = move |text: &str| {
-            let mut doc = repriseconf::parse(text)?;
-            bincap::write(&policy, &mut doc)?;
-            Ok(doc.to_string())
-        };
+        let edit = move |text: &str| repriseconf::change(text, |doc| bincap::write(&policy, doc));
         let reply = self.save_config(turn, path, action, edit, ctx);
         closed.and(reply).and(Reply::redraw_all())
     }
@@ -414,12 +410,12 @@ mod tests {
         let writing = crate::tests::Held::reads(&mut ex);
         ex.save_bin_settings(&applied, false, &mut ctx);
         ex.held = None;
-        ex.save_bin_settings(&Policy::default(), true, &mut ctx);
+        let ok = Policy { confirm: false, ..Policy::default() };
+        ex.save_bin_settings(&ok, true, &mut ctx);
         drop(writing);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("OK wrote");
-        let written = bincap::parse(&text).unwrap();
-        assert!(!written.global.remove_immediately, "{text}");
+        assert_eq!(bincap::parse(&text), Ok(ok), "{text}");
         assert!(ex.dialog().is_none());
     }
 

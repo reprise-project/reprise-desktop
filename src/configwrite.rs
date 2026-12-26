@@ -9,13 +9,11 @@ use reprisexdg::worker::Queue;
 use smithay::reexports::calloop::channel::Sender;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
-use toml_edit::{Array, Item, Value, value};
+use toml_edit::{Array, Item, Value};
 
 /// Err when `text` is not TOML or `table` is not a table.
 pub fn set_value(text: &str, key: repriseconf::Key, v: Value) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    repriseconf::set(&mut doc, &key, v)?;
-    Ok(doc.to_string())
+    set_values(text, &[(key, Some(v))])
 }
 
 #[cfg(test)]
@@ -70,14 +68,15 @@ pub fn set_values(
     text: &str,
     edits: &[(repriseconf::Key, Option<Value>)],
 ) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    for (key, v) in edits {
-        match v {
-            Some(v) => repriseconf::set(&mut doc, key, v.clone())?,
-            None => repriseconf::remove(&mut doc, key),
-        }
-    }
-    Ok(doc.to_string())
+    repriseconf::change(text, |doc| {
+        edits.iter().try_for_each(|(key, v)| match v {
+            Some(v) => repriseconf::set(doc, key, v.clone()),
+            None => {
+                repriseconf::remove(doc, key);
+                Ok(())
+            }
+        })
+    })
 }
 
 /// One write, so the config watch reads every key changed together.
@@ -110,18 +109,10 @@ pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
     save(path, format!("taskbar.icons_off = {off:?}"), move |text| set_icons_off(text, &off));
 }
 
-/// Placed before the first table. Err when `text` is not TOML.
+/// Err when `text` is not TOML.
 pub fn set_system_icons(text: &str, icons: &[String]) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    let mut new = value(icons.iter().map(String::as_str).collect::<Array>());
-    // Keep the old value's spacing and trailing comment.
-    if let (Some(old), Some(v)) =
-        (doc.get("system_icons").and_then(|i| i.as_value()), new.as_value_mut())
-    {
-        *v.decor_mut() = old.decor().clone();
-    }
-    doc["system_icons"] = new;
-    Ok(doc.to_string())
+    let icons = icons.iter().map(String::as_str).collect::<Array>();
+    set_value(text, repriseconf::key("", "system_icons"), Value::Array(icons))
 }
 
 pub fn save_system_icons(path: &Path, icons: Vec<String>) {
@@ -136,11 +127,10 @@ pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
 
 /// Only when `text` has no `[recycle_bin]` yet.
 pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    if !doc.contains_key("recycle_bin") {
-        reprisefs::bincap::write(policy, &mut doc)?;
-    }
-    Ok(doc.to_string())
+    repriseconf::change(text, |doc| match doc.contains_key("recycle_bin") {
+        true => Ok(()),
+        false => reprisefs::bincap::write(policy, doc),
+    })
 }
 
 /// An older session's setting moves out of the state file.
@@ -155,20 +145,10 @@ pub fn set_open_here(
     app_id: &str,
     rule: Option<&crate::windowrules::WindowRule>,
 ) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
     let key = repriseconf::key("", "window_rules");
-    repriseconf::startmenu::in_blocks(&mut doc, &key)?;
-    let listed = doc.get(key.name).is_some_and(Item::is_array_of_tables);
-    if !listed && rule.is_none() {
-        return Ok(text.to_string());
-    }
-    repriseconf::startmenu::remove_entries(&mut doc, &key, |_, t| {
-        t.get("from_menu").and_then(Item::as_bool) == Some(true)
-            && t.get("app_id").and_then(Item::as_str) == Some(app_id)
-    });
-    if let Some(r) = rule.cloned() {
-        let pair = |(a, b): (i32, i32)| [i64::from(a), i64::from(b)];
-        let rule = repriseconf::config::file::FileWindowRule {
+    let pair = |(a, b): (i32, i32)| [i64::from(a), i64::from(b)];
+    let rule = rule.cloned().map(|r| {
+        repriseconf::config::file::FileWindowRule {
             app_id: r.app_id,
             size: r.size.map(pair),
             position: r.position.map(pair),
@@ -178,10 +158,18 @@ pub fn set_open_here(
             sticky: r.sticky,
             from_menu: true,
             ..Default::default()
-        };
-        repriseconf::startmenu::push(&mut doc, &key, rule.table());
-    }
-    Ok(doc.to_string())
+        }
+        .table()
+    });
+    repriseconf::change(text, |doc| {
+        repriseconf::startmenu::check_list(doc, &key)?;
+        repriseconf::startmenu::remove_entries(doc, &key, |t| {
+            t.get("from_menu").and_then(Item::as_bool) == Some(true)
+                && t.get("app_id").and_then(Item::as_str) == Some(app_id)
+        });
+        rule.into_iter().for_each(|rule| repriseconf::startmenu::push(doc, &key, rule));
+        Ok(())
+    })
 }
 
 /// Always Open Here ticked (`Some`) or unticked.
@@ -374,10 +362,9 @@ mod tests {
         assert_eq!(Config::parse(&out).unwrap().window_rules.len(), 2, "{out}");
         let empty = "# mine\nwindow_rules = [\n  # { app_id = \"foot\" },\n]\n";
         let out = set_open_here(empty, "foot", Some(&mine(10, false))).unwrap();
-        let head = "# mine\n# { app_id = \"foot\" },\n[[window_rules]]\napp_id = \"foot\"\n";
-        assert!(out.starts_with(head), "{out}");
-        let off = set_open_here(&out, "foot", None).unwrap();
-        assert_eq!(off, "# mine\n# { app_id = \"foot\" },\n");
+        let head = empty.trim_end_matches("]\n");
+        assert!(out.starts_with(&format!("{head}  {{ app_id = \"foot\", ")), "{out}");
+        assert_eq!(set_open_here(&out, "foot", None).unwrap(), empty);
     }
 
     #[test]

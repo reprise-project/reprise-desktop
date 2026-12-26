@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use toml_edit::{DocumentMut, Item, Table, TableLike};
+use toml_edit::{DocumentMut, Item};
 
 pub fn display_to_config(config: &str, state: &str) -> Result<Option<(String, String)>, String> {
     let mut st: DocumentMut =
@@ -11,33 +11,26 @@ pub fn display_to_config(config: &str, state: &str) -> Result<Option<(String, St
     let Some(Item::Table(display)) = st.remove("display") else {
         return Ok(None);
     };
-    let mut cfg: DocumentMut = config.parse().map_err(|e| format!("config: {e}"))?;
-    let moves: [(&str, Option<&str>, &str); 5] = [
-        ("wallpaper", Some("wallpaper"), "image"),
-        ("wallpaper_position", Some("wallpaper"), "position"),
-        ("background", Some("colors"), "background"),
-        ("color_scheme", Some("appearance"), "color_scheme"),
-        ("system_icons", None, "system_icons"),
+    let moves: [(&str, &str, &str); 5] = [
+        ("wallpaper", "wallpaper", "image"),
+        ("wallpaper_position", "wallpaper", "position"),
+        ("background", "colors", "background"),
+        ("color_scheme", "appearance", "color_scheme"),
+        ("system_icons", "", "system_icons"),
     ];
-    for (from, table, key) in moves {
-        let Some(v) = display.get(from).and_then(Item::as_value) else {
-            continue;
-        };
-        if from == "color_scheme" && v.as_str() == Some("Glass") {
-            continue;
-        }
-        let at: &mut dyn TableLike = match table {
-            None => cfg.as_table_mut(),
-            Some(name) => {
-                let t = cfg.entry(name).or_insert_with(|| Item::Table(Table::new()));
-                t.as_table_like_mut().ok_or_else(|| format!("config: {name} is not a table"))?
+    let config = repriseconf::change(config, |doc| {
+        for (from, table, name) in moves {
+            let Some(v) = display.get(from).and_then(Item::as_value) else {
+                continue;
+            };
+            if from == "color_scheme" && v.as_str() == Some("Glass") {
+                continue;
             }
-        };
-        let mut v = v.clone();
-        v.decor_mut().clear();
-        at.insert(key, Item::Value(v));
-    }
-    Ok(Some((cfg.to_string(), st.to_string())))
+            repriseconf::set(doc, &repriseconf::key(table, name), v.clone())?;
+        }
+        Ok(())
+    })?;
+    Ok(Some((config, st.to_string())))
 }
 
 pub fn run(config_path: &Path, state_path: &Path) {

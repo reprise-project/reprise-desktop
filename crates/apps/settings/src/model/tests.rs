@@ -747,12 +747,13 @@ fn a_list_written_on_one_line_is_changed_and_what_is_no_list_is_refused() {
             moved(&mut want);
             assert!(save(&text, &want, &base).unwrap_err().starts_with(name), "{text}");
         }
+        let head = format!("{name} = [\n  # old\n  ");
         let text = format!("{name} = [\n  # old\n] # mine\n");
         let base = load(&text);
         let mut want = base.clone();
         moved(&mut want);
         let out = save(&text, &want, &base).unwrap();
-        assert!(out.starts_with(&format!("# mine\n# old\n[[{name}]]\n")), "{out}");
+        assert!(out.starts_with(&head) && out.contains(" },\n] # mine\n"), "{out}");
     }
 }
 

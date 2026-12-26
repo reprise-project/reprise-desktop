@@ -1,6 +1,7 @@
 //! `[recycle_bin]` in `config.toml`: per-drive trash or remove-immediately, and the size cap.
 
 use crate::bindir::BinDir;
+use crate::configfile::table_in;
 use crate::ops::{refuse_holding_mount, refuse_mount_point};
 use reprisebus::mutex::lock;
 pub use reprisekit::controls::binsheet::{MAX_DAYS, Policy, Rule};
@@ -10,7 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use toml_edit::{DocumentMut, Item, Table, TableLike, value};
+use toml_edit::{DocumentMut, Item, TableLike, Value, value};
 
 pub const HOME: &str = "home";
 
@@ -60,8 +61,7 @@ pub fn parse(text: &str) -> Result<Policy, String> {
     let t = table("recycle_bin", t)?;
     p.confirm = typed(t, "confirm", Item::as_bool)?.unwrap_or(p.confirm);
     p.independent = typed(t, "independent", Item::as_bool)?.unwrap_or(p.independent);
-    p.older_than_days = typed(t, "older_than_days", Item::as_integer)?
-        .map_or(0, |v| v.clamp(0, MAX_DAYS.into()) as u16);
+    p.older_than_days = typed(t, "older_than_days", days)?.unwrap_or(0) as u16;
     p.global = rule_in(t, p.global)?;
     if let Some(drives) = t.get("drives") {
         for (key, d) in table("drives", drives)?.iter() {
@@ -74,32 +74,54 @@ pub fn parse(text: &str) -> Result<Policy, String> {
 
 /// Into config.toml. Err, worded for an error box, when `recycle_bin` is no table there.
 pub fn write(policy: &Policy, doc: &mut DocumentMut) -> Result<(), String> {
-    let t = doc
-        .entry("recycle_bin")
-        .or_insert_with(toml_edit::table)
-        .as_table_mut()
-        .ok_or_else(|| bad_value("recycle_bin"))?;
-    let set_rule = |t: &mut Table, r: Rule| {
-        t["remove_immediately"] = value(r.remove_immediately);
-        t["max_percent"] = value(i64::from(r.max_percent));
-    };
-    t["confirm"] = value(policy.confirm);
-    t["independent"] = value(policy.independent);
-    t["older_than_days"] = value(i64::from(policy.older_than_days));
-    set_rule(t, policy.global);
+    let t = table_in(doc.as_table_mut(), "recycle_bin").ok_or_else(|| bad_value("recycle_bin"))?;
+    let d = Policy::default();
+    put(t, "confirm", policy.confirm, Item::as_bool, Some(d.confirm));
+    put(t, "independent", policy.independent, Item::as_bool, Some(d.independent));
+    put(t, "older_than_days", policy.older_than_days.into(), days, Some(d.older_than_days.into()));
+    put_rule(t, policy.global, Some(d.global));
     if policy.drives.is_empty() {
         t.remove("drives");
-    } else {
-        let mut drives = Table::new();
-        drives.set_implicit(true);
-        for (key, r) in &policy.drives {
-            let mut d = Table::new();
-            set_rule(&mut d, *r);
-            drives.insert(key, Item::Table(d));
-        }
-        t.insert("drives", Item::Table(drives));
+        return Ok(());
+    }
+    let drives = table_in(t, "drives").ok_or_else(|| bad_value("drives"))?;
+    let listed: Vec<String> = drives.iter().map(|(key, _)| key.to_string()).collect();
+    for key in listed.iter().filter(|k| !policy.drives.contains_key(*k)) {
+        drives.remove(key);
+    }
+    for (key, r) in &policy.drives {
+        let other = drives.contains_key(key).then_some(policy.global);
+        put_rule(table_in(drives, key).ok_or_else(|| bad_value(key))?, *r, other);
     }
     Ok(())
+}
+
+fn put_rule(t: &mut dyn TableLike, r: Rule, other: Option<Rule>) {
+    let other_removes = other.map(|o| o.remove_immediately);
+    put(t, "remove_immediately", r.remove_immediately, Item::as_bool, other_removes);
+    put(t, "max_percent", r.max_percent.into(), percent, other.map(|o| o.max_percent.into()));
+}
+
+/// Leaves alone a key that `read` finds `v` in, and one that the file lacks and that is `other`
+/// without it.
+fn put<T: PartialEq + Into<Value>>(
+    t: &mut dyn TableLike,
+    key: &str,
+    v: T,
+    read: impl Fn(&Item) -> Option<T>,
+    other: Option<T>,
+) {
+    if t.get(key).map_or(other, read).as_ref() != Some(&v) {
+        t.insert(key, value(v));
+    }
+}
+
+fn days(item: &Item) -> Option<i64> {
+    Some(item.as_integer()?.clamp(0, MAX_DAYS.into()))
+}
+
+fn percent(item: &Item) -> Option<i64> {
+    Some(item.as_integer()?.clamp(0, 100))
 }
 
 /// Characters of a key a sentence shows. A drive's is a mount point or whatever the file says.
@@ -126,8 +148,7 @@ fn rule_in(t: &dyn TableLike, base: Rule) -> Result<Rule, String> {
     Ok(Rule {
         remove_immediately: typed(t, "remove_immediately", Item::as_bool)?
             .unwrap_or(base.remove_immediately),
-        max_percent: typed(t, "max_percent", Item::as_integer)?
-            .map_or(base.max_percent, |v| v.clamp(0, 100) as u8),
+        max_percent: typed(t, "max_percent", percent)?.map_or(base.max_percent, |v| v as u8),
     })
 }
 
@@ -863,6 +884,17 @@ mod tests {
         p.drives.clear();
         let out = written(&p, &out);
         assert!(!out.contains("drives"), "{out}");
+        assert_eq!(parse(&out), Ok(p));
+        let text = "[recycle_bin]\nmax_percent = 7\nconfirm = true\n\n[recycle_bin.drives.home]\nmax_percent = 9\n";
+        for text in [text, &text.replace("= 7", "= 150")] {
+            let p = Policy { confirm: false, ..parse(text).unwrap() };
+            assert_eq!(written(&p, text), text.replace("true", "false"), "only what changed");
+        }
+        let text = "recycle_bin = { confirm = true }\n";
+        let mut p = parse(text).unwrap();
+        p.drives.insert(HOME.into(), Rule::default());
+        let out = written(&p, text);
+        assert!(out.contains(", drives = { home = { "), "{out}");
         assert_eq!(parse(&out), Ok(p));
     }
 

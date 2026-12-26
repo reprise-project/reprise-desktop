@@ -6,6 +6,7 @@ use reprisebus::mutex::lock;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use toml_edit::{Item, Table, TableLike};
 
 /// The config file the compositor reads, set in every program it starts.
 pub const ENV: &str = "REPRISE_CONFIG";
@@ -29,6 +30,18 @@ fn path_from(env: Option<OsString>, config_home: PathBuf) -> PathBuf {
     env.map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| config_home.join("reprise").join("config.toml"))
+}
+
+/// The table `key` of `t`, made without a header of its own when there is none. None when `key` is
+/// something else.
+pub fn table_in<'a>(t: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn TableLike> {
+    if !t.contains_key(key) {
+        let mut made = Table::new();
+        made.set_implicit(true);
+        // `insert` and not `entry`, which puts a table with a header into an inline one.
+        t.insert(key, Item::Table(made));
+    }
+    t.get_mut(key)?.as_table_like_mut()
 }
 
 /// [`folderwatch::follow`] on the file, whose folder is made when it is missing.

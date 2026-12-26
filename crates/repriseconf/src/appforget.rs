@@ -9,9 +9,10 @@ const SANDBOXED: crate::Key = crate::key("portal", "shortcuts_sandboxed");
 /// with the same id, which `[portal] shortcuts_sandboxed` does not list, stay.
 pub fn forget_flatpak(app: &str) -> Result<(), String> {
     crate::edit_config(&crate::config_path(), |text| {
-        let mut doc = crate::parse(text)?;
-        forget_in(&mut doc, app);
-        Ok(doc.to_string())
+        crate::change(text, |doc| {
+            forget_in(doc, app);
+            Ok(())
+        })
     })
     .map(drop)
 }
@@ -27,7 +28,7 @@ fn forget_in(doc: &mut DocumentMut, app: &str) {
     if !listed.iter().any(|a| a == app) {
         return;
     }
-    crate::startmenu::remove_entries(doc, &SHORTCUTS, |_, t| {
+    crate::startmenu::remove_entries(doc, &SHORTCUTS, |t| {
         t.get("app").and_then(Item::as_str) == Some(app)
     });
     let left: Array = (listed.iter().filter(|a| *a != app)).map(String::as_str).collect();
@@ -49,9 +50,11 @@ mod tests {
         [[global_shortcuts]]\napp = \"org.example.Host\"\nid = \"pick\"\nkeys = \"Ctrl+H\"\n";
 
     fn without(app: &str, text: &str) -> String {
-        let mut doc: DocumentMut = text.parse().unwrap();
-        forget_in(&mut doc, app);
-        doc.to_string()
+        let forget = |doc: &mut DocumentMut| {
+            forget_in(doc, app);
+            Ok(())
+        };
+        crate::change(text, forget).unwrap()
     }
 
     #[test]

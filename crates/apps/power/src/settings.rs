@@ -198,10 +198,7 @@ fn settings(doc: &DocumentMut) -> Settings {
 /// have changed it. `Err` when `text` does not parse, rather than replace a
 /// file the user is editing.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    let mut doc = parse(text)?;
-    let (have, def) = (settings(&doc), Settings::default());
-    repriseconf::fields::save(&mut doc, &fields(), want, base, &have, &def)?;
-    Ok(doc.to_string())
+    repriseconf::fields::save_text(text, &fields(), want, base, &Settings::default())
 }
 
 #[cfg(test)]
