@@ -3,7 +3,7 @@
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
-use repriseapp::{BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
+use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
@@ -122,7 +122,7 @@ pub enum Outcome {
     StopHotspot(String),
     SavedKeys,
     Spawn(Vec<OsString>),
-    /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
+    /// Text typed into the address that names nothing.
     NotFound(String),
     Refresh,
     /// The folder opens the name's edit itself and never hands this to the host.
@@ -546,7 +546,7 @@ impl Folder {
                 Press::None => Outcome::None,
             };
         }
-        if pane_r.contains(x, y) {
+        if pane_r.contains(x, y) && button == BTN_LEFT {
             let lay = self.pane_layout(ctx);
             let hit = taskpane::hit(&lay, x, y);
             let ev = self.pane.click(hit, &lay);
@@ -652,6 +652,9 @@ impl Folder {
         }
         if self.part() != Part::List {
             return Outcome::None;
+        }
+        if k.sym == keysym::F5 {
+            return Outcome::Refresh;
         }
         if let Some(out) = self.pane_key(k, s, ctx) {
             return out;
@@ -1382,8 +1385,13 @@ mod tests {
             pane_r,
             &ctx.theme.look.controls_at_100(),
         );
+        let wireguard = lay.sections[TASKS].links[TASK_WIREGUARD].row;
+        for button in [BTN_RIGHT, BTN_MIDDLE] {
+            let at = one(wireguard.x + 2, wireguard.y + 2);
+            assert_eq!(f.press(at, button, &s, &ctx), Outcome::None);
+        }
         let mut click = |r: Rect| f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx);
-        assert_eq!(click(lay.sections[TASKS].links[TASK_WIREGUARD].row), Outcome::NewWireGuard);
+        assert_eq!(click(wireguard), Outcome::NewWireGuard);
         assert_eq!(click(lay.sections[TASKS].links[TASK_IMPORT].row), Outcome::Import);
         assert_eq!(
             click(lay.sections[TASKS].links[TASK_HOTSPOT].row),
@@ -1464,8 +1472,10 @@ mod tests {
         assert_eq!(press(&mut f, keysym::F6, false), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
         assert_eq!(press(&mut f, keysym::DELETE, false), Outcome::None);
+        assert_eq!(press(&mut f, keysym::F5, false), Outcome::Refresh);
         press(&mut f, keysym::F6, false);
         assert_eq!(f.pane.focus, None);
+        assert_eq!(press(&mut f, keysym::F5, false), Outcome::Refresh);
     }
 
     fn task_texts(f: &Folder) -> Vec<(String, bool)> {

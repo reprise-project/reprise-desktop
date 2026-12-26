@@ -60,7 +60,7 @@ pub enum Outcome {
     },
     BadName(String),
     Spawn(Vec<OsString>),
-    /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
+    /// Text typed into the address that names nothing.
     NotFound(String),
 }
 
