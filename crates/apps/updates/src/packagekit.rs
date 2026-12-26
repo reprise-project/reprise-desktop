@@ -205,72 +205,27 @@ async fn transaction_within(
     // Subscribed before the request goes out, so no signal of it is lost.
     let on = reprisebus::On::signal(tid.as_str(), "", "");
     let mut signals = reprisebus::signals(conn, NAME, &[on]).await;
+    let tx = zbus::Proxy::new(conn, NAME, tid.as_str(), TX_IFACE).await.map_err(failed)?;
     // Old daemons lack some hints; none is worth failing over.
-    if let Err(e) = conn
-        .call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "SetHints", &(hints(interactive),))
-        .await
-    {
+    if let Err(e) = tx.call_method("SetHints", &(hints(interactive),)).await {
         log::debug!("SetHints: {e}");
     }
     let sent = match &request {
-        Request::Refresh => {
-            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "RefreshCache", &(false,))
-                .await
-        }
-        Request::GetUpdates => {
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "GetUpdates",
-                &(FILTER_NONE,),
-            )
-            .await
-        }
-        Request::Update(ids) => {
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "UpdatePackages",
-                &(ONLY_TRUSTED, ids),
-            )
-            .await
-        }
-        Request::SearchFile(text) | Request::Resolve(text) => {
-            let method = match &request {
-                Request::Resolve(_) => "Resolve",
-                _ => "SearchFiles",
-            };
-            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), method, &search_files(text))
-                .await
-        }
-        Request::GetDetails(ids) => {
-            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "GetDetails", &(ids,)).await
-        }
+        Request::Refresh => tx.call_method("RefreshCache", &(false,)).await,
+        Request::GetUpdates => tx.call_method("GetUpdates", &(FILTER_NONE,)).await,
+        Request::Update(ids) => tx.call_method("UpdatePackages", &(ONLY_TRUSTED, ids)).await,
+        Request::SearchFile(text) => tx.call_method("SearchFiles", &search_files(text)).await,
+        Request::Resolve(text) => tx.call_method("Resolve", &search_files(text)).await,
+        Request::GetDetails(ids) => tx.call_method("GetDetails", &(ids,)).await,
         Request::Remove { ids, simulate } => {
             let flags = if *simulate { SIMULATE } else { 0 };
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "RemovePackages",
-                &(flags, ids, true, false),
-            )
-            .await
+            tx.call_method("RemovePackages", &(flags, ids, true, false)).await
         }
         // Not ONLY_TRUSTED: a downloaded package carries no repository signature, so polkit
         // asks for an administrator's password for it.
         Request::InstallFiles { files, simulate, replace } => {
             let flags = install_files_flags(*simulate, *replace);
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "InstallFiles",
-                &(flags, files),
-            )
-            .await
+            tx.call_method("InstallFiles", &(flags, files)).await
         }
     };
     sent.map_err(failed)?;
