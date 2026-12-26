@@ -3,6 +3,7 @@
 
 mod terms;
 
+use crate::i18n::STRINGS;
 use crate::search::{all_words, word_starts};
 use reprisekit::i18n::Value;
 use reprisekit::tr;
@@ -111,15 +112,7 @@ reprisexdg::names! {
 
 impl Heading {
     pub fn label(self) -> String {
-        match self {
-            Heading::Personalize => tr!("heading-personalize"),
-            Heading::TaskbarWindows => tr!("heading-taskbar-windows"),
-            Heading::DisplaySound => tr!("heading-display-sound"),
-            Heading::Devices => tr!("heading-devices"),
-            Heading::Accessibility => tr!("heading-accessibility"),
-            Heading::Network => tr!("heading-network"),
-            Heading::System => tr!("heading-system"),
-        }
+        STRINGS.tr(&format!("heading-{}", self.name()))
     }
 
     pub fn of(entry: Entry) -> Option<Heading> {
@@ -267,44 +260,7 @@ impl Page {
     }
 
     pub fn label(self) -> String {
-        match self {
-            Page::Appearance => tr!("page-appearance"),
-            Page::Background => tr!("page-background"),
-            Page::ScreenSaverLock => tr!("page-screen-saver-lock"),
-            Page::Display => tr!("page-display"),
-            Page::NightLight => tr!("page-night-light"),
-            Page::FontsAndIcons => tr!("page-fonts-and-icons"),
-            Page::Effects => tr!("page-effects"),
-            Page::Taskbar => tr!("page-taskbar"),
-            Page::StartMenu => tr!("page-start-menu"),
-            Page::Search => tr!("page-search"),
-            Page::Switcher => tr!("page-switcher"),
-            Page::VirtualDesktops => tr!("page-virtual-desktops"),
-            Page::WindowBehavior => tr!("page-window-behavior"),
-            Page::WindowRules => tr!("page-window-rules"),
-            Page::Keyboard => tr!("page-keyboard"),
-            Page::Shortcuts => tr!("page-shortcuts"),
-            Page::Mouse => tr!("page-mouse"),
-            Page::Touchpad => tr!("page-touchpad"),
-            Page::Tablet => tr!("page-tablet"),
-            Page::Thunderbolt => tr!("page-thunderbolt"),
-            Page::Cursor => tr!("page-cursor"),
-            Page::TextKeys => tr!("page-text-keys"),
-            Page::PointerAlerts => tr!("page-pointer-alerts"),
-            Page::MagnifierFilters => tr!("page-magnifier-filters"),
-            Page::Sound => tr!("page-sound"),
-            Page::ScreenCapture => tr!("page-screen-capture"),
-            Page::Notifications => tr!("page-notifications"),
-            Page::Startup => tr!("page-startup"),
-            Page::DefaultPrograms => tr!("page-default-programs"),
-            Page::Privacy => tr!("page-privacy"),
-            Page::RegionLanguage => tr!("page-region-language"),
-            Page::Network => tr!("page-network"),
-            Page::RemoteDesktop => tr!("page-remote-desktop"),
-            Page::LoginManager => tr!("page-login-manager"),
-            Page::Advanced => tr!("page-advanced"),
-            Page::Backup => tr!("page-backup"),
-        }
+        STRINGS.tr(&format!("page-{}", self.name()))
     }
 
     /// The words a search finds the page by besides its label, lower case. Formatted once per
@@ -317,44 +273,7 @@ impl Page {
     }
 
     fn keywords_text(self) -> String {
-        match self {
-            Page::Appearance => tr!("page-appearance-keywords"),
-            Page::Background => tr!("page-background-keywords"),
-            Page::ScreenSaverLock => tr!("page-screen-saver-lock-keywords"),
-            Page::Display => tr!("page-display-keywords"),
-            Page::NightLight => tr!("page-night-light-keywords"),
-            Page::FontsAndIcons => tr!("page-fonts-and-icons-keywords"),
-            Page::Effects => tr!("page-effects-keywords"),
-            Page::Taskbar => tr!("page-taskbar-keywords"),
-            Page::StartMenu => tr!("page-start-menu-keywords"),
-            Page::Search => tr!("page-search-keywords"),
-            Page::Switcher => tr!("page-switcher-keywords"),
-            Page::VirtualDesktops => tr!("page-virtual-desktops-keywords"),
-            Page::WindowBehavior => tr!("page-window-behavior-keywords"),
-            Page::WindowRules => tr!("page-window-rules-keywords"),
-            Page::Keyboard => tr!("page-keyboard-keywords"),
-            Page::Shortcuts => tr!("page-shortcuts-keywords"),
-            Page::Mouse => tr!("page-mouse-keywords"),
-            Page::Touchpad => tr!("page-touchpad-keywords"),
-            Page::Tablet => tr!("page-tablet-keywords"),
-            Page::Thunderbolt => tr!("page-thunderbolt-keywords"),
-            Page::Cursor => tr!("page-cursor-keywords"),
-            Page::TextKeys => tr!("page-text-keys-keywords"),
-            Page::PointerAlerts => tr!("page-pointer-alerts-keywords"),
-            Page::MagnifierFilters => tr!("page-magnifier-filters-keywords"),
-            Page::Sound => tr!("page-sound-keywords"),
-            Page::ScreenCapture => tr!("page-screen-capture-keywords"),
-            Page::Notifications => tr!("page-notifications-keywords"),
-            Page::Startup => tr!("page-startup-keywords"),
-            Page::DefaultPrograms => tr!("page-default-programs-keywords"),
-            Page::Network => tr!("page-network-keywords"),
-            Page::RemoteDesktop => tr!("page-remote-desktop-keywords"),
-            Page::Privacy => tr!("page-privacy-keywords"),
-            Page::RegionLanguage => tr!("page-region-language-keywords"),
-            Page::LoginManager => tr!("page-login-manager-keywords"),
-            Page::Advanced => tr!("page-advanced-keywords"),
-            Page::Backup => tr!("page-backup-keywords"),
-        }
+        STRINGS.tr(&format!("page-{}-keywords", self.name()))
     }
 
     /// Each labelled control on the page as (control id, label as shown), for search and --focus.
@@ -590,14 +509,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keywords_are_lower_case_and_no_page_repeats_its_label() {
+    fn every_page_has_a_label_and_keywords_in_lower_case_that_the_label_lacks() {
         let words = Page::all()
             .flat_map(|p| p.keywords().iter().map(move |k| (p.label(), k.as_str())))
             .chain(
                 PROGRAMS.iter().flat_map(|p| p.keywords().iter().map(|k| (p.label(), k.as_str()))),
             );
         let dead: Vec<(String, &str)> = words
-            .inspect(|(owner, k)| assert_eq!(*k, k.to_lowercase(), "{owner}: {k}"))
+            .inspect(|(owner, k)| {
+                assert_eq!(*k, k.to_lowercase(), "{owner}: {k}");
+                assert!(
+                    ![owner.as_str(), *k].iter().any(|t| t.starts_with("page-")),
+                    "{owner}: {k}"
+                );
+            })
             .filter(|(owner, k)| all_words(k, &[owner.as_str()]))
             .collect();
         assert_eq!(dead, [], "keywords the label already finds");
