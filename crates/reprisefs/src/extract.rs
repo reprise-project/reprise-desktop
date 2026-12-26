@@ -1546,11 +1546,24 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 /// How bsdtar says that a file is no archive. It takes a text of one word for a list of files.
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
-/// Without its own name, or `fallback` when it said nothing. An unknown format is worded here.
+/// How bsdtar, gzip, xz and zstd say that a file ends too early.
+const CUT_OFF: [&str; 5] = [
+    ": Truncated input file",
+    ": Truncated tar archive",
+    ": truncated ",
+    "nexpected end of ",
+    ": premature end",
+];
+
+/// Without its own name, or `fallback` when it said nothing. An unknown format and a file cut off
+/// are worded here.
 pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line =
         text.lines().rev().find(|l| !l.trim().is_empty() && !l.contains(DELAYED)).unwrap_or("");
+    if CUT_OFF.iter().any(|c| line.contains(c)) {
+        return tr!("archive-cut-off");
+    }
     let line = line.strip_prefix("bsdtar: ").unwrap_or(line).trim();
     match line {
         "" => fallback.into(),
@@ -2197,7 +2210,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_bsdtar_knows_no_archive_in_is_said_so_in_plain_words() {
+    fn a_file_that_is_no_archive_or_is_cut_off_is_said_so_in_plain_words() {
         let stderr = b"bsdtar: Error opening archive: Unrecognized archive format\n\
             bsdtar: Error exit delayed from previous errors.\n";
         let word = b"bsdtar: Missing type keyword in mtree specification\n\
@@ -2208,6 +2221,19 @@ pub(crate) mod tests {
                 "it is not an archive that can be opened here, or it is damaged."
             );
         }
+        // bsdtar 3.8.11, gzip 1.14, xz 5.8.5 and zstd 1.5.7.
+        for line in [
+            "bsdtar: Truncated input file (needed 300032 bytes, only 0 available)",
+            "x a.bin: Truncated tar archive detected while reading data: Unknown error -1",
+            "bsdtar: Error opening archive: truncated bzip2 input",
+            "gzip: stdin: unexpected end of file",
+            "xz: (stdin): Unexpected end of input",
+            "/*stdin*\\ : Read error (39) : premature end ",
+        ] {
+            assert_eq!(said(line.as_bytes(), "nothing"), tr!("archive-cut-off"), "{line}");
+        }
+        let part = "Truncated RAR5 archive: file continues in a subsequent volume";
+        assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
         assert_eq!(said(b"bsdtar: a.txt: Not found\n", "nothing"), "a.txt: Not found");
         assert_eq!(said(b"", "nothing"), "nothing");
     }

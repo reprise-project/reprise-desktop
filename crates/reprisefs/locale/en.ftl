@@ -123,6 +123,7 @@ extract-and-others =
     }
 archive-unread = bsdtar could not read it.
 archive-unknown = it is not an archive that can be opened here, or it is damaged.
+archive-cut-off = it is cut off, so a part of it is missing. Copy or download it again.
 archive-too-many = it holds more than { $most } items.
 archive-no-room = it takes { $size }, and there is not that much room here.
 # Files pasted or dropped into a compressed folder; $folder is Reprise's private one.
