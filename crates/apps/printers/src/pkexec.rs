@@ -17,7 +17,7 @@ use reprise_printers_helper::{self as helper, Refused, Verb, sealed};
 use reprisekit::{kit_tr, tr};
 
 use crate::cups::{Device, Driver, Error, NewPrinter, Result, sentence, without_userinfo};
-use crate::http::Server;
+use crate::http::{Address, Server};
 use crate::pkhelper::Call;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
@@ -42,7 +42,7 @@ const TOOLS: [&str; 9] = [
 /// Whether changes may go this way: pkexec, the helper and lpadmin are installed and cupsd is
 /// reached through its own socket, which root's tools use too.
 pub fn available(server: &Server) -> bool {
-    matches!(server, Server::Socket(p) if p == Path::new(helper::SOCKET))
+    matches!(&server.at, Address::Socket(p) if p == Path::new(helper::SOCKET))
         && Path::new(PKEXEC).is_file()
         && Path::new(helper::PATH).is_file()
         && tool("lpadmin").is_some()

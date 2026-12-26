@@ -64,6 +64,8 @@ pub use setup::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     NotRunning,
+    /// The print server takes encrypted connections alone.
+    Encrypted,
     Denied,
     /// cupsd said no, cups-pk-helper is not installed, and pkexec cannot make the change.
     NeedsHelper,
@@ -82,6 +84,7 @@ impl Error {
     pub fn text(&self) -> String {
         match self {
             Error::NotRunning => repriseapp::print::cups::Error::NotRunning.text(),
+            Error::Encrypted => print::Error::Encrypted.text(),
             Error::Denied => tr!("cups-denied"),
             Error::NeedsHelper => tr!("cups-needs-helper", denied = Error::Denied.text()),
             Error::NotAuthorized => tr!("cups-not-authorized"),
@@ -114,6 +117,7 @@ impl From<http::Error> for Error {
     fn from(e: http::Error) -> Error {
         match e {
             http::Error::Unreachable(_) => Error::NotRunning,
+            http::Error::Encrypted => Error::Encrypted,
             http::Error::Denied => Error::Denied,
             e => Error::NoAnswer(print::Error::from(e).text()),
         }
@@ -149,7 +153,7 @@ impl Client {
 
     /// Whether cups-pk-helper makes what this cupsd refuses: it knows only this computer's.
     fn helped(&self) -> bool {
-        self.server.local() && self.helper.installed()
+        self.server.own && self.helper.installed()
     }
 
     /// `peer` is how the operation went over the peer credentials.

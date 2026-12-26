@@ -191,13 +191,24 @@ pub fn scanner_details(d: &Device) -> Vec<String> {
         .collect()
 }
 
+/// Why there are no printers to show, as lines and whether each is bold; none while cupsd answers.
+fn down(s: &Snapshot) -> Vec<(String, bool)> {
+    if s.running {
+        return Vec::new();
+    }
+    if s.encrypted {
+        return vec![(cups::Error::Encrypted.text(), true)];
+    }
+    vec![
+        (tr!("folder-cups-not-running"), true),
+        (String::new(), false),
+        (tr!("folder-cups-install"), false),
+    ]
+}
+
 fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
     if !s.running {
-        return vec![
-            (tr!("folder-cups-not-running"), true),
-            (String::new(), false),
-            (tr!("folder-cups-install"), false),
-        ];
+        return down(s);
     }
     match p {
         Some(p) => {
@@ -264,7 +275,8 @@ pub struct Folder {
     tasks: Vec<Option<Act>>,
     /// The printer an open menu acts on: a refresh that drops it closes the menu.
     popup_for: Option<String>,
-    running: bool,
+    /// [`down`] of the last snapshot.
+    down: Vec<(String, bool)>,
     prompts: cups::Prompts,
     /// The login name, whose own documents cancel without a password.
     user: String,
@@ -319,7 +331,7 @@ impl Folder {
             popup: None,
             tasks: Vec::new(),
             popup_for: None,
-            running: false,
+            down: down(&Snapshot::default()),
             prompts: cups::Prompts::default(),
             user: login_name(),
             shell,
@@ -445,7 +457,7 @@ impl Folder {
         });
         self.pane.hot = None;
         self.pane.settle_focus();
-        self.running = s.running;
+        self.down = down(s);
         self.sync_shell(s);
     }
 
@@ -1389,13 +1401,18 @@ mod tests {
     }
 
     #[test]
-    fn details_say_when_cups_is_not_running() {
-        let mut f = Folder::new();
-        f.refresh(&Snapshot::default(), None);
-        assert_eq!(task_texts(&f), [("Add a printer".to_string(), false)]);
-        match &f.pane.sections[DETAILS].body {
-            Body::Lines(l) => assert_eq!(l[0].0, "The printing service (CUPS) is not running"),
-            other => panic!("{other:?}"),
+    fn details_say_why_no_printing_service_answers() {
+        for (encrypted, why) in [
+            (false, "The printing service (CUPS) is not running"),
+            (true, "This print server wants an encrypted connection, which Reprise does not have."),
+        ] {
+            let mut f = Folder::new();
+            f.refresh(&Snapshot { encrypted, ..Snapshot::default() }, None);
+            assert_eq!(task_texts(&f), [("Add a printer".to_string(), false)]);
+            match &f.pane.sections[DETAILS].body {
+                Body::Lines(l) => assert_eq!(l[0].0, why),
+                other => panic!("{other:?}"),
+            }
         }
     }
 

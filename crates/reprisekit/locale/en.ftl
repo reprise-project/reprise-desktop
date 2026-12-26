@@ -207,6 +207,8 @@ printdlg-refusing = Not accepting documents
 printdlg-none-installed = No printers are installed
 printdlg-not-running = The printing service is not running
 printdlg-looking = Looking for printers...
+# One short line.
+printdlg-encrypted = The server wants encryption, which Reprise lacks
 printdlg-unlisted = The printers could not be listed
 printdlg-range = Print range
 printdlg-all = &All

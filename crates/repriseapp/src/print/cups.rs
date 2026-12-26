@@ -71,6 +71,8 @@ pub enum Error {
     BadReply,
     Broken,
     TimedOut,
+    /// The print server takes encrypted connections alone.
+    Encrypted,
     /// The driverless printer's name.
     Unreachable(String),
     /// A temporary queue stayed stopped, with cupsd's message, which may be empty.
@@ -95,6 +97,7 @@ impl Error {
             Error::BadReply => tr!("print-bad-reply"),
             Error::Broken => tr!("print-broken"),
             Error::TimedOut => tr!("print-timed-out"),
+            Error::Encrypted => tr!("print-encrypted"),
             Error::Unreachable(name) => tr!("print-unreachable", name = name.as_str()),
             Error::NotReady(m) if m.is_empty() => tr!("print-not-ready"),
             Error::NotReady(m) => tr!("print-not-ready-why", why = m.as_str()),
@@ -114,6 +117,7 @@ impl From<http::Error> for Error {
             http::Error::Io(_) => Error::Broken,
             http::Error::Unread(why) => Error::Unread(why),
             http::Error::TimedOut(_) => Error::TimedOut,
+            http::Error::Encrypted => Error::Encrypted,
             http::Error::Status(code) => Error::Http(code),
             http::Error::BadReply(_) => Error::BadReply,
         }

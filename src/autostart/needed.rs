@@ -10,6 +10,7 @@ use crate::compositor::State;
 use crate::dirwatch::{DirWatch, Want};
 use inotify::WatchMask;
 use reprisefs::autostart::Entry;
+use reprisefs::printserver::{Address, Server};
 use reprisexdg::worker::{WAIT, Worker};
 use smithay::reexports::{
     calloop::{Interest, Mode, PostAction, generic::Generic},
@@ -54,8 +55,9 @@ impl Need {
                 })
             }
             Need::Printer => {
-                let elsewhere =
-                    reprisefs::printserver::named().is_some_and(|s| !s.starts_with('/'));
+                let server = Server::find();
+                // A socket forwarded from another computer is made after the login.
+                let elsewhere = !server.own && matches!(server.at, Address::Tcp(_));
                 CUPS.iter().any(|dir| {
                     let cups = root.join(dir);
                     let saved = match std::fs::metadata(cups.join("printers.conf")) {
