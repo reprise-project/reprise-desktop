@@ -2,10 +2,12 @@
 //! a link that came up before the tray started shows its real Duration.
 
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
-const NLMSG_HDR: usize = 16;
+use crate::netlink::{
+    NLMSG_DONE, NLMSG_ERROR, NLMSG_HDR, attrs, messages, recv, send, socket, u32_of,
+};
+
 const IFADDRMSG: usize = 8;
 
 /// None when `iface` has no global address or the kernel does not answer.
@@ -29,15 +31,7 @@ pub fn since(iface: &str) -> Option<Instant> {
 
 /// In hundredths of a second since boot, on the monotonic clock.
 fn oldest_stamp(index: u32) -> io::Result<Option<u32>> {
-    // SAFETY: a plain socket call; the descriptor is owned below.
-    let fd = unsafe {
-        libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE)
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: just opened and owned only here.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let fd = socket(libc::NETLINK_ROUTE)?;
     let mut req = [0u8; NLMSG_HDR + IFADDRMSG];
     let len = req.len() as u32;
     req[0..4].copy_from_slice(&len.to_ne_bytes());
@@ -45,73 +39,41 @@ fn oldest_stamp(index: u32) -> io::Result<Option<u32>> {
     let flags = (libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16;
     req[6..8].copy_from_slice(&flags.to_ne_bytes());
     req[8..12].copy_from_slice(&1u32.to_ne_bytes());
-    // SAFETY: sends the request buffer, which outlives the call.
-    if unsafe { libc::send(fd.as_raw_fd(), req.as_ptr().cast(), req.len(), 0) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    send(&fd, &req)?;
     let mut buf = vec![0u8; 32 * 1024];
     let mut oldest = None;
     loop {
-        // SAFETY: receives into `buf`, at most its length.
-        let n = unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
-        if n < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if n == 0 || scan(&buf[..n as usize], index, &mut oldest) {
+        let chunk = recv(&fd, &mut buf)?;
+        if chunk.is_empty() || scan(chunk, index, &mut oldest) {
             return Ok(oldest);
         }
     }
 }
 
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_ne_bytes(b.get(at..at + 2)?.try_into().ok()?))
-}
-
-fn u32_at(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
-
 /// True once the dump is over.
 fn scan(chunk: &[u8], index: u32, oldest: &mut Option<u32>) -> bool {
-    let mut at = 0;
-    while let (Some(len), Some(kind)) = (u32_at(chunk, at), u16_at(chunk, at + 4)) {
-        let len = len as usize;
-        if len < NLMSG_HDR || at + len > chunk.len() {
-            return true;
-        }
+    for (kind, body) in messages(chunk) {
         match kind {
-            k if k == libc::NLMSG_DONE as u16 || k == libc::NLMSG_ERROR as u16 => return true,
+            NLMSG_DONE | NLMSG_ERROR => return true,
             libc::RTM_NEWADDR => {
-                if let Some(stamp) = stamp(&chunk[at + NLMSG_HDR..at + len], index) {
+                if let Some(stamp) = stamp(body, index) {
                     *oldest = Some(oldest.map_or(stamp, |o: u32| o.min(stamp)));
                 }
             }
             _ => {}
         }
-        at += len.next_multiple_of(4);
     }
     false
 }
 
 /// None unless `msg` is a global address of interface `index`.
 fn stamp(msg: &[u8], index: u32) -> Option<u32> {
-    let scope = *msg.get(3)?;
-    if scope != libc::RT_SCOPE_UNIVERSE || u32_at(msg, 4)? != index {
+    if *msg.get(3)? != libc::RT_SCOPE_UNIVERSE || u32_of(msg.get(4..)?)? != index {
         return None;
     }
-    let mut at = IFADDRMSG;
-    while let (Some(len), Some(kind)) = (u16_at(msg, at), u16_at(msg, at + 2)) {
-        let len = usize::from(len);
-        if len < 4 {
-            return None;
-        }
-        if kind == libc::IFA_CACHEINFO {
-            // `ifa_cacheinfo`: preferred, valid, cstamp, tstamp.
-            return u32_at(msg, at + 4 + 8);
-        }
-        at += len.next_multiple_of(4);
-    }
-    None
+    let (_, info) = attrs(msg.get(IFADDRMSG..)?).find(|(kind, _)| *kind == libc::IFA_CACHEINFO)?;
+    // `ifa_cacheinfo`: preferred, valid, cstamp, tstamp.
+    u32_of(info.get(8..)?)
 }
 
 #[cfg(test)]

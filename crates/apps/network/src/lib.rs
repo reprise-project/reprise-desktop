@@ -16,6 +16,7 @@ mod import;
 mod ipprops;
 mod keydlg;
 pub mod keyfile;
+mod netlink;
 mod nm;
 mod ovpn;
 pub mod rules;
