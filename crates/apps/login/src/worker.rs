@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use log::Level;
 use repriselogin::frame::{FrameError, read_msg, write_msg};
 use repriselogin::greeter::{AuthKind, ErrorKind};
 use repriselogin::{
@@ -703,7 +704,25 @@ fn run_program(
     }
     let status = wait_for(child, &waited);
     unblock(&waited);
+    if let Some(status) = status {
+        let (level, how) = ended(status);
+        log::log!(level, "{}'s session {how}", account.name);
+    }
     Ok(status.is_some_and(|s| libc::WIFEXITED(s) && libc::WEXITSTATUS(s) == 0))
+}
+
+/// SIGTERM is how a stop or a shutdown ends a session.
+fn ended(status: c_int) -> (Level, String) {
+    if !libc::WIFSIGNALED(status) {
+        return match libc::WEXITSTATUS(status) {
+            0 => (Level::Info, "ended".into()),
+            code => (Level::Warn, format!("ended with status {code}")),
+        };
+    }
+    let signal = libc::WTERMSIG(status);
+    let level = if signal == libc::SIGTERM { Level::Info } else { Level::Warn };
+    let core = if libc::WCOREDUMP(status) { ", core dumped" } else { "" };
+    (level, format!("ended by signal {signal}{core}"))
 }
 
 /// The groups are read back after `pam_setcred`, as a module such as pam_group may add some.

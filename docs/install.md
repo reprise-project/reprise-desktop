@@ -181,7 +181,7 @@ Press Ctrl+Alt+F1 for the login screen, or Ctrl+Alt+F2 for a text login on tty2.
 
 Read the daemon and login screen logs with:
 
-    journalctl -b -u reprise-login
+    journalctl -b -t reprise-login
     journalctl -b _UID=$(id -u reprise-greeter)
 
 What a session prints before Reprise runs, such as an error in your `~/.profile`, is under `sudo journalctl -b -t reprise-session`.
