@@ -7,6 +7,7 @@ use crate::spawn::{Ended, Launch};
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,8 +27,10 @@ const LOOK: Duration = Duration::from_millis(500);
 /// For the journal's answer.
 const READ_LIMIT: Duration = Duration::from_secs(2);
 
-/// Bytes of the journal's answer.
-const READ_MOST: u64 = 64 * 1024;
+/// More than 40 lines of 48 KiB, which journald cuts a line at, as JSON.
+const READ_MOST: u64 = 16 << 20;
+/// Bytes of the journal's answer that count.
+const KEPT: usize = 64 * 1024;
 
 /// pkexec's exit code once its password prompt is cancelled.
 const CANCELLED: i32 = 126;
@@ -159,7 +162,7 @@ fn output_of(w: &Watched) -> String {
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
     let mut journal = std::process::Command::new("journalctl");
-    // Newest first, so a cut at `READ_MOST` drops the oldest.
+    // Newest first, so a cut at `KEPT` drops the oldest.
     journal
         .args(["--quiet", "--reverse", "--lines=40"])
         .args(reprisefs::journal::OUTPUT_ARGS)
@@ -167,8 +170,12 @@ fn output_of(w: &Watched) -> String {
         .arg(format!("SYSLOG_IDENTIFIER={logs}"))
         .arg(format!("_UID={uid}"));
     let scope = w.scope.as_deref().and_then(|s| s.file_name()?.to_str());
-    match crate::autostart::output_within(&mut journal, READ_LIMIT, READ_MOST) {
-        Ok(out) => reprisefs::journal::output(&String::from_utf8_lossy(&out), scope),
+    let journal = journal.stdin(Stdio::null()).stdout(Stdio::piped());
+    match reprisefs::subprocess::run_capped(journal, READ_LIMIT, READ_MOST) {
+        Ok(ran) => {
+            let kept = ran.stdout.floor_char_boundary(KEPT);
+            reprisefs::journal::output(&ran.stdout[..kept], scope)
+        }
         Err(e) => {
             log::warn!("the last lines of {logs}: {e}");
             String::new()
