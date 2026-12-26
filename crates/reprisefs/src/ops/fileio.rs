@@ -241,9 +241,43 @@ fn edited<E>(
         Err(e) => return Ok(Err(e)),
     };
     if out != text || stale {
+        clear_stale_temps(path);
         write_atomic(path, out.as_bytes())?;
     }
     Ok(Ok(out))
+}
+
+/// A younger temp file may be another writer's mid-write, as not every writer takes the lock.
+const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Removes this user's temp files of [`write_atomic`] to `path` older than [`STALE_TEMP`], which a
+/// writer that was killed left.
+pub(crate) fn clear_stale_temps(path: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(real) = real_path(path) else {
+        return;
+    };
+    let Some(name) = real.file_name() else {
+        return;
+    };
+    let prefix = format!(".{}.", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(folder_of(&real)) else {
+        return;
+    };
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    for entry in entries.flatten() {
+        let ours = (entry.file_name().to_str())
+            .and_then(|n| n.strip_prefix(&prefix)?.strip_suffix(".tmp"))
+            .is_some_and(|tag| tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit()));
+        let stale = |m: std::fs::Metadata| {
+            let age = m.modified().ok().and_then(|t| t.elapsed().ok());
+            m.is_file() && m.uid() == uid && age.is_some_and(|age| age > STALE_TEMP)
+        };
+        if ours && entry.metadata().is_ok_and(stale) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// [`write_atomic`] for a file only its owner may read: the new file is 0600 whatever the old

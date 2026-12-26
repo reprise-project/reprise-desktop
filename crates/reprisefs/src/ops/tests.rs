@@ -3569,6 +3569,41 @@ fn write_atomic_through_a_link_into_a_missing_folder_refuses_and_makes_none() {
 }
 
 #[test]
+fn an_edit_clears_old_temp_files_of_its_file() {
+    type Edit = fn(&Path, &str);
+    let edits: [Edit; 2] = [
+        |file, line| drop(locked_edit(file, false, |_| Ok::<_, ()>(line.into())).unwrap().unwrap()),
+        |file, line| {
+            crate::pins::edit_at(file, |b| !line.is_empty() && b.pin(Path::new("/srv/a"))).unwrap();
+        },
+    ];
+    for edit in edits {
+        let dir = tempfile::tempdir().unwrap();
+        let [file, old, fresh, other] = [
+            "bookmarks",
+            ".bookmarks.0123456789abcdef.tmp",
+            ".bookmarks.fedcba9876543210.tmp",
+            ".bookmarks.mine.tmp",
+        ]
+        .map(|name| dir.path().join(name));
+        for f in [&old, &fresh, &other] {
+            fs::write(f, "file:///half").unwrap();
+        }
+        for f in [&old, &other] {
+            let two_hours_ago =
+                std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
+            fs::File::options().write(true).open(f).unwrap().set_modified(two_hours_ago).unwrap();
+        }
+        edit(&file, "");
+        assert!(old.exists(), "an edit that changes nothing clears nothing");
+        edit(&file, "file:///srv/a\n");
+        assert!(!old.exists());
+        assert!(fresh.exists(), "it may be another writer's, mid-write");
+        assert!(other.exists(), "a name no write gives its temp file stays");
+    }
+}
+
+#[test]
 fn write_document_replaces_a_symlink_target_and_writes_hard_links_in_place() {
     use std::os::unix::fs::MetadataExt;
     let dir = std::env::temp_dir().join(format!("reprisefs-document-links-{}", std::process::id()));
