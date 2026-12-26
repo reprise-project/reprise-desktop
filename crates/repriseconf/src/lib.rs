@@ -413,10 +413,11 @@ pub fn remove(doc: &mut DocumentMut, key: &Key) {
     if !prefix.contains('#') {
         return;
     }
-    if let Some(next) = next
-        && let Some(t) = table_of_mut(doc, key.table)
-    {
-        prepend_entry_prefix(t, &next, &prefix);
+    if let Some(next) = next {
+        let (parent, next) = printed(doc, key.table.to_string(), next);
+        if let Some(t) = table_of_mut(doc, &parent) {
+            prepend_entry_prefix(t, &next, &prefix);
+        }
         return;
     }
     // Under the last top-level table comes the file's end, not the first table.
@@ -483,6 +484,21 @@ fn carry_to_end(doc: &mut DocumentMut, prefix: &str) {
     doc.set_trailing(format!("{prefix}{old}"));
 }
 
+/// The entry `name` of the table `parent`, or the first one under it when it is a table that only
+/// `[idle.battery]` makes: nothing prints the prefix of an `[idle]` the file does not have.
+fn printed(doc: &DocumentMut, mut parent: String, mut name: String) -> (String, String) {
+    while let Some(Item::Table(t)) = table_of(doc, &parent).and_then(|t| t.get(&name))
+        && t.is_implicit()
+        && t.get_values().is_empty()
+        && let Some((first, _)) = t.iter().find(|(_, i)| !i.is_none())
+    {
+        let first = first.to_string();
+        parent = if parent.is_empty() { name } else { format!("{parent}.{name}") };
+        name = first;
+    }
+    (parent, name)
+}
+
 /// The entry whose prefix holds the text below `table`'s last entry, as `(parent, name)`; None
 /// for the document's trailing text.
 fn after_table(doc: &DocumentMut, table: &str) -> Option<(String, String)> {
@@ -503,7 +519,7 @@ fn after_table(doc: &DocumentMut, table: &str) -> Option<(String, String)> {
         names.iter().position(|n| n == name).and_then(|i| names.get(i + 1)).cloned()
     };
     match next {
-        Some(next) => Some((parent.to_string(), next)),
+        Some(next) => Some(printed(doc, parent.to_string(), next)),
         None if name.is_empty() || parent.is_empty() => None,
         None => after_table(doc, parent),
     }
@@ -1071,10 +1087,29 @@ name = \"Virtual-1\"
     }
 
     #[test]
-    fn remove_of_a_table_carries_its_comments_on() {
-        let mut d = doc("# about power\n[idle]\nlock_after = 1\n\n[power]\nstandby = \"x\"\n");
-        remove(&mut d, &key("", "idle"));
-        assert_eq!(d.to_string(), "# about power\n\n[power]\nstandby = \"x\"\n");
+    fn remove_carries_a_comment_past_the_end_of_its_table() {
+        let battery = "\n[idle.battery]\nlock_after = 60\n";
+        for (text, key, left) in [
+            (
+                "# about power\n[idle]\nlock_after = 1\n\n[power]\nstandby = \"x\"\n",
+                key("", "idle"),
+                "# about power\n\n[power]\nstandby = \"x\"\n",
+            ),
+            (
+                &format!("[power]\n# why\nlid_close = \"nothing\"\n{battery}"),
+                key("power", "lid_close"),
+                &format!("[power]\n# why\n{battery}"),
+            ),
+            (
+                &format!("# why\n[power]\nlid_close = \"nothing\"\n{battery}"),
+                key("", "power"),
+                &format!("# why\n{battery}"),
+            ),
+        ] {
+            let mut d = doc(text);
+            remove(&mut d, &key);
+            assert_eq!(d.to_string(), left);
+        }
     }
 
     #[test]

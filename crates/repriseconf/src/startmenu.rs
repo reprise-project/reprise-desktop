@@ -12,8 +12,9 @@
 //! other change.
 
 use crate::config::file::{FileMenuChange, FileMenuEntry};
-use crate::config::is_default_row;
+use crate::config::{is_default_row, rows_in};
 use crate::{Key, key as k, remove};
+use serde::de::DeserializeOwned;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
 pub const STARTMENU: Key = k("", "startmenu");
@@ -309,7 +310,6 @@ pub fn default_menu() -> Vec<Entry> {
     (crate::config::default_startmenu_entries().iter()).map(from_file).collect()
 }
 
-/// `f` as [`read_entry`] reads its table.
 fn from_file(f: &FileMenuEntry) -> Entry {
     if f.separator == Some(true) {
         return Entry::Separator { id: f.id.clone() };
@@ -337,13 +337,35 @@ fn from_file(f: &FileMenuEntry) -> Entry {
 /// The file's `[[startmenu]]` (or an inline `startmenu = [{...}]`), else the default menu with
 /// its `[[startmenu_changes]]` made; None when it has neither.
 pub fn read(doc: &DocumentMut) -> Option<Vec<Entry>> {
-    if let Some(item) = crate::get(doc, &STARTMENU) {
-        return read_list(item);
+    let text = doc.to_string();
+    if let Some(rows) = rows_in(&text, STARTMENU.name, FileMenuEntry::check) {
+        let menu: Vec<Entry> = rows.iter().flatten().map(from_file).collect();
+        // Start drops a list whole when none of its rows reads.
+        if rows.is_empty() || !menu.is_empty() {
+            return Some(menu);
+        }
     }
-    crate::get(doc, &CHANGES)?;
     let changes: Vec<_> =
-        (crate::config::startmenu_changes_in(&doc.to_string())?).into_iter().flatten().collect();
+        rows_in(&text, CHANGES.name, FileMenuChange::check)?.into_iter().flatten().collect();
     Some((crate::config::startmenu_with(&changes).iter()).map(from_file).collect())
+}
+
+/// `tables` as the rows of `key`, None for one Start cannot build. Through their text: toml_edit
+/// is built without serde.
+fn read_rows<T: DeserializeOwned>(
+    key: &Key,
+    tables: &[Table],
+    check: fn(&T) -> Result<(), String>,
+) -> Vec<Option<T>> {
+    let mut doc = DocumentMut::new();
+    set_tables(&mut doc, key, tables.to_vec());
+    rows_in(&doc.to_string(), key.name, check).unwrap_or_default()
+}
+
+fn read_list(tables: &[Table]) -> Vec<Option<Entry>> {
+    (read_rows(&STARTMENU, tables, FileMenuEntry::check).iter())
+        .map(|r| r.as_ref().map(from_file))
+        .collect()
 }
 
 pub fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
@@ -356,38 +378,6 @@ pub fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
             .filter_map(|v| v.as_inline_table().map(|t| t as &dyn TableLike))
             .collect(),
     )
-}
-
-fn read_list(item: &Item) -> Option<Vec<Entry>> {
-    Some(tables(item)?.into_iter().filter_map(read_entry).collect())
-}
-
-fn read_entry(t: &dyn TableLike) -> Option<Entry> {
-    let text = |name: &str| {
-        t.get(name).and_then(Item::as_str).map(str::to_string).filter(|s| !s.is_empty())
-    };
-    if t.get("separator").and_then(Item::as_bool) == Some(true) {
-        return Some(Entry::Separator { id: None });
-    }
-    let target = if let Some(a) = text("action") {
-        Target::Action(a, text("command"))
-    } else if let Some(c) = text("command") {
-        Target::Command(c)
-    } else if let Some(s) = text("submenu") {
-        Target::Special(s, None)
-    } else {
-        // A folder emptied by hand can lose its `items` key; it is still
-        // a folder, as the compositor reads it.
-        Target::Folder(t.get("items").map_or(Some(Vec::new()), read_list)?)
-    };
-    Some(Entry::Item {
-        id: None,
-        label: t.get("label").and_then(Item::as_str)?.to_string(),
-        icon: crate::config::shown_icon(text("action").as_deref(), text("icon").as_deref())
-            .map(str::to_string),
-        tip: text("tip"),
-        target,
-    })
 }
 
 fn table(e: &Entry) -> Table {
@@ -437,7 +427,7 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
     let whole = crate::get(doc, &STARTMENU).is_some();
     if whole && plain(want) != plain(&default_menu()) {
         let old = array(doc, &STARTMENU);
-        let mut tables = rewritten(&old, want);
+        let mut tables = rewritten(&old, &read_list(&old), want, alike, table);
         let root = doc.as_table_mut();
         let head = match old.first() {
             Some(t) => prefix(t.decor()),
@@ -479,22 +469,26 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
     // Back to the default menu, a whole list takes the changes it kept from applying with it.
     let made = if whole { Vec::new() } else { changes(want) };
     let old = array(doc, &CHANGES);
-    let idle = idle_tables(doc);
-    let free: Vec<Option<&Table>> = (old.iter().enumerate())
-        .map(|(i, t)| (!idle.iter().any(|(j, _)| *j == i)).then_some(t))
-        .collect();
+    let read = read_rows(&CHANGES, &old, FileMenuChange::check);
+    // A change that does not read or that names a row this build lacks stays, after the rest.
+    let known = |c: &&FileMenuChange| c.default.as_deref().is_none_or(is_default_row);
+    let free: Vec<Option<&FileMenuChange>> =
+        read.iter().map(|c| c.as_ref().filter(known)).collect();
+    let idle: Vec<usize> = (0..old.len()).filter(|&i| free[i].is_none()).collect();
     let made_from =
-        paired(&free, &made, 3, |pass, o, n| o.is_some_and(|o| same_change(pass, o, n)));
+        paired(&free, &read_rows(&CHANGES, &made, FileMenuChange::check), 3, |pass, o, n| {
+            o.zip(n.as_ref()).is_some_and(|(o, n)| same_change(pass, o, n))
+        });
     let from: Vec<Option<usize>> = (lone.iter().map(|_| None))
         .chain(made_from.iter().copied())
-        .chain(idle.iter().map(|(i, _)| Some(*i)))
+        .chain(idle.iter().copied().map(Some))
         .collect();
     let mut tables: Vec<Table> = (lone.into_iter())
         .chain(made.into_iter().zip(&made_from).map(|(n, f)| match f {
             Some(j) => merged(&old[*j], n),
             None => n,
         }))
-        .chain(idle.into_iter().map(|(_, t)| t))
+        .chain(idle.iter().map(|&i| old[i].clone()))
         .collect();
     keep_head(&old, &from, &mut tables);
     remove(doc, &STARTMENU);
@@ -547,40 +541,64 @@ fn alike(pass: usize, r: &Entry, w: &Entry) -> bool {
     }
 }
 
-/// Whether the `[[startmenu_changes]]` table `old` is the one `new` rewrites in `pass`: a change to
-/// the same default row, or a row of the user's own in the same folder that is [`alike`].
-fn same_change(pass: usize, old: &Table, new: &Table) -> bool {
-    let text = |t: &Table, k: &str| t.get(k).and_then(Item::as_str).map(str::to_string);
-    match (text(old, "default"), text(new, "default")) {
+/// Whether `old` is the change `new` rewrites in `pass`: one to the same default row, or a row of
+/// the user's own in the same folder that is [`alike`].
+fn same_change(pass: usize, old: &FileMenuChange, new: &FileMenuChange) -> bool {
+    match (&old.default, &new.default) {
         (Some(a), Some(b)) => a == b,
         (None, None) => {
-            text(old, "folder") == text(new, "folder")
-                && (read_entry(old).zip(read_entry(new))).is_some_and(|(r, w)| alike(pass, &r, &w))
+            old.folder == new.folder
+                && alike(pass, &from_file(&old.entry()), &from_file(&new.entry()))
         }
         _ => false,
     }
 }
 
-/// `want` as `[[startmenu]]` tables, each written over the file's table for its row in `old`
-/// ([`alike`]) so the comments on its lines stay. The comment above the first table heads the block
-/// and stays on top.
-fn rewritten(old: &[Table], want: &[Entry]) -> Vec<Table> {
-    let read: Vec<Option<Entry>> = old.iter().map(|t| read_entry(t)).collect();
-    let from = paired(&read, want, 3, |pass, r, w| r.as_ref().is_some_and(|r| alike(pass, r, w)));
+/// `want` over the file's tables `old`, which read as `read`: each is written over the one that
+/// [`paired`] gives it, so the comments on its lines stay. A table that does not read (None) stays
+/// behind the one it followed. The comment above the first table heads the block and stays on top.
+pub fn rewritten<T: PartialEq>(
+    old: &[Table],
+    read: &[Option<T>],
+    want: &[T],
+    same: impl Fn(usize, &T, &T) -> bool,
+    table: impl Fn(&T) -> Table,
+) -> Vec<Table> {
+    let mut from = paired(read, want, 3, |pass, r, w| r.as_ref().is_some_and(|r| same(pass, r, w)));
     let mut out: Vec<Table> = (want.iter().zip(&from))
         .map(|(w, f)| match f {
+            Some(j) if read[*j].as_ref() == Some(w) => unplaced(&old[*j]),
             Some(j) => merged(&old[*j], table(w)),
             None => table(w),
         })
         .collect();
+    for j in (0..old.len()).filter(|&j| read[j].is_none()) {
+        let followed = (0..j).rev().find_map(|k| from.iter().position(|f| *f == Some(k)));
+        let at = followed.map_or(0, |i| i + 1);
+        from.insert(at, Some(j));
+        out.insert(at, unplaced(&old[j]));
+    }
     keep_head(old, &from, &mut out);
     out
+}
+
+/// `t` without its place in the file, by which toml_edit would print it before the tables that
+/// now come first.
+fn unplaced(t: &Table) -> Table {
+    let mut t = t.clone();
+    t.set_position(None);
+    for (_, item) in t.iter_mut() {
+        if let Item::ArrayOfTables(kids) = item {
+            kids.iter_mut().for_each(|k| *k = unplaced(k));
+        }
+    }
+    t
 }
 
 /// Keeps the comment above `old`'s first table on top of `out` (`from` names each one's table in
 /// `old`). That table, written lower down, takes the spacing the new first one had, and keeps what
 /// follows its comment's last blank line when a comment comes before it too.
-pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
+fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
     let first = from.iter().position(|&f| f == Some(0));
     let Some(o) = old.first().filter(|_| !out.is_empty() && first != Some(0)) else {
         return;
@@ -624,7 +642,7 @@ pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
 
 /// `new` over `old`, the table it replaces: keys `new` lacks go, a changed value keeps the comment
 /// beside it, added keys follow the rest, and a folder's items are [`rewritten`].
-pub fn merged(old: &Table, new: Table) -> Table {
+fn merged(old: &Table, new: Table) -> Table {
     let mut t = old.clone();
     t.set_position(None);
     t.retain(|k, _| new.contains_key(k));
@@ -643,8 +661,10 @@ pub fn merged(old: &Table, new: Table) -> Table {
             }
             (Some(Item::ArrayOfTables(o)), Item::ArrayOfTables(n)) => {
                 let kids: Vec<Table> = o.iter().cloned().collect();
-                let items = read_list(&Item::ArrayOfTables(n)).unwrap_or_default();
-                *o = rewritten(&kids, &items).into_iter().collect();
+                let new: Vec<Table> = n.into_iter().collect();
+                let items: Vec<Entry> = read_list(&new).into_iter().flatten().collect();
+                *o =
+                    rewritten(&kids, &read_list(&kids), &items, alike, table).into_iter().collect();
             }
             (Some(slot), v) => *slot = v,
             (None, v) => {
@@ -689,17 +709,6 @@ fn lone_table(item: &Item) -> Option<Table> {
     t.set_dotted(false);
     t.set_position(None);
     Some(t)
-}
-
-/// The file's `[[startmenu_changes]]` that do not read or that name a row this build lacks, as the
-/// file has them, with their places in its list.
-fn idle_tables(doc: &DocumentMut) -> Vec<(usize, Table)> {
-    let read = crate::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
-    let lacks = |c: &FileMenuChange| c.default.as_deref().is_some_and(|id| !is_default_row(id));
-    (array(doc, &CHANGES).into_iter().zip(read).enumerate())
-        .filter(|(_, (_, c))| c.as_ref().is_none_or(lacks))
-        .map(|(i, (t, _))| (i, t))
-        .collect()
 }
 
 /// `tables` as the array `key`, taken out when empty.
@@ -1409,8 +1418,11 @@ command = \"a\"
         put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
         let text = saved("", &m);
         assert_eq!(load(&text), m);
-        let changes: Vec<_> =
-            (crate::config::startmenu_changes_in(&text).unwrap()).into_iter().flatten().collect();
+        let changes: Vec<_> = rows_in(&text, CHANGES.name, FileMenuChange::check)
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect();
         let labels: Vec<_> = (crate::config::startmenu_with(&changes).iter())
             .rev()
             .take(3)
@@ -1840,6 +1852,44 @@ command = "mine" # my tool
                 format!("[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n\n{bad}"),
             );
         }
+    }
+
+    #[test]
+    fn a_whole_lists_row_start_cannot_build_stays_behind_the_row_it_followed() {
+        let row = |l: &str| format!("[[startmenu]]\nlabel = \"{l}\"\ncommand = \"c\"\n");
+        let bad = [
+            "[[startmenu]]\nlable = \"X\" # typed\ncommand = \"x\"\n",
+            "[[startmenu]]\nlabel = \"X\"\naction = \"bogus\"\n",
+            "[[startmenu]]\nlabel = \"X\"\ncomand = \"x\"\n",
+            "[[startmenu]]\nlabel = \"X\"\n\n[[startmenu.items]]\nlabel = \"Y\"\nsubmenu = \"y\"\n",
+        ];
+        for bad in bad {
+            let text = format!("{}\n{bad}\n{}\n{}", row("A"), row("B"), row("C"));
+            let at = |i: usize, l: &str| vec![(i, l.to_string())];
+            let edited = |e: RowEdit| edit_text(&text, &e).unwrap();
+            assert_eq!(
+                edited(RowEdit::Rename { at: at(1, "B"), to: "Q".into() }),
+                format!("{}\n{bad}\n{}\n{}", row("A"), row("Q"), row("C"))
+            );
+            assert_eq!(
+                edited(RowEdit::Delete { at: at(0, "A") }),
+                format!("{bad}\n{}\n{}", row("B"), row("C"))
+            );
+            assert_eq!(
+                edited(RowEdit::Move { from: at(0, "A"), into: Vec::new(), slot: 3 }),
+                format!("{}\n{}\n{}\n{bad}", row("B"), row("C"), row("A"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_whole_list_start_builds_no_row_of_is_edited_as_the_default_menu() {
+        let bad = "[[startmenu]]\nlable = \"X\"\ncommand = \"x\"\n";
+        assert_eq!(load(bad), default_menu());
+        let want = without(&default_menu(), "help");
+        let out = saved(bad, &want);
+        assert!(out.starts_with(bad), "{out}");
+        assert_eq!(plain(&load(&out)), plain(&want));
     }
 
     #[test]

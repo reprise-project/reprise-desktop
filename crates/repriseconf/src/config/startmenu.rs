@@ -5,7 +5,7 @@
 use super::file::{FileMenuChange, FileMenuEntry};
 use crate::pages::{CONTROL_PANEL, Page};
 use reprisekit::icontheme::RUN_ICON;
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 pub const PRINTERS: &str = "reprise-printers";
 const PRINTERS_TIP: &str =
@@ -216,17 +216,16 @@ fn walk(rows: &[FileMenuEntry], f: &mut impl FnMut(&FileMenuEntry)) {
     }
 }
 
-/// The `[[startmenu_changes]]` in the TOML `text` in file order, None when it has none. An entry
-/// that does not read or that [`FileMenuChange::check`] refuses is None, as the compositor drops it.
-pub fn startmenu_changes_in(text: &str) -> Option<Vec<Option<FileMenuChange>>> {
+/// The rows of the list `key` in the TOML `text` in file order, None when it has none. A row that
+/// does not read or that `check` refuses is None, as the compositor drops it.
+pub(crate) fn rows_in<T: DeserializeOwned>(
+    text: &str,
+    key: &str,
+    check: fn(&T) -> Result<(), String>,
+) -> Option<Vec<Option<T>>> {
     let table: toml::Table = toml::from_str(text).ok()?;
-    let list = table.get("startmenu_changes")?.as_array()?;
-    Some(
-        (list.iter())
-            .map(|v| FileMenuChange::deserialize(v.clone()).ok())
-            .map(|c| c.filter(|c| c.check().is_ok()))
-            .collect(),
-    )
+    let read = |v: &toml::Value| T::deserialize(v.clone()).ok().filter(|r| check(r).is_ok());
+    Some(table.get(key)?.as_array()?.iter().map(read).collect())
 }
 
 impl FileMenuChange {
@@ -267,7 +266,7 @@ impl FileMenuChange {
         }
     }
 
-    fn entry(&self) -> FileMenuEntry {
+    pub(crate) fn entry(&self) -> FileMenuEntry {
         FileMenuEntry {
             label: self.label.clone(),
             icon: self.icon.clone(),
