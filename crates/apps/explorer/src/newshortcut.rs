@@ -115,9 +115,10 @@ impl Explorer {
                             Target::Web(url) => Some(url.clone()),
                             _ => None,
                         };
-                        w.target = Some(target);
-                        if let Some(url) = web {
-                            self.fetch_title(url, offered, ctx);
+                        w.target = Some(target.clone());
+                        match web {
+                            Some(url) => self.fetch_title(url, offered, ctx),
+                            None => self.check_target(target, ctx),
                         }
                         Reply::redraw()
                     }
@@ -134,6 +135,21 @@ impl Explorer {
                 self.write_shortcut(*w, ctx)
             }
         }
+    }
+
+    /// Back to the first page, which says why, when no click would start a launcher of `target`.
+    fn check_target(&mut self, target: Target, ctx: &Ctx) {
+        let terminal = repriseconf::current().terminal.clone();
+        self.spawn_read_job(ctx, move || {
+            let refused = target.refused(&terminal);
+            Box::new(move |ex: &mut Explorer, _: &mut Ctx| match (refused, ex.dialogs.up_mut()) {
+                (Some(why), Some(Dialog::NewShortcut(w))) if w.target == Some(target) => {
+                    w.wizard.refuse(&why, &ex.forms);
+                    Reply::redraw_all()
+                }
+                _ => Reply::none(),
+            })
+        });
     }
 
     /// The page title of web address `url` read on a listing thread, which then names the shortcut

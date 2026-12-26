@@ -76,6 +76,18 @@ impl Target {
         name.replace('/', "-")
     }
 
+    /// Why the desktop would not start a launcher of this program or command, for the wizard. Stats
+    /// the program's path.
+    pub fn refused(&self, terminal: &str) -> Option<String> {
+        match self {
+            Target::App(_) | Target::Command(_) => {
+                let text = self.launcher(&self.default_name(), None)?;
+                apps::refusal(&text, terminal).map(|(_, said)| said)
+            }
+            Target::Path { .. } | Target::Web(_) => None,
+        }
+    }
+
     /// `icon` is a web address's or command's. None for a path or command a desktop entry cannot
     /// hold (a control character, whitespace other than a space, a path that is not UTF-8).
     pub fn launcher(&self, name: &str, icon: Option<&str>) -> Option<String> {
@@ -209,6 +221,9 @@ fn title_in(html: &[u8]) -> Option<String> {
     let start = open + lower[open..].find('>')? + 1;
     let end = start + lower[start..].find("</title")?;
     let words = decode_entities(&text[start..end]);
+    if words.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
     let words: String = words.chars().filter(|&c| !hidden(c)).collect();
     let joined = words.split_whitespace().collect::<Vec<_>>().join(" ");
     let joined = joined.trim_start_matches(['.', ' ']).replace('/', "-");
@@ -479,8 +494,70 @@ mod tests {
         );
         assert_eq!(page("<script>document.title='x'</script>"), None);
         assert_eq!(page("<title> \n </title>"), None, "blank");
+        assert_eq!(title_in(b"<title>Caf\xe9</title>"), None, "a page that is not in UTF-8");
         let long = format!("<title>{}</title>", "é".repeat(300));
         assert_eq!(page(&long).map(|t| t.chars().count()), Some(TITLE_MAX));
+    }
+
+    #[test]
+    fn a_program_behind_a_persons_link_is_refused_by_the_wizard_and_by_every_writer() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let t = tempfile::tempdir().unwrap();
+        let at = |name: &str| t.path().join(name);
+        std::fs::create_dir(at("real")).unwrap();
+        std::fs::write(at("real/tool"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(at("real/tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(at("real/tool"), at("hop")).unwrap();
+        symlink(at("hop"), at("tool")).unwrap();
+        let real = std::fs::canonicalize(at("real/tool")).unwrap();
+        let said = format!(
+            "'{}' is a link to {}. Make a shortcut to that path instead.",
+            at("tool").display(),
+            real.display()
+        );
+        let id = "tool.desktop".parse().unwrap();
+        let entry = |program: &Path| {
+            let line = format!("{} --flag", program.display());
+            apps::launcher_text("Tool", None, Launch::Exec(&line)).unwrap()
+        };
+        let menu = |program: &Path| {
+            Target::App(Box::new(apps::parse_desktop(&entry(program), &id).unwrap()))
+        };
+        let command = |program: &Path| {
+            Target::Command(apps::command_line(&[program.display()].map(|p| p.to_string())))
+        };
+        for target in [command(&at("tool")), menu(&at("tool"))] {
+            assert_eq!(target.refused("foot").as_deref(), Some(&*said));
+        }
+        for target in [command(&real), menu(&real), Target::Web("https://example.org".into())] {
+            assert_eq!(target.refused("foot"), None);
+        }
+        assert!(command(&at("gone")).refused("foot").unwrap().contains("isn't there"));
+
+        let (source, desk, own) = (at("tool.desktop"), at("desk"), at("own.desktop"));
+        std::fs::create_dir(&desk).unwrap();
+        std::fs::write(&source, entry(&at("tool"))).unwrap();
+        apps::write_launcher(&own, &entry(&real)).unwrap();
+        let before = std::fs::read_to_string(&own).unwrap();
+        let exec = [(crate::launcher::Key::Exec, at("tool").display().to_string())];
+        let refused = [
+            ("a new one", apps::write_launcher(&desk.join("new.desktop"), &entry(&at("tool")))),
+            (
+                "a menu entry",
+                match crate::ops::put_program_in(&source, &desk, None) {
+                    Err(crate::ops::PutError::Io(e)) => Err(e),
+                    other => panic!("{other:?}"),
+                },
+            ),
+            ("a new target", crate::launcher::write_keys(&own, &exec)),
+        ];
+        for (what, done) in refused {
+            assert_eq!(reprisekit::ioerr::why(&done.expect_err(what)), said, "{what}");
+        }
+        assert_eq!(std::fs::read_dir(&desk).unwrap().count(), 0);
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), before);
+        let gone = [(crate::launcher::Key::Exec, at("gone").display().to_string())];
+        crate::launcher::write_keys(&own, &gone).expect("a drive that is away can come back");
     }
 
     #[test]

@@ -359,7 +359,13 @@ pub fn write_keys<S: AsRef<str>>(path: &Path, edits: &[(Key, S)]) -> std::io::Re
     {
         return Err(Error::new(ErrorKind::InvalidInput, "not a web address"));
     }
-    crate::apps::rewrite_launcher(path, |old| with_keys(old, edits))
+    crate::apps::rewrite_launcher(path, |old| {
+        let text = with_keys(old, edits);
+        if edits.iter().any(|(k, _)| matches!(k, Key::Exec | Key::Path)) {
+            crate::apps::refuse_link(&text)?;
+        }
+        Ok(text)
+    })
 }
 
 pub fn relink(link: &Path, to: &str) -> std::io::Result<()> {
