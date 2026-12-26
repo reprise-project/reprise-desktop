@@ -125,8 +125,8 @@ impl Item {
         Item { least_h: h, ..self }
     }
 
-    /// On a label its host cut short, `whole` is tipped and read out. On a check box it says why
-    /// the box is greyed. Other controls ignore it.
+    /// On a label its host cut short, `whole` is tipped and read out. On a check box or a
+    /// button it says why that is greyed. Other controls ignore it.
     pub fn tip(self, whole: impl Into<String>) -> Item {
         Item { tip: Some(whole.into()), ..self }
     }

@@ -1134,7 +1134,7 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
     press(&mut d, &mut ctx, centre(more));
     assert!(d.popup.is_some());
     let rows = d.cmdbar.folded(&l);
-    assert_eq!(rows.last().map(|r| r.1), Some(Some(5)), "Clean Up... folded");
+    assert_eq!(rows.last().map(|r| r.1), Some(5), "Clean Up... folded");
     d.event(MAIN, key(keysym::ESCAPE), &mut ctx);
     assert!(d.popup.is_none());
     assert_eq!(d.cmdbar.bar.pressed, None);

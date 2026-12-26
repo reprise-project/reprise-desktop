@@ -286,8 +286,20 @@ impl Viewer {
                 *enabled = on;
             }
         }
-        if let MenuItem::Entry { detail, .. } = &mut self.bar.menus[title::FILE][row::BACKGROUND] {
-            *detail = (shown && !background).then(|| tr!("menu-set-background-other-type"));
+        let other_type = (shown && !background).then(|| tr!("menu-set-background-other-type"));
+        let stays = match self.rewrite() {
+            Some(save::Rewrite::ScreenOnly(why)) => Some(tr!("turned-on-screen", why = why.key())),
+            _ => None,
+        };
+        let details = [
+            (title::FILE, row::BACKGROUND, other_type),
+            (title::IMAGE, row::FLIP_H, stays.clone()),
+            (title::IMAGE, row::FLIP_V, stays),
+        ];
+        for (t, r, why) in details {
+            if let MenuItem::Entry { detail, .. } = &mut self.bar.menus[t][r] {
+                *detail = why;
+            }
         }
         self.sync_toolbar();
         self.sync_commands();

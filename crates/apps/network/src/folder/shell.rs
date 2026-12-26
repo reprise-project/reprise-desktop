@@ -278,7 +278,7 @@ impl Folder {
                 };
                 let rows = (self.shell.cmdbar.folded(&l).into_iter())
                     .map(|(m, id)| {
-                        let out = id.and_then(|id| self.shell.acts.get(id as usize).cloned());
+                        let out = self.shell.acts.get(id as usize).cloned();
                         (m, out.flatten())
                     })
                     .collect();
