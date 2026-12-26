@@ -19,7 +19,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MenuState {
     pub mode: Mode,
     /// The Details sort column and direction; Arrange Icons By bullets the column.
@@ -195,60 +195,6 @@ pub struct ItemRows {
     pub kind: ItemKind,
     pub open_with: Vec<OpenWithRow>,
     pub send_to: Vec<(String, bool, Option<Canvas>)>,
-}
-
-impl Default for MenuState {
-    fn default() -> MenuState {
-        MenuState {
-            mode: Mode::Tiles,
-            sort: (0, true),
-            sort_cols: Vec::new(),
-            songs: Vec::new(),
-            pictures: false,
-            groups: (false, true),
-            selection: 0,
-            shell_rows: 0,
-            sheetless: false,
-            no_copy: false,
-            no_usage: false,
-            can_paste: false,
-            can_paste_image: false,
-            can_undo: None,
-            can_redo: None,
-            folders: true,
-            status_bar: true,
-            layout: [false, true, false, true],
-            shell: false,
-            hidden: false,
-            toolbars: [true, true, false],
-            read_only: false,
-            bin: None,
-            can_back: false,
-            can_forward: false,
-            archive: false,
-            extract_entries: None,
-            customize: false,
-            local_paths: false,
-            sort_photos_here: false,
-            sort_files_here: false,
-            facts: Facts::new(itemmenu::Kind::File),
-            paste_into_zip: false,
-            choose_details: false,
-            into_zip: false,
-            relabel: false,
-            eject: false,
-            share: false,
-            can_connect: true,
-            templates: Vec::new(),
-            can_add_favorite: false,
-            favorites: Vec::new(),
-            favorite_icons: [None, None],
-            special_icons: Vec::new(),
-            new_icons: Vec::new(),
-            item: None,
-            node: None,
-        }
-    }
 }
 
 impl MenuState {
