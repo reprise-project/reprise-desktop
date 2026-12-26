@@ -1653,6 +1653,34 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
     std::fs::remove_dir_all(&t).ok();
 }
 
+#[test]
+fn a_first_folder_that_does_not_answer_is_told_in_the_list_until_it_does() {
+    let t = tmp("silent");
+    let mut h = host_in(&t);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = h.icons.dialog(open_fields());
+    let id = h.folder.unwrap();
+    let (answer, gate) = std::sync::mpsc::channel::<()>();
+    let dir = t.clone();
+    let hung = Job::spawn(None, move || {
+        gate.recv().ok();
+        read(dir, false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX)
+    });
+    h.reading = Some((ReadKey::of(&dlg, id, icons.scale()), hung));
+    dlg.say("the open waited".into());
+    let start = std::time::Instant::now();
+    h.list(&mut dlg, id, &mut icons, &|_| true);
+    assert!(start.elapsed() < LIST_WAIT / 2, "it does not wait a second time");
+    assert_eq!((dlg.folder(), dlg.said()), (None, Some("The location is not responding.")));
+    answer.send(()).unwrap();
+    reprisebus::testbus::until("the folder is listed", || {
+        h.take_thumbs(&mut dlg, &mut icons);
+        dlg.folder().is_some()
+    });
+    assert_eq!((dlg.entries().len(), dlg.said()), (2, None));
+    std::fs::remove_dir_all(&t).ok();
+}
+
 /// Does nothing for its dialog's thumbnails.
 struct Program {
     host: Host,

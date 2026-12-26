@@ -739,6 +739,10 @@ pub struct Host {
     asked: Option<PathBuf>,
 }
 
+fn not_responding() -> String {
+    reprisefs::deadline::not_responding(false, false)
+}
+
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
 const LIST_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { crate::listjob::WAIT };
@@ -802,7 +806,12 @@ impl Host {
         let dir = start.to_path_buf();
         match Job::spawn(None, move || dir.is_dir()).wait(LIST_WAIT) {
             Some(false) => self.open_last(fallback, fields, u),
-            _ => self.open(start, fields, u),
+            Some(true) => self.open(start, fields, u),
+            None => {
+                let mut dlg = self.open(start, fields, u);
+                dlg.say(not_responding());
+                dlg
+            }
         }
     }
 
@@ -1945,9 +1954,17 @@ impl Host {
             _ => start(&path, key.hidden),
         };
         self.again = Some((key.clone(), path, Box::new(start)));
-        match job.wait(LIST_WAIT) {
+        let first = dlg.folder().is_none();
+        // The open that said so has waited for this folder already.
+        let told = first && self.folder == Some(id) && dlg.said().is_some();
+        match job.wait(if told { std::time::Duration::ZERO } else { LIST_WAIT }) {
             Some(r) => self.show_read(dlg, id, r, icons),
-            None => self.reading = Some((key, job)),
+            None => {
+                if first {
+                    dlg.say(not_responding());
+                }
+                self.reading = Some((key, job));
+            }
         }
     }
 
