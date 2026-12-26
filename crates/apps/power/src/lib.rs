@@ -21,7 +21,8 @@ mod upower;
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
 use repriseapp::listjob::thread;
-use repriseapp::navrow::{PlaceIcon, panel};
+use repriseapp::navrow::PlaceIcon;
+use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
@@ -36,6 +37,7 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use reprisekit::trayart::{Source, TrayArt};
 use reprisexdg::worker::{WAIT, Worker};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -48,8 +50,8 @@ const NAV_ICON: &str = "preferences-system-power-management";
 /// What a row of a menu the nav row opened does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pick {
-    /// A crumb's target ([`panel::Target`] as text).
-    Go(String),
+    /// The program a row of the crumbs starts.
+    Go(Vec<OsString>),
     /// A step through the pages visited.
     Step(isize),
 }
@@ -329,34 +331,20 @@ impl PowerApp {
         let Some(s) = &self.sheet else {
             return Vec::new();
         };
-        let go = |rows: Vec<(MenuItem, Option<String>)>| -> Vec<(MenuItem, Option<Pick>)> {
-            (rows.into_iter()).map(|(m, t)| (m, t.map(Pick::Go))).collect()
-        };
         match m {
             propsheet::RowMenu::Recent => (s.sheet.recent().into_iter())
                 .map(|(label, here, n)| (MenuItem::entry(label).checked(here), Some(Pick::Step(n))))
                 .collect(),
-            propsheet::RowMenu::Chevron(i) => go(panel::chevron(ME, i)),
-            propsheet::RowMenu::Folded => {
+            m => {
                 let px = s.sheet.open().units().px(ctx.base_px());
-                go((s.sheet.folded(&ctx.text, px).into_iter())
-                    .map(|(label, t)| (MenuItem::entry(label), Some(t)))
-                    .collect())
+                let rows = panel::menu(ME, m, s.sheet.folded(&ctx.text, px));
+                rows.into_iter().map(|(m, argv)| (m, argv.map(Pick::Go))).collect()
             }
         }
     }
 
-    /// `row` is false for a menu row's target, true for a crumb or typed text
-    /// ([`panel::row_target`]).
-    fn nav_go(text: &str, row: bool) -> Reply {
-        let target = match row {
-            true => panel::row_target(text),
-            false => panel::Target::parse(text),
-        };
-        match target.and_then(|t| t.argv(ME)) {
-            Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
-            None => Reply::redraw(),
-        }
+    fn nav_go(argv: Option<Vec<OsString>>) -> Reply {
+        Reply { spawn: argv.into_iter().collect(), ..Reply::redraw() }
     }
 
     fn menu_step(&mut self, step: Step<Pick>) -> Reply {
@@ -368,7 +356,7 @@ impl PowerApp {
             }
         }
         match step {
-            Step::Chosen(Some(Pick::Go(t))) => PowerApp::nav_go(&t, false),
+            Step::Chosen(Some(Pick::Go(t))) => PowerApp::nav_go(Some(t)),
             Step::Chosen(Some(Pick::Step(n))) => {
                 if let Some(s) = self.sheet.as_mut() {
                     s.sheet.history_step(n);
@@ -589,15 +577,19 @@ impl PowerApp {
                 self.set_awake(on);
                 Reply::redraw()
             }
-            sheet::Outcome::Go(t) if panel::unknown(&t) => {
-                let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-                self.error.show(&tr!("pane-heading"), panel::not_found(&t), icon);
-                if let Some(s) = &mut self.sheet {
-                    s.sheet.retype(&t);
+            sheet::Outcome::Crumb(i) => PowerApp::nav_go(panel::crumb(ME, i)),
+            sheet::Outcome::Go(t) => match panel::go(ME, t) {
+                Opened::NotFound(t) => {
+                    let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+                    self.error.show(&tr!("pane-heading"), panel::not_found(&t), icon);
+                    if let Some(s) = &mut self.sheet {
+                        s.sheet.retype(&t);
+                    }
+                    Reply::redraw()
                 }
-                Reply::redraw()
-            }
-            sheet::Outcome::Go(t) => PowerApp::nav_go(&t, true),
+                Opened::Spawn(argv) => PowerApp::nav_go(Some(argv)),
+                Opened::Nothing => Reply::redraw(),
+            },
             sheet::Outcome::Menu(m, under) => {
                 self.asked_menu = Some((m, under));
                 Reply::redraw()
@@ -1382,15 +1374,5 @@ mod tests {
         assert!(reply.spawn.is_empty());
         let said = app.error.shown().map(|b| b.fields.text.clone());
         assert_eq!(said.as_deref(), Some("Cannot find 'zzz'. Check the spelling and try again."));
-    }
-
-    #[test]
-    fn a_typed_program_target_starts_nothing_and_a_menu_row_or_a_typed_name_starts_it() {
-        let target = "program:reprise-network.desktop";
-        assert!(super::PowerApp::nav_go(target, true).spawn.is_empty());
-        let printers = super::PowerApp::nav_go("Printers", true).spawn;
-        assert_eq!(printers, [vec![std::ffi::OsString::from("reprise-printers")]]);
-        assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
-        assert!(!super::PowerApp::nav_go("heading:system", true).spawn.is_empty());
     }
 }

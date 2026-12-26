@@ -572,8 +572,7 @@ pub(crate) fn crumb_places(place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
 }
 
 /// [`crumb_places`] as the breadcrumb's segments, beside the places: a drive by its name, a share
-/// by its own, any other place by its title; each one's target the text [`Place::read_address`]
-/// reads back as it.
+/// by its own, any other place by its title.
 pub(crate) fn crumbs_for(
     place: &Place,
     drives: &[Drive],
@@ -581,7 +580,7 @@ pub(crate) fn crumbs_for(
 ) -> (Vec<Crumb>, Vec<Place>) {
     let places = crumb_places(place, &drive_mounts(drives, shares));
     let crumbs = (places.iter())
-        .map(|p| Crumb { label: crumb_label(p, drives, shares), target: crumb_target(p, shares) })
+        .map(|p| Crumb { label: crumb_label(p, drives, shares), inert: false })
         .collect();
     (crumbs, places)
 }
@@ -589,10 +588,7 @@ pub(crate) fn crumbs_for(
 /// The one segment the crumbs show while a search under `place` runs or shows results, read as
 /// the search's caption; its chevron lists `place`'s subfolders.
 pub(crate) fn search_crumb(place: &Place, shares: &[Share]) -> Crumb {
-    Crumb {
-        label: tr!("search-caption", place = place.title_in(shares)),
-        target: crumb_target(place, shares),
-    }
+    Crumb { label: tr!("search-caption", place = place.title_in(shares)), inert: false }
 }
 
 fn crumb_label(p: &Place, drives: &[Drive], shares: &[Share]) -> String {
@@ -601,18 +597,6 @@ fn crumb_label(p: &Place, drives: &[Drive], shares: &[Share]) -> String {
             (drives.iter().find(|d| d.mount == *at)).map_or_else(|| p.title_in(shares), Drive::name)
         }
         _ => p.title_in(shares),
-    }
-}
-
-fn crumb_target(p: &Place, shares: &[Share]) -> String {
-    match p {
-        Place::Computer => "computer:///".to_string(),
-        Place::RecycleBin => "trash:///".to_string(),
-        _ if *p == Place::network() => "network:///".to_string(),
-        Place::Home | Place::Desktop | Place::Documents => {
-            (p.path()).map_or_else(|| p.address_in(shares), |d| d.display().to_string())
-        }
-        _ => p.address_in(shares),
     }
 }
 
@@ -729,7 +713,7 @@ impl Explorer {
         for (c, place) in self.navrow.crumbs.crumbs[..n].iter().zip(&places).rev() {
             let names = self.place_icon_names(place);
             let item = MenuItem::entry(c.label.clone());
-            m.row(item, Command::Navigate(c.target.clone()), (None, names), &mut ctx.icons, px);
+            m.row(item, Command::GoTo(place.clone()), (None, names), &mut ctx.icons, px);
         }
         if n == 0 {
             return None;

@@ -30,7 +30,8 @@ pub enum RowMenu {
 pub enum RowAsk {
     /// Back, Forward or the recent places drop opened another page; the focus stays.
     Turned,
-    /// A crumb's target, or the text typed into the address.
+    Crumb(usize),
+    /// The text typed into the address.
     Go(String),
     /// A menu under this box; [`PropSheet::menu_closed`] once it is gone.
     Menu(RowMenu, Rect),
@@ -107,12 +108,11 @@ impl PropSheet {
             .collect()
     }
 
-    /// The crumbs « holds, nearest first, each with its target.
-    pub fn folded(&self, text: &TextRenderer, px: u32) -> Vec<(String, String)> {
+    /// The crumbs « holds, nearest first: what each reads and its place in the row.
+    pub fn folded(&self, text: &TextRenderer, px: u32) -> Vec<(String, usize)> {
         let n = self.crumbs_layout(text, px).map_or(0, |bl| bl.folded);
-        (self.row.crumbs.crumbs[..n].iter().rev())
-            .map(|c| (c.label.clone(), c.target.clone()))
-            .collect()
+        let folded = self.row.crumbs.crumbs[..n].iter().enumerate().rev();
+        folded.map(|(i, c)| (c.label.clone(), i)).collect()
     }
 
     pub(super) fn sync_history(&mut self) {
@@ -237,10 +237,6 @@ impl PropSheet {
         self.row.crumbs.focus_lost()
     }
 
-    fn go(&mut self, target: String) -> Event {
-        self.ask(RowAsk::Go(target))
-    }
-
     /// The event a press or the end of a hold on the row makes, and whether a part of the row
     /// relit. A press off the row ends the address's edit mode.
     pub fn row_pointer(
@@ -274,7 +270,7 @@ impl PropSheet {
                     let ev = match edit.click(h, x, extend, &al, text, px) {
                         addressbar::Event::Navigate(t) => {
                             self.leave_address();
-                            self.go(t)
+                            self.ask(RowAsk::Go(t))
                         }
                         addressbar::Event::None => Event::None,
                         _ => Event::Redraw,
@@ -314,7 +310,8 @@ impl PropSheet {
             navrow::Event::Recent(r) => self.ask(RowAsk::Menu(RowMenu::Recent, r)),
             navrow::Event::SearchCleared => Event::Search,
             navrow::Event::Crumb(ev) => match ev {
-                breadcrumb::Event::Go(t) => self.go(t),
+                breadcrumb::Event::Crumb(i) => self.ask(RowAsk::Crumb(i)),
+                breadcrumb::Event::Go(t) => self.ask(RowAsk::Go(t)),
                 breadcrumb::Event::OpenChevron(i) => {
                     let bl = (self.row).crumbs_layout(lay, text, px, &self.open().controls());
                     let seg = bl.segments.iter().find(|s| s.crumb == i);
@@ -350,12 +347,8 @@ impl PropSheet {
             keysym::LEFT | keysym::KP_LEFT if alt && !ctrl => self.history_step(-1),
             keysym::RIGHT | keysym::KP_RIGHT if alt && !ctrl => self.history_step(1),
             keysym::UP | keysym::KP_UP if alt && !ctrl => {
-                let crumbs = &self.row.crumbs.crumbs;
-                match crumbs.len().checked_sub(2).and_then(|i| crumbs.get(i)) {
-                    Some(c) => {
-                        let t = c.target.clone();
-                        self.go(t)
-                    }
+                match self.row.crumbs.crumbs.len().checked_sub(2) {
+                    Some(i) => self.ask(RowAsk::Crumb(i)),
                     None => Event::None,
                 }
             }
@@ -408,7 +401,7 @@ impl PropSheet {
             self.tabs.focused = true;
         }
         match ev {
-            breadcrumb::Event::Go(t) => self.go(t),
+            breadcrumb::Event::Go(t) => self.ask(RowAsk::Go(t)),
             breadcrumb::Event::None => Event::None,
             _ => Event::Redraw,
         }

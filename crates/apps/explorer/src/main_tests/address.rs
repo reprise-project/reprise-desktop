@@ -694,20 +694,10 @@ fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
 #[test]
 fn crumbs_for_a_place_without_a_path_show_one_root_crumb() {
     use crate::chrome::crumbs_for;
-    for (place, target) in [
-        (Place::Computer, "computer:///"),
-        (Place::RecycleBin, "trash:///"),
-        (Place::network(), "network:///"),
-        (Place::Desktop, ""),
-    ] {
-        let crumbs = crumbs_for(&place, &[], &[]).0;
-        assert_eq!(crumbs.len(), 1, "{place:?}");
+    for place in [Place::Computer, Place::RecycleBin, Place::network(), Place::Desktop] {
+        let (crumbs, places) = crumbs_for(&place, &[], &[]);
+        assert_eq!((crumbs.len(), &places[..]), (1, &[place.clone()][..]));
         assert_eq!(crumbs[0].label, place.title(), "{place:?}");
-        if !target.is_empty() {
-            assert_eq!(crumbs[0].target, target, "{place:?}");
-            let (back, _) = Place::read_address(target, None, &[]).expect("reads back");
-            assert_eq!(back, place);
-        }
     }
     let server = Place::Network("smb://box".to_string());
     let crumbs = crumbs_for(&server, &[], &[]).0;
@@ -720,20 +710,11 @@ fn crumbs_for_a_home_subfolder_start_at_home() {
     use crate::chrome::crumbs_for;
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let music = home.join("Music").join("Albums");
-    let crumbs = crumbs_for(&Place::Folder(music.clone()), &[], &[]).0;
-    let got: Vec<(&str, &str)> =
-        (crumbs.iter()).map(|c| (c.label.as_str(), c.target.as_str())).collect();
-    let home_label = Place::Home.title();
-    let (home_s, music_s) = (home.display().to_string(), home.join("Music").display().to_string());
-    let albums_s = music.display().to_string();
-    assert_eq!(
-        got,
-        [
-            (home_label.as_str(), home_s.as_str()),
-            ("Music", music_s.as_str()),
-            ("Albums", albums_s.as_str()),
-        ]
-    );
+    let (crumbs, places) = crumbs_for(&Place::Folder(music.clone()), &[], &[]);
+    let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, [Place::Home.title().as_str(), "Music", "Albums"]);
+    let folder = |p: PathBuf| Place::Folder(p);
+    assert_eq!(places, [Place::Home, folder(home.join("Music")), folder(music)]);
 }
 
 #[test]
@@ -872,11 +853,7 @@ fn the_fold_menu_lists_the_folded_crumbs_then_the_navigation_panes_places() {
     let items = p.menu().items();
     let groups = [Place::Home, Place::Computer, Place::network(), Place::RecycleBin];
     assert_eq!(items.len(), 2 + 1 + groups.len());
-    assert_eq!(
-        p.command(&[0]),
-        Command::Navigate(ex.navrow.crumbs.crumbs[1].target.clone()),
-        "nearest first"
-    );
+    assert_eq!(p.command(&[0]), Command::GoTo(chain[1].clone()), "nearest first");
     assert!(matches!(items[2], reprisekit::controls::menu::MenuItem::Separator));
     for (i, place) in groups.iter().enumerate() {
         assert_eq!(p.command(&[3 + i]), Command::GoTo(place.clone()));

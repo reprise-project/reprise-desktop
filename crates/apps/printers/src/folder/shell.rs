@@ -4,11 +4,11 @@
 use super::*;
 use repriseapp::PointerInput;
 use repriseapp::cmdbar::{self, Bar};
-use repriseapp::navrow::{self as nav, Nav, panel};
+use repriseapp::navrow::panel::{self, Opened};
+use repriseapp::navrow::{self as nav, Nav};
 use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
-use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::shellview;
 use reprisekit::text::{Align, Cut};
 
@@ -279,14 +279,12 @@ impl Folder {
     fn nav_out(&mut self, out: nav::Out, l: &navrow::Layout, s: &Snapshot, ctx: &Ctx) -> Outcome {
         match out {
             nav::Out::None => Outcome::None,
-            nav::Out::Go(t) => {
-                let target = panel::Target::parse(&t).or_else(|| panel::typed(&t));
-                match target.and_then(|t| t.argv(ME)) {
-                    Some(argv) => Outcome::Spawn(argv),
-                    None if panel::unknown(&t) => Outcome::NotFound(t),
-                    None => Outcome::Redraw,
-                }
-            }
+            nav::Out::Crumb(i) => panel::crumb(ME, i).map_or(Outcome::Redraw, Outcome::Spawn),
+            nav::Out::Go(t) => match panel::go(ME, t) {
+                Opened::Spawn(argv) => Outcome::Spawn(argv),
+                Opened::NotFound(t) => Outcome::NotFound(t),
+                Opened::Nothing => Outcome::Redraw,
+            },
             nav::Out::Search => {
                 self.filter(s);
                 Outcome::Redraw
@@ -296,16 +294,10 @@ impl Folder {
                 Outcome::Redraw
             }
             nav::Out::Menu(m, under) => {
-                let rows = match m {
-                    RowMenu::Chevron(i) => panel::chevron(ME, i),
-                    RowMenu::Folded => self.shell.nav.folded(l, ctx),
-                    RowMenu::Recent => Vec::new(),
-                };
-                let rows = (rows.into_iter())
-                    .map(|(m, t)| {
-                        let argv = t.and_then(|t| panel::Target::parse(&t)?.argv(ME));
-                        (m, argv.map(|a| Act::Out(Outcome::Spawn(a))))
-                    })
+                let rows = panel::menu(ME, m, self.shell.nav.folded(l, ctx));
+                let rows = rows
+                    .into_iter()
+                    .map(|(m, argv)| (m, argv.map(|a| Act::Out(Outcome::Spawn(a)))))
                     .collect();
                 self.popup_for = None;
                 self.open_rows(rows, under, ctx)
