@@ -193,6 +193,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: needs.smoke.result == 'success'
@@ -205,6 +207,13 @@ jobs:
         with:
           name: deb
           path: .
+      # An attestation is found by a file's content, so the upload may rename it. Only a pattern may
+      # match nothing, as when a package's smoke test failed.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            pkg/*.pkg.tar.zst
+            reprise-nightly-*.deb
       # Each asset keeps one name, so the download URLs are stable, and the notes name the commit
       # each was built from: a package whose build failed stays as the last run left it.
       - name: Publish the Nightly release

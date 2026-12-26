@@ -54,9 +54,22 @@ On Arch, `packaging/arch/PKGBUILD` packages the compositor, programs, session fi
     curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-x86_64.pkg.tar.zst
     sudo pacman -U ./reprise-nightly-x86_64.pkg.tar.zst
 
+See [Check a Nightly download](#check-a-nightly-download) before you install it.
+
 Programs share `/usr/bin/reprise-apps` via symlinks such as `reprise-notepad`. Remote Desktop runs `/usr/bin/reprise-rdp` via `app-org.reprise.RemoteDesktop.service` (disabled by default) and `org.reprise.RemoteDesktop.desktop`.
 
 The package installs three session PAM files: `reprise` (lock password), `reprise-fingerprint` (fingerprint), and `reprise-rdp` (Remote Desktop). `reprise-rdp` uses `pam_unix` alone so failed remote logins never trigger `pam_faillock`. See [security](security.md#remote-desktop).
+
+### Check a Nightly download
+
+The packages are unsigned, but GitHub keeps a record of the build that made each one. With the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), this command checks a file against it before you install it as root. For Ubuntu, give the name of the `.deb`:
+
+    gh attestation verify ./reprise-nightly-x86_64.pkg.tar.zst \
+        --repo reprise-project/reprise-desktop \
+        --signer-workflow reprise-project/reprise-desktop/.github/workflows/nightly.yml \
+        --source-ref refs/heads/main
+
+It ends without an error only for a file that Reprise's nightly job built from `main`. Do not install a file that it refuses: download it again, and [open an issue](https://github.com/reprise-project/reprise-desktop/issues) when it is refused again. The check says who built the file, not that the file has no faults.
 
 ### Install on Ubuntu 26.04
 
@@ -64,6 +77,8 @@ Download and install the unsigned Nightly `.deb`:
 
     curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-ubuntu26.04-amd64.deb
     sudo apt install ./reprise-nightly-ubuntu26.04-amd64.deb
+
+See [Check a Nightly download](#check-a-nightly-download) before you install it.
 
 To build the `.deb` from a checkout on Ubuntu 26.04:
 
