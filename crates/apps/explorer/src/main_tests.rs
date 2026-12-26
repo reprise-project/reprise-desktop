@@ -41,34 +41,27 @@ mod startup;
 #[path = "main_tests/text_fit.rs"]
 mod text_fit;
 
-/// The process's scratch home for tests: state, cache, data (the Recycle Bin) and config.
+/// Holds the tests' config, terminal and `xdg-open`, away from the session's home, which tests list.
 pub(crate) fn scratch() -> PathBuf {
     std::env::temp_dir().join("reprise-explorer-tests")
 }
 
-/// Points the Recycle Bin at the scratch home's trash, with no drives and default settings: once
-/// per process by [`test_env`], and again by a test that pointed it elsewhere, as it ends.
+/// Leaves the Recycle Bin no drives and default settings: once per process by [`test_env`], and
+/// again by a test that pointed it elsewhere, as it ends.
 pub(crate) fn scratch_bin() {
     reprisefs::trash::set_mount_table(Some("/dev/null".into()));
     reprisefs::configfile::set_path(Some(scratch().join("config.toml")));
 }
 
 /// `$XDG_DATA_HOME` is process-wide, so tests that point the trash elsewhere and tests that trash
-/// into the scratch home take turns. An Undo that takes back a copy or an extract trashes too.
+/// into the session's take turns. An Undo that takes back a copy or an extract trashes too.
 pub(crate) static TRASH_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Points whatever a test writes at scratch folders, never the developer's own, once per process.
+/// Puts the mount table, the config, the terminal and `xdg-open` in place, once per process.
 pub(crate) fn test_env() {
     static SCRATCH: std::sync::Once = std::sync::Once::new();
     SCRATCH.call_once(|| {
         let state = scratch();
-        // SAFETY: tests run on parallel threads, but std serialises its own
-        // env access and the other `test_env` callers wait on the `Once`.
-        unsafe {
-            std::env::set_var("XDG_STATE_HOME", &state);
-            std::env::set_var("XDG_CACHE_HOME", state.join("cache"));
-            std::env::set_var("XDG_DATA_HOME", state.join("data"));
-        }
         scratch_bin();
         // A script opened in a test runs under this terminal, which records its arguments; started
         // with none, it leaves the token it was handed (`none` without one) in the folder it opened
@@ -97,15 +90,13 @@ pub(crate) fn test_env() {
 fn stand_in_xdg_open(bin: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).expect("mkdir");
-    // Written whole under a name of its own, as other test processes share the folder.
-    let new = bin.join(format!("xdg-open.{}", std::process::id()));
-    std::fs::write(&new, "#!/bin/sh\n").expect("write");
-    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    std::fs::rename(&new, bin.join("xdg-open")).expect("rename");
+    let open = bin.join("xdg-open");
+    std::fs::write(&open, "#!/bin/sh\n").expect("write");
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs = std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path));
     let path = std::env::join_paths(dirs).expect("a PATH");
-    // SAFETY: as in `test_env`, whose `Once` the other callers wait on.
+    // SAFETY: std serialises its own env access, and the callers wait on the `Once` of `test_env`.
     unsafe { std::env::set_var("PATH", path) };
 }
 

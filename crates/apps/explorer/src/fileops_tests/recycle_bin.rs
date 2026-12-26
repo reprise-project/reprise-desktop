@@ -1,20 +1,17 @@
 use super::*;
 
-/// A test that deletes without a [`DataHome`] gets the scratch Recycle Bin: its home trash in the
-/// scratch home, no drives' trashes and default settings, whatever the developer's own are.
 #[test]
 fn a_test_without_a_data_home_gets_the_scratch_bin() {
     let _guard = lock(&TRASH_ENV);
     test_ctx();
     let bins = reprisefs::trash::Bins::system().expect("a bin");
-    let scratch = crate::tests::scratch();
-    assert_eq!(bins.home, scratch.join("data/Trash"));
+    assert!(bins.home.starts_with(reprisebus::testsession::dir()));
     assert_eq!(bins.mounts, Vec::<PathBuf>::new());
     assert_eq!(bins.policy, reprisefs::bincap::Policy::default());
     let home = tempfile::tempdir().expect("a temp dir");
     drop(DataHome::set(home.path()));
     let again = reprisefs::trash::Bins::system().expect("a bin");
-    assert_eq!(again.home, bins.home, "a data home puts the scratch one back");
+    assert_eq!(again.home, bins.home, "a data home puts the session's back");
 }
 
 /// A test that starts the terminal while another holds a [`DataHome`] still starts the test one.

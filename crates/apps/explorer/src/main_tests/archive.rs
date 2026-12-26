@@ -301,7 +301,9 @@ fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
         .find(|p| p.file_name() == Some("a.txt".as_ref()))
         .expect("the opener gets the copy");
     assert!(opens(&reply, &copy));
-    assert!(copy.starts_with(scratch().join("cache/reprise/archives")));
+    assert!(
+        copy.starts_with(reprisexdg::cache_home().expect("the session's").join("reprise/archives"))
+    );
     assert_eq!(std::fs::read_to_string(&copy).expect("copied"), "inside");
     let mode = std::fs::metadata(&copy).expect("stat").permissions().mode();
     assert_eq!(mode & 0o777, 0o400);
@@ -714,7 +716,9 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
     let [docs, top] = &clip.paths[..] else {
         panic!("one copy per picked entry: {:?}", clip.paths);
     };
-    assert!(docs.starts_with(scratch().join("cache/reprise/archives")));
+    assert!(
+        docs.starts_with(reprisexdg::cache_home().expect("the session's").join("reprise/archives"))
+    );
     assert_eq!(
         (docs.file_name(), top.file_name()),
         (Some("docs".as_ref()), Some("top.txt".as_ref()))
@@ -752,7 +756,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
         assert!(reprisefs::archive::is_copy(copy));
         assert_eq!(std::fs::read_to_string(copy).expect("copied"), "top");
         let meta = std::fs::metadata(copy).expect("stat");
-        let cache = scratch().join("cache/thumbnails");
+        let cache = reprisexdg::cache_home().expect("the session's").join("thumbnails");
         assert!(!reprisefs::thumbnails::may_keep(copy, &meta, &cache));
         for path in [copy.as_path(), copy.parent().expect("a folder")] {
             let mode = std::fs::metadata(path).expect("stat").permissions().mode();
