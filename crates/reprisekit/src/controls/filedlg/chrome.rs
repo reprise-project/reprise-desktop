@@ -10,7 +10,7 @@
 use super::context::{Cmd, Row};
 use super::{
     BUTTON_W, Bar, Crumb, DlgMode, Event, FIELD_X, FILENAME_H, FILETYPE_H, FileDlg, Focus,
-    FolderId, Hit, LABEL_DY, Layout as DlgLayout, Pending, ROW_LABEL_X, SHELL_LEAST, cancel_label,
+    FolderId, Hit, LABEL_DY, Layout as DlgLayout, ROW_LABEL_X, SHELL_LEAST, cancel_label,
     filename_label, split_mnemonic,
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
@@ -952,38 +952,6 @@ impl FileDlg {
             true => Event::Redraw,
             false => Event::NeedChevron(id),
         }
-    }
-
-    /// Back or, for positive `steps`, ahead; the places passed move to the other stack.
-    pub(super) fn jump(&mut self, steps: i32) -> Event {
-        if steps == 0 {
-            return Event::Redraw;
-        }
-        let Some(current) = self.folder else {
-            return Event::None;
-        };
-        let stacks = (self.history.clone(), self.forward.clone());
-        let (from, to) = match steps < 0 {
-            true => (&mut self.history, &mut self.forward),
-            false => (&mut self.forward, &mut self.history),
-        };
-        let n = steps.unsigned_abs() as usize;
-        if n > from.len() {
-            return Event::None;
-        }
-        to.push(current);
-        for _ in 1..n {
-            if let Some(id) = from.pop() {
-                to.push(id);
-            }
-        }
-        let Some(target) = from.pop() else {
-            return Event::None;
-        };
-        self.pending = Some(Pending::Jump);
-        self.before_nav = Some((target, stacks.0, stacks.1));
-        self.sync_toolbar();
-        Event::NeedListing(target)
     }
 
     /// Ends the search first, so that the new folder shows.
