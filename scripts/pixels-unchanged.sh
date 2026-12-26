@@ -183,7 +183,9 @@ render() (
                     cargo run -q -p reprisekit --example gallery ;;
             *)
                 read -ra flags < <(targets "$part")
-                logged "the previews of $part" cargo test -q -p "$part" "${flags[@]}" -- --ignored ;;
+                # The long random runs are ignored tests too, and draw nothing.
+                logged "the previews of $part" cargo test -q -p "$part" "${flags[@]}" -- \
+                    --ignored --skip for_a_while ;;
         esac
         find target -maxdepth 1 -name '*.png' -newer "$stamp" -print0 >"$work/pngs"
         [[ -s $work/pngs ]] || { echo "$part wrote no PNGs into $tree/target"; exit 1; }
