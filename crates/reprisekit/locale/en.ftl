@@ -88,6 +88,20 @@ undo-kind = { $kind ->
     [sort] &Undo Sort
    *[restore] &Undo Restore
 }
+# The Redo row naming what it redoes; $kind as for undo-kind.
+redo-kind = { $kind ->
+    [move] Red&o Move
+    [rename] Red&o Rename
+    [delete] Red&o Delete
+    [copy] Red&o Copy
+    [extract] Red&o Extract
+    [new] Red&o New
+    [rotate] Red&o Rotate
+    [rights] Red&o Permissions
+    [shortcut] Red&o Create Shortcut
+    [sort] Red&o Sort
+   *[restore] Red&o Restore
+}
 
 ## A message box's list
 # The last line of a list that leaves items out.

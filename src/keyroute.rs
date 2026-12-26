@@ -194,6 +194,7 @@ pub enum KeyRoute {
     IconPaste,
     /// The desktop's last New or rename.
     IconUndo,
+    IconRedo,
     /// The icons and the Recycle Bin.
     IconRefresh,
     /// The keybinds the press matched, in keysym order.
@@ -556,6 +557,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                 (KEY_space, MOD_CTRL) if modes.has_icons => return with(KeyRoute::IconToggle),
                 (KEY_v, MOD_CTRL) => return with(KeyRoute::IconPaste),
                 (KEY_z, MOD_CTRL) => return with(KeyRoute::IconUndo),
+                (KEY_y, MOD_CTRL) => return with(KeyRoute::IconRedo),
+                (KEY_z, m) if m == MOD_CTRL | MOD_SHIFT => return with(KeyRoute::IconRedo),
                 (KEY_F5, 0) => return with(KeyRoute::IconRefresh),
                 _ => {}
             }

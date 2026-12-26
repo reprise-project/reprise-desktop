@@ -618,9 +618,9 @@ impl State {
         self.desktop.as_ref().map(|v| v.undos.clone())
     }
 
-    /// Only while `entry` tops the session's undo history, one undo at a time in the whole session.
-    /// Runs in Explorer, with its questions, progress and Cancel.
-    pub fn undo_icons(&mut self, entry: EntryId) {
+    /// Only while `entry` tops the session's undo history, or its Redo list with `redo`; one at a
+    /// time in the whole session. Runs in Explorer, with its questions, progress and Cancel.
+    pub fn undo_icons(&mut self, entry: EntryId, redo: bool) {
         if self.desktop_locked() || !self.config.desktop_icons {
             return;
         }
@@ -636,8 +636,9 @@ impl State {
         }
         let (dir, history) = (view.dir.clone(), view.undos.clone());
         // Off the loop: another process may hold the history's lock.
-        self.spawn_fs_action(Action::reads(tr!("dlg-job-undo")), move |_| {
-            let top = history.top(|id, u| {
+        let title = crate::filejobs::What::Undo { redo }.failure_title();
+        self.spawn_fs_action(Action::reads(title), move |_| {
+            let top = history.top_of(redo, |id, u| {
                 let renamed = match u {
                     Undoable::Rename { from, to, .. } if from.parent() == Some(&dir) => {
                         Some((to.clone(), from.clone()))
@@ -648,7 +649,7 @@ impl State {
             });
             Box::new(move |state: &mut State| {
                 if let Some((restored, renamed)) = top.flatten() {
-                    state.undo_in_explorer(entry, restored, renamed);
+                    state.undo_in_explorer(entry, redo, restored, renamed);
                 }
             })
         });

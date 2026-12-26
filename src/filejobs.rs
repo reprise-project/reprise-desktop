@@ -35,19 +35,20 @@ pub enum What {
     AddToZip,
     Extract,
     ZipPassword,
-    Undo,
+    Undo { redo: bool },
     Rotate,
     NewShortcut,
 }
 
 impl What {
-    fn failure_title(self) -> String {
+    pub(crate) fn failure_title(self) -> String {
         match self {
             What::Put(op) => op.failure_title(),
             What::Delete | What::Empty => reprisekit::kit_tr!("error-deleting"),
             What::Zip | What::AddToZip | What::ZipPassword => reprisefs::compress::failure_title(),
             What::Extract => reprisefs::extract::failure_title(),
-            What::Undo => tr!("dlg-job-undo"),
+            What::Undo { redo: false } => tr!("dlg-job-undo"),
+            What::Undo { redo: true } => tr!("dlg-job-redo"),
             What::Rotate => tr!("dlg-job-rotate-failed"),
             What::NewShortcut => tr!("dlg-job-new-shortcut"),
         }
@@ -61,7 +62,7 @@ pub struct Job {
     pub args: Vec<OsString>,
     /// The desktop icons the job makes, each with its cell when it was put onto one.
     landings: Vec<(String, Option<DeskCell>)>,
-    /// Where the rename it undoes took an icon and from where, until the icon has its cell back.
+    /// Where the rename it takes back left an icon and where from, until the icon has its cell back.
     renamed: Option<(PathBuf, PathBuf)>,
     /// New > Shortcut's launcher until it lands, with its cell.
     launcher: Option<Option<DeskCell>>,
@@ -79,8 +80,9 @@ pub struct FileJobs {
     pub jobs: Vec<Job>,
     /// The selection after the last landing.
     landed: Option<BTreeSet<String>>,
-    /// Ctrl+Z was pressed while the Undo of this entry ran, and starts the next one at its end.
-    undo_after: Option<EntryId>,
+    /// Ctrl+Z, or Ctrl+Y when `true`, was pressed while the job of its kind ran on this entry, and
+    /// starts the next one at its end.
+    undo_after: Option<(bool, EntryId)>,
 }
 
 impl FileJobs {
@@ -266,27 +268,35 @@ impl State {
         self.file_job(What::AddToZip, args, Vec::new(), Vec::new());
     }
 
-    /// Ctrl+Z on the desktop. One pressed while an Undo runs waits for its end.
-    pub fn undo_icons_head(&mut self) {
-        let undo = self.filejobs.running().find(|j| j.what == What::Undo);
+    /// Ctrl+Z on the desktop, or Ctrl+Y with `redo`. One pressed while a job of its kind runs waits
+    /// for its end.
+    pub fn undo_icons_head(&mut self, redo: bool) {
+        let undo = self.filejobs.running().find(|j| j.what == What::Undo { redo });
         if let Some(entry) = undo.and_then(|j| j.args.last()?.to_str()?.parse().ok()) {
-            self.filejobs.undo_after = Some(entry);
-        } else if let Some((entry, _)) = self.desktop.as_ref().and_then(|v| v.undos.head()) {
-            self.undo_icons(entry);
+            self.filejobs.undo_after = Some((redo, entry));
+        } else if let Some(entry) = self.undo_head(redo) {
+            self.undo_icons(entry, redo);
         }
+    }
+
+    fn undo_head(&self, redo: bool) -> Option<EntryId> {
+        let (undo, redone) = self.desktop.as_ref()?.undos.heads();
+        Some(if redo { redone } else { undo }?.0)
     }
 
     /// The icons `restored` land selected. `renamed` as [`Job::renamed`].
     pub(crate) fn undo_in_explorer(
         &mut self,
         entry: EntryId,
+        redo: bool,
         restored: Vec<String>,
         renamed: Option<(PathBuf, PathBuf)>,
     ) {
         if !self.undo_job_running() {
-            let args = vec!["--undo".into(), entry.to_string().into()];
+            let flag = if redo { "--redo" } else { "--undo" };
+            let args = vec![flag.into(), entry.to_string().into()];
             let landings = restored.into_iter().map(|name| (name, None)).collect();
-            self.file_job_at(What::Undo, args, landings, Vec::new(), None, renamed);
+            self.file_job_at(What::Undo { redo }, args, landings, Vec::new(), None, renamed);
         }
     }
 
@@ -305,7 +315,7 @@ impl State {
 
     /// A Rotate counts: its own entry comes on top of the history only at its end.
     pub(crate) fn undo_job_running(&self) -> bool {
-        (self.filejobs.running()).any(|j| matches!(j.what, What::Undo | What::Rotate))
+        (self.filejobs.running()).any(|j| matches!(j.what, What::Undo { .. } | What::Rotate))
     }
 
     /// Only New > Shortcut has a `cell`, where its launcher lands.
@@ -370,13 +380,13 @@ impl State {
 
     /// A file still there after its move ended (cancelled or failed) stays cut.
     pub(crate) fn file_jobs_ended(&mut self) {
-        if !self.filejobs.running().any(|j| j.what == What::Undo)
-            && let Some(ended) = self.filejobs.undo_after.take()
-            && let Some((top, _)) = self.desktop.as_ref().and_then(|v| v.undos.head())
+        if !self.filejobs.running().any(|j| matches!(j.what, What::Undo { .. }))
+            && let Some((redo, ended)) = self.filejobs.undo_after.take()
+            && let Some(top) = self.undo_head(redo)
             // One answered No is on top again, and one newer than the keypress was not meant.
             && top.before(ended)
         {
-            self.undo_icons(top);
+            self.undo_icons(top, redo);
         }
         let moving: Vec<PathBuf> = (self.filejobs.jobs.iter_mut())
             .filter(|j| !crate::spawn::running(j.pid))

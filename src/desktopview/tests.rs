@@ -73,7 +73,7 @@ fn render_desktop_menu() {
         c
     };
     write_preview(
-        &draw(&split(desktop_menu(Pastable::Nothing, true, None, false)).0, false),
+        &draw(&split(desktop_menu(Pastable::Nothing, true, None, None, false)).0, false),
         "desktopmenu-preview.png",
     );
     let places = [
@@ -598,7 +598,7 @@ fn the_computer_and_the_bin_open_in_explorer() {
 
 #[test]
 fn a_slideshow_adds_next_desktop_background_after_refresh() {
-    let (items, commands) = split(desktop_menu(Pastable::Nothing, true, None, true));
+    let (items, commands) = split(desktop_menu(Pastable::Nothing, true, None, None, true));
     assert_eq!(items.len(), 16);
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
     assert_eq!(commands[3], Some(DesktopCommand::NextBackground));
@@ -609,12 +609,12 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
             if label == "Next Desktop Background"
     ));
     assert!(matches!(items[5], MenuItem::Separator));
-    assert_eq!(desktop_menu(Pastable::Nothing, true, None, false).len(), 15);
+    assert_eq!(desktop_menu(Pastable::Nothing, true, None, None, false).len(), 15);
 }
 
 #[test]
 fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
-    let (items, commands) = split(desktop_menu(Pastable::Files, false, None, false));
+    let (items, commands) = split(desktop_menu(Pastable::Files, false, None, None, false));
     for i in [5, 6, 7, 9] {
         assert!(
             matches!(items[i], MenuItem::Entry { enabled: false, .. }),
@@ -652,7 +652,7 @@ fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
     ];
     for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
         let (items, _) =
-            split(desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), false));
+            split(desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), None, false));
         let MenuItem::Entry { label, .. } = &items[7] else {
             panic!("the Undo row is an entry");
         };
@@ -663,8 +663,9 @@ fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
 #[test]
 fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
     let entry = "1:1".parse().unwrap();
+    let new = (entry, reprisefs::undo::Label::New, true);
     let menus = [
-        desktop_menu(Pastable::Files, true, Some((entry, reprisefs::undo::Label::New, true)), true),
+        desktop_menu(Pastable::Files, true, Some(new), Some(new), true),
         place_menu(desktop::Place::Computer, true, None),
     ];
     for items in menus {
@@ -679,7 +680,7 @@ fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
 #[test]
 fn desktop_menu_lists_its_commands_with_separators() {
     use DesktopCommand::*;
-    let rows = desktop_menu(Pastable::Nothing, true, None, false);
+    let rows = desktop_menu(Pastable::Nothing, true, None, None, false);
     assert!(matches!(&rows[7].0, MenuItem::Entry { shortcut: Some(k), .. } if k == "Ctrl+Z"));
     assert_rows(
         rows,
@@ -701,7 +702,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
             ("P&roperties", Some(DesktopProperties)),
         ],
     );
-    let (_, commands) = split(desktop_menu(Pastable::Files, true, None, false));
+    let (_, commands) = split(desktop_menu(Pastable::Files, true, None, None, false));
     assert_eq!(commands[5..7], [Some(Paste), Some(PasteShortcut)], "files to paste");
 }
 
@@ -2267,7 +2268,8 @@ fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     h.state.commit_rename();
     assert!(desk.join("Plans").is_dir());
     let head = h.state.desktop.as_ref().unwrap().undos.head();
-    let menu = desktop_menu(Pastable::Nothing, true, head.map(|(id, l)| (id, l, true)), false);
+    let menu =
+        desktop_menu(Pastable::Nothing, true, head.map(|(id, l)| (id, l, true)), None, false);
     assert_eq!(menu[7].1, head.map(|(id, _)| DesktopCommand::Undo(id)));
     assert!(matches!(
         &menu[7].0,
@@ -2859,7 +2861,7 @@ fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
     let menus =
         [("nothing to undo", None), ("undo new", Some((entry, reprisefs::undo::Label::New, true)))]
             .map(|(name, undo)| {
-                (name, split(desktop_menu(Pastable::Nothing, true, undo, false)).0)
+                (name, split(desktop_menu(Pastable::Nothing, true, undo, None, false)).0)
             });
     pin_menus(&menus, "desktop_menu");
 }
@@ -2869,7 +2871,8 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
     for (show_files, live) in [(false, true), (true, false)] {
         let entry = "1:1".parse().unwrap();
         let undo = Some((entry, reprisefs::undo::Label::New, live));
-        let (items, commands) = split(desktop_menu(Pastable::Nothing, show_files, undo, false));
+        let (items, commands) =
+            split(desktop_menu(Pastable::Nothing, show_files, undo, None, false));
         assert!(matches!(items[7], MenuItem::Entry { enabled: false, .. }));
         assert_eq!(commands[7], None);
     }
@@ -2881,7 +2884,7 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
         h.state.cancel_rename();
         make_inert(&mut h.state);
         crate::spawn::record();
-        h.state.undo_icons_head();
+        h.state.undo_icons_head(false);
         assert!(h.job_args().is_empty(), "row {i}");
     }
 }
@@ -2955,6 +2958,65 @@ fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_n
             _ => assert_eq!(h.job_args(), [first], "{end}"),
         }
     }
+}
+
+/// As Explorer runs the Undo, or Redo, of the top entry.
+fn reverse_top(undos: &reprisefs::undo::SharedUndo, redo: bool) {
+    let taken = match (redo, undos.heads()) {
+        (false, (Some((id, _)), _)) => undos.take_entry(id),
+        (true, (_, Some((id, _)))) => undos.take_redo(id),
+        heads => panic!("{heads:?}"),
+    };
+    let (undo, running) = taken.unwrap().unwrap();
+    let (done, error, reversed) = undo.reverse(None, false);
+    assert!(error.is_none(), "{error:?}");
+    undos.put_back(undo, running, done, None, reversed);
+}
+
+#[test]
+fn ctrl_y_redoes_step_by_step_what_was_undone_and_a_renamed_icon_keeps_its_cell() {
+    const Y: u32 = 21;
+    let (mut h, desk) = desktop_in("desktop-redo", &["x.txt"]);
+    h.state.focus_desktop();
+    let undos = h.state.desktop.as_ref().unwrap().undos.clone();
+    for (from, to) in [("x.txt", "y.txt"), ("y.txt", "z.txt")] {
+        let (from, to) = (desk.join(from), desk.join(to));
+        std::fs::rename(&from, &to).unwrap();
+        undos.push(reprisefs::undo::Undoable::Rename { from, to, id: None });
+    }
+    reverse_top(&undos, false);
+    reverse_top(&undos, false);
+    h.state.rescan_desktop();
+    h.state.place_icon("x.txt", (3, 3).into());
+    let (first, _) = undos.heads().1.expect("a step to redo");
+    h.state.open_desktop_menu((300, 300));
+    let crate::menuview::MenuKind::Desktop { commands, .. } = &h.state.menus[0].kind else {
+        panic!("the desktop's menu");
+    };
+    assert_eq!(commands[8], Some(DesktopCommand::Redo(first)));
+    assert!(
+        matches!(&h.state.menus[0].items[8], MenuItem::Entry { label, .. } if label == "Redo Rename")
+    );
+    h.state.close_menu();
+
+    crate::spawn::record();
+    chord(&mut h, &[CTRL], Y);
+    let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+    crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
+    h.state.filejobs.jobs[0].pid = sleeper.id();
+    chord(&mut h, &[CTRL], Y);
+    let first = ["--redo".to_string(), first.to_string()];
+    assert_eq!(h.job_args(), std::slice::from_ref(&first), "one at a time");
+    reverse_top(&undos, true);
+    let (second, _) = undos.heads().1.expect("another step");
+    let _ = sleeper.kill();
+    let _ = sleeper.wait();
+    h.state.children_ended();
+    assert_eq!(h.job_args(), [first, ["--redo".to_string(), second.to_string()]]);
+    reverse_top(&undos, true);
+    h.state.rescan_desktop();
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(view.positions.get("z.txt"), Some(&(3, 3)));
 }
 
 #[test]
@@ -3896,7 +3958,7 @@ fn an_undone_rename_gives_the_icon_its_cell_back() {
 
 #[test]
 fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
-    let (items, _) = split(desktop_menu(Pastable::Picture, true, None, false));
+    let (items, _) = split(desktop_menu(Pastable::Picture, true, None, None, false));
     let live = |label: &str| {
         items
             .iter()

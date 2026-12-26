@@ -240,7 +240,7 @@ fn undo_row(state: &MenuState) -> MenuItem {
 fn redo_row(state: &MenuState) -> MenuItem {
     match state.can_redo {
         Some(kind) => {
-            keyed(tr!("menu-redo-row-redo-kind", kind = kind.name()), true, Command::Redo)
+            keyed(reprisekit::kit_tr!("redo-kind", kind = kind.name()), true, Command::Redo)
         }
         None => keyed(tr!("menu-redo-row-redo"), false, Command::Redo),
     }

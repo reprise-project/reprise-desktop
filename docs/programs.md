@@ -45,7 +45,7 @@ Copy, Move, Delete, `Move To`, `Copy To` and `Send To` run in the background wit
 
 - **A name that is taken** asks, with both files' pictures, sizes and dates, and whether they are the same. `Skip the other files that are the same` leaves those out. The replaced file goes to the Recycle Bin.
 - **An item that fails** asks Skip, Skip All, Retry or Cancel. A box at the end names what was left out.
-- **Undo** is `Ctrl+Z`, on the desktop too, and `Ctrl+Y` is Redo. The list holds 100 actions and starts empty in a new session.
+- **Undo** is `Ctrl+Z` and Redo is `Ctrl+Y`, on the desktop too. The list holds 100 actions and starts empty in a new session.
 - **For good.** `Shift+Delete`, and Delete or Replace on a drive without a Recycle Bin (a network share, a phone), cannot be undone. The question says so. Both can take earlier steps off the Undo list too.
 - **Size of the Recycle Bin.** It holds up to 10% of each drive. Past that, the next Delete erases the oldest items. `Properties` in its menu changes the size, and can erase items after a number of days.
 - **Restore.** `Restore` in the Recycle Bin puts an item back, and `Cut` there with `Paste` in a folder puts it into that folder.

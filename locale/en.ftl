@@ -487,6 +487,7 @@ dlg-browse-all-files = All Files
 
 ## File jobs
 dlg-job-undo = Undo
+dlg-job-redo = Redo
 dlg-job-rotate-failed = Error Rotating Pictures
 dlg-job-new-shortcut = New Shortcut
 dlg-job-explorer-failed = Cannot start Explorer: { $error }
