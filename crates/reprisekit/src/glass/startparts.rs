@@ -276,7 +276,7 @@ pub(super) fn field_in(f: &FieldInks, d: i32) -> Canvas {
 const SHUT_W: i32 = 72;
 const ARROW_W: i32 = 22;
 const SHUT_H: i32 = 22;
-const SHUT_R: f64 = 2.5;
+pub(super) const SHUT_R: f64 = 2.5;
 const SHUT_GRID: Insets = Insets::new(35, 10, 35, 10);
 const SHUT_MIDDLE: i32 = 11;
 const SHUT_SPREAD: f64 = 5.0;

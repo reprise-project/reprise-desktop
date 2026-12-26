@@ -371,6 +371,10 @@ const WHOLE: Outline = Outline { inset: [0.0; 4], radius: 0.0 };
 const SWITCHER_OUTLINE: Outline =
     Outline { inset: [0.0; 4], radius: super::switcher::SELECT.radius };
 const LEFT_ROW_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: 3.0 };
+const SHUTDOWN_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::startparts::SHUT_R };
+/// Its left line is the divider, the last column of the button beside it.
+const SHUTDOWN_ARROW_OUTLINE: Outline =
+    Outline { inset: [-1.0, 0.0, 0.0, 0.0], ..SHUTDOWN_OUTLINE };
 /// 1 px inside its frame, rounded as a lit left-column row is.
 const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
 
@@ -382,6 +386,8 @@ fn outline(part: Part) -> Option<Outline> {
         SpinUp | SpinDown => Some(WHOLE),
         CalcDigit | CalcOperator | CalcMemory => Some(KEY_OUTLINE),
         TabItem => Some(TAB_OUTLINE),
+        StartShutdown | StartShutdownLight => Some(SHUTDOWN_OUTLINE),
+        StartShutdownArrow | StartShutdownArrowLight => Some(SHUTDOWN_ARROW_OUTLINE),
         _ => None,
     }
 }
@@ -1039,7 +1045,7 @@ mod tests {
     }
 
     /// Parts drawn at rest, hovered, as the default and held.
-    const LIT: [Part; 16] = [
+    const LIT: [Part; 20] = [
         Part::PushButton,
         Part::ScrollArrowUp,
         Part::ScrollArrowDown,
@@ -1056,6 +1062,10 @@ mod tests {
         Part::CommandButton,
         Part::HeaderItem,
         Part::TabItem,
+        Part::StartShutdown,
+        Part::StartShutdownArrow,
+        Part::StartShutdownLight,
+        Part::StartShutdownArrowLight,
     ];
 
     /// A focused push button is the default's frame under the focus dots.
