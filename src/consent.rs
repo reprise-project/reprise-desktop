@@ -369,23 +369,24 @@ impl State {
         }
     }
 
-    /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; a refused
-    /// press's release stays away too.
+    /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; the release
+    /// that the source of a refused press makes stays away too.
     pub fn consent_refuses_button(
         &mut self,
         button: u32,
         pressed: bool,
         pos: Point<f64, Logical>,
     ) -> bool {
+        let key = (self.inputproto.source, button);
+        let held = &mut self.inputproto.consent_held;
+        // A press of one still held means its release was lost.
+        let was = held.iter().position(|p| *p == key).map(|i| held.remove(i)).is_some();
         if !pressed {
-            let held = &mut self.inputproto.consent_held;
-            let refused = held.contains(&button);
-            held.retain(|&b| b != button);
-            return refused;
+            return was;
         }
         let refused = self.consent_refuses_down(pos);
         if refused {
-            self.inputproto.consent_held.push(button);
+            self.inputproto.consent_held.push(key);
         }
         refused
     }
@@ -534,6 +535,29 @@ pub(crate) mod tests {
             [(LEFT, true), (LEFT, false)],
             "the remote desktop server's viewer clicks"
         );
+    }
+
+    #[test]
+    fn a_press_an_app_holds_on_a_consent_prompt_leaves_the_persons_click_there_alone() {
+        let mut h = Harness::new();
+        let ((mut p, prompt), _) = prompt_and_window(&mut h);
+        crate::harness::clock::advance(CONSENT_ARM);
+        let at = middle(&h, &prompt);
+        h.from(InputSource::App, |s| {
+            s.pointer_to(at, InputTime::now());
+            s.settle_pointer();
+            s.handle_button(LEFT, ButtonState::Pressed, InputTime::now());
+        });
+        h.pointer_to(5.0, 5.0);
+        crate::harness::clock::advance(CONSENT_ARM);
+        click(&mut h, InputSource::Physical, &prompt);
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.buttons, [(LEFT, true), (LEFT, false)]);
+        h.from(InputSource::App, |s| {
+            s.handle_button(LEFT, ButtonState::Released, InputTime::now());
+        });
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.buttons.len(), 2, "the app's release stays away with its press");
     }
 
     #[test]
