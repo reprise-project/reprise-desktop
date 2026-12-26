@@ -927,7 +927,7 @@ impl Explorer {
         let r = lay.tasks.filter(|r| r.contains(x, y))?;
         let controls = ctx.theme.controls();
         let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &controls);
-        match taskpane::hit(&self.taskpane, &tl, x, y) {
+        match taskpane::hit(&tl, x, y) {
             taskpane::Hit::Row(i, j) if self.pane_tip(i, j).is_some() => Some(HoverOn::Pane(i, j)),
             _ => None,
         }
@@ -1320,14 +1320,14 @@ pub(crate) mod tests {
         let (i, j) = (0..ex.pane_cmds.len())
             .find_map(|i| Some((i, ex.pane_cmds[i].iter().position(|c| *c == goto)?)))
             .expect("a Computer link");
-        let row = tl.rows[i][j];
+        let row = tl.sections[i].links[j].row;
         ex.hover_view(row.x + 4, row.y + row.height / 2, &lay, &ctx);
         settle(&mut ex, &mut ctx);
         let tip = ex.tip.as_ref().expect("the link's tip");
         assert!(tip.plain, "a plain tooltip, not an infotip");
         assert_eq!(tip.lines, [reprisefs::places::ShellPlace::Computer.tip()]);
 
-        let task = tl.rows[0][0];
+        let task = tl.sections[0].links[0].row;
         ex.hover_view(task.x + 4, task.y + task.height / 2, &lay, &ctx);
         assert!(ex.hover.is_none() && ex.tip.is_none(), "a task has no tip");
     }
