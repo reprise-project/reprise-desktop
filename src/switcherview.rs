@@ -217,13 +217,11 @@ impl State {
             return;
         }
         let (grid, icons, text) = self.switcher_grids();
-        let mut outs: Vec<Option<Output>> = self.own_outputs().into_iter().map(Some).collect();
-        let input = self.input_output();
-        if !outs.contains(&input) {
-            outs.push(input);
-        }
+        let mut outs = self.own_outputs();
+        let input = self.input_output().filter(|o| !outs.contains(o));
+        outs.extend(input);
         for out in outs {
-            let area = self.usable_area(out.as_ref());
+            let area = self.usable_area(Some(&out));
             let well = match (thumbnails, icons) {
                 (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid).wells.first().copied(),
                 (false, Some(icons)) => {
@@ -234,10 +232,10 @@ impl State {
             let Some(well) = well else {
                 continue;
             };
-            let ob = self.layout_box(out.as_ref());
-            let pic = fit(ob.width, ob.height, well, 1).scaled(self.draw_scale_at(out.as_ref()));
+            let ob = self.layout_box(Some(&out));
+            let pic = fit(ob.width, ob.height, well, 1).scaled(self.draw_scale_at(Some(&out)));
             if !pic.is_empty() {
-                self.warm_wallpaper_thumbnail(out.as_ref(), pic.width, pic.height);
+                self.warm_wallpaper_thumbnail(&out, pic.width, pic.height);
             }
         }
     }
@@ -1143,7 +1141,8 @@ impl State {
         well: Rect,
         scale: i32,
     ) -> Option<(Rect, Rc<Canvas>)> {
-        let ob = self.layout_box(out);
+        let out = out?;
+        let ob = self.layout_box(Some(out));
         let pic = fit(ob.width, ob.height, well, 1).scaled(scale);
         if pic.is_empty() {
             return None;
@@ -1425,7 +1424,7 @@ mod tests {
                 still.get(pic.width / 2, pic.height / 2),
                 "{look} x{scale}: the well holds the desktop's picture"
             );
-            h.state.wallpaper_thumbnail(None, 7, 7);
+            h.state.wallpaper_thumbnail(&out, 7, 7);
             h.state.redraw_switcher();
             let sw = h.state.switcher.panel.as_ref().expect("the panel");
             let kept = sw.desktop_still.as_ref().map(|(_, c)| c);

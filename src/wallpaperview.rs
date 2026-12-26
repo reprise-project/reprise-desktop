@@ -240,9 +240,7 @@ pub struct Wallpaper {
 
 /// One output's still, for Alt+Tab or the overview.
 struct Still {
-    key: StillKey,
-    /// The picture it was composed from ([`Picture::is`]).
-    picture: PictureKey,
+    of: DeskStill,
     canvas: Rc<Canvas>,
 }
 
@@ -262,10 +260,11 @@ impl Shared {
     }
 }
 
-/// What a desktop entry's still depends on besides the wallpaper's own pictures.
+/// A still of a picture as one output places it, for Alt+Tab or the overview's desktops row.
 #[derive(Clone, PartialEq)]
-struct StillKey {
-    out: Option<Output>,
+pub(crate) struct DeskStill {
+    pub(crate) picture: PictureKey,
+    out: Output,
     size: (u32, u32),
     layout: Rect,
     /// The box the picture is placed over ([`State::placed_box`]): `layout` but under Span.
@@ -275,7 +274,7 @@ struct StillKey {
     bg: Color,
 }
 
-impl StillKey {
+impl DeskStill {
     fn compose(&self, src: &Canvas) -> Canvas {
         let (w, h) = self.size;
         if self.position == Position::Span && self.whole != self.layout {
@@ -284,47 +283,41 @@ impl StillKey {
         let ratio = w as f32 / self.layout.width as f32;
         crate::wallpaper::compose(src, w, h, self.position, self.bg, ratio)
     }
-}
 
-/// A still of one desktop's wallpaper on one output, for the overview's desktops row: the picture
-/// and how the output places it, composed into `key.size`.
-#[derive(Clone, PartialEq)]
-pub(crate) struct DeskStill {
-    pub(crate) picture: PictureKey,
-    key: StillKey,
-}
+    /// The device pixels its output shows, the size a built-in is drawn at.
+    fn output_size(&self) -> (u32, u32) {
+        ((self.layout.width * self.scale) as u32, (self.layout.height * self.scale) as u32)
+    }
 
-impl DeskStill {
     /// Whether `other` is the same but for its size.
     pub(crate) fn same_picture(&self, other: &DeskStill) -> bool {
         self.picture == other.picture
-            && self.key.out == other.key.out
-            && self.key.position == other.key.position
-            && self.key.bg == other.key.bg
+            && self.out == other.out
+            && self.position == other.position
+            && self.bg == other.bg
     }
 
     pub(crate) fn size(&self) -> (u32, u32) {
-        self.key.size
+        self.size
     }
 
     /// What a decode of its file must cover for this still: the box the output places the
     /// picture over, at the still's size (layout pixels for Center and Tile, shown 1:1).
     fn cut(&self) -> Cut {
-        let k = &self.key;
-        let (w, h) = k.size;
+        let (w, h) = self.size;
         let shrunk = |v: i32, still: u32, out: i32| {
             (i64::from(v) * i64::from(still) / i64::from(out.max(1))).max(1) as u32
         };
-        match k.position {
+        match self.position {
             Position::Center | Position::Tile => Cut {
-                position: k.position,
-                w: k.whole.width.max(1) as u32,
-                h: k.whole.height.max(1) as u32,
+                position: self.position,
+                w: self.whole.width.max(1) as u32,
+                h: self.whole.height.max(1) as u32,
             },
             _ => Cut {
-                position: k.position,
-                w: shrunk(k.whole.width, w, k.layout.width),
-                h: shrunk(k.whole.height, h, k.layout.height),
+                position: self.position,
+                w: shrunk(self.whole.width, w, self.layout.width),
+                h: shrunk(self.whole.height, h, self.layout.height),
             },
         }
     }
@@ -394,68 +387,30 @@ impl Wallpaper {
         }
     }
 
-    /// The picture of `key`'s output, or the shared one for the whole layout.
-    fn still_picture(&self, key: &StillKey) -> Option<&Picture> {
-        Some(&self.pictures[self.still_index(key)?])
-    }
-
-    fn still_index(&self, key: &StillKey) -> Option<usize> {
-        let (path, at) = match &key.out {
-            Some(o) => {
-                let path = self.paths.of(&o.name())?;
-                (path, placing(path, key.position))
-            }
-            None => {
-                let path = self.paths.all().next()?;
-                (path, placing(path, key.position))
-            }
-        };
-        self.pictures.iter().position(|p| p.is(path, at))
-    }
-
-    fn kept_still(&self, key: &StillKey) -> Option<Rc<Canvas>> {
-        let p = self.still_picture(key)?;
-        (self.stills.iter())
-            .find(|s| s.key == *key && p.is(&s.picture.0, s.picture.1))
-            .map(|s| s.canvas.clone())
-    }
-
-    /// Only when the output still shows `picture`; it replaces the output's last still.
-    fn keep_still(&mut self, key: StillKey, picture: PictureKey, canvas: Rc<Canvas>) {
-        if !(self.still_picture(&key)).is_some_and(|p| p.is(&picture.0, picture.1)) {
-            return;
-        }
-        self.stills.retain(|s| s.key.out != key.out);
-        self.stills.push(Still { key, picture, canvas });
-    }
-
     fn shows(&self, still: &DeskStill) -> bool {
-        let Some(out) = &still.key.out else {
-            return false;
-        };
         let (path, position) = &still.picture;
-        self.paths.of(&out.name()) == Some(path.as_path())
+        self.paths.of(&still.out.name()) == Some(path.as_path())
             && (self.pictures.iter()).any(|p| p.is(path, *position))
     }
 
-    fn kept_desk_still(&self, still: &DeskStill) -> Option<Rc<Canvas>> {
-        (self.desk_stills.iter())
-            .find(|s| s.key == still.key && s.picture == still.picture)
-            .filter(|_| self.shows(still))
-            .map(|s| s.canvas.clone())
+    /// From one of its two lists.
+    fn kept(&self, list: &[Still], still: &DeskStill) -> Option<Rc<Canvas>> {
+        (list.iter()).find(|s| s.of == *still && self.shows(still)).map(|s| s.canvas.clone())
     }
 
-    /// Only when its output still shows that picture; it replaces the output's last still.
-    fn keep_desk_still(&mut self, still: &DeskStill, canvas: Rc<Canvas>) {
-        if !self.shows(still) {
-            return;
+    /// Only when its output still shows that picture; it replaces the output's last still in
+    /// `list`.
+    fn keep(
+        &mut self,
+        list: fn(&mut Wallpaper) -> &mut Vec<Still>,
+        of: DeskStill,
+        canvas: Rc<Canvas>,
+    ) {
+        if self.shows(&of) {
+            let list = list(self);
+            list.retain(|s| s.of.out != of.out);
+            list.push(Still { of, canvas });
         }
-        self.desk_stills.retain(|s| s.key.out != still.key.out);
-        self.desk_stills.push(Still {
-            key: still.key.clone(),
-            picture: still.picture.clone(),
-            canvas,
-        });
     }
 
     /// Lets the pixels go once the module header's conditions hold. True when it let go of any.
@@ -499,24 +454,12 @@ impl Wallpaper {
         self.picture_at(name, position)?.source(size)
     }
 
-    /// A built-in's picture of `size` (any for the whole layout), else the file's. None once let
-    /// go.
-    fn still_source(&self, key: &StillKey, size: (u32, u32)) -> Option<Shared> {
-        let p = self.still_picture(key)?;
-        match &p.builtin {
-            Some((_, d)) if key.out.is_none() => d.any().cloned().map(Shared::Drawn),
-            Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
-            None => p.image.held().cloned().map(Shared::Image),
-        }
-    }
-
-    /// The decoded or drawn picture `still` can be composed from, when the outputs show it.
-    fn resident(&self, still: &DeskStill) -> Option<Shared> {
+    /// The decoded or drawn picture `still` is composed from; None once let go, and when no output
+    /// shows it.
+    fn pixels(&self, still: &DeskStill) -> Option<Shared> {
         let p = (self.pictures.iter()).find(|p| p.is(&still.picture.0, still.picture.1))?;
-        let (w, h) = (still.key.layout.width, still.key.layout.height);
-        let size = ((w * still.key.scale) as u32, (h * still.key.scale) as u32);
         match &p.builtin {
-            Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
+            Some((_, d)) => d.get(still.output_size()).cloned().map(Shared::Drawn),
             None => p.image.held().cloned().map(Shared::Image),
         }
     }
@@ -924,29 +867,17 @@ impl State {
         }
     }
 
-    /// Decode or draw again the pixels of the still `key`'s picture, let go, for its output's
-    /// `size` (device pixels); on an idle, as the caller may be drawing.
-    fn recall_wallpaper(&mut self, key: &StillKey, size: (u32, u32)) {
-        let Some(w) = self.wallpaper.as_mut() else {
-            return;
-        };
-        let Some(i) = w.still_index(key) else {
-            return;
-        };
-        let p = &mut w.pictures[i];
-        // A still of the whole layout is composed from any one size of a built-in.
-        let size = match &p.builtin {
-            Some((_, d)) if key.out.is_none() => d.released_size(),
-            _ => Some(size),
-        };
-        let Some(size) = size else {
-            return;
-        };
-        if p.recalls(size) || !p.recallable() {
-            return;
+    /// Decode or draw again the pixels of `still`'s picture, let go; on an idle, as the caller may
+    /// be drawing.
+    fn recall_wallpaper(&mut self, still: &DeskStill) {
+        let size = still.output_size();
+        let picture = (self.wallpaper.as_mut())
+            .and_then(|w| w.picture_mut(&still.picture.0, still.picture.1))
+            .filter(|p| !p.recalls(size) && p.recallable());
+        if let Some(p) = picture {
+            p.recall.push(size);
+            self.handle.insert_idle(|state| state.refit_wallpaper());
         }
-        p.recall.push(size);
-        self.handle.insert_idle(|state| state.refit_wallpaper());
     }
 
     /// On a thread, one size after the other. Each picture lands as it is done, unless the
@@ -1282,8 +1213,8 @@ impl State {
             }
             alive
         });
-        (w.stills).retain(|s| s.key.out.as_ref().is_none_or(|o| outputs.contains(o)));
-        (w.desk_stills).retain(|s| s.key.out.as_ref().is_some_and(|o| outputs.contains(o)));
+        (w.stills).retain(|s| outputs.contains(&s.of.out));
+        (w.desk_stills).retain(|s| outputs.contains(&s.of.out));
         let mut shown: Vec<(Shown, Option<PictureKey>)> = Vec::new();
         for out in outputs {
             let rect = self.layout_box(Some(&out));
@@ -1305,7 +1236,7 @@ impl State {
             (shown.iter()).any(|(_, k)| k.as_ref().is_some_and(|(path, at)| p.is(path, *at)))
         });
         let pictures = &w.pictures;
-        let of_shown = |s: &Still| pictures.iter().any(|p| p.is(&s.picture.0, s.picture.1));
+        let of_shown = |s: &Still| pictures.iter().any(|p| p.is(&s.of.picture.0, s.of.picture.1));
         w.stills.retain(of_shown);
         w.desk_stills.retain(of_shown);
         let shown: Vec<Shown> = (shown.into_iter())
@@ -1741,55 +1672,53 @@ impl State {
 
     /// `w` x `h`, kept while `out` shows its picture; the background colour while that is not at
     /// hand.
-    pub fn wallpaper_thumbnail(&mut self, out: Option<&Output>, w: i32, h: i32) -> Rc<Canvas> {
-        let (key, size) = self.still_key(out, w, h);
-        let (w, h) = key.size;
-        let bg = key.bg;
-        let fill = || Rc::new(Canvas::new(w, h).filled(bg));
-        let Some(wp) = self.wallpaper.as_mut() else {
-            return fill();
-        };
-        if let Some(still) = wp.kept_still(&key) {
-            return still;
+    pub fn wallpaper_thumbnail(&mut self, out: &Output, w: i32, h: i32) -> Rc<Canvas> {
+        self.shown_still(out, w, h).unwrap_or_else(|| {
+            let fill = Canvas::new(w.max(1) as u32, h.max(1) as u32);
+            Rc::new(fill.filled(self.config.theme.colors.background))
+        })
+    }
+
+    fn shown_still(&mut self, out: &Output, w: i32, h: i32) -> Option<Rc<Canvas>> {
+        let still = self.placed_still(&self.wallpaper.as_ref()?.paths, out, w, h)?;
+        let wp = self.wallpaper.as_mut()?;
+        if let Some(kept) = wp.kept(&wp.stills, &still) {
+            return Some(kept);
         }
-        let picture = wp.still_picture(&key).map(|p| (p.path.clone(), p.position));
-        let (Some(picture), Some(src)) = (picture, wp.still_source(&key, size)) else {
-            self.recall_wallpaper(&key, size);
-            return fill();
+        let Some(src) = wp.pixels(&still) else {
+            self.recall_wallpaper(&still);
+            return None;
         };
-        if key.layout.width <= 0 {
-            return fill();
-        }
-        let still = Rc::new(key.compose(src.canvas()));
-        wp.keep_still(key, picture, still.clone());
-        still
+        let made = Rc::new(still.compose(src.canvas()));
+        wp.keep(|w| &mut w.stills, still, made.clone());
+        Some(made)
     }
 
     /// Compose on a job the still `wallpaper_thumbnail` would return, so its first call finds it.
-    pub fn warm_wallpaper_thumbnail(&mut self, out: Option<&Output>, w: i32, h: i32) {
-        let (key, size) = self.still_key(out, w, h);
-        let Some(wp) = self.wallpaper.as_mut() else {
+    pub fn warm_wallpaper_thumbnail(&mut self, out: &Output, w: i32, h: i32) {
+        let shown = self.wallpaper.as_ref().map(|wp| &wp.paths);
+        let still = shown.and_then(|paths| self.placed_still(paths, out, w, h));
+        let (Some(still), Some(wp)) = (still, self.wallpaper.as_mut()) else {
             return;
         };
-        if key.layout.width <= 0 || wp.kept_still(&key).is_some() {
+        if wp.kept(&wp.stills, &still).is_some() {
             return;
         }
-        let picture = wp.still_picture(&key).map(|p| (p.path.clone(), p.position));
-        let (Some(picture), Some(src)) = (picture, wp.still_source(&key, size)) else {
+        let Some(src) = wp.pixels(&still) else {
             return;
         };
         wp.warming += 1;
         let serial = wp.serial;
         let spawned = self.spawn_job(move || {
             // A compose that panics still answers, so `warming` drops and the pixels can go.
-            let still = crate::crash::guarded(|| key.compose(src.canvas())).ok();
+            let made = crate::crash::guarded(|| still.compose(src.canvas())).ok();
             Box::new(move |state: &mut State| {
                 if let Some(wp) = state.wallpaper.as_mut() {
                     if wp.serial == serial {
                         wp.warming -= 1;
                     }
-                    if let Some(still) = still {
-                        wp.keep_still(key, picture, Rc::new(still));
+                    if let Some(made) = made {
+                        wp.keep(|w| &mut w.stills, still, Rc::new(made));
                     }
                 }
                 state.switcher_wallpaper_landed();
@@ -1810,25 +1739,26 @@ impl State {
         w: i32,
         h: i32,
     ) -> Option<DeskStill> {
-        let paths = self.desktop_paths(desk)?;
+        self.placed_still(&self.desktop_paths(desk)?, out, w, h)
+    }
+
+    /// `out`'s part of `paths`.
+    fn placed_still(&self, paths: &Paths, out: &Output, w: i32, h: i32) -> Option<DeskStill> {
         let name = out.name();
         let path = paths.of(&name)?;
         let layout = self.layout_box(Some(out));
         if layout.width <= 0 || layout.height <= 0 || w <= 0 || h <= 0 {
             return None;
         }
-        let key = StillKey {
-            out: Some(out.clone()),
-            size: (w as u32, h as u32),
-            layout,
-            whole: self.placed_box(&paths, out),
-            scale: self.draw_scale_at(Some(out)),
-            position: self.placement(&paths, &name),
-            bg: self.config.theme.colors.background,
-        };
         Some(DeskStill {
             picture: (path.to_path_buf(), placing(path, self.config.wallpaper.position_for(&name))),
-            key,
+            out: out.clone(),
+            size: (w as u32, h as u32),
+            layout,
+            whole: self.placed_box(paths, out),
+            scale: self.draw_scale_at(Some(out)),
+            position: self.placement(paths, &name),
+            bg: self.config.theme.colors.background,
         })
     }
 
@@ -1849,7 +1779,7 @@ impl State {
                 .then(|| crate::wallpaper::load(&stills[0].picture.0, cut, wanted))
                 .flatten();
             let made: Vec<Option<Canvas>> =
-                stills.iter().map(|s| Some(s.key.compose(&src.as_ref()?.image))).collect();
+                stills.iter().map(|s| Some(s.compose(&src.as_ref()?.image))).collect();
             Box::new(move |state: &mut State| {
                 if !stop.load(Ordering::Relaxed) {
                     for (still, made) in stills.into_iter().zip(made) {
@@ -1864,21 +1794,21 @@ impl State {
     /// built-in drawn at its size. False when its file needs a decode.
     fn make_desk_still(&mut self, still: &DeskStill) -> bool {
         let still = still.clone();
-        if let Some(kept) = self.wallpaper.as_ref().and_then(|w| w.kept_desk_still(&still)) {
+        if let Some(kept) = self.wallpaper.as_ref().and_then(|w| w.kept(&w.desk_stills, &still)) {
             let made = Canvas::clone(&kept);
             self.handle.insert_idle(move |state| state.overview_wall_made(still, Some(made)));
             return true;
         }
-        let resident = self.wallpaper.as_ref().and_then(|w| w.resident(&still));
+        let resident = self.wallpaper.as_ref().and_then(|w| w.pixels(&still));
         let builtin = crate::wallpaper::builtin(&still.picture.0);
         if resident.is_none() && builtin.is_none() {
             return false;
         }
         self.spawn_job(move || {
             let made = match (&resident, builtin) {
-                (Some(src), _) => still.key.compose(src.canvas()),
+                (Some(src), _) => still.compose(src.canvas()),
                 (None, Some(b)) => {
-                    let (w, h) = still.key.size;
+                    let (w, h) = still.size;
                     reprisekit::wallpapers::render(b, w, h, reprisekit::wallpapers::SEED)
                 }
                 (None, None) => unreachable!("checked above"),
@@ -1898,33 +1828,8 @@ impl State {
 
     pub(crate) fn keep_desk_still(&mut self, still: &DeskStill, made: &Canvas) {
         if let Some(w) = self.wallpaper.as_mut() {
-            w.keep_desk_still(still, Rc::new(made.clone()));
+            w.keep(|w| &mut w.desk_stills, still.clone(), Rc::new(made.clone()));
         }
-    }
-
-    /// The still key for `out`'s wallpaper at `w` x `h`, and the output's device size.
-    fn still_key(&self, out: Option<&Output>, w: i32, h: i32) -> (StillKey, (u32, u32)) {
-        let b = self.layout_box(out);
-        let scale = self.draw_scale_at(out);
-        let position = match (&self.wallpaper, out) {
-            (Some(wp), Some(o)) => self.placement(&wp.paths, &o.name()),
-            (Some(wp), None) => placed(wp.paths.all().next(), self.config.wallpaper.position),
-            (None, _) => self.config.wallpaper.position,
-        };
-        let whole = match (&self.wallpaper, out) {
-            (Some(wp), Some(o)) => self.placed_box(&wp.paths, o),
-            _ => b,
-        };
-        let key = StillKey {
-            out: out.cloned(),
-            size: (w.max(1) as u32, h.max(1) as u32),
-            layout: b,
-            whole,
-            scale,
-            position,
-            bg: self.config.theme.colors.background,
-        };
-        (key, ((b.width * scale) as u32, (b.height * scale) as u32))
     }
 }
 
@@ -2225,8 +2130,11 @@ mod tests {
 
     #[test]
     fn a_desktop_still_is_kept_while_its_output_shows_the_same_picture() {
-        let key = |width| StillKey {
-            out: None,
+        let a = (PathBuf::from("/srv/w/a.jpg"), Some(Position::Stretch));
+        let o = output("A-1");
+        let key = |width| DeskStill {
+            picture: a.clone(),
+            out: o.clone(),
             size: (160, 90),
             layout: Rect::new(0, 0, width, 1080),
             whole: Rect::new(0, 0, width, 1080),
@@ -2234,27 +2142,23 @@ mod tests {
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
-        let a = (PathBuf::from("/srv/w/a.jpg"), Some(Position::Stretch));
         let mut w = one("/srv/w/a.jpg");
         let still = Rc::new(Canvas::new(160, 90));
-        w.keep_still(key(1920), a.clone(), still.clone());
-        assert!(
-            (w.kept_still(&key(1920))).is_some_and(|s| Rc::ptr_eq(&s, &still)),
-            "kept for its key"
-        );
-        assert!(w.kept_still(&key(2560)).is_none(), "a new layout misses");
+        w.keep(|w| &mut w.stills, key(1920), still.clone());
+        assert!((w.kept(&w.stills, &key(1920))).is_some_and(|s| Rc::ptr_eq(&s, &still)));
+        assert!(w.kept(&w.stills, &key(2560)).is_none(), "a new layout misses");
         land(&mut w, Canvas::new(4, 4));
         assert!(
-            w.kept_still(&key(1920)).is_some(),
+            w.kept(&w.stills, &key(1920)).is_some(),
             "a decode of the same picture landing keeps it"
         );
         let b = Path::new("/srv/w/b.jpg");
         w.paths = Paths::one(Some(b));
         w.pictures.push(Picture::new(b, Some(Position::Stretch)));
-        assert!(w.kept_still(&key(1920)).is_none(), "the output shows another picture");
-        w.keep_still(key(1920), a, Rc::new(Canvas::new(160, 90)));
+        assert!(w.kept(&w.stills, &key(1920)).is_none());
+        w.keep(|w| &mut w.stills, key(1920), Rc::new(Canvas::new(160, 90)));
         assert!(
-            w.kept_still(&key(1920)).is_none(),
+            w.kept(&w.stills, &key(1920)).is_none(),
             "a job's still of the picture before is dropped"
         );
     }
@@ -2399,7 +2303,7 @@ mod tests {
         let water = (h.state.wallpaper_canvas(&a, 2)).expect("the buffer at scale 1");
         assert_eq!((water.width, water.height), (320, 200), "160x100 at scale 2");
         let (sw, sh) = (32, 20);
-        h.state.wallpaper_thumbnail(Some(&a), sw, sh);
+        h.state.wallpaper_thumbnail(&a, sw, sh);
         h.state.refit_wallpaper();
         assert!(
             h.state.wallpaper.as_ref().unwrap().pictures[0].loading.is_none(),
@@ -2421,19 +2325,16 @@ mod tests {
         let (mut h, dir) = file_shown("missing-join");
         let b = h.output("B-1", 320, 200);
         h.until("B-1 composed", settled);
-        h.state.wallpaper_thumbnail(Some(&b), 32, 20);
+        h.state.wallpaper_thumbnail(&b, 32, 20);
         h.state.wallpaper_warm();
         let file = dir.join("a.png");
         let png = std::fs::read(&file).unwrap();
         std::fs::remove_file(&file).unwrap();
         let stills = &h.state.wallpaper.as_ref().unwrap().stills;
-        assert!(stills.iter().any(|s| s.key.out.as_ref() == Some(&b)));
+        assert!(stills.iter().any(|s| s.of.out == b));
         unplug(&mut h, &b);
         let stills = &h.state.wallpaper.as_ref().unwrap().stills;
-        assert!(
-            stills.iter().all(|s| s.key.out.as_ref() != Some(&b)),
-            "an unplugged output's still goes"
-        );
+        assert!(stills.iter().all(|s| s.of.out != b));
         let b = h.output("B-1", 320, 200);
         assert!(first_picture(&h).missing.is_some());
         let shared = node_of(&h, "B-1");
@@ -2585,7 +2486,7 @@ mod tests {
         assert!(node_of(&h, "C-1").is_some_and(|c| Some(c) != a), "C-1 shows at once");
         assert!(!drawing(&h, 0), "from A-1's pixels, not drawn again");
         let b = out(&h, "B-1");
-        h.state.wallpaper_thumbnail(Some(&b), 32, 20);
+        h.state.wallpaper_thumbnail(&b, 32, 20);
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(w.pictures[0].recall, [(640, 400)], "B-1's still recalls its size");
         h.until("B-1's size drawn again", |s| {
@@ -2694,22 +2595,21 @@ mod tests {
         });
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(
-            w.pictures.iter().all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_none())),
+            w.pictures.iter().all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any_released())),
             "every drawing let go"
         );
-        let stills: Vec<(StillKey, Rc<Canvas>)> =
-            (w.stills.iter()).map(|s| (s.key.clone(), s.canvas.clone())).collect();
+        let stills: Vec<(DeskStill, Rc<Canvas>)> =
+            (w.stills.iter()).map(|s| (s.of.clone(), s.canvas.clone())).collect();
         let kept = |h: &mut crate::harness::Harness, but: Option<&Output>| {
-            for (key, still) in stills.iter().filter(|(k, _)| k.out.as_ref() != but) {
+            for (key, still) in stills.iter().filter(|(k, _)| Some(&k.out) != but) {
                 let (sw, sh) = (key.size.0 as i32, key.size.1 as i32);
-                let got = h.state.wallpaper_thumbnail(key.out.as_ref(), sw, sh);
-                let name = key.out.as_ref().map(Output::name);
-                assert!(Rc::ptr_eq(&got, still), "{name:?}'s warmed still is kept");
+                let got = h.state.wallpaper_thumbnail(&key.out, sw, sh);
+                assert!(Rc::ptr_eq(&got, still), "{}'s warmed still is kept", key.out.name());
             }
         };
         kept(&mut h, None);
         let b = out(&h, "B-1");
-        h.state.wallpaper_thumbnail(Some(&b), 31, 19);
+        h.state.wallpaper_thumbnail(&b, 31, 19);
         let w = h.state.wallpaper.as_ref().unwrap();
         let recalled: Vec<&Path> = (w.pictures.iter())
             .filter(|p| !p.recall.is_empty())
@@ -2724,13 +2624,13 @@ mod tests {
             (s.wallpaper.as_ref()).is_some_and(|w| {
                 (w.pictures.iter()).any(|p| {
                     p.path == Path::new("reprise:fold/sand")
-                        && p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_some())
+                        && p.builtin.as_ref().is_some_and(|(_, d)| !d.busy() && !d.any_released())
                 })
             })
         };
         h.until("drawn again", drawn_b);
         kept(&mut h, Some(&b));
-        let still = h.state.wallpaper_thumbnail(Some(&b), 31, 19);
+        let still = h.state.wallpaper_thumbnail(&b, 31, 19);
         assert!(
             still.pixels.windows(2).any(|p| p[0] != p[1]),
             "composed from B-1's picture, not the desktop colour"
@@ -2740,13 +2640,13 @@ mod tests {
         end_fade(&mut h);
         let c = out(&h, "C-1");
         let w = h.state.wallpaper.as_ref().unwrap();
-        let key = |o: &Output| (w.stills.iter()).find(|s| s.key.out.as_ref() == Some(o));
+        let key = |o: &Output| (w.stills.iter()).find(|s| s.of.out == *o);
         assert!(
-            key(&b).is_some_and(|s| s.key.size == (31, 19)),
+            key(&b).is_some_and(|s| s.of.size == (31, 19)),
             "B-1 shows its own picture still, and keeps its still"
         );
         assert!(
-            key(&c).is_none_or(|s| s.picture.0 == Path::new("reprise:tarn/dusk")),
+            key(&c).is_none_or(|s| s.of.picture.0 == Path::new("reprise:tarn/dusk")),
             "C-1's still of the picture before is dropped"
         );
     }
