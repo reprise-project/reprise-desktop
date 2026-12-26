@@ -254,7 +254,7 @@ fn a_crumbs_menu_of_many_folders_stays_on_the_output_and_every_row_can_be_reache
         assert_eq!(hot(&d), Some(199));
         assert!(menu(&d).layout.shown(199), "scrolls {scrolls}");
         let wheel = |d: &mut FileDlg, rows| {
-            let turned = d.wheel(r, Some(Hit::Menu { level: 0, row: None }), rows);
+            let turned = d.wheel(&text, 12, r, Some(Hit::Menu { level: 0, row: None }), rows);
             matches!(turned, Event::Redraw)
         };
         assert_eq!(wheel(&mut d, -3), scrolls);

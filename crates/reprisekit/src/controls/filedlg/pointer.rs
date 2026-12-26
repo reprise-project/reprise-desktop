@@ -532,11 +532,19 @@ impl FileDlg {
 
     /// `rows` down is positive. An open list scrolls wherever the pointer is; an open menu, and a
     /// focused closed Look in or Files of type, only under it, the last by a row a notch.
-    pub fn wheel(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
+    pub fn wheel(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        hit: Option<Hit>,
+        rows: i32,
+    ) -> Event {
         let before = self.filetype.selected;
         let at = self.shell_offset();
         let ev = self.wheel_inner(r, hit, rows);
         self.shell_scrolled(at);
+        self.marquee_follow(text, px, r);
         self.filter_event(before, ev)
     }
 
@@ -552,7 +560,14 @@ impl FileDlg {
     }
 
     /// `cols` right is positive. Does nothing while a list or menu is open.
-    pub fn wheel_across(&mut self, r: Rect, hit: Option<Hit>, cols: i32) -> Event {
+    pub fn wheel_across(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        hit: Option<Hit>,
+        cols: i32,
+    ) -> Event {
         let open = self.lookin.open.is_some() || self.filetype.open.is_some();
         if self.context.is_some() || open || self.extra_list_open() {
             return Event::None;
@@ -564,6 +579,7 @@ impl FileDlg {
         let lay = self.shell_layout(r, &cm);
         if shellview::scroll_across(&mut self.shell, cols, &lay) {
             self.shell.hot = None;
+            self.marquee_follow(text, px, r);
             Event::Redraw
         } else {
             Event::None
@@ -678,15 +694,20 @@ impl FileDlg {
         let Some(m) = &mut self.marquee else {
             return false;
         };
-        if !m.scroll_step(&mut self.shell, &lay) {
-            return false;
+        let scrolled = m.scroll_step(&mut self.shell, &lay);
+        if scrolled {
+            self.marquee_follow(text, px, r);
         }
-        let lay = self.shell_layout(r, &cm);
+        scrolled
+    }
+
+    /// The held marquee takes in what a scroll of the list brought.
+    fn marquee_follow(&mut self, text: &TextRenderer, px: u32, r: Rect) {
+        let lay = self.shell_layout(r, &self.drawn.controls.get());
         if let Some(m) = &mut self.marquee {
             m.follow(&mut self.shell, &lay, text, px);
+            self.sync_name_field();
         }
-        self.sync_name_field();
-        true
     }
 
     /// The selection the press found comes back.

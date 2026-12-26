@@ -749,6 +749,33 @@ impl Explorer {
         Reply { redraw: reply.redraw || lit, pointer, ..reply }
     }
 
+    /// The held marquee reaches to `at`, None for where it was once the view scrolled under it. It
+    /// asks for ticks while the pointer is past the rows' edge ([`Explorer::marquee_tick`]).
+    fn marquee_to(&mut self, at: Option<(i32, i32)>, ctx: &mut Ctx) -> Option<Reply> {
+        let mut m = self.marquee_from.take()?;
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        let before = self.sv.selection.set.clone();
+        let (text, px) = (&ctx.text, ctx.theme.fonts.size_px);
+        let redraw = match at {
+            Some(at) => m.motion(&mut self.sv, &sl, at, text, px),
+            None => m.follow(&mut self.sv, &sl, text, px),
+        };
+        let tick = m.edge(&self.sv, &sl).is_some();
+        self.marquee_from = Some(m);
+        if self.sv.selection.set != before {
+            self.refresh_chrome(ctx);
+        }
+        Some(Reply { redraw, tick, ..Reply::none() })
+    }
+
+    pub(crate) fn marquee_tick(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let m = self.marquee_from.take()?;
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        let scrolled = m.scroll_step(&mut self.sv, &sl);
+        self.marquee_from = Some(m);
+        scrolled.then(|| self.marquee_to(None, ctx)).flatten()
+    }
+
     /// A context menu or one of the menu bar's: nothing under it lights.
     pub(crate) fn menu_open(&self) -> bool {
         self.popup.is_some() || self.bar.open.is_some()
@@ -973,16 +1000,8 @@ impl Explorer {
                 return if drawn { Reply::redraw() } else { Reply::none() };
             }
         }
-        if let Some(mut m) = self.marquee_from.take() {
-            let frame = self.layout(ctx).view;
-            let sl = self.view_layout(frame, ctx);
-            let before = self.sv.selection.set.clone();
-            let changed = m.motion(&mut self.sv, &sl, (x, y), &ctx.text, ctx.theme.fonts.size_px);
-            self.marquee_from = Some(m);
-            if self.sv.selection.set != before {
-                self.refresh_chrome(ctx);
-            }
-            return if changed { Reply::redraw() } else { Reply::none() };
+        if let Some(reply) = self.marquee_to(Some((x, y)), ctx) {
+            return reply;
         }
         if let Some(reply) = self.pane_drag_to(x, ctx) {
             return reply;
@@ -1195,11 +1214,14 @@ impl Explorer {
     }
 
     /// What a scroll of the view, and nothing besides, changed in the window since `was`.
-    fn view_moved(&self, was: shellview::Place, ctx: &Ctx) -> Reply {
+    fn view_moved(&mut self, was: shellview::Place, ctx: &mut Ctx) -> Reply {
         let lay = self.layout(ctx);
         let sl = self.view_layout(lay.view, ctx);
         if self.sv.place(&sl) == was {
             return Reply::none();
+        }
+        if let Some(reply) = self.marquee_to(None, ctx) {
+            return reply;
         }
         // These may lie over the view.
         let covered = self.menu_open()

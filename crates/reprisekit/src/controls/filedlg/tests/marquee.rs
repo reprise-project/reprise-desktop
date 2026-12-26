@@ -76,6 +76,9 @@ fn past_the_lists_edge_a_tick_scrolls_it_and_the_band_takes_what_came_in() {
     assert!(d.shell.left > 0, "List scrolls sideways");
     assert!(picked(&d).len() > before);
     assert!(picked(&d).contains(&"00.txt"), "the press's column stays in the band");
+    let before = picked(&d).len();
+    d.wheel(&text(), 11, R, BACKGROUND, 3);
+    assert!(picked(&d).len() > before, "and the band takes what the wheel brought");
 }
 
 #[test]

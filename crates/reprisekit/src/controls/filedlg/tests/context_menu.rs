@@ -125,7 +125,7 @@ fn pinned_tiles_never_grow_the_dialog() {
     let cm = ControlMetrics::CLASSIC;
     let bar = d.places_rect(R, &cm);
     let wheel = Some(Hit::Places(0));
-    assert!(matches!(d.wheel(R, wheel, WHEEL_ROWS), Event::Redraw));
+    assert!(matches!(d.wheel(&text(), 11, R, wheel, WHEEL_ROWS), Event::Redraw));
     assert_eq!(d.places.top, 1, "a notch scrolls a tile");
     d.places.selected = Some(1);
     d.focus = Focus::Places;

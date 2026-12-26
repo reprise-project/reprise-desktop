@@ -1682,11 +1682,11 @@ impl Host {
             Event::Pointer(PointerInput::Leave) => dlg.leave(),
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
-                dlg.wheel(r, hit, *rows)
+                dlg.wheel(text, px, r, hit, *rows)
             }
             Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
-                dlg.wheel_across(r, hit, *cols)
+                dlg.wheel_across(text, px, r, hit, *cols)
             }
             _ => return Step::None,
         };
