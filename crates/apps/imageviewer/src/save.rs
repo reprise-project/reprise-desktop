@@ -171,8 +171,7 @@ pub(crate) enum Saved {
     /// Save As's copy, without the picture's color profile when the encoder refused it, and under
     /// another name without its Exif when that cannot be read.
     As { profile_refused: bool, exif_lost: bool },
-    /// The picture's file turned: the picture as it now shows, and the file's size and
-    /// fingerprint.
+    /// The picture's file turned: the picture as it now shows, and the file's size and fingerprint.
     Turned { canvas: Canvas, bytes: u64, fingerprint: u64 },
     /// The file changed after it opened, so the turn wrote nothing.
     Changed,

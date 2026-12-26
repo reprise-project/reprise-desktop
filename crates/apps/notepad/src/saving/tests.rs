@@ -175,9 +175,9 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
     assert!(np.saveas.is_some());
 }
 
-/// The held job stands for one already writing.
 #[test]
 fn a_quit_after_cancel_waits_hidden_for_a_write_cancel_could_not_stop() {
+    // The held job stands for one already writing.
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("a.txt");
     let (mut np, go, woke) = held_save(&path);

@@ -213,9 +213,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A kernel update empties the running release's folder, removes it, then makes the new one.
     #[test]
     fn the_watch_tells_of_a_kernel_update_a_flag_file_and_a_reprise_upgrade() {
+        // A kernel update empties the running release's folder, removes it, then makes the new one.
         let dir = scratch("watch");
         let p = paths(&dir);
         let old = p.modules.join("6.17.1-1");

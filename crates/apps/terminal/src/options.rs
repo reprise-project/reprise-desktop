@@ -677,7 +677,6 @@ mod tests {
         assert!(enabled(&o, "edit") && enabled(&o, "remove"));
     }
 
-    /// Writes target/terminal-options-preview.png (the three pages side by side) for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {

@@ -125,8 +125,7 @@ struct WelcomeApp {
     text: String,
     /// What the pages show: the user's picks, and the file's for the picks not touched.
     wanted: Picks,
-    /// The picks the user changed since Welcome opened; a late read and a schedule turn leave
-    /// them.
+    /// The picks the user changed since Welcome opened; a late read and a schedule turn leave them.
     touched: settings::Touched,
     /// The picks changed since the last pick whose write was taken in; only these are written, so
     /// a field another program wrote since keeps its value.
@@ -1262,10 +1261,9 @@ mod tests {
         assert!(written.contains("/away.png"), "a screen not connected keeps its own: {written}");
     }
 
-    /// A schedule turns with no event Welcome hears, so the pages follow the session at the next
-    /// draw.
     #[test]
     fn a_schedule_turning_dark_ticks_dark_and_darkens_the_sample() {
+        // A schedule turns with no event Welcome hears: the next draw follows the session.
         let config = scratch("schedule").join("config.toml");
         std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
         repriseapp::set_session_dark(false);
@@ -1653,9 +1651,9 @@ mod tests {
         assert_eq!(page("no-entry", settings_entry, |_| Some("GNOME")), Page::Interface);
     }
 
-    /// A copy in the person's folder that hands a file to `xdg-open`, which would run it unasked.
     #[test]
     fn a_link_whose_entry_opens_a_file_starts_nothing() {
+        // `xdg-open` would run the file unasked.
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(scratch("document").join("config.toml"), home, None);
         app.find_entries(|desktop| {

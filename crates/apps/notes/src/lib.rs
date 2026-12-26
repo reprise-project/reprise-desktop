@@ -58,7 +58,6 @@ struct Note {
     thumb: ThumbDrag,
     clicks: DoubleClick<()>,
     save: Autosave,
-    /// The questions over this note.
     asks: Asks<Ask>,
     /// Why its last save that failed did.
     unsaved_for: String,
@@ -66,7 +65,6 @@ struct Note {
     error: NoticeBox,
 }
 
-/// What a note asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Delete,

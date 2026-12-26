@@ -45,7 +45,6 @@ pub(crate) enum Outcome {
     /// The page and line of a Go To; `None` past the last line.
     Located(Option<(usize, usize)>),
     Found(Found),
-    /// The copy, opened, and its stamp.
     Copied(Box<io::Result<(Paged, Option<Stamp>)>>),
     /// The text of its box.
     NotCopied(String),
@@ -53,7 +52,6 @@ pub(crate) enum Outcome {
     Failed(io::Error),
 }
 
-/// What the walk shares with the window.
 struct Shared {
     cancel: AtomicBool,
     done: AtomicU64,
@@ -203,7 +201,6 @@ impl Drop for Walk {
     }
 }
 
-/// How many steps `task` takes over `p`.
 fn total(p: &Paged, task: &Task) -> u64 {
     match task {
         Task::Turn(k) => (*k as u64 + 2).saturating_sub(p.counted() as u64),

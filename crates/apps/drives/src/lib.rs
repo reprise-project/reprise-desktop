@@ -1,11 +1,10 @@
-//! reprise-drives: removable drives for the session. Does what `[drives]
-//! on_insert` says with plugged-in drives (asks in a balloon, mounts through
-//! UDisks2, opens a window, raises the passphrase box for locked ones), offers
-//! in a balloon to open a phone or camera plugged in, lists the drives and the
-//! phones and cameras gvfs mounted in the Safely Remove Hardware tray menu,
-//! warns when the disk of `$HOME` or `/` runs low on space (`space`), and asks
-//! in a balloon before a Thunderbolt device is authorized (`thunderbolt`). No
-//! main window; the process is autostarted for the session.
+//! reprise-drives: removable drives for the session. Does what `[drives] on_insert` says with
+//! plugged-in drives (asks in a balloon, mounts through UDisks2, opens a window, raises the
+//! passphrase box for locked ones), offers in a balloon to open a phone or camera plugged in, lists
+//! the drives and the phones and cameras gvfs mounted in the Safely Remove Hardware tray menu,
+//! warns when the disk of `$HOME` or `/` runs low on space (`space`), and asks in a balloon before
+//! a Thunderbolt device is authorized (`thunderbolt`). No main window; the process is autostarted
+//! for the session.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -133,7 +132,6 @@ struct DrivesApp {
     /// Containers with an unlock under way, and whether it is still wanted: one cancelled while
     /// it ran is locked again when it lands.
     unlocking: HashMap<String, bool>,
-    /// The mounts under way.
     mounting: usize,
     /// gvfs's mounts, whose phones and cameras get a Safely Remove row, named after
     /// `devices` ([`reprisefs::portable::dress`]).

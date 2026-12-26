@@ -1562,9 +1562,9 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     );
 }
 
-/// The activation that comes up may have taken an earlier PIN.
 #[test]
 fn a_card_pin_typed_while_two_activations_wait_is_never_saved() {
+    // The activation that comes up may have taken an earlier PIN.
     let at = notes("two-pending");
     let w = world_noting(Some(State::default()), at.clone());
     let refused = Fake { refused: true, ..Fake::default() };
@@ -1739,9 +1739,9 @@ fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
     nm.no_update();
 }
 
-/// Busy: another session's try holds the notes' lock. Raced: the profile changed under the try.
 #[test]
 fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
+    // Busy: another session's try holds the notes' lock. Raced: the profile changed under the try.
     let w = world();
     let nm = resumable(&w, Fake { raced: 1, ..Fake::default() });
     let keys = ["client-cert-password".to_owned()];
@@ -2115,10 +2115,9 @@ fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_va
     assert_eq!(keys(&w), []);
 }
 
-/// The other value is the one NetworkManager holds from another user's connect: the typed one's
-/// change was cancelled, came after another edit, or was saved in another session.
 #[test]
 fn a_typed_value_covers_no_save_of_another_value() {
+    // NetworkManager holds the other value from another user's connect.
     let w = world_with(Some(State::default()));
     tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
     save_on(&w, owned(Some("as-key")));
@@ -2139,10 +2138,9 @@ fn typed_refuses_what_isnt_a_profiles_digests() {
     assert!(invalid(tell(&w, "Typed", &many)), "past the cap");
 }
 
-/// The save carries the key of the user who connected last, though the profile now reads as this
-/// user's.
 #[test]
 fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
+    // The first save carries the key of the user who connected last.
     let w = world_with(Some(State::default()));
     let _nm = saved(&w, owned(None), Fake::default());
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
@@ -2287,9 +2285,9 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// Another user may have connected with it, so its save keeps no key NetworkManager carried.
 #[test]
 fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
+    // Another user may have connected with it, so its save keeps no key NetworkManager carried.
     let w = world_with(Some(State::default()));
     zbus::block_on(serve(&w.nm, CONNECTION, HiddenProfile));
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));

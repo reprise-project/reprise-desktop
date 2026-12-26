@@ -1,7 +1,6 @@
-//! The window's size. It does not resize by hand: as wide as its columns, as
-//! tall as menu bar, mixer body and status line, re-fitted whenever a line comes
-//! or goes. On an output too narrow for every column it takes the width left and
-//! the body gets a scrollbar under the columns.
+//! The window's size. It does not resize by hand: as wide as its columns, as tall as menu bar,
+//! mixer body and status line, re-fitted whenever a line comes or goes. On an output too narrow for
+//! every column it takes the width left and the body gets a scrollbar under the columns.
 
 use reprisekit::controls::menubar;
 use reprisekit::controls::mixer::{self, Mixer};

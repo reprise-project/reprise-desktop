@@ -26,8 +26,7 @@ struct AboutBox {
     facts: SystemFacts,
     logo: Option<Canvas>,
     form: Option<Form>,
-    /// Until the first `Event::Heads` the window has no surface: the
-    /// display lines set its height.
+    /// Until the first `Event::Heads` the window has no surface: the display lines set its height.
     heard_outputs: bool,
     /// Save a report once the displays are known.
     report: bool,

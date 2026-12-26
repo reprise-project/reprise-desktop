@@ -1,8 +1,7 @@
-//! The low disk space warning: the disks of `$HOME` and `/` are read every [`INTERVAL`] on a
-//! thread of their own and warn once when one falls below its [`limit`], again only after it
-//! has climbed a point of its size past the limit and fallen back; that climb also takes the
-//! warning down. The Recycle Bins are asked only for a warning, since a drive that hangs holds up
-//! each answer.
+//! The low disk space warning: the disks of `$HOME` and `/` are read every [`INTERVAL`] on a thread
+//! of their own and warn once when one falls below its [`limit`], again only after it has climbed a
+//! point of its size past the limit and fallen back; that climb also takes the warning down. The
+//! Recycle Bins are asked only for a warning, since a drive that hangs holds up each answer.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

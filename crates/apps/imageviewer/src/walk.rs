@@ -121,8 +121,7 @@ pub fn pictures(entries: &[Entry], inner_dir: &Path) -> Vec<Entry> {
         .collect()
 }
 
-/// Lists the archive `zip` for the pictures of its folder `inner_dir`; none when it does not
-/// list.
+/// Lists the archive `zip` for the pictures of its folder `inner_dir`; none when it does not list.
 pub fn list(zip: &Path, inner_dir: &Path) -> Vec<Entry> {
     match archive::list(zip, &Default::default()) {
         Ok(entries) => pictures(&entries, inner_dir),

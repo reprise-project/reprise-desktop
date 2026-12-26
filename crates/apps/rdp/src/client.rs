@@ -1,5 +1,4 @@
-//! What a connection learns of its client while it is set up: the monitors it sent and their
-//! scale.
+//! What a connection learns of its client while it is set up: the monitors it sent and their scale.
 
 use crate::console;
 use crate::layout;

@@ -381,9 +381,9 @@ mod tests {
         );
     }
 
-    /// The icon hint is the desktop entry's id, the executable the one behind the launcher script.
     #[test]
     fn browsers_find_their_desktop_entries() {
+        // The icon hint is the entry's id, the executable the one behind the launcher script.
         let installed = vec![
             entry("brave-browser", "brave %U", "brave-desktop", Some("brave-browser")),
             entry("chromium", "/usr/bin/chromium %U", "chromium", Some("chromium")),

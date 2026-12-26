@@ -442,8 +442,7 @@ impl Paint {
         out
     }
 
-    /// A No to saving the picture shown stands for the pick in Open's dialog, as after File >
-    /// Open.
+    /// A No to saving the picture shown stands for the pick in Open's dialog, as after File > Open.
     fn camera_opened(&mut self, at: &std::path::Path) {
         self.dialog = None;
         self.scan = None;

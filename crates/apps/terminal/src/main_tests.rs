@@ -124,7 +124,6 @@ fn box_win(t: &Terminal) -> WinId {
     question(t, MAIN).expect("a box is up").1
 }
 
-/// Applies what `edit` makes of the settings in force.
 fn apply(t: &mut Terminal, edit: impl FnOnce(&mut Settings)) {
     let mut want = t.settings.clone();
     edit(&mut want);
@@ -300,9 +299,9 @@ fn scale_change_resizes_pty() {
     assert!(one.0 > 0 && want.0 > 0);
 }
 
-/// The host starts both with a token asked for on that key or click.
 #[test]
 fn a_new_window_and_a_clicked_address_start_from_the_reply() {
+    // The host starts both with a token asked for on that key or click.
     let mut ctx = test_ctx();
     let line = "see https://example.org/a now";
     let mut t = terminal(&["sh", "-c", &format!("cd / && printf '{line}' && exec cat")]);

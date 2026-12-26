@@ -1,8 +1,7 @@
 //! Terminal: `reprise-terminal [--working-directory=DIR] [-e prog args...]`, a tabbed terminal
 //! window in DIR, else the inherited cwd. Session restore starts it again with its open tab's
-//! folder.
-//! With the tabs in the caption each tab is a window of its own; the program ends with its last
-//! window.
+//! folder. With the tabs in the caption each tab is a window of its own; the program ends with its
+//! last window.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -138,7 +137,6 @@ struct Pane {
 }
 
 impl Pane {
-    /// The pane of window `id`.
     fn new(id: WinId, caption: bool, leader: Option<WinId>) -> Pane {
         let black = Color::rgb(0, 0, 0);
         Pane {
