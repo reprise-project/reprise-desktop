@@ -371,12 +371,8 @@ impl Sheet {
         forms: &Theme,
     ) -> Option<Outcome> {
         if let form::Key::Tab { back } = *key {
-            if self.list_focus {
-                self.focus_list(false);
-                self.form.focus_edge(back);
-            } else if !self.form.tab_no_wrap(back) {
-                self.focus_list(true);
-            }
+            let on_form = self.form.tab_beside_list(back);
+            self.focus_list(!on_form);
             return Some(Outcome::Redraw);
         }
         if !self.list_focus {
