@@ -170,11 +170,11 @@ impl FileDlg {
                 self.toolbar_at = i;
                 Focus::ToolBar
             }
-            // A reader focuses the bar whole: the tile there is only the one in its middle.
-            Some(Hit::Places(_)) => {
-                if self.focus != Focus::Places {
-                    self.enter_places(r, &self.drawn.controls.get());
+            Some(Hit::Places(i)) => {
+                if self.focus == Focus::Places && self.places.keyed() == Some(i) {
+                    return Event::None;
                 }
+                self.places.cursor = Some(i);
                 Focus::Places
             }
             Some(Hit::Nav(navrow::Hit::Search(_))) if self.focus != Focus::Search => {
@@ -200,7 +200,7 @@ impl FileDlg {
             }
             _ => return Event::None,
         };
-        if focus == self.focus && !matches!(focus, Focus::Extra | Focus::ToolBar) {
+        if focus == self.focus && !matches!(focus, Focus::Extra | Focus::ToolBar | Focus::Places) {
             return Event::None;
         }
         self.lookin.open = None;

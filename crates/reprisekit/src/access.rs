@@ -23,6 +23,7 @@ pub struct Tree {
     index: HashMap<NodeId, usize>,
     /// Nodes pushed disabled or under a disabled one.
     greyed: HashSet<NodeId>,
+    opening: HashSet<NodeId>,
     focus: NodeId,
 }
 
@@ -32,6 +33,7 @@ impl Tree {
             nodes: vec![(ROOT, root)],
             index: HashMap::from([(ROOT, 0)]),
             greyed: HashSet::new(),
+            opening: HashSet::new(),
             focus: ROOT,
         }
     }
@@ -69,6 +71,11 @@ impl Tree {
         self.index.insert(id, self.nodes.len());
         self.nodes.push((id, node));
         id
+    }
+
+    /// Row `id` opens its thing on a click, which the arrows do not: a reader's Focus is no click.
+    pub fn opens(&mut self, id: NodeId) {
+        self.opening.insert(id);
     }
 
     /// The nodes held, the root included: where [`Tree::clip`] starts for those pushed next.
@@ -298,6 +305,7 @@ fn without_nul(n: &mut Node) {
 pub struct Published {
     nodes: HashMap<NodeId, Node>,
     parents: HashMap<NodeId, NodeId>,
+    opening: HashSet<NodeId>,
     live: bool,
     /// The adapter was told that its window has the keyboard.
     focused: bool,
@@ -325,6 +333,7 @@ impl Published {
             next.insert(id, n);
         }
         self.nodes = next;
+        self.opening = tree.opening;
         accesskit::TreeUpdate {
             nodes: out,
             tree: first.then(|| TreeInfo {
@@ -347,9 +356,12 @@ impl Published {
         }
         let b = n.bounds()?;
         let list = self.list_of(id).and_then(|l| self.nodes.get(&l)?.bounds());
-        // A row that opens a submenu is published as a menu; a reader's Focus hovers it as a row.
+        // A row that opens a submenu is published as a menu; a reader's Focus hovers it as a row,
+        // and one of an open drop list, where a click picks and closes.
         let role = match n.role() {
             Role::Menu if n.has_popup() == Some(accesskit::HasPopup::Menu) => Role::MenuItem,
+            Role::ListBoxOption if self.dropped(id) => Role::MenuItem,
+            _ if self.opening.contains(&id) => Role::Button,
             r => r,
         };
         Some(Target { role, at: self.place(list.map_or(b, |f| in_view(b, f))) })
@@ -455,6 +467,12 @@ impl Published {
 
     fn out_of_view(&self, id: NodeId) -> bool {
         self.scrolled_out(id).is_some() || self.list_of(id).is_some_and(|l| self.out_of_view(l))
+    }
+
+    /// Whether `id` is a row of an open combo's drop list.
+    fn dropped(&self, id: NodeId) -> bool {
+        let up = |id| Some((self.parents.get(&id)?, self.nodes.get(self.parents.get(&id)?)?));
+        up(id).is_some_and(|(at, list)| up(*at).is_some_and(|(_, combo)| drops(combo, list)))
     }
 
     /// The nearest list above node `id`. An open combo's drop list ([`drops`]) shows over the
@@ -1278,6 +1296,27 @@ mod tests {
         let focus = |id| gesture(Act::Focus, p.target(id).unwrap());
         assert_eq!(focus(row), Some(Gesture::Hover((50.0, 10.0))));
         assert_eq!(focus(menu), Some(Gesture::Focus((50.0, 20.0))));
+    }
+
+    #[test]
+    fn a_readers_focus_clicks_a_row_that_a_click_only_picks() {
+        let mut t = Tree::window("w", (200, 100));
+        let mut combo = node(Role::ComboBox, Rect::new(0, 0, 100, 20));
+        combo.set_expanded(true);
+        let combo = t.push(ROOT, "combo", combo);
+        let r = Rect::new(0, 0, 100, 20);
+        let [picks, opens, drops] = [(ROOT, "list"), (ROOT, "places"), (combo, "drop")].map(|at| {
+            let list = t.push(at.0, at.1, node(Role::ListBox, r));
+            t.push(list, 0, node(Role::ListBoxOption, r))
+        });
+        t.opens(opens);
+        let mut p = Published::default();
+        p.update(t);
+        let focus = |id| gesture(Act::Focus, p.target(id).unwrap());
+        let at = (50.0, 10.0);
+        assert_eq!(focus(picks), Some(Gesture::Click(at)));
+        assert_eq!(focus(opens), Some(Gesture::Focus(at)));
+        assert_eq!(focus(drops), Some(Gesture::Hover(at)));
     }
 
     #[test]
