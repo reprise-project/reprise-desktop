@@ -262,7 +262,7 @@ impl Explorer {
 
     /// The sheet of the item at `from`, or under it, shows it at `to`; what was typed there stays.
     pub(crate) fn sheet_follows_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
-        let renamed = |path: &Path| crate::place::renamed_path(path, from, to);
+        let renamed = |path: &Path| reprisefs::names::renamed_path(path, from, to);
         let Some(p) = self.props.as_mut() else { return };
         if !p.paths().iter().any(|path| renamed(path).is_some()) {
             return;
@@ -1241,9 +1241,9 @@ impl Explorer {
                 let Some(w) = w else {
                     return Reply::none();
                 };
-                let moved = (w.renames.iter())
-                    .filter_map(|(from, to, _)| ex.follow_rename(from, to, ctx))
-                    .fold(Reply::none(), Reply::and);
+                let renames: Vec<_> =
+                    (w.renames.iter()).map(|(from, to, _)| (from.clone(), to.clone())).collect();
+                let moved = ex.follow_renames(&renames, ctx).unwrap_or_default();
                 ex.allow_inside(w.whole, picked, ctx);
                 let renamed = (selected && !w.renames.is_empty()).then(|| w.now.clone());
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
@@ -1398,7 +1398,7 @@ impl Explorer {
                 }
                 let written = ex.attrs_written(write, &path, close, sheet, ctx);
                 if let Some(to) = renamed.filter(|_| selected) {
-                    ex.select_renamed(to, ctx);
+                    ex.select_renamed(vec![to], ctx);
                 }
                 moved.unwrap_or_default().and(written)
             },

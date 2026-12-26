@@ -351,21 +351,76 @@ fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_o
     assert!(a.is_dir() && dir.path().join("B").is_dir());
 }
 
+/// A window on `top`, with a tab, a Forward entry, an open node and a sort of its own for the
+/// folder `Inner` in each folder of `names`, which is pinned as `Mine`.
+fn known_folders(top: &Path, names: &[&str], ctx: &mut Ctx) -> Explorer {
+    let mut pins = String::new();
+    for name in names {
+        std::fs::create_dir_all(top.join(name).join("Inner")).expect("mkdir");
+    }
+    let mut ex = test_explorer(Place::Folder(top.to_path_buf()), ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(ctx);
+    for name in names {
+        let inner = top.join(name).join("Inner");
+        ex.go(Place::Folder(inner.clone()), ctx);
+        ex.settings.sort = (name.to_string(), true);
+        ex.settings.keep_folder(&inner.to_string_lossy());
+        ex.run(Command::NewTab, ctx);
+        ex.switch_tab(0, ctx);
+        ex.run(Command::Back, ctx);
+        pins += &format!("file://{} Mine\n", top.join(name).display());
+    }
+    let file = top.join(".bookmarks");
+    std::fs::write(&file, pins).expect("write");
+    let pins = reprisefs::pins::Pins::start_at(file, || {});
+    pins.wait_first(std::time::Duration::from_secs(60));
+    ex.pins = Some(pins);
+    ex
+}
+
+/// Whether tab `tab` of [`known_folders`], the node, the sort and the pin made for `was` stand for
+/// `now`.
+fn follows(ex: &Explorer, tab: usize, was: &str, now: &Path) {
+    let inner = now.join("Inner");
+    assert_eq!(ex.tabs.list[tab].place, Place::Folder(inner.clone()), "the tab of {was}");
+    let node = ex.tree_path_of(&Place::Folder(now.to_path_buf()));
+    let node = node.and_then(|p| ex.tree.node(&p).cloned());
+    assert!(node.is_some_and(|n| n.expanded), "{now:?}'s node is open");
+    let own = ex.settings.sorts.get(&*inner.to_string_lossy());
+    assert_eq!(own.map(|own| own.by.as_str()), Some(was));
+    until("the pin follows", || {
+        let pin = ex.pins.as_ref().expect("the pins").favorites().get(tab - 1).cloned();
+        pin.is_some_and(|p| p.target == now.into() && p.label == "Mine")
+    });
+}
+
 #[test]
-fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
+fn two_folders_that_swap_names_in_one_rename_keep_their_own_tabs_nodes_sorts_and_pins() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = known_folders(dir.path(), &["A", "B"], &mut ctx);
+    let [a, b, held] = ["A", "B", "held"].map(|name| dir.path().join(name));
+    // As a rename that numbers them the other way round does.
+    let steps = vec![(a.clone(), held.clone()), (b.clone(), a.clone()), (held, b.clone())];
+    for (from, to) in &steps {
+        std::fs::rename(from, to).expect("rename");
+    }
+    ex.batch_renamed(Ok(steps), vec![b.clone(), a.clone()], &mut ctx);
+    follows(&ex, 1, "A", &b);
+    follows(&ex, 2, "B", &a);
+    assert_eq!(ex.sv.selection.len(), 2);
+    ex.run(Command::Forward, &mut ctx);
+    assert_eq!(ex.place, Place::Folder(a.join("Inner")), "Forward lands in B under its new name");
+    assert_eq!(ex.settings.sort.0, "B");
+}
+
+#[test]
+fn undo_and_redo_of_a_folder_rename_take_what_knew_the_folder_with_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let work = dir.path().join("Work");
-    std::fs::create_dir_all(work.join("Inner")).expect("mkdir");
     let mut ctx = test_ctx();
-    let top = Place::Folder(dir.path().to_path_buf());
-    let mut ex = test_explorer(top.clone(), &mut ctx);
-    ex.folders.show_hidden = true;
-    ex.build_tree(&mut ctx);
-    ex.go(Place::Folder(work.join("Inner")), &mut ctx);
-    ex.run(Command::NewTab, &mut ctx);
-    ex.switch_tab(0, &mut ctx);
-    ex.run(Command::Back, &mut ctx);
-    assert_eq!(ex.place, top);
+    let mut ex = known_folders(dir.path(), &["Work"], &mut ctx);
     let i = ex.index_of(&work).expect("Work is listed");
     ex.sv.selection.set_only(Some(i));
     ex.run(Command::Rename, &mut ctx);
@@ -374,19 +429,13 @@ fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
     wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
     let done = dir.path().join("Done");
     assert!(done.is_dir());
-    let at = |ex: &Explorer, name: &Path| {
-        let inner = Place::Folder(name.join("Inner"));
-        assert_eq!(ex.tabs.list[1].place, inner, "the other tab is in {name:?}");
-        let node = ex.tree_path_of(&Place::Folder(name.to_path_buf()));
-        let node = node.and_then(|p| ex.tree.node(&p).cloned());
-        assert!(node.is_some_and(|n| n.expanded), "{name:?}'s node is open");
-    };
-    at(&ex, &done);
+    follows(&ex, 1, "Work", &done);
+    assert!(ex.settings_dirty, "the sort is saved under the new name");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(work.is_dir(), "Undo names it back");
-    at(&ex, &work);
+    follows(&ex, 1, "Work", &work);
     ex.run(Command::Forward, &mut ctx);
     assert_eq!(ex.place, Place::Folder(work.join("Inner")), "Forward lands on the old name");
     ex.run(Command::Back, &mut ctx);
@@ -394,7 +443,7 @@ fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
     ex.run(Command::Redo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(done.is_dir(), "Redo names it again");
-    at(&ex, &done);
+    follows(&ex, 1, "Work", &done);
 }
 
 /// The Folders tree's watch refills wait only for an Undo that renames a folder holding a node.

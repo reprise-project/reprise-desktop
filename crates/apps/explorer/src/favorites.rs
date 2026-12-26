@@ -181,6 +181,21 @@ impl Explorer {
         }
     }
 
+    /// The folders renamed by `steps`, in their order, lead where they are now.
+    pub(crate) fn favorites_follow_renames(&mut self, steps: &[(PathBuf, PathBuf)]) {
+        let shown = self.pins.as_ref().map(|p| p.favorites()).unwrap_or_default();
+        let steps: Vec<(Target, Target)> =
+            steps.iter().map(|(from, to)| (from.into(), to.into())).collect();
+        let held = |(from, to): &(Target, Target)| {
+            shown.iter().any(|f| f.target.moved(from, to).is_some())
+        };
+        if steps.iter().any(held) {
+            self.edit_favorites(move |b| {
+                steps.iter().fold(false, |changed, (from, to)| b.moved(from, to) || changed)
+            });
+        }
+    }
+
     pub(crate) fn take_favorites_failed(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let e = self.pins.as_mut()?.take_failed()?;
         if matches!(self.dialogs.up_mut(), Some(Dialog::Organize(_))) {

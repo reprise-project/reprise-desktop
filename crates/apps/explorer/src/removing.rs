@@ -739,14 +739,15 @@ impl Explorer {
         dirs: &[PathBuf],
         ctx: &mut Ctx,
     ) -> Reply {
-        let mut moved = None;
         // A step undoing a rename moves `to` back to `from`; its nodes follow before their
         // folders read again.
-        for step in steps {
-            if let Undoable::Rename { from, to, .. } = step {
-                moved = self.follow_rename(to, from, ctx).or(moved);
-            }
-        }
+        let renames: Vec<(PathBuf, PathBuf)> = steps
+            .filter_map(|step| match step {
+                Undoable::Rename { from, to, .. } => Some((to.clone(), from.clone())),
+                _ => None,
+            })
+            .collect();
+        let moved = self.follow_renames(&renames, ctx);
         for d in dirs {
             self.refill_tree_node(&Place::from_path(d), ctx);
         }

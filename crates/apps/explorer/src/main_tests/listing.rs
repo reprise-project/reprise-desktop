@@ -1241,7 +1241,7 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
         std::fs::rename(&from, &to).expect("rename");
         let closed = gate.write().expect("lock");
         ex.refresh(&mut ctx);
-        ex.select_renamed(to.clone(), &mut ctx);
+        ex.select_renamed(vec![to.clone()], &mut ctx);
         assert!(ex.search_job.is_some(), "the search still runs");
         drop(closed);
         wake_until(&mut ex, &mut ctx, |ex| ex.search_job.is_none());

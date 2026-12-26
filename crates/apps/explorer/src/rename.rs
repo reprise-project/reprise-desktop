@@ -64,20 +64,35 @@ impl Explorer {
         self.follow_rename(from, to, ctx)
     }
 
-    /// Whatever stands for the item renamed from `from` to `to`, or for one under it, follows it,
-    /// and the node holding it reads again. Some when the view moved.
     pub(crate) fn follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) -> Option<Reply> {
-        self.sheet_follows_rename(from, to, ctx);
-        if crate::foldertree::follow_rename(&mut self.tree_places, from, to) {
-            self.fills_follow_rename(from, to, ctx);
-            if let Some(parent) = to.parent() {
-                self.refill_tree_node(&Place::from_path(parent), ctx);
+        self.follow_renames(&[(from.to_path_buf(), to.to_path_buf())], ctx)
+    }
+
+    /// Whatever stands for an item that `steps` renamed, in their order, or for one under it,
+    /// follows it, and the nodes holding them read again. Some when the view moved.
+    pub(crate) fn follow_renames(
+        &mut self,
+        steps: &[(PathBuf, PathBuf)],
+        ctx: &mut Ctx,
+    ) -> Option<Reply> {
+        let mut holders = BTreeSet::new();
+        let mut shown = None;
+        for (from, to) in steps {
+            self.sheet_follows_rename(from, to, ctx);
+            if crate::foldertree::follow_rename(&mut self.tree_places, from, to) {
+                self.fills_follow_rename(from, to, ctx);
+                holders.extend(to.parent());
             }
+            self.history.rewrite(|p| p.renamed(from, to));
+            self.tabs_follow_rename(from, to, ctx);
+            self.settings_dirty |= self.settings.folder_renamed(from, to);
+            shown = shown.as_ref().unwrap_or(&self.place).renamed(from, to).or(shown);
         }
-        self.history.rewrite(|p| p.renamed(from, to));
-        self.tabs_follow_rename(from, to, ctx);
-        let moved = self.place.renamed(from, to)?;
-        Some(self.show(moved, ctx))
+        for holder in holders {
+            self.refill_tree_node(&Place::from_path(holder), ctx);
+        }
+        self.favorites_follow_renames(steps);
+        Some(self.show(shown?, ctx))
     }
 
     /// The text field with the keyboard: the rename box, else the Address or Search field while
@@ -567,22 +582,22 @@ impl Explorer {
             };
         }
         let reply = self.refresh(ctx);
-        self.select_renamed(to, ctx);
+        self.select_renamed(vec![to], ctx);
         reply
     }
 
-    /// Selects the item renamed to `to` in the listing or search just asked for, which kept the
+    /// Selects the items renamed to `to` in the listing or search just asked for, which kept the
     /// selection by path and so lost it.
-    pub(crate) fn select_renamed(&mut self, to: PathBuf, ctx: &mut Ctx) {
+    pub(crate) fn select_renamed(&mut self, to: Vec<PathBuf>, ctx: &mut Ctx) {
         if self.late {
             return;
         }
         if self.reading.is_some() {
-            self.select_once_listed(self.place.clone(), vec![to], ctx);
+            self.select_once_listed(self.place.clone(), to, ctx);
         } else if self.search_job.is_some() {
             self.renamed = Some((to, self.selection_paths()));
-        } else if let Some(j) = self.index_of(&to) {
-            self.sv.selection.set_only(Some(j));
+        } else if to.iter().any(|path| self.index_of(path).is_some()) {
+            self.select_paths(&to);
             self.refresh_chrome(ctx);
         }
     }
@@ -1081,7 +1096,6 @@ impl Explorer {
                     return Reply::none();
                 }
                 self.take_up();
-                let dirs = items.items.iter().any(|(_, dir)| *dir);
                 let paths: Vec<PathBuf> = items.items.into_iter().map(|(p, _)| p).collect();
                 let tag = format!("reprise-rename-{}", std::process::id());
                 let steps = batchrename::steps(&paths, &rows, &tag);
@@ -1110,7 +1124,7 @@ impl Explorer {
                     ctx,
                     Action::changes(tr!("rename-title")),
                     work,
-                    move |ex, done, ctx| ex.batch_renamed(done, landed, dirs, ctx),
+                    move |ex, done, ctx| ex.batch_renamed(done, landed, ctx),
                 );
                 Reply { redraw_all: true, ..reply }
             }
@@ -1120,34 +1134,20 @@ impl Explorer {
     }
 
     /// `done` holds the renames in their order, or why they were taken back.
-    fn batch_renamed(
+    pub(crate) fn batch_renamed(
         &mut self,
         done: Result<Vec<(PathBuf, PathBuf)>, batchrename::Failed>,
         landed: Vec<PathBuf>,
-        dirs: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        for (from, to) in done.as_ref().unwrap_or_else(|f| &f.left) {
-            self.sheet_follows_rename(from, to, ctx);
-        }
-        if dirs && let Some(at) = self.place.path() {
-            let place = crate::place::Place::from_path(&at);
-            self.refill_tree_node(&place, ctx);
-        }
-        let reply = self.refresh(ctx);
+        let steps = done.as_ref().unwrap_or_else(|f| &f.left);
+        let reply = self.follow_renames(steps, ctx).unwrap_or_else(|| self.refresh(ctx));
         if let Err(f) = done {
             log::warn!("explorer: rename {} failed: {}", f.from.display(), f.error);
             let name = f.from.file_name().unwrap_or_default().to_string_lossy();
             return self.message_box(&tr!("rename-title"), failed_text(&name, &f.error), ctx);
         }
-        match self.reading {
-            Some(_) => self.select_once_listed(self.place.clone(), landed, ctx),
-            None if self.late => {}
-            None => {
-                self.select_paths(&landed);
-                self.refresh_chrome(ctx);
-            }
-        }
+        self.select_renamed(landed, ctx);
         reply
     }
 }

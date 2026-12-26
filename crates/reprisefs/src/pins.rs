@@ -81,6 +81,30 @@ impl Target {
         }
     }
 
+    /// Where it leads once the folder `from` was renamed to `to`; None when it is not at or under
+    /// `from`.
+    pub fn moved(&self, from: &Target, to: &Target) -> Option<Target> {
+        match (self, from, to) {
+            (Target::Folder(at), Target::Folder(from), Target::Folder(to)) => {
+                crate::names::renamed_path(at, from, to).map(Target::Folder)
+            }
+            (Target::Uri(at), Target::Uri(from), Target::Uri(to)) => {
+                let rest = at.strip_prefix(from.as_str())?;
+                let under = rest.is_empty() || rest.starts_with('/');
+                under.then(|| Target::Uri(format!("{to}{rest}")))
+            }
+            _ => None,
+        }
+    }
+
+    /// The label a pin starts with: a folder on a share goes by its own name, not its address.
+    fn first_label(&self) -> Option<String> {
+        let Target::Uri(uri) = self else {
+            return None;
+        };
+        label_for(self, &crate::netshare::Address::parse(uri)?.folder_name()?)
+    }
+
     /// Whether Places lists it: a local folder, or a server Explorer connects to or a folder on one.
     pub fn is_place(&self) -> bool {
         match self {
@@ -286,20 +310,34 @@ impl Bookmarks {
             .or_else(|| self.lines.iter().position(|l| l.is(target)))
     }
 
-    /// False when it was pinned already. A folder on a share goes by its own name, not its address.
+    /// False when it was pinned already.
     pub fn pin(&mut self, dir: impl Into<Target>) -> bool {
-        use crate::netshare::Address;
         let target = dir.into();
         if self.has(&target) {
             return false;
         }
-        let label = match &target {
-            Target::Uri(uri) => Address::parse(uri).and_then(|a| a.folder_name()),
-            Target::Folder(_) => None,
-        };
-        let label = label.and_then(|name| label_for(&target, &name));
+        let label = target.first_label();
         self.push(target, label);
         true
+    }
+
+    /// The folder `from` was renamed to `to`: each line at or under it follows, with the label a
+    /// person gave it. True when one did.
+    pub fn moved(&mut self, from: &Target, to: &Target) -> bool {
+        let mut changed = false;
+        for line in &mut self.lines {
+            if let Some(entry) = &mut line.entry
+                && let Some(target) = entry.target.moved(from, to)
+            {
+                if entry.label == entry.target.first_label() {
+                    entry.label = target.first_label();
+                }
+                (entry.uri, entry.target) = (target.uri(), target);
+                line.raw = None;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Drops every line holding `dir` itself, else every one that leads there; false when none did.
@@ -877,6 +915,31 @@ file:///home/u/caf%C3%A9 \n";
         edit_at(&file, |_| false).unwrap();
         edit_at(&file, |b| b.unpin(Path::new("/home/u/Work"))).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+    }
+
+    #[test]
+    fn the_lines_of_a_renamed_folder_and_of_what_is_in_it_follow_with_the_label_a_person_gave() {
+        let share = "/run/user/1000/gvfs/smb-share:server=nas,share=files";
+        for (before, from, to, after) in [
+            (
+                "file:///home/u/Work Office\nfile:///home/u/Work/a%20b\r\nfile:///home/u/Workshop\n",
+                "/home/u/Work",
+                "/home/u/New Job",
+                "file:///home/u/New%20Job Office\nfile:///home/u/New%20Job/a%20b\r\n\
+                 file:///home/u/Workshop\n",
+            ),
+            (
+                "smb://nas/files/Old Old\nsmb://nas/files/Old/in Mine\nsmb://nas/files/Older\n",
+                &format!("{share}/Old"),
+                &format!("{share}/New"),
+                "smb://nas/files/New New\nsmb://nas/files/New/in Mine\nsmb://nas/files/Older\n",
+            ),
+        ] {
+            let mut b = Bookmarks::parse(before);
+            assert!(b.moved(&Path::new(from).into(), &Path::new(to).into()));
+            assert_eq!(b.text(), after);
+            assert!(!b.moved(&Path::new(from).into(), &Path::new(to).into()), "nothing is left");
+        }
     }
 
     const NOTED: &str = "# kept\n\

@@ -10,6 +10,7 @@ use reprisekit::controls::{explorerbar, folderopts, listview, navrow, searchfiel
 use reprisekit::theme::TextUnits;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// The width Glass's navigation pane opens at, its divider left out.
@@ -358,6 +359,18 @@ impl Settings {
                 self.sorts.remove(&k);
             }
         }
+    }
+
+    /// What is kept for folder `from` and those in it goes along to `to`. True when there was any.
+    pub fn folder_renamed(&mut self, from: &Path, to: &Path) -> bool {
+        let there = |key: &str| {
+            let path = reprisefs::names::renamed_path(Path::new(key), from, to)?;
+            Some(path.to_string_lossy().into_owned())
+        };
+        let moved: Vec<_> = self.sorts.extract_if(.., |key, _| there(key).is_some()).collect();
+        let any = !moved.is_empty();
+        self.sorts.extend(moved.into_iter().filter_map(|(key, own)| Some((there(&key)?, own))));
+        any
     }
 
     /// Queues a write of the keys that differ from `saved`, the state last written. One that fails
