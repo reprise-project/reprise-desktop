@@ -22,7 +22,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         "below the caption is the body, not a grip"
     );
     assert!(l.help.is_none(), "only Run has the ? button");
-    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
+    let c = draw_at(&theme, &text, &l, None, None, &d, Cues::ALL, true, None, None);
     let cs = &theme.colors;
     assert_eq!(c.get(close.x, close.y + 7), cs.button_hilight.argb());
     assert_eq!(c.get(close.x + 7, close.y + 6), cs.button_text.argb());
@@ -34,7 +34,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     assert_ne!(c.get(no.x, no.y), cs.button_text.argb());
     let mut run = Dialog::run(&[]);
     let rl = laid(&theme, &text, &mut run);
-    let rc = draw_at(&theme, &text, &rl, None, None, &run, None, Cues::ALL, true, None, None);
+    let rc = draw_at(&theme, &text, &rl, None, None, &run, Cues::ALL, true, None, None);
     let ok = rl.buttons[0].inset(4);
     assert_ne!(rc.get(ok.x + 1, ok.y), cs.button_text.argb());
     assert!(DialogLayout::compute(&theme, &log_off()).close.is_none());
@@ -45,13 +45,13 @@ fn a_classic_button_lights_under_the_pointer_and_a_leave_clears_it() {
     let mut d = log_off();
     let on = Some(DialogHit::Button(1));
     assert!(d.hover(on, (0, 0), true));
-    assert_eq!(d.lit(), Some((1, Interaction::Hot)));
+    assert_eq!(d.pointer.lit(), Some((DialogHit::Button(1), Interaction::Hot)));
     assert!(!d.hover(on, (0, 0), true), "still on it");
     assert!(d.hover(Some(DialogHit::Button(0)), (0, 0), true), "onto a greyed one");
-    assert_eq!(d.lit(), None, "a greyed button does not light");
+    assert_eq!(d.pointer.lit(), None, "a greyed button does not light");
     d.hover(on, (0, 0), true);
     assert!(d.leave(true));
-    assert_eq!(d.lit(), None);
+    assert_eq!(d.pointer.lit(), None);
 }
 
 #[test]
@@ -59,16 +59,16 @@ fn the_help_box_lights_hot_and_shows_the_press_until_the_release() {
     let mut d = log_off();
     let help = Some(DialogHit::Help);
     assert!(d.hover(help, (0, 0), true));
-    assert_eq!(d.help_box.of(()), Interaction::Hot);
-    d.press_help();
-    assert_eq!(d.help_box.of(()), Interaction::Pressed);
-    assert!(d.drag_help(false), "dragged off");
-    assert_eq!(d.help_box.of(()), Interaction::Idle);
-    assert!(d.drag_help(true), "back on");
-    assert!(d.release_help());
-    assert_eq!(d.help_box.of(()), Interaction::Hot);
+    assert_eq!(d.pointer.of(DialogHit::Help), Interaction::Hot);
+    assert!(d.hold(help));
+    assert_eq!(d.pointer.of(DialogHit::Help), Interaction::Pressed);
+    assert!(d.pointer.motion(None), "dragged off");
+    assert_eq!(d.pointer.lit(), None);
+    assert!(d.pointer.motion(help), "back on");
+    assert_eq!(d.release(help), Outcome::Redraw);
+    assert_eq!(d.pointer.of(DialogHit::Help), Interaction::Hot);
     assert!(d.leave(true));
-    assert_eq!(d.help_box.of(()), Interaction::Idle);
+    assert_eq!(d.pointer.lit(), None);
 }
 
 #[test]
@@ -92,19 +92,7 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
     big.fill_rect(big.bounds(), Color::rgb(0x00, 0xFF, 0x00));
     let mut small = Canvas::new(16, 16);
     small.fill_rect(small.bounds(), Color::rgb(0xFF, 0x00, 0xFF));
-    let c = draw_at(
-        &blue,
-        &text,
-        &l,
-        Some(&big),
-        Some(&small),
-        &d,
-        Lit::default(),
-        Cues::NONE,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&blue, &text, &l, Some(&big), Some(&small), &d, Cues::NONE, true, None, None);
     let caption = l.frame.expect("a styled dialog has a frame").caption;
     let count = |argb: u32| {
         (caption.y..caption.bottom())
@@ -141,31 +129,31 @@ fn a_blue_form_dialog_lights_its_control_and_a_leave_clears_it() {
 #[test]
 fn a_button_acts_on_the_release_over_it() {
     let mut d = log_off();
-    assert!(!d.press_button(0), "disabled");
-    assert_eq!(d.lit(), None);
-    assert!(d.press_button(1));
-    assert_eq!(d.lit(), Some((1, Interaction::Pressed)));
-    assert!(d.drag_button(None), "left the button");
-    assert_eq!(d.lit(), None);
-    assert!(!d.drag_button(None), "still off it");
-    assert_eq!(d.release_button(None), Some(Outcome::Redraw));
-    assert_eq!(d.release_button(None), None, "nothing held");
-    assert!(d.press_button(2));
-    assert!(d.drag_button(Some(3)));
-    assert!(d.drag_button(Some(2)));
-    assert_eq!(d.release_button(Some(2)), Some(Outcome::Act(Action::Exit)));
+    let button = |i| Some(DialogHit::Button(i));
+    assert!(!d.hold(button(0)), "disabled");
+    assert_eq!(d.pointer.lit(), None);
+    assert!(d.hold(button(1)));
+    assert_eq!(d.pointer.of(DialogHit::Button(1)), Interaction::Pressed);
+    assert!(d.pointer.motion(None), "left the button");
+    assert_eq!(d.pointer.lit(), None);
+    assert!(!d.pointer.motion(None), "still off it");
+    assert_eq!(d.release(None), Outcome::Redraw);
+    assert_eq!(d.release(button(1)), Outcome::Nothing, "nothing held");
+    assert!(d.hold(button(2)));
+    assert!(d.pointer.motion(button(3)));
+    assert!(d.pointer.motion(button(2)));
+    assert_eq!(d.release(button(2)), Outcome::Act(Action::Exit));
 }
 
 #[test]
 fn a_cancelled_press_does_not_act_on_the_release() {
-    let mut d = log_off();
-    assert!(d.press_button(1));
-    d.press_help();
-    assert_eq!(d.cancel_press(), Outcome::Redraw);
-    assert_eq!(d.lit(), None, "drawn released");
-    assert!(!d.help_box.holding(), "the ? box lets go too");
-    assert_eq!(d.release_button(Some(1)), None, "nothing held");
-    assert_eq!(d.release(None), Outcome::Nothing);
+    for part in [DialogHit::Button(1), DialogHit::Close, DialogHit::Help] {
+        let mut d = log_off();
+        assert!(d.hold(Some(part)));
+        assert_eq!(d.cancel_press(), Outcome::Redraw);
+        assert_eq!(d.pointer.lit(), None, "drawn released");
+        assert_eq!(d.release(Some(part)), Outcome::Nothing, "nothing held");
+    }
 }
 
 #[test]
@@ -174,7 +162,7 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut d = Dialog::run(&[]);
     let l = laid(&theme, &text, &mut d);
-    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, false, None, None);
+    let c = draw_at(&theme, &text, &l, None, None, &d, Cues::ALL, false, None, None);
     assert_eq!(c.get(l.caption.x, l.caption.bottom() - 2), Color::rgb(128, 128, 128).argb());
     let ok = l.buttons[0];
     assert_eq!(
@@ -203,7 +191,7 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
         })
         .expect("a default button");
     let top = |active| {
-        let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, active, None, None);
+        let c = draw_at(&theme, &text, &l, None, None, &d, Cues::NONE, active, None, None);
         c.get(ok.x + 10, ok.y + 1)
     };
     assert_eq!(top(true), 0xFF3B_76AD, "active, the default frame");
@@ -234,7 +222,7 @@ fn a_blue_dialog_is_framed_by_the_style() {
     let style = blue.look.style().unwrap();
     let top = Rect::new(0, 0, bl.size.0, bl.caption.bottom());
     for (active, state) in [(true, State::Normal), (false, State::Inactive)] {
-        let c = draw_at(&blue, &text, &bl, None, None, &d, None, Cues::NONE, active, None, None);
+        let c = draw_at(&blue, &text, &bl, None, None, &d, Cues::NONE, active, None, None);
         let mut want = Canvas::new(bl.size.0 as u32, top.height as u32);
         style.draw(&mut want, top, Part::Caption, state, 1);
         assert_eq!(c.get(12, 2), want.get(12, 2), "active {active}");
@@ -271,7 +259,7 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
         Some(DialogHit::Caption),
         "left of the close box is caption"
     );
-    let c = draw_at(&glass, &text, &gl, None, None, &d, None, Cues::NONE, true, None, None);
+    let c = draw_at(&glass, &text, &gl, None, None, &d, Cues::NONE, true, None, None);
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(c.get(x, y) >> 24, 0, "corner ({x}, {y}) is clear");
     }
@@ -288,18 +276,15 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
 #[test]
 fn the_close_box_closes_only_on_a_release_over_it() {
     let mut d = log_off();
-    d.press_caption(CaptionButton::Close);
-    assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Pressed);
-    assert!(d.drag_caption(None), "dragged off");
-    assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Idle);
-    assert!(d.caption_box.release().is_none());
-    assert!(!d.caption_box.holding());
-    d.press_caption(CaptionButton::Close);
-    assert!(!d.drag_caption(Some(DialogHit::Close)), "still on it");
-    assert!(d.caption_box.release().is_some());
-    d.press_caption(CaptionButton::Close);
-    d.cancel_press();
-    assert!(!d.caption_box.holding(), "a taken pointer lets go of the close box");
+    let close = Some(DialogHit::Close);
+    assert!(d.hold(close));
+    assert_eq!(d.pointer.of(DialogHit::Close), Interaction::Pressed);
+    assert!(d.pointer.motion(None), "dragged off");
+    assert_eq!(d.pointer.lit(), None);
+    assert_eq!(d.release(None), Outcome::Redraw);
+    assert!(d.hold(close));
+    assert!(!d.pointer.motion(close), "still on it");
+    assert_eq!(d.release(close), Outcome::Close);
 }
 
 #[test]
@@ -309,11 +294,9 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     for theme in [&classic, &blue(), &glass] {
         let mut d = yes_no("x");
-        d.caption_hot = Some(CaptionButton::Close);
         let l = laid(theme, &text, &mut d);
-        let shot = |d: &Dialog| {
-            draw_at(theme, &text, &l, None, None, d, None, Cues::NONE, true, None, None)
-        };
+        let shot =
+            |d: &Dialog| draw_at(theme, &text, &l, None, None, d, Cues::NONE, true, None, None);
         let r = l.close.unwrap();
         let pixels = |c: &Canvas| -> Vec<u32> {
             (r.y..r.bottom())
@@ -321,23 +304,20 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
                 .map(|(x, y)| c.get(x, y))
                 .collect()
         };
-        let plain = {
-            let mut cold = d.clone();
-            cold.caption_hot = None;
-            pixels(&shot(&cold))
-        };
+        let plain = pixels(&shot(&d));
+        d.pointer.motion(Some(DialogHit::Close));
         let hot = pixels(&shot(&d));
         assert_eq!(hot == plain, theme.look == classic.look, "{:?}: hot", theme.look);
-        d.press_caption(CaptionButton::Close);
+        d.hold(Some(DialogHit::Close));
         let held = pixels(&shot(&d));
         assert_ne!(held, hot, "{:?}: the held close box draws pushed", theme.look);
-        d.drag_caption(None);
+        d.pointer.motion(None);
         assert_eq!(pixels(&shot(&d)), plain, "{:?}: dragged off, it draws plain", theme.look);
     }
     let mut d = yes_no("x");
     let l = laid(&classic, &text, &mut d);
-    d.press_caption(CaptionButton::Close);
-    let c = draw_at(&classic, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
+    d.hold(Some(DialogHit::Close));
+    let c = draw_at(&classic, &text, &l, None, None, &d, Cues::NONE, true, None, None);
     let r = l.close.unwrap();
     let cs = &classic.colors;
     assert_eq!(c.get(r.x, r.y), cs.button_shadow.argb(), "sunken: shadow outer top-left");
@@ -400,8 +380,8 @@ fn a_press_on_a_welcome_button_takes_the_focus() {
         _ => unreachable!(),
     };
     assert_eq!(focus(&d), Part::Big(1));
-    assert!(d.press_button(2));
+    assert!(d.hold(Some(DialogHit::Button(2))));
     assert_eq!(focus(&d), Part::Big(2));
-    assert_eq!(d.release_button(None), Some(Outcome::Redraw));
+    assert_eq!(d.release(None), Outcome::Redraw);
     assert_eq!(focus(&d), Part::Big(2));
 }

@@ -196,19 +196,8 @@ fn the_classic_boxs_symbolic_picture_reads_on_a_dark_high_contrast_face() {
             let l = DialogLayout::compute(&theme, &d);
             let mut glyph = Canvas::new(32, 32);
             glyph.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(0x2E, 0x34, 0x36));
-            let c = draw_at(
-                &theme,
-                &text,
-                &l,
-                Some(&glyph),
-                None,
-                &d,
-                Lit::default(),
-                Cues::NONE,
-                true,
-                None,
-                None,
-            );
+            let c =
+                draw_at(&theme, &text, &l, Some(&glyph), None, &d, Cues::NONE, true, None, None);
             let r = l.icon.expect("the picture's slot");
             let readable = (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))

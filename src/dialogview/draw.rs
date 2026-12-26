@@ -177,7 +177,6 @@ impl State {
             icons.icon.as_ref(),
             icons.caption.as_ref(),
             &v.dialog,
-            v.dialog.lit(),
             v.cues,
             active,
             preedit.as_ref(),

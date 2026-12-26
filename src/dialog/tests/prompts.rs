@@ -120,7 +120,6 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
                     None,
                     None,
                     &d,
-                    Lit::default(),
                     Cues::NONE,
                     true,
                     None,
@@ -166,7 +165,7 @@ fn confirm_hide_fits_its_text() {
     let mut docs = Dialog::confirm_hide(Place::Documents, "Documents");
     assert_eq!(docs.text.split("\n\n").nth(1), folder_restore);
     let l = laid(&theme, &text, &mut docs);
-    let c = draw_at(&theme, &text, &l, None, None, &docs, None, Cues::ALL, true, None, None);
+    let c = draw_at(&theme, &text, &l, None, None, &docs, Cues::ALL, true, None, None);
     let red = Color::rgb(255, 0, 0).argb();
     assert_eq!(c.get(14 + 3, 33 + 25), red);
     assert_eq!(c.get(14 + 8, 33 + 22), Color::rgb(255, 255, 255).argb());
@@ -249,7 +248,7 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     let ui = laid(&theme, &TextRenderer::load(&FontConfig::default()), &mut d.clone());
     assert!(ui.lines.iter().all(|(r, _)| r.x == 58), "{:?}", ui.lines);
     assert_eq!(l.buttons[0], Rect::new(188, 204, 69, 23));
-    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
+    let c = draw_at(&theme, &text, &l, None, None, &d, Cues::NONE, true, None, None);
     let b = l.buttons[0].inset(3);
     let pens: Vec<i32> = (b.x..b.right())
         .filter(|&x| (b.y..b.bottom()).any(|y| c.get(x, y) == 0xFF00_0000))

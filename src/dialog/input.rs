@@ -1,7 +1,7 @@
 use super::*;
 use crate::text::split_mnemonic;
 use reprisekit::controls::form::{FocusedEdit, Key};
-use reprisekit::pointer::{Lit, Shape};
+use reprisekit::pointer::Shape;
 
 impl Dialog {
     pub fn key(&mut self, key: Key) -> Outcome {
@@ -41,9 +41,17 @@ impl Dialog {
         }
     }
 
-    /// The pointer let go over `over`. A form's held push button acts now (on the release, not
-    /// the press), and a held thumb lets go.
+    /// The pointer let go over `over`. What it held acts now, and only when that is under it; a
+    /// held thumb lets go.
     pub fn release(&mut self, over: Option<DialogHit>) -> Outcome {
+        if self.pointer.holding() {
+            self.pointer.motion(over);
+            return match self.pointer.release() {
+                Some(DialogHit::Button(i)) => self.press(i),
+                Some(DialogHit::Close) => self.dismiss(),
+                _ => Outcome::Redraw,
+            };
+        }
         if let Some(t) = self.tray_mut() {
             return Self::tray_outcome(t.release(tray_part(over)));
         }
@@ -243,20 +251,24 @@ impl Dialog {
         Some((split_mnemonic(&b.label).0, tip))
     }
 
-    fn live_button(&self, hit: Option<DialogHit>) -> Option<usize> {
-        match hit {
-            Some(DialogHit::Button(i)) if self.buttons.get(i).is_some_and(|b| b.enabled) => Some(i),
-            _ => None,
-        }
+    /// `over` when `pointer` takes it: a box of the caption, or a button that is not disabled.
+    fn part(&self, over: Option<DialogHit>) -> Option<DialogHit> {
+        over.filter(|h| match h {
+            DialogHit::Close | DialogHit::Help => true,
+            DialogHit::Button(i) => self.buttons.get(*i).is_some_and(|b| b.enabled),
+            _ => false,
+        })
     }
 
-    /// False (and nothing held) for a disabled button.
-    pub fn press_button(&mut self, i: usize) -> bool {
-        if !self.buttons.get(i).is_some_and(|b| b.enabled) {
+    /// Holds the box or button under a left press. False (and nothing held) for a disabled button.
+    pub fn hold(&mut self, over: Option<DialogHit>) -> bool {
+        let Some(part) = self.part(over) else {
             return false;
+        };
+        if let DialogHit::Button(i) = part {
+            self.focus_button(i);
         }
-        self.focus_button(i);
-        self.pointer.press(Some(i), false);
+        self.pointer.press(Some(part), false);
         true
     }
 
@@ -287,66 +299,17 @@ impl Dialog {
     /// acting.
     pub fn cancel_press(&mut self) -> Outcome {
         self.pointer.clear();
-        self.caption_box.clear();
-        self.help_box.clear();
         if let Some(f) = self.form_mut() {
             f.form.cancel_pointer();
         }
         Outcome::Redraw
     }
 
-    /// The held box draws pushed, not hot, so dragged off it draws plain.
-    pub fn press_caption(&mut self, b: CaptionButton) {
-        self.caption_hot = None;
-        self.caption_box.press(Some(b), false);
-    }
-
-    pub fn drag_caption(&mut self, over: Option<DialogHit>) -> bool {
-        self.caption_box.holding() && self.caption_box.motion(caption_button(over))
-    }
-
-    pub fn press_help(&mut self) {
-        self.help_box.press(Some(()), false);
-    }
-
-    pub fn drag_help(&mut self, on: bool) -> bool {
-        self.help_box.holding() && self.help_box.motion(on.then_some(()))
-    }
-
-    pub fn release_help(&mut self) -> bool {
-        let before = self.help_box.lit();
-        self.help_box.release();
-        self.help_box.lit() != before
-    }
-
-    pub fn drag_button(&mut self, over: Option<usize>) -> bool {
-        self.pointer.holding() && self.pointer.motion(over)
-    }
-
-    /// The held button acts only if the release lands on it; `None` when none was held.
-    pub fn release_button(&mut self, over: Option<usize>) -> Option<Outcome> {
-        if !self.pointer.holding() {
-            return None;
-        }
-        self.pointer.motion(over);
-        Some(match self.pointer.release() {
-            Some(b) => self.press(b),
-            None => Outcome::Redraw,
-        })
-    }
-
-    pub fn lit(&self) -> Lit<usize> {
-        self.pointer.lit()
-    }
-
-    /// Nothing is held. A Welcome panel's button or the page's control under the pointer lights.
-    /// True when there is something to redraw: Classic (not `styled`) draws no hot state, except a
-    /// Welcome panel's icon.
+    /// Nothing is held. True when there is something to redraw: Classic (not `styled`) draws no hot
+    /// state, except a Welcome panel's icon.
     pub fn hover(&mut self, over: Option<DialogHit>, (x, y): (i32, i32), styled: bool) -> bool {
-        let button = self.live_button(over);
-        let mut redraw = self.pointer.motion(button) && (styled || self.lights_icons());
-        let help = matches!(over, Some(DialogHit::Help)).then_some(());
-        redraw |= self.help_box.motion(help) && styled;
+        let part = self.part(over);
+        let mut redraw = self.pointer.motion(part) && (styled || self.lights_icons());
         if let Some(t) = self.tray_mut() {
             redraw |= t.motion(tray_part(over)) != traycustomize::Event::None && styled;
         }
@@ -370,7 +333,6 @@ impl Dialog {
 
     pub fn leave(&mut self, styled: bool) -> bool {
         let mut redraw = self.pointer.leave() && (styled || self.lights_icons());
-        redraw |= self.help_box.leave() && styled;
         if let Some(t) = self.tray_mut() {
             redraw |= t.leave() != traycustomize::Event::None && styled;
         }

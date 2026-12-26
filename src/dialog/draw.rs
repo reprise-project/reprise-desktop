@@ -1,10 +1,10 @@
 use super::*;
 use crate::raster::Canvas;
 use reprisekit::cues::Cues;
-use reprisekit::frame::FrameState;
+use reprisekit::frame::{CaptionButton, FrameState, Glow};
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_button;
-use reprisekit::pointer::{Interaction, Lit, lit_of};
+use reprisekit::pointer::Interaction;
 
 /// `layout` is in logical px; `icon` is the dialog's 32 px (times scale) icon unless `d.art` takes
 /// its place, `caption_icon` the same at the theme's icon size for a styled caption.
@@ -16,7 +16,6 @@ pub fn draw_at(
     icon: Option<&Canvas>,
     caption_icon: Option<&Canvas>,
     d: &Dialog,
-    lit: Lit<usize>,
     cues: Cues,
     // An inactive dialog draws a grey caption, no default ring and no focus rectangle.
     active: bool,
@@ -26,7 +25,7 @@ pub fn draw_at(
 ) -> Canvas {
     // A framed Welcome panel has no `power` layout and draws as a dialog.
     if let (Style::Welcome(w), Some(lay)) = (&d.style, &layout.power) {
-        return draw_welcome(theme, text, lay, w, lit, cues);
+        return draw_welcome(theme, text, lay, w, d.pointer.lit(), cues);
     }
     let s = theme.scale;
     let cs = &theme.colors;
@@ -40,16 +39,15 @@ pub fn draw_at(
     if let Some((_, pulse)) = clock {
         c.set_pulse(pulse);
     }
+    let ptr = |h| d.pointer.of(h);
     if let Some(g) = layout.frame {
+        let close = |how| (ptr(DialogHit::Close) == how).then_some(CaptionButton::Close);
         let state = FrameState {
             title: &d.title,
             active,
             maximized: false,
-            pressed: d
-                .caption_box
-                .lit()
-                .and_then(|(b, how)| (how == Interaction::Pressed).then_some(b)),
-            glow: reprisekit::frame::Glow::lit(d.caption_hot),
+            pressed: close(Interaction::Pressed),
+            glow: Glow::lit(close(Interaction::Hot)),
             icon: caption_icon,
             tabbed: false,
         };
@@ -59,7 +57,7 @@ pub fn draw_at(
             text,
             &g.scaled(s),
             &state,
-            d.help_box.of(()),
+            ptr(DialogHit::Help),
         );
     }
 
@@ -87,9 +85,9 @@ pub fn draw_at(
     }
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
         let (ring, focus) = (b.default, b.default && dots);
+        let ptr = ptr(DialogHit::Button(i));
         if b.action == Outcome::ToggleUpdates {
             let checked = welcome_installs(d);
-            let ptr = lit_of(lit, i);
             let (focus, ink) = (b.default && dots, cs.button_text);
             let r = *r;
             reprisekit::interfaces::draw_updates_box(
@@ -98,7 +96,7 @@ pub fn draw_at(
             continue;
         }
         if b.choice.is_some() {
-            let look = IconButton { default: ring && active, ptr: lit_of(lit, i), focus };
+            let look = IconButton { default: ring && active, ptr, focus };
             draw_icon_button(&mut c, theme, text, &paint, r.scaled(s), b, look, cues);
             continue;
         }
@@ -109,7 +107,7 @@ pub fn draw_at(
             r.scaled(s),
             &b.label,
             ring && active,
-            lit_of(lit, i),
+            ptr,
             b.enabled,
             focus,
             px,

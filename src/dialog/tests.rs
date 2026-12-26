@@ -17,7 +17,7 @@ use reprisekit::controls::combo;
 use reprisekit::controls::form::Key;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::cues::Cues;
-use reprisekit::pointer::{Interaction, Lit};
+use reprisekit::pointer::Interaction;
 
 mod fit;
 mod frame;
@@ -180,7 +180,7 @@ fn blue() -> Theme {
 }
 
 fn render(theme: &Theme, text: &TextRenderer, l: &DialogLayout, d: &Dialog) -> Canvas {
-    draw_at(theme, text, l, None, None, d, Lit::default(), Cues::NONE, true, None, None)
+    draw_at(theme, text, l, None, None, d, Cues::NONE, true, None, None)
 }
 
 fn top_panel(h: &crate::harness::Harness) -> &reprisekit::powerpanel::Panel {
