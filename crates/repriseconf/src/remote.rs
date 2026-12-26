@@ -59,20 +59,6 @@ impl EncoderChoice {
             (EncoderChoice::Auto | EncoderChoice::None, _) => return None,
         })
     }
-
-    /// The status while `using` codes `codec` for this choice, naming the chosen encoder it
-    /// stands in for: "VA-API AV1 (NVENC unavailable)".
-    pub fn status(self, using: EncoderChoice, codec: Codec) -> String {
-        let label = using.label(codec).unwrap_or_default();
-        let chosen = match self {
-            EncoderChoice::Vaapi => "VA-API",
-            EncoderChoice::Nvenc => "NVENC",
-            EncoderChoice::Vulkan => "Vulkan",
-            EncoderChoice::Software => codec.software_name(),
-            EncoderChoice::Auto | EncoderChoice::None => return label.into(),
-        };
-        if self == using { label.into() } else { format!("{label} ({chosen} unavailable)") }
-    }
 }
 
 reprisexdg::names! {
@@ -146,19 +132,4 @@ impl Default for RemoteDesktop {
 
 fn frame_rate<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     one_of(d, &[30, 60, 120, 144])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stand_in_encoder_names_the_one_chosen_for_the_codec() {
-        use EncoderChoice::*;
-        assert_eq!(Nvenc.status(Vaapi, Codec::Av1), "VA-API AV1 (NVENC unavailable)");
-        assert_eq!(Software.status(Vaapi, Codec::Av1), "VA-API AV1 (SVT-AV1 unavailable)");
-        assert_eq!(Auto.status(Software, Codec::H265), "Software H.265");
-        assert_eq!(Vulkan.status(Vulkan, Codec::H264), "Vulkan H.264");
-        assert!(Auto.label(Codec::Av1).is_none());
-    }
 }

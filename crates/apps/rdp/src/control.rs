@@ -349,7 +349,7 @@ pub(crate) mod tests {
         let bus = bus();
         let (status, rx) = watch::channel(Status {
             listening: "0.0.0.0:3389".into(),
-            encoder: "RemoteFX (no H.264 encoder)".into(),
+            encoder: "none-works".into(),
             encoders: vec!["software".into(), "none".into()],
             fingerprint: "AB:CD".into(),
             thumbprint: "abcd".into(),
@@ -386,7 +386,7 @@ pub(crate) mod tests {
                 String::try_from(all[k].try_clone().unwrap()).unwrap()
             };
             assert_eq!(text(&all, "Listening"), "0.0.0.0:3389");
-            assert_eq!(text(&all, "Encoder"), "RemoteFX (no H.264 encoder)");
+            assert_eq!(text(&all, "Encoder"), "none-works");
             assert_eq!(text(&all, "Fingerprint"), "AB:CD");
             assert_eq!(text(&all, "Thumbprint"), "abcd");
             assert_eq!(all["Clients"].value_signature(), "a(sst)");

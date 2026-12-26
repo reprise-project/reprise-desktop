@@ -602,7 +602,7 @@ fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Stat
         listening: "0.0.0.0:3389".into(),
         port_error: None,
         clients,
-        encoder: "VA-API H.264".into(),
+        encoder: "vaapi".into(),
         encoders: vec!["vaapi".into(), "software".into(), "none".into()],
         fingerprint: "3F:9A:0C:51:E2:7B:44:D8:19:A6:5E:C0:2D:93:7F:B1:08:6C:E4:5A:21:DF:90:3B:C7:12:6E:A8:F5:04:9D:B3".into(),
         thumbprint: "3f9a0c51e27b44d819a65ec02d937fb1086ce45a".into(),
@@ -706,10 +706,29 @@ fn the_remote_desktop_pages_sign_in_note_names_the_last_refused_client_and_why()
 }
 
 #[test]
+fn the_video_line_words_what_the_server_codes_with() {
+    use crate::pages::system::ENCODER;
+    for (encoder, line) in [
+        ("probing", "Video: Finding an H.264 encoder"),
+        ("none", "Video: RemoteFX"),
+        ("none-works", "Video: RemoteFX (no H.264 encoder)"),
+        ("software", "Video: Software H.264"),
+        ("vaapi nvenc", "Video: VA-API H.264 (NVENC unavailable)"),
+        ("vulkan software", "Video: Vulkan H.264 (x264 unavailable)"),
+    ] {
+        let status = reprisebus::remote::Status { encoder: encoder.into(), ..serving(Vec::new()) };
+        let page = remote_desktop(Area::MIN, Some(&status), true, None);
+        let Some(Control::Label { text, .. }) = page.item(ENCODER).map(|i| &i.control) else {
+            panic!("the video line");
+        };
+        assert_eq!(text, line);
+    }
+}
+
+#[test]
 fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
     use crate::pages::system::{ENCODER, REMOTE_SOUND};
-    let status =
-        reprisebus::remote::Status { encoder: "Software H.264".into(), ..serving(Vec::new()) };
+    let status = reprisebus::remote::Status { encoder: "software".into(), ..serving(Vec::new()) };
     let prints = Prints::default();
     let close = reprisekit::interfaces::overflows(|_, theme, text| {
         let px = theme.fonts.size_px;

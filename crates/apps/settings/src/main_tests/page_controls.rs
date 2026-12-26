@@ -88,7 +88,7 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
             user: "user".into(),
             since: 1_762_000_000,
         }],
-        encoder: "VA-API H.264".into(),
+        encoder: "vaapi".into(),
         encoders: vec!["vaapi".into(), "none".into()],
         fingerprint: "3F:9A".into(),
         thumbprint: "3f9a".into(),

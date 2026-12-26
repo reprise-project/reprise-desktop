@@ -157,6 +157,8 @@ choices-script-ends-stay = Keep its window open
 choices-script-ends-close = Close its window
 choices-reprise-toolkit-row = Reprise (follows the look)
 choices-software-row = Software ({ $codec })
+choices-encoder-software = Software { $codec }
+choices-encoder-stand-in = { $encoder } ({ $chosen } unavailable)
 
 pages-cursor-default-row = (Default)
 pages-gtk-auto-row = (Automatic)
@@ -418,7 +420,12 @@ pages-system-last-refused =
     }
 pages-system-not-answering = Not answering
 pages-system-clipboard-history-keys = Keep a &clipboard history ({ $keys } opens it)
-pages-system-video = Video: { $encoder }
+pages-system-video = Video: { $state ->
+    [probing] Finding an H.264 encoder
+    [none] RemoteFX
+    [none-works] RemoteFX (no H.264 encoder)
+   *[works] { $encoder }
+ }
 pages-system-client-since = { $user }, since { $since }
 pages-system-not-running = { $why ->
     [library] Not running. A library it needs did not load.

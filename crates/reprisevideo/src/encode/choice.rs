@@ -1,14 +1,13 @@
-//! Which backend codes H.264 for `[remote_desktop] encoder`, and how the status names it.
+//! Which backend codes H.264 for `[remote_desktop] encoder`, and the value the status has for it.
 
-use super::Codec;
 use super::probe::Backend;
 use repriseconf::remote::EncoderChoice;
 
 /// While no H.264 encoder works.
-pub const BITMAP_LABEL: &str = "RemoteFX (no H.264 encoder)";
+pub const BITMAP_LABEL: &str = "none-works";
 /// While `none` is chosen.
-pub const NONE_LABEL: &str = "RemoteFX";
-pub const PROBING_LABEL: &str = "Finding an H.264 encoder";
+pub const NONE_LABEL: &str = "none";
+pub const PROBING_LABEL: &str = "probing";
 
 /// The chosen one if `working`, then the others in auto's order. Empty (bitmaps only) for `none`.
 pub fn order(choice: EncoderChoice, working: &[Backend]) -> Vec<Backend> {
@@ -20,12 +19,16 @@ pub fn order(choice: EncoderChoice, working: &[Backend]) -> Vec<Backend> {
     chosen.chain(others).copied().collect()
 }
 
-/// The `Encoder` status while `using` codes, `None` for bitmaps.
+/// The `Encoder` status while `using` codes, `None` for bitmaps: its name, and behind a space that
+/// of the chosen one it stands in for.
 pub fn label(choice: EncoderChoice, using: Option<Backend>) -> String {
     match using {
         None if choice == EncoderChoice::None => NONE_LABEL.into(),
         None => BITMAP_LABEL.into(),
-        Some(b) => choice.status(b.choice(), Codec::H264),
+        Some(b) if choice == EncoderChoice::Auto || choice == b.choice() => {
+            b.choice().name().into()
+        }
+        Some(b) => format!("{} {}", b.choice().name(), choice.name()),
     }
 }
 
@@ -52,20 +55,20 @@ mod tests {
     fn a_chosen_encoder_that_is_unavailable_falls_back_to_auto() {
         let working = [VAAPI, Backend::Software];
         assert_eq!(order(EncoderChoice::Nvenc, &working), [VAAPI, Backend::Software]);
-        assert_eq!(label(EncoderChoice::Nvenc, Some(VAAPI)), "VA-API H.264 (NVENC unavailable)");
+        assert_eq!(label(EncoderChoice::Nvenc, Some(VAAPI)), "vaapi nvenc");
         assert_eq!(
             order(EncoderChoice::Software, &working),
             [Backend::Software, VAAPI],
             "the chosen one first, then auto's order"
         );
-        assert_eq!(label(EncoderChoice::Software, Some(Backend::Software)), "Software H.264");
-        assert_eq!(label(EncoderChoice::Software, Some(VAAPI)), "VA-API H.264 (x264 unavailable)");
+        assert_eq!(label(EncoderChoice::Software, Some(Backend::Software)), "software");
+        assert_eq!(label(EncoderChoice::Software, Some(VAAPI)), "vaapi software");
         assert_eq!(
             order(EncoderChoice::Auto, &working),
             [VAAPI, Backend::Software],
             "a VA-API failure goes on to x264, not straight to bitmaps"
         );
-        assert_eq!(label(EncoderChoice::Auto, Some(VAAPI)), "VA-API H.264");
+        assert_eq!(label(EncoderChoice::Auto, Some(VAAPI)), "vaapi");
         assert_eq!(order(EncoderChoice::Vaapi, &working), [VAAPI, Backend::Software]);
         assert_eq!(order(EncoderChoice::Vulkan, &[]), [], "nothing works");
         assert_eq!(label(EncoderChoice::Vulkan, None), BITMAP_LABEL);
@@ -74,7 +77,7 @@ mod tests {
     #[test]
     fn none_means_bitmaps_only() {
         assert_eq!(order(EncoderChoice::None, &[VAAPI, Backend::Software]), []);
-        assert_eq!(label(EncoderChoice::None, None), "RemoteFX");
+        assert_eq!(label(EncoderChoice::None, None), NONE_LABEL);
     }
 
     #[test]

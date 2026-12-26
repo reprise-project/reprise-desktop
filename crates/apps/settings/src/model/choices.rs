@@ -1,4 +1,5 @@
 use repriseconf::recording::Codec;
+use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
 
 pub type Label = fn() -> String;
@@ -292,6 +293,23 @@ pub const ENCODERS: &Choices = REMOTE_ENCODERS.split_at(5).0;
 pub fn software_row(codec: &str) -> String {
     let codec = Codec::named(codec).unwrap_or(Codec::H264);
     tr!("choices-software-row", codec = codec.software_name())
+}
+
+/// What codes `codec`: `using`, and the `chosen` one it stands in for.
+pub fn encoder_text(using: EncoderChoice, chosen: EncoderChoice, codec: Codec) -> String {
+    let encoder = match using {
+        EncoderChoice::Software => tr!("choices-encoder-software", codec = codec.label()),
+        _ => using.label(codec).unwrap_or_default().to_string(),
+    };
+    let missing = match chosen {
+        _ if chosen == using => return encoder,
+        EncoderChoice::Auto | EncoderChoice::None => return encoder,
+        EncoderChoice::Vaapi => "VA-API",
+        EncoderChoice::Nvenc => "NVENC",
+        EncoderChoice::Vulkan => "Vulkan",
+        EncoderChoice::Software => codec.software_name(),
+    };
+    tr!("choices-encoder-stand-in", encoder = encoder, chosen = missing)
 }
 
 pub const SHOT_FORMATS: &Choices = &[

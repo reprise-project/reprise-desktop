@@ -873,12 +873,12 @@ async fn quality_picks_avc444_only_when_offered() {
 #[tokio::test]
 async fn a_live_encoder_change_reopens_on_the_next_frame() {
     let mut c = coding(&[VAAPI, Backend::Software]);
-    assert_eq!(c.status.borrow().encoder, "VA-API H.264");
+    assert_eq!(c.status.borrow().encoder, "vaapi");
     code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
     code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
     c.config.send_modify(|c| c.encoder = EncoderChoice::Software);
     c.live.follow_config();
-    assert_eq!(c.status.borrow().encoder, "Software H.264");
+    assert_eq!(c.status.borrow().encoder, "software");
     code(&mut c.live, frame((4, 2), SMALL)).await;
     assert_eq!(
         *c.coded.lock().unwrap(),
@@ -889,7 +889,7 @@ async fn a_live_encoder_change_reopens_on_the_next_frame() {
 
     c.config.send_modify(|c| c.encoder = EncoderChoice::None);
     c.live.follow_config();
-    assert_eq!(c.status.borrow().encoder, "RemoteFX");
+    assert_eq!(c.status.borrow().encoder, choice::NONE_LABEL);
     assert!(!c.live.h264.as_ref().unwrap().on, "the surface closes at once");
     code(&mut c.live, frame((4, 2), SMALL)).await;
     assert_eq!(c.coded.lock().unwrap().len(), 3, "no H.264 with none");
@@ -904,7 +904,7 @@ async fn a_live_encoder_change_reopens_on_the_next_frame() {
     code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
     assert_eq!(c.coded.lock().unwrap()[3], (VAAPI, true, 25));
     assert!(c.live.h264.as_ref().unwrap().on, "the surface opens again");
-    assert_eq!(c.status.borrow().encoder, "VA-API H.264");
+    assert_eq!(c.status.borrow().encoder, "vaapi");
 }
 
 #[tokio::test]
@@ -1273,7 +1273,7 @@ async fn a_hold_that_never_resolves_ends_in_the_next_encoder_within_two_seconds(
     assert_eq!(c.live.using, Some(VAAPI), "VA-API keeps it for two seconds");
     step(&mut c.live, 2000);
     assert_eq!(c.live.using, Some(Backend::Software));
-    assert_eq!(c.status.borrow().encoder, "Software H.264");
+    assert_eq!(c.status.borrow().encoder, "software");
     assert_eq!(c.live.order, Some(vec![Backend::Software]));
     assert!(c.live.keyframe, "x264 starts on a keyframe");
     let asked = "VA-API H.264 cannot read the stream's buffers (modifier 0x100000000000042); \
@@ -1313,7 +1313,7 @@ async fn a_va_error_on_a_tiled_frame_goes_on_with_x264_once_the_stream_is_linear
     c.live.choose(EncoderChoice::Auto);
     code(&mut c.live, dmabuf(Y_TILED)).await;
     assert_eq!(c.live.using, Some(Backend::Software));
-    assert_eq!(c.status.borrow().encoder, "Software H.264");
+    assert_eq!(c.status.borrow().encoder, "software");
     assert_eq!(
         c.live.h264.as_ref().unwrap().modifiers,
         [DRM_FORMAT_MOD_LINEAR],
@@ -1468,7 +1468,7 @@ async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
     drop(live);
     assert_eq!(
         status.borrow().encoder,
-        "Software H.264",
+        "software",
         "the configured encoder once the client is gone"
     );
 }
@@ -1576,7 +1576,7 @@ async fn a_fallback_shows_in_the_encoder_status() {
         SharedMoves::default(),
         links,
     );
-    assert_eq!(status.borrow().encoder, "Software H.264", "a connection with H.264 shows it again");
+    assert_eq!(status.borrow().encoder, "software", "a connection with H.264 shows it again");
     live.finish(Done {
         epoch: live.epoch,
         keyframe: false,
@@ -1585,7 +1585,7 @@ async fn a_fallback_shows_in_the_encoder_status() {
         choice: live.choices,
         using: None,
     });
-    assert_eq!(status.borrow().encoder, "RemoteFX (no H.264 encoder)");
+    assert_eq!(status.borrow().encoder, choice::BITMAP_LABEL);
 }
 
 #[tokio::test]
@@ -1626,7 +1626,7 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
         "the first connection still sends bitmaps"
     );
     drop(first);
-    assert_eq!(status.borrow().encoder, "Software H.264");
+    assert_eq!(status.borrow().encoder, "software");
 }
 #[test]
 fn h264_offers_the_tiled_modifiers_or_else_what_imports() {
