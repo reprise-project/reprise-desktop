@@ -1450,9 +1450,7 @@ mod tests {
         let two = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
         h.dispatch();
         h.pointer_to(1920.0 + 1200.0, 750.0);
-        let scale = smithay::output::Scale::Fractional(1.5);
-        two.change_current_state(None, None, Some(scale), None);
-        h.state.update_layout();
+        h.rescale(&two, 1.5);
         let p = h.state.pointer_location();
         assert_eq!((p.x, p.y), (1920.0 + 800.0, 500.0), "two thirds of the way, as before");
     }

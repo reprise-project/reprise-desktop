@@ -1197,7 +1197,7 @@ fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
 #[test]
 fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale() {
     use reprisekit::startpanel::PROGRAM_ICON;
-    use smithay::output::Scale;
+
     let file = "/srv/icons/chess.png";
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     let out = h.output("TEST-1", 3840, 2160);
@@ -1208,8 +1208,7 @@ fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale()
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);
     h.state.icons.take_wanted();
-    out.change_current_state(None, None, Some(Scale::Integer(2)), None);
-    h.state.update_layout();
+    h.rescale(&out, 2.0);
     let m = &h.state.start_panel.as_ref().expect("the panel stays open").model;
     let px = m.icon_px(PROGRAM_ICON, 2);
     let asked: Vec<i32> = (h.state.icons.take_wanted().into_iter())
@@ -1702,7 +1701,6 @@ use crate::startmenu::MenuItem;
 /// A Harness at 200% text in `interface` on a `w`x`h` logical screen at `scale`, listing a program
 /// per category folder plus thirty in Utility, with recent files on.
 fn short_screen(interface: &str, (w, h): (i32, i32), scale: i32) -> crate::harness::Harness {
-    use smithay::output::Scale;
     let categories = [
         "Utility",
         "Graphics",
@@ -1722,8 +1720,7 @@ fn short_screen(interface: &str, (w, h): (i32, i32), scale: i32) -> crate::harne
          [privacy]\nrecent_files = true\n"
     ));
     let out = hn.output("TEST-1", w * scale, h * scale);
-    out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
-    hn.state.update_layout();
+    hn.rescale(&out, f64::from(scale));
     hn.state.app_index = (categories.iter().enumerate())
         .map(|(i, c)| app(&format!("App {i}"), c))
         .chain((0..30).map(|i| app(&format!("Tool {i}"), "Utility")))

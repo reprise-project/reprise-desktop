@@ -3239,9 +3239,7 @@ mod tests {
             let mut h = drawing();
             let out = h.output("TEST-1", 640, 480);
             let scaled = |h: &mut Harness, scale| {
-                let scale = smithay::output::Scale::Fractional(scale);
-                out.change_current_state(None, None, Some(scale), None);
-                h.state.update_layout();
+                h.rescale(&out, scale);
             };
             scaled(&mut h, from);
             let mut client = h.connect_capture((side, side));
@@ -3287,8 +3285,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let b = h.output("TEST-2", 2048, 1536);
-        b.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
-        h.state.update_layout();
+        h.rescale(&b, 2.0);
         let (_c, t) = h.client("test.app", 200, 100);
         h.state.move_to(t.id, 100, 100);
         let on_1 = super::window_size(&h.state, t.id, false).expect("mapped");

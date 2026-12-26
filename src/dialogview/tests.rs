@@ -141,12 +141,11 @@ fn a_raised_box_brings_its_family_up_in_order() {
 #[test]
 fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     use reprisekit::controls::form::Control;
-    use smithay::output::Scale;
+
     let mut h = Harness::new();
     let one = h.output("TEST-1", 1024, 768);
     let two = h.output("TEST-2", 1024, 768);
-    two.change_current_state(None, None, Some(Scale::Integer(2)), None);
-    h.state.update_layout();
+    h.rescale(&two, 2.0);
     h.pointer_to(500.0, 400.0);
     let d = Dialog::confirm_hide(crate::desktop::Place::Documents, "Documents");
     let lines = |d: &Dialog| {
@@ -165,11 +164,9 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     let shown = |h: &Harness| lines(&h.state.dialogs.views[0].dialog);
     h.state.open_dialog(d.clone());
     assert_eq!(shown(&h), at(&h, 1), "opened on TEST-1 at 1");
-    one.change_current_state(None, None, Some(Scale::Integer(2)), None);
-    h.state.update_layout();
+    h.rescale(&one, 2.0);
     assert_eq!(shown(&h), at(&h, 2), "TEST-1 turned to 2");
-    one.change_current_state(None, None, Some(Scale::Integer(1)), None);
-    h.state.update_layout();
+    h.rescale(&one, 1.0);
     assert_eq!(shown(&h), at(&h, 1), "TEST-1 back at 1");
     let x = h.state.layout_box(Some(&two)).x + 20;
     h.state.move_dialog(0, x, 40);
@@ -421,9 +418,7 @@ fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
     h.state.open_dialog(Dialog::turn_off(&power, false));
     h.state.update_layout();
     assert!(up(&h), "a layout pass that changes no output keeps it");
-    let scale = smithay::output::Scale::Fractional(1.5);
-    two.change_current_state(None, None, Some(scale), None);
-    h.state.update_layout();
+    h.rescale(&two, 1.5);
     assert!(!up(&h), "the other output rescaled");
     h.state.open_dialog(Dialog::turn_off(&power, false));
     h.add_output("TEST-3", 640, 480, Some((0, 768)));

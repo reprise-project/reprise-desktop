@@ -1821,11 +1821,10 @@ mod tests {
     #[test]
     fn a_shortcut_that_reprise_keeps_drops_a_waiting_accent_too() {
         let mut h = german_run_box();
-        h.state.config.keybinds.push(crate::config::Keybind {
-            mods: keys::MOD_LOGO,
-            trigger: crate::config::Trigger::Key(keys::KEY_x),
-            action: Action::DoNotDisturb,
-        });
+        h.state
+            .config
+            .keybinds
+            .push(crate::config::keybinds::bind("Super+x", Action::DoNotDisturb));
         tap(&mut h, DEAD_CIRCUMFLEX);
         h.key(KEY_LEFTMETA, true);
         tap(&mut h, KEY_X);

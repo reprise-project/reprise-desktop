@@ -223,19 +223,14 @@ fn drop_onto_b(bound: bool, takes: bool) -> (Harness, TestClient, TestClient, To
     let source = h.map_toplevel(&mut a, "source.app", 300, 200);
     h.state.move_to(source.id, 40, 40);
     h.state.move_to(target.id, 600, 400);
-    let centre = |h: &Harness, id| {
-        let w = h.state.win(id).expect("the window");
-        let c = w.geom.client;
-        (f64::from(w.x + c.x + c.width / 2), f64::from(w.y + c.y + c.height / 2))
-    };
-    let (sx, sy) = centre(&h, source.id);
+    let (sx, sy) = h.centre(source.id);
     h.pointer_to(sx, sy);
     h.button(crate::input::BTN_LEFT, true);
     h.roundtrip(&mut a);
     a.start_text_drag(source.shell);
     h.roundtrip(&mut a);
     assert!(h.state.drag_running(), "the drag started");
-    let (tx, ty) = centre(&h, target.id);
+    let (tx, ty) = h.centre(target.id);
     h.pointer_to(tx, ty);
     h.roundtrip(&mut b);
     h.button(crate::input::BTN_LEFT, false);
@@ -733,6 +728,12 @@ impl Harness {
         self.dispatch();
     }
 
+    /// `output` at `scale`, the layout and its windows after it.
+    pub fn rescale(&mut self, output: &Output, scale: f64) {
+        output.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
+        self.state.update_layout();
+    }
+
     /// [`Harness::output`] on a connector `backend::heads` lists, which `backend::disable` parks
     /// and `backend::enable` drives again.
     pub fn head(&mut self, name: &str, w: i32, h: i32) -> Output {
@@ -789,12 +790,17 @@ impl Harness {
         self.button(LEFT, false);
     }
 
+    /// The middle of window `w`'s content on the desktop.
+    pub fn centre(&self, w: WindowId) -> (f64, f64) {
+        let w = self.state.win(w).expect("the window");
+        let r = w.geom.client;
+        (f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height / 2))
+    }
+
     /// A click in the middle of `t`'s content, where nothing lies over it.
     pub fn click_into(&mut self, c: &mut TestClient, t: Toplevel) {
-        let w = self.state.win(t.id).expect("the window");
-        let r = w.geom.client;
-        let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
-        self.click(f64::from(x), f64::from(y));
+        let (x, y) = self.centre(t.id);
+        self.click(x, y);
         self.roundtrip(c);
         assert_eq!(self.state.focused, Some(t.id), "the click lands on {t:?}");
     }

@@ -1,9 +1,9 @@
 use super::*;
 use crate::compositor::Host;
-use crate::config::{Action, Keybind};
+use crate::config::Action;
 use crate::harness::Harness;
 use crate::harness::keys::*;
-use crate::keys::{KEY_Delete, KEY_r, MOD_ALT, MOD_CTRL};
+use crate::keys::KEY_r;
 use reprisekit::logon::{self, Part};
 use reprisekit::raster::Canvas;
 use repriselogin::greeter::{ErrorKind, GreeterRequest};
@@ -20,11 +20,7 @@ fn greeter() -> Harness {
         base: repriseconf::config::Config { terminal: "true".into(), ..Default::default() },
         ..Default::default()
     };
-    config.keybinds.push(Keybind {
-        mods: MOD_CTRL | MOD_ALT,
-        trigger: crate::config::Trigger::Key(KEY_Delete),
-        action: Action::Run,
-    });
+    config.keybinds.push(crate::config::keybinds::bind("Ctrl+Alt+Delete", Action::Run));
     let mut h = Harness::with_host(config, Host::Greeter);
     h.output("TEST-1", 1024, 768);
     h
@@ -1404,8 +1400,7 @@ fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
     let since = view(&mut h).play.as_ref().unwrap().since;
     assert!(since.is_some());
     let o = h.state.scene.outputs()[0].clone();
-    o.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
-    h.state.update_layout();
+    h.rescale(&o, 2.0);
     let p = view(&mut h).play.as_ref().expect("the Enter carries on");
     assert_eq!(p.t.change, logon::Change::Enter);
     assert_eq!(p.since, since, "it carries on from where it was");

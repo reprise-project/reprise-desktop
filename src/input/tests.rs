@@ -266,12 +266,8 @@ fn letting_go_of_every_button_ends_the_held_move_and_tells_the_client() {
 
         let (mut h, mut c, t) =
             crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
-        let w = h.state.win(t.id).expect("the window");
-        let (client, x, y) = (w.geom.client, w.x, w.y);
-        h.pointer_to(
-            f64::from(x + client.x + client.width / 2),
-            f64::from(y + client.y + client.height / 2),
-        );
+        let (x, y) = h.centre(t.id);
+        h.pointer_to(x, y);
         h.button(BTN_LEFT, true);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buttons, [(BTN_LEFT, true)]);
@@ -374,9 +370,7 @@ fn caption_drag_asks(two_scale: f64) -> (Vec<String>, Vec<String>) {
     assert!(config.glass.fast_drag);
     let mut h = two_outputs(config);
     let two = h.state.scene.outputs()[1].clone();
-    let scale = smithay::output::Scale::Fractional(two_scale);
-    two.change_current_state(None, None, Some(scale), None);
-    h.state.update_layout();
+    h.rescale(&two, two_scale);
     let (_c, a) = h.client("a", 300, 200);
     h.state.move_to(a.id, 50, 50);
     h.run_for(600);
@@ -584,9 +578,7 @@ fn gl_at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer()
     for scale in [1.5, 1.25, 1.75] {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let fractional = smithay::output::Scale::Fractional(scale);
-        o.change_current_state(None, None, Some(fractional), None);
-        h.state.update_layout();
+        h.rescale(&o, scale);
         let (mut c, t) = h.client("test.grid", 61, 41);
         let (sub, _) = h.map_subsurface(&mut c, t, (7, 5), (11, 9), 0xff00_ff00);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
@@ -655,9 +647,7 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
         for x in 100..104 {
             let mut h = crate::harness::Harness::new();
             let o = h.output("TEST-1", 1024, 768);
-            let fractional = smithay::output::Scale::Fractional(scale);
-            o.change_current_state(None, None, Some(fractional), None);
-            h.state.update_layout();
+            h.rescale(&o, scale);
             let (mut c, t) = h.client("test.confine", 101, 103);
             let main = h.state.win(t.id).expect("the window").wl_surface().clone();
             let win = h.state.win(t.id).expect("the window");
@@ -701,9 +691,7 @@ fn at_a_fractional_scale_a_drag_from_a_window_s_last_column_is_sent_from_its_dev
     for scale in [1.5, 1.25, 1.75] {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let fractional = smithay::output::Scale::Fractional(scale);
-        o.change_current_state(None, None, Some(fractional), None);
-        h.state.update_layout();
+        h.rescale(&o, scale);
         let (mut c, t) = h.client("test.drag", 61, 41);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
         let view = reprisescene::View::of(&o);
@@ -764,9 +752,7 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     let scale = 1.25;
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1024, 768);
-    let fractional = smithay::output::Scale::Fractional(scale);
-    o.change_current_state(None, None, Some(fractional), None);
-    h.state.update_layout();
+    h.rescale(&o, scale);
     let (mut c, t) = h.client("test.confine", 101, 103);
     let view = reprisescene::View::of(&o);
     let drawn = (101.0 * scale).round() as i32;

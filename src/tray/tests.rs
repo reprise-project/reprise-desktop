@@ -39,7 +39,6 @@ fn icon_sizes_are_the_cell_and_list_px_at_each_scale() {
 
 #[test]
 fn a_text_size_or_scale_change_sends_the_new_icon_sizes() {
-    use smithay::output::Scale;
     let mut h = crate::harness::Harness::new();
     let output = h.output("TEST-1", 1024, 768);
     let (_, heard) = headless(&mut h.state);
@@ -61,8 +60,7 @@ fn a_text_size_or_scale_change_sends_the_new_icon_sizes() {
     assert_eq!((cell, list), (23, 25), "the cell and list icons grow at 150%");
     assert_eq!(sizes(), [vec![cell, list]]);
 
-    output.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
-    h.state.update_layout();
+    h.rescale(&output, 2.0);
     assert_eq!(sizes(), [vec![2 * cell, 2 * list]]);
 }
 

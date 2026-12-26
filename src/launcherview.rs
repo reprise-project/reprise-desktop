@@ -832,7 +832,6 @@ mod tests {
 
     #[test]
     fn at_200_percent_the_panel_fits_a_short_screens_work_area() {
-        use smithay::output::Scale;
         let apps = notes_apps();
         for interface in ["glass", "classic", "blue"] {
             for (w, h_px) in [(720, 450), (960, 540)] {
@@ -843,8 +842,7 @@ mod tests {
                     );
                     let mut h = crate::harness::Harness::with_toml(&toml);
                     let out = h.output("TEST-1", w * scale, h_px * scale);
-                    out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
-                    h.state.update_layout();
+                    h.rescale(&out, f64::from(scale));
                     h.state.app_index = apps.clone();
                     h.state.toggle_launcher();
                     typed(&mut h, "notes");
@@ -881,7 +879,7 @@ mod tests {
     #[test]
     fn a_pointer_drags_the_lists_thumb_and_lets_go_on_release() {
         use crate::input::Interaction;
-        use smithay::output::Scale;
+
         for interface in ["classic", "blue", "glass"] {
             for scale in [1, 2] {
                 let at = format!("{interface} @{scale}");
@@ -890,8 +888,7 @@ mod tests {
                 );
                 let mut h = crate::harness::Harness::with_toml(&toml);
                 let out = h.output("TEST-1", 720 * scale, 450 * scale);
-                out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
-                h.state.update_layout();
+                h.rescale(&out, f64::from(scale));
                 h.state.app_index = notes_apps();
                 // The file search's late answer would replace the rows set below.
                 h.state.config.launcher_files = false;

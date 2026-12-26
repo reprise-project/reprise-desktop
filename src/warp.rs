@@ -191,9 +191,7 @@ mod tests {
     fn at_a_fractional_scale_a_warp_sends_the_client_the_point_it_asked_for() {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let fractional = smithay::output::Scale::Fractional(1.5);
-        o.change_current_state(None, None, Some(fractional), None);
-        h.state.update_layout();
+        h.rescale(&o, 1.5);
         let (_c, t) = h.client("test.warp", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (x, y) = (w.x, w.y);

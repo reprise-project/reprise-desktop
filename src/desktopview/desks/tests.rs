@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use reprisekit::selection::Mods;
-use smithay::output::{Output, Scale};
+use smithay::output::Output;
 
 use super::*;
 use crate::desktopview::DesktopCommand;
@@ -586,8 +586,7 @@ fn each_output_draws_its_icons_at_its_own_scale() {
     let screens = BTreeMap::from([("b.txt".to_string(), TWO.into())]);
     let (mut h, _, _, two) =
         two_screens("desks-scale", &["a.txt", "b.txt"], BTreeMap::new(), screens);
-    two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
-    h.state.update_layout();
+    h.rescale(&two, 2.0);
     settle(&mut h);
     assert_eq!(h.state.usable_area(Some(&two)).width, 512, "TEST-2 is laid out at scale 2");
     assert!(cell_on(&h, &two, "b.txt").is_some());
@@ -809,8 +808,7 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     let mut h = Harness::with_toml("[taskbar]\nposition = \"left\"\n");
     let one = h.monitor("TEST-1", "1", 1024, 768);
     let two = h.monitor("TEST-2", "2", 1024, 768);
-    two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
-    h.state.update_layout();
+    h.rescale(&two, 2.0);
     h.state.config.system_icons.clear();
     let (first, left, right) =
         (format!("a_{WIDE}.txt"), format!("l_{WIDE}.txt"), format!("r_{WIDE}.txt"));

@@ -1246,21 +1246,17 @@ mod tests {
 
     #[test]
     fn an_area_recording_stops_when_its_screen_changes_scale() {
-        use smithay::output::Scale;
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
         let whole = Target { output: output.clone(), area: None };
         h.state.recording = Some(Recording::running(whole.clone()));
-        output.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
-        h.state.update_layout();
+        h.rescale(&output, 2.0);
         assert!(h.state.recording.as_ref().unwrap().runs(), "a whole screen goes on");
         h.state.recording =
             Some(Recording::running(Target { area: Some(Rect::new(10, 10, 200, 100)), ..whole }));
-        output.change_current_state(None, None, Some(Scale::Fractional(1.5)), None);
-        h.state.update_layout();
+        h.rescale(&output, 1.5);
         assert!(!h.state.recording.as_ref().unwrap().runs());
-        output.change_current_state(None, None, Some(Scale::Fractional(1.0)), None);
-        h.state.update_layout();
+        h.rescale(&output, 1.0);
         assert!(h.state.recording.is_some(), "a finishing one is left alone");
     }
 

@@ -1209,12 +1209,8 @@ mod tests {
         let t = h.map_toplevel(&mut c, "second.app", 300, 200);
         h.state.move_to(t.id, 50, 50);
         h.dispatch();
-        let w = h.state.win(t.id).expect("the window");
-        let client = w.geom.client;
-        h.pointer_to(
-            f64::from(w.x + client.x + client.width / 2),
-            f64::from(w.y + client.y + client.height / 2),
-        );
+        let (x, y) = h.centre(t.id);
+        h.pointer_to(x, y);
         let focus = h.state.pointer().current_focus();
         assert!(focus.is_some(), "the window has the pointer");
         let real = h.state.pointer_location();

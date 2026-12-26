@@ -1864,21 +1864,16 @@ mod tests {
 
     #[test]
     fn an_apps_radio_keys_do_nothing() {
-        use crate::keys::KEY_XF86Bluetooth;
         const BLUETOOTH: u32 = 237;
         const WLAN: u32 = 238;
         const RFKILL: u32 = 247;
         let mut config = crate::config::Config::default();
-        config.keybinds.push(crate::config::Keybind {
-            mods: 0,
-            trigger: crate::config::Trigger::Key(KEY_XF86Bluetooth),
-            action: crate::config::Action::Wifi,
-        });
-        config.keybinds.push(crate::config::Keybind {
-            mods: 0,
-            trigger: crate::config::Trigger::Key(crate::keyroute::KEY_XF86RFKILL),
-            action: crate::config::Action::Wifi,
-        });
+        config
+            .keybinds
+            .push(crate::config::keybinds::bind("XF86Bluetooth", crate::config::Action::Wifi));
+        config
+            .keybinds
+            .push(crate::config::keybinds::bind("XF86RFKILL", crate::config::Action::Wifi));
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let jobs = h.state.key_input.media.capture();

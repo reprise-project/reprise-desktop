@@ -1763,7 +1763,6 @@ mod tests {
 
     #[test]
     fn rain_stops_while_an_opaque_maximized_window_hides_the_desktop() {
-        use smithay::output::Scale;
         for (interface, scale, hides) in
             [("classic", 1.0, true), ("blue", 1.25, true), ("glass", 1.0, false)]
         {
@@ -1773,8 +1772,7 @@ mod tests {
             );
             let mut h = crate::harness::Harness::with_toml(&text);
             let out = h.output("TEST-1", 1280, 800);
-            out.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
-            h.state.update_layout();
+            h.rescale(&out, scale);
             h.state.water_configured();
             let (mut c, t) = h.client("notes", 300, 200);
             h.state.set_maximized(t.id, true);

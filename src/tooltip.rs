@@ -914,13 +914,11 @@ mod tests {
 
     #[test]
     fn a_tip_at_the_right_edge_at_scale_2_keeps_its_border_on_the_screen() {
-        use smithay::output::Scale;
         for text_size in [100, 200] {
             let toml = format!("[accessibility]\ntext_size = {text_size}\n");
             let mut h = crate::harness::Harness::with_toml(&toml);
             let out = h.output("TEST-1", 1024, 768);
-            out.change_current_state(None, None, Some(Scale::Integer(2)), None);
-            h.state.update_layout();
+            h.rescale(&out, 2.0);
             let screen = h.state.layout_box(Some(&out));
             let cursor = (screen.right() - 2, screen.y + screen.height / 2);
             let icon = Tip::Icon(vec!["Recycle Bin".into()]);

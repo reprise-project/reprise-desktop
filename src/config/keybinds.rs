@@ -368,7 +368,7 @@ pub fn parse_chord(s: &str) -> Result<(u32, Trigger), String> {
     Ok((mods, Trigger::Key(crate::keys::to_lower(sym))))
 }
 
-pub(super) fn bind(keys: &str, action: Action) -> Keybind {
-    let (mods, trigger) = parse_chord(keys).expect("default keybind");
+pub(crate) fn bind(keys: &str, action: Action) -> Keybind {
+    let (mods, trigger) = parse_chord(keys).expect("a chord");
     Keybind { mods, trigger, action }
 }

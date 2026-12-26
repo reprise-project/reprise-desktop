@@ -1307,9 +1307,7 @@ fn waiting_windows_wait_for_a_deferred_monitor_enable_and_go_to_the_console_prim
 }
 
 fn set_scale(h: &mut Harness, c: &mut TestClient, o: &Output, scale: f64) {
-    let scale = smithay::output::Scale::Fractional(scale);
-    o.change_current_state(None, None, Some(scale), None);
-    h.state.update_layout();
+    h.rescale(o, scale);
     h.roundtrip(c);
 }
 

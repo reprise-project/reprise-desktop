@@ -241,7 +241,6 @@ mod tests {
 
     use smithay::{
         backend::input::InputTime,
-        output::Scale,
         utils::{Logical, Point, Rectangle, Size},
     };
     use x11rb::{
@@ -269,8 +268,7 @@ mod tests {
         let toml = format!("[display]\nxwayland_native_scale = {on}\n");
         let mut h = Harness::with_toml(&toml);
         let out = h.output("TEST-1", 2048, 1536);
-        out.change_current_state(None, None, Some(Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&out, 2.0);
         h
     }
 
@@ -617,8 +615,7 @@ mod tests {
         let w = h.map_x11(&x, "test.rescaled", 400, 300);
         h.x11_settle(w);
         let out = h.state.scene.outputs()[0].clone();
-        out.change_current_state(None, None, Some(Scale::Integer(1)), None);
-        h.state.update_layout();
+        h.rescale(&out, 1.0);
         let id = h.x11_id(w);
         assert_eq!(
             x_size_at_serial(&mut h, &x, id, 3),
@@ -1165,8 +1162,7 @@ mod tests {
         let got = x_answer(&mut h, &x, &published(2, 2), xsettings);
         assert_eq!(got, published(2, 2));
         let out = h.state.scene.outputs()[0].clone();
-        out.change_current_state(None, None, Some(Scale::Integer(3)), None);
-        h.state.update_layout();
+        h.rescale(&out, 3.0);
         // The loop is not turned here: the update reaches the X server without another request.
         let end = std::time::Instant::now() + crate::harness::CEILING;
         let got = loop {
@@ -1189,8 +1185,7 @@ mod tests {
         assert_eq!((win.x, win.y), (150, 100), "the menu's layout place at scale 2");
         assert_eq!(win.client_size(), (60, 40), "the menu's layout size");
         let out = h.state.scene.outputs()[0].clone();
-        out.change_current_state(None, None, Some(Scale::Integer(1)), None);
-        h.state.update_layout();
+        h.rescale(&out, 1.0);
         let win = h.state.win(menu).unwrap();
         assert_eq!((win.x, win.y), (300, 200), "the menu's layout place at scale 1");
     }

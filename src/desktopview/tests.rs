@@ -1799,9 +1799,7 @@ fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
     let red = |p: &&u32| (**p >> 16) & 0xff > 0xc0 && **p & 0xff < 0x30 && (**p >> 8) & 0xff < 0x30;
     let marks = [1, 2].map(|scale| {
         let output = h.state.scene.outputs()[0].clone();
-        let to = smithay::output::Scale::Integer(scale);
-        output.change_current_state(None, None, Some(to), None);
-        h.state.update_layout();
+        h.rescale(&output, f64::from(scale));
         let px = crate::desktop::ICON_PX * scale;
         let mut plain = reprisekit::raster::Canvas::new(px as u32, px as u32);
         plain.pixels.fill(0xff20_a040);

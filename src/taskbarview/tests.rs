@@ -96,9 +96,8 @@ fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
     c.bind_touch();
     h.roundtrip(&mut c);
     h.pointer_to(5.0, 5.0);
-    let w = h.state.win(source.id).expect("the window");
-    let (g, x, y) = (w.geom.client, w.x, w.y);
-    h.finger_down(0, f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
+    let (x, y) = h.centre(source.id);
+    h.finger_down(0, x, y);
     h.roundtrip(&mut c);
     c.start_touch_text_drag(source.shell);
     h.roundtrip(&mut c);

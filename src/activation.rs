@@ -4536,10 +4536,8 @@ pub(crate) mod tests {
     fn click_on(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> u32 {
         h.state.focus_window(t.id);
         h.roundtrip(c);
-        let w = h.state.win(t.id).expect("the window");
-        let (client, x, y) = (w.geom.client, w.x, w.y);
-        let (x, y) = (x + client.x + client.width / 2, y + client.y + client.height / 2);
-        h.click(f64::from(x), f64::from(y));
+        let (x, y) = h.centre(t.id);
+        h.click(x, y);
         h.roundtrip(c);
         c.side.button_serial
     }

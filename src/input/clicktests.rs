@@ -222,10 +222,8 @@ fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_
 fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked_before() {
     const PID: i32 = i32::MAX - 908;
     let (mut h, mut c, a) = on_first_of_two("classic");
-    let w = h.state.win(a).expect("the window");
-    let r = w.geom.client;
-    let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
-    h.click(f64::from(x), f64::from(y));
+    let (x, y) = h.centre(a);
+    h.click(x, y);
     h.roundtrip(&mut c);
     assert_eq!(h.state.focused, Some(a), "the click lands on the window");
     crate::spawn::record_as(PID);
@@ -455,9 +453,7 @@ fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
     let title = frame(|f| *f == FrameHit::Title);
     let border = frame(|f| matches!(f, FrameHit::Resize(_)));
     let bar = find(&h, bar(|b| *b == TaskbarHit::Nothing));
-    let w = h.state.win(t.id).expect("the window");
-    let r = w.geom.client;
-    let inside = (f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height / 2));
+    let inside = h.centre(t.id);
     let presses = [
         ("the title bar", title, false),
         ("the border", border, false),

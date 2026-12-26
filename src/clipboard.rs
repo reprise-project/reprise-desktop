@@ -1594,12 +1594,7 @@ mod tests {
         let (mut a, origin) = h.client("source.app", 300, 200);
         h.state.move_to(origin.id, 40, 40);
         h.state.move_to(target.id, 600, 400);
-        let centre = |h: &crate::harness::Harness, id| {
-            let w = h.state.win(id).expect("the window");
-            let c = w.geom.client;
-            (f64::from(w.x + c.x + c.width / 2), f64::from(w.y + c.y + c.height / 2))
-        };
-        let (sx, sy) = centre(&h, origin.id);
+        let (sx, sy) = h.centre(origin.id);
         h.pointer_to(sx, sy);
         h.button(crate::input::BTN_LEFT, true);
         h.roundtrip(&mut a);
@@ -1615,7 +1610,7 @@ mod tests {
         h.roundtrip(&mut a);
         assert!(h.state.drag_running(), "the drag started");
 
-        let (tx, ty) = centre(&h, target.id);
+        let (tx, ty) = h.centre(target.id);
         h.pointer_to(tx, ty);
         h.roundtrip(&mut b);
         let heard = b.last_offer_mimes();
