@@ -43,7 +43,7 @@ use repriseapp::detailslist::{List, Press};
 use repriseapp::headermenu::HeaderAct;
 use repriseapp::keys::{AltArm, dialog_input, form_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
-use repriseapp::tip::Rest;
+use repriseapp::tip::Tips;
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Poster, Reply, WinId,
 };
@@ -123,7 +123,6 @@ pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// That time starts once the close is with the desktop: only a window list asked this long past
 /// [`END_WAIT`] says whether a program answered.
 const CLOSE_LATE: Duration = Duration::from_secs(1);
-const TIP_DELAY: Duration = Duration::from_millis(600);
 
 const SIGTERM: i32 = 15;
 const SIGKILL: i32 = 9;
@@ -361,14 +360,6 @@ struct EndingElevated {
     others: Vec<Held>,
 }
 
-/// `pointer` is where the pointer is now, so a re-sort or scroll that puts another process under it
-/// closes the tip.
-struct Tip {
-    rest: Rest<i32>,
-    shown: bool,
-    pointer: (i32, i32),
-}
-
 pub struct TaskMgr {
     sampler: Option<sample::Sampler>,
     worker: Option<worker::Handle>,
@@ -428,7 +419,11 @@ pub struct TaskMgr {
     entries: Arc<Vec<AppEntry>>,
     /// The Applications rows' icons by name and logical px ([`listview::icon_px`]).
     icons: HashMap<(String, i32), Option<Rc<Canvas>>>,
-    tip: Option<Tip>,
+    /// Of the processes, by pid.
+    tips: Tips<i32>,
+    /// Where the pointer is, so a re-sort or scroll that puts another process under it closes the
+    /// tip.
+    pointer: (i32, i32),
     alt_arm: AltArm,
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
@@ -515,7 +510,8 @@ impl TaskMgr {
             ending: Vec::new(),
             entries: Arc::new(entries),
             icons: HashMap::new(),
-            tip: None,
+            tips: Tips::default(),
+            pointer: (0, 0),
             alt_arm: AltArm::default(),
             state: None,
             svc: svcpage::Svc::new(),
@@ -1783,7 +1779,7 @@ impl TaskMgr {
     fn press(&mut self, ev: &Event, at: Click, button: u32, ctx: &mut Ctx) -> Reply {
         let (x, y) = (at.x, at.y);
         self.alt_arm.interrupt();
-        self.tip = None;
+        self.tips.pressed();
         let lay = pages::layout(self, ctx);
         if button == BTN_LEFT {
             match self.bar.press(x, y, &lay.bar, &ctx.text, &ctx.theme) {
@@ -1856,33 +1852,25 @@ impl TaskMgr {
         let title = self.bar.hover(x, y, &lay.bar) && ctx.styled();
         let hot = reprisekit::controls::tabstrip::hit(&lay.tabs, x, y);
         let tab = self.tabs.hover(hot) && ctx.styled();
-        let mut tick = false;
         let list =
             lay.list.is_some_and(|r| on_list!(self, |l| l.motion(x, y, r, ctx)) == Some(true));
         let perf = match &lay.perf {
             Some(pl) => self.perf_motion(x, y, pl, ctx),
             None => false,
         };
-        let tip_was = self.tip.as_ref().is_some_and(|t| t.shown);
-        if let (Some(r), Page::Processes) = (lay.list, self.page()) {
+        self.pointer = (x, y);
+        let over = if let (Some(r), Page::Processes) = (lay.list, self.page()) {
             let l = self.procs.layout(r, ctx);
-            let over = match self.procs.view.hit(&l, x, y) {
+            match self.procs.view.hit(&l, x, y) {
                 listview::Hit::Row(i) => self.proc_rows.get(i).map(|p| p.pid),
                 _ => None,
-            };
-            let rest = self.tip.as_ref().map(|t| t.rest);
-            let rest = Rest::moved(rest, over, (x, y), tip_was, Instant::now());
-            self.tip = rest.map(|rest| Tip {
-                rest,
-                shown: tip_was && self.tip.as_ref().is_some_and(|t| t.rest == rest),
-                pointer: (x, y),
-            });
-            tick = self.tip.as_ref().is_some_and(|t| !t.shown);
+            }
         } else {
-            self.tip = None;
-        }
+            None
+        };
+        let (gone, tick) = self.tips.moved(over, (x, y));
         let form = self.lights(ev, ctx);
-        let redraw = title || tab || list || form || tip_was || perf;
+        let redraw = title || tab || list || form || gone || perf;
         Reply { redraw, tick, ..Reply::none() }
     }
 
@@ -1904,7 +1892,7 @@ impl TaskMgr {
             return Reply::none();
         }
         self.alt_arm.interrupt();
-        self.tip = None;
+        self.tips.left();
         if k.mods.alt
             && matches!(k.sym, keysym::RETURN | keysym::KP_ENTER)
             && matches!(self.page(), Page::Applications | Page::Processes)
@@ -2073,20 +2061,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    fn tick(&mut self) -> Reply {
-        let Some(t) = &mut self.tip else {
-            return Reply::none();
-        };
-        if t.shown {
-            return Reply::none();
-        }
-        if t.rest.due(Instant::now(), TIP_DELAY) {
-            t.shown = true;
-            return Reply::redraw();
-        }
-        Reply { tick: true, ..Reply::none() }
-    }
-
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         pages::follow_form(self, ctx);
         match &ev {
@@ -2144,7 +2118,7 @@ impl TaskMgr {
                 Reply::redraw()
             }
             Event::OnTop(on) => self.act(Act::OnTop(on), ctx),
-            Event::Tick => self.tick(),
+            Event::Tick => self.tips.tick(),
             Event::Blink if self.filter_focused() => {
                 self.form.blink(ctx.caret_on);
                 Reply::redraw()
@@ -2201,7 +2175,7 @@ impl TaskMgr {
                 Reply { redraw: r.redraw || list, ..r }
             }
             Event::Pointer(PointerInput::Leave) => {
-                let tip = self.tip.take().is_some_and(|t| t.shown);
+                let tip = self.tips.left();
                 let list = on_list!(self, |l| l.leave(ctx)) == Some(true);
                 let list = list | self.perf_leave(ctx);
                 let title = self.bar.leave() && ctx.styled();

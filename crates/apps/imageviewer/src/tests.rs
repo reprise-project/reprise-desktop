@@ -1625,16 +1625,15 @@ fn a_rest_on_a_button_brings_up_its_name_and_key_and_a_key_takes_it_down() {
     assert!(r.tick, "the rest ticks until the tip is due");
     assert_eq!(v.tools.bar.hot, Some(ZOOM_IN));
     assert!(v.event(MAIN, Event::Tick, &mut ctx).tick, "not due yet");
-    let rest = v.tools.rest.as_mut().unwrap();
-    rest.since -= Duration::from_secs(1);
+    v.tools.tips.age(Duration::from_secs(1));
     assert!(v.event(MAIN, Event::Tick, &mut ctx).redraw);
-    assert!(v.tools.tip_up);
+    assert!(v.tools.tips.shown().is_some());
     assert_eq!(v.tip_text(ZOOM_IN).as_deref(), Some("Zoom In (Ctrl++)"));
     assert_eq!(v.tip_text(SLIDESHOW).as_deref(), Some("Slide Show (F5)"));
     let r = motion(&mut v, (at.0 + 1, at.1), &mut ctx);
-    assert!(v.tools.tip_up && !r.tick, "the tip stays while the pointer stays");
+    assert!(v.tools.tips.shown().is_some() && !r.tick, "the tip stays while the pointer stays");
     v.event(MAIN, key(keysym::CONTROL_L, Mods::default()), &mut ctx);
-    assert!(!v.tools.tip_up && v.tools.rest.is_none());
+    assert!(v.tools.tips.shown().is_none());
 }
 
 #[test]
@@ -1650,7 +1649,8 @@ fn the_tip_comes_up_under_the_pointer_at_scale_2() {
         c
     };
     let bare = draw(&mut v, &mut ctx);
-    v.tools.tip_up = true;
+    v.tools.tips.age(Duration::from_secs(1));
+    v.tools.tick();
     let tipped = draw(&mut v, &mut ctx);
     let w = bare.device_size().0 as usize;
     let changed: Vec<(usize, usize)> = (bare.pixels.iter().zip(&tipped.pixels))
@@ -2126,7 +2126,9 @@ mod glass {
         let at = strip_at(&v, Button::SlideShow, &ctx);
         motion(&mut v, at, &mut ctx);
         assert_eq!(v.strip_model().hot, Some(Button::SlideShow));
-        let i = v.tools.rest.expect("a rest").on;
+        v.tools.tips.age(Duration::from_secs(1));
+        v.tools.tick();
+        let (i, _) = v.tools.tips.shown().expect("a tip");
         assert_eq!(v.tip_text(i).as_deref(), Some("Slide Show (F5)"));
         left(&mut v, at, &mut ctx);
         assert!(v.slide_due.is_some() && v.full, "the slide show runs full screen");

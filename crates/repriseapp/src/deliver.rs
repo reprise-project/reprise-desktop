@@ -444,6 +444,13 @@ impl Host {
         if reply.tick {
             self.arm_tick(win);
         }
+        if crate::tip::take_came_up() {
+            crate::timers::once(&self.loop_handle, crate::tip::STAY, move |host| {
+                if host.slots.iter().any(|s| s.id == win) {
+                    host.send(win, Event::Tick);
+                }
+            });
+        }
         for w in reply.tick_wins {
             self.arm_tick(w);
         }

@@ -165,7 +165,7 @@ impl Viewer {
         if !self.tools_area(ctx)?.contains(x, y) {
             return None;
         }
-        let up = self.tools.hide_tip();
+        let up = self.tools.tips.pressed();
         if self.strip_layout(ctx).is_none()
             && let Some(ch) = self.chrome(ctx)
             && let Some(more) = ch.fit.more.filter(|m| m.contains(x, y))

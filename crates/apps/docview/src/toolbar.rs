@@ -296,7 +296,7 @@ impl Viewer {
         ctx: &Ctx,
     ) -> Option<Reply> {
         let ch = (self.chrome(ctx)).filter(|ch| y >= ch.rebar.y && y < ch.bottom);
-        let up = ch.is_some() && self.tools.hide_tip();
+        let up = ch.is_some() && self.tools.tips.pressed();
         if self.field.enabled
             && let Some((field, _)) = self.page_field(ctx)
         {
