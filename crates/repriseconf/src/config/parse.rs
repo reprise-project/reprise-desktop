@@ -410,6 +410,11 @@ impl Config {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
     }
 
+    /// While no config.toml could be read ([`super::UNREAD`]).
+    pub fn unread() -> Config {
+        Config::parse(super::UNREAD).expect("it parses")
+    }
+
     pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), ParseError> {
         lenient(text, Config::from_file)
     }

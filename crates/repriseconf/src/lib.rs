@@ -114,7 +114,7 @@ fn current_at(
         let asked = path.clone();
         let (stamp, text) = match checks.ask(wait, move || check(&asked, had)) {
             Some((stamp, Some(text))) => (stamp, text),
-            _ => return last_here.map_or_else(defaults, |l| l.cfg.clone()),
+            _ => return last_here.map_or_else(unread, |l| l.cfg.clone()),
         };
         let base = last_here.map(|l| (l.cfg.clone(), l.table.clone()));
         let (cfg, table) = parsed(&path, text, base);
@@ -141,9 +141,8 @@ fn check(
     (stamp, Some(text))
 }
 
-fn defaults() -> std::rc::Rc<config::Config> {
-    let (cfg, _) = config::Config::parse_lenient("").expect("an empty file reads");
-    std::rc::Rc::new(cfg)
+fn unread() -> std::rc::Rc<config::Config> {
+    std::rc::Rc::new(config::Config::unread())
 }
 
 /// `path`'s `text` read over `last`, the config and table of the last read of it.
@@ -164,7 +163,7 @@ fn parsed(
         }
         (Err(e), None) => {
             log::warn!("{}: {e}; every key reads at its default", path.display());
-            (defaults(), toml::Table::new())
+            (unread(), toml::Table::new())
         }
     }
 }
@@ -600,7 +599,9 @@ external_thumbnailers = false
             ..ThumbnailCache::DEFAULT
         };
         assert_eq!(c.thumbnail_cache, cache);
-        assert_eq!(read("[fonts").terminal, d.terminal, "not TOML: defaults");
+        let broken = read("[fonts");
+        assert_eq!(broken.terminal, d.terminal, "not TOML: defaults");
+        assert!(!broken.recent_files && !broken.thumbnail_cache.enabled, "but no traces");
     }
 
     #[test]

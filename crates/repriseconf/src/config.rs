@@ -31,6 +31,11 @@ use reprisekit::interface::Interface;
 use reprisekit::theme::Theme;
 pub use startmenu::*;
 
+/// Stands for a config.toml that cannot be read. A person may have turned these off, and their
+/// defaults end programs or keep a trace of what is opened and copied.
+pub const UNREAD: &str = "session.end_processes = false\nprivacy.recent_files = false\n\
+    clipboard.history = false\nthumbnail_cache.enabled = false\n";
+
 /// `config.toml` validated, every key the file leaves out at its default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {

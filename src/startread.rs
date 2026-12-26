@@ -307,14 +307,14 @@ pub fn before_loop<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static)
     READS.ask(WAIT, read)
 }
 
-/// Past [`WAIT`] the defaults, with a stamp that no file has: `configwatch::setup` then reads the
-/// file once home answers.
+/// Past [`WAIT`] [`Config::unread`], with a stamp that no file has: `configwatch::setup` then reads
+/// the file once home answers.
 pub fn config(path: &Path) -> (Stamp, (Config, Option<Notice>, toml::Table)) {
     let at = path.to_path_buf();
     before_loop(move || (crate::configwatch::stamp(&at), Config::load(&at))).unwrap_or_else(|| {
         log::warn!("config {}: home does not answer; using defaults", path.display());
         let notice = Notice::plain(tr!("misc-config-late-at-start"));
-        (Stamp::default(), (Config::default(), Some(notice), toml::Table::new()))
+        (Stamp::default(), (Config::unread(), Some(notice), toml::Table::new()))
     })
 }
 
@@ -542,8 +542,8 @@ mod tests {
         let config = settings.file("config.toml", "[window_snapping]\ndistance = 15\n");
         crate::state::OWN_PATH.set(Some(dir.join("state.toml")));
         let stopped = [&dir, &settings, &quick].map(|d| StoppedMount::over(d));
-        let (stamp, (defaults, notice, _)) = super::config(&config);
-        assert_ne!(defaults.window_snapping.distance, 15);
+        let (stamp, (read, notice, _)) = super::config(&config);
+        assert_eq!(read, crate::config::Config::unread());
         assert!(notice.is_some());
         let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
         h.output("TEST-1", 1024, 768);
