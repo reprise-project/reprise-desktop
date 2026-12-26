@@ -6,7 +6,6 @@ use crate::dialogview::DialogKey;
 use crate::glass::{self, Backdrop};
 use crate::input::Interaction;
 use crate::keys;
-use crate::media::Value;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use reprisekit::access::accesskit::Role;
@@ -54,7 +53,7 @@ pub fn toggle(state: &mut State, output: &Output, cell: Rect) {
 }
 
 fn rows(state: &State) -> (Vec<Row>, Vec<String>) {
-    let rows = (state.displays.lines(Value::Brightness).lines)
+    let rows = (state.displays.lines().lines)
         .into_iter()
         .map(|l| Row { label: l.label, icon: l.icon, level: l.level })
         .collect();
@@ -177,12 +176,12 @@ fn act(state: &mut State, event: Event) {
         Event::Redraw => redraw(state),
         Event::Set { row, level } => {
             if let Some(c) = connector(state, row) {
-                crate::displays::set(state, &c, Value::Brightness, level);
+                crate::displays::set(state, &c, level);
             }
         }
         Event::Step { row, steps } => {
             if let Some(c) = connector(state, row) {
-                crate::displays::step(state, Some(&c), Value::Brightness, steps);
+                crate::displays::step(state, Some(&c), steps);
             }
         }
         // The model ticked the box at once; `refresh` puts back what night light really did.

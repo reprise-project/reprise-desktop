@@ -563,7 +563,7 @@ fn outside_lock_mode_every_check_is_as_before() {
         }),
         ("d: no OSD shows", |h, _, _| {
             h.state.hide_osd();
-            h.state.show_display_osd(crate::media::Value::Brightness);
+            h.state.show_display_osd();
             h.state.osd.showing.is_none()
         }),
     ];
