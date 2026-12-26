@@ -524,7 +524,7 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     rotate_one(&mut ex, "a.jpg", &mut ctx);
     ex.run(Command::Undo, &mut ctx);
     assert_eq!(ex.waiting_undo, Some(false));
-    ex.cancel_removals(&ctx);
+    ex.cancel_removals(&mut ctx);
     assert_eq!(ex.waiting_undo, None);
     wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
@@ -551,7 +551,7 @@ fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
             !ex.remove_queue.is_empty()
         });
         assert_ne!(ex.undos.heads(), heads, "its entry is taken");
-        ex.cancel_removals(&ctx);
+        ex.cancel_removals(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
         assert_eq!(ex.undos.heads(), heads);
         assert_eq!(dir.path().join("a.jpg").exists(), there, "nothing is undone");
@@ -614,7 +614,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
 
         match then {
             Then::Ends => {}
-            Then::Cancel => ex.cancel_removals(&ctx),
+            Then::Cancel => drop(ex.cancel_removals(&mut ctx)),
             Then::Close => drop(ex.close(&mut ctx)),
         }
         wake_until(&mut ex, &mut ctx, |ex| !ex.busy());

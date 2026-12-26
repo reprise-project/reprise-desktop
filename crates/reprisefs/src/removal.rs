@@ -7,6 +7,7 @@ use crate::batchrename;
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
+use crate::props::{Inside, InsideWrite};
 use crate::replace::Replacing;
 use crate::rights;
 use crate::trash::{self, Arrival, Bins, CountedBin, Emptied, Trashed};
@@ -50,6 +51,8 @@ pub enum Removal {
     /// `picked` for the folder `path` and everything of this user's inside ([`rights::Allowed`]).
     /// `room` is Undo's for the whole job; without one it goes without Undo.
     Allow { path: PathBuf, picked: rights::Picked, room: Option<rights::Room> },
+    /// Attributes for a folder and everything inside.
+    Attrs(Box<Inside>),
     /// One step of an undo ([`crate::undo::Undo::run`]).
     Undo(Box<crate::undo::Step>),
 }
@@ -84,6 +87,8 @@ pub enum Removed {
         failed: Option<(PathBuf, io::Error)>,
     },
     Allowed(Box<rights::Allowed>),
+    /// Also one that a cancel or a failure left in part.
+    Attrs(Box<InsideWrite>),
     /// The changes of the job do not fit the undo history, so none was made.
     TooMuchToUndo(rights::Picked),
     /// An undo step reversed, and what it did besides.
@@ -129,6 +134,7 @@ impl Removal {
             Removal::Trash { path, .. } | Removal::Erase(path) => path.clone(),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files.clone(),
             Removal::Empty(counted) => counted.root().join("files"),
+            Removal::Attrs(inside) => inside.path.clone(),
             Removal::Allow { path, picked, room } => {
                 if let Some(room) = room {
                     room.count(path, picked, m);
@@ -180,6 +186,7 @@ impl Removal {
             | Removal::Erase(path)
             | Removal::Turn { path, .. }
             | Removal::Allow { path, .. } => path,
+            Removal::Attrs(inside) => &inside.path,
             Removal::EraseTrashed { record: Some(t), .. }
             | Removal::Restore { record: Some(t), .. } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
@@ -206,6 +213,7 @@ impl Removal {
             | Removal::Turn { .. }
             | Removal::Rename(_)
             | Removal::Allow { .. }
+            | Removal::Attrs(_)
             | Removal::Undo(_) => return None,
         };
         Some((path.clone(), folder))
@@ -333,6 +341,7 @@ impl Removal {
                 room => rights::allow_inside(path, picked, room.is_some(), m)
                     .map(|done| Removed::Allowed(Box::new(done))),
             },
+            Removal::Attrs(inside) => Ok(Removed::Attrs(Box::new(inside.write(m)))),
             Removal::Undo(step) => {
                 let mut out = crate::undo::Reversed::default();
                 step.reverse(bins, &mut out).map(|()| Removed::Undone(out))

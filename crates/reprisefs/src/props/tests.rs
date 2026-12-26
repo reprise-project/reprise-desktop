@@ -4,13 +4,20 @@ use reprisebus::testsession::TestDir as _;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
+fn write_tree(path: &Path, moves: &AttrMoves, hidden: Option<bool>) -> std::io::Result<()> {
+    match Inside::of(path, moves, hidden) {
+        Some(inside) => inside.write(&Meter::default()).failed.map_or(Ok(()), Err),
+        None => write_item(path, moves, hidden),
+    }
+}
+
 fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
     let moves = AttrMoves { read_only: Some(on), ..Default::default() };
-    write_item(path, &moves, None, true)
+    write_tree(path, &moves, None)
 }
 
 fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
-    write_item(path, &AttrMoves::default(), Some(hide), true)
+    write_tree(path, &AttrMoves::default(), Some(hide))
 }
 
 #[test]
@@ -1050,7 +1057,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
         assert_eq!(mode(), from, "{want:o} made not executable");
     }
     let moves = AttrMoves { executable: Some(true), ..Default::default() };
-    write_item(&f, &moves, None, false).unwrap();
+    write_item(&f, &moves, None).unwrap();
     assert_eq!(mode(), 0o705);
     let folder = inspect(&base, "base", &[]).unwrap();
     assert!(!folder.executable && !folder.can_set_executable, "a folder");
@@ -1221,7 +1228,7 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
     let hidden = set_hidden_tree(&tree, true);
     let locked = set_read_only_tree(&tree, true);
     let index = AttrMoves { index: Some(false), ..Default::default() };
-    let indexed = write_item(&tree, &index, None, true);
+    let indexed = write_tree(&tree, &index, None);
     crate::ops::BREAKS_OFF.set(None);
     let was = (shut(&broken.join("a.txt")), shut(&broken.join("b.txt")));
     let went = shut(&sound.join("a.txt"));
@@ -1252,7 +1259,7 @@ fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
             std::fs::create_dir(tree.join(name)).unwrap();
             std::fs::set_permissions(tree.join(name), PermissionsExt::from_mode(0o000)).unwrap();
         }
-        let written = write_item(&tree, &lock, Some(true), true);
+        let written = write_tree(&tree, &lock, Some(true));
         let done = std::fs::metadata(&good).unwrap().permissions().readonly();
         let _ = set_read_only_tree(&tree, false);
         assert!(done, "the good file is read-only");
@@ -1283,7 +1290,7 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
                 std::os::unix::fs::symlink(&to, &at).unwrap();
             }
         })));
-        let written = write_item(&tree, moves, hidden, true);
+        let written = write_tree(&tree, moves, hidden);
         BEFORE_ENTRY.take();
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o200;
         let went = match moves.read_only {
@@ -1302,6 +1309,60 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
 }
 
 #[test]
+fn a_cancel_comes_between_two_files_and_leaves_each_with_all_of_its_changes_or_none() {
+    let t = tempfile::tempdir().unwrap();
+    let tree = t.path().join("tree");
+    let files = ["a", "b", "c", "d"].map(|n| tree.file(format!("{n}.txt"), "x"));
+    tree.file("sub/in.txt", "x");
+    let m = std::sync::Arc::new(Meter::default());
+    let (cancels, mut opened) = (m.clone(), 0);
+    BEFORE_ENTRY.set(Some(Box::new(move |_: &std::ffi::CStr| {
+        opened += 1;
+        if opened == 2 {
+            cancels.cancel();
+        }
+    })));
+    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
+    let done = Inside::of(&tree, &lock, Some(true)).unwrap().write(&m);
+    BEFORE_ENTRY.take();
+    let shut = |p: &Path| std::fs::metadata(p).unwrap().permissions().readonly();
+    let list = std::fs::read_to_string(tree.join(".hidden")).unwrap();
+    let state = files.each_ref().map(|f| (shut(f), crate::hidden::is_listed(f)));
+    let rest = [tree.join("sub"), tree.join("sub/in.txt")].map(|p| shut(&p));
+    set_read_only_tree(&tree, false).unwrap();
+    assert!(done.cut && done.failed.is_none());
+    assert_eq!(done.reached, 3, "the folder and two files");
+    assert_eq!(state.iter().filter(|s| **s == (true, true)).count(), 2, "{state:?}");
+    assert_eq!(state.iter().filter(|s| **s == (false, false)).count(), 2, "{state:?}");
+    assert_eq!(rest, [false; 2]);
+    assert_eq!(list.lines().count(), 2, "{list}");
+}
+
+#[test]
+fn what_took_a_folders_name_before_its_job_began_gets_none_of_its_changes() {
+    let index = AttrMoves { index: Some(false), ..Default::default() };
+    for linked in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let (tree, other) = (t.path().join("tree"), t.path().join("other"));
+        for dir in [&tree, &other] {
+            dir.file("in.txt", "x");
+        }
+        let inside = Inside::of(&tree, &index, Some(true)).unwrap();
+        std::fs::rename(&tree, t.path().join("aside")).unwrap();
+        match linked {
+            true => std::os::unix::fs::symlink(&other, &tree).unwrap(),
+            false => std::fs::rename(&other, &tree).unwrap(),
+        }
+        let done = inside.write(&Meter::default());
+        assert_eq!(done.failed.unwrap().to_string(), "another item has this name now");
+        for theirs in [&tree, &tree.join("in.txt")] {
+            assert_eq!(crate::meta::robots(theirs, crate::meta::INDEX), Some(true), "{linked}");
+        }
+        assert!(!tree.join(".hidden").exists());
+    }
+}
+
+#[test]
 fn read_only_and_hidden_land_together_down_a_tree() {
     let base = tempfile::tempdir().unwrap();
     let tree = base.path().join("tree");
@@ -1309,10 +1370,10 @@ fn read_only_and_hidden_land_together_down_a_tree() {
     std::fs::write(tree.join("sub").join("a.txt"), "x").unwrap();
     let list = |d: &Path| std::fs::read_to_string(d.join(".hidden")).ok();
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
-    let written = write_item(&tree, &lock, Some(true), true);
+    let written = write_tree(&tree, &lock, Some(true));
     let listed = (list(&tree), list(&tree.join("sub")));
     let locked = std::fs::metadata(&tree).unwrap().permissions().readonly();
-    let again = write_item(&tree, &AttrMoves::default(), Some(false), true);
+    let again = write_tree(&tree, &AttrMoves::default(), Some(false));
     set_read_only_tree(&tree, false).unwrap();
     written.unwrap();
     assert_eq!(listed.0.as_deref(), Some("sub\n"));
@@ -1365,6 +1426,10 @@ fn apply_to_subfolders_skips_a_folder_link() {
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     let w = write_set(vec![real, link], lock, Some(true), true);
+    let [real] = &w.inside[..] else {
+        panic!("a link's changes go to it alone");
+    };
+    assert!(real.write(&Meter::default()).failed.is_none());
     let (inside, linked) = (mode(&w.now[0].join("a.txt")), mode(&outside.join("b.txt")));
     let listed = std::fs::read_to_string(outside.join(".hidden")).ok();
     for p in w.now.iter().chain([&outside]) {
@@ -1514,7 +1579,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     assert!(!mnt.join(".hidden").exists());
 
     let index = AttrMoves { index: Some(false), ..Default::default() };
-    write_item(&top, &index, None, true).unwrap();
+    write_tree(&top, &index, None).unwrap();
     assert_eq!(crate::meta::robots(&sub.join("mine"), crate::meta::INDEX), Some(false));
     for p in [&mnt, &mnt.join("folder"), &mnt.join("theirs")] {
         assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());

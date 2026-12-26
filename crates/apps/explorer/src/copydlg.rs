@@ -315,7 +315,7 @@ impl Explorer {
                             p.meter.cancel();
                         }
                     }
-                    _ => self.cancel_removals(ctx),
+                    _ => return self.cancel_removals(ctx),
                 }
                 Reply::redraw()
             }
@@ -370,6 +370,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Rotate => tr!("copy-holds-off-rotating-pictures"),
         Kind::Rename => tr!("copy-holds-off-renaming-files"),
         Kind::Rights => tr!("copy-holds-off-changing-permissions"),
+        Kind::Attrs => tr!("copy-holds-off-changing-attributes"),
         Kind::Password(rekey) => tr!("copy-holds-off-password", doing = rekey.name()),
         Kind::InZip(_) => tr!("copy-holds-off-in-zip"),
     }

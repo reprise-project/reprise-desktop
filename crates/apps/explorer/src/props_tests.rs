@@ -9,6 +9,7 @@ use crate::tests::folder_window;
 use repriseapp::{MAIN, PointerInput};
 use reprisebus::mutex::lock;
 use reprisebus::testsession::TestDir as _;
+use reprisefs::props::Inside;
 use reprisefs::udisks::{Disk, Snapshot, Volume};
 use reprisekit::controls::filesheet::{
     ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS, ATTR_ONLY, ATTR_TREE, CHANGE_ICON, CHANGE_ICON_OK,
@@ -384,6 +385,16 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     assert!(full.join(".git").join("HEAD").exists(), "the dotfile keeps its name");
 }
 
+/// Presses `press` on the sheet up and picks everything inside in the question it brings.
+fn send_inside(ex: &mut crate::Explorer, press: propsheet::Event, ctx: &mut repriseapp::Ctx) {
+    ex.props_outcome(press, ctx);
+    let Some(Dialog::AttrConfirm(a)) = ex.take_up() else {
+        panic!("Confirm Attribute Changes is up");
+    };
+    assert!(attr_tree_picked(&a.form));
+    ex.attrs_confirmed(a, ctx);
+}
+
 #[test]
 fn read_only_and_hidden_land_together_down_a_tree() {
     // The `.hidden` lists go in before the folders lose their write bits.
@@ -393,12 +404,7 @@ fn read_only_and_hidden_land_together_down_a_tree() {
     std::fs::write(full.join("sub").join("a.txt"), "a").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let confirm = |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx| {
-        ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, ctx);
-        let Some(crate::dialogs::Dialog::AttrConfirm(a)) = ex.take_up() else {
-            panic!("Confirm Attribute Changes is up");
-        };
-        assert!(attr_tree_picked(&a.form));
-        ex.attrs_confirmed(a, ctx);
+        send_inside(ex, propsheet::Event::Apply, ctx);
         ex.finish_puts(ctx);
     };
     ex.open_properties(&full, "Reports", "Reports", &mut ctx);
@@ -2623,6 +2629,68 @@ fn a_folders_choice_goes_to_everything_inside_on_a_job_and_undo_takes_it_back() 
 }
 
 #[test]
+fn a_sheet_keeps_what_apply_sent_inside_until_the_job_has_written_it_or_was_cancelled() {
+    for cancelled in [false, true] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (full, ahead) = (dir.folder("Reports"), dir.folder("ahead"));
+        let file = full.file("a.txt", "a");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.open_properties(&full, "Reports", "Reports", &mut ctx);
+        ex.finish_puts(&mut ctx);
+        // Nothing behind it starts before a wake takes its end.
+        let ahead = Inside::of(&ahead, &RO_FALSE, None).expect("a folder");
+        ex.remove(crate::removing::PendingRemoval::attrs(vec![ahead], String::new()), &ctx);
+        ex.props.as_mut().unwrap().sheet.open_mut().set_check(READ_ONLY, true);
+        send_inside(&mut ex, propsheet::Event::Apply, &mut ctx);
+        assert_eq!(ex.remove_queue.len(), 1);
+        assert_ne!(mode_of(&file) & 0o200, 0);
+        let p = ex.props.as_ref().expect("Apply keeps the sheet");
+        assert_eq!(filesheet::read_only(p.general()), CheckState::On);
+        assert!(!p.dirty() && !p.info.read_only);
+        if cancelled {
+            ex.cancel_removals(&mut ctx);
+        }
+        ex.finish_puts(&mut ctx);
+        let locked = [&full, &file].map(|p| mode_of(p) & 0o222 == 0);
+        for p in [&full, &file] {
+            with_mode(p, 0o755);
+        }
+        assert_eq!(locked, [!cancelled; 2]);
+        let p = ex.props.as_ref().expect("the sheet");
+        assert_eq!(filesheet::read_only(p.general()), CheckState::Mixed, "read again");
+        assert_eq!(p.info.read_only, !cancelled);
+    }
+}
+
+#[test]
+fn undo_of_a_folders_own_rights_takes_back_its_read_only_that_went_inside_too() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let full = dir.folder("Reports");
+    let file = full.file("a.txt", "a");
+    for p in [&full, &file] {
+        with_mode(p, 0o700);
+    }
+    let modes = || [&full, &file].map(|p| mode_of(p));
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.open_properties(&full, "Reports", "Reports", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_mut().expect("the sheet");
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    p.general_mut().set_check_state(READ_ONLY, CheckState::On);
+    p.follow_rights();
+    send_inside(&mut ex, propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none() && ex.props.is_none());
+    assert_eq!(modes(), [0o505, 0o500]);
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rights));
+    ex.reverse_last(false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none());
+    assert_eq!(modes(), [0o700, 0o500]);
+}
+
+#[test]
 fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (plan, diary) = (dir.path().join("plan.txt"), dir.path().join("diary.txt"));
@@ -2732,7 +2800,7 @@ fn a_folder_opened_some_other_way_passes_its_choice_on_once_that_is_picked_again
     p.follow_rights();
     let moves = p.attrs();
     assert!(moves.allow.is_some(), "the shown choice, picked again");
-    reprisefs::props::write_item(dir.path(), &moves, None, false).expect("written");
+    reprisefs::props::write_item(dir.path(), &moves, None).expect("written");
     dir.file("list", "milk");
     assert_eq!(mode_of(&dir.path().join("list")) & 0o007, 0o006);
 }

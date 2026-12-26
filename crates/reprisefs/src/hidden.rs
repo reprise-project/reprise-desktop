@@ -14,7 +14,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 pub const FILE: &str = ".hidden";
-const FILE_C: &CStr = c".hidden";
+pub(crate) const FILE_C: &CStr = c".hidden";
 
 /// Largest `.hidden` read or rewritten: a list of every name in a big folder fits.
 pub const MAX: u64 = 1 << 20;

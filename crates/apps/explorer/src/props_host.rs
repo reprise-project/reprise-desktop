@@ -13,10 +13,12 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
-use reprisefs::props::{AttrMoves, Defaults, FileInfo};
+use reprisefs::ops::LeftOut;
+use reprisefs::props::{AttrMoves, Defaults, FileInfo, Inside};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
 use reprisekit::controls::form::{self, Control, OK};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
 use reprisekit::icontheme::IconCache;
@@ -1188,7 +1190,8 @@ impl Explorer {
                 let renames: Vec<_> =
                     (w.renames.iter()).map(|(from, to, _)| (from.clone(), to.clone())).collect();
                 let moved = ex.follow_renames(&renames, ctx).unwrap_or_default();
-                ex.allow_inside(w.whole, picked, ctx);
+                let sent = !w.inside.is_empty();
+                ex.change_inside(w.inside, w.whole, picked, ctx);
                 let renamed = (!w.renames.is_empty()).then(|| w.now.clone());
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 let kept = reprisefs::rights::kept_box(&w.kept);
@@ -1206,6 +1209,7 @@ impl Explorer {
                         let reply = ex.finish_set_props(w.now, close, sheet, ctx);
                         reply.and(tell(ex, ctx))
                     }
+                    false if sent => ex.sheet_sent(&w.now, close, sheet, ctx).and(tell(ex, ctx)),
                     false => {
                         let shown = tell(ex, ctx);
                         (ex.finish_set_props(w.now, close, sheet, ctx)).and(shown)
@@ -1303,7 +1307,7 @@ impl Explorer {
                 return (None, Vec::new());
             }
             if let Err(e) = attrs.check(&from) {
-                return (Some(Ok((None, from, Err(e), false))), Vec::new());
+                return (Some(Ok((None, from, Err(e), false, None))), Vec::new());
             }
             // Carries the item's `.hidden` line over to the new name.
             if let Some(to) = &to
@@ -1317,19 +1321,25 @@ impl Explorer {
                 Undoable::Rename { from, to, id }
             });
             let path = to.clone().unwrap_or(from);
-            let before = attrs.before(&path);
-            let write = reprisefs::props::write_item(&path, &attrs, hidden, tree);
-            let undo = before.and_then(|b| b.undo(&path));
             let whole = attrs.whole(&path);
+            let inside = tree.then(|| Inside::of(&path, &attrs, hidden)).flatten();
+            let (write, undo) = match inside {
+                Some(_) => (Ok(()), None),
+                None => {
+                    let before = attrs.before(&path);
+                    let write = reprisefs::props::write_item(&path, &attrs, hidden);
+                    (write, before.and_then(|b| b.undo(&path)))
+                }
+            };
             let undos = [renamed, undo].into_iter().flatten().map(|u| vec![u]);
-            (Some(Ok((to, path, write, whole))), undos.collect())
+            (Some(Ok((to, path, write, whole, inside))), undos.collect())
         };
         self.act_undoably(
             ctx,
             Action::changes(tr!("props-title")).of(sheet),
             work,
             move |ex, done, ctx| {
-                let (renamed, path, write, whole) = match done {
+                let (renamed, path, write, whole, inside) = match done {
                     None => return Reply::none(),
                     Some(Err(text)) => {
                         return ex.message_over(Some(sheet), &tr!("rename-title"), text, ctx);
@@ -1337,10 +1347,13 @@ impl Explorer {
                     Some(Ok(done)) => done,
                 };
                 let moved = (renamed.as_ref()).and_then(|to| ex.follow_rename(&info.path, to, ctx));
-                if whole && write.is_ok() {
-                    ex.allow_inside(vec![path.clone()], picked, ctx);
-                }
-                let written = ex.attrs_written(write, &path, close, sheet, ctx);
+                let sent = inside.is_some();
+                let whole = (whole && write.is_ok()).then(|| path.clone());
+                ex.change_inside(Vec::from_iter(inside), Vec::from_iter(whole), picked, ctx);
+                let written = match sent {
+                    true => ex.sheet_sent(std::slice::from_ref(&path), close, sheet, ctx),
+                    false => ex.attrs_written(write, &path, close, sheet, ctx),
+                };
                 if let Some(to) = renamed {
                     ex.select_renamed(vec![to], since, ctx);
                 }
@@ -1349,23 +1362,43 @@ impl Explorer {
         )
     }
 
-    /// Changes who can open the folders `whole` and everything in them, on a job.
-    fn allow_inside(
+    /// Writes what goes to everything in a folder on jobs: the attributes of `inside`, then who can
+    /// open the folders `whole`.
+    fn change_inside(
         &mut self,
+        inside: Vec<Inside>,
         whole: Vec<PathBuf>,
         picked: Option<reprisefs::rights::Picked>,
         ctx: &mut Ctx,
     ) {
-        let Some(picked) = picked else { return };
+        use crate::removing::PendingRemoval;
         let from = self.place.title_in(&self.shares.shares);
-        let room = Some(reprisefs::rights::Room::default());
-        let job = crate::removing::PendingRemoval::allow(whole, picked, room, from);
-        self.remove(job, ctx);
+        self.remove(PendingRemoval::attrs(inside, from.clone()), ctx);
+        if let Some(picked) = picked {
+            let room = Some(reprisefs::rights::Room::default());
+            self.remove(PendingRemoval::allow(whole, picked, room, from), ctx);
+        }
     }
 
-    /// The job of [`Explorer::allow_inside`] for `paths` ended: a sheet showing them, with nothing
+    /// A job writes what sheet `sheet` asked for: OK closes it, and Apply leaves it as it stands
+    /// until the job's end reads it again ([`Explorer::insides_written`]).
+    fn sheet_sent(
+        &mut self,
+        shown: &[PathBuf],
+        close: bool,
+        sheet: SheetId,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (reply, target) = self.sheet_written(shown, close, sheet, ctx);
+        if let Some(p) = self.props.as_mut().filter(|_| target == Some(sheet)) {
+            p.sent();
+        }
+        reply
+    }
+
+    /// A job of [`Explorer::change_inside`] for `paths` ended: a sheet showing them, with nothing
     /// typed or picked since, is read again.
-    pub(crate) fn rights_written(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+    pub(crate) fn insides_written(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
         let Some(p) = self.props.as_ref().filter(|p| !p.dirty()) else {
             return Reply::none();
         };
@@ -1571,9 +1604,18 @@ fn look_failed_text(name: &str, picture: bool, e: &std::io::Error) -> String {
 }
 
 /// The box for an attribute of `path` that could not be written, `why` in words.
-fn change_failed_text(path: &Path, why: &str) -> String {
+pub(crate) fn change_failed_text(path: &Path, why: &str) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     tr!("props-change-failed", name = name.to_string_lossy().into_owned(), e = why)
+}
+
+/// [`change_failed_text`] of each of `failed`, a line for each item. None without one.
+pub(crate) fn change_failed_list(failed: &[(PathBuf, String)]) -> Option<Message> {
+    let mut named = std::collections::HashSet::new();
+    let failed: Vec<_> = failed.iter().filter(|(path, _)| named.insert(path)).collect();
+    let (some, rest) = failed.split_at(failed.len().min(LeftOut::NAMED));
+    let lines: Vec<_> = some.iter().map(|(path, why)| change_failed_text(path, why)).collect();
+    (!lines.is_empty()).then(|| Message::list(&lines, rest.len()))
 }
 
 /// The path, the sheet field's name and the caption's name for `place`'s own sheet, or `None`
