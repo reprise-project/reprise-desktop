@@ -337,8 +337,7 @@ impl Queue {
         }
         let lay = self.bar_layout(ctx);
         if self.bar.open.is_some() {
-            self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
-            return Outcome::Redraw;
+            return redraw(self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme));
         }
         let title = self.bar.hover(x, y, &lay) && ctx.styled();
         let r = self.list_rect(ctx);

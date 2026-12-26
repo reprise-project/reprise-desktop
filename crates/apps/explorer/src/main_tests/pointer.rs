@@ -385,6 +385,11 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
             (bar.1 != reprisekit::classic::widgets::ScrollHit::Thumb).then_some((x, y, bar))
         })
         .expect("200 files overflow the view");
+    ex.key(key_in(reprisekit::textedit::keysym::F10), &mut ctx);
+    ex.key(key_in(reprisekit::textedit::keysym::DOWN), &mut ctx);
+    assert!(ex.bar.open.is_some());
+    assert!(!ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws(), "under an open menu");
+    ex.bar.close();
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.bars.of(part), Interaction::Hot);
     let press = press_input(x, y, 0);

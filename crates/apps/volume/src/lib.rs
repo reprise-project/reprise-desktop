@@ -619,8 +619,8 @@ impl Volume {
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
-                    self.bar.motion(x, y, &lay, &ctx.text, m);
-                    return Reply::redraw();
+                    let redraw = self.bar.motion(x, y, &lay, &ctx.text, m);
+                    return Reply { redraw, ..Reply::none() };
                 }
                 let dragged = self.down.drag(&placed.frame, &placed.view, placed.thumb_min, x, y);
                 if dragged.is_some() {

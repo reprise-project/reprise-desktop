@@ -234,9 +234,9 @@ impl Notepad {
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
-                    self.view.bars.leave();
-                    self.bar.motion(x, y, &lay, &ctx.text, m);
-                    return Reply::redraw();
+                    let lit = self.view.bars.leave() && ctx.styled();
+                    let redraw = self.bar.motion(x, y, &lay, &ctx.text, m) || lit;
+                    return Reply { redraw, ..Reply::none() };
                 }
                 let title = self.bar.hover(x, y, &lay);
                 let el = self.edit_layout(ctx);

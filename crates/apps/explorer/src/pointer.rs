@@ -747,6 +747,11 @@ impl Explorer {
         Reply { redraw: reply.redraw || lit, pointer, ..reply }
     }
 
+    /// A context menu or one of the menu bar's: nothing under it lights.
+    pub(crate) fn menu_open(&self) -> bool {
+        self.popup.is_some() || self.bar.open.is_some()
+    }
+
     /// A held splitter or column edge keeps its arrow through the drag.
     pub(crate) fn shape_at(&self, x: i32, y: i32, ctx: &Ctx) -> Shape {
         if self.dragging.is_some()
@@ -756,7 +761,7 @@ impl Explorer {
         {
             return Shape::ColResize;
         }
-        if self.popup.is_some() || self.bar.open.is_some() || self.drag.is_some() {
+        if self.menu_open() || self.drag.is_some() {
             return Shape::Default;
         }
         let px = ctx.theme.fonts.size_px;
@@ -846,7 +851,7 @@ impl Explorer {
     fn tree_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         let frame = self.layout(ctx).tree;
         match frame {
-            Some(frame) if free && self.popup.is_none() => {
+            Some(frame) if free && !self.menu_open() => {
                 let px = ctx.theme.fonts.size_px;
                 let cm = ctx.theme.controls();
                 let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &cm);
@@ -865,7 +870,7 @@ impl Explorer {
 
     /// Only under a look that boxes its items. True when what draws changed.
     fn entry_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
-        if !free || self.popup.is_some() || !item::boxed(&ctx.theme.paint()) {
+        if !free || self.menu_open() || !item::boxed(&ctx.theme.paint()) {
             return self.sv.unhover();
         }
         let frame = self.layout(ctx).view;
@@ -876,7 +881,7 @@ impl Explorer {
     /// The folder tree's and the view's part, each `None` off its bars, under an open menu, or
     /// under a look that draws no part lit (which skips the layouts).
     fn bars_at(&self, x: i32, y: i32, ctx: &Ctx) -> (Option<BarPart>, Option<BarPart>) {
-        if self.popup.is_some() || !ctx.styled() {
+        if self.menu_open() || !ctx.styled() {
             return (None, None);
         }
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(x, y));
@@ -899,7 +904,7 @@ impl Explorer {
     /// The Details header column under (`x`, `y`), which a press holds in every look and the
     /// pointer lights in a styled one; `None` elsewhere or with a menu open.
     fn header_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
-        if self.popup.is_some() || self.sv.mode != shellview::Mode::Details {
+        if self.menu_open() || self.sv.mode != shellview::Mode::Details {
             return None;
         }
         let lay = self.layout(ctx);
@@ -1013,8 +1018,8 @@ impl Explorer {
         let px = ctx.theme.fonts.size_px;
         if self.bar.open.is_some() {
             let ml = self.bar_layout(ctx);
-            self.bar.motion(x, y, &ml, &ctx.text, &ctx.theme);
-            return Reply::redraw();
+            let redraw = self.bar.motion(x, y, &ml, &ctx.text, &ctx.theme);
+            return Reply { redraw, ..Reply::none() };
         }
         // The terms list lights the row under the pointer, and nothing under the list lights.
         let (on_terms, terms_lit) = self.terms_hover(x, y, ctx);
@@ -1122,8 +1127,7 @@ impl Explorer {
         let sizes = ctrl
             && v120 != 0
             && self.address.combo.open.is_none()
-            && self.popup.is_none()
-            && self.bar.open.is_none()
+            && !self.menu_open()
             && !self.holds_pointer()
             && self.layout(ctx).view.contains(x, y);
         self.wheel_eats = (sizes && lines.0 != 0, sizes && lines.1 != 0);
@@ -1162,8 +1166,10 @@ impl Explorer {
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            self.tree.scroll(rows as i64, &tl);
-            return Reply::redraw();
+            return match self.tree.scroll(rows as i64, &tl) {
+                true => Reply::redraw(),
+                false => Reply::none(),
+            };
         }
         if let Some(r) = lay.tasks
             && r.contains(x, y)
@@ -1192,9 +1198,8 @@ impl Explorer {
             return Reply::none();
         }
         // These may lie over the view.
-        let covered = self.popup.is_some()
+        let covered = self.menu_open()
             || self.tip.is_some()
-            || self.bar.open.is_some()
             || self.address.combo.open.is_some()
             || self.address.combo.completing();
         match self.sv.scrolled(&sl, &was).filter(|_| !covered) {

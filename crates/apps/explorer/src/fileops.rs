@@ -3352,7 +3352,7 @@ impl Explorer {
     /// The Undo and Redo rows from the history's head, greyed while an undo or a Rotate runs or an
     /// edit of this window's has yet to land. An open menu keeps the entry its row names.
     pub(crate) fn sync_undo(&mut self) {
-        if self.bar.open.is_some() || self.popup.is_some() {
+        if self.menu_open() {
             return;
         }
         if self.undo_edits_pending > 0 || self.rotating() {

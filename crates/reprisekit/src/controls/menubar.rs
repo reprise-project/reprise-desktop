@@ -531,6 +531,8 @@ impl Bar {
         Action::Ignored
     }
 
+    /// True when the lit rows or the open title changed.
+    #[must_use]
     pub fn motion(
         &mut self,
         x: i32,
@@ -538,25 +540,20 @@ impl Bar {
         lay: &Layout,
         text: &TextRenderer,
         m: &crate::theme::Theme,
-    ) -> Action {
+    ) -> bool {
         let moved = self.pointer.replace((x, y)).is_some_and(|p| p != (x, y));
-        let Some(open) = self.open else {
-            return Action::Ignored;
+        let (Some(open), Some(popup)) = (self.open, self.popup.as_mut()) else {
+            return false;
         };
-        if self.popup.as_ref().is_some_and(|p| p.contains(x, y)) {
-            let cx = Bar::ctx(lay, text, m);
-            let tree = &self.menus[open];
-            let popup = self.popup.as_mut().expect("checked above");
-            popup.motion(tree, x, y, &cx);
-            return Action::Redraw;
+        let over = popup.contains(x, y);
+        let lit = popup.motion(&self.menus[open], x, y, &Bar::ctx(lay, text, m));
+        match lay.hit(x, y) {
+            Some(i) if moved && !over && i != open => {
+                self.open_title(i, lay, text, m, false);
+                true
+            }
+            _ => lit,
         }
-        if moved
-            && let Some(i) = lay.hit(x, y)
-            && self.open != Some(i)
-        {
-            self.open_title(i, lay, text, m, false);
-        }
-        Action::Redraw
     }
 
     pub fn hover(&mut self, x: i32, y: i32, lay: &Layout) -> bool {
@@ -1059,7 +1056,12 @@ mod bar_tests {
         let (px0, py0) = popup.levels()[0].origin;
         assert_eq!((px0, py0), lay.popup_origin(0));
         let exit_row = popup.levels()[0].layout.rows[2];
-        b.motion(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m);
+        let (x, y) = (px0 + exit_row.x + 5, py0 + exit_row.y + 5);
+        let new_y = py0 + popup.levels()[0].layout.rows[0].y + 5;
+        for (to, lit) in [((x, y), true), ((x + 1, y), false), ((x, new_y), true)] {
+            assert_eq!(b.motion(to.0, to.1, &lay, &text, m), lit, "{to:?}");
+        }
+        assert!(b.motion(x, y, &lay, &text, m), "back on Exit");
         assert_eq!(b.hovered(), Some(2));
         assert_eq!(
             b.press(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m),
@@ -1109,18 +1111,18 @@ mod bar_tests {
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let (f, e) = (lay.frames[0], lay.frames[1]);
         b.press(f.x + 3, f.y + 3, &lay, &text, m);
-        b.motion(e.x + 3, e.y + 3, &lay, &text, m);
+        assert!(b.motion(e.x + 3, e.y + 3, &lay, &text, m));
         assert_eq!(b.open, Some(1), "a move onto a title opens it");
         b.key(key(MenuKey::Left), &lay, &text, m);
-        b.motion(e.x + 3, e.y + 3, &lay, &text, m);
+        assert!(!b.motion(e.x + 3, e.y + 3, &lay, &text, m));
         assert_eq!(b.open, Some(0), "the pointer resting on Edit");
-        b.motion(e.x + 4, e.y + 3, &lay, &text, m);
+        assert!(b.motion(e.x + 4, e.y + 3, &lay, &text, m));
         assert_eq!(b.open, Some(1), "a move within Edit");
 
         b.close();
         b.hover(e.x + 4, e.y + 3, &lay);
         b.key(letter('f', true), &lay, &text, m);
-        b.motion(e.x + 4, e.y + 3, &lay, &text, m);
+        assert!(!b.motion(e.x + 4, e.y + 3, &lay, &text, m));
         assert_eq!(b.open, Some(0), "File opened from the keyboard over a still Edit");
     }
 
@@ -1137,7 +1139,7 @@ mod bar_tests {
         let popup = b.popup.clone().unwrap();
         let (ox, oy) = popup.levels()[0].origin;
         let new_row = popup.levels()[0].layout.rows[0];
-        b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m);
+        assert!(b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m));
         let due = b.due().expect("the submenu waits out the hover delay");
         assert!(b.settle(due));
         let popup = b.popup.clone().unwrap();

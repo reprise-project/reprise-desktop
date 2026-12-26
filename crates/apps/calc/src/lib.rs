@@ -286,8 +286,8 @@ impl Calculator {
                 }
             }
             PointerInput::Motion { x, y } if self.bar.open.is_some() => {
-                self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
-                return Reply::redraw();
+                let redraw = self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
+                return Reply { redraw, ..Reply::none() };
             }
             PointerInput::Motion { x, y } => title_lit = self.bar.hover(x, y, &lay),
             PointerInput::Leave => title_lit = self.bar.leave(),

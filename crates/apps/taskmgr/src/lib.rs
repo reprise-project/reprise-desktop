@@ -1846,8 +1846,7 @@ impl TaskMgr {
     fn motion(&mut self, ev: &Event, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         let lay = pages::layout(self, ctx);
         if self.bar.open.is_some() {
-            self.bar.motion(x, y, &lay.bar, &ctx.text, &ctx.theme);
-            return Reply::redraw();
+            return redraw(self.bar.motion(x, y, &lay.bar, &ctx.text, &ctx.theme));
         }
         let title = self.bar.hover(x, y, &lay.bar) && ctx.styled();
         let hot = reprisekit::controls::tabstrip::hit(&lay.tabs, x, y);
