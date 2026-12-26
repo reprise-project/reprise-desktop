@@ -1386,6 +1386,9 @@ fn thumbnail_requests_follow_the_dialogs_view() {
     assert!(near < PICTURES / 10, "{near} entries near the view");
     let first = asked(&h).len();
     assert!(first > 0 && first <= near, "{first} asked");
+    h.thumbs.as_ref().unwrap().let_go();
+    h.take_thumbs(&mut dlg, &mut icons);
+    assert_eq!(asked(&h).len(), first, "asked again once the drive answers");
 
     let (w, ht) = dlg.client();
     let r = Rect::new(0, 0, w, ht);

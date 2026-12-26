@@ -676,7 +676,7 @@ impl WelcomeApp {
         };
         let (px, scale) = (*px, *scale);
         // Home's thumbnailers landed late: the next draw asks again for what got none.
-        let mut any = t.take_thumbnailers_landed();
+        let mut any = t.take_let_go();
         for done in t.drain().into_iter().filter(|d| d.scale == scale) {
             let icon = settings::picture_icon(&done.thumb, px, scale);
             self.picture_icons.insert(done.path, Rc::new(icon));
