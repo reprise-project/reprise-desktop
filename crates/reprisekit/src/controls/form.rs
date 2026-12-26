@@ -496,7 +496,7 @@ pub enum Drag {
         item: usize,
         thumb: ThumbDrag,
     },
-    /// A selection swept through an edit field, by item index.
+    /// A selection swept through a field, by item index.
     Edit(usize),
     /// A memo's scrollbar thumb, by item index, with the bar as the press laid it out: `motion` has
     /// no text renderer.

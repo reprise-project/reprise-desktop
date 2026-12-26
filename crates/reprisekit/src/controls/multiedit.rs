@@ -531,6 +531,7 @@ impl MultiEdit {
             surrounding: Some(Surrounding::around(line, self.caret.col, anchor)),
             secret: false,
             multiline: true,
+            edit_menu: false,
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             selected: self.has_selection(),
@@ -970,6 +971,14 @@ impl MultiEdit {
     pub fn settle_pick(&mut self) -> Option<String> {
         let picked = std::mem::take(&mut self.picked);
         (picked && self.has_selection()).then(|| self.copy_text())
+    }
+
+    /// As [`crate::textedit::TextEdit::press_for_menu`].
+    pub fn press_for_menu(&mut self, p: Pos) {
+        let (from, to) = self.selection();
+        if !self.has_selection() || !(from..=to).contains(&p) {
+            self.place(p, false);
+        }
     }
 
     /// A middle press at `p`: the caret moves there for the primary selection's text, which the

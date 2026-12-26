@@ -155,6 +155,7 @@ mod tests {
             surrounding: Some(Surrounding { text: text.into(), cursor, anchor: cursor }),
             secret: false,
             multiline: false,
+            edit_menu: false,
             can_undo: false,
             can_redo: false,
             selected: false,

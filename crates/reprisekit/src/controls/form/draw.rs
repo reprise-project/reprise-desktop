@@ -26,7 +26,7 @@ use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::State;
 use crate::text::{Align, TextRenderer};
-use crate::textedit::Caret;
+use crate::textedit::{Caret, TextSpot};
 use crate::theme::{Color, ColorScheme, Theme};
 
 use super::field::visible_from;
@@ -579,6 +579,9 @@ pub fn draw_only(
                 };
                 let caret = Caret::new(keyed && memo.enabled, form.caret);
                 multiedit::draw(c, text, &mp, &m, &memo.edit, memo.view.get(), &lay, caret, None);
+                if keyed && let Some(spot) = c.take_spot() {
+                    c.report_spot(TextSpot { edit_menu: true, ..spot });
+                }
             }
         };
         match clip {

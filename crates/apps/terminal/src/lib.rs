@@ -1219,6 +1219,7 @@ impl Terminal {
             surrounding: None,
             secret: false,
             multiline: true,
+            edit_menu: false,
             can_undo: false,
             can_redo: false,
             selected: false,
