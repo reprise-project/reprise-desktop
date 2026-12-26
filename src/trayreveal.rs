@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use reprisekit::{
-    anim::{Ease, Slide},
+    anim::{Ease, Tween},
     taskbar::{TaskbarHit, TaskbarShape},
 };
 use reprisescene::TreeId;
@@ -52,22 +52,22 @@ pub fn cells(side: bool, shape: &TaskbarShape, hidden: usize, reveal: i32) -> us
 /// An open run shuts at once when `full` is 0, drops at once to a `full` it is past, since the
 /// layout draws no more than that, and otherwise slides on to it. True while it moves on from
 /// `now`.
-fn follow(open: &mut bool, slide: &mut Slide, full: i32, now: Instant) -> bool {
+fn follow(open: &mut bool, slide: &mut Tween, full: i32, now: Instant) -> bool {
     if !*open {
         return false;
     }
     if full == 0 {
         *open = false;
-        *slide = Slide::at(0);
+        *slide = Tween::at(0.0);
         return false;
     }
-    let target = slide.x(now) - slide.offset(now);
+    let to = f64::from(full);
     if slide.x(now) >= full {
-        if target != full || !slide.settled(now) {
-            *slide = Slide::at(full);
+        if slide.target() != to || !slide.settled(now) {
+            *slide = Tween::at(to);
         }
-    } else if target != full {
-        slide.retarget(full, now);
+    } else if slide.target() != to {
+        slide.retarget(to, now, slide.ms());
     }
     !slide.settled(now)
 }
@@ -150,8 +150,8 @@ fn set(state: &mut State, tree: TreeId, open: bool) {
     };
     let open = open && full > 0;
     bar.tray_open = open;
-    let from = bar.tray_reveal.x(now);
-    bar.tray_reveal = Slide::new(from, if open { full } else { 0 }, now, ms, Ease::Out);
+    let to = if open { f64::from(full) } else { 0.0 };
+    bar.tray_reveal = Tween::new(bar.tray_reveal.value(now), to, now, ms, Ease::Out);
     state.redraw_taskbar(tree);
     state.animate(Anim::TrayReveal);
 }
@@ -165,7 +165,7 @@ pub fn collapse_all(state: &mut State) {
     for tree in trees {
         if let Some(bar) = state.bar_mut(tree) {
             bar.tray_open = false;
-            bar.tray_reveal = Slide::at(0);
+            bar.tray_reveal = Tween::at(0.0);
         }
         state.redraw_taskbar(tree);
     }
@@ -307,7 +307,7 @@ pub fn holds(bar: &Bar) -> bool {
 }
 
 /// True while the run moves, and once more at its end: `drawn` is the px it was last drawn at.
-fn step_redraws(slide: &Slide, drawn: i32, now: Instant) -> bool {
+fn step_redraws(slide: &Tween, drawn: i32, now: Instant) -> bool {
     !slide.settled(now) || drawn != slide.x(now)
 }
 
@@ -349,9 +349,9 @@ mod tests {
     }
 
     /// A run that opened to `x` over `SLIDE_MS` and has settled there.
-    fn opened(x: i32, now: Instant) -> Slide {
+    fn opened(x: i32, now: Instant) -> Tween {
         let then = now - Duration::from_millis(u64::from(SLIDE_MS));
-        Slide::new(0, x, then, SLIDE_MS, Ease::Out)
+        Tween::new(0.0, x.into(), then, SLIDE_MS, Ease::Out)
     }
 
     #[test]
@@ -375,7 +375,7 @@ mod tests {
     fn an_open_run_shuts_at_once_when_nothing_is_hidden() {
         let now = Instant::now();
         let mut open = true;
-        let mut slide = Slide::new(0, 60, now, SLIDE_MS, Ease::Out);
+        let mut slide = Tween::new(0.0, 60.0, now, SLIDE_MS, Ease::Out);
         assert!(!follow(&mut open, &mut slide, 0, now));
         assert!(!open);
         assert_eq!(slide.x(now), 0);
@@ -404,7 +404,8 @@ mod tests {
         assert!(open);
         assert_eq!(slide.x(now), 40);
         assert!(slide.settled(now));
-        let mut slide = Slide::new(0, 600, now - Duration::from_millis(50), SLIDE_MS, Ease::Out);
+        let mut slide =
+            Tween::new(0.0, 600.0, now - Duration::from_millis(50), SLIDE_MS, Ease::Out);
         assert!(slide.x(now) > 100);
         assert!(
             !follow(&mut open, &mut slide, 100, now),
@@ -461,7 +462,7 @@ mod tests {
     #[test]
     fn a_step_redraws_a_moving_run_and_a_settled_one_once_more() {
         let now = Instant::now();
-        let moving = Slide::new(0, 60, now, SLIDE_MS, Ease::Out);
+        let moving = Tween::new(0.0, 60.0, now, SLIDE_MS, Ease::Out);
         assert!(step_redraws(&moving, 0, now), "a moving run");
         let settled = opened(60, now);
         assert!(step_redraws(&settled, 40, now), "settled since its last draw");
@@ -501,7 +502,7 @@ mod tests {
     fn a_shut_run_ignores_the_hidden_items() {
         let now = Instant::now();
         let mut open = false;
-        let mut slide = Slide::at(0);
+        let mut slide = Tween::at(0.0);
         assert!(!follow(&mut open, &mut slide, 60, now));
         assert!(!open);
         assert_eq!(slide.x(now), 0);

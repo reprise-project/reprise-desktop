@@ -80,53 +80,6 @@ impl Ease {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Slide {
-    from: i32,
-    to: i32,
-    since: Option<Instant>,
-    ms: u32,
-    ease: Ease,
-}
-
-impl Slide {
-    pub fn new(from: i32, to: i32, now: Instant, ms: u32, ease: Ease) -> Slide {
-        Slide { from, to, since: Some(now), ms, ease }
-    }
-
-    pub fn at(x: i32) -> Slide {
-        Slide { from: x, to: x, ..Slide::default() }
-    }
-
-    pub fn x(&self, now: Instant) -> i32 {
-        let t = self.ease.apply(self.linear(now));
-        (self.from as f32 + (self.to - self.from) as f32 * t).round() as i32
-    }
-
-    pub fn offset(&self, now: Instant) -> i32 {
-        self.x(now) - self.to
-    }
-
-    pub fn settled(&self, now: Instant) -> bool {
-        self.linear(now) >= 1.0
-    }
-
-    pub fn retarget(&mut self, to: i32, now: Instant) {
-        self.from = self.x(now);
-        self.to = to;
-        self.since = Some(now);
-    }
-
-    fn linear(&self, now: Instant) -> f32 {
-        let Some(since) = self.since else { return 1.0 };
-        if self.ms == 0 {
-            return 1.0;
-        }
-        let t = now.saturating_duration_since(since).as_secs_f32() * 1000.0 / self.ms as f32;
-        t.min(1.0)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tween {
     from: f64,
     to: f64,
@@ -152,8 +105,22 @@ impl Tween {
         self.from + (self.to - self.from) * f64::from(self.ease.apply(t as f32))
     }
 
+    /// To the whole pixel.
+    pub fn x(&self, now: Instant) -> i32 {
+        self.value(now).round() as i32
+    }
+
+    /// From its target, to the whole pixel.
+    pub fn offset(&self, now: Instant) -> i32 {
+        self.x(now) - self.to.round() as i32
+    }
+
     pub fn target(&self) -> f64 {
         self.to
+    }
+
+    pub fn ms(&self) -> u32 {
+        self.ms
     }
 
     pub fn settled(&self, now: Instant) -> bool {
@@ -573,42 +540,15 @@ mod tests {
     }
 
     #[test]
-    fn an_eased_out_slide_starts_fast_and_lands_on_its_target() {
+    fn a_tween_eased_in_and_out_is_half_way_at_half_time() {
         let t0 = Instant::now();
-        let s = Slide::new(0, 100, t0, 100, Ease::Out);
-        assert_eq!(s.x(t0), 0);
-        assert_eq!(s.offset(t0), -100, "drawn 100 px before its target");
-        assert!(!s.settled(t0));
-        assert_eq!(s.x(at(t0, 50)), 75, "half the time, three quarters of the way");
-        assert_eq!(s.x(at(t0, 100)), 100);
-        assert_eq!(s.offset(at(t0, 100)), 0);
-        assert!(s.settled(at(t0, 100)));
-        assert_eq!(s.x(at(t0, 5000)), 100);
-        let still = Slide::at(40);
-        assert_eq!((still.x(t0), still.offset(t0), still.settled(t0)), (40, 0, true));
-    }
-
-    #[test]
-    fn a_slide_eased_in_and_out_is_half_way_at_half_time() {
-        let t0 = Instant::now();
-        let s = Slide::new(200, 100, t0, 200, Ease::InOut);
-        assert_eq!(s.x(t0), 200);
+        let s = Tween::new(200.0, 100.0, t0, 200, Ease::InOut);
+        assert_eq!((s.x(t0), s.offset(t0)), (200, 100), "drawn 100 px past its target");
         assert_eq!(s.x(at(t0, 20)), 197, "slow start: 2.8% of the way after 10%");
         assert_eq!(s.x(at(t0, 100)), 150);
         assert_eq!(s.x(at(t0, 180)), 103, "slow end");
-        assert_eq!(s.x(at(t0, 200)), 100);
+        assert_eq!((s.x(at(t0, 200)), s.offset(at(t0, 200))), (100, 0));
         assert!(s.settled(at(t0, 200)));
-    }
-
-    #[test]
-    fn a_retargeted_slide_runs_again_from_where_it_is_drawn() {
-        let t0 = Instant::now();
-        let mut s = Slide::new(0, 100, t0, 100, Ease::Out);
-        s.retarget(-50, at(t0, 50));
-        assert_eq!(s.x(at(t0, 50)), 75, "no jump on retarget");
-        assert_eq!(s.offset(at(t0, 50)), 125);
-        assert!(!s.settled(at(t0, 149)));
-        assert_eq!(s.x(at(t0, 150)), -50, "a whole run from the retarget");
     }
 
     #[test]
