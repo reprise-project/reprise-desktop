@@ -535,19 +535,19 @@ impl NetApp {
     /// No is the default.
     fn ask_forget(&mut self, device: String, ssid: nm::Ssid) -> Reply {
         let Some(row) =
-            (self.chooser.as_ref()).and_then(|c| c.rows.iter().find(|r| r.ssid == ssid))
+            (self.chooser.as_ref()).and_then(|c| c.rows.iter().find(|r| r.ap.ssid == ssid))
         else {
             return Reply::redraw_all();
         };
-        let name = match row.profiles.as_slice() {
+        let name = match row.ap.profiles.as_slice() {
             [one] => rules::network_name(&ssid.to_string(), &one.id),
             _ => ssid.to_string(),
         };
-        let shared = if row.profiles.iter().any(|p| p.shared) { "yes" } else { "no" };
+        let shared = if row.ap.profiles.iter().any(|p| p.shared) { "yes" } else { "no" };
         let text = tr!(
             "chooser-forget-ask",
             name = name.as_str(),
-            profiles = row.profiles.len().max(1),
+            profiles = row.ap.profiles.len().max(1),
             shared = shared
         );
         let b = MsgBox::warn(
@@ -1440,7 +1440,7 @@ impl NetApp {
             chooser::Outcome::Forget(ssid) => self.ask_forget(device, ssid),
             chooser::Outcome::Properties(ssid) => {
                 let c = self.chooser.as_ref();
-                let row = c.and_then(|c| c.rows.iter().find(|r| r.ssid == ssid));
+                let row = c.and_then(|c| c.rows.iter().find(|r| r.ap.ssid == ssid));
                 self.props = row.and_then(|row| wifiprops::WifiProps::new(&device, row));
                 Reply::redraw_all()
             }
@@ -2939,22 +2939,22 @@ mod tests {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let row = chooser::NetRow {
-            ap: "/ap/1".into(),
-            ssid: "Home".into(),
-            strength: 70,
-            security: nm::Security::Psk,
-            known: true,
-            keyless: false,
-            manual: false,
-            profiles: vec![nm::SavedProfile {
-                id: "Home".into(),
-                autoconnect: true,
-                key_mgmt: "wpa-psk".into(),
-                remembered: true,
-                mine: true,
-                ..nm::SavedProfile::default()
-            }],
-            active: false,
+            ap: nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "Home".into(),
+                strength: 70,
+                security: nm::Security::Psk,
+                known: true,
+                profiles: vec![nm::SavedProfile {
+                    id: "Home".into(),
+                    autoconnect: true,
+                    key_mgmt: "wpa-psk".into(),
+                    remembered: true,
+                    mine: true,
+                    ..nm::SavedProfile::default()
+                }],
+                ..nm::AccessPoint::default()
+            },
             tag: String::new(),
         };
         let mut app =
@@ -3126,8 +3126,8 @@ mod tests {
         app.event(win, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_err(), "Enter answers No");
         let row = &mut app.chooser.as_mut().unwrap().rows[0];
-        row.profiles[0].shared = true;
-        row.profiles.push(nm::SavedProfile::default());
+        row.ap.profiles[0].shared = true;
+        row.ap.profiles.push(nm::SavedProfile::default());
         app.chooser_outcome(forget());
         let (text, win) = shown(&app).unwrap();
         assert_eq!(
@@ -3582,8 +3582,8 @@ mod tests {
         app.open_chooser("/dev/1");
         scanned(&mut app, left(&[("/ap/2", "Cafe")]));
         let rows = &app.chooser.as_ref().unwrap().rows;
-        let kept = rows.iter().find(|r| r.ssid == "Lab".into()).unwrap();
-        assert_eq!(kept.ap, "/");
+        let kept = rows.iter().find(|r| r.ap.ssid == "Lab".into()).unwrap();
+        assert_eq!(kept.ap.path, "/");
         app.chooser_outcome(needs_key("/", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "hunter22");
         scanned(&mut app, left(&[("/ap/2", "Cafe")]));
@@ -3962,15 +3962,15 @@ mod tests {
             ..nm::SavedProfile::default()
         };
         let row = chooser::NetRow {
-            ap: "/ap/1".into(),
-            ssid: "Lab".into(),
-            strength: 70,
-            security: nm::Security::Psk,
-            known: true,
-            keyless: false,
-            manual: false,
-            profiles: vec![saved],
-            active: false,
+            ap: nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "Lab".into(),
+                strength: 70,
+                security: nm::Security::Psk,
+                known: true,
+                profiles: vec![saved],
+                ..nm::AccessPoint::default()
+            },
             tag: String::new(),
         };
         app.props = wifiprops::WifiProps::new("/dev/1", &row);
