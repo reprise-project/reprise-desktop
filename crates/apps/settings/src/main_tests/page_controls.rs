@@ -1380,6 +1380,24 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
         [("foot".to_string(), None)],
         "OK on an unedited rule removed meanwhile does not bring it back"
     );
+
+    let foot = "[[window_rules]]\napp_id = \"foot\"\n";
+    for (now, says) in [
+        (format!("{foot}title = \"x\"\n"), true),
+        (String::new(), true),
+        (format!("{foot}sticky = true\n"), false),
+    ] {
+        std::fs::write(&path, foot).unwrap();
+        a.config_changed();
+        open_on(&mut a, 0, true);
+        std::fs::write(&path, &now).unwrap();
+        assert!(a.config_changed());
+        ok(&mut a);
+        let said = a.error.shown().map(|b| b.fields.text.clone());
+        a.error.close();
+        assert_eq!(said.is_some_and(|s| s.contains("both changes are to the same rule")), says);
+        assert_eq!(a.want.window_rules, a.loaded.window_rules, "the page shows {now:?}");
+    }
 }
 
 #[test]
