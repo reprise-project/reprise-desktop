@@ -69,7 +69,7 @@ pub fn setup(state: &mut State) {
     let added = state.handle.insert_source(source, move |_, _, state| {
         let changed = drain(&mut ino);
         if changed.zone {
-            zone_changed(state);
+            state.clock_moved();
         }
         if changed.accounts {
             state.read_user_name();
@@ -79,14 +79,6 @@ pub fn setup(state: &mut State) {
     if let Err(e) = added {
         log::warn!("/etc watch: {}", e.error);
     }
-}
-
-pub(crate) fn zone_changed(state: &mut State) {
-    reprisefs::locale::refresh_zone();
-    state.redraw_taskbars();
-    state.widgets_clock_moved();
-    crate::nightlight::update(state);
-    crate::darkmode::clock_moved(state);
 }
 
 #[cfg(test)]
