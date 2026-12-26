@@ -729,7 +729,9 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
             ex.removing.is_some()
         });
         let error = std::io::ErrorKind::TimedOut.into();
-        ex.removing.as_mut().expect("the job").job = RemoveJob::replaying(vec![
+        let r = ex.removing.as_mut().expect("the job");
+        let shown = (r.progress.kind, r.progress.from.clone(), r.progress.to.clone());
+        r.job = RemoveJob::replaying(vec![
             RemoveEvent::Failed { index: 0, error },
             RemoveEvent::Finished,
             RemoveEvent::Done { index: 0, removed },
@@ -737,6 +739,7 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
         ex.finish_puts(ctx);
         assert!(ex.dialog().is_some(), "the give-up is told");
         ex.take_up();
+        shown
     };
     let home = OwnBin::new();
     let dir = home.folder();
@@ -749,7 +752,9 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
     ex.run(Command::Undo, &mut ctx);
     let mut reversed = Reversed::default();
     reversed.inverses.push(renamed(&b, &a));
-    made_late(&mut ex, Removed::Undone(reversed), &mut ctx);
+    let shown = made_late(&mut ex, Removed::Undone(reversed), &mut ctx);
+    let here = ex.title_of(&ex.place);
+    assert_eq!(shown, (reprisekit::controls::copyprogress::Kind::Rename, here.clone(), here));
     assert_eq!((ex.undo, ex.redo), (None, Some(Label::Rename)), "the undo went through");
 
     std::fs::write(&b, "b").expect("write");
