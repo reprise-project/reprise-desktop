@@ -474,8 +474,8 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
     let (hand_over, log_on) = (message(actions[0]), message(actions[1]));
     assert!(hand_over.contains("files") && !hand_over.contains("log on"));
     assert!(log_on.contains("log on") && !log_on.contains("files"));
-    assert!(log_on.contains("$(command_line)"), "names the account, on or off");
     for a in actions {
+        assert!(message(a).contains("$(command_line)"), "names what it is for: {a}");
         assert_eq!(a.matches(">auth_admin<").count(), 3, "asks each time: {a}");
     }
 }

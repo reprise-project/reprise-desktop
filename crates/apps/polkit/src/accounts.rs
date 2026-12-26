@@ -80,9 +80,18 @@ fn message_in(
             home = printable(&home.to_string_lossy(), HOME_MAX),
             to = named(&to)
         ),
-        (HAND_OVER_ACTION, Some(Task::HandOver(Order { uid, login: Some(login), .. }))) => {
-            crate::tr!("polkit-hand-over", account = login, uid = uid)
-        }
+        (HAND_OVER_ACTION, Some(Task::HandOver(Order { uid, login, home, .. }))) => crate::tr!(
+            "polkit-hand-over",
+            known = match (&login, &home) {
+                (Some(_), Some(_)) => "account-home",
+                (Some(_), None) => "account",
+                (None, Some(_)) => "home",
+                (None, None) => "none",
+            },
+            account = login.unwrap_or_default(),
+            uid = uid,
+            home = home.map_or_else(String::new, |h| printable(&h.to_string_lossy(), HOME_MAX))
+        ),
         (ADD_ACTION, Some(Task::Add(Add { login, admin, full_name, .. }))) => crate::tr!(
             "polkit-add",
             account = login,
@@ -161,8 +170,28 @@ mod tests {
             (
                 HAND_OVER_ACTION,
                 &["--hand-over", "1001", "1001", "/srv/mia", "mia"],
+                "Make root the owner of /srv/mia and the other files the deleted account mia (user \
+                 ID 1001) left on this computer, remove its scheduled jobs and fingerprints, and \
+                 end its background programs?",
+            ),
+            (
+                HAND_OVER_ACTION,
+                &["--hand-over", "1001", "-", "-", "mia"],
                 "Make root the owner of the files the deleted account mia (user ID 1001) left on \
-                 this computer, remove its scheduled jobs and fingerprints, and end its background programs?",
+                 this computer, remove its scheduled jobs and fingerprints, and end its \
+                 background programs?",
+            ),
+            (
+                HAND_OVER_ACTION,
+                &["--hand-over", "1001", "-", "/srv/a\u{202e}b", "-"],
+                "Make root the owner of /srv/a?b and the other files the deleted account with \
+                 user ID 1001 left on this computer, and remove its scheduled jobs?",
+            ),
+            (
+                HAND_OVER_ACTION,
+                &["--hand-over", "1001", "-", "-", "-"],
+                "Make root the owner of the files the deleted account with user ID 1001 left on \
+                 this computer, and remove its scheduled jobs?",
             ),
         ] {
             assert_eq!(shown_for(action, &[&[PATH], args].concat(), 0), text, "{args:?}");
@@ -192,7 +221,6 @@ mod tests {
             (LOG_ON_ACTION, &["/tmp/helper", on[1], "mia", "on"], 0),
             (LOG_ON_ACTION, &[PATH, on[1], "mia\nleo", "on"], 0),
             (LOG_ON_ACTION, &[PATH, on[1], "mia", "on", "wheel"], 0),
-            (HAND_OVER_ACTION, &[PATH, hand[1], "1001", "-", "-", "-"], 0),
         ] {
             let shown = shown_for(action, args, euid);
             assert_eq!(shown, "Polkit's?own.", "{action} {args:?} as {euid}");
