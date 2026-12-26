@@ -241,6 +241,7 @@ pub(crate) fn spawn_then(
     if let Some(app) = scope {
         reprisefs::scope::hold(&mut c, app)?;
     }
+    reprisebus::coredump::restore_in(&mut c);
     let mut child = c.spawn()?;
     std::thread::spawn(move || {
         then(child.id());

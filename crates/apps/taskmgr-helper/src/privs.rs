@@ -185,7 +185,7 @@ pub fn drop_all_but(kept: u64) -> io::Result<()> {
 pub fn lock_down() -> io::Result<()> {
     // SAFETY: closes descriptors this process owns; nothing holds one above 2 past this point.
     check(unsafe { libc::close_range(3, libc::c_uint::MAX, 0) }.into())?;
-    prctl(libc::PR_SET_DUMPABLE, 0, 0)?;
+    repriseconfine::no_dumps();
     repriseconfine::no_new_privs()
 }
 

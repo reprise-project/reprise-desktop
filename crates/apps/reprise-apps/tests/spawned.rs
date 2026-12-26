@@ -38,3 +38,37 @@ fn spawned_document_viewers_renderer_confines_itself_in_the_binary_of_every_prog
     let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
     assert_eq!((side(16), side(20)), (128, 64), "the size its PNG header names");
 }
+
+#[test]
+fn spawned_programs_that_ask_for_passwords_leave_no_core_dump() {
+    let dir = std::env::temp_dir().join(format!("reprise-apps-dumps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for program in ["reprise-netagent", "reprise-polkit", "reprise-accounts"] {
+        let compositor = dir.join(program);
+        let listener = std::os::unix::net::UnixListener::bind(&compositor).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut child = Command::new(bin_path())
+            .arg0(program)
+            .env("WAYLAND_DISPLAY", &compositor)
+            .env_remove("WAYLAND_SOCKET")
+            .envs(["HOME", "XDG_RUNTIME_DIR"].map(|var| (var, &dir)))
+            .envs(["SESSION", "SYSTEM"].map(|b| (format!("DBUS_{b}_BUS_ADDRESS"), "unix:path=/")))
+            .spawn()
+            .unwrap();
+        // It then waits for an answer that never comes, before it shows a box.
+        let _asked = loop {
+            if let Ok(asked) = listener.accept() {
+                break asked;
+            }
+            let ended = child.try_wait().unwrap();
+            assert!(ended.is_none(), "{program} asked no compositor: {ended:?}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let limits = std::fs::read_to_string(format!("/proc/{}/limits", child.id())).unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let core = limits.lines().find_map(|l| l.strip_prefix("Max core file size")).unwrap();
+        assert_eq!(core.split_whitespace().next(), Some("1"), "{program}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -101,7 +101,9 @@ Reprise cannot place a program that has exited, one in a pid namespace of its ow
 
 `[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked with `x-kde-passwordManagerHint` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits, unless the mark's value is `public`: an empty or unknown value counts as secret. Nothing is recorded while locked.
 
-No program can read the history directly. Compositor memory is not locked against swap or core dumps.
+No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, Explorer, Document Viewer and Network Connections.
+
+A crash leaves no core dump, and so no backtrace in `coredumpctl`, of the password check behind the lock screen and Remote Desktop, `reprise-polkit`, `reprise-netagent`, User Accounts, `reprise-login` and `reprise-login-rdp`. Accepted: a `core` line in `limits.conf` can bring the dump back.
 
 ## The lock screen
 

@@ -180,6 +180,24 @@ fn a_spawned_program_is_handed_over_unreaped_as_this_process_s_child() {
 }
 
 #[test]
+fn a_program_started_beside_a_password_leaves_core_dumps_as_before() {
+    // The limit is the whole process's.
+    if !reprisebus::testsession::alone(|_| ()) {
+        return;
+    }
+    let limits = |of: &str| std::fs::read_to_string(format!("/proc/{of}/limits")).unwrap();
+    let before = limits("self");
+    reprisebus::coredump::off();
+    assert_ne!(limits("self"), before);
+    let (tx, rx) = std::sync::mpsc::channel();
+    spawn_then(&["true".into()], None, None, &Default::default(), move |pid| {
+        tx.send(limits(&pid.to_string())).unwrap();
+    })
+    .unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), before);
+}
+
+#[test]
 fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
     let t = tempfile::tempdir().unwrap();
     let game = t.path().join("game");

@@ -519,6 +519,7 @@ impl repriseapp::Extended for PolkitApp {
 pub fn main(_args: Vec<std::ffi::OsString>) {
     repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    reprisebus::coredump::off();
     repriseapp::run(Box::new(PolkitApp::default())).unwrap_or_else(|e| e.exit());
 }
 

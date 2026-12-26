@@ -61,10 +61,7 @@ pub fn confine(limits: &Limits, filter: &[libc::sock_filter]) -> io::Result<Land
     if unsafe { libc::close_range(3, libc::c_uint::MAX, 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: PR_SET_DUMPABLE takes no pointers.
-    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    crate::no_dumps();
     limit("RLIMIT_AS", libc::RLIMIT_AS, limits.address_space, limits.address_space)?;
     limit(
         "RLIMIT_CPU",

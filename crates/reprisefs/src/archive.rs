@@ -239,7 +239,8 @@ pub(crate) fn limit(cmd: &mut std::process::Command, cpu_secs: u64, file_bytes: 
             };
             limit(libc::RLIMIT_CPU, cpu_secs)?;
             limit(libc::RLIMIT_AS, CHILD_MEMORY)?;
-            limit(libc::RLIMIT_CORE, 0)?;
+            // At 0 the crash handler still runs. A hard limit of 0 allows no 1.
+            limit(libc::RLIMIT_CORE, 1).or_else(|_| limit(libc::RLIMIT_CORE, 0))?;
             if let Some(n) = file_bytes {
                 limit(libc::RLIMIT_FSIZE, n)?;
             }
@@ -3313,6 +3314,26 @@ pub(crate) mod tests {
         );
         drop(inner);
         assert_eq!(l.entries(&t.path().join("gone.zip")).unwrap_err(), tr!("archive-missing"));
+    }
+
+    #[test]
+    fn a_child_that_crashes_leaves_no_core_dump_and_starts_where_dumps_are_forbidden() {
+        // The second part lowers the whole process's hard limit.
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let core = || {
+            let mut cat = Command::new("cat");
+            limit(cat.arg("/proc/self/limits"), 60, None);
+            let said = String::from_utf8(cat.output().unwrap().stdout).unwrap();
+            let line = said.lines().find_map(|l| l.strip_prefix("Max core file size")).unwrap();
+            line.split_whitespace().next().unwrap().to_owned()
+        };
+        assert_eq!(core(), "1");
+        let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: setrlimit reads the struct it is given and nothing else.
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) }, 0);
+        assert_eq!(core(), "0");
     }
 
     #[test]

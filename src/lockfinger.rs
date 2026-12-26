@@ -289,6 +289,8 @@ impl PasswordFor {
 
 /// In the child: answers come from stdin, prompts and the verdict go out as lines on stdout.
 pub fn password_main(user: &str, purpose: PasswordFor) -> i32 {
+    // The limit, as pam_unix hands the password on to a program of its own.
+    reprisebus::coredump::off();
     log::set_max_level(log::LevelFilter::Warn);
     // SAFETY: no other thread exists yet; the sigset is a zeroed local. `main` blocked SIGINT,
     // which here ends the conversation at once.
@@ -437,6 +439,24 @@ fn authenticate(user: &str, out: impl Write) -> c_int {
 pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::until;
+
+    #[test]
+    fn a_password_child_that_crashes_leaves_no_dump() {
+        // The limit is the whole process's.
+        let no_input = |c: &mut Command| {
+            c.stdin(Stdio::null());
+        };
+        if !reprisebus::testsession::alone(no_input) {
+            return;
+        }
+        let said = std::io::stdout().as_fd().try_clone_to_owned().unwrap();
+        assert_eq!(password_main("someone", PasswordFor::Unlock), 0);
+        // SAFETY: both fds are open; password_main left /dev/null on fd 1.
+        assert_eq!(unsafe { libc::dup2(said.as_raw_fd(), libc::STDOUT_FILENO) }, 1);
+        let limits = std::fs::read_to_string("/proc/self/limits").unwrap();
+        let core = limits.lines().find_map(|l| l.strip_prefix("Max core file size")).unwrap();
+        assert_eq!(core.split_whitespace().next(), Some("1"));
+    }
 
     #[test]
     fn only_the_known_line_kinds_parse() {

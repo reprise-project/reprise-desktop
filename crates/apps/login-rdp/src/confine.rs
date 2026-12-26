@@ -11,6 +11,7 @@ const LANDLOCK_NET_ABI: i64 = 4;
 /// Confines the calling thread and every thread it starts later, so it runs before the runtime
 /// starts any. False when the kernel has no Landlock rules against TCP connects and binds.
 pub fn confine() -> io::Result<bool> {
+    repriseconfine::no_dumps();
     repriseconfine::no_new_privs()?;
     repriseconfine::seccomp::install(&filter())?;
     refuse_tcp_connects()
@@ -175,6 +176,8 @@ mod tests {
         });
         let _client = TcpStream::connect(served_addr).unwrap();
         let landlock = front.join().unwrap();
+        // SAFETY: PR_GET_DUMPABLE takes no pointers.
+        assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE) }, 0, "a crash leaves no dump");
         daemon.set_nonblocking(true).unwrap();
         daemon.accept().expect("the link reached reprise-login");
         elsewhere.set_nonblocking(true).unwrap();
