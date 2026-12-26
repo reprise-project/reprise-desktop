@@ -30,14 +30,13 @@ pub fn mime<S: AsRef<str>>(offered: &[S]) -> Option<&str> {
         .or_else(|| (WRITTEN.iter()).find_map(|w| types.clone().find(|m| m == w)))
 }
 
-/// What a drop of `bytes`, read as `mime` beside the link `items`, brings: the picture under the
-/// name the browser or the link's address gives it. None when they are no whole picture, or the
-/// link names a local file, which is the drop itself: the browser may have written the picture anew.
+/// The picture under the name the browser or the link's address gives it. None when the link in
+/// `items` names a local file, which is the drop: the browser may have written its picture anew.
 pub fn dropped(mime: &str, bytes: Arc<[u8]>, items: &[Dropped]) -> Option<Dropped> {
     if !dropdata::web_only(items) {
         return None;
     }
-    let ext = whole(&bytes)?;
+    let ext = kind(&bytes)?;
     let link = items.iter().find_map(|d| match d {
         Dropped::Url { url, title } => Some((url.as_str(), title.as_deref())),
         _ => None,
@@ -98,86 +97,16 @@ fn address_name(url: &str) -> Option<String> {
     split_extension(&name).1.is_some().then_some(name)
 }
 
-/// The extension of the picture in `bytes`, None when they are none, or its end is missing: the
-/// browser went in the middle.
-fn whole(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return png_ends(bytes).then_some("png");
-    }
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return jpeg_ends(bytes).then_some("jpg");
-    }
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        return (bytes.iter().rfind(|&&b| b != 0) == Some(&0x3B)).then_some("gif");
-    }
-    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        let size = u32::from_le_bytes(bytes[4..8].try_into().ok()?);
-        return (size as usize <= bytes.len() - 8).then_some("webp");
-    }
-    if bytes.get(4..8) == Some(b"ftyp") && matches!(bytes.get(8..12), Some(b"avif" | b"avis")) {
-        return boxes_end(bytes).then_some("avif");
-    }
-    None
-}
-
-fn big_u32(bytes: &[u8], at: usize) -> Option<usize> {
-    let word = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_be_bytes(word.try_into().ok()?) as usize)
-}
-
-/// Whether PNG `bytes` hold every chunk up to and with the last, `IEND`.
-fn png_ends(bytes: &[u8]) -> bool {
-    let mut at = 8;
-    while let Some(len) = big_u32(bytes, at) {
-        let end = at + 12 + len;
-        if end > bytes.len() {
-            return false;
-        }
-        if &bytes[at + 4..at + 8] == b"IEND" {
-            return true;
-        }
-        at = end;
-    }
-    false
-}
-
-/// Whether JPEG `bytes` hold their end marker behind the first scan. One before it is a
-/// thumbnail's; a scan's own data never spells one.
-fn jpeg_ends(bytes: &[u8]) -> bool {
-    let mut at = 2;
-    loop {
-        let Some(&[0xFF, marker, high, low]) = bytes.get(at..at + 4) else {
-            return false;
-        };
-        if marker == 0xFF {
-            at += 1;
-            continue;
-        }
-        at += 2 + usize::from(u16::from_be_bytes([high, low]));
-        if marker == 0xDA {
-            break;
-        }
-    }
-    (bytes.get(at..)).is_some_and(|scan| scan.array_windows().any(|w| *w == [0xFF, 0xD9]))
-}
-
-/// Whether every box of `bytes` ends inside them; one of size 0 runs to the end.
-fn boxes_end(bytes: &[u8]) -> bool {
-    let mut at = 0;
-    while at < bytes.len() {
-        let size = match big_u32(bytes, at) {
-            Some(0) => return true,
-            Some(1) => big_u32(bytes, at + 8)
-                .filter(|&high| high == 0)
-                .and_then(|_| big_u32(bytes, at + 12)),
-            size => size,
-        };
-        match size {
-            Some(size) if size >= 8 && size <= bytes.len() - at => at += size,
-            _ => return false,
-        }
-    }
-    true
+/// The extension of the picture that the first bytes say `bytes` are.
+fn kind(bytes: &[u8]) -> Option<&'static str> {
+    Some(match bytes {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', ..] => "png",
+        [0xFF, 0xD8, 0xFF, ..] => "jpg",
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => "gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', b'f' | b's', ..] => "avif",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -231,6 +160,8 @@ mod tests {
         assert_eq!(name(&named("cat.jpg"), &[], &png()), "cat.png");
         assert_eq!(name(&named("cat.JPEG"), &[], &jpeg()), "cat.JPEG");
         assert_eq!(name(&named("run.desktop"), &[], GIF), "run.desktop.gif");
+        assert_eq!(name(&named("cat.png"), &[], WEBP), "cat.webp");
+        assert_eq!(name(&named("cat.png"), &[], AVIF), "cat.avif");
         for bytes in [
             &b"#!/bin/sh\nrm -r ~\n"[..],
             b"[Desktop Entry]\nExec=x\n",
@@ -280,23 +211,6 @@ mod tests {
     fn a_link_to_a_local_file_stays_the_file() {
         let file = Dropped::File("/home/u/cat.gif".into());
         assert_eq!(dropped("image/png", png().into(), &[file]), None);
-    }
-
-    #[test]
-    fn a_picture_cut_short_is_none() {
-        let files = [
-            (png(), "png"),
-            (jpeg(), "jpg"),
-            (GIF.to_vec(), "gif"),
-            (WEBP.to_vec(), "webp"),
-            (AVIF.to_vec(), "avif"),
-        ];
-        for (file, ext) in files {
-            assert_eq!(whole(&file), Some(ext));
-            for cut in [1, file.len() / 2] {
-                assert_eq!(whole(&file[..file.len() - cut]), None, "{ext} less {cut}");
-            }
-        }
     }
 
     #[test]
