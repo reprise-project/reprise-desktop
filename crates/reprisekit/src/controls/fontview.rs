@@ -18,7 +18,8 @@ pub const VERSION: &str = "version";
 pub const COPYRIGHT: &str = "copyright";
 pub const NOTE: &str = "note";
 
-pub const CLIENT: (i32, i32) = (600, 512);
+/// Holds the sample of a face whose lines are 1.4 times its size high, under a [`NOTE`].
+pub const CLIENT: (i32, i32) = (600, 570);
 
 const MARGIN: i32 = 11;
 const INSTALL_W: i32 = 112;
