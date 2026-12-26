@@ -14,7 +14,8 @@ use crate::helper::Prompt;
 
 type Users = BTreeMap<String, Prompt>;
 
-static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("polkit-first"));
+/// Reads and writes in turn, so the file ends on the newest memory.
+static FILE: LazyLock<Worker> = LazyLock::new(|| Worker::new("polkit-first"));
 
 pub fn path() -> PathBuf {
     repriseconf::statefile::path("polkit")
@@ -28,12 +29,11 @@ pub struct FirstPrompts {
     /// The read that missed its [`WAIT`]. A write before it lands would drop the users the file
     /// holds.
     unread: Option<Arc<Mutex<Option<Users>>>>,
-    writing: Option<std::thread::JoinHandle<()>>,
 }
 
 impl FirstPrompts {
     pub fn load(path: PathBuf) -> FirstPrompts {
-        FirstPrompts::load_on(path, &READS)
+        FirstPrompts::load_on(path, &FILE)
     }
 
     fn load_on(path: PathBuf, reads: &Worker) -> FirstPrompts {
@@ -49,7 +49,7 @@ impl FirstPrompts {
                 (Users::new(), Some(slot))
             }
         };
-        FirstPrompts { path: Some(path), users, unread, writing: None }
+        FirstPrompts { path: Some(path), users, unread }
     }
 
     /// The prompt a box for `user` opens on.
@@ -82,28 +82,18 @@ impl FirstPrompts {
             return;
         };
         let text = toml::to_string(&self.users).expect("strings, numbers and lists");
-        let previous = self.writing.take();
-        // Off the UI thread: the write syncs the file and its directory. Each write waits for
-        // the one before, so the file ends on the newest memory.
-        self.writing = std::thread::Builder::new()
-            .name("polkit-first".into())
-            .spawn(move || {
-                if let Some(previous) = previous {
-                    let _ = previous.join();
-                }
-                if let Err(e) = reprisefs::ops::write_private(&path, text.as_bytes()) {
-                    log::warn!("{}: could not remember the prompt: {e}", path.display());
-                }
-            })
-            .ok();
+        // Off the UI thread: the write syncs the file and its directory.
+        drop(FILE.send(move || {
+            if let Err(e) = reprisefs::ops::write_private(&path, text.as_bytes()) {
+                log::warn!("{}: could not remember the prompt: {e}", path.display());
+            }
+        }));
     }
 
     /// Block until the last write is done.
     #[cfg(test)]
-    pub fn wait(&mut self) {
-        if let Some(writing) = self.writing.take() {
-            let _ = writing.join();
-        }
+    pub fn wait(&self) {
+        FILE.send(|| ()).wait(std::time::Duration::from_secs(60)).unwrap();
     }
 }
 
