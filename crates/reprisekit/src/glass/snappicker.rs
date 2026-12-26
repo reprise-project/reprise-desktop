@@ -47,6 +47,12 @@ pub fn draw(
     hot: Option<Zone>,
 ) {
     let s = layout.scale.max(1);
+    let cs = &style.colors;
+    // White washes do not show on a light scheme's face.
+    let (tile, rim, taken) = match style.high_contrast {
+        true => ((cs.button_face, 255), (cs.button_text, 255), (cs.gray_text, 255)),
+        false => (TILE, RIM, FILLED),
+    };
     let whole = Rect::new(0, 0, layout.width, layout.height);
     style.draw(canvas, whole, Part::SnapFrame, State::Normal, s);
     // Small tiles, as in Settings' preview, round by at most a quarter of the shorter side.
@@ -67,13 +73,16 @@ pub fn draw(
             let filled = layout.filled[l][z];
             if hot == Some((l, z)) {
                 rounded_fill(canvas, *r, radius(*r), hilight);
+                if style.high_contrast {
+                    faded(canvas, *r, rim, true);
+                }
                 continue;
             }
-            faded(canvas, *r, if filled { FILLED } else { TILE }, false);
+            faded(canvas, *r, if filled { taken } else { tile }, false);
             if filled && lit_cell {
                 rounded_border(canvas, *r, radius(*r), hilight, s);
             } else {
-                faded(canvas, *r, RIM, true);
+                faded(canvas, *r, rim, true);
             }
             if let Some((_, icon)) = icons.iter().find(|(k, _)| *k == (l, z)) {
                 let (w, h) = (icon.width as i32, icon.height as i32);
