@@ -52,9 +52,6 @@ unreadable = The folder cannot be read.
 ## Browse...'s folder dialog
 title-browse = Browse for Folder
 
-## Message boxes
-no-recycle-bin = there is no Recycle Bin
-
 ## Clean Up
 cleanup-title = Clean Up
 cleanup-intro = Clean Up removes files you can do without. Pick what to remove.

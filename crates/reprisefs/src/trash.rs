@@ -73,11 +73,12 @@ pub fn trash(path: &Path) -> io::Result<Trashed> {
     Trashing::begin().trash(path, None)
 }
 
-/// A Delete of several files into the session's trashes, which makes their room once, when it is
-/// dropped.
+/// A Delete of files into the session's trashes. Dropped, it is one step of the undo history and
+/// makes their room.
 pub struct Trashing {
     bins: Option<Bins>,
     filled: Option<Filled>,
+    trashed: Vec<Undoable>,
 }
 
 impl Trashing {
@@ -86,8 +87,7 @@ impl Trashing {
     }
 
     pub(crate) fn into(bins: Option<Bins>) -> Trashing {
-        let filled = None;
-        Trashing { bins, filled }
+        Trashing { bins, filled: None, trashed: Vec::new() }
     }
 
     /// [`Bins::trash`] of `path`, but for the room.
@@ -96,6 +96,7 @@ impl Trashing {
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
+        self.trashed.push(Undoable::Trash(trashed.clone()));
         Ok(trashed)
     }
 }
@@ -103,6 +104,7 @@ impl Trashing {
 impl Drop for Trashing {
     fn drop(&mut self) {
         if let (Some(bins), Some(filled)) = (&self.bins, self.filled.take()) {
+            bins.history.push_all(std::mem::take(&mut self.trashed));
             bins.history.make_room(bins, filled);
         }
     }
