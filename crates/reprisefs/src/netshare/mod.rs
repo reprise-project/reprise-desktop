@@ -426,10 +426,9 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
 
 /// `gvfs` in the session's runtime folder, else `~/.gvfs`: where gvfs mounts shares and phones.
 pub fn mounts_dir() -> PathBuf {
-    let dir = |key: &str| (std::env::var_os(key).filter(|d| !d.is_empty())).map(PathBuf::from);
-    match dir("XDG_RUNTIME_DIR") {
+    match reprisexdg::runtime_dir() {
         Some(runtime) => runtime.join("gvfs"),
-        None => dir("HOME").unwrap_or_default().join(".gvfs"),
+        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".gvfs"),
     }
 }
 

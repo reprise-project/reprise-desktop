@@ -392,7 +392,7 @@ impl Identities {
     pub fn under(proc: impl Into<PathBuf>) -> Self {
         Identities {
             proc: proc.into(),
-            runtime: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+            runtime: reprisexdg::runtime_dir(),
             known: Mutex::default(),
         }
     }

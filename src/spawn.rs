@@ -692,10 +692,10 @@ pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
     if env.defers_user_units {
         return false;
     }
-    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
+    let Some(runtime) = reprisexdg::runtime_dir() else {
         return false;
     };
-    write_portal_gtk_drop_in(std::path::Path::new(&runtime), theme)
+    write_portal_gtk_drop_in(&runtime, theme)
         .inspect_err(|e| {
             log::warn!("{PORTAL_GTK_UNIT} drop-in: {e}; the print dialog keeps its theme")
         })
@@ -1107,7 +1107,7 @@ impl Own {
         let pid = std::process::id();
         let cgroup = reprisebus::logind::own_cgroup();
         let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+        let runtime = reprisexdg::runtime_dir();
         Own {
             pid,
             comm: std::fs::read_to_string("/proc/self/comm").unwrap_or_default(),

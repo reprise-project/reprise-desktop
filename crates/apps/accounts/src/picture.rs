@@ -67,10 +67,7 @@ pub fn draw(src: &Source, px: u32) -> Canvas {
 /// [`crate::acct::apply`] deletes.
 pub fn save(src: &Source) -> Result<PathBuf, String> {
     let c = draw(src, userpic::SAVED_PX);
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("reprise-accounts");
+    let dir = reprisexdg::runtime_dir().unwrap_or_else(std::env::temp_dir).join("reprise-accounts");
     std::fs::create_dir_all(&dir).map_err(|e| ioerr::why(&e))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

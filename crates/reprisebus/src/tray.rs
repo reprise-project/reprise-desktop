@@ -189,9 +189,9 @@ async fn compositor_name(
 /// relative name needs `XDG_RUNTIME_DIR`, as libwayland's clients do.
 fn display_compositor() -> Result<u32, String> {
     let display = PathBuf::from(std::env::var_os("WAYLAND_DISPLAY").ok_or("no WAYLAND_DISPLAY")?);
-    let path = match std::env::var_os("XDG_RUNTIME_DIR") {
+    let path = match reprisexdg::runtime_dir() {
         _ if display.is_absolute() => display,
-        Some(dir) => PathBuf::from(dir).join(&display),
+        Some(dir) => dir.join(&display),
         None => return Err("no XDG_RUNTIME_DIR".into()),
     };
     let socket = std::os::unix::net::UnixStream::connect(&path)

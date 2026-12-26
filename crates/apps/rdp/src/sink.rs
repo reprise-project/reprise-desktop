@@ -421,10 +421,7 @@ fn put_back(now: &Snapshot, record: &Record) -> Vec<Write> {
 
 /// `$XDG_RUNTIME_DIR/reprise/rdp/sound-before`: the [`Record`] of the live sink.
 fn record_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|d| d.is_absolute())
-        .map(|d| d.join("reprise/rdp/sound-before"))
+    Some(reprisexdg::runtime_dir()?.join("reprise/rdp/sound-before"))
 }
 
 /// Give back what a server killed while a client listened left on its sink.

@@ -137,8 +137,7 @@ pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<
 
 /// There once the restart balloon was shown in this login session, whose end empties the folder.
 pub fn mark_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    PathBuf::from(dir).join("reprise-restart-notice")
+    reprisexdg::runtime_dir().unwrap_or_default().join("reprise-restart-notice")
 }
 
 /// Also marks the login session as having had the balloon.

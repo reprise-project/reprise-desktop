@@ -186,10 +186,7 @@ impl SharedUndo {
     /// folder under `$XDG_CACHE_HOME/reprise/zip-undo` is named after this machine and the
     /// history's path.
     pub fn session() -> Self {
-        let Some(file) = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
-            .filter(|p| p.is_absolute())
-            .map(|dir| dir.join("reprise-undo"))
-        else {
+        let Some(file) = reprisexdg::runtime_dir().map(|dir| dir.join("reprise-undo")) else {
             return Self::default();
         };
         let read = |p: &str| (std::fs::read(p).ok()).filter(|id| !id.trim_ascii().is_empty());

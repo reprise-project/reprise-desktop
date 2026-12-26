@@ -304,8 +304,7 @@ pub fn start(state: &mut State) {
 }
 
 fn cookie_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
+    reprisexdg::runtime_dir()
         .unwrap_or_else(|| format!("/run/user/{}", rustix::process::getuid().as_raw()).into())
 }
 

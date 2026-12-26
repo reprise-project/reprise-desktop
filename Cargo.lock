@@ -5055,6 +5055,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "repriselogin",
+ "reprisexdg",
  "rustix 1.1.6",
  "serde",
  "zbus 6.8.0",

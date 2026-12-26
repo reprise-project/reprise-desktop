@@ -431,8 +431,8 @@ fn take(shot: Shot, desk: Option<&[String]>) -> Result<PathBuf, String> {
 /// `$XDG_RUNTIME_DIR/reprise-portal/screenshots`, made 0700 when missing.
 fn shot_dir() -> Result<PathBuf, String> {
     use std::os::unix::fs::DirBuilderExt;
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no XDG_RUNTIME_DIR")?;
-    let dir = Path::new(&runtime).join("reprise-portal/screenshots");
+    let runtime = reprisexdg::runtime_dir().ok_or("no XDG_RUNTIME_DIR")?;
+    let dir = runtime.join("reprise-portal/screenshots");
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

@@ -317,9 +317,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
+        let dir = reprisexdg::runtime_dir().unwrap_or_else(std::env::temp_dir);
         Scratch(dir.join(format!("reprise-updates-{}-{name}", std::process::id())))
     }
 
