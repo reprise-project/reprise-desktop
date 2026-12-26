@@ -1,6 +1,4 @@
-use std::time::Duration;
-
-use repriselogin::greeter::{AuthKind, ErrorKind};
+use repriselogin::greeter::AuthKind;
 use zeroize::Zeroizing;
 
 use super::tests::{Run, answer, authed, create, reply, secret, spawn};

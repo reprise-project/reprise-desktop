@@ -728,8 +728,8 @@ fn face_of(preview: &Canvas, u: TextUnits) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acct::User;
     use reprisekit::controls::iconlist;
+    use reprisekit::theme::Theme;
 
     fn silhouette() -> Canvas {
         userpic::silhouette(PREVIEW_PX)
@@ -1037,7 +1037,7 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
         use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
+        use reprisekit::theme::FontConfig;
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let (w, h) = CLIENT;
@@ -1066,7 +1066,6 @@ mod tests {
 
     #[test]
     fn at_200_percent_generals_picture_doubles() {
-        use reprisekit::theme::Theme;
         let face = userpic::draw(userpic::Picture::Tree, PREVIEW_PX);
         let mut p = Props::new(user(true, false), face, false, TextUnits::new(22, 11));
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (96, 96));
@@ -1080,7 +1079,6 @@ mod tests {
     #[test]
     fn at_200_percent_the_picture_page_grows_its_pictures() {
         use reprisekit::controls::metrics::ControlMetrics;
-        use reprisekit::theme::Theme;
         let u = TextUnits::new(22, 11);
         let face = userpic::draw(userpic::Picture::Tree, u.px(PREVIEW_PX));
         let mut p = Props::new(user(true, false), face, false, u);

@@ -531,6 +531,7 @@ mod tests {
     use super::*;
     use repriseapp::Extended;
     use reprisekit::controls::form;
+    use reprisekit::textedit::keysym;
 
     fn open(app: &mut PolkitApp) {
         app.open_next(&|m| reprisekit::text::wrap_chars(m, 58), None, None);
@@ -1328,7 +1329,6 @@ mod tests {
 
     #[test]
     fn a_paste_still_out_when_escape_is_pressed_lands_in_its_own_request_not_the_next() {
-        use reprisekit::textedit::keysym;
         let mut s = Seat::new();
         s.key('v' as u32, true);
         assert_eq!(s.asked.len(), 1, "Ctrl+V asks for the clipboard");
@@ -1339,7 +1339,6 @@ mod tests {
 
     #[test]
     fn a_paste_landing_after_its_hold_and_escape_never_reaches_the_next_request() {
-        use reprisekit::textedit::keysym;
         let mut s = Seat::new();
         s.key('v' as u32, true);
         s.key(keysym::ESCAPE, false);
@@ -1353,7 +1352,6 @@ mod tests {
 
     #[test]
     fn keys_held_behind_a_paste_when_polkitd_withdraws_the_request_never_reach_the_next() {
-        use reprisekit::textedit::keysym;
         let mut s = Seat::new();
         s.key('v' as u32, true);
         "hunter2".chars().for_each(|c| s.typed(c));
@@ -1403,7 +1401,6 @@ mod tests {
 
     #[test]
     fn enter_after_keys_typed_before_the_box_was_ready_clears_the_field_and_says_so() {
-        use repriseapp::Extended;
         let mut s = Seat::new();
         s.send(Event::Focus(true));
         s.typed('x');

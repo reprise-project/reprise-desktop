@@ -692,11 +692,11 @@ mod tests {
     use std::os::unix::fs::MetadataExt;
 
     use repriselogin::frame::encode;
-    use repriselogin::greeter::GreeterRequest;
     use tokio::sync::mpsc::Receiver;
 
     use super::*;
     use crate::intake::tests::{WAIT, next};
+    use repriselogin::machine::LoginMode;
     use std::path::PathBuf;
 
     const GREETER: WorkerId = WorkerId(1);
@@ -1188,7 +1188,6 @@ mod tests {
     }
 
     fn dp1_at(width: u32) -> SessionRequest {
-        use repriselogin::machine::{LoginMode, ShownOutput};
         SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),
@@ -1310,7 +1309,6 @@ mod tests {
 
     #[tokio::test]
     async fn outputs_with_a_size_the_monitor_lacks_or_a_bad_scale_never_reach_the_daemon() {
-        use repriselogin::machine::{LoginMode, ShownOutput};
         let layout = |width, quarters| SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),

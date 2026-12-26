@@ -1307,6 +1307,7 @@ fn update_faces_in(home: &Path, file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
     use zbus::Variant;
 
     #[test]
@@ -1633,7 +1634,6 @@ mod tests {
 
     #[test]
     fn a_home_that_cannot_go_to_the_account_picked_for_it_refuses_the_delete() {
-        use std::os::unix::fs::MetadataExt;
         let d = scratch("give-refused");
         let home = d.join("sam");
         std::fs::create_dir(&home).unwrap();
@@ -1659,7 +1659,6 @@ mod tests {
 
     #[test]
     fn delete_files_refuses_a_home_that_is_a_link_or_somebody_elses() {
-        use std::os::unix::fs::MetadataExt;
         let d = scratch("remove-refused");
         let home = d.join("ann");
         std::fs::create_dir(&home).unwrap();
@@ -1695,7 +1694,6 @@ mod tests {
 
     #[test]
     fn only_a_folder_the_deleted_account_owned_is_locked() {
-        use std::os::unix::fs::MetadataExt;
         let d = scratch("kept");
         let home = d.join("sam");
         std::fs::create_dir(&home).unwrap();
@@ -1711,7 +1709,7 @@ mod tests {
 
     #[test]
     fn what_a_hand_over_leaves_open_is_told() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::PermissionsExt;
         let d = scratch("open");
         let home = d.join("sam");
         std::fs::create_dir(&home).unwrap();

@@ -1,7 +1,5 @@
 use super::*;
-use repriselogin::frame::FrameError;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use repriselogin::frame::{decode, encode};
 
 fn anna() -> PasswdEntry {
     PasswdEntry {
@@ -271,7 +269,6 @@ fn a_worker_leaves_pam_only_at_an_unanswered_login_question() {
 
 #[test]
 fn worker_messages_round_trip() {
-    use repriselogin::frame::{decode, encode};
     let to = [
         ToWorker::Begin {
             user: "anna".into(),
@@ -304,7 +301,6 @@ fn worker_messages_round_trip() {
 
 #[test]
 fn an_answer_round_trips_in_hex_under_its_tag() {
-    use repriselogin::frame::{decode, encode};
     let sent = ToWorker::Answer(Some(Zeroizing::new("pa\"ss\\word".into())));
     let frame = encode(&sent).unwrap();
     assert_eq!(

@@ -326,7 +326,6 @@ mod tests {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::Theme;
-        reprisekit::pins::fonts();
         let mut got = [0; 3];
         for (k, i) in
             [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
