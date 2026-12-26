@@ -80,7 +80,7 @@ async-trait = "0.1"
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 # 1.7.0 never ends an idle pool thread: each one wakes twice a second for the life of the process.
 blocking = ">=1.6, <1.7"
-env_logger = "0.11"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 futures-lite = "2"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp"] }
@@ -180,8 +180,7 @@ xcursor = "0.3"
 gbm-sys = "0.4"
 # focus, `_NET_WM_ICON`, X11 programs' bells (XKB), the primary output (RandR)
 # and counting the X11 programs (X-Resource) to stop an idle server
-# (`xwayland`). Smithay's xwayland still pulls in 0.13; no types cross between
-# the two connections, so both versions build.
+# (`xwayland`).
 x11rb = { version = "0.14", default-features = false, features = ["randr", "res", "xkb"] }
 # Walks and names the main thread's stack for a stall report (`stall`).
 backtrace = "0.3"
