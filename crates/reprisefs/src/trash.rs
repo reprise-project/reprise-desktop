@@ -1568,6 +1568,7 @@ fn restore_free_in(t: &Trashed, at: std::os::fd::BorrowedFd) -> io::Result<(Path
 
 /// Drops the record of drive trash item `t`, which landed at `to`.
 fn restored_from_drive(bin: &BinDir, t: &Trashed, to: PathBuf) -> io::Result<(PathBuf, LeftOut)> {
+    crate::ops::sync_renamed(&t.files, &to)?;
     let _ = bin.unlink_info(&info_name(item_name(&t.files)?));
     bincap::gone(&t.files);
     Ok((to, LeftOut::default()))
@@ -5471,6 +5472,22 @@ mod tests {
                 std::fs::write(&at, "a").unwrap();
                 let synced = crate::testfs::synced(fs, t.path(), || assert!(run(&at, bins())));
                 assert_eq!(synced, if passes { &[] } else { order }, "{way} {fs:x}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_item_restored_on_fat_is_on_the_disk_before_its_record_goes() {
+        type Way = fn(&Trashed) -> bool;
+        let ways: [(&str, Way); 2] =
+            [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t).is_ok())];
+        for (way, run) in ways {
+            for (fs, passes) in [(0x4d44, false), (0xef53, true)] {
+                let (_t, bins, drive) = drives();
+                std::fs::write(drive.join("a.txt"), "a").unwrap();
+                let item = bins.trash(&drive.join("a.txt"), None).unwrap();
+                assert_eq!(crate::testfs::unflushable(fs, || run(&item)), passes, "{way} {fs:x}");
+                assert_eq!(item.info.exists(), !passes, "{way} {fs:x}: the record");
             }
         }
     }

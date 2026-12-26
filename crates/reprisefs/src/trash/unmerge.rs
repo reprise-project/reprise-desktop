@@ -5,9 +5,10 @@
 //! the drive's top.
 
 use reprisekit::tr;
-use std::ffi::CStr;
+use std::ffi::{CStr, OsStr};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -121,6 +122,8 @@ pub(super) fn put_back(h: &Trashed, folder: BorrowedFd, leaf: &CStr) -> io::Resu
     let bin = BinDir::open(bin_root(&h.files)?)?;
     let name = item_name(&h.files)?;
     bin_rename((bin.files_fd()?, &c_name(name)?), (folder, leaf))?;
+    let to = proc_path(folder).join(OsStr::from_bytes(leaf.to_bytes()));
+    crate::ops::sync_renamed(&h.files, &to)?;
     if let Err(e) = bin.unlink_info(&info_name(name)) {
         log::warn!("trash: left the record of {} behind: {e}", h.files.display());
     }
