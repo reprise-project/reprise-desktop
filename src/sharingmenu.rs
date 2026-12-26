@@ -540,7 +540,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
-        portal.hear_app_stops(&mut h);
+        portal.bind_link(&mut h);
         let mut c = h.connect();
         h.map_toplevel(&mut c, "notes", 30, 20);
         let mut screen = h.connect_app_capture(SIZE, "firefox");
@@ -572,7 +572,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
-        portal.hear_app_stops(&mut h);
+        portal.bind_link(&mut h);
         let mut firefox = h.connect_app_capture(SIZE, "firefox");
         let s = firefox.ext_session(&mut h);
         pick(&mut h.state, app("firefox"));
@@ -600,7 +600,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
-        portal.hear_app_stops(&mut h);
+        portal.bind_link(&mut h);
         let ours = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "org.example.A");
         let keys = h.state.keys_create(Some("org.example.A".into()));
         let theirs = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "org.example.B");
@@ -627,7 +627,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
-        portal.hear_app_stops(&mut h);
+        portal.bind_link(&mut h);
         let mut keys = h.state.keys_create(Some("a".into()));
         click(&mut h, BTN_LEFT);
         for _ in 0..3 {
@@ -673,10 +673,10 @@ mod tests {
             pick(&mut h.state, app(id));
         }
         let mut portal = h.connect_portal_capture(SIZE);
-        portal.hear_app_stops(&mut h);
+        portal.bind_link(&mut h);
         assert_eq!(portal.app_stops(), ["firefox", "obs"]);
         let mut next = h.connect_portal_capture(SIZE);
-        next.hear_app_stops(&mut h);
+        next.bind_link(&mut h);
         assert!(next.app_stops().is_empty());
     }
 

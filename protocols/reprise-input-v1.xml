@@ -158,7 +158,9 @@
         recording the user asked for with a key, the region picker or the
         tray. The portal starts that process's next ScreenCast session
         without a dialog, once, and only within a few seconds of this
-        event. Sent on every reprise_input_v1 of version 11 or later.
+        event. Sent on every reprise_input_v1 of version 11 or later. When
+        there is none, the next one of version 17 or later to bind while
+        that process records gets it, once.
       </description>
       <arg name="pid" type="uint"/>
     </event>
