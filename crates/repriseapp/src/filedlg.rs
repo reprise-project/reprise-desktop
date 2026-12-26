@@ -572,8 +572,6 @@ pub enum Step {
     None,
     /// A press on the dialog's size grip: the window resizes from its lower-right corner.
     Resize,
-    /// The dialog laid out anew at another least size: the window refits to it.
-    Refit,
     Out(reprisekit::controls::filedlg::Event),
 }
 
@@ -1554,16 +1552,6 @@ impl Host {
             let out = dlg.blink();
             return self.outcome(dlg, out);
         }
-        // A text size change reaches the dialog as a resize of its window, at the old size. A
-        // window its screen already holds back gets no other, so the refit tells the dialog its
-        // size again.
-        if *ev == Event::Resized && dlg.text() != forms.text {
-            dlg.set_text(forms.text);
-            return Step::Refit;
-        }
-        // A look switch the program did not pass on relays the dialog out; the window then
-        // refits to its new least size.
-        let relaid = dlg.follow_look(&forms.paint());
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
         if dlg.hold_list_keys() && matches!(step, Step::None) {
             step = Step::Redraw;
@@ -1574,9 +1562,6 @@ impl Host {
         }
         if self.complete(dlg) && matches!(step, Step::None) {
             step = Step::Redraw;
-        }
-        if relaid && matches!(step, Step::None | Step::Redraw) {
-            step = Step::Refit;
         }
         self.remember(dlg);
         self.ask_thumbs(dlg);
@@ -2358,7 +2343,6 @@ impl Host {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
-            Step::Refit => Driven::Reply(Box::new(crate::Reply::refit())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
             Step::Out(out) => self.handle(dlg, out, &mut ctx.icons, &keep),
         };

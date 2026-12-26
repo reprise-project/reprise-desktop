@@ -410,9 +410,6 @@ impl Host {
         if reply.resize {
             self.begin_resize(win, xdg_toplevel::ResizeEdge::BottomRight);
         }
-        if reply.refit && !self.refit(win) {
-            self.send(win, Event::Resized);
-        }
         let fixed = self.app.fixed();
         let mut resized = false;
         if let Some(size) = wants_size(&*self.app, &self.ctx, &mut self.wanted) {
