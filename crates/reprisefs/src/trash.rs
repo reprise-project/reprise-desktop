@@ -882,7 +882,6 @@ fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
         create_dir(root)?;
     }
     let t = take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)?;
-    // Before the bin writes another file ([`crate::jobs::flush_renames`]).
     crate::ops::sync_renamed(path, &t.files)?;
     Ok(t)
 }
@@ -1043,9 +1042,15 @@ pub(crate) fn unrecorded(files: &Path) -> io::Result<Trashed> {
 /// Drop `t`'s info file once its `files/` entry is gone.
 pub(crate) fn forget_restored(t: &Trashed) {
     if std::fs::symlink_metadata(&t.files).is_err() {
-        let _ = std::fs::remove_file(&t.info);
+        let _ = std::fs::remove_file(&t.info).and_then(|()| sync_records(t));
         bincap::gone(&t.files);
     }
+}
+
+/// Flushes the folder that the record of `t` was removed from: on NTFS the records beside it can be
+/// out of reach until then.
+fn sync_records(t: &Trashed) -> io::Result<()> {
+    crate::ops::sync_each(&[t.info.parent().unwrap_or(&t.info).to_path_buf()])
 }
 
 /// The trashed item at `files`, an entry of a trash's `files/`, with the
@@ -1359,7 +1364,8 @@ pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
     if let Some(top) = topdir_of(root) {
         let bin = BinDir::open(root)?;
         let to = bindir::restore_beneath(&bin, &t.files, top, dir, name)?;
-        return restored_from_drive(&bin, t, to);
+        restored_from_drive(&bin, t, &to)?;
+        return Ok((to, LeftOut::default()));
     }
     std::fs::create_dir_all(dir)?;
     land_numbered(t, (dir, dir), name)
@@ -1565,15 +1571,19 @@ fn restore_free_in(t: &Trashed, at: std::os::fd::BorrowedFd) -> io::Result<(Path
     };
     let bin = BinDir::open(bin_root(&t.files)?)?;
     let to = bindir::restore_into(&bin, &t.files, at, dir, name)?;
-    restored_from_drive(&bin, t, to)
+    restored_from_drive(&bin, t, &to)?;
+    Ok((to, LeftOut::default()))
 }
 
 /// Drops the record of drive trash item `t`, which landed at `to`.
-fn restored_from_drive(bin: &BinDir, t: &Trashed, to: PathBuf) -> io::Result<(PathBuf, LeftOut)> {
-    crate::ops::sync_renamed(&t.files, &to)?;
-    let _ = bin.unlink_info(&info_name(item_name(&t.files)?));
+fn restored_from_drive(bin: &BinDir, t: &Trashed, to: &Path) -> io::Result<()> {
+    crate::ops::sync_renamed(&t.files, to)?;
+    if let Err(e) = bin.unlink_info(&info_name(item_name(&t.files)?)) {
+        log::warn!("left the record of {} behind: {e}", t.files.display());
+    }
+    sync_records(t)?;
     bincap::gone(&t.files);
-    Ok((to, LeftOut::default()))
+    Ok(())
 }
 
 fn now() -> i64 {
@@ -1925,9 +1935,8 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// [`move_to_free`], copying across file systems only with `copy`, stopped by
-/// its flag; without it a move onto another file system fails with
-/// `CrossesDevices`. A rename the flag caught while it was out goes back ([`unless_stopped`]).
+/// [`move_to_free`], stopped by the flag in `copy`. Without it a move onto another file system
+/// fails with `CrossesDevices`, and the caller flushes the rename.
 fn move_free(
     from: &Path,
     to: &Path,
@@ -1942,7 +1951,7 @@ fn move_free(
     }
     let placed = copy.and_then(|_| Placed::of(from));
     if same_file_other_case(from, to) {
-        return rename_case(from, to).map(|()| LeftOut::default());
+        return rename_case(from, to).and_then(|()| unless_stopped(from, to, copy, placed));
     }
     let taken = || {
         io::Error::new(
@@ -2027,16 +2036,19 @@ fn move_free(
     }
 }
 
-/// A rename of `from` to `to` that returned with `stop` set goes back while `to` still holds what
-/// it `placed`, failing `Interrupted`; otherwise it stays, and the job reports it landed after all.
+/// Flushes a rename of `from` to `to`. One that returned with `stop` set goes back while `to` holds
+/// what it `placed`, failing `Interrupted`; else it stays, and the job reports it landed after all.
 fn unless_stopped(
     from: &Path,
     to: &Path,
     stop: Option<&AtomicBool>,
     placed: Option<Placed>,
 ) -> io::Result<LeftOut> {
-    let Some(Err(stopped)) = stop.map(crate::ops::go_on) else {
+    let Some(stop) = stop else {
         return Ok(LeftOut::default());
+    };
+    let Err(stopped) = crate::ops::go_on(stop) else {
+        return crate::ops::sync_renamed(from, to).map(|()| LeftOut::default());
     };
     if !placed.is_some_and(|p| p.at(to)) {
         log::warn!(
@@ -2048,7 +2060,7 @@ fn unless_stopped(
     }
     // A save at `to` from the check until this rename returns moves back with it.
     match rename_free(to, from) {
-        Ok(()) => Err(stopped),
+        Ok(()) => crate::ops::sync_renamed(to, from).and(Err(stopped)),
         Err(e) => {
             log::warn!(
                 "reprisefs: {} moved to {} after its job stopped, and stays: {e}",
@@ -2329,19 +2341,17 @@ fn same_file_other_case(from: &Path, to: &Path) -> bool {
     }
 }
 
-/// Rename `from` to `to`, a name differing only in case, in two moves
-/// through a free name beside it, since a case-insensitive file system
-/// takes a direct rename as one onto itself. A failed second move puts
-/// `from` back.
+/// Renames `from` to `to`, which differs only in case, through a free name beside it: a direct
+/// rename would be one onto itself. The caller flushes the two as one.
 fn rename_case(from: &Path, to: &Path) -> io::Result<()> {
     let dir = from.parent().unwrap_or(Path::new("."));
     let via = (0..)
         .map(|n| dir.join(format!(".reprise-rename-{n}")))
         .find(|p| std::fs::symlink_metadata(p).is_err())
         .expect("an unbounded range yields a free name");
-    move_to_free(from, &via)?;
-    move_to_free(&via, to).inspect_err(|_| {
-        let _ = move_to_free(&via, from);
+    rename_free(from, &via)?;
+    rename_free(&via, to).inspect_err(|_| {
+        let _ = rename_free(&via, from);
     })
 }
 
@@ -4072,8 +4082,16 @@ mod tests {
             restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
         assert!(!put.files.exists() && !put.info.exists());
 
-        let (error, reversed) = undo_merge(back, &bins);
+        let mut undone = None;
+        let synced = crate::testfs::synced(0x7366_746e, &root, || {
+            undone = Some(undo_merge(back, &bins));
+        });
 
+        let (error, reversed) = undone.unwrap();
+        // Its record before the folder, and both before what goes back into it.
+        assert_eq!(synced[..6], ["info/D.trashinfo", "info", "", "files/D", "files", ""]);
+        let dropped = synced.windows(2).any(|w| w == ["files", "info"]);
+        assert!(dropped, "the record of the file that had replaced one: {synced:?}");
         assert!(error.is_none() && reversed.passed.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&dir), ["r.txt"]);
         assert_eq!(read(&dir.join("r.txt")), "new r");
@@ -5442,7 +5460,7 @@ mod tests {
     }
 
     #[test]
-    fn one_rename_or_delete_without_a_journal_waits_for_the_item_and_then_for_the_folder_it_left() {
+    fn each_item_renamed_without_a_journal_is_on_the_disk_before_the_next_one() {
         type Way = fn(&Path, Bins) -> bool;
         // The folders of a bin made just now go first.
         let binned = &[
@@ -5456,11 +5474,55 @@ mod tests {
             "",
             "in",
         ];
-        let ways: [(&str, Way, &[&str]); 3] = [
+        // Undoes a move of `at` from the path below its top, with the bins that hold that.
+        fn undone(at: &Path, from: &str, bins: &Bins) -> bool {
+            let from = at.ancestors().nth(2).unwrap().join(from);
+            fs::create_dir_all(from.parent().unwrap()).unwrap();
+            let (to, id) = (at.to_path_buf(), None);
+            let step = Undoable::Move { from, to, listed: false, id, left: None, link: None };
+            crate::undo::Step::alone(step).reverse(Some(bins), &mut Default::default()).is_ok()
+        }
+        let ways: [(&str, Way, &[&str]); 7] = [
             (
                 "rename",
                 |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok(),
                 &["in/new", "in", ""],
+            ),
+            (
+                "rename of a name on the list of hidden ones",
+                |at, _| {
+                    fs::write(at.with_file_name(".hidden"), "a.txt\n").unwrap();
+                    crate::hidden::rename(at, &at.with_file_name("new")).is_ok()
+                },
+                &["in/new", "in", "", "in/.hidden", "in", ""],
+            ),
+            (
+                "move of three",
+                |at, _| {
+                    ["b.txt", "c.txt"]
+                        .iter()
+                        .for_each(|n| fs::write(at.with_file_name(n), n).unwrap());
+                    let to = at.ancestors().nth(2).unwrap().join("to");
+                    fs::create_dir_all(&to).unwrap();
+                    ["a.txt", "b.txt", "c.txt"].iter().all(|n| {
+                        let (src, op) = (at.with_file_name(n), crate::ops::DropOp::Move);
+                        crate::ops::put_in(&src, n, false, &to, op, &[], &|_| None).is_ok()
+                    })
+                },
+                &[
+                    "to/a.txt", "to", "", "in", "to/b.txt", "to", "", "in", "to/c.txt", "to", "",
+                    "in",
+                ],
+            ),
+            (
+                "Undo of a move",
+                |at, bins| undone(at, "was/a.txt", &bins),
+                &["was/a.txt", "was", "", "in"],
+            ),
+            (
+                "Undo of a move out of a folder in the bin",
+                |at, bins| undone(at, "Trash/files/D/a.txt", &bins),
+                &["Trash/files/D/a.txt", "Trash/files/D", "Trash/files", "Trash", "", "in"],
             ),
             ("delete", |at, bins| bins.trash(at, None).is_ok(), binned),
             (
@@ -5480,13 +5542,37 @@ mod tests {
                 std::fs::write(&at, "a").unwrap();
                 let done = crate::testfs::unflushable(fs, || run(&at, bins()));
                 assert_eq!((done, at.exists()), (passes, false), "{way} {fs:x}");
-                std::fs::remove_dir_all(t.path().join("Trash")).ok();
-                std::fs::remove_file(t.path().join("in/new")).ok();
+                for made in ["Trash", "to", "was", "in"] {
+                    std::fs::remove_dir_all(t.path().join(made)).ok();
+                }
+                std::fs::create_dir(t.path().join("in")).unwrap();
                 std::fs::write(&at, "a").unwrap();
                 let synced = crate::testfs::synced(fs, t.path(), || assert!(run(&at, bins())));
                 assert_eq!(synced, if passes { &[] } else { order }, "{way} {fs:x}");
             }
         }
+    }
+
+    #[test]
+    fn a_rename_that_its_stop_takes_back_is_flushed_at_its_old_place() {
+        use crate::testfs::dead;
+        use std::sync::atomic::Ordering;
+        let t = tempfile::tempdir().unwrap();
+        let (top, to) = (t.path().to_path_buf(), t.path().join("b.txt"));
+        fs::write(top.join("a.txt"), "a").unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        dead::hold("rename", &to);
+        let (at, stopped) = (to.clone(), stop.clone());
+        let moving = std::thread::spawn(move || {
+            crate::testfs::synced(0x2011_bab0, &top, || {
+                let e = move_whole_until(&top.join("a.txt"), &at, &stopped).unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::Interrupted);
+            })
+        });
+        dead::reached_soon("rename", &to);
+        stop.store(true, Ordering::Relaxed);
+        dead::let_go("rename", &to);
+        assert_eq!(moving.join().unwrap(), ["a.txt", ""]);
     }
 
     #[test]
@@ -5505,17 +5591,28 @@ mod tests {
     }
 
     #[test]
-    fn an_item_restored_on_fat_is_on_the_disk_before_its_record_goes() {
+    fn an_item_restored_without_a_journal_is_on_the_disk_before_its_record_goes() {
         type Way = fn(&Trashed) -> bool;
         let ways: [(&str, Way); 2] =
             [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t).is_ok())];
         for (way, run) in ways {
-            for (fs, passes) in [(0x4d44, false), (0xef53, true)] {
+            for (fs, passes) in
+                [(0x4d44, false), (0x2011_bab0, false), (0x7366_746e, false), (0xef53, true)]
+            {
                 let (_t, bins, drive) = drives();
-                std::fs::write(drive.join("a.txt"), "a").unwrap();
-                let item = bins.trash(&drive.join("a.txt"), None).unwrap();
+                let binned = || {
+                    std::fs::write(drive.join("a.txt"), "a").unwrap();
+                    bins.trash(&drive.join("a.txt"), None).unwrap()
+                };
+                let item = binned();
                 assert_eq!(crate::testfs::unflushable(fs, || run(&item)), passes, "{way} {fs:x}");
                 assert_eq!(item.info.exists(), !passes, "{way} {fs:x}: the record");
+                let item = binned();
+                let synced = crate::testfs::synced(fs, &drive, || assert!(run(&item)));
+                let bin = format!(".Trash-{}", uid());
+                let order =
+                    ["a.txt".into(), "".into(), format!("{bin}/files"), format!("{bin}/info")];
+                assert_eq!(synced, if passes { &[][..] } else { &order }, "{way} {fs:x}");
             }
         }
     }
@@ -5538,9 +5635,8 @@ mod tests {
             p.ancestors().take_while(|at| at.starts_with(t.path())).map(below).collect()
         };
         let held = held.unwrap();
-        let bin = held.files.parent().unwrap();
-        let left = [bin, bin.parent().unwrap()].map(below).to_vec();
         let record = [&held.info, held.info.parent().unwrap()].map(below).to_vec();
+        let left = [&held.files, &held.info].map(|p| below(p.parent().unwrap())).to_vec();
         assert_eq!(synced, [record, up(&held.files), up(&at), left].concat());
     }
 

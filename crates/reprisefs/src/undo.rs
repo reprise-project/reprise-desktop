@@ -8,6 +8,7 @@
 //! nothing to redo (an item erased, a folder removed, a zip rewritten).
 
 use crate::netshare::shown_path;
+use crate::progress::Cause;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
@@ -491,7 +492,7 @@ impl Undoable {
             }
             Undoable::Rename { from, to, id } => {
                 same_item(to, *id)?;
-                crate::hidden::rename_unflushed(to, from)?;
+                crate::hidden::rename(to, from)?;
                 out.inverses.push(Undoable::Rename {
                     from: to.clone(),
                     to: from.clone(),
@@ -538,7 +539,6 @@ impl Undoable {
             // so nothing the user put there since is lost.
             Undoable::New(path, id) => {
                 let meta = same_item(path, *id)?;
-                crate::jobs::flush_renames();
                 if meta.is_dir() {
                     if std::fs::read_dir(path)?.next().is_some() {
                         return Err(io::Error::new(
@@ -547,7 +547,7 @@ impl Undoable {
                         ));
                     }
                     out.lost = true;
-                    std::fs::remove_dir(path)
+                    crate::ops::remove_dir(path)
                 } else {
                     // Not `ops::erase`: a folder swapped in since the check must not be emptied.
                     trash_in(path, |p| std::fs::remove_file(p))
@@ -557,8 +557,7 @@ impl Undoable {
                 if same_item(path, Some((*id).into())).is_err() {
                     return Ok(());
                 }
-                crate::jobs::flush_renames();
-                match std::fs::remove_dir(path) {
+                match crate::ops::remove_dir(path) {
                     Ok(()) => out.lost = true,
                     Err(e) => log::info!("reprisefs: {} stays: {e}", path.display()),
                 }
@@ -566,23 +565,21 @@ impl Undoable {
             }
             Undoable::Emptied(path, mode) => {
                 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-                if let Some(files) = bins.and_then(|bins| bins.entry_above(path)) {
-                    return trash::folder_again(path, files, mode & 0o7777);
+                match bins.and_then(|bins| bins.entry_above(path)) {
+                    Some(files) => trash::folder_again(path, files, mode & 0o7777)?,
+                    None => match std::fs::DirBuilder::new().mode(0o700).create(path) {
+                        Ok(()) => {
+                            let mode = std::fs::Permissions::from_mode(mode & 0o7777);
+                            std::fs::set_permissions(path, mode)?;
+                        }
+                        // What was in it goes back into the folder there now, over nothing.
+                        Err(e)
+                            if e.kind() == io::ErrorKind::AlreadyExists
+                                && (std::fs::symlink_metadata(path)).is_ok_and(|m| m.is_dir()) => {}
+                        Err(e) => return Err(e),
+                    },
                 }
-                match std::fs::DirBuilder::new().mode(0o700).create(path) {
-                    Ok(()) => {
-                        let mode = std::fs::Permissions::from_mode(mode & 0o7777);
-                        std::fs::set_permissions(path, mode)
-                    }
-                    // What was in it goes back into the folder there now, over nothing.
-                    Err(e)
-                        if e.kind() == io::ErrorKind::AlreadyExists
-                            && (std::fs::symlink_metadata(path)).is_ok_and(|m| m.is_dir()) =>
-                    {
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
-                }
+                crate::ops::sync_renamed(path, path)
             }
             Undoable::InZip { zip, wrote, .. } => {
                 let m = crate::progress::current().unwrap_or_default();
@@ -666,7 +663,15 @@ impl Undoable {
     /// Whether its failure `e` ends an undo of several steps: one of [`unreached`], a question to
     /// ask first, or a copy of what a zip lost that is still to go back.
     fn stops(&self, e: &io::Error) -> bool {
+        let from = match self {
+            Undoable::Trash(t) | Undoable::Binned { old: t, .. } => &t.files,
+            step => step.path(),
+        };
+        let left = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
         unreached(e)
+            // A drive that did not take one file whole can lose the next one. A file that cannot be
+            // read is still where it was.
+            || Cause::of(e) == Cause::Gone && std::fs::symlink_metadata(from).is_err_and(left)
             || NoBin::of(e).is_some()
             || CopyKept::of(e).is_some()
             || self.holds_copy()
@@ -949,7 +954,7 @@ impl Step {
         let name = from.file_name()?;
         let folder = std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir());
         let dir = from.parent()?;
-        let rename = |shown: &Path| crate::hidden::rename_unflushed(to, shown);
+        let rename = |shown: &Path| crate::hidden::rename(to, shown);
         let (_, shown) = crate::ops::try_numbered(dir, name, folder, rename)
             .inspect_err(|e| log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display()))
             .ok()?;
@@ -3279,14 +3284,19 @@ mod tests {
     fn undo_of_new_removes_the_empty_folder() {
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("New Folder");
-        fs::create_dir(&dir).unwrap();
-
-        let mut u = UndoStack::default();
-        u.push(Undoable::New(dir.clone(), None));
-
-        u.undo_in(None, false).unwrap().unwrap();
-
-        assert!(!dir.exists());
+        let id = || file_id(&dir).unwrap();
+        for (fs, waits) in [(0x7366_746e, true), (0xef53, false)] {
+            for step in [|dir, _| Undoable::New(dir, None), |dir, id| Undoable::Folder(dir, id)] {
+                fs::create_dir(&dir).unwrap();
+                let mut u = UndoStack::default();
+                u.push(step(dir.clone(), id()));
+                let synced = crate::testfs::synced(fs, t.path(), || {
+                    u.undo_in(None, false).unwrap().unwrap();
+                });
+                assert!(!dir.exists());
+                assert_eq!(synced, if waits { &[""][..] } else { &[] }, "the names beside it");
+            }
+        }
     }
 
     #[test]
@@ -3830,22 +3840,27 @@ mod tests {
         assert_eq!(u.label(), None, "two tries brought nothing back");
     }
 
+    /// The moves of a.txt, b.txt and c.txt into the new folder `stick` from the one it is in.
+    fn moved_into(stick: &Path) -> Vec<Undoable> {
+        fs::create_dir(stick).unwrap();
+        let moved = |n: &str| {
+            let to = stick.join(n);
+            fs::write(&to, n).unwrap();
+            let (from, id) = (stick.with_file_name(n), item_id(&to));
+            Undoable::Move { from, to, id, listed: false, left: None, link: None }
+        };
+        ["a.txt", "b.txt", "c.txt"].map(moved).into()
+    }
+
     #[test]
     fn an_undo_whose_drive_was_pulled_out_names_it_and_keeps_every_step_for_another_try() {
         for comes_back in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let (stick, away) = (t.path().join("STICK"), t.path().join("unread"));
-            fs::create_dir(&stick).unwrap();
-            let names = ["a.txt", "b.txt", "c.txt"];
-            let moves = names.map(|n| {
-                let to = stick.join(n);
-                fs::write(&to, n).unwrap();
-                let (from, id) = (t.path().join(n), item_id(&to));
-                Undoable::Move { from, to, id, listed: false, left: None, link: None }
-            });
+            let moves = moved_into(&stick);
             let mut u = UndoStack::default();
             u.push(Undoable::New(t.path().join("new"), None));
-            u.push_all(moves.into());
+            u.push_all(moves);
 
             // FAT finds none of the stick's files while it is still mounted.
             crate::places::PULLED.set(Some(stick.clone()));
@@ -3864,7 +3879,7 @@ mod tests {
                 fs::rename(&away, &stick).unwrap();
                 u.undo_in(None, false).expect("the entry").unwrap();
             }
-            for n in names {
+            for n in ["a.txt", "b.txt", "c.txt"] {
                 let home = fs::read_to_string(t.path().join(n)).ok();
                 assert_eq!(home.as_deref(), comes_back.then_some(n));
             }
@@ -3872,20 +3887,57 @@ mod tests {
     }
 
     #[test]
+    fn an_undo_ends_at_a_file_that_a_fat_drive_does_not_take_and_passes_over_one_it_cannot_read() {
+        use crate::progress::{FLUSH_FAULT, FlushFault};
+        let (names, flush, read) = (["a.txt", "b.txt", "c.txt"], true, false);
+        // The last goes back first, and the fault is that of b.txt.
+        for (fs, deleted, fault, ends, home) in [
+            (0x4d44, false, flush, true, &names[1..]),
+            (0x2011_bab0, false, flush, true, &names[1..]),
+            (0xef53, false, flush, false, &names[..]),
+            (0x4d44, false, read, false, &["a.txt", "c.txt"]),
+            (0xef53, false, read, false, &["a.txt", "c.txt"]),
+            (0xef53, true, read, false, &["a.txt", "c.txt"]),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let bins = trash::Bins::new(p("Trash"), Vec::new());
+            let binned = |n| {
+                fs::write(p(n), n).unwrap();
+                Undoable::Trash(bins.trash_only(&p(n), None).unwrap())
+            };
+            let mut u = UndoStack::default();
+            u.push_all(match deleted {
+                true => names.map(binned).into(),
+                false => moved_into(&p("STICK")),
+            });
+            let mut out = Reversed::default();
+            crate::ops::FS_TYPE.set(Some(fs));
+            let ended = u.take().unwrap().run(false).iter().enumerate().any(|(i, step)| {
+                trash::CROSS_MOUNTS.set(i == 1 && fault == read);
+                let how = if fault == read { FlushFault::AtClose } else { FlushFault::Eio };
+                FLUSH_FAULT.set((i == 1).then_some(how));
+                step.reverse(Some(&bins), &mut out).is_err()
+            });
+            FLUSH_FAULT.set(None);
+            trash::CROSS_MOUNTS.set(false);
+            crate::ops::FS_TYPE.set(None);
+            let back: Vec<_> = names.into_iter().filter(|n| p(n).exists()).collect();
+            let seen = (ended, &back[..], out.passed.len());
+            let passed = usize::from(fault == read);
+            assert_eq!(seen, (ends, home, passed), "{fs:x} deleted: {deleted}");
+        }
+    }
+
+    #[test]
     fn an_undo_ended_by_a_pulled_out_drive_names_no_file_that_waits_for_it() {
         let t = tempfile::tempdir().unwrap();
         let stick = t.path().join("STICK");
-        fs::create_dir(&stick).unwrap();
-        let moves = ["a.txt", "b.txt", "c.txt"].map(|n| {
-            let to = stick.join(n);
-            fs::write(&to, n).unwrap();
-            let (from, id) = (t.path().join(n), item_id(&to));
-            Undoable::Move { from, to, id, listed: false, left: None, link: None }
-        });
+        let moves = moved_into(&stick);
         // The first to go back finds its name taken, then the drive goes away.
         fs::write(t.path().join("c.txt"), "another").unwrap();
         let undos = SharedUndo::at(t.path().join("undo"));
-        undos.push(Undoable::Batch(Some(Label::Move), moves.into()));
+        undos.push(Undoable::Batch(Some(Label::Move), moves));
         let (undo, running) = undos.take().unwrap();
         let mut out = Reversed::default();
         let steps = undo.run(false);

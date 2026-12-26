@@ -406,16 +406,6 @@ pub(crate) mod testfs {
         done
     }
 
-    /// Runs `f` on a drive of the `statfs` type `fs` whose flush waits at the barrier it is given.
-    pub(crate) fn hung_flush(fs: u64, f: impl FnOnce(&std::sync::Barrier)) {
-        let release: &'static std::sync::Barrier = Box::leak(Box::new(std::sync::Barrier::new(2)));
-        crate::ops::FS_TYPE.set(Some(fs));
-        crate::progress::FLUSH_FAULT.set(Some(crate::progress::FlushFault::Hang(release)));
-        f(release);
-        crate::progress::FLUSH_FAULT.set(None);
-        crate::ops::FS_TYPE.set(None);
-    }
-
     /// `top` and the paths below it that [`crate::ops::sync_renamed`] flushes, in their order,
     /// while `f` runs on a drive of the `statfs` type `fs`.
     pub(crate) fn synced(fs: u64, top: &std::path::Path, f: impl FnOnce()) -> Vec<String> {

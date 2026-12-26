@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
 
@@ -199,79 +199,6 @@ pub(crate) fn flush_at_end(
     Some(ops::PutError::Io(crate::places::drive_away(dir).unwrap_or(error)))
 }
 
-/// How long the flush of a rename may wait for more of them.
-const RENAMES_WAIT: Duration = Duration::from_secs(1);
-
-/// The renames of a run on drives without a journal ([`ops::unjournalled`]), which
-/// [`ops::sync_renamed`] would take long to flush one by one.
-#[derive(Debug, Default)]
-pub(crate) struct Renames {
-    /// The drives met by number, open where a rename has to be flushed.
-    drives: Vec<(u64, Option<std::fs::File>)>,
-    /// When the first rename since the last flush was made.
-    since: Option<Instant>,
-    failed: Option<std::io::Error>,
-}
-
-impl Renames {
-    /// Something was renamed in, into or out of each of `dirs` by `now`.
-    pub(crate) fn note<'a>(&mut self, dirs: impl IntoIterator<Item = &'a Path>, now: Instant) {
-        for dir in dirs {
-            let Some(number) = drive_of(dir) else { continue };
-            let known = self.drives.iter().position(|(n, _)| *n == number);
-            let at = known.unwrap_or_else(|| {
-                let open = ops::unjournalled(dir).then(|| open_for_flush(dir).ok()).flatten();
-                self.drives.push((number, open.filter(flushes_at_end)));
-                self.drives.len() - 1
-            });
-            if self.drives[at].1.is_some() {
-                self.since.get_or_insert(now);
-            }
-        }
-        if self.since.is_some_and(|since| now.duration_since(since) >= RENAMES_WAIT) {
-            self.flush();
-        }
-    }
-
-    /// Flushes what was noted since the last flush.
-    fn flush(&mut self) {
-        if self.since.take().is_none() {
-            return;
-        }
-        for drive in self.drives.iter().filter_map(|(_, open)| open.as_ref()) {
-            if let Err(e) = progress::flushing(|| progress::sync_fs(drive)) {
-                self.failed.get_or_insert(e);
-            }
-        }
-    }
-
-    /// A flush failed: names of a later one can be lost as well, so the run goes no further.
-    pub(crate) fn broken(&self) -> bool {
-        self.failed.is_some()
-    }
-
-    /// Flushes what is left. The first failure of any flush.
-    pub(crate) fn end(&mut self) -> std::io::Result<()> {
-        self.flush();
-        self.failed.take().map_or(Ok(()), Err)
-    }
-}
-
-/// [`Renames::note`] on this thread's job.
-pub(crate) fn renamed<'a>(dirs: impl IntoIterator<Item = &'a Path>) {
-    if let Some(m) = progress::current() {
-        lock(&m.renames).note(dirs, Instant::now());
-    }
-}
-
-/// Flushes the renames of this thread's job before it writes, removes (FAT mounted with `flush`) or
-/// flushes anything (exFAT, NTFS): each of these takes all old names off the disk.
-pub(crate) fn flush_renames() {
-    if let Some(m) = progress::current() {
-        lock(&m.renames).flush();
-    }
-}
-
 /// Marks the job's thread returned and wakes the host, on every way out of the thread.
 pub(crate) struct Settle<W: Fn()> {
     pub(crate) settled: Arc<AtomicBool>,
@@ -442,7 +369,7 @@ impl PutJob {
             let mut retaken: Option<(usize, Replacing)> = None;
             let mut at = 0;
             while let Some(turn) = turns.get(at) {
-                if m.hold().is_err() || lock(&m.renames).broken() {
+                if m.hold().is_err() {
                     break;
                 }
                 let index = turn.index;
@@ -451,8 +378,7 @@ impl PutJob {
                 m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                 let into = it.folder(&dir);
                 let made = progress::metered(&m, || make_folder(it, &into));
-                let writing = writes(it, &into);
-                wrote |= writing;
+                wrote |= writes(it, &into);
                 let folder = folders.entry(it.sub.as_deref()).or_default();
                 if it.op == DropOp::Shortcut && folder.existing.is_none() {
                     let names = progress::metered(&m, || existing_names(&into));
@@ -482,13 +408,6 @@ impl PutJob {
                             stop,
                         )
                     })
-                });
-                let within = (it.op == DropOp::Move && !writing).then_some(&*into);
-                progress::metered(&m, || {
-                    renamed(within);
-                    if r.is_err() || m.paused() {
-                        flush_renames();
-                    }
                 });
                 let did = match &r {
                     Ok(landing) => &landing.over,
@@ -620,10 +539,7 @@ impl PutJob {
             }
             let unflushed = (wrote && !m.cancelled())
                 .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
-                .flatten()
-                .or(progress::metered(&m, || lock(&m.renames).end())
-                    .err()
-                    .map(|e| ops::PutError::Io(crate::places::drive_away(&dir).unwrap_or(e))));
+                .flatten();
             if let Some(error) = unflushed
                 && !ended.load(Ordering::Acquire)
             {
@@ -2399,120 +2315,25 @@ mod tests {
     }
 
     #[test]
-    fn a_move_within_a_drive_is_one_item_of_no_bytes_and_ends_with_a_flush_on_fat_alone() {
-        ONTO_A_DRIVE.set(Some(true));
-        for (fs, flushes) in [(0x4d44, true), (0xef53, false)] {
-            let t = tempfile::tempdir().unwrap();
-            let dest = t.path().join("dest");
-            std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(t.path().join("big"), vec![0; 100_000]).unwrap();
-            let (wtx, woke) = channel();
-            let items = vec![item(t.path().join("big"), DropOp::Move)];
-            let job = crate::testfs::unflushable(fs, || {
-                PutJob::start(items, dest, move || {
-                    let _ = wtx.send(());
-                })
-            });
-            let meter = job.meter.clone();
-            let got = run(job, woke);
-            let unflushed = got.iter().any(|ev| matches!(ev, PutEvent::Unflushed { .. }));
-            assert_eq!(unflushed, flushes, "{fs:x}: {got:?}");
-            let got = meter.snapshot();
-            assert_eq!((got.total_bytes, got.total_items, got.items), (0, 1, 1));
-            assert_eq!(got.phase, Phase::Copying);
-        }
-    }
-
-    #[test]
-    fn a_move_whose_flush_failed_leaves_the_items_after_it_where_they_are() {
-        ONTO_A_DRIVE.set(Some(true));
-        for (fs, stays) in [(0x4d44, true), (0x2011_bab0, true), (0xef53, false)] {
+    fn a_move_within_a_drive_is_one_item_of_no_bytes_and_ends_where_a_fat_drive_takes_no_flush() {
+        for (fs, moved) in [(0x4d44, 1), (0x2011_bab0, 1), (0xef53, 2)] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
             std::fs::create_dir(p("dest")).unwrap();
-            ["a", "c"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
-            // An item that fails has the moves before it flushed.
-            let items: Vec<_> = ["a", "missing", "c"].map(|n| item(p(n), DropOp::Move)).into();
+            ["a", "b"].iter().for_each(|n| std::fs::write(p(n), "12345").unwrap());
             let (wtx, woke) = channel();
+            let items = ["a", "b"].map(|n| item(p(n), DropOp::Move)).into();
             let job = crate::testfs::unflushable(fs, || {
-                PutJob::start_asking(items, p("dest"), ACTION_DEADLINE, move || {
-                    let _ = wtx.send(());
-                })
+                PutJob::start(items, p("dest"), move || _ = wtx.send(()))
             });
-            let got = run_deciding(job, woke, Decision::Skip);
-            assert!(!p("a").exists(), "{fs:x}: {got:?}");
-            assert_eq!(p("c").exists(), stays, "{fs:x}: {got:?}");
-        }
-    }
-
-    #[test]
-    fn a_run_of_renames_without_a_journal_is_flushed_after_a_second_and_at_its_end() {
-        let (t, start) = (tempfile::tempdir().unwrap(), Instant::now());
-        for (fs, drive, flushes) in [
-            (0x4d44, true, true),
-            (0x4d44, false, false),
-            (0x2011_bab0, true, true),
-            (0x7366_746e, true, true),
-            (0xef53, true, false),
-        ] {
-            ONTO_A_DRIVE.set(Some(drive));
-            crate::testfs::unflushable(fs, || {
-                let mut renames = Renames::default();
-                let flushed = [0, 900, 1000, 1500].map(|ms| {
-                    renames.note([t.path()], start + Duration::from_millis(ms));
-                    renames.failed.take().is_some()
-                });
-                assert_eq!(flushed, [false, false, flushes, false], "{fs:x} {drive}");
-                assert_eq!(renames.end().is_err(), flushes, "{fs:x} {drive}");
-            });
-        }
-    }
-
-    #[test]
-    fn a_rename_on_a_fat_drive_is_flushed_before_the_bin_writes_a_file_and_before_a_question() {
-        let t = tempfile::tempdir().unwrap();
-        let p = |n: &str| t.path().join(n);
-        let bins = Bins::new(p("Trash"), Vec::new());
-        std::fs::create_dir(p("dir")).unwrap();
-        std::fs::write(p("a"), "a").unwrap();
-        let dir = bins.trash_only(&p("dir"), None).unwrap();
-        ONTO_A_DRIVE.set(Some(true));
-        let record = || drop(bins.trash_only(&p("a"), None));
-        let sizes = || crate::bincap::gone(&dir.files);
-        let ask = || drop(progress::entry_failed(&p("a"), std::io::ErrorKind::Other.into()));
-        let made = |n: &str| {
-            std::fs::create_dir(p(n)).unwrap();
-            let step = crate::undo::Undoable::New(p(n), crate::undo::item_id(&p(n)));
-            drop(crate::undo::Step::alone(step).reverse(None, &mut Default::default()));
-        };
-        let undo = || made("made");
-        let for_good = || {
-            ["old", "new"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
-            let (old, seen) = (p("old"), crate::replace::Seen::of(&p("old")).unwrap());
-            drop(ops::put_restored(&p("new"), (&old, &old), seen, &AtomicBool::new(false)));
-        };
-        let landing = || {
-            let dir = std::fs::File::open(t.path()).unwrap();
-            drop(ops::sync_landed(t.path(), &dir, &AtomicBool::new(false)));
-        };
-        // A folder still in the bin, less a part of it, has the sizes written.
-        let ways: [(&str, bool, &dyn Fn()); 6] = [
-            ("a record", true, &record),
-            ("the sizes", false, &sizes),
-            ("a question", true, &ask),
-            ("a removal", true, &undo),
-            ("a replacement for good", true, &for_good),
-            ("the flush of a copy", true, &landing),
-        ];
-        for (before, earlier, run) in ways {
-            let m = Arc::<Meter>::default();
-            crate::testfs::unflushable(0x4d44, || {
-                progress::metered(&m, || {
-                    renamed([t.path()].into_iter().filter(|_| earlier));
-                    run();
-                })
-            });
-            assert!(lock(&m.renames).failed.is_some(), "{before}");
+            let meter = job.meter.clone();
+            let got = run(job, woke);
+            assert_eq!(std::fs::read_dir(p("dest")).unwrap().count(), moved, "{fs:x}: {got:?}");
+            let failed = got.iter().any(|ev| matches!(ev, PutEvent::Failed { index: 0, .. }));
+            assert_eq!(failed, moved == 1, "{fs:x}: {got:?}");
+            let got = meter.snapshot();
+            assert_eq!((got.total_bytes, got.total_items), (0, 2));
+            assert_eq!(got.phase, Phase::Copying);
         }
     }
 
@@ -2533,25 +2354,6 @@ mod tests {
             crate::places::PULLED.set(None);
             assert_eq!(said, "the drive STICK is not connected");
         }
-    }
-
-    #[test]
-    fn a_job_flushes_what_it_moved_on_a_fat_drive_before_it_asks_about_the_next_item() {
-        let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir(&dest).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
-        let items: Vec<_> = ["a", "missing"].map(|n| item(t.path().join(n), DropOp::Move)).into();
-        ONTO_A_DRIVE.set(Some(true));
-        crate::testfs::hung_flush(0x4d44, |release| {
-            let mut job = PutJob::start_asking(items, dest, ACTION_DEADLINE, || {});
-            let failed = |ev: &PutEvent| matches!(ev, PutEvent::Failed { .. });
-            while job.meter.stirring().1 != progress::Rest::Flushing {
-                assert!(!job.poll().iter().any(failed), "the flush comes first");
-                std::thread::yield_now();
-            }
-            release.wait();
-        });
     }
 
     #[test]
