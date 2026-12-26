@@ -2684,7 +2684,8 @@ mod tests {
         let (mut h, _c, _, i) = group_with_keys(false);
         tap(&mut h, KEY_ENTER);
         assert!(!h.state.task_preview.is_shown());
-        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(i)));
+        let bar = h.state.bars[0].tree;
+        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(bar, i)));
         assert_eq!(h.state.focused, None);
     }
 

@@ -136,17 +136,17 @@ pub enum MenuKind {
         path: PathBuf,
         facts: Box<crate::desktop::FileFacts>,
     },
-    /// `button` is the taskbar button index the list hangs off, so clicking it again toggles it
-    /// shut.
+    /// `button` is the taskbar and the index of its button the list hangs off, so clicking it again
+    /// toggles it shut.
     WindowList {
         windows: Vec<WindowId>,
         rows: Vec<Option<WindowListRow>>,
-        button: usize,
+        button: (TreeId, usize),
     },
     JumpList {
         rows: Vec<Option<JumpRow>>,
         target: Box<JumpTarget>,
-        button: usize,
+        button: (TreeId, usize),
     },
     NotifyActions {
         id: u32,
@@ -440,8 +440,8 @@ impl MenuFrom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuRoot {
     Window(WindowId),
-    WindowList(usize),
-    JumpList(usize),
+    WindowList(TreeId, usize),
+    JumpList(TreeId, usize),
     TaskOverflow(TreeId),
     QuickOverflow(TreeId),
     Other,

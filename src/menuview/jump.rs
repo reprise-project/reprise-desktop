@@ -65,11 +65,11 @@ impl State {
         })
     }
 
-    /// Also the index of the task button that holds `w`.
-    pub(crate) fn jump_target_of(&self, w: WindowId) -> Option<(JumpTarget, usize)> {
+    /// Also the taskbar and the index of its button that holds `w`.
+    pub(crate) fn jump_target_of(&self, w: WindowId) -> Option<(JumpTarget, (TreeId, usize))> {
         self.bars.iter().find_map(|b| {
             let i = b.slots.iter().position(|s| s.windows.contains(&w))?;
-            Some((self.jump_target(b.tree, i)?, i))
+            Some((self.jump_target(b.tree, i)?, (b.tree, i)))
         })
     }
 
@@ -178,7 +178,7 @@ impl State {
         self.refresh_recent();
         let (items, rows, waits) = self.jump_menu(&target, &output);
         self.close_menu();
-        let kind = MenuKind::JumpList { rows, target: Box::new(target), button: i };
+        let kind = MenuKind::JumpList { rows, target: Box::new(target), button: (tree, i) };
         self.push_context_menu(at, items, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
         self.jump_list_at = Some(JumpListAt { tree, button: i, at });
@@ -370,7 +370,7 @@ mod tests {
             assert_eq!(h.state.menus.len(), 1, "only the jump list is open");
             assert!(matches!(
                 h.state.menus[0].kind,
-                crate::menuview::MenuKind::JumpList { button, .. } if button == i
+                crate::menuview::MenuKind::JumpList { button, .. } if button == (tree, i)
             ));
         };
         h.state.menu_activate(0, 3);

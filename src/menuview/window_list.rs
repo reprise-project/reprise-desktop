@@ -43,7 +43,7 @@ impl State {
                 _ => item,
             })
             .collect();
-        let kind = MenuKind::WindowList { windows: wins, rows, button: i };
+        let kind = MenuKind::WindowList { windows: wins, rows, button: (tree, i) };
         self.push_bar_menu(output, btn, items, kind, waits);
     }
 

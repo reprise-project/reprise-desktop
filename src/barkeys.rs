@@ -449,7 +449,7 @@ mod tests {
         let focused = h.state.focused;
         h.key(KEY_ENTER, true);
         h.key(KEY_ENTER, false);
-        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(i)));
+        assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(tree, i)));
         assert_eq!(h.state.focused, focused, "no window is brought up yet");
         assert!([a, b].iter().all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized)));
     }
