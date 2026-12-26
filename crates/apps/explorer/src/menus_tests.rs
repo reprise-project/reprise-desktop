@@ -1354,6 +1354,9 @@ fn the_menu_bar_shows_the_keys_that_run_its_rows() {
     let shown: Vec<_> = bar_menus(&s).iter().flat_map(|(_, m)| keyed_rows(m)).collect();
     let want = [
         ("Folder", "Ctrl+Shift+N"),
+        ("Delete", "Del"),
+        ("Rename", "F2"),
+        ("Properties", "Alt+Enter"),
         ("New Window", "Ctrl+N"),
         ("Undo", "Ctrl+Z"),
         ("Redo", "Ctrl+Y"),
@@ -1365,6 +1368,8 @@ fn the_menu_bar_shows_the_keys_that_run_its_rows() {
         ("Hidden Items", "Ctrl+H"),
         ("Back", "Alt+Left"),
         ("Forward", "Alt+Right"),
+        ("Up One Level", "Alt+Up"),
+        ("Refresh", "F5"),
     ];
     let want: Vec<_> = want.map(|(l, s)| (l.to_string(), s.to_string())).into();
     assert_eq!(shown, want);
@@ -1388,4 +1393,45 @@ fn new_rows_wear_their_icons_row_by_row_past_the_templates() {
         })
         .collect();
     assert_eq!(worn, [Some(1), None, None, Some(4), Some(5), Some(6)]);
+}
+
+#[test]
+fn a_key_that_a_row_shows_runs_its_command() {
+    use crate::commands::command_for_key;
+    use reprisekit::textedit::keysym;
+    const F2: u32 = 0xffbf;
+    const F5: u32 = 0xffc2;
+    let s = MenuState { selection: 1, ..Default::default() };
+    for (menu, m, keys) in [
+        ("Organize", organize_menu(&s, &no_glyphs), &["Del", "F2", "Alt+Enter"][..]),
+        ("an item's", item_menu(&s, ItemKind::File, &[], &[]), &["Del", "F2", "Alt+Enter"]),
+        ("in an archive", archive_item_menu(None, true), &["Del", "F2"]),
+        ("in the Recycle Bin", bin_item_menu(true), &["Del", "Alt+Enter"]),
+        ("a folder of the computer's", shell_row_menu(&Place::Home), &["Alt+Enter"]),
+        ("the background's", background_menu(&MenuState::default()), &["F5", "Alt+Enter"]),
+        ("Go To", go_to_menu(&s), &["Alt+Left", "Alt+Right", "Alt+Up"]),
+    ] {
+        let mut shown = Vec::new();
+        for (i, item) in m.items().iter().enumerate() {
+            let MenuItem::Entry { shortcut: Some(key), label, .. } = item else { continue };
+            let (sym, alt) = match key.as_str() {
+                "Del" => (keysym::DELETE, false),
+                "F2" => (F2, false),
+                "F5" => (F5, false),
+                "Alt+Enter" => (keysym::RETURN, true),
+                "Alt+Left" => (keysym::LEFT, true),
+                "Alt+Right" => (keysym::RIGHT, true),
+                "Alt+Up" => (keysym::UP, true),
+                _ => continue,
+            };
+            // Whatever is deleted in the Recycle Bin is erased (`confirm_delete`).
+            let run = match (m.command(&[i]), command_for_key(sym, false, false, alt)) {
+                (Command::Delete { .. }, Command::Delete { .. }) => true,
+                (row, key) => row == key,
+            };
+            assert!(run, "{menu} menu: {key} on {label}");
+            shown.push(key.as_str());
+        }
+        assert_eq!(shown, keys, "{menu} menu");
+    }
 }
