@@ -67,6 +67,7 @@ impl Paths {
 impl Saved {
     /// Err only for an error that can clear; a missing file reads as its defaults.
     fn read(paths: &Paths) -> io::Result<Saved> {
+        crate::state::know(&paths.state);
         let persisted = or_lasting(&paths.state, crate::state::try_load_from(&paths.state))?;
         let kept = or_lasting(&paths.kept, crate::state::text_of(&paths.kept))?;
         let file_dialog =

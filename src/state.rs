@@ -173,7 +173,10 @@ fn save<const N: usize>(keys: [(&str, Result<Value, toml::ser::Error>); N]) {
     match keys.collect::<Result<toml::Table, toml::ser::Error>>() {
         Ok(keys) => {
             let path = path();
-            run_in_order(move || patch(&path, keys));
+            run_in_order(move || {
+                let mut known = lock(&KNOWN);
+                patch(&path, known.entry(path.clone()).or_default(), keys);
+            });
         }
         Err(e) => log::warn!("could not serialize: {e}"),
     }
@@ -318,18 +321,38 @@ pub fn held(path: &Path) -> bool {
     held.iter().any(|p| p == path)
 }
 
+/// Tables of rows that a second session of the same person changes on its own: a save writes only
+/// the rows that this session changed.
+const BY_ROW: [&str; 5] =
+    ["desktop_cells", "desktop_screens", "jump_pins", "system_icon_names", "tray_icons"];
+
+/// The [`BY_ROW`] tables of each state file as this session last read or wrote them.
+static KNOWN: Mutex<BTreeMap<PathBuf, toml::Table>> = Mutex::new(BTreeMap::new());
+
+/// Call before the read that the session starts from, so that no row another session writes in
+/// between counts as one that this session took out.
+pub fn know(path: &Path) {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut known: toml::Table = toml::from_str(&text).unwrap_or_default();
+    known.retain(|key, _| BY_ROW.contains(&key));
+    lock(&KNOWN).insert(path.to_path_buf(), known);
+}
+
 /// A file that is not TOML is replaced, as the next load would read it as the defaults.
-fn patch(path: &Path, keys: toml::Table) {
+fn patch(path: &Path, known: &mut toml::Table, keys: toml::Table) {
     if held(path) {
         return;
     }
-    let edited = repriseconf::edit_or_reset(path, |text| {
-        let mut table: toml::Table = toml::from_str(text).unwrap_or_default();
-        table.extend(keys);
-        toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
-    });
-    if let Err(e) = edited {
-        log::warn!("state: could not write {}: {e}", path.display());
+    let by_row = BY_ROW.into_iter().filter(|key| keys.contains_key(*key));
+    let base: toml::Table = by_row
+        .map(|key| {
+            let rows = known.get(key).cloned().unwrap_or_else(|| toml::Table::new().into());
+            (key.to_string(), rows)
+        })
+        .collect();
+    match repriseconf::statefile::try_save_changes(path, &base, &keys) {
+        Ok(()) => known.extend(keys.into_iter().filter(|(key, _)| base.contains_key(key))),
+        Err(e) => log::warn!("could not write {}: {e}", path.display()),
     }
 }
 
@@ -515,11 +538,12 @@ mod tests {
         crate::harness::scratch_dir(&format!("state-{name}"))
     }
 
-    /// What loads after `save` ran over a file of `text`.
+    /// What loads after `save` ran in a session that started from a file of `text`.
     fn saved(name: &str, text: &str, save: impl FnOnce()) -> Persisted {
         let dir = scratch(name);
         let path = dir.file("state.toml", text);
         OWN_PATH.set(Some(path.clone()));
+        know(&path);
         save();
         flush();
         let back = load_from(&path);
@@ -573,6 +597,25 @@ mod tests {
         assert_eq!(
             p.system_icon_names,
             BTreeMap::from([("documents".to_string(), "Docs".to_string())])
+        );
+    }
+
+    #[test]
+    fn two_sessions_keep_each_others_rows() {
+        let path = scratch("two-sessions").file("state.toml", "[jump_pins]\nold = [\"/o\"]\n");
+        let table = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        let read = || table(&std::fs::read_to_string(&path).unwrap());
+        let (mut first, mut second) = (read(), read());
+        patch(&path, &mut first, table("[jump_pins]\nold = [\"/o\"]\na = [\"/a\"]\n"));
+        patch(&path, &mut second, table("start_pins = [\"b\"]\n[jump_pins]\nb = [\"/b\"]\n"));
+        patch(&path, &mut second, table("tray_icons.b.name = \"B\"\n"));
+        patch(&path, &mut first, table("tray_icons.a.name = \"A\"\n"));
+        assert_eq!(
+            read(),
+            table(
+                "start_pins = [\"b\"]\njump_pins = { a = [\"/a\"], b = [\"/b\"] }\n\
+                 tray_icons = { a.name = \"A\", b.name = \"B\" }\n"
+            )
         );
     }
 
@@ -742,6 +785,7 @@ title = "secret page"
              taskbar_locked = false\n\n[desktop_cells]\nNotes = [4, 0]\n\n\
              [desktop_positions]\nNotes = [6, 0]\n",
         );
+        know(&path);
         // As a build of 1 December 2026 wrote it.
         let old = load_from(&path);
         let cells = BTreeMap::from([("Notes".to_string(), (4, 0))]);

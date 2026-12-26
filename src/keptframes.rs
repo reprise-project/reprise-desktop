@@ -3,8 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use crate::windowrules::Remembered;
+use reprisebus::mutex::lock;
 
 /// Per set of screens; the least recently stored go first.
 pub const APPS_MAX: usize = 200;
@@ -19,11 +21,14 @@ pub const MIN_SIZE: (i32, i32) = (100, 50);
 /// With when it was stored, counted up across the file.
 type Stamped = (Remembered, u64);
 
-/// Only Settings' import writes the file besides the compositor (`State::reload_remembered`).
+/// Settings' import writes the file too (`State::reload_remembered`), and so does a second session
+/// of the same person.
 pub struct KeptFrames {
     pub path: PathBuf,
     sets: BTreeMap<String, BTreeMap<String, Stamped>>,
     clock: u64,
+    /// The file as this session last read or wrote it: a save writes what changed since.
+    known: Arc<Mutex<toml::Table>>,
 }
 
 pub fn path() -> PathBuf {
@@ -32,7 +37,7 @@ pub fn path() -> PathBuf {
 
 impl KeptFrames {
     pub fn empty(path: PathBuf) -> KeptFrames {
-        KeptFrames { path, sets: BTreeMap::new(), clock: 0 }
+        KeptFrames { path, sets: BTreeMap::new(), clock: 0, known: Arc::default() }
     }
 
     /// Drops only the entries that do not read, are too small or have too long a key.
@@ -47,6 +52,7 @@ impl KeptFrames {
                 return k;
             }
         };
+        *lock(&k.known) = table.clone();
         for (set, apps) in table {
             let toml::Value::Table(apps) = apps else {
                 continue;
@@ -68,6 +74,7 @@ impl KeptFrames {
                 k.sets.insert(set, apps);
             }
         }
+        k.cut();
         k
     }
 
@@ -90,20 +97,25 @@ impl KeptFrames {
         self.clock += 1;
         let apps = self.sets.entry(set.to_string()).or_default();
         apps.insert(app.to_string(), (frame, self.clock));
-        if apps.len() > APPS_MAX
-            && let Some(oldest) = oldest(apps.iter().map(|(k, (_, u))| (k, *u)))
-        {
-            apps.remove(&oldest);
-        }
-        if self.sets.len() > SETS_MAX {
-            let newest = |apps: &BTreeMap<String, Stamped>| {
-                apps.values().map(|(_, u)| *u).max().unwrap_or(0)
-            };
-            if let Some(oldest) = oldest(self.sets.iter().map(|(k, a)| (k, newest(a)))) {
-                self.sets.remove(&oldest);
+        self.cut();
+        true
+    }
+
+    fn cut(&mut self) {
+        for apps in self.sets.values_mut() {
+            while apps.len() > APPS_MAX
+                && let Some(oldest) = oldest(apps.iter().map(|(k, (_, u))| (k, *u)))
+            {
+                apps.remove(&oldest);
             }
         }
-        true
+        let newest =
+            |apps: &BTreeMap<String, Stamped>| apps.values().map(|(_, u)| *u).max().unwrap_or(0);
+        while self.sets.len() > SETS_MAX
+            && let Some(oldest) = oldest(self.sets.iter().map(|(k, a)| (k, newest(a))))
+        {
+            self.sets.remove(&oldest);
+        }
     }
 
     fn newest_in(&self, set: &str) -> Option<u64> {
@@ -114,7 +126,7 @@ impl KeptFrames {
         self.sets.clear();
     }
 
-    pub fn text(&self) -> String {
+    fn table(&self) -> toml::Table {
         let mut table = toml::Table::new();
         for (set, apps) in &self.sets {
             let mut inner = toml::Table::new();
@@ -127,17 +139,29 @@ impl KeptFrames {
             }
             table.insert(set.clone(), inner.into());
         }
-        toml::to_string(&table).unwrap_or_default()
+        table
+    }
+
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        toml::to_string(&self.table()).unwrap()
     }
 
     pub fn save(&self, _: crate::state::Read) {
-        let (path, text) = (self.path.clone(), self.text());
+        let (path, known, ours) = (self.path.clone(), self.known.clone(), self.table());
         crate::state::run_in_order(move || {
             if crate::state::held(&path) {
                 return;
             }
-            if let Err(e) = repriseconf::write_atomic(&path, &text) {
-                log::warn!("window frames: could not write {}: {e}", path.display());
+            let mut known = lock(&known);
+            // Forgetting empties the file, also of what another session wrote.
+            let saved = match ours.is_empty() {
+                true => repriseconf::write_atomic(&path, ""),
+                false => repriseconf::statefile::try_save_changes(&path, &*known, &ours),
+            };
+            match saved {
+                Ok(()) => *known = ours,
+                Err(e) => log::warn!("window frames: could not write {}: {e}", path.display()),
             }
         });
     }
