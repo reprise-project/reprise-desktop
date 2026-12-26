@@ -1,9 +1,9 @@
 use super::*;
 use reprisebus::mutex::lock;
 use reprisebus::testbus::until;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::form;
-use reprisekit::pointer::Interaction;
 use std::fs;
 use std::time::Duration;
 
@@ -72,9 +72,8 @@ fn files(root: &Path) {
 fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();
-    fs::create_dir_all(r.join("a/b")).unwrap();
-    fs::write(r.join("a/b/f"), vec![1u8; 8192]).unwrap();
-    fs::write(r.join("g"), b"g").unwrap();
+    r.file("a/b/f", vec![1u8; 8192]);
+    r.file("g", b"g");
     let ctx = test_ctx(reprisekit::theme::Theme::default());
     let mut d = counted(r);
     assert_eq!(names(&d), ["a", "g"]);
@@ -165,7 +164,7 @@ fn a_subfolder_gone_after_a_count_gives_way_to_the_nearest_folder_left() {
     let r = t.path();
     fs::create_dir_all(r.join("a/b/target")).unwrap();
     fs::create_dir(r.join("target")).unwrap();
-    fs::write(r.join("a/left"), b"l").unwrap();
+    r.file("a/left", b"l");
     let ctx = test_ctx(reprisekit::theme::Theme::default());
     let mut d = counted(r);
     d.go(r.join("a"), true);
@@ -201,7 +200,7 @@ fn centre(r: Rect) -> (i32, i32) {
 #[test]
 fn a_held_enter_starts_one_program_for_the_picked_file() {
     let t = tempfile::tempdir().unwrap();
-    fs::write(t.path().join("g"), b"g").unwrap();
+    t.file("g", b"g");
     let mut d = counted(t.path());
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
     pick(&mut d, "g");
@@ -214,9 +213,8 @@ fn a_held_enter_starts_one_program_for_the_picked_file() {
 #[test]
 fn explore_opens_a_folder_or_picks_a_file_by_what_the_scan_found() {
     let t = tempfile::tempdir().unwrap();
-    let r = t.path().join("r");
-    fs::create_dir(&r).unwrap();
-    fs::write(r.join("g"), b"g").unwrap();
+    let r = t.folder("r");
+    r.file("g", b"g");
     let mut d = counted(&r);
     let ctx = test_ctx(reprisekit::theme::Theme::default());
     pick(&mut d, "g");
@@ -253,10 +251,6 @@ fn a_top_button_acts_on_its_release_and_not_when_let_go_off_it() {
     assert_eq!(d.at, r, "Back clicked goes back");
 }
 
-fn motion(d: &mut DiskUsage, ctx: &mut Ctx, (x, y): (i32, i32)) -> Reply {
-    d.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx)
-}
-
 #[test]
 fn a_click_on_a_column_title_sorts_by_it_and_a_second_flips() {
     let t = tempfile::tempdir().unwrap();
@@ -288,11 +282,9 @@ static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     let t = tempfile::tempdir().unwrap();
-    let r = t.path().join("data");
-    fs::create_dir(&r).unwrap();
+    let r = t.folder("data");
     files(&r);
-    let config = t.path().join("config.toml");
-    fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    let config = t.file("config.toml", "[recycle_bin]\nconfirm = false\n");
     let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
@@ -313,7 +305,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     let after = d.scan.as_ref().unwrap().tree().node(ROOT).size;
     assert_eq!(before - after, 32 * 1024);
 
-    fs::write(t.path().join("config.toml"), "[recycle_bin]\nconfirm = true\n").unwrap();
+    t.file("config.toml", "[recycle_bin]\nconfirm = true\n");
     pick(&mut d, "notes.txt");
     d.ask_trash(r.join("notes.txt"));
     wake_until(&mut d, "asks first", |d| !d.confirm.is_empty());
@@ -322,7 +314,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     assert_eq!(b.fields.text, "Are you sure you want to send 'notes.txt' to the Recycle Bin?");
 
     let removes = "[recycle_bin]\nremove_immediately = true\n";
-    fs::write(t.path().join("config.toml"), removes).unwrap();
+    t.file("config.toml", removes);
     let mut d = counted(&r);
     d.ask_trash(r.join("notes.txt"));
     wake_until(&mut d, "the bin refuses", |d| d.note.is_shown());
@@ -339,10 +331,8 @@ fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path().join("data");
     let odd = r.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
-    fs::create_dir_all(&odd).unwrap();
-    fs::write(odd.join("inner"), b"i").unwrap();
-    let config = t.path().join("config.toml");
-    fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    odd.file("inner", b"i");
+    let config = t.file("config.toml", "[recycle_bin]\nconfirm = false\n");
     let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
@@ -402,13 +392,10 @@ fn the_question_before_the_recycle_bin_is_led_by_why_it_comes() {
 
 fn cleanup_places(root: &Path) -> Places {
     let cache = root.join("cache");
-    fs::create_dir_all(cache.join("thumbnails/normal")).unwrap();
-    fs::write(cache.join("thumbnails/normal/a.png"), vec![1u8; 8192]).unwrap();
-    fs::write(cache.join("blob"), vec![1u8; 16384]).unwrap();
-    let bin = root.join("Trash");
-    fs::create_dir(&bin).unwrap();
-    let gone = root.join("gone.txt");
-    fs::write(&gone, vec![1u8; 4096]).unwrap();
+    cache.file("thumbnails/normal/a.png", vec![1u8; 8192]);
+    cache.file("blob", vec![1u8; 16384]);
+    let bin = root.folder("Trash");
+    let gone = root.file("gone.txt", vec![1u8; 4096]);
     reprisefs::trash::trash_in(&bin, &gone).unwrap();
     Places {
         cache: Some(cache),
@@ -455,11 +442,9 @@ fn key(sym: u32) -> Event {
 #[test]
 fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let t = tempfile::tempdir().unwrap();
-    let r = t.path().join("data");
-    fs::create_dir(&r).unwrap();
+    let r = t.folder("data");
     files(&r);
-    let config = t.path().join("config.toml");
-    fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    let config = t.file("config.toml", "[recycle_bin]\nconfirm = true\n");
     let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     let mut d = counted(&r);
@@ -488,12 +473,10 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
 #[test]
 fn a_second_item_deleted_while_the_first_is_looked_at_is_asked_about_too() {
     let t = tempfile::tempdir().unwrap();
-    let r = t.path().join("data");
-    fs::create_dir(&r).unwrap();
+    let r = t.folder("data");
     files(&r);
-    fs::write(r.join("more.txt"), "more").unwrap();
-    let config = t.path().join("config.toml");
-    fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    r.file("more.txt", "more");
+    let config = t.file("config.toml", "[recycle_bin]\nconfirm = true\n");
     let _config = lock(&CONFIG);
     reprisefs::configfile::set_path(Some(config));
     let mut d = counted(&r);
@@ -512,8 +495,7 @@ fn a_second_item_deleted_while_the_first_is_looked_at_is_asked_about_too() {
 #[test]
 fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("data");
-    fs::create_dir(&data).unwrap();
+    let data = t.folder("data");
     let mut d = counted(&data);
     let cache = t.path().join("cache");
     counted_cleanup(&mut d, cleanup_places(t.path()));
@@ -561,8 +543,7 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
 #[test]
 fn the_box_after_a_removal_names_the_parts_that_failed() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("data");
-    fs::create_dir(&data).unwrap();
+    let data = t.folder("data");
     let mut d = counted(&data);
     counted_cleanup(&mut d, root_places(t.path(), "/bin/false".into()));
     let c = d.cleanup.as_ref().unwrap();
@@ -625,8 +606,7 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
 #[test]
 fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
     let t = tempfile::tempdir().unwrap();
-    let data = t.path().join("data");
-    fs::create_dir(&data).unwrap();
+    let data = t.folder("data");
     let mut d = counted(&data);
     counted_cleanup(&mut d, cleanup_places(t.path()));
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
@@ -733,8 +713,7 @@ fn a_refused_password_is_named_in_the_box_after_a_removal_and_a_dismissed_one_is
 
 /// Clean Up over a cache folder of two programs, `browser` the larger.
 fn two_caches(root: &Path) -> (PathBuf, DiskUsage) {
-    let data = root.join("data");
-    fs::create_dir(&data).unwrap();
+    let data = root.folder("data");
     let mut d = counted(&data);
     let places = cleanup_places(root);
     let cache = root.join("cache");
@@ -784,8 +763,7 @@ fn the_question_names_a_drive_whose_recycle_bin_could_not_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let mut places = cleanup_places(t.path());
-    let own = t.path().join(format!("STICK/.Trash-{}", places.uid));
-    fs::create_dir_all(&own).unwrap();
+    let own = t.folder(format!("STICK/.Trash-{}", places.uid));
     let bins = places.bins.as_mut().unwrap();
     bins.mounts.push(t.path().join("STICK"));
     let shut = |mode| fs::set_permissions(&own, fs::Permissions::from_mode(mode)).unwrap();
