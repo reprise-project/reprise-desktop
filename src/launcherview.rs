@@ -43,7 +43,7 @@ pub struct LauncherView {
     /// The file search; its sections are parallel to the model's found sections.
     pub search: FileSearch,
     area: Rect,
-    at: (i32, i32),
+    pub(crate) at: (i32, i32),
     output: Option<Output>,
     pub(crate) tree: TreeId,
     glass_tree: TreeId,
@@ -310,7 +310,7 @@ impl State {
         self.apply_launcher(Event::Launch(Pick::Found(section, row)));
     }
 
-    fn apply_launcher(&mut self, event: Event) {
+    pub(crate) fn apply_launcher(&mut self, event: Event) {
         match event {
             Event::None => self.redraw_launcher(),
             Event::QueryChanged => {
@@ -362,7 +362,7 @@ impl State {
         }
     }
 
-    fn launcher_scale(&self) -> i32 {
+    pub(crate) fn launcher_scale(&self) -> i32 {
         let Some(area) = self.launcher.as_ref().map(|v| v.area) else {
             return 1;
         };

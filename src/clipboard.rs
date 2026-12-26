@@ -641,7 +641,7 @@ impl State {
         }
     }
 
-    fn focused_paste_target(&self) -> Option<PasteTarget> {
+    pub(crate) fn focused_paste_target(&self) -> Option<PasteTarget> {
         use crate::caret::Editor;
         match self.editor()? {
             Editor::Dialog => Some(PasteTarget::Dialog(self.dialogs.views.last()?.id)),

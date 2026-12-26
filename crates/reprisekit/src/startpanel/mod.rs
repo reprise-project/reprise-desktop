@@ -6,9 +6,12 @@ pub mod bluelayout;
 pub mod layout;
 pub mod search;
 
+use std::cell::Cell;
+
 use crate::raster::Canvas;
 use crate::selection::scroll_into_view;
-use crate::textedit::{EditKey, TextEdit};
+use crate::text::TextRenderer;
+use crate::textedit::{EditKey, FieldPress, TextEdit, index_under};
 use crate::theme::TextUnits;
 
 pub fn all_programs() -> String {
@@ -224,6 +227,9 @@ pub struct StartPanel {
     pub power: PowerButton,
     /// Private: its writers keep the mode in step with the query.
     edit: TextEdit,
+    press: FieldPress,
+    /// The leftmost byte of the query the last draw showed.
+    pub(crate) first: Cell<usize>,
     mode: Mode,
     before_search: Mode,
     focus: Spot,
@@ -259,6 +265,8 @@ impl StartPanel {
             keys: false,
             power: PowerButton::ShutDown,
             edit: TextEdit::new("", false),
+            press: FieldPress::default(),
+            first: Cell::new(0),
             mode: Mode::Home,
             before_search: Mode::Home,
             focus: Spot::Search,
@@ -297,6 +305,25 @@ impl StartPanel {
 
     pub fn edit(&self) -> &TextEdit {
         &self.edit
+    }
+
+    /// `act` gets the search field and the byte at device `x` on the panel drawn at scale `s`; the
+    /// field takes the keyboard.
+    pub fn in_field(
+        &mut self,
+        text: &TextRenderer,
+        s: i32,
+        x: i32,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) {
+        let Some(r) = layout::layout(self).scaled(s).rect(Spot::Search) else {
+            return;
+        };
+        let g = search::Grow { s, u: self.text };
+        let (inner, px) = (search::typed(r, g), g.px(search::TEXT_PX));
+        let at = index_under(&self.edit, &self.first, &self.press, text, inner, px, x);
+        act(&mut self.edit, &mut self.press, at);
+        self.activate(Spot::Search);
     }
 
     pub fn settle_pick(&mut self) -> Option<String> {

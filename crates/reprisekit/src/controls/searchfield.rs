@@ -12,7 +12,7 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, EditKey, FieldPress, TextEdit, Took};
-use crate::theme::TextUnits;
+use crate::theme::{TextUnits, Theme};
 use accesskit::NodeId;
 use std::cell::Cell;
 
@@ -47,7 +47,7 @@ pub struct SearchField {
     pub clearing: bool,
     pub press: FieldPress,
     /// The leftmost byte the last draw showed.
-    first: Cell<usize>,
+    pub(crate) first: Cell<usize>,
 }
 
 impl Default for SearchField {
@@ -128,6 +128,20 @@ impl SearchField {
     /// The byte [`SearchField::click`] puts the caret at, or a sweep takes it to.
     pub fn caret_at(&self, inner: Rect, x: i32, text: &TextRenderer, px: u32) -> usize {
         index_under(&self.edit, &self.first, &self.press, text, inner, px, x)
+    }
+
+    /// `act` gets the byte at device `x` with the field that [`draw`] put at `field`.
+    pub(crate) fn act_at(
+        &mut self,
+        field: Rect,
+        theme: &Theme,
+        text: &TextRenderer,
+        x: i32,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) {
+        let r = inner(field.scaled(theme.scale), theme.scale);
+        let at = self.caret_at(r, x, text, theme.fonts.size_px);
+        act(&mut self.edit, &mut self.press, at);
     }
 }
 

@@ -527,11 +527,10 @@ impl State {
                 crate::caret::Editor::Dialog => self.dialog_drag_field(pos.x, pos.y),
                 crate::caret::Editor::StartRename => self.start_rename_drag(pos),
                 crate::caret::Editor::NotifyReply => crate::notifyview::sweep(self, pos.x),
-                // The launcher's and the panels' fields take no drag.
                 crate::caret::Editor::Launcher
                 | crate::caret::Editor::StartPanel
                 | crate::caret::Editor::ClipView
-                | crate::caret::Editor::EmojiView => {}
+                | crate::caret::Editor::EmojiView => self.search_field_sweep(editor, pos.x),
             },
             Interaction::MiniMove { .. } => crate::miniview::drag_to(self, pos.x, pos.y),
             Interaction::MiniResize { id, start, cx, cy } => {

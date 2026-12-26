@@ -446,7 +446,18 @@ fn draw_contents(
             Spot::Search => {
                 let cue = search::italic(&font());
                 let focused = p.focus() == Spot::Search;
-                search::field(d.canvas, style, text, &cue, at(r), p.edit(), focused, caret, g);
+                search::field(
+                    d.canvas,
+                    style,
+                    text,
+                    &cue,
+                    at(r),
+                    p.edit(),
+                    &p.first,
+                    focused,
+                    caret,
+                    g,
+                );
             }
             Spot::Shutdown if p.shape == Shape::Onyx => {
                 let spots = [Spot::Shutdown, Spot::Lock, Spot::ShutdownArrow];

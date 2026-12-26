@@ -1,14 +1,13 @@
 //! Edit fields: the focused edit, paste, and text dragged onto a field.
 
 use std::borrow::Cow;
-use std::cell::Cell;
 
 use crate::classic::widgets::{self, LINE_H};
 use crate::controls::combo;
 use crate::controls::multiedit;
-use crate::raster::Rect;
 use crate::text::TextRenderer;
-use crate::textedit::{FieldPress, TextEdit, mask::BULLET};
+use crate::textedit::{TextEdit, mask::BULLET};
+pub(crate) use crate::textedit::{index_under, scroll_to_caret, visible_from};
 
 use super::{Control, Event, Form, Hit, Part};
 
@@ -259,43 +258,6 @@ impl Form {
         self.set_focus(Some(item));
         Event::Changed(id)
     }
-}
-
-/// `first`, or 0 when the value was replaced since the last draw and `first` is past its end or
-/// inside a character.
-pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
-    let n = first.get();
-    if n <= edit.text().len() && edit.text().is_char_boundary(n) { n } else { 0 }
-}
-
-/// The byte at `x` over the text box `inner`, as the field was last drawn from `first`; while
-/// `press` is held, the one its sweep runs to.
-pub(crate) fn index_under(
-    edit: &TextEdit,
-    first: &Cell<usize>,
-    press: &FieldPress,
-    text: &TextRenderer,
-    inner: Rect,
-    px: u32,
-    x: i32,
-) -> usize {
-    let from = visible_from(edit, first);
-    let at = crate::textedit::field_index_at(text, edit.text(), from, x - inner.x, px);
-    if press.holding() { crate::textedit::sweep_to(edit, inner, x, at) } else { at }
-}
-
-/// The byte a draw starts at so that the caret shows `width` px wide, kept in `first` for the next
-/// hit.
-pub(crate) fn scroll_to_caret(
-    edit: &TextEdit,
-    first: &Cell<usize>,
-    text: &TextRenderer,
-    width: i32,
-    px: u32,
-) -> usize {
-    let from = visible_from(edit, first);
-    first.set(crate::textedit::edit_first_visible(text, edit, width, px, from));
-    first.get()
 }
 
 /// `edit`, or its bullets when masked.

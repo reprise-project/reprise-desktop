@@ -4,15 +4,15 @@
 
 use std::time::Instant;
 
-use crate::classic::widgets::{BarHit, ROW_H as FIELD_H, edit_first_visible};
+use crate::classic::widgets::{BarHit, ROW_H as FIELD_H};
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
+use crate::controls::searchfield::{self, SearchField};
 use crate::flyout;
-use crate::look::widgets::{Interaction, draw_edit, draw_edit_field};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
+use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
 use crate::theme::Theme;
 
 pub const W: i32 = 360;
@@ -57,7 +57,7 @@ pub fn picture_px(cm: &ControlMetrics) -> (i32, i32) {
 pub struct ClipHistory {
     /// Private so the list always matches it: every write goes through
     /// `key` or `paste`.
-    edit: TextEdit,
+    field: SearchField,
     rows: Vec<Row>,
     /// Indices into `rows`, parallel to `list.items`.
     shown: Vec<usize>,
@@ -91,25 +91,35 @@ pub enum Event {
 impl ClipHistory {
     pub fn new(rows: Vec<Row>) -> ClipHistory {
         let mut m = ClipHistory {
-            edit: TextEdit::new("", false),
+            field: SearchField::default(),
             rows,
             shown: Vec::new(),
             list: ListBox::default(),
             icons: Vec::new(),
             bar: RowBar::default(),
         };
-        m.edit.set_cue(crate::controls::searchfield::cue());
         m.refilter();
         m
     }
 
     pub fn edit(&self) -> &TextEdit {
-        &self.edit
+        &self.field.edit
+    }
+
+    /// `act` gets the field and the byte at device `x` on the panel drawn at `theme`'s scale.
+    pub fn in_field(
+        &mut self,
+        theme: &Theme,
+        text: &TextRenderer,
+        x: i32,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) {
+        self.field.act_at(layout(self, &theme.controls()).field, theme, text, x, act);
     }
 
     /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
     pub fn settle_pick(&mut self) -> Option<String> {
-        self.edit.settle_pick()
+        self.field.edit.settle_pick()
     }
 
     pub fn selected(&self) -> Option<u64> {
@@ -120,7 +130,7 @@ impl ClipHistory {
     /// History order while the filter is empty, else best match first. The highlight goes to the
     /// first row.
     fn refilter(&mut self) {
-        let query = self.edit.text();
+        let query = self.field.edit.text();
         self.shown = if query.is_empty() {
             (0..self.rows.len()).collect()
         } else {
@@ -151,13 +161,15 @@ impl ClipHistory {
 
     pub fn key(&mut self, k: Key) -> Event {
         match k {
-            Key::Char(EditKey::Delete { word: false }) if self.list.selected.is_some() => {
+            Key::Char(EditKey::Delete { word: false })
+                if self.list.selected.is_some() && !self.field.edit.has_selection() =>
+            {
                 self.remove_selected()
             }
             Key::Char(ek) => {
-                let before = self.edit.text().to_string();
-                self.edit.key(ek);
-                if self.edit.text() != before {
+                let before = self.field.edit.text().to_string();
+                self.field.edit.key(ek);
+                if self.field.edit.text() != before {
                     self.refilter();
                 }
                 Event::None
@@ -202,7 +214,7 @@ impl ClipHistory {
 
     pub fn paste(&mut self, text: &str) {
         let line = text.lines().next().unwrap_or_default();
-        if self.edit.paste(line, &[]) {
+        if self.field.edit.paste(line, &[]) {
             self.refilter();
         }
     }
@@ -345,9 +357,7 @@ pub fn draw(
     c.set_preedit(preedit.cloned());
     let all = c.bounds();
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
-    let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
-    let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
-    draw_edit(&mut c, text, &m.edit, inner, px, p, Caret::new(true, caret), first);
+    searchfield::draw(&mut c, text, p, &m.field, lay.field, true, Caret::new(true, caret), px);
     let ll = listbox::layout(&m.list, lay.list, &cm);
     listbox::draw(&mut c, text, p, &m.list, &ll, &m.icons, None, px);
     if m.rows.is_empty() {
@@ -370,7 +380,7 @@ pub fn access(
     let lay = layout(m, cm);
     let ll = listbox::layout(&m.list, lay.list, cm);
     let focus = listbox::access_filtered(
-        &m.edit,
+        &m.field,
         (&filter(), &tr!("cliphistory-list")),
         lay.field,
         &m.list,
@@ -548,6 +558,10 @@ mod tests {
         m.key(Key::Char(EditKey::SelectAll));
         assert_eq!(m.key(CUT), Event::None);
         assert_eq!(m.edit().text(), "", "the cut takes the filter");
+        typed(&mut m, "alp");
+        m.key(Key::Char(EditKey::SelectAll));
+        assert_eq!(m.key(DEL), Event::None, "Delete takes what is picked in the filter first");
+        assert_eq!((m.edit().text(), m.rows.len()), ("", 2));
         assert_eq!(m.rows.len(), 2);
     }
 

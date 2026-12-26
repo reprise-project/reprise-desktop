@@ -2,6 +2,7 @@
 
 use crate::pointer::{Click, DoubleClick};
 use crate::raster::Rect;
+use std::cell::Cell;
 use zeroize::Zeroize;
 pub(crate) mod mask;
 
@@ -1531,6 +1532,43 @@ pub fn field_index_at(
     let (shown, from) = field_shown(text, s, first);
     let x = x - field_pen(text, s, first, px);
     from + index_at(text, shown, x, px)
+}
+
+/// `first`, or 0 when the value was replaced since the last draw and `first` is past its end or
+/// inside a character.
+pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
+    let n = first.get();
+    if n <= edit.text().len() && edit.text().is_char_boundary(n) { n } else { 0 }
+}
+
+/// The byte at `x` over the text box `inner`, as the field was last drawn from `first`; while
+/// `press` is held, the one its sweep runs to.
+pub(crate) fn index_under(
+    edit: &TextEdit,
+    first: &Cell<usize>,
+    press: &FieldPress,
+    text: &crate::text::TextRenderer,
+    inner: Rect,
+    px: u32,
+    x: i32,
+) -> usize {
+    let from = visible_from(edit, first);
+    let at = field_index_at(text, edit.text(), from, x - inner.x, px);
+    if press.holding() { sweep_to(edit, inner, x, at) } else { at }
+}
+
+/// The byte a draw starts at so that the caret shows `width` px wide, kept in `first` for the next
+/// hit.
+pub(crate) fn scroll_to_caret(
+    edit: &TextEdit,
+    first: &Cell<usize>,
+    text: &crate::text::TextRenderer,
+    width: i32,
+    px: u32,
+) -> usize {
+    let from = visible_from(edit, first);
+    first.set(edit_first_visible(text, edit, width, px, from));
+    first.get()
 }
 
 /// The scroll offset one character on for a drag resting `x` px into a field `inner_w` px wide that shows `s` from byte `first`, None when it stays: back a character in the `band` px at the left (or left of the field) while text is hidden there, on one in the band at the right while text runs past it. The host calls it on a tick while the drag rests.
