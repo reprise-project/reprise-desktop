@@ -9,7 +9,8 @@ pub struct OutputConfig {
     pub scale: Option<f32>,
     pub mode: Option<OutputMode>,
     pub adaptive_sync: Option<VrrPolicy>,
-    pub transform: Transform,
+    /// None stands a panel that is mounted turned upright, and turns no other screen.
+    pub transform: Option<Transform>,
     pub position: Option<(i32, i32)>,
     pub primary: bool,
     /// An ICC profile whose `vcgt` calibration goes into the output's gamma table.
@@ -19,7 +20,8 @@ pub struct OutputConfig {
 impl OutputConfig {
     /// Whether the entry gives its output a mode, a turn or a place.
     pub fn arranges(&self) -> bool {
-        self.mode.is_some() || self.position.is_some() || self.transform != Transform::Normal
+        let turned = self.transform.is_some_and(|t| t != Transform::Normal);
+        self.mode.is_some() || self.position.is_some() || turned
     }
 
     /// The scale the entry sets: 1 when it arranges its output without naming one, as its

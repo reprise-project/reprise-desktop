@@ -119,10 +119,22 @@ struct Spot {
     turned: Cell<Option<(Transform, Transform)>>,
     /// None before the output's first layout and once it leaves.
     laid_out: Cell<Option<Rect>>,
+    /// What stands a panel upright that is mounted turned; Normal for any other.
+    panel: Cell<Transform>,
 }
 
 fn spot(output: &Output) -> &Spot {
     output.user_data().get_or_insert(Spot::default)
+}
+
+/// Record how a new monitor's panel is mounted; it stands upright until something turns it.
+pub(crate) fn set_panel_turn(output: &Output, t: Transform) {
+    spot(output).panel.set(t);
+    output.change_current_state(None, Some(t), None, None);
+}
+
+pub(crate) fn panel_turn(output: &Output) -> Transform {
+    spot(output).panel.get()
 }
 
 /// Without auto-rotation's turn: what saved layouts keep.
@@ -474,7 +486,7 @@ impl State {
             log::warn!("{name}: no {}x{} mode, using the preferred one", want.width, want.height);
         }
         let (set, t) = match &saved {
-            Some(m) => (Some(m.scale), m.transform),
+            Some(m) => (Some(m.scale), Some(m.transform)),
             None => (
                 self.config.scale_for_output_name(&name),
                 self.config.transform_for_output_name(&name),
@@ -495,7 +507,7 @@ impl State {
         };
         output.change_current_state(
             None,
-            Some(transform(t)),
+            Some(t.map_or_else(|| panel_turn(output), transform)),
             scale(&head.modes[index], missing && (greeter || saved.is_none())),
             None,
         );
@@ -690,7 +702,8 @@ impl State {
                 }
             }
             if change.transform {
-                let asked = transform(self.config.transform_for_output_name(&name));
+                let asked = self.config.transform_for_output_name(&name);
+                let asked = asked.map_or_else(|| panel_turn(&output), transform);
                 let t = asked_transform(&output, asked);
                 if t != output.current_transform() {
                     output.change_current_state(None, Some(t), None, None);

@@ -360,12 +360,11 @@ pub fn outputs_fingerprint(outputs: &[OutputConfig]) -> String {
             Some(1.0) if !o.arranges() => "=1".to_string(),
             s => s.unwrap_or(1.0).to_string(),
         };
+        // As above: a missing transform once read as "normal".
+        let transform = o.transform.unwrap_or_default().name();
         text += &format!(
-            "{}|{scale}|{mode}|{vrr}|{}|{:?}|{}\n",
-            o.name,
-            o.transform.name(),
-            o.position,
-            o.primary
+            "{}|{scale}|{mode}|{vrr}|{transform}|{:?}|{}\n",
+            o.name, o.position, o.primary
         );
     }
     // FNV-1a: stable across Rust releases, unlike `DefaultHasher`.
@@ -411,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_scale_keeps_the_layouts_saved_while_it_read_as_1() {
+    fn a_missing_scale_or_transform_keeps_the_layouts_saved_while_it_read_as_1_or_normal() {
         let of = |keys: &str| {
             let text = format!("[[outputs]]\nname = \"DP-1\"\n{keys}");
             outputs_fingerprint(&crate::config::Config::parse(&text).unwrap().outputs)
@@ -420,6 +419,7 @@ mod tests {
         assert_eq!(of(mode), of(&format!("{mode}scale = 1\n")));
         assert_ne!(of(""), of("scale = 2\n"));
         assert_ne!(of(""), of("scale = 1\n"), "1 where a dense screen has 2");
+        assert_eq!(of(""), of("transform = \"normal\"\n"));
     }
 
     fn mon<'a>(connector: &'a str, make: &'a str, model: &'a str, serial: &'a str) -> Monitor<'a> {

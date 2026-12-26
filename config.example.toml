@@ -363,7 +363,8 @@ suspend_after = 1200
 #                            # with a mode, a position or a transform, always 1
 # mode = "2560x1440@59.95"   # WIDTHxHEIGHT[@HZ]; the preferred mode when left out. A monitor that does not offer it
 #                            # starts in its preferred mode at scale 1
-# transform = "90"           # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
+# transform = "90"           # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270; left out, a panel
+#                            # that is mounted turned stands upright, and nothing else is turned
 # adaptive_sync = "fullscreen" # variable refresh rate: true, false (the default) or "fullscreen", only while the
 #                            # focused window is fullscreen on this output
 # icc_profile = "~/.local/share/icc/studio.icc" # an ICC profile whose calibration curves (vcgt) go into this output's

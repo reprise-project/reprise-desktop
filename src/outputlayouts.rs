@@ -11,8 +11,11 @@ use smithay::output::Output;
 use crate::{
     backend::{Enable, HeadState},
     compositor::State,
+    config::Transform,
     greeter::login_scale,
-    output::{HeadRequest, ModeInfo, pick_mode, transform, want_matches},
+    output::{
+        HeadRequest, ModeInfo, config_transform, panel_turn, pick_mode, transform, want_matches,
+    },
 };
 
 pub struct SavedLayouts {
@@ -122,19 +125,17 @@ pub fn monitor_ids(outputs: &[&Output]) -> Vec<String> {
     displays::monitor_ids(&monitors)
 }
 
-/// `first` as the layout of the `connected` monitors (connector, monitor id, modes), when it
-/// names each of them on its connector and nothing else. A mode is the one the monitor offers
-/// nearest the asked one, and the asked size must be offered; outputs without a place go right
-/// of the others, in `connected`'s order.
+/// `first` as a layout, when it names each of the `connected` monitors (connector, monitor id,
+/// modes, panel turn) on its connector, in a size that it offers, and nothing else.
 pub fn seeded(
     first: &[FirstOutput],
-    connected: &[(String, String, Vec<ModeInfo>)],
+    connected: &[(String, String, Vec<ModeInfo>, Transform)],
 ) -> Option<Layout> {
     if connected.is_empty() || first.len() != connected.len() {
         return None;
     }
     let mut monitors = Vec::new();
-    for (connector, id, modes) in connected {
+    for (connector, id, modes, turn) in connected {
         let f = (first.iter()).find(|f| f.output.name == *connector && f.monitor == *id)?;
         // `LoginMode` holds sides of at most 16384 and refreshes of at most 1000 Hz.
         let asked = f.output.mode.map(|m| repriseconf::config::OutputMode {
@@ -147,7 +148,12 @@ pub fn seeded(
             None => pick_mode(modes, None)?,
         };
         let mode = &modes[i];
-        let sideways = f.output.transform as u32 % 2 == 1;
+        // The login screen's layout also says "normal" of a transform that nobody set.
+        let transform = match f.output.transform {
+            Transform::Normal => *turn,
+            t => t,
+        };
+        let sideways = transform as u32 % 2 == 1;
         let side = if sideways { mode.height } else { mode.width };
         let width = (side as f32 / f.output.scale()).round() as i32;
         let m = MonitorLayout {
@@ -159,7 +165,7 @@ pub fn seeded(
             }),
             position: f.output.position.unwrap_or_default(),
             scale: f.output.scale(),
-            transform: f.output.transform,
+            transform,
             primary: f.output.primary,
         };
         monitors.push((id.clone(), m, width, f.output.position.is_none()));
@@ -391,7 +397,10 @@ impl State {
             return None;
         };
         let connected: Vec<_> = (heads.iter().zip(ids))
-            .map(|(h, id)| (h.output.name(), id.clone(), h.modes.clone()))
+            .map(|(h, id)| {
+                let turn = config_transform(panel_turn(&h.output));
+                (h.output.name(), id.clone(), h.modes.clone(), turn)
+            })
             .collect();
         seeded(&first, &connected)
     }
@@ -627,7 +636,7 @@ impl State {
                     mode,
                     position,
                     scale: o.current_scale().fractional_scale() as f32,
-                    transform: crate::output::config_transform(crate::output::chosen_transform(o)),
+                    transform: config_transform(crate::output::chosen_transform(o)),
                     primary: primary.as_ref() == Some(o),
                 };
                 (id.clone(), m)
@@ -1114,6 +1123,28 @@ mod tests {
             let o = plugged_panel(&mut h, "DP-1", "A", mode, (0, 0));
             h.state.set_in_layout(&o, true);
             assert_eq!(o.current_scale().fractional_scale(), starts_at, "{keys} on {mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_panel_mounted_turned_stands_upright_while_nothing_names_a_transform() {
+        for (keys, turn) in [
+            ("scale = 1", Transform::_270),
+            ("transform = \"normal\"", Transform::Normal),
+            ("transform = \"90\"", Transform::_90),
+        ] {
+            let text = format!("[[outputs]]\nname = \"eDP-1\"\n{keys}\n");
+            let config = crate::config::Config::parse(&text).unwrap();
+            for host in [Host::Session, Host::Greeter] {
+                let mut h = crate::harness::Harness::with_host(config.clone(), host);
+                let o = plugged_panel(&mut h, "eDP-1", "A", (800, 1280), (100, 160));
+                crate::output::set_panel_turn(&o, Transform::_270);
+                h.state.set_in_layout(&o, true);
+                assert_eq!(o.current_transform(), turn, "{keys}");
+                let old = std::mem::take(&mut h.state.config);
+                h.state.apply_output_config(&old);
+                assert_eq!(o.current_transform(), Transform::_270, "{keys} taken out again");
+            }
         }
     }
 
@@ -1743,13 +1774,13 @@ mod tests {
     }
 
     #[test]
-    fn login_outputs_without_a_place_go_right_of_the_others() {
+    fn login_outputs_go_right_of_the_placed_ones_and_upright_on_a_turned_panel() {
         use repriselogin::machine::Transform as LT;
         let modes = || vec![mode(2560, 1440, 59_951, true), mode(1920, 1080, 60_000, false)];
         let connected = [
-            ("DP-1".to_string(), "A".to_string(), modes()),
-            ("DP-2".to_string(), "B".to_string(), modes()),
-            ("HDMI-A-1".to_string(), "C".to_string(), modes()),
+            ("DP-1".to_string(), "A".to_string(), modes(), T::Rotate270),
+            ("DP-2".to_string(), "B".to_string(), modes(), T::Normal),
+            ("HDMI-A-1".to_string(), "C".to_string(), modes(), T::Rotate270),
         ];
         let first = [
             FirstOutput {
@@ -1775,14 +1806,16 @@ mod tests {
         ];
         let layout = seeded(&first, &connected).unwrap();
         let got: Vec<_> = (layout.monitors.iter())
-            .map(|(id, m)| (id.as_str(), m.mode.unwrap().to_string(), m.position, m.primary))
+            .map(|(id, m)| {
+                (id.as_str(), m.mode.unwrap().to_string(), m.position, m.transform, m.primary)
+            })
             .collect();
         assert_eq!(
             got,
             [
-                ("A", "2560x1440@59.951".to_string(), (0, 0), false),
-                ("B", "1920x1080@60".to_string(), (-1920, 0), true),
-                ("C", "1920x1080@60".to_string(), (720, 0), false),
+                ("A", "2560x1440@59.951".to_string(), (0, 0), T::Rotate90, false),
+                ("B", "1920x1080@60".to_string(), (-1920, 0), T::Normal, true),
+                ("C", "1920x1080@60".to_string(), (720, 0), T::Rotate270, false),
             ]
         );
     }

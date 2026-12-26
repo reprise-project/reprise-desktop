@@ -312,8 +312,8 @@ impl Config {
         self.outputs.iter().find(|o| o.primary).map(|o| o.name.as_str())
     }
 
-    pub fn transform_for_output_name(&self, name: &str) -> Transform {
-        self.output(name).map(|o| o.transform).unwrap_or_default()
+    pub fn transform_for_output_name(&self, name: &str) -> Option<Transform> {
+        self.output(name).and_then(|o| o.transform)
     }
 }
 

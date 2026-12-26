@@ -164,7 +164,7 @@ Settings > Display sets resolution, scale (1 to 4 in steps of 0.25), rotation, p
 - `Super+P` switches between Extend, Duplicate, Only 1 and Only 2.
 - Windows of a monitor that goes move to another one, and return with it.
 - Night light follows the sun or fixed times. The tray's display icon pauses it and sets each monitor's brightness.
-- The screen turns with a convertible (`[display] auto_rotate`, needs `iio-sensor-proxy`).
+- The screen turns with a convertible (`[display] auto_rotate`, needs `iio-sensor-proxy`). On a handheld or tablet whose panel is mounted turned, the picture starts upright.
 
 ## Input
 

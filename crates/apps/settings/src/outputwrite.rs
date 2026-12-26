@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use repriseapp::heads::{Head, Transform};
 use repriseconf::config::{Config, OutputConfig, VrrPolicy};
-use repriseconf::displays::{Layouts, Monitor, monitor_ids, outputs_fingerprint};
+use repriseconf::displays::{Layouts, Monitor, is_built_in, monitor_ids, outputs_fingerprint};
 use repriseconf::hz_string;
 use repriseconf::outputs::{OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut};
 use repriseconf::projection::Home;
@@ -145,10 +145,11 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
     if let Some(Some(p)) = profile {
         set("icc_profile", p.into());
     }
-    // No key says the same, and the other keys of a changed screen come with it.
-    if let Some(t) =
-        keys.transform.filter(|t| *t != Transform::Normal || table.contains_key("transform"))
-    {
+    // Without the key a monitor is not turned, but a panel that is mounted turned is.
+    let needs = |t: &Transform, table: &dyn TableLike| {
+        *t != Transform::Normal || table.contains_key("transform") || is_built_in(name)
+    };
+    if let Some(t) = keys.transform.filter(|t| needs(t, table)) {
         table.insert("transform", value(t.name()));
     }
     if profile == Some(None) {
@@ -397,6 +398,8 @@ mod tests {
             ..at(1.0)
         };
         assert_eq!(set_output(&text, "Virtual-1", &all).unwrap(), format!("{text}scale = 1\n"));
+        let panel = set_output("", "eDP-1", &all).unwrap();
+        assert!(panel.contains("transform = \"normal\"\n"), "it may be mounted turned: {panel}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
-use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
+use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action, upright};
 use super::render::{Due, capture_drew, due_now, frame_flags, waits_for_frame};
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
@@ -436,6 +436,19 @@ fn a_changed_mode_list_on_an_unheld_crtc_connects_it() {
 fn a_connector_without_modes_is_parked_out_of_the_layout() {
     assert_eq!(scan_action(false, false, Scan::Connected, false), ScanAction::Park);
     assert_eq!(scan_action(false, false, Scan::Connected, true), ScanAction::Connect);
+}
+
+#[test]
+fn a_panel_is_turned_against_the_way_it_is_mounted() {
+    use smithay::utils::Transform;
+    for (mounted, turn) in [
+        ("Normal", Transform::Normal),
+        ("Upside Down", Transform::_180),
+        ("Left Side Up", Transform::_90),
+        ("Right Side Up", Transform::_270),
+    ] {
+        assert_eq!(upright(mounted), turn, "{mounted}");
+    }
 }
 
 #[test]
