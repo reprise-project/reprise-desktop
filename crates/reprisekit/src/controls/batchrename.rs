@@ -279,11 +279,6 @@ pub fn set_files(form: &mut Form, along: usize, left: usize) {
     }
 }
 
-/// What [`set_status`] says while the photos' dates are read.
-pub fn reading() -> String {
-    tr!("sortphotos-reading")
-}
-
 /// No names to show yet, with `why` under the empty list.
 pub fn set_status(form: &mut Form, why: &str) {
     set_preview(form, &[], false);

@@ -469,6 +469,7 @@ impl Explorer {
             clashed,
             self.take_asking(ctx),
             self.take_compared(ctx),
+            self.show_dates_read(),
             self.take_drag_art(ctx),
             self.take_due_sheet(ctx),
             self.take_bin_tabs(ctx),
