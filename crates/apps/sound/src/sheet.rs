@@ -17,7 +17,7 @@ use repriseconf::config::OnConnect;
 
 use crate::appicons::AppIcon;
 use crate::pipewire::meters::Target;
-use crate::pipewire::{App, Device, Direction, Scale, Snapshot, named_index};
+use crate::pipewire::{self, App, Device, Direction, Scale, Snapshot, named_index};
 
 pub const CLIENT: (i32, i32) = (361, 634);
 
@@ -915,7 +915,7 @@ impl Sheet {
         // the pointer turns hot or cold.
         page.set_enabled(ids.track, on);
         page.set_track(ids.track, scale.pos(volume));
-        page.set_text(ids.percent, &volume_percent(scale, volume));
+        page.set_text(ids.percent, &volume_percent(volume));
         page.set_enabled(ids.percent, on);
         page.set_enabled(ids.volume_label, on);
         if let Some(item) = page.item_mut(ids.mute) {
@@ -946,7 +946,7 @@ impl Sheet {
             .iter()
             .map(|a| {
                 let (volume, mute) = self.app_values(a);
-                let detail = if mute { tr!("muted") } else { volume_percent(scale, volume) };
+                let detail = if mute { tr!("muted") } else { volume_percent(volume) };
                 let icon = self.app_icons.get(&a.key).and_then(|i| i.small.clone());
                 (crate::app_name(a), detail, icon)
             })
@@ -1009,7 +1009,7 @@ impl Sheet {
         page.set_enabled(APP_OUTPUT_LABEL, on);
         page.set_enabled(APP_TRACK, on);
         page.set_track(APP_TRACK, scale.pos(volume));
-        page.set_text(APP_PERCENT, &if on { volume_percent(scale, volume) } else { String::new() });
+        page.set_text(APP_PERCENT, &if on { volume_percent(volume) } else { String::new() });
         page.set_enabled(APP_PERCENT, on);
         page.set_enabled(APP_VOLUME_LABEL, on);
         if let Some(item) = page.item_mut(APP_MUTE) {
@@ -1064,8 +1064,8 @@ fn button(label: &str, enabled: bool) -> Control {
     Control::Button { label: label.into(), enabled, default: false }
 }
 
-fn volume_percent(scale: Scale, volume: f64) -> String {
-    reprisekit::kit_tr!("percent", percent = scale.percent(scale.pos(volume)) as i64)
+fn volume_percent(volume: f64) -> String {
+    reprisekit::kit_tr!("percent", percent = pipewire::percent(volume))
 }
 
 /// Shaded past 100 % when it runs on.
@@ -1571,17 +1571,17 @@ mod tests {
     }
 
     #[test]
-    fn the_percentage_follows_the_trackbar() {
-        let mut s = sheet(&fixture());
-        assert_eq!(label_text(&s, SINK.percent), "50%");
+    fn the_percentage_is_the_true_level_and_follows_the_trackbar() {
+        let mut snap = fixture();
+        snap.sinks[1].volume = 0.43;
+        let mut s = sheet(&snap);
+        assert_eq!(track(&s, SINK.track).pos, 9);
+        assert_eq!(label_text(&s, SINK.percent), "43%", "the true level, not the slider's step");
         s.sheet.open_mut().focus_id(SINK.track);
         let ev = s.sheet.key(form::Key::Right, None);
         s.event(ev);
-        assert_eq!(label_text(&s, SINK.percent), "55%");
-        assert_eq!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Volume(52, 0.55)])
-        );
+        assert_eq!(label_text(&s, SINK.percent), "50%");
+        assert_eq!(s.event(propsheet::Event::Apply), Outcome::Apply(vec![Change::Volume(52, 0.5)]));
     }
 
     fn loud() -> Snapshot {
@@ -1633,7 +1633,7 @@ mod tests {
         let mut s = sheet(&loud());
         let t = track(&s, SINK.track);
         assert_eq!((t.pos, t.count, t.full_at), (20, 21, None));
-        assert_eq!(label_text(&s, SINK.percent), "100%");
+        assert_eq!(label_text(&s, SINK.percent), "130%");
         assert!(!s.dirty(), "a speaker past 100 % is left alone");
         s.set_boost(true);
         let t = track(&s, SINK.track);
@@ -1647,7 +1647,7 @@ mod tests {
         s.set_boost(false);
         assert_eq!(track(&s, SINK.track).count, 21);
         assert_eq!(app_count(&s), 21);
-        assert_eq!(label_text(&s, SINK.percent), "100%");
+        assert_eq!(label_text(&s, SINK.percent), "130%");
         assert!(!s.dirty());
 
         s.set_boost(true);
@@ -1661,7 +1661,7 @@ mod tests {
         assert_eq!(label_text(&s, APP_PERCENT), "150%");
         assert!(s.dirty());
         s.set_boost(false);
-        assert!(!s.dirty(), "150 % pending comes down to 100 %, which the rows already show");
+        assert!(!s.dirty(), "150 % pending comes down to 100 %, where the sliders already stand");
         s.set_boost(true);
         assert_eq!(label_text(&s, APP_PERCENT), "120%", "the program's own volume");
         s.sheet.tabs.open = AUDIO;

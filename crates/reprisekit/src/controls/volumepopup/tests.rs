@@ -16,13 +16,14 @@ use crate::trackbar;
 use accesskit::{NodeId, Role};
 use std::time::{Duration, Instant};
 
-fn app(key: &str, pos: usize) -> AppLevel {
-    AppLevel { key: key.into(), label: key.into(), icon: None, pos, mute: false, output: None }
+fn app(key: &str, step: u32) -> AppLevel {
+    let percent = step * 5;
+    AppLevel { key: key.into(), label: key.into(), icon: None, percent, mute: false, output: None }
 }
 
 fn mix(apps: &[AppLevel]) -> Mix {
     Mix {
-        master: Level { pos: 10, mute: false, live: true, icon: None },
+        master: Level { percent: 50, mute: false, live: true, icon: None },
         outputs: vec!["Speakers".into(), "Headphones".into()],
         output: Some(0),
         inputs: vec!["Microphone".into()],
@@ -34,8 +35,8 @@ fn mix(apps: &[AppLevel]) -> Mix {
     }
 }
 
-fn master(pos: usize, mute: bool, live: bool) -> Mix {
-    Mix { master: Level { pos, mute, live, icon: None }, ..Default::default() }
+fn master(step: u32, mute: bool, live: bool) -> Mix {
+    Mix { master: Level { percent: step * 5, mute, live, icon: None }, ..Default::default() }
 }
 
 fn lay_with(vp: &VolumePopup, theme: &Theme, anchor: (i32, i32)) -> Layout {
@@ -470,7 +471,7 @@ fn keys_move_the_volume_tab_to_mute_and_escape_closes() {
 fn the_first_key_shows_the_focus_ring() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
-    let mut vp = VolumePopup::new(&master(STEPS - 1, false, true));
+    let mut vp = VolumePopup::new(&master(20, false, true));
     let l = lay(&vp);
     let t = col(&l, 0).track.clone();
     let ring_px = |vp: &VolumePopup| {
@@ -1695,8 +1696,17 @@ fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
 
 #[test]
 fn a_volume_slider_reads_its_level_in_percent() {
-    for (boost, pos, percent, most) in [(false, 11, 55.0, 100.0), (true, 30, 150.0, 150.0)] {
-        let vp = VolumePopup::new(&Mix { boost, ..master(pos, false, true) });
+    let rows = [
+        (false, 55, 11, 55.0, 100.0),
+        (false, 43, 9, 43.0, 100.0),
+        (false, 130, 20, 130.0, 100.0),
+        (true, 150, 30, 150.0, 150.0),
+    ];
+    for (boost, level, pos, percent, most) in rows {
+        let mut m = Mix { boost, ..master(0, false, true) };
+        m.master.percent = level;
+        let mut vp = VolumePopup::new(&m);
+        assert_eq!(vp.columns[0].volume.pos, pos, "{level}: the slider's step");
         let (tree, focus) = accessed(&vp, &lay(&vp));
         let slider = tree.get(focus).expect("the slider has the focus");
         assert_eq!(slider.role(), Role::Slider);
@@ -1707,6 +1717,8 @@ fn a_volume_slider_reads_its_level_in_percent() {
         assert_eq!(slider.min_numeric_value(), Some(0.0));
         assert_eq!(slider.max_numeric_value(), Some(most));
         assert_eq!(slider.numeric_value_step(), Some(5.0));
+        vp.key(&lay(&vp), form::Key::Down);
+        assert_eq!(vp.columns[0].shown_percent() as usize, (pos - 1) * 5, "{level}, a step down");
     }
 }
 

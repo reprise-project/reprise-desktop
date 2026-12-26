@@ -847,18 +847,18 @@ pub fn render_now_playing() -> Canvas {
 
 fn sample_mix(apps: usize) -> volumepopup::Mix {
     let names = [
-        ("Firefox", 16, false, Color::rgb(230, 110, 30)),
-        ("mpv", 8, true, Color::rgb(110, 60, 140)),
-        ("Music Player: Evening Mix", 12, false, Color::rgb(40, 150, 90)),
-        ("Video Call", 20, false, Color::rgb(50, 110, 200)),
-        ("Game", 6, false, Color::rgb(200, 40, 50)),
-        ("Podcasts", 14, false, Color::rgb(150, 60, 190)),
-        ("Terminal Bell", 10, false, Color::rgb(60, 60, 60)),
+        ("Firefox", 80, false, Color::rgb(230, 110, 30)),
+        ("mpv", 40, true, Color::rgb(110, 60, 140)),
+        ("Music Player: Evening Mix", 60, false, Color::rgb(40, 150, 90)),
+        ("Video Call", 100, false, Color::rgb(50, 110, 200)),
+        ("Game", 30, false, Color::rgb(200, 40, 50)),
+        ("Podcasts", 70, false, Color::rgb(150, 60, 190)),
+        ("Terminal Bell", 50, false, Color::rgb(60, 60, 60)),
     ];
     let mut speaker = Canvas::new(32, 32);
     speaker.fill_rect(Rect::new(2, 2, 28, 28), Color::rgb(85, 85, 85));
     volumepopup::Mix {
-        master: volumepopup::Level { pos: 14, mute: false, live: true, icon: Some(speaker) },
+        master: volumepopup::Level { percent: 70, mute: false, live: true, icon: Some(speaker) },
         outputs: vec!["Speakers".into(), "Headphones".into()],
         output: Some(0),
         inputs: vec!["Microphone".into()],
@@ -867,14 +867,14 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
         apps: names
             .iter()
             .take(apps)
-            .map(|&(name, pos, mute, colour)| {
+            .map(|&(name, percent, mute, colour)| {
                 let mut icon = Canvas::new(32, 32);
                 icon.fill_rect(Rect::new(2, 2, 28, 28), colour);
                 volumepopup::AppLevel {
                     key: name.to_lowercase(),
                     label: name.into(),
                     icon: Some(icon),
-                    pos,
+                    percent,
                     mute,
                     output: (name == "Video Call").then_some(1),
                 }
@@ -937,7 +937,7 @@ pub fn render_volume_popup(look: Interface, n: i32) -> Canvas {
     volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
     let mut boosted = sample_mix(2);
     boosted.boost = true;
-    boosted.master.pos = 24;
+    boosted.master.percent = 120;
     let mut vp = volumepopup::VolumePopup::new(&boosted);
     vp.focus = volumepopup::Focus::Thumb(1);
     vp.cues = true;

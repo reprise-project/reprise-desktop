@@ -9,7 +9,7 @@ pub mod sounds;
 
 pub use channels::{Channels, Side, side};
 pub use recent::{Recent, SETTLE};
-pub use scale::{BOOST_TOP, Scale, stepped, top};
+pub use scale::{BOOST_TOP, Scale, percent, stepped, top};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::process::CommandExt;

@@ -67,7 +67,7 @@ pub fn tooltip_text(level: Level) -> String {
         None => tr!("tip-no-device"),
         Some((_, true)) => tr!("tip-muted"),
         Some((volume, false)) => {
-            tr!("tip-volume", percent = ((volume * 100.0).round() as i64).to_string())
+            tr!("tip-volume", percent = crate::pipewire::percent(volume).to_string())
         }
     }
 }
