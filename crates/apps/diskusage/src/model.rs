@@ -122,6 +122,7 @@ pub fn disk(space: Option<(u64, u64)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until;
 
     #[test]
     fn a_share_is_the_entrys_part_of_its_folder() {
@@ -138,11 +139,7 @@ mod tests {
         std::fs::write(r.join("big/a"), vec![1u8; 96 * 1024]).unwrap();
         std::fs::write(r.join("small"), vec![1u8; 4096]).unwrap();
         let s = reprisefs::usage::Scan::start(r, 2, || {});
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !s.done() {
-            assert!(std::time::Instant::now() < until);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        until("the count ends", || s.done());
         let t = s.tree();
         let rows = lines(&t, reprisefs::usage::ROOT, Sort::Size, false);
         let names: Vec<&str> = rows.iter().map(|l| l.name.as_str()).collect();
@@ -162,9 +159,7 @@ mod tests {
 
     fn counted(root: &std::path::Path) -> reprisefs::usage::Scan {
         let s = reprisefs::usage::Scan::start(root, 1, || {});
-        while !s.done() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        until("the count ends", || s.done());
         s
     }
 

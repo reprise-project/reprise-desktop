@@ -819,18 +819,14 @@ mod tests {
     fn a_package_that_does_not_open_in_time_is_unreadable_and_its_tool_ends() {
         let name = format!("reprise-opened-{}", std::process::id());
         let pid = std::env::temp_dir().join(name);
-        let script = format!("echo $$ >{}; exec sleep 60", pid.display());
+        let script = format!("echo $$ >{}; exec sleep 600", pid.display());
         let args = ["-c", &script].map(OsStr::new);
         let unread = Err(tr!("pkgfile-unreadable"));
         assert_eq!(opened("sh", &args, Duration::from_secs(1)), unread);
         let sleeps = std::fs::read_to_string(&pid).unwrap();
         std::fs::remove_file(&pid).unwrap();
         let there = || Path::new("/proc").join(sleeps.trim()).join("exe").read_link();
-        let started = std::time::Instant::now();
-        while there().is_ok() {
-            assert!(started.elapsed() < Duration::from_secs(60), "it runs on");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("it ends", || there().is_err());
         let latin = ["-c", "printf 'Name : a\\377\\n'"].map(OsStr::new);
         let odd = opened("sh", &latin, Duration::from_secs(60));
         assert_eq!(odd, Ok("Name : a\u{fffd}\n".into()), "an odd byte loses no text");

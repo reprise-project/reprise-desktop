@@ -780,11 +780,7 @@ mod tests {
             .expect("a bridge before the cut");
         assert!(link.alive());
         cut.cut();
-        let until = Instant::now() + Duration::from_secs(5);
-        while link.alive() {
-            assert!(Instant::now() < until, "the bridge's thread ends");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the bridge's thread ends", || !link.alive());
         let later = cut.keep(|| panic!("no bridge starts after the cut"));
         assert!(later.is_none());
     }

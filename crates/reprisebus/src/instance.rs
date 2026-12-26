@@ -749,12 +749,9 @@ mod tests {
         *lock(&address) = second.1.clone();
         drop(first);
         let probe = connect().unwrap();
-        let dbus = crate::wait(zbus::fdo::DBusProxy::new(&probe)).unwrap();
-        let until = Instant::now() + Duration::from_secs(20);
-        while !crate::wait(dbus.name_has_owner(name.try_into().unwrap())).unwrap() {
-            assert!(Instant::now() < until, "the name is owned again");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        crate::testbus::until("the name is owned again", || {
+            crate::wait(crate::on_bus(&probe, name)) == Some(true)
+        });
         assert!(matches!(claim_on(name, None, None, connect), Claim::Handed));
         assert_eq!(requests.next(), Some(Request::default()));
     }

@@ -2,6 +2,7 @@
 //! own; it re-runs itself to be killed mid-rewrite, and the killed run's session lies in this
 //! one's temp folder.
 
+use reprisebus::testbus::until;
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
@@ -926,21 +927,18 @@ fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
 
 /// The `/proc` folder of a child bsdtar once one is stopped.
 fn stopped_bsdtar() -> PathBuf {
-    let until = Instant::now() + Duration::from_secs(60);
-    loop {
-        for pid in children() {
-            let proc = Path::new("/proc").join(&pid);
-            let bsdtar =
-                std::fs::read(proc.join("cmdline")).is_ok_and(|c| c.starts_with(b"bsdtar\0"));
-            let stat = std::fs::read_to_string(proc.join("stat")).unwrap_or_default();
-            let state = stat.rsplit_once(") ").and_then(|(_, rest)| rest.chars().next());
-            if bsdtar && state == Some('T') {
-                return proc;
-            }
-        }
-        assert!(Instant::now() < until, "bsdtar starts and is stopped");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let stopped = |proc: &PathBuf| {
+        let bsdtar = std::fs::read(proc.join("cmdline")).is_ok_and(|c| c.starts_with(b"bsdtar\0"));
+        let stat = std::fs::read_to_string(proc.join("stat")).unwrap_or_default();
+        let state = stat.rsplit_once(") ").and_then(|(_, rest)| rest.chars().next());
+        bsdtar && state == Some('T')
+    };
+    let mut found = None;
+    until("bsdtar starts and is stopped", || {
+        found = children().iter().map(|pid| Path::new("/proc").join(pid)).find(stopped);
+        found.is_some()
+    });
+    found.unwrap()
 }
 
 fn children() -> Vec<String> {

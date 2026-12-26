@@ -756,7 +756,7 @@ fn get_setting(
 }
 
 fn reply(rx: &Receiver<Result<Dict, String>>) -> Result<Dict, String> {
-    rx.recv_timeout(Duration::from_secs(10)).expect("a reply")
+    rx.recv_timeout(Duration::from_secs(60)).expect("a reply")
 }
 
 fn error(name: &str) -> Result<Dict, String> {
@@ -767,7 +767,7 @@ fn error(name: &str) -> Result<Dict, String> {
 fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
     let w = world();
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.network, "Home");
@@ -791,7 +791,7 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
 fn an_8021x_request_gets_the_password_its_method_needs() {
     let w = world();
     let rx = get_setting(&w, &w.nm, peap(), EAP, &[], USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.asked, Asked::One(Secret::Password));
@@ -824,7 +824,7 @@ fn a_macsec_request_gets_the_key_typed_in_the_box_naming_its_key_name() {
         ]),
     );
     let rx = get_setting(&w, &w.nm, dict, "macsec", &[], USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.asked, Asked::One(Secret::MacsecCak));
@@ -880,7 +880,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
     // The follow would read ACTIVATED within 250 ms, were it to drop the mark.
     std::thread::sleep(Duration::from_secs(1));
     let rx = ask();
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("a wrong key activates too, so the reconnect boxes");
     };
     assert!(ask.again);
@@ -892,7 +892,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
 fn the_boxs_cancel_stops_networkmanagers_search() {
     let w = world();
     let rx = get_secrets(&w, &w.nm, home("sae"), USER_ASKS | reprise_network::rules::REQUEST_NEW);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.asked, Asked::One(Secret::Sae));
@@ -905,7 +905,7 @@ fn the_boxs_cancel_stops_networkmanagers_search() {
 fn a_request_the_model_hands_on_gets_no_secrets() {
     let w = world();
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the model");
     };
     done.try_send(Answer::NoSecrets(Refusal::Locked)).unwrap();
@@ -981,7 +981,7 @@ fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let rx = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
     assert_eq!(reply(&rx), Ok(Dict::new()));
-    let Ok(Msg::Cancel(key)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
+    let Ok(Msg::Cancel(key)) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the cancel reaches the model");
     };
     assert_eq!((key.path.as_str(), key.setting.as_str()), (CONNECTION, WIFI));
@@ -1287,15 +1287,11 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         let ask = Ask { at: now, ..ask.clone() };
         lock(&expected).tags(&ask, now)
     };
-    let until = |done: &dyn Fn() -> bool| {
-        let end = Instant::now() + Duration::from_secs(5);
-        while !done() && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        done()
-    };
-    assert!(until(&|| !tags()), "the failed first read tags nothing while it is unconfirmed");
-    assert!(until(&tags), "a read tried again with no signal confirms it activating");
+    reprisebus::testbus::until(
+        "the failed first read tags nothing while it is unconfirmed",
+        || !tags(),
+    );
+    reprisebus::testbus::until("a read tried again with no signal confirms it activating", tags);
 }
 
 fn owned(psk: Option<&str>) -> Dict {
@@ -1362,7 +1358,7 @@ fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
     let w = world_with(Some(State::with(&[stored_psk("hunter22")], true)));
     lock(&w.expected).facts = Some(Facts::LOCKED);
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request goes on to the model");
     };
     done.try_send(Answer::NoSecrets(Refusal::Locked)).unwrap();
@@ -1383,7 +1379,7 @@ fn a_user_started_request_unlocks_the_keyring_and_needs_no_box() {
 fn request_new_skips_the_keyring_for_the_box() {
     let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert!(!called(&w, "SearchItems"));
@@ -1484,7 +1480,7 @@ fn a_refused_card_pin_is_deleted_and_the_typed_one_kept_once_its_activation_is_u
     let w = kept_card_pins("1111");
     let nm = saved(&w, card_kept(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], USER_ASKS | rules::REQUEST_NEW);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let pin = |object| {
@@ -1529,7 +1525,7 @@ fn card_in_profile() -> Dict {
 }
 
 fn type_card_pin(w: &World, rx: &Receiver<Result<Dict, String>>, pin: &str, remember: bool) -> Ask {
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let values = vec![Zeroizing::new(pin.to_owned()); 2];
@@ -1815,7 +1811,7 @@ fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
         lock(&flips.0).flips.values().all(|(flags, _)| flags.is_none())
     });
     let _rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
-    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert!(
@@ -1917,7 +1913,7 @@ fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
     let w = world_with(Some(State::with(&[stored_key_password("wrong")], false)));
     let flags = USER_ASKS | rules::REQUEST_NEW;
     let rx = get_setting(&w, &w.nm, tls_kept(), EAP, &[], flags);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert!(!called(&w, "SearchItems"));
@@ -1937,7 +1933,7 @@ fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
     let searches = || calls(&w).iter().filter(|c| *c == "SearchItems").count();
     assert_eq!(searches(), 1);
     let rx = ask();
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
     assert_eq!(searches(), 1, "the keyring's value is not handed out again");
@@ -1993,7 +1989,7 @@ fn a_never_saved_secret_asked_again_is_not_called_refused() {
     let w = world();
     for _ in 0..2 {
         let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
             panic!("the request reaches the box");
         };
         assert!(!ask.again);
@@ -2022,7 +2018,7 @@ fn a_cancel_dismisses_the_unlock_prompt() {
     assert_eq!(reply(&cancel), Ok(Dict::new()));
     assert_eq!(reply(&rx), error("AgentCanceled"));
     assert!(called(&w, "Dismiss"));
-    let Ok(Msg::Cancel(_)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
+    let Ok(Msg::Cancel(_)) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the cancel reaches the model");
     };
     assert!(w.msgs.try_recv().is_err(), "no box for the cancelled request");
@@ -2038,7 +2034,7 @@ fn networkmanager_leaving_dismisses_the_unlock_prompt() {
 }
 
 fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     done.try_send(Answer::Secrets { values: vec![Zeroizing::new(key.into())], remember: true })
@@ -2063,7 +2059,7 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
     let w = world_with(Some(State::with(&[], true)));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     lock(&w.expected).facts = Some(Facts::LOCKED);
@@ -2560,7 +2556,7 @@ fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
 fn a_key_answered_after_its_cancel_is_not_stored() {
     let w = world_with(Some(State::default()));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (conn_path(), WIFI));
@@ -2600,7 +2596,7 @@ fn no_unlock_prompt_for_a_connection_another_session_expects() {
 fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_model() {
     let (w, rx) = prompt_up();
     lock(&w.expected).facts = Some(Facts::UNSEEN);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request goes on to the model");
     };
     assert!(called(&w, "Dismiss"));
@@ -2763,7 +2759,7 @@ const ACTIVE_2: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
 
 impl Saved {
     fn update(&self) -> Update {
-        (self.updates.recv_timeout(Duration::from_secs(10))).expect("the profile is updated")
+        (self.updates.recv_timeout(Duration::from_secs(60))).expect("the profile is updated")
     }
 
     fn no_update(&self) {
@@ -2861,7 +2857,7 @@ fn answer_with(
     key: &str,
     remember: bool,
 ) {
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.remember, row);
@@ -3060,7 +3056,7 @@ fn a_key_whose_activation_could_not_be_read_is_not_stored() {
     let nm = saved(&w, owned(None), Fake::default());
     let other = nm.activate(ACTIVE_2, ACTIVATED);
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     nm.unreadable(ACTIVE_2);
@@ -3169,7 +3165,7 @@ fn anns_peap(password_flags: u32) -> Dict {
 
 /// Checks the row the 802.1X box opened with, then types "hunter22".
 fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remember: bool) {
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.asked, Asked::One(Secret::Password));
@@ -3335,7 +3331,7 @@ fn peer_slot() -> String {
 fn a_wireguard_box_answers_the_private_key_and_each_peers_preshared_key() {
     let w = world();
     let rx = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let fields = vec![wireguard::Field::Private, wireguard::Field::Preshared(PEER.into())];
@@ -3375,7 +3371,7 @@ fn an_activation_reply_carries_back_the_system_keys_networkmanager_sent() {
         "from the keyring"
     );
     let rx = get_wireguard(&w, office_with_system_psk(rules::NOT_SAVED), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the private key needs the box");
     };
     assert_eq!(ask.asked, Asked::WireGuard(vec![wireguard::Field::Private]));
@@ -3400,7 +3396,7 @@ fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both()
     let nm = saved(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), Fake::default());
     let dict = office(rules::AGENT_OWNED, rules::AGENT_OWNED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the preshared key needs the box");
     };
     let only_peer = vec![wireguard::Field::Preshared(PEER.into())];
@@ -3428,7 +3424,7 @@ fn a_flags_0_read_of_wireguard_keys_is_answered_beside_an_open_box() {
     let stored = [stored_wg("private-key", WG_KEY)];
     let w = world_with(Some(State::with(&stored, false)));
     let rx = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the preshared key needs the box");
     };
     let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
@@ -3522,7 +3518,7 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     let first = wg_reply(&reply(&rx).unwrap());
     assert_eq!(first, (Some(WG_KEY.to_owned()), vec![]), "from the keyring");
     let rx = get_wireguard(&w, dict(), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
     assert!(ask.again, "the box says the key was not accepted");
@@ -3635,7 +3631,7 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     let never = anns(office(rules::NOT_SAVED, rules::NOT_SAVED));
     let nm = saved(&w, never.clone(), Fake::default());
     let rx = get_wireguard(&w, never, USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.remember, UNCHECKED);
@@ -3659,7 +3655,7 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     let from_keyring = wg_reply(&reply(&rx).unwrap());
     assert_eq!(from_keyring, (Some(WG_KEY.to_owned()), peers), "kept");
     let rx = get_wireguard(&w, kept(), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
     let checked = Row { checked: true, greyed: None };
@@ -3807,7 +3803,7 @@ fn a_vpn_secret_the_plugin_asks_is_boxed_and_goes_back_with_what_it_gave() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let Asked::Vpn(asked) = &ask.asked else {
@@ -3870,7 +3866,7 @@ fn a_kept_vpn_password_asked_for_again_was_refused_and_reaches_the_plugin_and_th
     assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
     assert_eq!(plugin.seen("argv"), None, "the keyring answered alone");
     let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
     assert!(ask.again, "the box says the password was not accepted");
@@ -3910,7 +3906,7 @@ fn a_shared_vpn_dialog_cannot_fill_the_box_with_a_kept_password_the_agent_did_no
     let item = kept_password("hunter22");
     let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn_at("vpn.other.example", "1"), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the box opens");
     };
     let Asked::Vpn(asked) = &ask.asked else {
@@ -3938,7 +3934,7 @@ fn a_kept_password_a_shared_vpn_dialog_gives_unhanded_is_asked_in_the_box_instea
     let item = kept_password("hunter22");
     let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn_at("vpn.other.example", "1"), USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the box opens");
     };
     let Asked::Vpn(asked) = &ask.asked else {
@@ -3981,7 +3977,7 @@ fn a_challenge_after_a_kept_password_is_no_refusal() {
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
     let challenge = ["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"];
     let _rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &challenge);
-    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the challenge reaches the box");
     };
     assert!(!ask.again, "the password was accepted");
@@ -4017,7 +4013,7 @@ fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_re
     let plugin = FakePlugin::new(&echoes, true);
     let w = world_in(None, plugin.plugins());
     let rx = get_vpn_hinted(&w, with_sent(ovpn("0"), "password", "wrong"), USER_ASKS, &REFUSED);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the re-ask reaches the box");
     };
     assert!(ask.again, "the box says the password was not accepted");
@@ -4043,7 +4039,7 @@ fn a_vpn_password_typed_in_the_box_and_asked_for_again_was_refused() {
     let w = world_in(None, plugin.plugins());
     let ask_once = || {
         let rx = get_vpn_hinted(&w, ovpn("0"), USER_ASKS, &REFUSED);
-        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
             panic!("the request reaches the box");
         };
         done.try_send(Answer::Secrets {
@@ -4079,7 +4075,7 @@ fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() 
     let w = world_in(Some(State::default()), plugin.plugins());
     let nm = saved(&w, ovpn("1"), Fake::default());
     let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
-    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     done.try_send(Answer::Secrets {

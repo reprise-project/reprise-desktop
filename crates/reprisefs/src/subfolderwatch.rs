@@ -257,14 +257,12 @@ mod tests {
 
     /// The folders changed within a deadline, or none.
     fn changed_soon(w: &mut SubfolderWatch) -> Vec<PathBuf> {
-        let until = Instant::now() + Duration::from_secs(10);
-        loop {
-            let changed = w.take_changed();
-            if !changed.is_empty() || Instant::now() >= until {
-                return changed;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let mut changed = Vec::new();
+        reprisebus::testbus::until("a change", || {
+            changed = w.take_changed();
+            !changed.is_empty()
+        });
+        changed
     }
 
     /// Over two settles.

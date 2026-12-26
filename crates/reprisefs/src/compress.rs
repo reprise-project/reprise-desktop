@@ -436,6 +436,7 @@ fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testbus::until;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -883,11 +884,7 @@ pub(crate) mod tests {
         let worker = std::thread::spawn(move || {
             run(&c, &m2, Some(&path), &|ev| tx.send(ev).is_ok());
         });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while m.snapshot().items == 0 {
-            assert!(std::time::Instant::now() < deadline, "bsdtar starts");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        until("bsdtar starts", || m.snapshot().items != 0);
         assert_eq!(names_in(&d).len(), 2, "the temp file is being written");
         m.cancel();
         let ev = rx
@@ -913,15 +910,7 @@ pub(crate) mod tests {
         let worker = std::thread::spawn(move || {
             run(&c, &m2, Some(&path), &|ev| tx.send(ev).is_ok());
         });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while m.snapshot().bytes < 4 << 20 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the bytes read reach 4 MiB, at {:?}",
-                m.snapshot()
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        until("the bytes read reach 4 MiB", || m.snapshot().bytes >= 4 << 20);
         let s = m.snapshot();
         assert_eq!((s.bytes, s.total_bytes), (4 << 20, 4 << 20));
         assert_eq!((s.items, s.total_items), (0, 1), "no entry line yet");

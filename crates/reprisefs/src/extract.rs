@@ -2455,11 +2455,9 @@ pub(crate) mod tests {
             .args(["-c", "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done; sleep 30"])
             .spawn()
             .unwrap();
-        let until = Instant::now() + std::time::Duration::from_secs(20);
-        while cpu_used(child.id()) == Some(0) {
-            assert!(Instant::now() < until, "the loop takes some CPU time");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        reprisebus::testbus::until("the loop takes some CPU time", || {
+            cpu_used(child.id()) != Some(0)
+        });
         assert!(cpu_used(child.id()).is_some_and(|s| s >= 1));
         child.kill().unwrap();
         child.wait().unwrap();

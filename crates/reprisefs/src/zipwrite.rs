@@ -2115,6 +2115,7 @@ mod tests {
     use super::*;
     use crate::flock::tests::refuse;
     use crate::progress::Decision;
+    use reprisebus::testbus::until;
 
     /// Where a rewrite calls the hook a test set for its zip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2938,11 +2939,7 @@ mod tests {
                 take_lock(lock, &zip, &m).map(|_| true)
             }
         });
-        let until = Instant::now() + Duration::from_secs(30);
-        while tries.load(Ordering::SeqCst) < 24 {
-            assert!(Instant::now() < until, "the wait goes on past six deadlines");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until("the wait goes on past six deadlines", || tries.load(Ordering::SeqCst) >= 24);
         drop(refused);
         let got = waiter.join().unwrap();
         ended.store(true, Ordering::Release);
@@ -3733,11 +3730,7 @@ mod tests {
         let undo = undo.retrying_for(Duration::from_secs(5));
         let keep = Keep::Copy(undo.clone());
         let job = ArchiveJob::delete_in_zip(zip.clone(), vec!["b.txt".into()], keep, || {});
-        let until = Instant::now() + Duration::from_secs(5);
-        while job.meter().phase() != Phase::Waiting {
-            assert!(Instant::now() < until, "the job says it waits for the history");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until("the job says it waits for the history", || job.meter().phase() == Phase::Waiting);
         drop(lock);
         let got = events(job);
         assert!(
@@ -4063,11 +4056,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(900));
         assert!(!watch.passed() && !m.cancelled(), "the rewrite keeps its time");
         m.decide(Decision::Skip);
-        let until = Instant::now() + Duration::from_secs(60);
-        while !watch.passed() {
-            assert!(Instant::now() < until, "the deadline passes once it runs");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the deadline passes once it runs", || watch.passed());
         assert!(m.cancelled(), "a passed deadline cancels the meter");
     }
 }

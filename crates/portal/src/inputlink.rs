@@ -1344,7 +1344,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::inputproto::reprise_input_v1::Device;
     use std::sync::mpsc::{Sender, channel};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     pub(crate) fn send(sock: &mut UnixStream, object: u32, opcode: u32, body: &[u8]) {
         let size = (8 + body.len()) as u32;
@@ -1551,13 +1551,10 @@ pub(crate) mod tests {
         let handle = link.create_shortcuts("org.example.Player").unwrap();
         let events = handle.events();
         let mut got = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while got.len() < 3 && Instant::now() < deadline {
-            match events.try_recv() {
-                Ok(e) => got.push(e),
-                Err(_) => std::thread::sleep(Duration::from_millis(10)),
-            }
-        }
+        reprisebus::testbus::until("three events", || {
+            got.extend(events.try_recv());
+            got.len() == 3
+        });
         assert_eq!(
             got,
             [
@@ -2110,11 +2107,8 @@ pub(crate) mod tests {
         let lock = link.lock_screen(&[]);
         let heard = &lock.object.data::<LockScreen>().unwrap().screens;
         let until_heard = |names: usize| {
-            let end = Instant::now() + Duration::from_secs(60);
-            while heard.lock().unwrap().len() != names {
-                assert!(Instant::now() < end, "never {names} names");
-                std::thread::yield_now();
-            }
+            let all = || heard.lock().unwrap().len() == names;
+            reprisebus::testbus::until(&format!("{names} names"), all);
         };
         until_heard(1);
         let mut shared = link.shared.lock().unwrap();

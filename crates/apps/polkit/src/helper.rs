@@ -1098,24 +1098,17 @@ mod tests {
         Tag { n, prompt: Prompt { text: text.into(), echo } }
     }
 
-    /// Accept the agent's connection, failing after 5 s instead of waiting for ever.
     fn accept(listener: &std::os::unix::net::UnixListener) -> UnixStream {
         listener.set_nonblocking(true).unwrap();
-        let start = std::time::Instant::now();
-        loop {
-            match listener.accept() {
-                Ok((conn, _)) => {
-                    conn.set_nonblocking(false).unwrap();
-                    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                    return conn;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(start.elapsed() < Duration::from_secs(5), "no connection");
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(e) => panic!("accept: {e}"),
-            }
-        }
+        let mut conn = None;
+        reprisebus::testbus::until("a connection", || {
+            conn = listener.accept().ok();
+            conn.is_some()
+        });
+        let (conn, _) = conn.unwrap();
+        conn.set_nonblocking(false).unwrap();
+        conn.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
+        conn
     }
 
     /// Play the helper on `sock`: take the header lines, then ask each of `prompts` (whole

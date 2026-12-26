@@ -838,10 +838,10 @@ mod tests {
         let wrote = std::thread::scope(|s| {
             let job =
                 s.spawn(|| progress::metered(&meter, || write_over(&a, &read, b"turned", None)));
-            while !meter.parked() {
-                assert!(!job.is_finished(), "the write holds while its job is paused");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            reprisebus::testbus::until("the write holds while its job is paused", || {
+                assert!(!job.is_finished());
+                meter.parked()
+            });
             std::fs::write(&b, "newer").unwrap();
             meter.set_paused(false);
             job.join().unwrap()

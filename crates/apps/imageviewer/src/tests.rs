@@ -2,6 +2,7 @@ use super::*;
 use repriseapp::decode::Frame;
 use repriseapp::print::Doc;
 use repriseapp::{KeyInput, Mods, PointerInput};
+use reprisebus::testbus::until;
 use reprisekit::controls::imageview::Zoom;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
@@ -1908,11 +1909,7 @@ fn next_and_previous_walk_the_pictures_of_the_compressed_folder_a_copy_came_out_
 
 /// Waits until the copy at `path`, which another picture took the place of, is gone.
 fn goes(path: &Path) {
-    let until = Instant::now() + Duration::from_secs(60);
-    while path.exists() {
-        assert!(Instant::now() < until, "{} goes", path.display());
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    until(&format!("{} goes", path.display()), || !path.exists());
 }
 
 #[test]
@@ -2365,15 +2362,12 @@ mod glass {
 /// Lands the write running on its worker through wakes, as the program's loop does; the reply
 /// of the wake it landed on.
 fn land(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
-    let until = Instant::now() + Duration::from_secs(60);
-    loop {
-        let reply = v.event(MAIN, Event::Wake, ctx);
-        if v.saving.is_none() {
-            return reply;
-        }
-        assert!(Instant::now() < until, "the write ends");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let mut reply = Reply::none();
+    until("the write ends", || {
+        reply = v.event(MAIN, Event::Wake, ctx);
+        v.saving.is_none()
+    });
+    reply
 }
 
 mod saving {
@@ -3715,11 +3709,7 @@ fn a_picture_opened_from_a_search_steps_through_what_was_found_until_another_ope
     v.crop.as_mut().unwrap().frame.keep(Aspect::SixteenNine);
     press(&mut v, keysym::RETURN, &mut ctx);
     v.saveas_picked(near.path().join("cut.bmp"));
-    let wait = Instant::now() + Duration::from_secs(60);
-    while v.save_woke().is_none() {
-        assert!(Instant::now() < wait, "the save ended");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    until("the save ends", || v.save_woke().is_some());
     assert_eq!(v.folder.position(), "2 of 3", "a crop is none of them");
     v.sync_menus();
     v.command(menu::title::IMAGE, menu::row::CROP, &ctx);
@@ -3782,11 +3772,9 @@ fn next_follows_the_pictures_that_come_into_and_leave_the_folder() {
     assert_eq!(v.folder.pictures, both, "a folder that cannot be read");
     std::fs::create_dir(dir.path()).unwrap();
     until(&mut v, &|v| v.folder.pictures == [a.clone()]);
-    let wait = Instant::now() + Duration::from_secs(60);
-    while !v.watch.as_ref().is_some_and(|w| w.added()) {
-        assert!(Instant::now() < wait, "the new folder is watched");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    reprisebus::testbus::until("the new folder is watched", || {
+        v.watch.as_ref().is_some_and(|w| w.added())
+    });
     std::fs::write(&b, bmp(2, 2)).unwrap();
     until(&mut v, &|v| v.folder.pictures == both);
 

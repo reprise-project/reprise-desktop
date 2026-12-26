@@ -2655,6 +2655,7 @@ fn copy_tree_within(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testbus::until;
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
@@ -4322,11 +4323,7 @@ pub(crate) mod tests {
 
     /// Waits until `path` is gone.
     fn until_gone(path: &Path) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while path.exists() {
-            assert!(std::time::Instant::now() < end, "{} goes", path.display());
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        until(&format!("{} goes", path.display()), || !path.exists());
     }
 
     #[test]
@@ -4430,13 +4427,7 @@ pub(crate) mod tests {
         let job =
             copy_job((archive, Listings::default()), entries, picked, (scratch, None), None, wake);
         job.meter().set_paused(true);
-        for _ in 0..2000 {
-            if dir.join("big").exists() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(dir.join("big").exists(), "the file is being written");
+        until("the file is being written", || dir.join("big").exists());
         job.meter().cancel();
         let events = job_events(job, woke);
         assert!(matches!(&events[..], [ArchiveEvent::Finished]), "{events:?}");

@@ -286,11 +286,9 @@ mod tests {
             cmd.args(["-c", &script]);
             die_with_thread(&mut cmd);
             let child = cmd.spawn().unwrap();
-            let started = Instant::now();
-            while !std::fs::read_to_string(&left).is_ok_and(|s| s.ends_with('\n')) {
-                assert!(started.elapsed() < Duration::from_secs(5), "the program starts");
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            reprisebus::testbus::until("the program starts", || {
+                std::fs::read_to_string(&left).is_ok_and(|s| s.ends_with('\n'))
+            });
             child
         })
         .join()

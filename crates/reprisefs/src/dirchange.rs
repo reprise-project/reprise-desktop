@@ -225,9 +225,8 @@ fn watch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::testbus::CEILING;
+    use reprisebus::testbus::{CEILING, until};
     use std::sync::mpsc;
-    use std::time::Instant;
 
     /// Waits until an inotify watch of this process is on `dir`.
     fn armed(dir: &Path) {
@@ -238,11 +237,9 @@ mod tests {
                 info.lines().any(|l| l.starts_with("inotify ") && l.contains(&ino))
             })
         };
-        let until = Instant::now() + Duration::from_secs(30);
-        while !(std::fs::read_dir("/proc/self/fdinfo").unwrap().flatten()).any(on_dir) {
-            assert!(Instant::now() < until, "{} is watched", dir.display());
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until(&format!("{} is watched", dir.display()), || {
+            (std::fs::read_dir("/proc/self/fdinfo").unwrap().flatten()).any(on_dir)
+        });
     }
 
     #[test]

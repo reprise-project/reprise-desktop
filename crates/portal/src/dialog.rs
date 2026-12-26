@@ -701,11 +701,9 @@ pub(crate) mod tests {
         let mut ctx = test_ctx(100);
         assert!(!p.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
         p.start(repriseapp::waker());
-        let start = Instant::now();
-        while p.job.as_ref().unwrap().landed.lock().unwrap().is_none() {
-            assert!(start.elapsed() < Duration::from_secs(5), "the job lands");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        reprisebus::testbus::until("the job lands", || {
+            p.job.as_ref().unwrap().landed.lock().unwrap().is_some()
+        });
         assert!(p.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
         let Some(Control::Label { text, .. }) = p.form.item("note").map(|i| &i.control) else {
             panic!("the note is a label");

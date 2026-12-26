@@ -240,18 +240,15 @@ mod tests {
             .spawn()
             .unwrap();
         // spawn returns during the exec: /proc first shows this test's arguments, then none.
-        let end = std::time::Instant::now() + Duration::from_secs(10);
-        let args = loop {
-            let args = args(child.id());
-            if args.first().is_some_and(|a| a == "cat") || std::time::Instant::now() > end {
-                break args;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        };
+        let mut read = Vec::new();
+        reprisebus::testbus::until("the exec is done", || {
+            read = args(child.id());
+            read.first().is_some_and(|a| a == "cat")
+        });
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(args[..2], ["cat", "-"]);
-        assert_eq!(args[2].len(), 4096 - "cat -\0".len());
+        assert_eq!(read[..2], ["cat", "-"]);
+        assert_eq!(read[2].len(), 4096 - "cat -\0".len());
     }
 
     #[test]

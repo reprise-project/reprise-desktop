@@ -10,9 +10,6 @@ use zbus::{OwnedObjectPath, OwnedVariant};
 use super::{Msg, SlotAccess};
 use crate::MAIN;
 
-/// Set in the child the test runs in, to the address of the parent's bus: accesskit_unix joins its
-/// process's session bus once, for good.
-
 struct Status(bool);
 
 #[zbus::interface(name = "org.a11y.Status")]
@@ -140,6 +137,7 @@ fn join_session(address: &str) {
 
 #[test]
 fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tree() {
+    // accesskit_unix joins its process's session bus once, for good.
     if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
