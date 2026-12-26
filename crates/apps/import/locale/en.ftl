@@ -1,6 +1,8 @@
 # Import from Another Desktop.
 
 title = Import from Another Desktop
+# In place of what was found, until the search for other desktops' settings ends.
+looking = Looking for settings...
 # $desktop is the desktop the settings came from, such as GNOME.
 imported =
     { $count ->

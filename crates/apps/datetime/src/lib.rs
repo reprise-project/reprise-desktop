@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use repriseapp::keys::sheet_input;
-use repriseapp::listjob::{StopOnDrop, landed, thread};
+use repriseapp::listjob::{OPEN_WAIT, StopOnDrop, landed, thread};
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
@@ -26,6 +26,9 @@ use sheet::{Local, Outcome, Sheet, System};
 
 /// The settings read back after an Apply; a failed one may leave them half changed, or unread.
 type Applied = Result<System, (Option<Told>, Option<System>)>;
+
+/// timedated's settings and zones; None when it does not answer.
+type Settings = Option<(System, Vec<String>)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Then {
@@ -43,6 +46,8 @@ struct DateTimeApp {
     sheet: Option<Sheet>,
     system: System,
     zones: Vec<String>,
+    /// The start's read, while the window opened without it.
+    reading: Option<Receiver<Settings>>,
     applying: Option<Receiver<Applied>>,
     /// Once the Apply under way lands.
     then: Then,
@@ -168,6 +173,24 @@ impl DateTimeApp {
         self.sheet.as_mut().expect("the sheet is built")
     }
 
+    /// Past [`OPEN_WAIT`] the sheet shows the clock and the zone of `/etc/localtime` until the
+    /// settings land, or for good without timedated: an Apply then says that it is missing.
+    fn read(&mut self, settings: Receiver<Settings>) {
+        if let Ok(Some((system, zones))) = settings.recv_timeout(OPEN_WAIT) {
+            (self.system, self.zones) = (system, zones);
+            return;
+        }
+        self.reading = Some(settings);
+        self.system.zone = std::fs::read_link("/etc/localtime")
+            .ok()
+            .and_then(|p| {
+                let s = p.to_string_lossy().into_owned();
+                s.split_once("zoneinfo/").map(|(_, z)| z.to_string())
+            })
+            .unwrap_or_else(|| "UTC".into());
+        self.system.auto_zone = repriseconf::current().auto_time_zone;
+    }
+
     /// Starts `change`, or while an Apply is under way, has an OK or Cancel wait for it.
     fn apply(&mut self, change: sheet::Change, then: Then) -> Reply {
         if self.applying.is_some() {
@@ -198,6 +221,13 @@ impl DateTimeApp {
             && let Some(offsets) = self.offsets.as_ref().and_then(|rx| rx.try_recv().ok())
         {
             s.offsets_landed(offsets);
+        }
+        if let Some(Some((system, zones))) = landed(&mut self.reading, || None) {
+            (self.system, self.zones) = (system, zones);
+            if let Some(s) = &mut self.sheet {
+                s.read_late(&self.system, &self.zones);
+                self.offsets = None;
+            }
         }
         if let Some(result) = landed(&mut self.applying, || Err((None, None))) {
             let then = self.then;
@@ -265,25 +295,9 @@ impl App for DateTimeApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        match timedate::read() {
-            Ok((system, zones)) => {
-                self.system = system;
-                self.zones = zones;
-            }
-            Err(e) => {
-                // Without timedated the sheet still shows the clock; an
-                // Apply reports the missing service.
-                log::error!("timedated does not answer: {e}");
-                self.system.zone = std::fs::read_link("/etc/localtime")
-                    .ok()
-                    .and_then(|p| {
-                        let s = p.to_string_lossy().into_owned();
-                        s.split_once("zoneinfo/").map(|(_, z)| z.to_string())
-                    })
-                    .unwrap_or_else(|| "UTC".into());
-                self.system.auto_zone = repriseconf::current().auto_time_zone;
-            }
-        }
+        self.read(thread("datetime-read", Some(&waker), || {
+            timedate::read().inspect_err(|e| log::error!("timedated does not answer: {e}")).ok()
+        }));
         self.ticker = Some(start_ticker(waker.clone()));
         let (tx, rx) = channel();
         timedate::follow_zone(tx, waker.clone());
@@ -501,6 +515,32 @@ mod tests {
     fn untick_ntp(s: &mut Sheet) {
         s.sheet.pages[TAB_DATE].set_check("ntp", false);
         changed(s, TAB_DATE, "ntp");
+    }
+
+    #[test]
+    fn a_window_opened_before_timedated_answers_takes_the_answer_around_what_was_picked() {
+        let (tx, rx) = channel();
+        let mut app = DateTimeApp::default();
+        app.read(rx);
+        let ctx = test_ctx();
+        app.draw(MAIN, &mut Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32), &ctx);
+        let s = app.ensure();
+        let page = &mut s.sheet.pages[TAB_DATE];
+        assert!(!page.can_focus("ntp"), "greyed until the answer");
+        page.focus_id("time");
+        let ev = page.key(form::Key::Up);
+        s.event(propsheet::Event::Page(TAB_DATE, ev));
+        let picked = s.change();
+        assert!(picked.time.is_some());
+        tx.send(Some((budapest(false), ZONES.map(String::from).to_vec()))).unwrap();
+        let _ = app.wake();
+        let s = app.ensure();
+        assert_eq!(s.change(), picked);
+        assert_eq!(
+            (s.offsets_wanted().0, s.pending_zone().as_str()),
+            (&ZONES.map(String::from)[..], "Europe/Budapest")
+        );
+        assert!(s.sheet.pages[TAB_DATE].can_focus("ntp"));
     }
 
     #[test]

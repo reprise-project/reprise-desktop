@@ -863,10 +863,15 @@ impl Drop for Watch {
     }
 }
 
-/// One `pw-dump` run, for a window that sizes itself before [`watch`] first delivers. Empty without
-/// PipeWire.
+/// One `pw-dump` run. Empty without PipeWire.
 pub fn snapshot_now() -> Snapshot {
-    snapshot_of("pw-dump", CHILD_DEADLINE)
+    snapshot_within(CHILD_DEADLINE)
+}
+
+/// [`snapshot_now`], for a window that sizes itself before [`watch`] first delivers. Empty past
+/// `wait`.
+pub fn snapshot_within(wait: Duration) -> Snapshot {
+    snapshot_of("pw-dump", wait)
 }
 
 /// A PipeWire that takes the connection and stops answering would hold its caller for good.
