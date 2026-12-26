@@ -93,7 +93,7 @@ const ARROW: [(f64, f64); 7] = [
     (12.0, 14.5),
     (12.0, 18.5),
 ];
-const ARROW_SHADOW: u8 = 0x50;
+pub(super) const ARROW_SHADOW: u8 = 0x50;
 
 const PILL_RING: (u32, u8) = (0x3F5779, 0xD0);
 const PILL_FACE: [(u32, u8); 2] = [(0x8FA8CA, 0x90), (0x4F6E99, 0xA0)];
@@ -313,36 +313,48 @@ fn stops<const N: usize>(s: &[(f64, u32); N]) -> [(f64, Px); N] {
 /// `shade` is the alpha of the arrow's shadow, `push` the design px the arrow sits right of and
 /// below its place.
 fn orb(o: &Orb, forward: bool, (shade, push): (u8, f64), d: i32) -> Canvas {
+    let arrow = ARROW.map(|(x, y)| {
+        let x = if forward { f64::from(ORB) - x } else { x };
+        (x + push, y + push)
+    });
+    ball(o, (ORB, ORB), &arrow, shade, d)
+}
+
+/// `size` design px across, `rows` of them standing for the [`Orb`]'s [`ORB`]. `mark` is in design
+/// px, `shade` its shadow's alpha.
+pub(super) fn ball(
+    o: &Orb,
+    (size, rows): (i32, i32),
+    mark: &[(f64, f64)],
+    shade: u8,
+    d: i32,
+) -> Canvas {
     let k = f64::from(d);
-    let r = f64::from(ORB) / 2.0;
+    let r = f64::from(size) / 2.0;
+    let reach = 3.0 * f64::from(size) / f64::from(ORB);
     let (upper, lower) = (stops(&o.upper), stops(&o.lower));
-    let ring = [(0.0, solid(o.ring[0])), (f64::from(ORB - 1), solid(o.ring[1]))];
-    let flip = |pts: &[(f64, f64)], dy: f64| -> Vec<(f64, f64)> {
-        pts.iter()
-            .map(|&(x, y)| {
-                let x = if forward { f64::from(ORB) - x } else { x };
-                ((x + push) * k, (y + dy + push) * k)
-            })
-            .collect()
-    };
-    let (arrow, shadow) = (flip(&ARROW, 0.0), flip(&ARROW, 1.0));
-    draw(ORB, ORB, d, |x, y| {
+    let ring = [(0.0, solid(o.ring[0])), (f64::from(size - 1), solid(o.ring[1]))];
+    let at =
+        |dy: f64| -> Vec<(f64, f64)> { mark.iter().map(|&(x, y)| (x * k, (y + dy) * k)).collect() };
+    let (mark, shadow) = (at(0.0), at(1.0));
+    draw(size, size, d, |x, y| {
         let outer = ellipse(x, y, r * k, r * k, r * k, r * k);
         if outer <= 0.0 {
             return CLEAR;
         }
         let inner = ellipse(x, y, r * k, r * k, (r - 1.0) * k, (r - 1.0) * k);
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
-        let mut body = if cy < 11.0 { Stops(&upper).at(cy) } else { Stops(&lower).at(cy) };
+        let row = cy * f64::from(ORB) / f64::from(rows);
+        let mut body = if row < 11.0 { Stops(&upper).at(row) } else { Stops(&lower).at(row) };
         if let Some(rim) = o.rim {
             let from_edge = r - 0.5 - (cx - (r - 0.5)).hypot(cy - (r - 0.5));
-            let low = ((cy - 13.0) / 8.0).clamp(0.0, 1.0);
-            let near = (1.0 - from_edge / 3.0).clamp(0.0, 1.0);
+            let low = ((row - 13.0) / 8.0).clamp(0.0, 1.0);
+            let near = (1.0 - from_edge / reach).clamp(0.0, 1.0);
             body = crate::shape::mix(body, solid(rim), low * near * 0.85);
         }
         let ball = shares(&[(Stops(&ring).at(cy), outer - inner), (body, inner)]);
         let dark = crate::shape::scale(premul(BLACK, shade), polygon(x, y, &shadow));
-        let ink = crate::shape::scale(premul(rgb(o.arrow.0), o.arrow.1), polygon(x, y, &arrow));
+        let ink = crate::shape::scale(premul(rgb(o.arrow.0), o.arrow.1), polygon(x, y, &mark));
         over(ink, over(dark, ball))
     })
 }

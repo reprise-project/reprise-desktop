@@ -433,17 +433,15 @@ impl<V> Kept<(Settings, bool), Arc<V>> {
 
 /// Labelled buttons have no art of their own here: they draw the small bar's task button.
 fn small(full: crate::style::Style, s: &Settings, scale: i32) -> crate::style::Style {
-    let mut st = paint::small_bar(s, scale)
+    let owned = *s;
+    let mut st = paint::SMALL_BAR
         .into_iter()
-        .fold(full, |st, (part, img)| st.with_part(part, img))
+        .fold(full, |st, (part, paint)| st.with_painted(part, move || paint(&owned, scale)))
         .without_part(Part::LabelRow)
         .without_part(Part::TaskLabel)
         .without_part(Part::TaskLabelEdge)
-        .with_task_glow(paint::small_task_glow(s))
-        .with_painted_task_spot({
-            let s = *s;
-            move || taskbutton::small_task_spot(&s, scale)
-        });
+        .with_task_glow(Some(paint::SMALL_TASK_GLOW))
+        .with_painted_task_spot(move || taskbutton::small_task_spot(&owned, scale));
     st.taskbar.labelled = LabelledButton::CLASSIC;
     st.taskbar.icon_button = Some(SMALL_ICON_BUTTON);
     st.taskbar.task_icon = crate::icon::ICON_SIZE;
@@ -554,7 +552,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_painted(Part::PagerTile, lazy(|s, d| taskbutton::pager_tiles(s, BUTTON, d)))
     .with_painted(Part::TrayArea, lazy(|s, d| bar::tray_area(s, BAR_HEIGHT, d)))
     .with_painted(Part::ShowDesktop, lazy(|s, d| bar::show_desktop(s, BAR_HEIGHT, d)))
-    .with_task_glow(paint::task_glow(s))
+    .with_task_glow(Some(paint::TASK_GLOW))
     .with_start_bloom(orb::bloom)
     .with_clock_face(clock::painter(s.mode))
     .with_copy_graph(copygraph::look(s.mode))

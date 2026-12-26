@@ -135,11 +135,9 @@ fn menu_bar(mode: Mode, d: i32) -> [(Part, PartImage); 2] {
 
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
     let mode = s.mode;
-    let [bar, title] = [0, 1].map(|i| move || menu_bar(mode, d)[i].1.clone());
     st.with_painted(Part::ListItem, move || boxes(mode).items(d))
         .with_painted(Part::PlacesTile, move || boxes(mode).tiles(d))
-        .with_painted(Part::MenuBar, bar)
-        .with_painted(Part::MenuBarItem, title)
+        .with_painted_group(&[Part::MenuBar, Part::MenuBarItem], move || menu_bar(mode, d).into())
         .with_page(page_inks(mode))
 }
 
