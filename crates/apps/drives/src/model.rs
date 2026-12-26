@@ -269,7 +269,7 @@ pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) 
 /// Why gio could not reach phone or camera `disk`; `failed` words a refusal.
 fn problem_body(disk: &str, problem: &Problem, failed: impl FnOnce() -> String) -> String {
     match problem {
-        Problem::NoGio => tr!("device-problem-no-gio"),
+        Problem::NoGio => reprisefs::netshare::gio_missing(),
         Problem::UnknownHost | Problem::Refused | Problem::NoAnswer => {
             tr!("device-problem-no-answer", disk = disk)
         }

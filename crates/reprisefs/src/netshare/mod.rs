@@ -334,6 +334,12 @@ pub enum Problem {
     Other(String),
 }
 
+/// The words for [`Problem::NoGio`].
+pub fn gio_missing() -> String {
+    let package = crate::sysinfo::family().pick("glib2", "libglib2.0-bin");
+    tr!("gio-missing", package = package)
+}
+
 impl Problem {
     /// Only the gio client's own lines are untranslated: the rest come from the gvfs daemons in the
     /// session's language, which outside English reads as [`Problem::Other`].

@@ -268,7 +268,6 @@ volumes-eject-device-in-use = '{ $name }' could not be ejected. It may be in use
 eject = Eject
 
 ## Why gio could not disconnect a share, or open or eject a phone or camera; $name is the share or device
-gio-problem-no-gio = gio is not installed.
 gio-problem-unknown-host = Can't find '{ $name }'.
 gio-problem-refused = '{ $name }' refused the connection.
 gio-problem-denied = '{ $name }' turned down access.
@@ -661,8 +660,8 @@ folder-only-hidden =
         [one] This folder holds only 1 hidden item.
        *[other] This folder holds only { $count } hidden items.
     }
-network-needs-gvfs = Finding servers needs gvfs, which is not installed.
-network-needs-smb = Finding SMB servers needs gvfs's SMB backend, which is not installed.
+network-needs-gvfs = Finding servers needs gvfs, which is not installed. Install the { $package } package, then try again.
+network-needs-smb = Finding SMB servers needs gvfs's SMB backend, which is not installed. Install the { $package } package, then try again.
 folder-unreadable = This folder can't be read.
 folder-denied = You can't open this folder. Access is denied.
 # $why is a sentence with no full stop: "The server nas no longer answers".

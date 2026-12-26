@@ -681,9 +681,14 @@ pub enum Unread {
 
 impl Unread {
     pub fn missing_text(&self) -> Option<String> {
+        use reprisefs::sysinfo::family;
         match self {
-            Unread::Missing(browse::Missing::Gvfs) => Some(tr!("network-needs-gvfs")),
-            Unread::Missing(browse::Missing::Smb) => Some(tr!("network-needs-smb")),
+            Unread::Missing(browse::Missing::Gvfs) => {
+                Some(tr!("network-needs-gvfs", package = family().pick("gvfs", "gvfs-backends")))
+            }
+            Unread::Missing(browse::Missing::Smb) => {
+                Some(tr!("network-needs-smb", package = family().pick("gvfs-smb", "gvfs-backends")))
+            }
             _ => None,
         }
     }
