@@ -45,7 +45,8 @@ pub(crate) mod row {
     pub const PAGE_SETUP: usize = 4;
     pub const PREVIEW: usize = 5;
     pub const PRINT: usize = 6;
-    pub const EXIT: usize = 8;
+    /// The first recent file; Exit while there is none.
+    pub const RECENT: usize = 8;
     pub const COPY: usize = 0;
     pub const SELECT_ALL: usize = 1;
     pub const FIND: usize = 3;
@@ -137,7 +138,7 @@ impl Viewer {
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
         if (title, row) == (title::COMMAND_BAR, row::MENU_BAR) {
-            self.menu_kept = !self.menu_kept;
+            self.keep_bars(|b| b.menu_bar = !b.menu_bar);
             return Reply::redraw();
         }
         // A fitted zoom's room to step comes from the layout, which a resize since the last draw
@@ -148,6 +149,12 @@ impl Viewer {
         }
         if !self.row_live(title, row) {
             return Reply::none();
+        }
+        if title == title::FILE
+            && let Some(path) = self.menu_files.file_at(row)
+        {
+            let path = path.to_path_buf();
+            return self.open_picked(path);
         }
         let n = self.page_count();
         match (title, row) {
@@ -160,7 +167,7 @@ impl Viewer {
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
-            (title::FILE, row::EXIT) => return Reply::quit(),
+            (title::FILE, r) if r == self.menu_files.exit_row() => return Reply::quit(),
             (title::EDIT, row::COPY) => return self.copy(),
             (title::EDIT, row::SELECT_ALL) => self.select_all(),
             (title::EDIT, row::FIND) => {
@@ -196,7 +203,7 @@ impl Viewer {
             (title::VIEW, row::ROTATE_LEFT) => self.rotate(false, ctx),
             (title::VIEW, row::ROTATE_RIGHT) => self.rotate(true, ctx),
             (title::VIEW, row::FULL_SCREEN) => return self.full_screen(!self.full),
-            (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
+            (title::VIEW, row::STATUS_BAR) => self.keep_bars(|b| b.status_bar = !b.status_bar),
             (title::HELP, row::ABOUT) => {
                 (self.about).open(
                     tr!("title-about"),
@@ -210,6 +217,10 @@ impl Viewer {
     }
 
     pub(crate) fn sync_menus(&mut self) {
+        // The rows of an open menu name these by their number.
+        if self.command_menu.is_none() {
+            self.menu_files.show(&mut self.bar.menus[title::FILE], self.recent.files());
+        }
         let shown = self.doc.is_some();
         let n = self.page_count();
         let outline = self.doc.as_ref().is_some_and(|d| !d.outline.is_empty());
@@ -258,7 +269,7 @@ impl Viewer {
             (row::FIT_PAGE, self.zoom == Zoom::Page),
             (row::FIT_WIDTH, self.zoom == Zoom::Width),
             (row::TWO_PAGES, self.spread == Spread::Two),
-            (row::STATUS_BAR, self.status_bar),
+            (row::STATUS_BAR, self.bars.status_bar),
         ];
         for (r, on) in checks {
             self.bar.menus[title::VIEW][r].set_checked(on);

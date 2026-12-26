@@ -381,6 +381,7 @@ impl Viewer {
             },
             Event::CloseRequest => self.leave(save::Leave::Quit),
             Event::Focus(true) => {
+                self.recent.reread();
                 self.stale = true;
                 // No watch tells of a share that is mounted again.
                 if self.folder.gone {

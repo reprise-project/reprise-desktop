@@ -7,6 +7,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const DOCVIEW: &str = "docview";
+/// The key of [`DOCVIEW`]'s file that Clear Recent Items drops.
+const PLACES: &str = "doc";
 
 /// Clear Recent Items: empties the list `xbel` and Document Viewer's places.
 pub fn clear_recent(xbel: &Path) -> std::io::Result<()> {
@@ -17,7 +19,11 @@ pub fn clear_recent(xbel: &Path) -> std::io::Result<()> {
 /// a viewer writing its list meanwhile cannot put the old list back.
 fn clear_recent_at(xbel: &Path, places: &Path) -> std::io::Result<()> {
     let listed = reprisefs::recent::clear_at(xbel);
-    let kept = crate::edit_or_reset(places, |_| Ok::<_, std::convert::Infallible>(String::new()));
+    let kept = crate::edit_or_reset(places, |text| {
+        let mut state: toml::Table = text.parse().unwrap_or_default();
+        state.remove(PLACES);
+        toml::to_string(&state)
+    });
     listed.and(kept.map(drop))
 }
 
@@ -144,16 +150,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_recent_empties_the_places_even_when_the_list_stays_and_makes_no_file() {
+    fn clear_recent_drops_the_places_alone_even_when_the_list_stays_and_makes_no_file() {
         let dir = std::env::temp_dir().join(format!("repriseconf-clear-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("reprise").join("docview.toml");
         clear_recent_at(&dir.join("list.xbel"), &file).unwrap();
         assert!(!file.exists(), "no file is made");
-        std::fs::write(&file, "[[doc]]\npath = \"/a.pdf\"\n").unwrap();
+        let view = "[view]\nstatus_bar = false\n";
+        std::fs::write(&file, format!("{view}\n[[doc]]\npath = \"/a.pdf\"\n")).unwrap();
         let no_list = &dir;
         assert!(clear_recent_at(no_list, &file).is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), view);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

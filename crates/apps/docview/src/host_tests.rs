@@ -1536,6 +1536,45 @@ fn a_document_opens_again_at_the_page_and_zoom_it_was_closed_at() {
 }
 
 #[test]
+fn a_recent_document_in_the_file_menu_opens_and_exit_moves_below_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = dir.path().join("read.pdf");
+    std::fs::write(&read, "%PDF").unwrap();
+    let mut v = Viewer::new(Some(read.clone()));
+    v.recent = Recent::at(DESKTOP, Some(dir.path().join("recently-used.xbel")));
+    let mut v = open_in(v, fixture::pages(&[(200, 100)]));
+    v.recent.settle();
+    v.sync_menus();
+    let ctx = test_ctx();
+    let exit = v.menu_files.exit_row();
+    assert_eq!(exit, row::RECENT + 2);
+    assert!(v.command(title::FILE, exit, &ctx).quit);
+    assert!(!v.command(title::FILE, row::RECENT, &ctx).quit);
+    assert_eq!(v.opening, Some(read));
+}
+
+#[test]
+fn the_status_bar_and_the_menu_bar_stay_as_left_beside_the_places() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("a.pdf");
+    std::fs::write(&doc, "%PDF").unwrap();
+    let started = || {
+        let mut v = Viewer::new(None);
+        v.restore(place::tests::store(dir.path()));
+        v
+    };
+    let ctx = test_ctx();
+    let mut v = started();
+    let key = v.places.as_ref().unwrap().key(&doc, 4).unwrap();
+    v.command(title::VIEW, row::STATUS_BAR, &ctx);
+    v.places.as_ref().unwrap().keep(&key, 3, Zoom::Page);
+    v.command(title::COMMAND_BAR, row::MENU_BAR, &ctx);
+    let next = started();
+    assert_eq!(next.bars, place::Bars { status_bar: false, menu_bar: true });
+    assert_eq!(next.places.unwrap().find(&key), Some((3, Zoom::Page)));
+}
+
+#[test]
 fn a_scroll_names_the_page_filling_most_of_the_view() {
     let mut v = opened(fixture::pages(&[(612, 792); 4]));
     let mut ctx = test_ctx();

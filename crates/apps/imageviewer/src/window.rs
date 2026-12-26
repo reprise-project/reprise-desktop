@@ -28,7 +28,8 @@ impl Viewer {
     }
 
     pub(crate) fn menu_shown(&self, ctx: &Ctx) -> bool {
-        !self.full && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
+        !self.full
+            && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.slides.kept.menu_bar)
     }
 
     pub(crate) fn menu_h(&self, ctx: &Ctx) -> i32 {
@@ -47,7 +48,8 @@ impl Viewer {
         let top = (self.chrome(ctx).map(|ch| ch.bottom))
             .or_else(|| self.cmdbar_layout(ctx).map(|l| l.bar.bottom()))
             .unwrap_or(0);
-        let bottom = self.strip_h(ctx) + if self.status_bar { statusbar::height(&cm) } else { 0 };
+        let bottom = self.strip_h(ctx)
+            + if self.slides.kept.status_bar { statusbar::height(&cm) } else { 0 };
         let top = top + self.crop_bar_h(ctx);
         Rect::new(c.x, c.y + top, c.width, (c.height - top - bottom).max(0))
     }
@@ -296,7 +298,7 @@ impl Viewer {
     /// While the name would be cut, the panels after it narrow to their text, empty ones go, then
     /// the last ones go until it fits. A Title takes no room from them.
     pub(crate) fn status(&self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
-        if !self.status_bar || self.full {
+        if !self.slides.kept.status_bar || self.full {
             return None;
         }
         let [name, rest @ ..] = self.status_texts(ctx);

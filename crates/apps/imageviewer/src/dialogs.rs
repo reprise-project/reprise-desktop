@@ -31,7 +31,7 @@ impl Viewer {
 
     /// In the status bar, or in a box while there is none.
     fn say(&mut self, text: String) {
-        match self.status_bar && !self.full {
+        match self.slides.kept.status_bar && !self.full {
             true => self.note = Some(text),
             false => self.fail(&text),
         }

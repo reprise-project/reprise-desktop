@@ -53,7 +53,7 @@ use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::print::Printing;
-use repriseapp::recent::Recent;
+use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Waker, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::explorerbar::ExplorerBar;
@@ -208,8 +208,7 @@ struct Viewer {
     /// The last `seq` of `worker` taken in.
     seen: u64,
     bar: Bar,
-    /// The File > Menu Bar check: the menu bar stays shown over the command bar.
-    menu_kept: bool,
+    bars: place::Bars,
     commands: repriseapp::cmdbar::Bar,
     /// The menu a command opened, each row the menu bar row it stands for.
     command_menu: Option<Popup<(usize, usize)>>,
@@ -228,7 +227,6 @@ struct Viewer {
     outline: TreeView,
     outline_thumb: ThumbDrag,
     printing: Printing,
-    status_bar: bool,
     full: bool,
     back: Option<full::Back>,
     /// Device px per logical px of the main window's last draw.
@@ -252,6 +250,7 @@ struct Viewer {
     host: Host,
     about: AboutBox,
     recent: Recent,
+    menu_files: MenuFiles,
     /// Where each document's place is kept; None keeps none.
     places: Option<place::Store>,
     place_key: Option<place::Key>,
@@ -302,7 +301,7 @@ impl Viewer {
             to_reveal: None,
             seen: 0,
             bar: Bar::new(menus()),
-            menu_kept: false,
+            bars: place::Bars::default(),
             commands: repriseapp::cmdbar::Bar::default(),
             command_menu: None,
             tools: toolbar::Tools::new(),
@@ -317,7 +316,6 @@ impl Viewer {
             outline: TreeView::new(Vec::new(), Style::Outline),
             outline_thumb: ThumbDrag::default(),
             printing: Printing::new(&tr!("name")),
-            status_bar: true,
             full: false,
             scale: 1,
             fraction: None,
@@ -333,6 +331,7 @@ impl Viewer {
             host: Host::default(),
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
+            menu_files: MenuFiles::new(menu::row::RECENT),
             places: None,
             place_key: None,
             resume: None,
@@ -508,6 +507,20 @@ impl Viewer {
         changed
     }
 
+    fn restore(&mut self, kept: place::Store) {
+        self.bars = kept.bars();
+        self.places = Some(kept);
+    }
+
+    /// Makes `change`, for this run and later ones.
+    fn keep_bars(&mut self, change: impl FnOnce(&mut place::Bars)) {
+        let was = self.bars;
+        change(&mut self.bars);
+        if let Some(kept) = &self.places {
+            kept.keep_bars(was, self.bars);
+        }
+    }
+
     /// The page the program was started at goes before the kept one.
     fn find_place(&mut self, doc: &Doc) {
         self.kept_place(doc);
@@ -572,6 +585,7 @@ impl App for Viewer {
 
     fn start(&mut self, waker: Waker) -> repriseapp::Start {
         self.waker = Some(waker);
+        self.recent.start();
         self.load();
         repriseapp::Start::Continue
     }
@@ -607,7 +621,7 @@ impl App for Viewer {
             return Reply::none();
         }
         let woke = win == MAIN && matches!(ev, Event::Wake);
-        let printed = woke && self.printing.wake();
+        let changed = woke && (self.printing.wake() | self.recent.wake());
         let saved = woke.then(|| self.copy_woke()).flatten();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
@@ -626,7 +640,7 @@ impl App for Viewer {
         if reply.quit {
             self.keep_place();
         }
-        Reply { redraw_all: reply.redraw_all || printed || raised, ..reply }
+        Reply { redraw_all: reply.redraw_all || changed || raised, ..reply }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -781,7 +795,7 @@ pub fn main(args: Vec<OsString>) {
     let mut viewer = Viewer::new(start.as_ref().map(|(path, _)| path.clone()));
     viewer.start_at = start.and_then(|(path, page)| Some((path, page?)));
     viewer.recent = Recent::new(DESKTOP);
-    viewer.places = Some(place::Store::session());
+    viewer.restore(place::Store::session());
     let holds = viewer.holds_log_off.clone();
     reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&holds).clone());
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
