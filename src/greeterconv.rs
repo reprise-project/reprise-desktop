@@ -298,7 +298,7 @@ pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
                 Failure::Incorrect => kit_tr!("logon-incorrect"),
                 Failure::Pam(text) => text,
                 Failure::Failed => kit_tr!("logon-failed"),
-                Failure::PowerFailed => kit_tr!("logon-power-failed"),
+                Failure::PowerFailed => return m.power_failed(kit_tr!("logon-power-failed")),
                 Failure::Backoff => kit_tr!("logon-backoff"),
                 Failure::Checking => kit_tr!("logon-checking"),
             });
@@ -717,8 +717,20 @@ mod tests {
         s
     }
 
+    /// And turns nothing off under the people who are logged on.
+    fn assert_next_password_logs_on(s: &mut Screen) {
+        assert_eq!(s.m.purpose, Purpose::Login);
+        s.typed("anna");
+        s.key(LogonKey::Enter);
+        s.typed("hunter2");
+        assert_eq!(
+            s.key(LogonKey::Enter),
+            Some(GreeterRequest::CreateSession { user: "anna".into() })
+        );
+    }
+
     #[test]
-    fn a_power_off_failing_after_the_administrators_success_gives_the_form_back() {
+    fn a_power_off_failing_after_the_administrators_success_gives_the_login_form_back() {
         let mut s = admin_answered();
         s.reply(GreeterReply::Success);
         assert_eq!(s.reply(error(ErrorKind::Failed, "org.freedesktop.login1 failed")), vec![]);
@@ -726,14 +738,7 @@ mod tests {
         assert!(!s.m.busy, "the form takes input again");
         assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
         assert_eq!(s.m.busy_text(), kit_tr!("logon-verifying"));
-        assert_eq!(s.m.purpose, Purpose::Admin(logon::PowerAction::PowerOff));
-        s.typed("hunter2");
-        assert_eq!(
-            s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
-            "the administrator may try again"
-        );
-        assert_eq!(s.m.busy_text(), kit_tr!("logon-verifying"));
+        assert_next_password_logs_on(&mut s);
     }
 
     #[test]
@@ -751,12 +756,7 @@ mod tests {
         assert_eq!(s.reply(error(ErrorKind::Failed, "logind")), vec![]);
         assert!(s.c.idle(), "the dropped power request waits for nothing");
         assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
-        s.typed("hunter2");
-        assert_eq!(
-            s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
-            "the administrator may try again"
-        );
+        assert_next_password_logs_on(&mut s);
     }
 
     #[test]
