@@ -304,12 +304,12 @@ impl Notes {
         let landed = id.clone();
         let land = move |written: std::io::Result<()>| {
             let mut late = lock(&late);
-            late.written.push((landed, written.map_err(|e| e.to_string())));
+            late.written.push((landed, written.map_err(|e| reprisekit::ioerr::why(&e))));
         };
         let key = format!("note-{id}");
         match self.home.ask_or_leave(&key, HOME_WAIT, move || store::write(&dir, &saved), land) {
             Some(Ok(())) => self.failing = false,
-            Some(Err(e)) => self.write_failed(win, &e.to_string()),
+            Some(Err(e)) => self.write_failed(win, &reprisekit::ioerr::why(&e)),
             None => {
                 log::warn!("note {id}: the notes folder does not answer; it is saved once it does")
             }

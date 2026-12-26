@@ -171,7 +171,7 @@ impl Notepad {
 }
 
 fn lost() -> Landed {
-    (Err(io::Error::other("the open stopped")), None)
+    (Err(io::Error::other(tr!("read-stopped"))), None)
 }
 
 #[cfg(test)]

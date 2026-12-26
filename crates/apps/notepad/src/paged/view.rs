@@ -322,7 +322,7 @@ impl Notepad {
                     "paged-follow-failed",
                     name = self.doc_name(),
                     path = path.display().to_string(),
-                    error = e.to_string()
+                    error = reprisekit::ioerr::why_ended(&e)
                 );
                 self.paged = Some(old);
                 self.fail(&text);

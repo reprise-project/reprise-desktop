@@ -1,6 +1,8 @@
 # Font Viewer.
 
 title = Font Viewer
+# Why a font was not installed.
+no-home = There is no home folder
 ## The box Remove asks in when it would take more than the font shown
 # The files are listed under it.
 remove-ask =
