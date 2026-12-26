@@ -1,9 +1,10 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn close_waits_for_a_copy_in_flight() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
@@ -21,7 +22,7 @@ fn close_waits_for_a_copy_in_flight() {
 #[test]
 fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.logout_reason(), None);
     ex.run(Command::Paste, &mut ctx);
@@ -63,9 +64,8 @@ fn close_when_idle_quits_at_once() {
 #[test]
 fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     let t = tempfile::tempdir().expect("a temp dir");
-    let dest = t.path().join("dest");
-    std::fs::create_dir_all(&dest).expect("mkdir");
-    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    let dest = t.folder("dest");
+    t.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);
     let (release, gate) = std::sync::mpsc::channel::<()>();
@@ -114,8 +114,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
 fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_it() {
     use repriseapp::{App, Caption, Extended};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let one = dir.path().join("one.txt");
-    std::fs::write(&one, "1").expect("write");
+    let one = dir.file("one.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let renaming = Held::reads(&mut ex);
     ex.sv.selection.set_only(Some(0));
@@ -164,8 +163,7 @@ fn a_properties_sheet_outlives_its_folder_window() {
     use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("n1.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("n1.txt", "1");
     std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).expect("chmod");
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
@@ -194,9 +192,8 @@ fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
     use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let folder = dir.path().join("T5");
-    std::fs::create_dir_all(&folder).expect("mkdir");
-    std::fs::write(folder.join("a.txt"), "a").expect("write");
+    let folder = dir.folder("T5");
+    folder.file("a.txt", "a");
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &folder, &mut ctx);
 
@@ -225,14 +222,13 @@ fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
 #[test]
 fn a_window_closed_with_a_sheet_up_stops_watching_and_listing() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("n1.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("n1.txt", "1");
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
     let ex = app.inner.as_mut().expect("the process");
     assert!(ex.watch.is_none(), "the folder watch is dropped");
 
-    std::fs::write(dir.path().join("n2.txt"), "2").expect("write");
+    dir.file("n2.txt", "2");
     ex.refresh(&mut ctx);
     assert!(ex.items.iter().all(|it| it.name != "n2.txt"), "the hidden view is not listed again");
 }

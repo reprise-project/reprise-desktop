@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
@@ -119,8 +120,7 @@ fn mount_wears_the_shield_for_a_standard_account() {
 #[test]
 fn opening_a_script_that_may_not_run_opens_notepad() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let script = dir.path().join("a.txt");
-    std::fs::write(&script, b"#!/bin/sh\n").expect("write");
+    let script = dir.file("a.txt", b"#!/bin/sh\n");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let mut apps = opener_index().to_vec();
     let text = "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad %f\n";
@@ -296,7 +296,7 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     let path = dir.path().join("i22calc.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=I22 Calc\nExec=true\n";
     std::fs::write(&path, text).expect("write");
-    std::fs::write(dir.path().join("readme.txt"), "x").expect("write");
+    dir.file("readme.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let at = |ex: &crate::Explorer| ex.items.iter().position(|it| it.path == path);
     let launcher = at(&ex).expect("the launcher is listed");
@@ -378,8 +378,7 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let elf = dir.path().join("invoice.pdf");
-    std::fs::write(&elf, b"\x7fELF\x02\x01\x01\0").expect("write");
+    let elf = dir.file("invoice.pdf", b"\x7fELF\x02\x01\x01\0");
     std::fs::set_permissions(&elf, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
@@ -479,8 +478,7 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
 fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let exe = dir.path().join("setup.exe");
-    std::fs::write(&exe, b"MZ\x90\0").expect("write");
+    let exe = dir.file("setup.exe", b"MZ\x90\0");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-msdownload:*.exe\n"]));
     let bin = tempfile::tempdir().expect("a temp dir");
@@ -553,8 +551,7 @@ fn an_answer_starts_only_the_file_the_box_showed() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let tool = dir.path().join("tool");
     let put = |bytes: &[u8], mode| {
-        let new = dir.path().join(".new");
-        std::fs::write(&new, bytes).expect("write");
+        let new = dir.file(".new", bytes);
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(mode)).expect("chmod");
         std::fs::rename(&new, &tool).expect("rename");
     };
@@ -671,8 +668,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
 fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
     use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let js = dir.path().join("x.js");
-    std::fs::write(&js, b"plain").expect("write");
+    let js = dir.file("x.js", b"plain");
     let index = |id: &str, exec: &str| -> AppIndex {
         let text = format!(
             "[Desktop Entry]\nType=Application\nName=E\nExec={exec}\nMimeType=text/javascript;\n"
@@ -707,8 +703,7 @@ fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
 #[test]
 fn opening_a_file_no_program_takes_asks_open_with() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let data = dir.path().join("data.qqz");
-    std::fs::write(&data, [0u8, 0xff, 7, 0x80]).expect("write");
+    let data = dir.file("data.qqz", [0u8, 0xff, 7, 0x80]);
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = opener_index();
     ex.sv.selection.set_only(Some(0));
@@ -753,8 +748,7 @@ fn always_use_goes_by_the_name_and_is_greyed_for_one_that_tells_nothing() {
 /// An AppImage in the folder, and what opens plain text and `.scad` files in it.
 fn appimage_in(dir: &std::path::Path) -> (PathBuf, reprisefs::apps::AppEntry) {
     use std::os::unix::fs::PermissionsExt;
-    let image = dir.join("cad.AppImage");
-    std::fs::write(&image, b"\x7fELF").expect("write");
+    let image = dir.file("cad.AppImage", b"\x7fELF");
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
     let id = entry.file_name().unwrap().to_string_lossy();
@@ -788,8 +782,7 @@ fn asks_then_opens(ex: &mut Explorer, image: &std::path::Path, docs: &[&PathBuf]
 #[test]
 fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let note = dir.path().join("a-note.txt");
-    std::fs::write(&note, "cube(1);").expect("write");
+    let note = dir.file("a-note.txt", "cube(1);");
     let (image, app) = appimage_in(dir.path());
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app.clone()].into();
@@ -825,13 +818,11 @@ fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
 fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let p = dir.path().join("b.sh");
-    std::fs::write(
-        &p,
+    let p = dir.file(
+        "b.sh",
         b"#!/no/such/shell
 ",
-    )
-    .expect("write");
+    );
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
@@ -874,7 +865,7 @@ fn a_late_question_of_a_process_without_a_window_comes_up_and_a_failed_start_nam
     });
     ex.take_up();
 
-    std::fs::write(bin.path().join("opener"), "#!/no/such/shell\n").expect("write");
+    bin.file("opener", "#!/no/such/shell\n");
     ex.select_paths(&[dir.path().join("letter.txt")]);
     assert_eq!(ex.open_selected(&mut ctx).handoffs, 1);
     hand(&mut ex, Some("letter"), &mut ctx);
@@ -888,8 +879,7 @@ fn a_late_question_of_a_process_without_a_window_comes_up_and_a_failed_start_nam
 #[test]
 fn a_file_opened_late_still_opens_when_the_window_closes_first() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let p = dir.path().join("a.txt");
-    std::fs::write(&p, "text").expect("write");
+    let p = dir.file("a.txt", "text");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = opener_index();
     ex.sv.selection.set_only(Some(0));
@@ -911,10 +901,8 @@ fn a_file_opened_late_still_opens_when_the_window_closes_first() {
 #[test]
 fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let p = dir.path().join("a.txt");
-    std::fs::write(&p, "text").expect("write");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let p = dir.file("a.txt", "text");
+    let sub = dir.folder("sub");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -953,7 +941,7 @@ fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
 fn opening_a_disk_image_asks_before_mounting_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("stick.img"), b"image").expect("write");
+    dir.file("stick.img", b"image");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.items[0].mime = Some("application/x-raw-disk-image".into());
     ex.sv.selection.set_only(Some(0));
@@ -988,8 +976,7 @@ fn a_disk_image_being_mounted_says_so_until_it_is_done() {
     // No UDisks2 on this bus, so the mount fails.
     let client = zbus::block_on(async { reprisebus::testbus::connect(&bus.1).await });
     let dir = tempfile::tempdir().expect("a temp dir");
-    let image = dir.path().join("stick.img");
-    std::fs::write(&image, b"image").expect("write");
+    let image = dir.file("stick.img", b"image");
     let (mut ctx, mut ex) = window_at(glass(false), Place::Folder(dir.path().to_path_buf()));
     ex.udisks = Some(reprisefs::udisks::Udisks::on(client));
     ex.sv.selection.set_only(Some(0));
@@ -1005,8 +992,7 @@ fn a_disk_image_being_mounted_says_so_until_it_is_done() {
 #[test]
 fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let photo = dir.path().join("a.png");
-    std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").expect("write");
+    let photo = dir.file("a.png", b"\x89PNG\r\n\x1a\n");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let modified =
         (ex.sv.fields.iter()).position(|f| *f == Field::Modified).expect("a Date Modified column");
@@ -1028,7 +1014,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let deep = dir.path().join("week 1/b.png");
     std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
     std::fs::write(&deep, b"\x89PNG\r\n\x1a\n").expect("write");
-    std::fs::write(dir.path().join("c.txt"), "").expect("write");
+    dir.file("c.txt", "");
     ex.search_run = |q, _| {
         let found = ["a.png", "week 1/b.png", "c.txt"];
         Some(found.map(|n| q.root.join(n)).to_vec().into())
@@ -1087,8 +1073,7 @@ fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() 
         ran.display()
     );
     let editor = reprisebus::testbus::script(dir.path(), "editor", &body);
-    let file = dir.path().join("a b.txt");
-    std::fs::write(&file, "").expect("write");
+    let file = dir.file("a b.txt", "");
     let entry = |dbus: &str| {
         let text = format!(
             "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %U\n{dbus}\n",

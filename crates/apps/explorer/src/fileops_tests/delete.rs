@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
 use reprisefs::undo::{Undoable, item_id, landed};
 
@@ -7,9 +8,8 @@ fn the_tree_menus_file_rows_take_the_node() {
     let _guard = lock(&TRASH_ENV);
     let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
-    let sub = dir.join("Reports");
-    std::fs::create_dir_all(&sub).expect("mkdir");
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    let sub = dir.folder("Reports");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.sv.selection.set_only(ex.items.iter().position(|it| it.name == "a.txt"));
@@ -39,7 +39,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
     use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let dir = home.folder();
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.clone());
     let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
@@ -174,10 +174,9 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
         let home = OwnBin::new();
         home.recycle_bin("confirm = false\n");
         let up = home.path().join("up");
-        let dir = up.join("folder");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(dir.join("a.txt"), "1").expect("write");
-        std::fs::write(up.join("keep.txt"), "1").expect("write");
+        let dir = up.folder("folder");
+        dir.file("a.txt", "1");
+        up.file("keep.txt", "1");
         let mut ctx = test_ctx();
         let here = Place::Folder(dir.clone());
         let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
@@ -241,8 +240,7 @@ fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
     use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let shown = home.path().join("shown");
-    let other = shown.join("Reports");
-    std::fs::create_dir_all(&other).expect("mkdir");
+    let other = shown.folder("Reports");
     for name in ["a.txt", "b.txt"] {
         std::fs::write(shown.join(name), "1").expect("write");
     }
@@ -296,7 +294,7 @@ fn a_delete_prompt_has_the_prompt_caption() {
     use repriseapp::Caption;
     let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -312,7 +310,7 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     use reprisekit::raster::Canvas;
     let home = OwnBin::new();
     let dir = home.folder();
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -383,9 +381,8 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
 fn the_tree_menus_file_rows_skip_a_drive() {
     let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
-    let stick = dir.join("Stick");
-    std::fs::create_dir_all(&stick).expect("mkdir");
-    std::fs::write(stick.join("a.txt"), "1").expect("write");
+    let stick = dir.folder("Stick");
+    stick.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -409,8 +406,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
     use reprisefs::udisks::{Disk, Snapshot, Volume};
     let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
-    let stick = dir.join("Stick");
-    std::fs::create_dir_all(&stick).expect("mkdir");
+    let stick = dir.folder("Stick");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -461,7 +457,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
 fn delete_trashes_the_selection_and_undo_restores_it() {
     let home = OwnBin::new();
     let dir = home.folder();
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
 
@@ -607,7 +603,7 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let big = dir.join("big.iso");
     std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
-    std::fs::write(dir.join("small.txt"), "s").expect("write");
+    dir.file("small.txt", "s");
     let (mut ctx, mut ex) = folder_window(dir);
     let dim = |ex: &Explorer| -> Vec<bool> { ex.sv.entries.iter().map(|e| e.cut).collect() };
     ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
@@ -632,7 +628,7 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     let home = OwnBin::new();
     home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
 
@@ -663,7 +659,7 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
         let home = OwnBin::new();
         home.recycle_bin("remove_immediately = tru\n");
         let dir = home.folder();
-        std::fs::write(dir.join("a.txt"), "1").expect("write");
+        dir.file("a.txt", "1");
         let (mut ctx, mut ex) = folder_window(&dir);
         ex.sv.selection.set_only(Some(0));
         ask(&mut ex, dir.join("a.txt"), &mut ctx);
@@ -691,9 +687,8 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
 fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     let home = OwnBin::new();
     let dir = home.folder();
-    let copy = dir.join("big.bin");
-    std::fs::write(&copy, "1").expect("write");
-    std::fs::write(dir.join("b.txt"), "b").expect("write");
+    let copy = dir.file("big.bin", "1");
+    dir.file("b.txt", "b");
     let (mut ctx, mut ex) = crate::tests::folder_window(dir.clone());
     ex.undos.push(Undoable::Landed(copy.clone(), landed(&copy), reprisefs::undo::Label::Copy));
     ex.undos.push(Undoable::Rename {
@@ -885,8 +880,7 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     let home = OwnBin::new();
     home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
-    let copy = dir.join("copy.txt");
-    std::fs::write(&copy, "1").expect("write");
+    let copy = dir.file("copy.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.undos.push(reprisefs::undo::Undoable::Landed(
         copy.clone(),
@@ -962,8 +956,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     let home = OwnBin::new();
     home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
-    let asked = dir.join("asked.txt");
-    std::fs::write(&asked, "1").expect("write");
+    let asked = dir.file("asked.txt", "1");
     let (mut ctx, mut ex) = crate::tests::folder_window(dir.clone());
     ex.undos.push(Undoable::New(asked.clone(), item_id(&asked)));
     ex.sync_undo();
@@ -989,9 +982,8 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
 fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
-    let drive = home.path().join("drive");
-    std::fs::create_dir(&drive).expect("mkdir");
-    std::fs::write(drive.join("d.txt"), "d").expect("write");
+    let drive = home.path().folder("drive");
+    drive.file("d.txt", "d");
     let table = home.path().join("mounts");
     let rows = format!(
         "/dev/a {} ext4 rw 0 0\n/dev/b {} vfat ro 0 0\n",
@@ -1022,8 +1014,7 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     use reprisekit::controls::form;
     let home = OwnBin::new();
     let share = home.path().join("gvfs");
-    let dir = share.join("sftp:host=localhost/home/u");
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = share.folder("sftp:host=localhost/home/u");
     for name in ["a.txt", "b.txt", "c.png"] {
         std::fs::write(dir.join(name), "1").expect("write");
     }
@@ -1069,9 +1060,9 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
     let remote = share.join("sftp:host=localhost");
     std::fs::create_dir(&local).expect("mkdir");
     std::fs::create_dir_all(&remote).expect("mkdir");
-    std::fs::write(local.join("a.txt"), "a").expect("write");
-    std::fs::write(local.join("b.txt"), "b").expect("write");
-    std::fs::write(remote.join("r.txt"), "r").expect("write");
+    local.file("a.txt", "a");
+    local.file("b.txt", "b");
+    remote.file("r.txt", "r");
     let table = home.path().join("mounts");
     let rows = format!(
         "/dev/a {} ext4 rw 0 0\ngvfsd-fuse {} fuse.gvfsd-fuse rw 0 0\n",
@@ -1155,14 +1146,12 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     };
     let failed = |under: &str| Some(format!("Cannot delete 'src': {under}Access is denied."));
 
-    std::fs::create_dir_all(&src).expect("mkdir");
-    std::fs::write(src.join("f200000"), "x").expect("write");
+    src.file("f200000", "x");
     shut(&src);
     assert_eq!(delete(&mut ex), failed("f200000: "));
     open(&src);
 
-    std::fs::create_dir(src.join("sub")).expect("mkdir");
-    std::fs::write(src.join("sub/locked"), "x").expect("write");
+    src.file("sub/locked", "x");
     shut(&src.join("sub"));
     assert_eq!(delete(&mut ex), failed("sub/locked: "));
     open(&src.join("sub"));
@@ -1204,8 +1193,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
 fn a_selection_holding_desktop_rows_copies_and_deletes_its_files_alone() {
     let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("a.txt", "1");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::rows_over(dir.path(), &mut ctx);
     ex.run(Command::SelectAll, &mut ctx);

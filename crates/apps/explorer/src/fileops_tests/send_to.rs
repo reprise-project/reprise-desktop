@@ -1,13 +1,13 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn send_to_zip_packs_the_set_into_one_zip_named_after_the_folder() {
     let tmp = tempfile::tempdir().expect("a temp dir");
-    let d = tmp.path().join("Photos");
-    std::fs::create_dir(&d).expect("mkdir");
-    std::fs::write(d.join("a.txt"), "1").expect("write");
-    std::fs::write(d.join("b.txt"), "2").expect("write");
-    std::fs::write(d.join("Photos.zip"), "").expect("write");
+    let d = tmp.folder("Photos");
+    d.file("a.txt", "1");
+    d.file("b.txt", "2");
+    d.file("Photos.zip", "");
     let (mut ctx, mut ex) = folder_window(&d);
     let at = |name: &str| ex.index_of(&d.join(name)).unwrap();
     let (a, b) = (at("a.txt"), at("b.txt"));
@@ -38,8 +38,8 @@ fn send_to_a_folder_copies_on_a_job() {
     let _home = OwnBin::new();
     let dir = tempfile::tempdir().expect("a temp dir");
     let dest = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "2").expect("write");
+    dir.file("a.txt", "1");
+    dir.file("b.txt", "2");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.sv.selection.set.insert(1);
@@ -73,8 +73,7 @@ fn send_to_a_folder_copies_on_a_job() {
 /// A drive listed under a mount root in `table`, for Send To.
 fn send_drive(t: &Path) -> (reprisefs::sendto::Drives, PathBuf) {
     let (root, table) = (t.join("media"), t.join("mounts"));
-    let stick = root.join("STICK");
-    std::fs::create_dir_all(&stick).expect("mkdir");
+    let stick = root.folder("STICK");
     let line = format!("/dev/sdb1 {} vfat rw 0 0\n", stick.display());
     std::fs::write(&table, line).expect("write");
     let scanner = reprisefs::places::MountedDrives::at(table, vec![root]);
@@ -90,9 +89,8 @@ fn send_row(ex: &mut Explorer, ctx: &mut Ctx) -> (usize, bool) {
 #[test]
 fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_copies_nothing() {
     let t = tempfile::tempdir().expect("a temp dir");
-    let src = t.path().join("src");
-    std::fs::create_dir(&src).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "1").expect("write");
+    let src = t.folder("src");
+    src.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&src);
     let stick;
     (ex.send.drives, stick) = send_drive(t.path());
@@ -144,7 +142,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
 fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
     let tmp = tempfile::tempdir().expect("a temp dir");
     let d = tmp.path();
-    std::fs::write(d.join("a.txt"), "1").expect("write");
+    d.file("a.txt", "1");
     std::fs::create_dir(d.join("Sub")).expect("mkdir");
     let (mut ctx, mut ex) = folder_window(d);
     let mail = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
@@ -165,9 +163,9 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
 fn mail_recipient_with_a_browser_for_mail_shows_a_box_and_runs_nothing() {
     let home = OwnBin::new();
     let d = home.folder();
-    std::fs::write(d.join("a.png"), "1").expect("write");
+    d.file("a.png", "1");
     let list = "[Default Applications]\nx-scheme-handler/mailto=firefox.desktop\n";
-    std::fs::write(home.path().join("config/mimeapps.list"), list).expect("write");
+    home.file("config/mimeapps.list", list);
     let (mut ctx, mut ex) = folder_window(&d);
     let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
     firefox.categories = vec!["Network".into(), "WebBrowser".into()];
@@ -188,9 +186,8 @@ fn mail_recipient_with_a_browser_for_mail_shows_a_box_and_runs_nothing() {
 #[test]
 fn mail_recipient_before_the_lists_are_read_leaves_the_program_to_xdg_email() {
     let tmp = tempfile::tempdir().expect("a temp dir");
-    let d = tmp.path().join("folder");
-    std::fs::create_dir(&d).expect("mkdir");
-    std::fs::write(d.join("a.png"), "1").expect("write");
+    let d = tmp.folder("folder");
+    d.file("a.png", "1");
     let (mut ctx, mut ex) = folder_window(&d);
     let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
     firefox.categories = vec!["Network".into(), "WebBrowser".into()];

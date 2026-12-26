@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::form;
 
 #[test]
@@ -36,9 +37,8 @@ fn a_new_folder_starts_its_rename_once_a_read_under_way_lands() {
 fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let templates = tempfile::tempdir().expect("a temp dir");
-    let template = templates.path().join("Report.odt");
-    std::fs::write(&template, "body").expect("write");
-    std::fs::write(dir.path().join("Report.odt"), "mine").expect("write");
+    let template = templates.file("Report.odt", "body");
+    dir.file("Report.odt", "mine");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewFrom(template), &mut ctx);
@@ -55,8 +55,7 @@ fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
 fn new_text_document_never_truncates_an_unlisted_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    let taken = dir.path().join("New Text Document.txt");
-    std::fs::write(&taken, "keep me").expect("write");
+    let taken = dir.file("New Text Document.txt", "keep me");
 
     ex.new_item(crate::fileops::New::TextDocument, &mut ctx);
 
@@ -68,7 +67,7 @@ fn new_text_document_never_truncates_an_unlisted_file() {
 #[test]
 fn create_shortcut_writes_a_launcher_beside_the_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
@@ -88,15 +87,13 @@ fn create_shortcut_writes_a_launcher_beside_the_file() {
 fn a_scripts_shortcut_wears_the_icon_of_a_program() {
     use reprisekit::icontheme::{IconCache, IconTheme};
     let themes = tempfile::tempdir().expect("a temp dir");
-    let icons = themes.path().join("test/scalable/mimetypes");
-    std::fs::create_dir_all(&icons).expect("mkdir");
+    let icons = themes.folder("test/scalable/mimetypes");
     let index = "[Icon Theme]\nName=Test\nDirectories=scalable/mimetypes\n\n\
                  [scalable/mimetypes]\nSize=48\nType=Scalable\nMinSize=8\nMaxSize=512\n";
-    std::fs::write(themes.path().join("test/index.theme"), index).expect("write");
-    std::fs::write(icons.join("application-x-executable.svg"), "<svg/>").expect("write");
+    themes.file("test/index.theme", index);
+    icons.file("application-x-executable.svg", "<svg/>");
     let dir = tempfile::tempdir().expect("a temp dir");
-    let script = dir.path().join("lamp.py");
-    std::fs::write(&script, "#!/usr/bin/python3\n").expect("write");
+    let script = dir.file("lamp.py", "#!/usr/bin/python3\n");
     let mut ctx = test_ctx();
     ctx.icons = IconCache::new(IconTheme::load("test", &[themes.path().to_path_buf()]));
     let mut icon_with = |mode| {
@@ -121,7 +118,7 @@ fn a_scripts_shortcut_wears_the_icon_of_a_program() {
 #[test]
 fn undo_reverses_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
@@ -146,7 +143,7 @@ fn a_refresh_keeps_an_open_rename_box() {
     ex.run(Command::NewFolder, &mut ctx);
     assert!(ex.sv.edit.is_some(), "the rename box opened");
 
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     ex.refresh(&mut ctx);
 
     let (i, _) = ex.sv.edit.as_ref().expect("the rename box is still up");
@@ -185,8 +182,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
 fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
     use reprisekit::controls::{form, wizard};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let music = dir.path().join("Music");
-    std::fs::create_dir(&music).expect("mkdir");
+    let music = dir.folder("Music");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewShortcut, &mut ctx);
@@ -232,8 +228,7 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
     use reprisekit::controls::{form, wizard};
     use reprisekit::textedit::paths_line;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let script = dir.path().join("moon lamp.txt");
-    std::fs::write(&script, "x").expect("write");
+    let script = dir.file("moon lamp.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
     let win = ex.dialog_win();

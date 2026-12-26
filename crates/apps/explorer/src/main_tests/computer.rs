@@ -1,5 +1,6 @@
 use super::*;
 use crate::place::DeviceName;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn computer_lists_the_cached_drives() {
@@ -426,8 +427,7 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     use reprisekit::textedit::keysym;
     let dir = shown_dir();
-    let a = dir.path().join("a.txt");
-    std::fs::write(&a, "x").expect("write");
+    let a = dir.file("a.txt", "x");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -463,7 +463,7 @@ fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu
     use crate::commands::Command;
     use crate::menus;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    dir.file("a.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.volumes_changed(unmounted_cd(), &mut ctx);
     let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
@@ -689,7 +689,7 @@ fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
 #[test]
 fn the_opening_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("one.txt"), "1").expect("write");
+    dir.file("one.txt", "1");
     let mut ctx = test_ctx();
     let scanned = reprisefs::places::drives();
     let start = Place::Folder(dir.path().to_path_buf());
@@ -851,8 +851,7 @@ fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
 #[test]
 fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let at = dir.path().join("mtp:host=Reprise_Test_Phone");
-    std::fs::create_dir(&at).expect("the phone's folder");
+    let at = dir.folder("mtp:host=Reprise_Test_Phone");
     let (mut ctx, mut ex) = folder_window(&at);
     // `tempdir` names start with a dot, so the tree hides the chain until hidden entries are shown.
     ex.folders.show_hidden = true;
@@ -916,8 +915,7 @@ fn a_mount_landing_at_or_above_the_open_folder_moves_the_tree_under_computer() {
 #[test]
 fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_drive() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let stick = dir.path().join("STICK");
-    std::fs::create_dir(&stick).expect("the stick's folder");
+    let stick = dir.folder("STICK");
     let (mut ctx, mut ex) = folder_window(&stick);
     let old = ex.place.chain_in(&ex.drive_mounts);
     assert_eq!(old[1], Place::Computer, "before the scan, the folder hangs off a drive");
@@ -937,8 +935,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
 #[test]
 fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_and_redraws() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let stick = dir.path().join("N14BSTICK");
-    std::fs::create_dir(&stick).expect("the image's folder");
+    let stick = dir.folder("N14BSTICK");
     let (mut ctx, mut ex) = folder_window(&stick);
     let reply = ex.volumes_changed(loop_image("N14BSTICK", &stick), &mut ctx);
     assert!(reply.redraw, "the tree moved");
@@ -958,8 +955,7 @@ fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_a
 fn a_phones_folder_is_addressed_by_the_phones_name_and_reached_by_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let at = dir.path().join("mtp:host=Reprise_Test_Phone");
-    let dcim = at.join("Internal shared storage/DCIM");
-    std::fs::create_dir_all(&dcim).expect("the phone's folders");
+    let dcim = at.folder("Internal shared storage/DCIM");
     let (mut ctx, mut ex) = folder_window(&dcim);
     ex.portable = vec![test_phone()];
     ex.shares_changed(phone_mount(at.clone()), &mut ctx);
@@ -1035,7 +1031,7 @@ fn computer_shows_each_drives_total_size_and_free_space_as_read() {
 #[test]
 fn a_folder_with_nothing_selected_counts_its_objects_and_the_disks_free_space() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    dir.file("a.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.take_folder_free(LIST_WAIT, &mut ctx);
     assert_eq!(ex.status.panels[0].text, "1 object", "a disk that cannot be read");
@@ -1695,8 +1691,7 @@ fn the_main_window_icon_is_the_shown_places() {
     ex.go(Place::Computer, &mut ctx);
     assert_eq!(app.window_icon(MAIN), Some("computer"), "back at Computer");
 
-    let public = dir.path().join("Public");
-    std::fs::create_dir(&public).expect("mkdir");
+    let public = dir.folder("Public");
     let art = tempfile::tempdir().expect("a temp dir");
     let mut shown_with = |drawn: &[&str]| {
         let drawn: Vec<_> = drawn.iter().map(|n| (*n, 0x20_40_80)).collect();

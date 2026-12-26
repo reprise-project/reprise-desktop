@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::live::tests::{land_until, mid, svg_theme};
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filesheet;
 use reprisekit::controls::form::{Control, Form};
 use reprisekit::controls::menu::MenuItem;
@@ -79,7 +80,7 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
     let (listed, art) = (listed.expect("a temp dir"), art.expect("a temp dir"));
     let dir = dir.expect("a temp dir");
     // No glob knows the name, so the file wears text-x-generic and no parent type's icon.
-    std::fs::write(dir.path().join("notes.zzq"), "x").expect("write");
+    dir.file("notes.zzq", "x");
     let mut ctx = test_ctx();
     ctx.icons = svg_theme(listed.path(), &[("text-x-generic", OTHER)], &[]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
@@ -105,8 +106,7 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     let (art, t) = (art.expect("a temp dir"), t.expect("a temp dir"));
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for (d, text) in [(&src, "x"), (&dest, "old")] {
-        std::fs::create_dir_all(d).expect("mkdir");
-        std::fs::write(d.join("a.pdf"), text).expect("write");
+        d.file("a.pdf", text);
     }
     let mut ctx = test_ctx();
     let drawn = [("folder", DRAWN), ("gnome-mime-application-pdf", OTHER)];
@@ -134,8 +134,7 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
 fn the_chooser_wears_its_cold_icons_once_they_land() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    let path = dir.path().join("a.txt");
-    std::fs::write(&path, "1").expect("write");
+    let path = dir.file("a.txt", "1");
     let mut ctx = test_ctx();
     let drawn = [("system-run", DRAWN), ("editor-icon", OTHER)];
     ctx.icons = svg_theme(art.path(), &drawn, &["viewer-icon"]);
@@ -173,7 +172,7 @@ fn the_chooser_wears_its_cold_icons_once_they_land() {
 fn the_item_menus_rows_wear_their_cold_icons_once_they_land() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let mut ctx = test_ctx();
     let drawn = [("editor-icon", DRAWN), ("application-zip", OTHER)];
     ctx.icons = svg_theme(art.path(), &drawn, &["viewer-icon", "internet-mail"]);
@@ -213,7 +212,7 @@ fn the_item_menus_rows_wear_their_cold_icons_once_they_land() {
 fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let mut ctx = test_ctx();
     ctx.theme = ctx.theme.with_text_size(200);
     ctx.icons = svg_theme(art.path(), &[("editor-icon", DRAWN)], &[]);
@@ -243,13 +242,12 @@ fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
 fn the_mail_rows_wear_the_first_mail_icon_the_theme_carries() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let breeze = art.path().join("breeze/scalable/places");
-    std::fs::create_dir_all(&breeze).expect("mkdir");
+    dir.file("a.txt", "1");
+    let breeze = art.folder("breeze/scalable/places");
     let index = "[Icon Theme]\nName=breeze\nDirectories=scalable/places\n\n[scalable/places]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
-    std::fs::write(art.path().join("breeze/index.theme"), index).expect("write");
+    art.file("breeze/index.theme", index);
     let rect = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><rect width=\"48\" height=\"48\" fill=\"#00ff00\"/></svg>";
-    std::fs::write(breeze.join("mail-send.svg"), rect).expect("write");
+    breeze.file("mail-send.svg", rect);
     let mut ctx = test_ctx();
     let drawn = [("mail-forward", DRAWN), ("internet-mail", OTHER)];
     ctx.icons = svg_theme(art.path(), &drawn, &[]);
@@ -288,10 +286,8 @@ const ROWS: [&str; 4] = ["Editor", "Viewer", "Compressed (zipped) Folder", "Mail
 fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_way() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    let music = dir.path().join("music");
-    std::fs::create_dir(&music).expect("mkdir");
-    let notes = dir.path().join("notes.txt");
-    std::fs::write(&notes, "x").expect("write");
+    let music = dir.folder("music");
+    let notes = dir.file("notes.txt", "x");
     let mut ctx = test_ctx();
     let drawn = [
         ("folder", DRAWN),
@@ -342,7 +338,7 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
 fn the_preview_card_wears_its_cold_icon_once_it_lands() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-    std::fs::write(dir.path().join("a.pdf"), "x").expect("write");
+    dir.file("a.pdf", "x");
     let mut ctx = test_ctx();
     ctx.icons =
         svg_theme(art.path(), &[("gnome-mime-application-pdf", DRAWN)], &["application-pdf"]);

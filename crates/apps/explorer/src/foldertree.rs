@@ -1049,6 +1049,7 @@ pub fn follow_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use reprisefs::places::Drive;
     use reprisefs::udisks::Snapshot;
 
@@ -1092,17 +1093,16 @@ mod tests {
         for d in ["beta", "Alpha", "alpha 10", "alpha 9", ".dot", "listed", "mount"] {
             std::fs::create_dir(dir.join(d)).expect("mkdir");
         }
-        std::fs::write(dir.join(".hidden"), "listed\n").expect("write .hidden");
+        dir.file(".hidden", "listed\n");
         std::os::unix::fs::symlink(dir.join("beta"), dir.join("link")).expect("symlink");
         for f in ["b.zip", "a.zip", ".c.zip", "notes.txt"] {
             std::fs::write(dir.join(f), "").expect("write");
         }
         reprisebus::testbus::mkfifo(&dir.join("pipe"));
-        let prog = dir.join("prog");
-        std::fs::write(&prog, "#!/bin/sh\n").expect("write prog");
+        let prog = dir.file("prog", "#!/bin/sh\n");
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let launcher = "[Desktop Entry]\nType=Application\nName=App\nExec=true\n";
-        std::fs::write(dir.join("app.desktop"), launcher).expect("write app.desktop");
+        dir.file("app.desktop", launcher);
         let mut opens = inotify::Inotify::init().expect("inotify");
         (opens.watches()).add(dir, inotify::WatchMask::OPEN).expect("watch");
         let volumes = Snapshot::default();
@@ -1184,21 +1184,19 @@ mod tests {
             reprisekit::raster::to_png(&c)
         };
         let root = tempfile::tempdir().expect("a temp theme root");
-        let dir = root.path().join("t/16x16/places");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(dir.join("folder-download.png"), png(0xff20_8040)).expect("write");
+        let dir = root.folder("t/16x16/places");
+        dir.file("folder-download.png", png(0xff20_8040));
         let index = "[Icon Theme]\nName=t\nDirectories=16x16/places\n\n[16x16/places]\nSize=16\nType=Fixed\n";
-        std::fs::write(root.path().join("t/index.theme"), index).expect("write");
+        root.file("t/index.theme", index);
         let home = tempfile::tempdir().expect("a temp home");
         let [downloads, documents, projects] =
             ["Downloads", "Documents", "Projects"].map(|d| home.path().join(d));
         for d in [&downloads, &documents, &projects] {
             std::fs::create_dir(d).expect("mkdir");
         }
-        let own = home.path().join("own.png");
-        std::fs::write(&own, png(0xff40_5060)).expect("write");
+        let own = home.file("own.png", png(0xff40_5060));
         let entry = format!("[Desktop Entry]\nIcon={}\n", own.display());
-        std::fs::write(documents.join(".directory"), entry).expect("write");
+        documents.file(".directory", entry);
         let specials =
             [(downloads.clone(), "folder-download"), (documents.clone(), "folder-documents")];
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load(
@@ -1415,7 +1413,7 @@ mod tests {
             c.pixels.fill(argb);
             std::fs::write(&file, reprisekit::raster::to_png(&c)).expect("write png");
             let entry = format!("[Desktop Entry]\nIcon={}\n", file.display());
-            std::fs::write(home.path().join("own/.directory"), entry).expect("write");
+            home.file("own/.directory", entry);
         };
         let volumes = Snapshot::default();
         let inp = Inputs {
@@ -1455,8 +1453,8 @@ mod tests {
         for d in ["empty", "files", "full/inner", "dotted/.inner", "listed/inner"] {
             std::fs::create_dir_all(home.path().join(d)).expect("mkdir");
         }
-        std::fs::write(home.path().join("files/a.txt"), "").expect("a file");
-        std::fs::write(home.path().join("listed/.hidden"), "inner\n").expect("a .hidden");
+        home.file("files/a.txt", "");
+        home.file("listed/.hidden", "inner\n");
         let volumes = Snapshot::default();
         let boxes = |show_hidden: bool| {
             let inp = Inputs {

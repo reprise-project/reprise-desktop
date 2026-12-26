@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::addressbar;
 
 #[test]
@@ -47,8 +48,7 @@ fn f4_from_the_view_opens_the_address_drop_on_the_folder_shown() {
 #[test]
 fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let (mut ctx, mut ex) = folder_window(&sub);
     ex.build_address(&mut ctx, false);
     ex.focus = Focus::View;
@@ -71,15 +71,14 @@ fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
 #[test]
 fn navigating_to_the_current_address_re_lists_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let photos = dir.path().join("Photos ");
-    std::fs::create_dir(&photos).expect("mkdir");
-    std::fs::write(photos.join("one.txt"), "1").expect("write");
+    let photos = dir.folder("Photos ");
+    photos.file("one.txt", "1");
     let mut ctx = test_ctx();
     let here = Place::Folder(photos.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
     assert_eq!(ex.items.len(), 1);
 
-    std::fs::write(photos.join("two.txt"), "2").expect("write");
+    photos.file("two.txt", "2");
     let reply = navigate(&mut ex, &here.address_in(&[]), &mut ctx);
 
     assert!(reply.redraw);
@@ -90,8 +89,7 @@ fn navigating_to_the_current_address_re_lists_the_folder() {
 #[test]
 fn a_typed_folder_answering_late_opens_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -149,8 +147,7 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
         &format!("[Desktop Entry]\nType=Application\nName=Terminal\nExec={}\n", foot.display()),
     )
     .expect("write");
-    let image = dir.path().join("disk.iso");
-    std::fs::write(&image, "x").expect("write");
+    let image = dir.file("disk.iso", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     let reply = navigate(&mut ex, &launcher.display().to_string(), &mut ctx);
@@ -212,7 +209,7 @@ fn the_wheel_under_the_open_address_list_leaves_the_view() {
     use repriseapp::PointerInput;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..200 {
-        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
+        dir.file(format!("f{i:03}.txt"), "1");
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Icons);
@@ -540,7 +537,7 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     ex.pointer(PointerInput::Press { x, y, button, time: 0, mods }, &mut ctx);
     ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
     type_in(&mut ex, &mut ctx, head);
-    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    dir.file("new.txt", "x");
     ex.refresh(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     assert!(ex.items.iter().any(|it| it.name == "new.txt"), "the relist landed");
@@ -730,7 +727,7 @@ fn a_chevron_menu_row_wears_its_folders_own_icon() {
     let art = Canvas::new(16, 16).filled(reprisekit::theme::Color::rgb(0xFF, 0, 0));
     std::fs::write(&png, reprisekit::raster::to_png(&art)).expect("png");
     let entry = format!("[Desktop Entry]\nIcon={}\n", png.display());
-    std::fs::write(own.join(".directory"), entry).expect(".directory");
+    own.file(".directory", entry);
     let mut ctx = test_ctx();
     let here = Place::Folder(real.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);

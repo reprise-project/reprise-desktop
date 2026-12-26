@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn a_test_without_a_data_home_gets_the_scratch_bin() {
@@ -82,7 +83,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     let (dir, letters) = (home.path().join("folder"), home.path().join("Letters"));
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::create_dir(&letters).expect("mkdir");
-    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -145,8 +146,8 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     for d in [&dir, &other, &letters] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    std::fs::write(dir.join("a.txt"), "cut").expect("write");
-    std::fs::write(other.join("a.txt"), "other").expect("write");
+    dir.file("a.txt", "cut");
+    other.file("a.txt", "other");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -183,7 +184,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     for d in [&dir, &other, &letters] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -218,7 +219,7 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
     for d in [&dir, &shut, &letters] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -253,8 +254,7 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
 fn a_put_move_of_a_bin_item_restores_it() {
     use reprisefs::ops::DropOp;
     let home = OwnBin::new();
-    let desk = home.path().join("Desktop");
-    std::fs::create_dir(&desk).expect("mkdir");
+    let desk = home.path().folder("Desktop");
     let mut ctx = test_ctx();
     let files = [("a.txt", "old"), ("a.txt", "new")];
     let (_, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
@@ -286,8 +286,7 @@ fn a_put_move_of_a_bin_item_restores_it() {
 fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     use reprisefs::ops::DropOp;
     let home = OwnBin::new();
-    let desk = home.path().join("Desktop");
-    std::fs::create_dir(&desk).expect("mkdir");
+    let desk = home.path().folder("Desktop");
     let mut ctx = test_ctx();
     let (_, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old")], &mut ctx);
     let entry = home.path().join("Trash/files/a.txt");
@@ -323,10 +322,9 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     for d in [trashed_folder.clone(), bin.join("info"), letters.clone()] {
         std::fs::create_dir_all(&d).expect("mkdir");
     }
-    let item = bin.join("files/x.2.txt");
-    std::fs::write(&item, "x").expect("write");
+    let item = bin.file("files/x.2.txt", "x");
     let record = "[Trash Info]\nPath=x.txt\nDeletionDate=2026-12-19T10:00:00\n";
-    std::fs::write(bin.join("info/x.2.txt.trashinfo"), record).expect("write");
+    bin.file("info/x.2.txt.trashinfo", record);
     let mut ctx = test_ctx();
     let refused = |dir: &Path, ctx: &mut Ctx| {
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
@@ -368,8 +366,8 @@ fn the_recycle_bin_holds_every_drives_trash() {
     let (dir, drive) = (home.path().join("folder"), home.path().join("drive"));
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::create_dir(&drive).expect("mkdir");
-    std::fs::write(dir.join("h.txt"), "h").expect("write");
-    std::fs::write(drive.join("d.txt"), "d").expect("write");
+    dir.file("h.txt", "h");
+    drive.file("d.txt", "d");
     let table = home.path().join("mounts");
     let rows = format!(
         "/dev/a {} ext4 rw 0 0\n/dev/b {} vfat rw 0 0\n",
@@ -414,9 +412,8 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
     let home = OwnBin::new();
     let drive = home.path().join("stick");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
-    let files = drive.join(format!(".Trash-{uid}/files"));
-    std::fs::create_dir_all(&files).expect("mkdir");
-    std::fs::write(files.join("d.txt"), "d").expect("write");
+    let files = drive.folder(format!(".Trash-{uid}/files"));
+    files.file("d.txt", "d");
     let table = home.path().join("mounts");
     let home_row = format!("/dev/a {} ext4 rw 0 0\n", home.path().display());
     std::fs::write(&table, &home_row).expect("write");
@@ -487,9 +484,9 @@ fn a_recycled_folder_shows_and_counts_its_size() {
     let dir = home.path().join("folder");
     std::fs::create_dir_all(dir.join("big/inner")).expect("mkdir");
     std::fs::create_dir(dir.join("empty")).expect("mkdir");
-    std::fs::write(dir.join("big/a"), [0u8; 3000]).expect("write");
-    std::fs::write(dir.join("big/inner/b"), [0u8; 2000]).expect("write");
-    std::fs::write(dir.join("c.txt"), [0u8; 200]).expect("write");
+    dir.file("big/a", [0u8; 3000]);
+    dir.file("big/inner/b", [0u8; 2000]);
+    dir.file("c.txt", [0u8; 200]);
     let (mut ctx, mut ex) = folder_window(&dir);
     let gone = [dir.join("big"), dir.join("empty"), dir.join("c.txt")];
     ex.delete_now(&gone, &[], &mut ctx);
@@ -599,8 +596,7 @@ fn the_bin_acts_only_on_the_item_it_listed() {
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     for d in [&one, &two] {
-        std::fs::create_dir(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), d.display().to_string()).expect("write");
+        d.file("a.txt", d.display().to_string());
     }
     let (mut ctx, mut ex) = folder_window(&one);
     ex.delete_now(&[one.join("a.txt")], &[], &mut ctx);
@@ -671,9 +667,9 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
     use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let dir = home.folder();
-    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     std::fs::rename(dir.join("a.txt"), dir.join("moved.txt")).expect("rename");
-    std::fs::write(dir.join("b.txt"), "2").expect("write");
+    dir.file("b.txt", "2");
     let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.undos.push(Undoable::Move {
@@ -717,8 +713,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
 fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     let home = OwnBin::new();
     let src = home.path().join("src");
-    std::fs::create_dir_all(src.join("sub")).expect("mkdir");
-    std::fs::write(src.join("sub/locked"), "x").expect("write");
+    src.file("sub/locked", "x");
     let (mut ctx, mut ex) = folder_window(home.path());
     ex.delete_now(std::slice::from_ref(&src), &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -752,7 +747,7 @@ fn emptied_after(
     meanwhile: impl FnOnce(&mut Explorer, &mut Ctx),
 ) -> (Explorer, [Vec<String>; 2]) {
     let mut ex = crate::tests::test_explorer(Place::Folder(home.to_path_buf()), ctx);
-    std::fs::write(home.join("a.txt"), "a").expect("write");
+    home.file("a.txt", "a");
     ex.delete_now(&[home.join("a.txt")], &[], ctx);
     ex.finish_puts(ctx);
     // Deleted an hour ago: a delete in the test then never falls on the same clock tick.
@@ -781,8 +776,7 @@ fn emptied_after(
 fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
     let home = OwnBin::new();
     let mut ctx = test_ctx();
-    let late = home.path().join("late.txt");
-    std::fs::write(&late, "late").expect("write");
+    let late = home.file("late.txt", "late");
     let (mut ex, [files, info]) = emptied_after(home.path(), &mut ctx, |ex, ctx| {
         ex.delete_now(std::slice::from_ref(&late), &[], ctx);
         ex.finish_puts(ctx);
@@ -843,17 +837,16 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
 #[test]
 fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
     let home = OwnBin::new();
-    let files = home.path().join("Trash/files");
-    std::fs::create_dir_all(&files).expect("mkdir");
+    let files = home.path().folder("Trash/files");
     let mut ctx = test_ctx();
     for other in [true, false] {
-        std::fs::write(files.join("x"), "one").expect("write");
+        files.file("x", "one");
         let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Delete { erase: false }, &mut ctx);
         ex.finish_puts(&mut ctx);
         if other {
-            std::fs::write(home.path().join("two"), "two").expect("write");
+            home.file("two", "two");
             std::fs::rename(home.path().join("two"), files.join("x")).expect("rename");
         }
         ex.dialog_event(alt('y'), &mut ctx);
@@ -868,8 +861,7 @@ fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
 fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_undo() {
     let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
-    let a = home.path().join("a.txt");
-    std::fs::write(&a, "old").expect("write");
+    let a = home.file("a.txt", "old");
     ex.delete_now(std::slice::from_ref(&a), &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     // The window hears of the end of the job in `finish_puts`.
@@ -917,9 +909,8 @@ fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_staye
 #[test]
 fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
     let home = OwnBin::new();
-    let drive = home.path().join("STICK");
-    std::fs::create_dir(&drive).expect("mkdir");
-    std::fs::write(drive.join("d.txt"), "d").expect("write");
+    let drive = home.path().folder("STICK");
+    drive.file("d.txt", "d");
     let table = home.path().join("mounts");
     let row = |at: &Path| format!("/dev/b {} vfat rw 0 0\n", at.display());
     std::fs::write(&table, row(home.path()) + &row(&drive)).expect("write");
@@ -951,8 +942,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let own = drive.join(format!(".Trash-{uid}"));
     std::fs::create_dir_all(own.join("files/kept")).expect("mkdir");
-    let table = home.path().join("mounts");
-    std::fs::write(&table, format!("/dev/b {} vfat rw 0 0\n", drive.display())).expect("write");
+    let table = home.file("mounts", format!("/dev/b {} vfat rw 0 0\n", drive.display()));
     reprisefs::trash::set_mount_table(Some(table));
     let _readable_again = Mode0700(own.clone());
     std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).expect("chmod");
@@ -966,7 +956,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     };
     assert_eq!(text.replace('\n', " "), left_out);
 
-    std::fs::write(home.path().join("a.txt"), "a").expect("write");
+    home.file("a.txt", "a");
     reprisefs::trash::trash(&home.path().join("a.txt")).expect("trash");
     ex.run(Command::EmptyRecycleBin, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1013,8 +1003,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     for d in [&one, &two] {
-        std::fs::create_dir_all(d.join("d/sub")).expect("mkdir");
-        std::fs::write(d.join("d/sub/locked"), "x").expect("write");
+        d.file("d/sub/locked", "x");
     }
     let (mut ctx, mut ex) = folder_window(home.path());
     for d in [&one, &two] {
@@ -1099,8 +1088,7 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
         std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-reprise-two:*.2\n"]));
     ex.globs_landed = true;
     for d in [&one, &two] {
-        std::fs::create_dir(d).expect("mkdir");
-        std::fs::write(d.join("notes"), "x").expect("write");
+        d.file("notes", "x");
         ex.delete_now(&[d.join("notes")], &[], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
@@ -1132,8 +1120,7 @@ fn bin_under_new_files(
     files: &[(&str, &str)],
     ctx: &mut repriseapp::Ctx,
 ) -> (PathBuf, Explorer) {
-    let dir = home.join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let dir = home.folder("folder");
     let write = |name: &str, body: &str| match name.strip_suffix('/') {
         Some(folder) => {
             std::fs::create_dir(dir.join(folder)).expect("mkdir");
@@ -1316,7 +1303,7 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
-    std::fs::write(bin_d.join("only.txt"), "only").expect("write");
+    bin_d.file("only.txt", "only");
 
     ex.run(Command::Restore, &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "D".to_string())));
@@ -1347,9 +1334,9 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
-    std::fs::write(bin_d.join("only.txt"), "only").expect("write");
-    std::fs::write(bin_d.join("s.txt"), "old s").expect("write");
-    std::fs::write(dir.join("D/s.txt"), "new s").expect("write");
+    bin_d.file("only.txt", "only");
+    bin_d.file("s.txt", "old s");
+    dir.file("D/s.txt", "new s");
 
     ex.run(Command::Restore, &mut ctx);
     for (name, key) in [("D", 'y'), ("r.txt", 'y'), ("s.txt", 's')] {
@@ -1416,7 +1403,7 @@ fn undoing_a_restore_merge_takes_an_edited_file_back_with_its_change_and_names_o
         ex.dialog_event(alt('y'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
-    std::fs::write(dir.join("D/r.txt"), "old r, edited").expect("write");
+    dir.file("D/r.txt", "old r, edited");
     std::fs::remove_file(dir.join("D/gone.txt")).expect("remove");
 
     ex.run(Command::Undo, &mut ctx);
@@ -1471,7 +1458,7 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
 
     ex.run(Command::Restore, &mut ctx);
     assert!(asked(&ex).is_some());
-    std::fs::write(dir.join("a.txt"), "saved again since").expect("write");
+    dir.file("a.txt", "saved again since");
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
 
@@ -1495,7 +1482,7 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
-    std::fs::write(dir.join("a.txt"), "old a, edited since").expect("write");
+    dir.file("a.txt", "old a, edited since");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1517,9 +1504,7 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
     let dirs = [home.path().join("a"), home.path().join("b")];
     let (mut ctx, mut ex) = folder_window(home.path());
     for dir in &dirs {
-        std::fs::create_dir(dir).expect("mkdir");
-        let notes = dir.join("notes.txt");
-        std::fs::write(&notes, "old").expect("write");
+        let notes = dir.file("notes.txt", "old");
         ex.delete_now(std::slice::from_ref(&notes), &[], &mut ctx);
         ex.finish_puts(&mut ctx);
         std::fs::write(&notes, "new").expect("write");
@@ -1556,8 +1541,7 @@ fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
     let chmod = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
     chmod(&live, 0o755).expect("chmod");
-    let script = dir.join("run.sh");
-    std::fs::write(&script, "#!/bin/sh\n").expect("write");
+    let script = dir.file("run.sh", "#!/bin/sh\n");
     chmod(&script, 0o755).expect("chmod");
     let link = dir.join("to-live");
     std::os::unix::fs::symlink(&live, &link).expect("symlink");
@@ -1588,8 +1572,7 @@ fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
 #[test]
 fn a_bin_with_only_hidden_items_says_how_many() {
     let home = OwnBin::new();
-    let env = home.path().join(".env");
-    std::fs::write(&env, "").expect("write");
+    let env = home.file(".env", "");
     let mut ctx = test_ctx();
     let place = Place::Folder(home.path().to_path_buf());
     let mut ex = crate::tests::test_explorer(place, &mut ctx);
