@@ -8,13 +8,12 @@ const SANDBOXED: crate::Key = crate::key("portal", "shortcuts_sandboxed");
 /// Takes the shortcuts the Flatpak `app` was allowed out of config.toml. Those of a host program
 /// with the same id, which `[portal] shortcuts_sandboxed` does not list, stay.
 pub fn forget_flatpak(app: &str) -> Result<(), String> {
-    crate::edit(&crate::config_path(), |text| {
-        let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    crate::edit_config(&crate::config_path(), |text| {
+        let mut doc = crate::parse(text)?;
         forget_in(&mut doc, app);
-        Ok::<_, String>(doc.to_string())
+        Ok(doc.to_string())
     })
-    .map_err(|e| e.to_string())??;
-    Ok(())
+    .map(drop)
 }
 
 fn forget_in(doc: &mut DocumentMut, app: &str) {

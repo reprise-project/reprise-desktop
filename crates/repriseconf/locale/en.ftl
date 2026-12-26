@@ -238,3 +238,13 @@ display-name-connector = { $name } ({ $connector })
 # An error box: a change to a list of config.toml, such as [[outputs]] or [[keybinds]], was not saved
 # because the file holds something else there. key is the list's name.
 config-not-a-list = { $key } in config.toml is not a list of [[{ $key }]] tables. Correct it, then try again.
+# The text of an error box: a program could not save a setting. what is the parser's own word on the
+# first mistake in the file, as in "invalid string"; why is a sentence of its own.
+config-mistake = config.toml has a mistake in line { $line }: { $what }. Correct it, then try again.
+config-not-saved = config.toml could not be saved: { $why }
+# key is the setting's name in the file, as in "idle.battery".
+config-no-table = { $key } in config.toml is not a table. Correct it, then try again.
+config-no-value = { $key } in config.toml is a table, not a value. Correct it, then try again.
+# A rename, a deletion or a move of a row in the open Start menu that could not be saved.
+start-edit-gone = The Start menu was changed meanwhile, so this change was not made. Open it and try again.
+start-edit-into-itself = A folder cannot be moved into itself.

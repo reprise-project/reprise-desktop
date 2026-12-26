@@ -484,11 +484,7 @@ impl Sound {
                 continue;
             };
             if let Err(e) = repriseconf::save_sounds_on_connect(choice) {
-                self.error.show(
-                    &tr!("error-title"),
-                    tr!("save-failed", error = e.to_string()),
-                    None,
-                );
+                self.error.show(&tr!("error-title"), e, None);
                 return false;
             }
             self.on_connect = choice;

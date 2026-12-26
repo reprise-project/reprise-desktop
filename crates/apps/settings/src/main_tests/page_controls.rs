@@ -1993,6 +1993,29 @@ fn startup_marks_an_entry_whose_program_is_gone() {
 }
 
 #[test]
+fn an_apply_startup_refuses_names_the_entries_and_why() {
+    let mut a = app("startup-refused");
+    let dir = tmp("startup-refused-files");
+    startup_files(&mut a, &dir);
+    for id in ["Backup", "Sync"] {
+        startup_entry(&dir.join("xdg"), id);
+    }
+    a.rescan();
+    wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
+    // A file in the place of the user's folder refuses root too.
+    std::fs::write(dir.join("autostart"), "").expect("write");
+    a.list.checks = Some(vec![false; 2]);
+    assert!(!a.apply());
+    assert_eq!(
+        a.error.shown().map(|b| b.fields.text.clone()).as_deref(),
+        Some(
+            "The autostart entry of Backup and Sync could not be written: The file or folder no \
+             longer exists."
+        )
+    );
+}
+
+#[test]
 fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop_id() {
     let mut a = app("startup-browse");
     let dir = tmp("startup-browse-files");

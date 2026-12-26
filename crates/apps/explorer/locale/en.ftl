@@ -299,7 +299,6 @@ launcher-allow-failed-title = Allow Launching
 launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 
 folder-options-title-folder-options = Folder Options
-folder-options-save-folders-cannot-save-the-folder-options-in = Cannot save the folder options in config.toml: { $e }
 
 rename-title = Rename
 rename-replan-not-a-valid-name = not a valid name
@@ -482,7 +481,6 @@ new-shortcut-write-shortcut-new-shortcut = New Shortcut
 new-shortcut-write-shortcut-the-shortcut = the shortcut
 
 bin-props-title-recycle-bin-properties = Recycle Bin Properties
-bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings = Cannot save the Recycle Bin settings in config.toml: { $e }
 
 status-panels-objects-selected =
     { $selected ->

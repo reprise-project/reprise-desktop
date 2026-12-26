@@ -207,22 +207,23 @@ impl Explorer {
         let policy = settings.clone();
         let turn = self.bin_saves.next();
         let action = Action::changes(title()).of(sheet);
-        let edit = move |text: &str| bincap::write(&policy, text);
-        let failed =
-            |e| tr!("bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings", e = e);
-        let reply = self.save_config(turn, path, action, edit, failed, ctx);
+        let edit = move |text: &str| {
+            let mut doc = repriseconf::parse(text)?;
+            bincap::write(&policy, &mut doc)?;
+            Ok(doc.to_string())
+        };
+        let reply = self.save_config(turn, path, action, edit, ctx);
         closed.and(reply).and(Reply::redraw_all())
     }
 
     /// Writes `config.toml` at `path` as `edit` makes it, in its `turn` ([`Saves`]); a write that
-    /// fails says so in a box with the text of `failed`.
+    /// fails says so in a box.
     pub(crate) fn save_config(
         &mut self,
         (n, written): (u64, Arc<Mutex<u64>>),
         path: PathBuf,
         action: Action,
         edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
-        failed: fn(String) -> String,
         ctx: &mut Ctx,
     ) -> Reply {
         let (title, sheet) = (action.title.clone(), action.sheet);
@@ -232,15 +233,14 @@ impl Explorer {
                 return Ok(());
             }
             *last = n;
-            let saved = repriseconf::edit(&path, edit);
-            saved.map_err(|e| reprisefs::ops::save_why(&path, &e)).and_then(|r| r.map(drop))
+            repriseconf::edit_config(&path, edit).map(drop)
         };
         self.act(ctx, action, work, move |ex, saved, ctx| match saved {
             Ok(()) => Reply::none(),
             Err(e) => {
                 log::error!("explorer: config.toml not saved: {e}");
                 let back = ex.folders_unsaved(ctx);
-                back.and(ex.message_over(sheet, &title, failed(e), ctx))
+                back.and(ex.message_over(sheet, &title, e, ctx))
             }
         })
     }
@@ -348,10 +348,7 @@ mod tests {
         match ex.dialog() {
             Some(crate::dialogs::Dialog::Message { title, text, .. }) => {
                 assert_eq!(title, &crate::bin_props::title());
-                assert!(
-                    text.starts_with("Cannot save the Recycle Bin settings in config.toml: "),
-                    "{text}"
-                );
+                assert!(text.starts_with("config.toml has a mistake in line 1: "), "{text}");
             }
             _ => panic!("an error box is up"),
         }

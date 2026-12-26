@@ -256,14 +256,8 @@ fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<St
             );
         }
     };
-    let err = text.parse::<toml_edit::DocumentMut>().err().map(|e| {
-        let line = e
-            .span()
-            .and_then(|r| text.get(..r.start))
-            .map_or(1, |before| before.matches('\n').count() + 1);
-        let what = e.message().lines().next().unwrap_or("").trim_end_matches('.');
-        tr!("lib-config-does-not-parse", line = line.to_string(), what = what.to_string())
-    });
+    let err = repriseconf::parse(&text).err();
+    let err = err.map(|why| tr!("lib-config-does-not-parse", why = why));
     (text, err)
 }
 

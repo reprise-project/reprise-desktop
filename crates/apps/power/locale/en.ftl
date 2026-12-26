@@ -124,8 +124,6 @@ saver-on-title = Power saver on
 saver-on-text = The battery is low, so the power saver profile is on until the computer is plugged in.
 
 ## Errors
-write-failed = { $path } could not be written: { $why }
-write-unparsed = { $path } does not parse; nothing was written.
 awake-no-bus = Keep Awake cannot reach the session bus: { $error }
 awake-failed = Reprise could not keep the computer awake: { $error }
 charge-failed =

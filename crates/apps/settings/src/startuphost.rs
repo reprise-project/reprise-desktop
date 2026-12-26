@@ -124,7 +124,7 @@ impl SettingsApp {
             self.fail(&tr!(
                 "filepick-cannot-add",
                 path = path.display().to_string(),
-                why = e.to_string()
+                why = reprisekit::ioerr::why(&e)
             ));
         }
         self.rescan();

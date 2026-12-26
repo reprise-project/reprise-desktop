@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use toml_edit::DocumentMut;
 use zbus::ObjectPath;
 
 /// xdg-desktop-portal's own entry. It denies a `no` itself, and an answer to its own prompt (a call
@@ -338,14 +337,13 @@ fn install(
         .and_then(|_| file.sync_all())
         .map_err(|e| e.to_string())
         .and_then(|()| {
-            repriseconf::edit(config, |text| {
-                let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+            repriseconf::edit_config(config, |text| {
+                let mut doc = repriseconf::parse(text)?;
                 before = repriseconf::get(&doc, &IMAGE).and_then(|i| i.as_str()).map(PathBuf::from);
                 let image = to.to_str().ok_or("the picture's path is not UTF-8")?;
                 point(&mut doc, image, &Screens::Desktop, seen)?;
-                Ok::<_, String>(doc.to_string())
+                Ok(doc.to_string())
             })
-            .map_err(|e| e.to_string())?
             .map(drop)
         });
     if let Err(e) = written {

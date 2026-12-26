@@ -502,7 +502,7 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
         }
     };
     if !settings.is_empty() {
-        let written = repriseconf::edit(config, |text| {
+        repriseconf::edit_config(config, |text| {
             let base = model::load(text);
             let mut want = base.clone();
             for s in &settings {
@@ -510,8 +510,7 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
             }
             model::validate(&want, &base)?;
             model::save(text, &want, &base)
-        });
-        written.map_err(|e| reprisefs::ops::save_why(config, &e))??;
+        })?;
     }
     let Some(dir) = dir else {
         return Ok(());

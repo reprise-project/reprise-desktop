@@ -255,7 +255,8 @@ impl SettingsApp {
     pub(crate) fn region_written(&mut self, r: std::io::Result<()>, choice: Choice) -> bool {
         if let Err(e) = r {
             log::warn!("{}: {e}", self.region_conf.display());
-            self.fail(&tr!("regionhost-the-language-could-not-be-saved"));
+            let why = reprisefs::ops::save_why(&self.region_conf, &e);
+            self.fail(&tr!("regionhost-the-language-could-not-be-saved", why = why));
             return false;
         }
         let language = choice.language.clone();

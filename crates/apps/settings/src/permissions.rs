@@ -180,7 +180,7 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
 fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<bool, String> {
     if a.ids.is_empty() {
         let forgot = repriseconf::location::forget_in(location_file, &a.app);
-        return forgot.map(|()| false).map_err(|e| e.to_string());
+        return forgot.map(|()| false).map_err(|e| reprisekit::ioerr::why_ended(&e));
     }
     let table = a.kind.name();
     let goes_on = match a.kind.by_restore_token() {
@@ -199,7 +199,8 @@ fn forget_grants(table: &str, app: &str) -> Result<Option<bool>, String> {
         Ok(Some(GOES_ON.get()))
     }
     #[cfg(not(test))]
-    reprisebus::permissions::forget_grants(table, app).map_err(|e| e.to_string())
+    reprisebus::permissions::forget_grants(table, app)
+        .map_err(|e| why(reprisebus::error::to_tell(e, || false)))
 }
 
 /// Tests record it in [`FORGOTTEN`] instead.
@@ -210,7 +211,13 @@ fn delete_from_store(table: &str, id: &str, app: &str) -> Result<(), String> {
         Ok(())
     }
     #[cfg(not(test))]
-    reprisebus::permissions::forget(table, id, app).map_err(|e| e.to_string())
+    reprisebus::permissions::forget(table, id, app)
+        .map_err(|e| why(reprisebus::error::to_tell(e, || false)))
+}
+
+#[cfg(not(test))]
+fn why(told: Option<reprisebus::polkit::Told>) -> String {
+    told.map(|told| reprisebus::told_text!(told)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -379,7 +386,11 @@ impl SettingsApp {
             }
             Err(e) => {
                 log::warn!("forget the {} answer for {}: {e}", a.kind.name(), a.app);
-                self.fail(&tr!("permissions-the-answer-could-not-be-forgotten"));
+                self.fail(&tr!(
+                    "permissions-the-answer-could-not-be-forgotten",
+                    name = name,
+                    why = e
+                ));
                 self.permissions_due = true;
                 self.ensure_permissions();
             }

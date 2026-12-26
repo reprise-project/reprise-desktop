@@ -242,8 +242,8 @@ impl SettingsApp {
             }
             Err(err) => {
                 log::warn!("remove {id}: {err}");
-                let text =
-                    tr!("lib-cannot-remove", name = e.name.to_string(), why = err.to_string());
+                let why = reprisekit::ioerr::why(&err);
+                let text = tr!("lib-cannot-remove", name = e.name.to_string(), why = why);
                 self.fail(&text);
             }
         }

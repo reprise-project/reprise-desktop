@@ -293,7 +293,7 @@ impl SettingsApp {
                         self.fail(&tr!(
                             "defaultshost-cannot-use",
                             id = id.to_string(),
-                            why = e.to_string()
+                            why = reprisekit::ioerr::why(&e)
                         ));
                         return Reply::redraw_all();
                     }

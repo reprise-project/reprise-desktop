@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{OutputConfig, OutputMode, Transform, VrrPolicy};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("displays.toml")
+    crate::statefile::path("displays")
 }
 
 pub fn is_built_in(connector: &str) -> bool {

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("location.toml")
+    crate::statefile::path("location")
 }
 
 /// The remembered answers, by desktop id. A missing or broken file, or an

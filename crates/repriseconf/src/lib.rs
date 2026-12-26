@@ -7,6 +7,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("repriseconf");
 
+use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use toml_edit::{Decor, DocumentMut, Item, TableLike, Value};
 
@@ -55,7 +56,7 @@ pub fn config_path() -> PathBuf {
 
 /// The compositor's state file, `$XDG_STATE_HOME/reprise/state.toml`.
 pub fn state_path() -> PathBuf {
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("state.toml")
+    statefile::path("state")
 }
 
 /// Where the compositor keeps copies of the configured backgrounds ([`reprisefs::keptpicture`]).
@@ -237,25 +238,19 @@ pub fn save_bt_receive_files(on: bool) -> Result<(), String> {
     save_key("bluetooth", "receive_files", on.then(|| Value::from(true)))
 }
 
-/// Write `[sounds] on_connect`, the default as no key (and no table once it is empty).
+/// Saves `[sounds] on_connect`, the default as no key.
 pub fn save_sounds_on_connect(c: config::OnConnect) -> Result<(), String> {
-    match edit(&config_path(), |text| with_on_connect(text, c)) {
-        Ok(r) => r.map(|_| ()),
-        Err(e) => Err(reprisekit::ioerr::why(&e)),
-    }
+    let default = config::SoundsConfig::default().on_connect;
+    save_key("sounds", "on_connect", (c != default).then(|| Value::from(c.name())))
 }
 
-fn with_on_connect(text: &str, c: config::OnConnect) -> Result<String, String> {
-    let default = config::SoundsConfig::default().on_connect;
-    let value = (c != default).then(|| Value::from(c.name()));
-    with_key(text, "sounds", "on_connect", value)
+/// Saves `[time_zone] automatic`, off as no key.
+pub fn save_auto_time_zone(on: bool) -> Result<(), String> {
+    save_key("time_zone", "automatic", on.then(|| Value::from(true)))
 }
 
 fn save_key(table: &'static str, name: &'static str, value: Option<Value>) -> Result<(), String> {
-    match edit(&config_path(), |text| with_key(text, table, name, value)) {
-        Ok(r) => r.map(|_| ()),
-        Err(e) => Err(reprisekit::ioerr::why(&e)),
-    }
+    edit_config(&config_path(), |text| with_key(text, table, name, value)).map(drop)
 }
 
 /// `text` with `[table] name` set to `value`, or removed for None along with a table left empty.
@@ -265,7 +260,7 @@ fn with_key(
     name: &'static str,
     value: Option<Value>,
 ) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut doc = parse(text)?;
     let k = key(table, name);
     match value {
         Some(v) => set(&mut doc, &k, v)?,
@@ -273,26 +268,6 @@ fn with_key(
             remove(&mut doc, &k);
             remove_table_if_empty(&mut doc, k.table);
         }
-    }
-    Ok(doc.to_string())
-}
-
-/// Saves `[time_zone] automatic`, off as no key.
-pub fn save_auto_time_zone(on: bool) -> Result<(), String> {
-    match edit(&config_path(), |text| with_auto_time_zone(text, on)) {
-        Ok(r) => r.map(|_| ()),
-        Err(e) => Err(reprisekit::ioerr::why(&e)),
-    }
-}
-
-fn with_auto_time_zone(text: &str, on: bool) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    let k = key("time_zone", "automatic");
-    if on {
-        set(&mut doc, &k, Value::from(true))?;
-    } else {
-        remove(&mut doc, &k);
-        remove_table_if_empty(&mut doc, k.table);
     }
     Ok(doc.to_string())
 }
@@ -349,6 +324,28 @@ pub fn edit<E>(
     edit: impl FnOnce(&str) -> Result<String, E>,
 ) -> std::io::Result<Result<String, E>> {
     reprisefs::ops::locked_edit(path, false, edit)
+}
+
+/// [`edit`] of config.toml. Err is the text of an error box: `edit`'s own, or why the file could
+/// not be saved.
+pub fn edit_config(
+    path: &Path,
+    edit: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    self::edit(path, edit).map_err(|e| {
+        log::warn!("{}: {e}", path.display());
+        tr!("config-not-saved", why = reprisefs::ops::save_why(path, &e))
+    })?
+}
+
+/// config.toml's `text`. Err, worded for an error box, names the line of the first mistake.
+pub fn parse(text: &str) -> Result<DocumentMut, String> {
+    text.parse::<DocumentMut>().map_err(|e| {
+        let before = e.span().and_then(|at| text.get(..at.start)).unwrap_or_default();
+        let line = before.matches('\n').count() + 1;
+        let what = e.message().lines().next().unwrap_or_default().trim_end_matches('.');
+        tr!("config-mistake", line = line.to_string(), what = what)
+    })
 }
 
 /// [`edit`] for a file whose text can be rebuilt: one that is not UTF-8 reads as empty and is
@@ -564,7 +561,8 @@ pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), String>
                 made |= i + 1 == segs.len();
             }
             Some(item) if !item.is_table_like() => {
-                return Err(format!("{} is not a table", segs[..=i].join(".")));
+                let key = segs[..=i].join(".");
+                return Err(tr!("config-no-table", key = key));
             }
             Some(_) => {}
         }
@@ -579,7 +577,10 @@ pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), String>
             *old = value;
             *old.decor_mut() = decor;
         }
-        Some(_) => return Err(format!("{}.{} is a table", key.table, key.name)),
+        Some(_) => {
+            let key = format!("{}.{}", key.table, key.name);
+            return Err(tr!("config-no-value", key = key));
+        }
         None => {
             t.insert(key.name, Item::Value(value));
         }
@@ -906,26 +907,6 @@ external_thumbnailers = false
     }
 
     #[test]
-    fn saving_on_connect_drops_the_default() {
-        use config::OnConnect;
-        let keep = with_on_connect("[sounds]\nbell = false\n", OnConnect::Keep).unwrap();
-        assert_eq!(keep, "[sounds]\nbell = false\non_connect = \"keep\"\n");
-        assert_eq!(read(&keep).sounds.on_connect, OnConnect::Keep);
-        let back = with_on_connect(&keep, OnConnect::Playback).unwrap();
-        assert_eq!(back, "[sounds]\nbell = false\n");
-        assert_eq!(with_on_connect(&back, OnConnect::Playback).unwrap(), back);
-    }
-
-    #[test]
-    fn saving_the_automatic_time_zone_writes_only_on() {
-        let set = with_auto_time_zone("# mine\n[taskbar]\nheight = 30\n", true).unwrap();
-        assert!(read(&set).auto_time_zone);
-        assert!(set.contains("# mine\n[taskbar]\nheight = 30\n"), "the rest of the file stays");
-        let back = with_auto_time_zone(&set, false).unwrap();
-        assert!(!back.contains("time_zone"), "{back}");
-    }
-
-    #[test]
     fn concurrent_edits_serialise_on_the_lock() {
         let dir = std::env::temp_dir().join(format!("repriseconf-edit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -951,6 +932,36 @@ external_thumbnailers = false
         assert_eq!(r, Err("no"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_saved_says_why_and_stays() {
+        let dir = scratch("unsaved");
+        let path = dir.join("config.toml");
+        for (text, why) in [
+            (
+                &b"a = 1\n\nb = \n"[..],
+                "config.toml has a mistake in line 3: string values must be quoted, expected \
+                 literal string. Correct it, then try again.",
+            ),
+            (
+                b"[bluetooth.battery_warning]\n",
+                "bluetooth.battery_warning in config.toml is a table, not a value. Correct it, \
+                 then try again.",
+            ),
+            (
+                b"# caf\xe9\na = 1\n",
+                "config.toml could not be saved: stream did not contain valid UTF-8.",
+            ),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let saved = edit_config(&path, |text| {
+                with_key(text, "bluetooth", "battery_warning", Some(Value::from(20)))
+            });
+            assert_eq!(saved, Err(why.to_string()));
+            assert_eq!(std::fs::read(&path).unwrap(), text);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1019,7 +1030,10 @@ external_thumbnailers = false
         let mut d = doc("idle = 5
 ");
         let err = set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900));
-        assert_eq!(err, Err("idle is not a table".into()));
+        assert_eq!(
+            err,
+            Err("idle in config.toml is not a table. Correct it, then try again.".into())
+        );
         assert_eq!(
             d.to_string(),
             "idle = 5
@@ -1034,7 +1048,11 @@ external_thumbnailers = false
 x = 1
 ");
         let err = set(&mut d, &key("idle", "battery"), Value::from(900));
-        assert_eq!(err, Err("idle.battery is a table".into()));
+        assert_eq!(
+            err,
+            Err("idle.battery in config.toml is a table, not a value. Correct it, then try again."
+                .into())
+        );
         assert_eq!(
             d.to_string(),
             "[idle.battery]

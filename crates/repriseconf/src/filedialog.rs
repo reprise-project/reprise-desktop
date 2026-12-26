@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("filedialog.toml")
+    crate::statefile::path("filedialog")
 }
 
 /// The most apps the file keeps; writing another drops the one written longest ago.

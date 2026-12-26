@@ -1,4 +1,4 @@
-use repriseconf::{get, key as k, lens};
+use repriseconf::{get, key as k, lens, parse};
 use toml_edit::DocumentMut;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,10 +155,6 @@ pub fn read_in_part(text: &str) -> (Settings, Commands) {
     (s, commands(&doc))
 }
 
-fn parse(text: &str) -> Result<DocumentMut, String> {
-    text.parse::<DocumentMut>().map_err(|e| e.message().to_string())
-}
-
 fn commands(doc: &DocumentMut) -> Commands {
     let mut c = Commands::default();
     let read = |name, into: &mut String| {
@@ -204,8 +200,7 @@ fn settings(doc: &DocumentMut) -> Settings {
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
     let mut doc = parse(text)?;
     let (have, def) = (settings(&doc), Settings::default());
-    repriseconf::fields::save(&mut doc, &fields(), want, base, &have, &def)
-        .map_err(|e| e.to_string())?;
+    repriseconf::fields::save(&mut doc, &fields(), want, base, &have, &def)?;
     Ok(doc.to_string())
 }
 

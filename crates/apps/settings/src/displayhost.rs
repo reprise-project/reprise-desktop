@@ -258,7 +258,8 @@ impl SettingsApp {
             Some(Ok(())) => {}
             Some(Err(e)) => {
                 log::warn!("{path}: {e}");
-                self.fail(&tr!("displayhost-layouts-not-forgotten"));
+                let why = reprisekit::ioerr::why_ended(&e);
+                self.fail(&tr!("displayhost-layouts-not-forgotten", why = why));
                 return Reply::redraw();
             }
             None => {

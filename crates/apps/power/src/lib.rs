@@ -405,21 +405,12 @@ impl PowerApp {
     /// keys included, is the next baseline; on failure the sheet keeps its values as unapplied.
     fn save(&mut self, want: &Settings) -> bool {
         let base = &self.settings;
-        let written = match repriseconf::edit(&self.path, |text| settings::save(text, want, base)) {
-            Ok(Ok(text)) => settings::read(&text),
-            Err(e) => {
-                log::error!("cannot write {}: {e}", self.path.display());
-                let (path, why) = (&self.path, reprisekit::ioerr::why_ended(&e));
-                self.fail(tr!("write-failed", path = path.display().to_string(), why = why));
-                return false;
-            }
-            Ok(Err(e)) => Err(e),
-        };
-        let (settings, commands) = match written {
+        let edit = |text: &str| settings::save(text, want, base);
+        let written = repriseconf::edit_config(&self.path, edit);
+        let (settings, commands) = match written.and_then(|text| settings::read(&text)) {
             Ok(read) => read,
-            Err(e) => {
-                log::error!("{} does not parse: {e}", self.path.display());
-                self.fail(tr!("write-unparsed", path = self.path.display().to_string()));
+            Err(why) => {
+                self.fail(why);
                 return false;
             }
         };

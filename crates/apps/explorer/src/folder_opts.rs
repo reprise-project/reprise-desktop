@@ -112,9 +112,7 @@ impl Explorer {
         let turn = self.folder_saves.next();
         let action = Action::changes(title()).of(sheet);
         let edit = move |text: &str| write(text, &want, &base);
-        let failed =
-            |e| tr!("folder-options-save-folders-cannot-save-the-folder-options-in", e = e);
-        reply.and(self.save_config(turn, path, action, edit, failed, ctx))
+        reply.and(self.save_config(turn, path, action, edit, ctx))
     }
 
     /// The config file changed on disk: this window follows what it says now.

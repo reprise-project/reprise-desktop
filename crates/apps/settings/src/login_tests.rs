@@ -800,7 +800,7 @@ fn an_unreadable_or_invalid_file_is_never_saved_over() {
                 why.starts_with("TOML parse error") && !why.contains('\n'),
                 "a parse error on one line: {why}"
             ),
-            _ => assert_eq!(why, "Is a directory (os error 21)"),
+            _ => assert_eq!(why, "Is a directory"),
         }
 
         a.error.close();

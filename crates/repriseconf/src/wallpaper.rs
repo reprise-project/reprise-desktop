@@ -99,12 +99,11 @@ fn change(
     if !gate.change(config) {
         return Ok(());
     }
-    crate::edit(config, |text| {
-        let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    crate::edit_config(config, |text| {
+        let mut doc = crate::parse(text)?;
         edit(&mut doc, image)?;
-        Ok::<_, String>(doc.to_string())
+        Ok(doc.to_string())
     })
-    .map_err(|e| reprisekit::ioerr::why(&e))?
     .map(drop)
 }
 

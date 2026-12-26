@@ -828,11 +828,7 @@ impl WelcomeApp {
             }
             Err(e) => {
                 log::warn!("{}: {e}", self.config.display());
-                self.failed(reprisekit::tr!(
-                    "write-failed",
-                    path = self.config.display().to_string(),
-                    error = e
-                ));
+                self.failed(e);
             }
         }
         let picks = self.welcome(ctx).picks.clone();
@@ -1035,12 +1031,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
-    }
-
-    #[test]
-    fn write_failure_text_keeps_its_paragraph_break() {
-        let text = reprisekit::tr!("write-failed", path = "/a/b", error = "denied");
-        assert_eq!(text, "Your choice could not be written to /a/b.\n\ndenied");
     }
 
     #[test]

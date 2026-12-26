@@ -251,15 +251,9 @@ pub fn layouts_behind(layouts: &str, config: &str) -> bool {
     !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs_in(config))
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Unsaved {
-    Parse(String),
-    Refused(String),
-}
-
-pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, Unsaved> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| Unsaved::Parse(format!("{e}")))?;
-    set_output_in(&mut doc, name, keys).map_err(Unsaved::Refused)?;
+pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, String> {
+    let mut doc = repriseconf::parse(text)?;
+    set_output_in(&mut doc, name, keys)?;
     Ok(doc.to_string())
 }
 
@@ -269,22 +263,7 @@ pub fn save(path: &Path, outputs: &[(String, OutputKeys)]) -> Result<(), String>
         let mut outputs = outputs.iter();
         outputs.try_fold(text.to_string(), |text, (name, keys)| set_output(&text, name, keys))
     };
-    match repriseconf::edit(path, set) {
-        Ok(Ok(_)) => Ok(()),
-        Ok(Err(Unsaved::Parse(e))) => {
-            log::warn!("{} does not parse, refusing to rewrite it: {e}", path.display());
-            Err(tr!("outputwrite-config-toml-does-not-parse-the"))
-        }
-        Ok(Err(Unsaved::Refused(why))) => {
-            log::warn!("{}: {why}", path.display());
-            Err(tr!("outputwrite-not-saved-why", why = why.to_string()))
-        }
-        Err(e) => {
-            log::warn!("write {}: {e}", path.display());
-            let why = reprisefs::ops::save_why(path, &e);
-            Err(tr!("apply-config-toml-could-not-be-written", why = why))
-        }
-    }
+    repriseconf::edit_config(path, set).map(drop)
 }
 
 #[cfg(test)]
@@ -367,11 +346,8 @@ mod tests {
         }
         assert_eq!(
             set_output("outputs = [1]\n", "DP-1", &keys()).unwrap_err(),
-            Unsaved::Refused(
-                "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
-                 again."
-                    .into()
-            )
+            "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
+             again."
         );
     }
 
@@ -461,18 +437,17 @@ mod tests {
             "# mine\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = true\n"
         );
         std::fs::write(&path, "[[[").unwrap();
-        assert_eq!(
-            save(&path, &vrr),
-            Err("config.toml does not parse; the display setting was not saved.".into()),
-            "a file that does not parse is left alone"
-        );
+        let refused = save(&path, &vrr).unwrap_err();
+        assert!(refused.starts_with("config.toml has a mistake in line 1: "), "{refused}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[[[");
         std::fs::write(&path, "outputs = 1\n").unwrap();
         assert_eq!(
             save(&path, &vrr),
-            Err("The display setting was not saved: outputs in config.toml is not a list of \
-                 [[outputs]] tables. Correct it, then try again."
-                .into()),
+            Err(
+                "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
+                 again."
+                    .into()
+            ),
             "a refused value says why"
         );
         let _ = std::fs::remove_dir_all(&dir);

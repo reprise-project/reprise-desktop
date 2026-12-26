@@ -100,7 +100,7 @@ pub fn load(text: &str) -> Settings {
 /// Writes what differs between `want` and `base` into `text`; a key back at its default goes. Err
 /// when `text` does not parse or holds something else where a list goes.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    let mut doc = repriseconf::parse(text)?;
     let have = load(text);
     // The look the file names once this save lands.
     let moved = |of: fn(&Settings) -> &String| of(want) != of(base) && of(want) != of(&have);
@@ -203,7 +203,7 @@ pub fn keys_in(text: &str) -> Vec<Key> {
 
 /// Tables left empty go too.
 pub fn without_keys(text: &str, keys: &[Key]) -> Result<String, String> {
-    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    let mut doc = repriseconf::parse(text)?;
     for k in keys {
         if get(&doc, k).is_none() {
             continue;
