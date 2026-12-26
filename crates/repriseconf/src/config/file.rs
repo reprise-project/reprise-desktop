@@ -113,6 +113,7 @@ pub struct FileTouchpad {
 #[serde(deny_unknown_fields)]
 pub struct FileOutput {
     pub name: String,
+    pub monitor: Option<String>,
     pub scale: Option<f64>,
     pub mode: Option<String>,
     pub adaptive_sync: Option<AutoFlag>,

@@ -159,7 +159,7 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
     app.display.flow.answer(true, &mut ctx.heads);
     app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
     let text = std::fs::read_to_string(&app.path).unwrap();
-    assert_eq!(outputwrite::read_primary(&text), None, "the primary lives in the saved layout");
+    assert!(!text.contains("primary"), "the primary lives in the saved layout: {text}");
     assert!(text.contains("position = [0, 0]") && text.contains("position = [0, 1080]"), "{text}");
 }
 

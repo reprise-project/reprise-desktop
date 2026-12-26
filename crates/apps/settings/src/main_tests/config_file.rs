@@ -87,7 +87,7 @@ fn the_outputs_of_one_apply_are_written_together_or_not_at_all() {
         };
         app.display_effects(vec![save("DP-1", "/p/a.icc"), save("DP-2", second)]);
         let text = std::fs::read_to_string(&app.path).unwrap_or_default();
-        outputwrite::read_profiles(&text, None).len()
+        outputwrite::outputs_in(&text).len()
     };
     assert_eq!(saved("relative.icc"), 0, "the refused one stops the other");
     assert_eq!(saved("/p/b.icc"), 2);

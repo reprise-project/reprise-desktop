@@ -282,39 +282,6 @@ impl Config {
             log::warn!("config: an output's ICC profile is set with icc_profile, a path");
         }
     }
-
-    fn output(&self, name: &str) -> Option<&OutputConfig> {
-        self.outputs.iter().find(|o| o.name == name)
-    }
-
-    /// The scale `[[outputs]]` sets; None leaves it to [`crate::displays::default_scale`].
-    pub fn scale_for_output_name(&self, name: &str) -> Option<f32> {
-        self.output(name).and_then(OutputConfig::set_scale)
-    }
-
-    pub fn mode_for_output_name(&self, name: &str) -> Option<OutputMode> {
-        self.output(name).and_then(|o| o.mode)
-    }
-
-    pub fn adaptive_sync_for_output_name(&self, name: &str) -> VrrPolicy {
-        self.output(name).and_then(|o| o.adaptive_sync).unwrap_or_default()
-    }
-
-    pub fn icc_profile_for_output_name(&self, name: &str) -> Option<&std::path::Path> {
-        self.output(name).and_then(|o| o.icc_profile.as_deref())
-    }
-
-    pub fn position_for_output_name(&self, name: &str) -> Option<(i32, i32)> {
-        self.output(name).and_then(|o| o.position)
-    }
-
-    pub fn primary_output_name(&self) -> Option<&str> {
-        self.outputs.iter().find(|o| o.primary).map(|o| o.name.as_str())
-    }
-
-    pub fn transform_for_output_name(&self, name: &str) -> Option<Transform> {
-        self.output(name).and_then(|o| o.transform)
-    }
 }
 
 impl Config {

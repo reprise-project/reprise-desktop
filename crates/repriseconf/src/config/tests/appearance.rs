@@ -589,6 +589,10 @@ fn wallpaper_image_expands_home_and_empty_is_none() {
     assert_eq!(c.wallpaper.image, None);
 }
 
+fn image<'a>(w: &'a WallpaperConfig, connector: &str) -> Option<&'a Path> {
+    wallpaper_entry(&w.outputs, connector, connector)?.image.as_deref()
+}
+
 #[test]
 fn an_output_shows_its_own_picture_and_position_else_the_wallpapers() {
     let c = Config::parse(
@@ -600,21 +604,21 @@ fn an_output_shows_its_own_picture_and_position_else_the_wallpapers() {
     )
     .unwrap();
     let w = &c.wallpaper;
-    assert_eq!(w.output_image("DP-1"), Some(Path::new("/w/b.png")));
-    assert_eq!(w.position_for("DP-1"), reprisekit::wallpaper::Position::Center);
-    assert_eq!(w.output_image("HDMI-A-1"), Some(Path::new("reprise:tarn/dusk")));
+    assert_eq!(image(w, "DP-1"), Some(Path::new("/w/b.png")));
+    assert_eq!(w.position_for("DP-1", "DP-1"), reprisekit::wallpaper::Position::Center);
+    assert_eq!(image(w, "HDMI-A-1"), Some(Path::new("reprise:tarn/dusk")));
     assert_eq!(
-        w.position_for("HDMI-A-1"),
+        w.position_for("HDMI-A-1", "HDMI-A-1"),
         reprisekit::wallpaper::Position::Tile,
         "the main position"
     );
-    assert_eq!(w.output_image("eDP-1"), None, "a position alone");
-    assert_eq!(w.position_for("eDP-1"), reprisekit::wallpaper::Position::Fit);
-    assert_eq!(w.output_image("DP-2"), None, "\"\" is the main picture");
-    assert_eq!(w.output_image("DP-3"), None, "an output without an entry");
-    assert_eq!(w.position_for("DP-3"), reprisekit::wallpaper::Position::Tile);
+    assert_eq!(image(w, "eDP-1"), None, "a position alone");
+    assert_eq!(w.position_for("eDP-1", "eDP-1"), reprisekit::wallpaper::Position::Fit);
+    assert_eq!(image(w, "DP-2"), None, "\"\" is the main picture");
+    assert_eq!(image(w, "DP-3"), None, "an output without an entry");
+    assert_eq!(w.position_for("DP-3", "DP-3"), reprisekit::wallpaper::Position::Tile);
     assert_eq!(w.outputs.len(), 3, "DP-2 sets neither key");
-    assert_eq!(c.scale_for_output_name("DP-2"), Some(2.0));
+    assert_eq!(c.outputs[3].scale, Some(2.0));
 }
 
 #[test]
@@ -634,9 +638,9 @@ fn a_bad_output_wallpaper_is_left_out_and_keeps_the_outputs_other_keys() {
          wallpaper_position = \"zoom\"\n",
     )
     .unwrap();
-    assert_eq!(c.wallpaper.output_image("DP-1"), None);
+    assert_eq!(image(&c.wallpaper, "DP-1"), None);
     assert!(c.wallpaper.outputs.is_empty());
-    assert_eq!(c.scale_for_output_name("DP-1"), Some(2.0));
+    assert_eq!(c.outputs[0].scale, Some(2.0));
 }
 
 #[test]
@@ -645,7 +649,7 @@ fn an_output_s_glass_built_in_resolves_like_the_main_one() {
         "[appearance]\nmode = \"dark\"\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"reprise:flow/glass\"\n",
     )
     .unwrap();
-    assert_eq!(c.wallpaper.output_image("DP-1"), Some(Path::new("reprise:flow/night")));
+    assert_eq!(image(&c.wallpaper, "DP-1"), Some(Path::new("reprise:flow/night")));
 }
 
 #[test]

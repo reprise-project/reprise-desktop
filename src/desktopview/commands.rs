@@ -854,7 +854,7 @@ impl State {
 
     pub(crate) fn background_seen(&self) -> repriseconf::wallpaper::Seen {
         repriseconf::wallpaper::Seen {
-            screens: self.own_outputs().iter().map(|o| o.name()).collect(),
+            screens: self.own_outputs().iter().map(crate::outputlayouts::plug).collect(),
             desktop: Some(self.desktops.current),
         }
     }

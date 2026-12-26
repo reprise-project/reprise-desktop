@@ -12,6 +12,7 @@ use smithay::utils::{Logical, Point};
 
 use crate::compose::Compose;
 use crate::compositor::State;
+use crate::config::primary_output;
 use crate::greeterconv::{Conversation, Step};
 use crate::input::BTN_LEFT;
 use crate::logonview::{self, Host, LogonView, Typed};
@@ -382,7 +383,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 /// layout order.
 pub fn refit(state: &mut State) {
     let outputs = logonview::shown_outputs(state);
-    let primary = state.config.primary_output_name();
+    let primary = primary_output(&state.config.outputs, state.connected_monitors());
     let screen_on =
         (outputs.iter()).find(|o| Some(o.name().as_str()) == primary).or(outputs.first());
     let over_picture = (state.greeter.login.as_ref()).is_some_and(|g| g.view.model.over_picture);

@@ -1,6 +1,7 @@
 //! Set as Desktop Background, as Image Viewer, Paint and Explorer's item menu run it.
 
-use crate::outputs::{OUTPUTS, bare, check_outputs, entries_mut, entry_mut};
+use crate::displays::Plug;
+use crate::outputs::{OUTPUTS, bare, check_outputs, counts, entries, entries_mut, entry_mut};
 use crate::startmenu::remove_entries;
 use crate::{Key, key};
 use reprisefs::deadline::Gate;
@@ -17,15 +18,14 @@ const POSITION: Key = key("wallpaper", "position");
 /// virtual desktop named here give up pictures of their own.
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
-    /// The connector name of each connected screen.
-    pub screens: Vec<String>,
+    pub screens: Vec<Plug>,
     /// From 0; None when the compositor did not say.
     pub desktop: Option<usize>,
 }
 
 impl Seen {
     /// By the answer of `reprisebus::tray::desktop_shown`.
-    pub fn told<E: std::fmt::Display>(answer: Result<(Vec<String>, u32), E>) -> Seen {
+    pub fn told<E: std::fmt::Display>(answer: Result<(Vec<Plug>, u32), E>) -> Seen {
         match answer {
             Ok((screens, desktop)) => Seen { screens, desktop: Some(desktop as usize) },
             Err(e) => {
@@ -105,21 +105,22 @@ fn change(
 
 /// [`set_background`] in a config already read, with `image` as it is.
 pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> Result<(), String> {
-    let own = |screen: &String| {
-        let entries = doc.get("outputs").and_then(Item::as_array_of_tables);
-        entries.into_iter().flatten().any(|t| {
-            t.get("name").and_then(Item::as_str) == Some(screen) && t.contains_key("wallpaper")
-        })
+    let of = |name: &String| {
+        let id = seen.screens.iter().find(|(_, c)| c == name).map_or(name, |(id, _)| id);
+        (id.clone(), name.clone())
     };
-    let names = match (on, &*seen.screens) {
-        (Screens::One(name), _) => {
+    let own = |(id, connector): &Plug| {
+        entries(doc).iter().any(|t| counts(*t, connector, id) && t.contains_key("wallpaper"))
+    };
+    let taken = match on {
+        Screens::One(name) => {
             check_outputs(doc)?;
-            entry_mut(doc, name).insert("wallpaper", value(image));
+            entry_mut(doc, name, &of(name).0).insert("wallpaper", value(image));
             return Ok(());
         }
-        (Screens::All(names), _) => names,
-        (Screens::Desktop, shown) if shown.iter().all(own) => shown,
-        (Screens::Desktop, _) => &[],
+        Screens::All(names) => names.iter().map(of).collect(),
+        Screens::Desktop if seen.screens.iter().all(own) => seen.screens.clone(),
+        Screens::Desktop => Vec::new(),
     };
     crate::set(doc, &IMAGE, toml_edit::Value::from(image))?;
     crate::remove(doc, &SLIDESHOW);
@@ -129,11 +130,10 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
     {
         *own = "".into();
     }
-    if !names.is_empty() {
+    if !taken.is_empty() {
         check_outputs(doc)?;
         let own = |t: &dyn TableLike| {
-            let name = t.get("name").and_then(Item::as_str);
-            name.is_some_and(|name| names.iter().any(|n| n == name)) && t.contains_key("wallpaper")
+            taken.iter().any(|(id, c)| counts(t, c, id)) && t.contains_key("wallpaper")
         };
         remove_entries(doc, &OUTPUTS, |t| own(t) && bare(t, &["wallpaper"]));
         for t in entries_mut(doc).into_iter().filter(|t| own(&**t)) {
@@ -217,14 +217,14 @@ mod tests {
                       [[outputs]]\nname = \"DP-1\"\nwallpaper = \"/tv.png\"\n";
         let after = |screens: &[&str], desktop| {
             let mut doc: DocumentMut = before.parse().unwrap();
-            let screens = screens.iter().map(|s| s.to_string()).collect();
+            let screens = screens.iter().map(|s| (s.to_string(), s.to_string())).collect();
             point(&mut doc, "/p/cat.png", &Screens::Desktop, &Seen { screens, desktop }).unwrap();
             crate::config::Config::parse(&doc.to_string()).unwrap().wallpaper
         };
         let cat = Some(Path::new("/p/cat.png"));
         let alone = after(&["eDP-1"], Some(1));
         assert_eq!((alone.for_desktop(0), alone.for_desktop(1)), (Some(Path::new("/1.png")), cat));
-        assert_eq!(alone.own_pictures().map(|(name, _)| name).collect::<Vec<_>>(), ["DP-1"]);
+        assert_eq!(alone.own_pictures().map(|o| &o.name).collect::<Vec<_>>(), ["DP-1"]);
         let both = after(&["eDP-1", "DP-1"], Some(5));
         assert_eq!(both.for_desktop(1), Some(Path::new("/2.png")));
         assert_eq!(both.own_pictures().count(), 0, "no other screen would show it");
@@ -243,6 +243,29 @@ mod tests {
             (cfg.wallpaper.outputs.iter()).map(|o| (o.name.as_str(), o.image.as_deref())).collect();
         assert_eq!(own, [("Virtual-2", Some(Path::new("/p/cat.png")))]);
         assert!(text.contains("name = \"DP-1\"\nscale = 2\n"), "{text}");
+    }
+
+    #[test]
+    fn a_picture_goes_into_the_entry_of_the_monitor_that_is_connected() {
+        let before =
+            "[[outputs]]\nname = \"DP-1\"\nmonitor = \"Dell||\"\nwallpaper = \"/dell.png\"\n";
+        let seen = |id: &str| Seen { screens: vec![(id.into(), "DP-1".into())], desktop: None };
+        let after = |on: &Screens, id: &str| {
+            crate::change(before, |doc| point(doc, "/p/cat.png", on, &seen(id))).unwrap()
+        };
+        let one = Screens::One("DP-1".into());
+        assert_eq!(after(&one, "Dell||"), before.replace("/dell.png", "/p/cat.png"));
+        assert_eq!(
+            after(&one, "LG||"),
+            format!(
+                "{before}\n[[outputs]]\nname = \"DP-1\"\nmonitor = \"LG||\"\nwallpaper = \"/p/cat.png\"\n"
+            )
+        );
+        for on in [Screens::Desktop, Screens::All(vec!["DP-1".into()])] {
+            let shared = "[wallpaper]\nimage = \"/p/cat.png\"\n";
+            assert_eq!(after(&on, "Dell||"), shared);
+            assert!(after(&on, "LG||").contains(before), "a monitor not there keeps its own");
+        }
     }
 
     #[test]

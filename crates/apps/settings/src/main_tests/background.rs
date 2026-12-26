@@ -240,15 +240,14 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
         text.ends_with(
-            "name = \"HDMI-A-1\"\nscale = 2\nwallpaper = \"reprise:fold/sand\"\nwallpaper_position = \"center\"\n"
+            "name = \"HDMI-A-1\"\nscale = 2\nmonitor = \"Dell Inc.|DELL U2412M|\"\n\
+             wallpaper = \"reprise:fold/sand\"\nwallpaper_position = \"center\"\n"
         ),
         "{text}"
     );
     let c = repriseconf::config::Config::parse(&text).unwrap();
-    assert_eq!(
-        c.wallpaper.output_image("HDMI-A-1"),
-        Some(std::path::Path::new("reprise:fold/sand"))
-    );
+    let own: Vec<_> = c.wallpaper.own_pictures().map(|o| (&*o.name, o.image.as_deref())).collect();
+    assert_eq!(own, [("HDMI-A-1", Some(Path::new("reprise:fold/sand")))]);
     pick_row(&mut a, 1);
     assert!(a.apply());
     let c = repriseconf::config::Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -304,8 +303,9 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
         assert!(a.apply());
         let text = std::fs::read_to_string(&path).unwrap();
         let c = repriseconf::config::Config::parse(&text).unwrap();
-        assert_eq!(c.wallpaper.output_image("HDMI-A-1"), Some(Path::new(shared)), "{text}");
-        assert_eq!(c.wallpaper.output_image("DP-1"), None);
+        let own: Vec<_> =
+            c.wallpaper.own_pictures().map(|o| (&*o.name, o.image.as_deref())).collect();
+        assert_eq!(own, [("HDMI-A-1", Some(Path::new(shared)))], "{text}");
     }
 }
 
@@ -535,7 +535,7 @@ fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
     let mut a = SettingsApp::open(path.clone(), "us".into());
     backgroundpage::set_for_monitor(
         &mut a.want,
-        "HDMI-A-1",
+        &outputwrite::plug(&[], "HDMI-A-1"),
         backgroundpage::OwnKey::Position,
         "fill".into(),
     );
@@ -543,8 +543,11 @@ fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("wallpaper_position"), "{text}");
     let c = repriseconf::config::Config::parse(&text).unwrap();
-    assert_eq!(c.wallpaper.output_image("HDMI-A-1"), Some(picture.as_path()));
-    assert_eq!(c.wallpaper.position_for("HDMI-A-1"), reprisekit::wallpaper::Position::Fill);
+    assert_eq!(c.wallpaper.outputs[0].image.as_deref(), Some(picture.as_path()));
+    assert_eq!(
+        c.wallpaper.position_for("HDMI-A-1", "HDMI-A-1"),
+        reprisekit::wallpaper::Position::Fill
+    );
 }
 
 #[test]

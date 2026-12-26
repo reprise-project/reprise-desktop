@@ -23,6 +23,7 @@ use repriseapp::oneshot::NoticeBox;
 use repriseapp::thumbs::Thumbs;
 use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, WinId};
 use reprisebus::mutex::lock;
+use repriseconf::displays::Plug;
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
 use reprisekit::art::userpic::Picture;
@@ -191,7 +192,7 @@ struct WelcomeApp {
     monitor: Option<settings::MonitorPicture>,
     decoding: Option<String>,
     /// The connected screens as output management lists them, those switched off among them.
-    connected: Vec<String>,
+    connected: Vec<Plug>,
 }
 
 /// A worker for the files under home.
@@ -531,9 +532,9 @@ impl WelcomeApp {
         }
         if page == Page::Background && !std::mem::replace(&mut self.scan_asked, true) {
             let mut had = self.wallpaper_paths.clone();
-            let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
+            let on = self.screen(ctx);
             if let Some(w) = &self.welcome
-                && let Some(p) = Shown::new(&self.text, &w.picks, on.as_deref()).picture()
+                && let Some(p) = Shown::new(&self.text, &w.picks, on.as_ref()).picture()
                 && !had.contains(&p)
             {
                 had.push(p);
@@ -627,8 +628,7 @@ impl WelcomeApp {
         if w.page != Page::Background {
             return;
         }
-        let on = ctx.screen.as_ref().or_else(|| ctx.screens.first());
-        let shown = Shown::new(&self.text, &w.picks, on.map(String::as_str));
+        let shown = Shown::new(&self.text, &w.picks, self.screen(ctx).as_ref());
         let lit = w.picked_wallpaper();
         if !self.listed || !lit.is_some_and(|v| settings::same_wallpaper(v, shown.wallpaper())) {
             let (list, icons, values) = shown.wallpapers(
@@ -813,14 +813,20 @@ impl WelcomeApp {
     }
 
     /// The screens a picked wallpaper is every one's on: each connected one, switched off or on.
-    fn screens(&self, ctx: &Ctx) -> Vec<String> {
+    fn screens(&self, ctx: &Ctx) -> Vec<Plug> {
         let mut out = self.connected.clone();
         for s in &ctx.screens {
-            if !out.contains(s) {
-                out.push(s.clone());
+            if !out.iter().any(|(_, c)| c == s) {
+                out.push((s.clone(), s.clone()));
             }
         }
         out
+    }
+
+    /// The one that shows this window, else the first.
+    fn screen(&self, ctx: &Ctx) -> Option<Plug> {
+        let on = ctx.screen.as_ref().or_else(|| ctx.screens.first())?;
+        self.screens(ctx).into_iter().find(|(_, c)| c == on)
     }
 
     /// Pick `n`'s write: the file's new text, or the box says why it failed, and the next pick
@@ -902,7 +908,7 @@ impl App for WelcomeApp {
             return self.woke(ctx);
         }
         if let Event::Heads(heads) = &ev {
-            self.connected = heads.iter().map(|h| h.name.clone()).collect();
+            self.connected = settings::plugs(heads);
             return Reply::none();
         }
         if self.closing {

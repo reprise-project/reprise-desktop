@@ -276,6 +276,7 @@ pub fn login_scale(mode: &crate::output::ModeInfo, missing: bool, scale: f32) ->
 fn output(o: &LoginOutput) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: o.name.clone(),
+        monitor: None,
         scale: Some(o.scale()),
         mode: o.mode.map(|m| crate::config::OutputMode {
             width: m.width as i32,

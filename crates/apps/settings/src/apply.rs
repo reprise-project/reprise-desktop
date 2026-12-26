@@ -12,6 +12,7 @@ use crate::{
 };
 use repriseapp::listjob::landed;
 use repriseconf::Key;
+use repriseconf::displays::Plug;
 use reprisekit::controls::form::Control;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet;
@@ -30,7 +31,7 @@ pub(crate) fn run_as_question() -> String {
 #[derive(Debug, Default)]
 pub(crate) struct Restorable {
     pub keys: Vec<Key>,
-    pub outputs: Vec<(String, OwnKey)>,
+    pub outputs: Vec<(Plug, OwnKey)>,
     pub kinds: Vec<&'static str>,
 }
 
@@ -48,7 +49,7 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
         names.push(tr!(
             "apply-restore-monitor-setting",
             setting = label,
-            monitor = monitor.as_str()
+            monitor = monitor.1.as_str()
         ));
     }
     names.extend((r.kinds.iter()).map(|id| p.control_label(id).unwrap_or(id).to_string()));
@@ -357,20 +358,18 @@ impl SettingsApp {
     }
 
     /// As "All displays" takes them away: a monitor not connected keeps its own.
-    fn own_wallpapers(&self, p: Page) -> Vec<(String, OwnKey)> {
+    fn own_wallpapers(&self, p: Page) -> Vec<(Plug, OwnKey)> {
         if p != Page::Background {
             return Vec::new();
         }
-        let set = |name: &str, key: OwnKey| {
-            [&self.loaded, &self.want].iter().any(|s| {
-                (s.output_wallpapers.iter()).any(|o| o.name == name && !key.of(o).is_empty())
-            })
+        let set = |plug: &Plug, key: OwnKey| {
+            [&self.loaded, &self.want].iter().any(|s| !backgroundpage::own(s, plug, key).is_empty())
         };
         let mut out = Vec::new();
-        for name in self.display.model.connected_names() {
+        for plug in crate::outputwrite::plugs(self.display.model.connected()) {
             for key in [OwnKey::Wallpaper, OwnKey::Position] {
-                if set(&name, key) {
-                    out.push((name.clone(), key));
+                if set(&plug, key) {
+                    out.push((plug.clone(), key));
                 }
             }
         }
@@ -414,8 +413,8 @@ impl SettingsApp {
         let mut next = self.loaded.clone();
         model::copy_keys(&keys, def, &mut next);
         let own = |s: &mut model::Settings| {
-            for (name, key) in &outputs {
-                backgroundpage::set_for_monitor(s, name, *key, String::new());
+            for (plug, key) in &outputs {
+                backgroundpage::set_for_monitor(s, plug, *key, String::new());
             }
         };
         own(&mut next);

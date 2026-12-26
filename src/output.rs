@@ -21,8 +21,9 @@ use smithay::{
 use crate::{
     backend::Enable,
     compositor::{DeskScene, State},
-    config::{OutputMode, VrrPolicy},
+    config::{OutputConfig, OutputMode, VrrPolicy, primary_output},
     console::Side,
+    outputlayouts::entry_of,
     raster::{Canvas, Rect},
     window::WindowId,
 };
@@ -442,7 +443,7 @@ impl State {
             .collect();
         let configured = match saved {
             Some(_) => None,
-            None => self.config.position_for_output_name(&name),
+            None => entry_of(&self.config.outputs, output).and_then(|o| o.position),
         };
         self.output_places.back(&name, configured, &others).or_else(|| {
             let at = saved?.position;
@@ -457,7 +458,7 @@ impl State {
     /// `[[outputs]]` one. `pick_mode` takes the preferred mode when this is None or not listed.
     fn saved_mode(&self, output: &Output) -> Option<OutputMode> {
         (self.saved_layout_of(output).and_then(|m| m.mode))
-            .or_else(|| self.config.mode_for_output_name(&output.name()))
+            .or_else(|| entry_of(&self.config.outputs, output)?.mode)
     }
 
     pub fn leave_layout(&mut self, output: &Output) {
@@ -488,20 +489,19 @@ impl State {
         if let Some(want) = want.filter(|_| missing) {
             log::warn!("{name}: no {}x{} mode, using the preferred one", want.width, want.height);
         }
+        let entry = entry_of(&self.config.outputs, output).filter(|_| saved.is_none());
         let (set, t) = match &saved {
             Some(m) => (Some(m.scale), Some(m.transform)),
-            None => (
-                self.config.scale_for_output_name(&name),
-                self.config.transform_for_output_name(&name),
-            ),
+            None => (entry.and_then(OutputConfig::set_scale), entry.and_then(|o| o.transform)),
         };
+        let own = saved.is_some() || entry.is_some_and(|o| o.monitor.is_some());
         let greeter = self.host == crate::compositor::Host::Greeter;
         let scale = |mode: &ModeInfo, missing: bool| {
             let start = || start_scale(output, (mode.width, mode.height));
             let scale = quarter_scale(set.unwrap_or_else(start));
             // A scale counts with its mode, else only where it leaves a desktop: the display may
-            // refuse the mode, and an entry names a connector, where another monitor may stand.
-            let meant = want.map_or(saved.is_some(), |w| want_matches(mode, &w));
+            // refuse the mode, and an entry may name a connector alone, where any may stand.
+            let meant = want.map_or(own, |w| want_matches(mode, &w));
             let scale = match meant && !greeter {
                 true => scale,
                 false => crate::greeter::login_scale(mode, missing, scale),
@@ -511,7 +511,7 @@ impl State {
         output.change_current_state(
             None,
             Some(t.map_or_else(|| panel_turn(output), transform)),
-            scale(&head.modes[index], missing && (greeter || saved.is_none())),
+            scale(&head.modes[index], missing && (greeter || !own)),
             None,
         );
         let mut enabled = crate::backend::enable(self, output, index);
@@ -652,7 +652,8 @@ impl State {
 
     /// The scale `[[outputs]]` gives `output` in the mode it runs.
     fn configured_scale(&self, output: &Output) -> f32 {
-        (self.config.scale_for_output_name(&output.name())).unwrap_or_else(|| {
+        let entry = entry_of(&self.config.outputs, output);
+        entry.and_then(OutputConfig::set_scale).unwrap_or_else(|| {
             let size = reprisescene::mode(output).size;
             start_scale(output, (size.w, size.h))
         })
@@ -668,8 +669,7 @@ impl State {
                 let scales: Vec<f32> = (crate::backend::heads(self).iter())
                     .filter(|h| h.enabled)
                     .filter(|h| {
-                        let name = h.output.name();
-                        crate::configwatch::output_change(old, &self.config, &name).scale
+                        crate::configwatch::output_change(old, &self.config, &h.output).scale
                     })
                     .map(|h| self.configured_scale(&h.output))
                     .collect();
@@ -684,23 +684,24 @@ impl State {
         let mut refused = Vec::new();
         let heads = crate::backend::heads(self);
         // The places count from one origin: with one edited, each output that has one goes there.
-        let rearranged = heads.iter().any(|h| {
-            crate::configwatch::output_change(old, &self.config, &h.output.name()).position
-        });
+        let rearranged = heads
+            .iter()
+            .any(|h| crate::configwatch::output_change(old, &self.config, &h.output).position);
         for head in heads {
             if !head.enabled {
                 continue;
             }
             let output = head.output;
             let name = output.name();
-            let mut change = crate::configwatch::output_change(old, &self.config, &name);
-            change.position |= rearranged && self.config.position_for_output_name(&name).is_some();
+            let mut change = crate::configwatch::output_change(old, &self.config, &output);
+            let entry = entry_of(&self.config.outputs, &output).cloned().unwrap_or_default();
+            change.position |= rearranged && entry.position.is_some();
             let retry = self.mode_refused(&name);
             if !change.any() && !retry {
                 continue;
             }
             if (change.mode || retry)
-                && let Some(want) = self.config.mode_for_output_name(&name)
+                && let Some(want) = entry.mode
                 && let Some(i) = pick_mode(&head.modes, Some(&want))
                 && head.current != Some(i)
             {
@@ -712,8 +713,7 @@ impl State {
                 }
             }
             if change.transform {
-                let asked = self.config.transform_for_output_name(&name);
-                let asked = asked.map_or_else(|| panel_turn(&output), transform);
+                let asked = entry.transform.map_or_else(|| panel_turn(&output), transform);
                 let t = asked_transform(&output, asked);
                 if t != output.current_transform() {
                     output.change_current_state(None, Some(t), None, None);
@@ -733,12 +733,14 @@ impl State {
                 self.sync_vrr();
             }
             if change.position {
-                let at = self.config.position_for_output_name(&name);
-                set_placement(&output, at.map(Point::from));
+                set_placement(&output, entry.position.map(Point::from));
                 geometry_changed = true;
             }
         }
-        let moved_primary = old.primary_output_name() != self.config.primary_output_name();
+        let primary = |c: &crate::config::Config| {
+            primary_output(&c.outputs, self.connected_monitors()).map(str::to_string)
+        };
+        let moved_primary = primary(old) != primary(&self.config);
         if !refused.is_empty() {
             self.outputs_refused(refused, moved_primary);
         } else {

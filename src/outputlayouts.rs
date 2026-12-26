@@ -3,7 +3,7 @@
 //! reprise-login, with no `displays.toml` and no `[[outputs]]`, takes the login screen's layout
 //! (`FIRST_LAYOUT`) as its first one, when it names the connected monitors on their connectors.
 
-use repriseconf::displays::{self, Layout, Layouts, Monitor, MonitorLayout};
+use repriseconf::displays::{self, Layout, Layouts, Monitor, MonitorLayout, Plug};
 use repriseconf::projection::{self, Home};
 use repriselogin::machine::firstlayout::{self, FirstOutput, MAX_FIRST_LAYOUT};
 use smithay::output::Output;
@@ -11,7 +11,7 @@ use smithay::output::Output;
 use crate::{
     backend::{Enable, HeadState},
     compositor::State,
-    config::Transform,
+    config::{OutputConfig, Transform, output_entry, primary_output},
     greeter::login_scale,
     output::{
         HeadRequest, ModeInfo, config_transform, panel_turn, pick_mode, transform, want_matches,
@@ -123,6 +123,16 @@ pub fn monitor_ids(outputs: &[&Output]) -> Vec<String> {
         })
         .collect();
     displays::monitor_ids(&monitors)
+}
+
+pub fn plug(output: &Output) -> Plug {
+    (monitor_ids(&[output]).remove(0), output.name())
+}
+
+/// The one of `outputs` that counts for `output`'s monitor.
+pub fn entry_of<'a>(outputs: &'a [OutputConfig], output: &Output) -> Option<&'a OutputConfig> {
+    let (id, connector) = plug(output);
+    output_entry(outputs, &connector, &id)
 }
 
 /// `first` as a layout, when it names each of the `connected` monitors (connector, monitor id,
@@ -464,7 +474,7 @@ impl State {
     /// else the one `[[outputs]]` names, else the first that stood as one.
     pub(crate) fn primary_name(&self) -> Option<&str> {
         (self.saved_primary())
-            .or_else(|| self.config.primary_output_name())
+            .or_else(|| primary_output(&self.config.outputs, &self.saved_layouts.set))
             .or(self.saved_layouts.stood_first.as_deref())
     }
 
@@ -1758,6 +1768,36 @@ mod tests {
         turn(&mut h, "DP-2", Some(1920));
         assert_eq!(h.state.first_output(), Some(b));
         assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
+    }
+
+    #[test]
+    fn an_entry_that_names_its_monitor_leaves_another_on_its_connector_alone() {
+        let named = "[[outputs]]\nname = \"DP-1\"\nmonitor = \"Reprise|Test|A\"\nscale = 2\n\
+                     transform = \"90\"\nposition = [300, 40]\nprimary = true\n\
+                     adaptive_sync = true\n";
+        let plain = "[[outputs]]\nname = \"DP-1\"\nscale = 1.25\n";
+        let config = |text: &str| crate::config::Config::parse(text).unwrap();
+        for (text, serial, scale, of_a) in [
+            (named.to_string(), "A", 2.0, true),
+            (named.to_string(), "B", 1.0, false),
+            (format!("{plain}{named}"), "A", 2.0, true),
+            (format!("{plain}{named}"), "B", 1.25, false),
+        ] {
+            let mut h = crate::harness::Harness::with_config(config(&text));
+            // Under 800x600 at scale 2, which only a monitor's own entry may ask without a mode.
+            let out = plugged_panel(&mut h, "DP-1", serial, (1280, 800), (0, 0));
+            h.state.monitors_changed();
+            h.state.set_in_layout(&out, true);
+            assert!(h.state.scene.outputs().contains(&out));
+            let what = format!("{serial} under {text}");
+            assert_eq!(out.current_scale().fractional_scale(), scale, "{what}");
+            let turned = out.current_transform() == Transform::_90;
+            let placed = out.current_location() == (300, 40).into();
+            let connected = h.state.connected_monitors();
+            let primary = primary_output(&h.state.config.outputs, connected).is_some();
+            let vrr = h.state.vrr_policy(&out) == crate::config::VrrPolicy::On;
+            assert_eq!([turned, placed, primary, vrr], [of_a; 4], "{what}");
+        }
     }
 
     /// [`one_head`] parked, with `[[outputs]]` asking 1920x1080 (mode 1) at scale 2.

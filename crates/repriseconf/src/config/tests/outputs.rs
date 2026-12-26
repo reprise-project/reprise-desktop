@@ -1,5 +1,9 @@
 use super::*;
 
+fn on<'a>(c: &'a Config, connector: &str) -> Option<&'a OutputConfig> {
+    output_entry(&c.outputs, connector, connector)
+}
+
 #[test]
 fn touchscreen_output_parses() {
     assert_eq!(Config::default().touchscreen.output, None);
@@ -38,7 +42,7 @@ fn tablets_parse_in_order_and_the_first_match_maps() {
 fn an_entry_that_arranges_its_output_means_100_percent_without_a_scale() {
     let at = |keys: &str| {
         let text = format!("[[outputs]]\nname = \"eDP-1\"\n{keys}\n");
-        Config::parse(&text).unwrap().scale_for_output_name("eDP-1")
+        on(&Config::parse(&text).unwrap(), "eDP-1").and_then(OutputConfig::set_scale)
     };
     for keys in ["position = [0, 0]", "mode = \"2880x1800\"", "transform = \"90\""] {
         assert_eq!(at(keys), Some(1.0), "{keys}");
@@ -64,18 +68,16 @@ fn outputs_section_parses_and_validates_scale() {
     assert_eq!(c.outputs.len(), 2);
     assert_eq!(c.outputs[0].name, "DP-1");
     assert_eq!(c.outputs[0].scale, Some(2.0));
-    assert_eq!(c.scale_for_output_name("DP-1"), Some(2.0));
-    assert_eq!(c.scale_for_output_name("eDP-1"), None);
+    assert_eq!(on(&c, "DP-1").and_then(OutputConfig::set_scale), Some(2.0));
+    assert_eq!(on(&c, "eDP-1").and_then(OutputConfig::set_scale), None);
     assert!(Config::default().outputs.is_empty());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 0\n").is_err());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 5\n").is_err());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 0.5\n").is_err());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 4.5\n").is_err());
     let at = |s: &str| {
-        Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\nscale = {s}\n"))
-            .unwrap()
-            .scale_for_output_name("DP-1")
-            .unwrap()
+        let c = Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\nscale = {s}\n"));
+        on(&c.unwrap(), "DP-1").and_then(OutputConfig::set_scale).unwrap()
     };
     assert_eq!(at("1.5"), 1.5);
     assert_eq!(at("1.75"), 1.75);
@@ -88,7 +90,7 @@ fn outputs_section_parses_and_validates_scale() {
 fn adaptive_sync_is_a_bool_or_fullscreen_and_off_until_an_entry_sets_it() {
     let at = |keys: &str| {
         Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\n{keys}\n"))
-            .map(|c| c.adaptive_sync_for_output_name("DP-1"))
+            .map(|c| on(&c, "DP-1").and_then(|o| o.adaptive_sync).unwrap_or_default())
     };
     for (keys, want) in [
         ("", VrrPolicy::Off),
@@ -98,7 +100,6 @@ fn adaptive_sync_is_a_bool_or_fullscreen_and_off_until_an_entry_sets_it() {
     ] {
         assert_eq!(at(keys), Ok(want), "{keys}");
     }
-    assert_eq!(Config::default().adaptive_sync_for_output_name("DP-1"), VrrPolicy::Off);
     for bad in ["\"on\"", "\"auto\"", "1"] {
         assert!(at(&format!("adaptive_sync = {bad}")).is_err(), "{bad}");
     }
@@ -112,10 +113,9 @@ fn output_position_and_primary_parse() {
          [[outputs]]\nname = \"DP-2\"\nprimary = true\n",
     )
     .unwrap();
-    assert_eq!(c.position_for_output_name("DP-1"), Some((-1280, 56)));
-    assert_eq!(c.position_for_output_name("HDMI-A-1"), None);
-    assert_eq!(c.primary_output_name(), Some("HDMI-A-1"), "the first wins");
-    assert_eq!(Config::parse("").unwrap().primary_output_name(), None);
+    assert_eq!(on(&c, "DP-1").and_then(|o| o.position), Some((-1280, 56)));
+    assert_eq!(on(&c, "HDMI-A-1").and_then(|o| o.position), None);
+    assert_eq!(primary_output(&c.outputs, &[]), Some("HDMI-A-1"), "the first wins");
     let far = Config::parse("[[outputs]]\nname = \"DP-1\"\nposition = [0, 99999999]\n");
     assert!(far.unwrap_err().contains("position must be within"));
 }
@@ -123,8 +123,8 @@ fn output_position_and_primary_parse() {
 #[test]
 fn output_transform_parses_by_wlr_randr_name() {
     let c = Config::parse("[[outputs]]\nname = \"DP-1\"\ntransform = \"90\"\n").unwrap();
-    assert_eq!(c.transform_for_output_name("DP-1"), Some(Transform::Rotate90));
-    assert_eq!(c.transform_for_output_name("DP-2"), None);
+    assert_eq!(on(&c, "DP-1").and_then(|o| o.transform), Some(Transform::Rotate90));
+    assert_eq!(on(&c, "DP-2").and_then(|o| o.transform), None);
     for (name, t) in [
         ("normal", Transform::Normal),
         ("180", Transform::Rotate180),
@@ -157,9 +157,9 @@ fn an_output_mode_prints_the_spelling_it_parses_from() {
 #[test]
 fn output_mode_parses_and_picks() {
     let c = Config::parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@59.94\"\n").unwrap();
-    let m = c.mode_for_output_name("DP-1").unwrap();
+    let m = on(&c, "DP-1").and_then(|o| o.mode).unwrap();
     assert_eq!((m.width, m.height, m.refresh_mhz), (1920, 1080, Some(59940)));
-    assert_eq!(c.mode_for_output_name("DP-2"), None);
+    assert_eq!(on(&c, "DP-2").and_then(|o| o.mode), None);
     assert_eq!(c.outputs[0].scale, None);
     for bad in
         ["1920", "0x1080", "1920x1080@0", "axb", "1920x1080@fast", "1920x1080@inf", "1920x1080@1e9"]
@@ -196,13 +196,54 @@ fn an_outputs_icc_profile_is_an_absolute_path_and_empty_is_none() {
     )
     .unwrap();
     assert_eq!(
-        c.icc_profile_for_output_name("DP-1"),
+        on(&c, "DP-1").and_then(|o| o.icc_profile.as_deref()),
         Some(std::path::Path::new("/usr/share/color/icc/studio.icc"))
     );
-    assert_eq!(c.icc_profile_for_output_name("DP-2"), None);
-    assert_eq!(c.icc_profile_for_output_name("HDMI-A-1"), None);
+    assert_eq!(on(&c, "DP-2").and_then(|o| o.icc_profile.as_deref()), None);
+    assert_eq!(on(&c, "HDMI-A-1").and_then(|o| o.icc_profile.as_deref()), None);
     assert!(
         Config::parse("[[outputs]]\nname = \"DP-1\"\nicc_profile = \"studio.icc\"\n").is_err(),
         "a relative path is refused"
     );
+}
+
+#[test]
+fn an_entry_that_names_its_monitor_counts_for_that_one_alone_and_wins() {
+    const DELL: &str = "Dell Inc.|DELL U2720Q|A1";
+    let named = |monitor: &str, scale: f32| OutputConfig {
+        name: "DP-1".into(),
+        monitor: Some(monitor.into()),
+        scale: Some(scale),
+        primary: true,
+        ..Default::default()
+    };
+    let plain = |name: &str| OutputConfig { name: name.into(), ..Default::default() };
+    let first = OutputConfig { scale: Some(1.0), ..plain("DP-1") };
+    let list = [first, named(DELL, 2.0), named("LG||", 3.0), plain("DP-2")];
+    let twin = format!("{DELL}|DP-1");
+    for (connector, id, scale) in [
+        ("DP-1", DELL, Some(2.0)),
+        ("DP-1", &*twin, Some(2.0)),
+        ("DP-1", "LG||", Some(3.0)),
+        ("DP-1", "LG||77", Some(1.0)),
+        ("DP-1", "DP-1", Some(1.0)),
+        ("DP-2", DELL, None),
+        ("DP-3", DELL, None),
+    ] {
+        let of = |list: &[OutputConfig]| output_entry(list, connector, id).and_then(|o| o.scale);
+        assert_eq!(of(&list), scale, "{id} on {connector}");
+        let copied = [named(&twin, 2.0)];
+        assert_eq!(of(&copied), scale.filter(|s| *s == 2.0), "{id} on {connector}, as copied");
+        let primary = primary_output(&list, &[(id.into(), connector.into())]);
+        assert_eq!(primary, (scale > Some(1.0)).then_some("DP-1"), "{id} on {connector}");
+    }
+    assert_eq!(output_entry(&list[1..], "DP-1", "Other||"), None);
+    let any = OutputConfig { primary: true, ..plain("DP-1") };
+    let both = [named(DELL, 2.0), any];
+    let at = |id: &str| primary_output(&both[1..], &[(id.into(), "DP-1".into())]);
+    assert_eq!([at("Other||"), at(DELL)], [Some("DP-1"); 2]);
+    let mut beaten = both;
+    beaten[0].primary = false;
+    assert_eq!(primary_output(&beaten, &[(DELL.into(), "DP-1".into())]), None);
+    assert_eq!(primary_output(&beaten, &[]), Some("DP-1"), "not connected, as ever");
 }

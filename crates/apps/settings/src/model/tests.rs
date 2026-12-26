@@ -358,12 +358,18 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
 
     let picture = |s: &mut Settings| {
         let (name, wallpaper) = ("DP-1".to_string(), "/a.png".to_string());
-        s.output_wallpapers.push(OutputWallpaper { name, wallpaper, position: String::new() })
+        s.output_wallpapers.push(OutputWallpaper { name, wallpaper, ..Default::default() })
     };
     let other = "[[outputs]]\nname = \"DP-2\"\nwallpaper = \"/b.png\"\n";
     let both = met("", picture, other).expect("two monitors").output_wallpapers;
     assert_eq!(both.len(), 2, "{both:?}");
     assert_eq!(met("", picture, &other.replace("DP-2", "DP-1")), None, "one monitor");
+    let own = |s: &mut Settings| s.output_wallpapers[0].wallpaper = "/a.png".into();
+    let named = format!("{other}monitor = \"Dell||\"\n");
+    let s = met(other, own, &named).expect("the Display page named the monitor meanwhile");
+    let (monitor, wallpaper) = (Some("Dell||".into()), "/a.png".into());
+    let want = OutputWallpaper { name: "DP-2".into(), monitor, wallpaper, position: String::new() };
+    assert_eq!(s.output_wallpapers, [want]);
 }
 
 #[test]
@@ -691,11 +697,13 @@ fn save_round_trips_every_field() {
     s.output_wallpapers = vec![
         crate::model::OutputWallpaper {
             name: "DP-1".into(),
+            monitor: None,
             wallpaper: "reprise:fold/sand".into(),
             position: String::new(),
         },
         crate::model::OutputWallpaper {
             name: "Virtual-2".into(),
+            monitor: None,
             wallpaper: "~/w/b.png".into(),
             position: "center".into(),
         },
@@ -1392,11 +1400,13 @@ hdr_tweak = 3
     want.output_wallpapers = vec![
         crate::model::OutputWallpaper {
             name: "DP-1".into(),
+            monitor: None,
             wallpaper: "/w/a.png".into(),
             position: "tile".into(),
         },
         crate::model::OutputWallpaper {
             name: "HDMI-A-1".into(),
+            monitor: None,
             wallpaper: "reprise:tarn/dusk".into(),
             position: String::new(),
         },
@@ -1411,10 +1421,10 @@ hdr_tweak = 3
     assert_eq!(load(&saved).output_wallpapers, want.output_wallpapers, "{saved}");
     let c = repriseconf::config::Config::parse(&saved.replace("hdr_tweak = 3\n", "")).unwrap();
     assert_eq!(
-        c.wallpaper.output_image("HDMI-A-1"),
+        c.wallpaper.outputs[1].image.as_deref(),
         Some(std::path::Path::new("reprise:tarn/dusk"))
     );
-    assert_eq!(c.mode_for_output_name("DP-1").map(|m| m.width), Some(2560));
+    assert_eq!(c.outputs[0].mode.map(|m| m.width), Some(2560));
 
     let applied = load(&saved);
     let mut back = applied.clone();
@@ -1430,6 +1440,7 @@ fn an_output_without_an_entry_gets_none_for_a_key_it_drops() {
     let base = Settings {
         output_wallpapers: vec![crate::model::OutputWallpaper {
             name: "DP-2".into(),
+            monitor: None,
             wallpaper: "/w/a.png".into(),
             position: String::new(),
         }],

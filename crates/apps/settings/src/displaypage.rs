@@ -1,11 +1,10 @@
 //! The Display page: where each output is placed, the one shown, and what is picked for it against
 //! what it runs and the file says.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use repriseapp::heads::{AdaptiveSync, Head, HeadConfig, HeadMode, HeadSet, Transform};
-use repriseconf::config::VrrPolicy;
+use repriseconf::config::{OutputConfig, VrrPolicy, output_entry};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::arrange::{self, Arrange, Tile};
 use reprisekit::controls::combo::{COMBO_H, Combo};
@@ -15,7 +14,6 @@ use reprisekit::raster::Rect;
 use reprisekit::text::{Align, escape_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
 
-use crate::outputwrite::OutputKeys;
 use crate::pages::Area;
 use crate::registry::Page;
 
@@ -98,12 +96,10 @@ pub struct Display {
     pub sensor: Option<bool>,
     /// The Color profile combo's rows after None.
     profiles: Vec<reprisefs::icc::Listed>,
-    /// `[[outputs]] icc_profile` as the file has it.
-    profiles_saved: Vec<(String, PathBuf)>,
+    /// `[[outputs]]` as the file has it.
+    outputs_saved: Vec<OutputConfig>,
     profiles_gone: Vec<PathBuf>,
     profile_picks: Vec<(String, Option<PathBuf>)>,
-    /// `adaptive_sync` as the file has it.
-    vrr_saved: HashMap<String, VrrPolicy>,
 }
 
 /// A quarter turn swaps the sides and `scale` divides them.
@@ -193,15 +189,20 @@ impl Display {
     }
 
     pub fn saved_profile_files(&self) -> Vec<PathBuf> {
-        self.profiles_saved.iter().map(|(_, p)| p.clone()).collect()
+        self.outputs_saved.iter().filter_map(|o| o.icc_profile.clone()).collect()
     }
 
-    pub fn set_profiles_saved(&mut self, saved: Vec<(String, PathBuf)>) {
-        self.profiles_saved = saved;
+    pub fn set_outputs_saved(&mut self, saved: Vec<OutputConfig>) {
+        self.outputs_saved = saved;
+    }
+
+    fn saved(&self, name: &str) -> Option<&OutputConfig> {
+        let (id, _) = crate::outputwrite::plug(&self.connected, name);
+        output_entry(&self.outputs_saved, name, &id)
     }
 
     fn profile_saved(&self, name: &str) -> Option<&PathBuf> {
-        (self.profiles_saved.iter()).find(|(n, _)| n == name).map(|(_, p)| p)
+        self.saved(name)?.icc_profile.as_ref()
     }
 
     /// Saved but not in the list: the combo's row past it.
@@ -217,16 +218,9 @@ impl Display {
         }
     }
 
-    /// The file holds `keys` for the output now.
-    pub fn written(&mut self, name: &str, keys: OutputKeys) {
-        if let Some(p) = keys.adaptive_sync {
-            self.vrr_saved.insert(name.into(), p);
-        }
-        if let Some(p) = keys.icc_profile {
-            self.profile_picks.retain(|(n, _)| n != name);
-            self.profiles_saved.retain(|(n, _)| n != name);
-            self.profiles_saved.extend(p.map(|p| (name.into(), p)));
-        }
+    /// The profile picked for the output `name` is in the file now.
+    pub fn profile_written(&mut self, name: &str) {
+        self.profile_picks.retain(|(n, _)| n != name);
     }
 
     /// The combo's rows and the picked one's. The shown output's saved profile comes last, by file
@@ -415,12 +409,11 @@ impl Display {
             mode: h.current_mode(),
             transform: h.transform,
             scale: h.scale,
-            vrr: vrr_of(h.adaptive_sync, self.vrr_saved.get(&h.name).copied().unwrap_or_default()),
+            vrr: vrr_of(
+                h.adaptive_sync,
+                self.saved(&h.name).and_then(|o| o.adaptive_sync).unwrap_or_default(),
+            ),
         }
-    }
-
-    pub fn set_vrr_saved(&mut self, saved: HashMap<String, VrrPolicy>) {
-        self.vrr_saved = saved;
     }
 
     pub fn reset_vrr(&mut self, name: &str) {
@@ -1086,15 +1079,16 @@ mod tests {
         let mut d = Display::with_heads(vec![runs.clone(), none.clone()]);
         let vrr = |d: &Display, h: &Head| d.running(h).vrr;
         assert_eq!(vrr(&d, &runs), VrrPolicy::Off);
-        d.set_vrr_saved(
-            ["DP-1", "HDMI-A-1"].map(|name| (name.into(), VrrPolicy::Fullscreen)).into(),
-        );
+        let both = ["DP-1", "HDMI-A-1"].map(|name| OutputConfig {
+            name: name.into(),
+            adaptive_sync: Some(VrrPolicy::Fullscreen),
+            ..Default::default()
+        });
+        d.set_outputs_saved(both.into());
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen);
         runs.adaptive_sync = AdaptiveSync::On;
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen, "while a window is fullscreen");
         assert_eq!(vrr(&d, &none), VrrPolicy::Off, "an output without VRR");
-        d.written("DP-1", OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..Default::default() });
-        assert_eq!(vrr(&d, &runs), VrrPolicy::On);
     }
 
     #[test]
@@ -1193,11 +1187,16 @@ mod tests {
         reprisefs::icc::Listed { path: PathBuf::from(path), name: name.into() }
     }
 
+    fn profile(name: &str, icc: &str) -> OutputConfig {
+        let icc_profile = Some(PathBuf::from(icc));
+        OutputConfig { name: name.into(), icc_profile, ..Default::default() }
+    }
+
     #[test]
     fn each_output_picks_its_own_profile_and_apply_asks_for_the_moved_ones() {
         let mut d = pair();
         d.set_profiles(vec![listed("/p/a.icc", "Alpha"), listed("/p/b.icc", "Bravo")], Vec::new());
-        d.set_profiles_saved(vec![("HDMI-A-1".into(), PathBuf::from("/elsewhere/c.icc"))]);
+        d.set_outputs_saved(vec![profile("HDMI-A-1", "/elsewhere/c.icc")]);
         assert_eq!(d.profile_rows(), (vec!["None".into(), "Alpha".into(), "Bravo".into()], 0));
         assert_eq!(d.changes(), None);
         d.pick_monitor(1);
@@ -1223,8 +1222,9 @@ mod tests {
             [("HDMI-A-1".to_string(), None), ("DP-1".to_string(), Some(PathBuf::from("/p/b.icc")))]
         );
         assert!(ch.set.is_empty() && ch.vrr.is_empty());
-        for (name, p) in ch.profiles {
-            d.written(&name, OutputKeys { icc_profile: Some(p), ..Default::default() });
+        d.set_outputs_saved(vec![profile("DP-1", "/p/b.icc")]);
+        for (name, _) in ch.profiles {
+            d.profile_written(&name);
         }
         assert!(!d.dirty());
         assert_eq!(d.profile_of("DP-1"), Some(&PathBuf::from("/p/b.icc")));
@@ -1241,7 +1241,7 @@ mod tests {
     fn a_saved_profile_whose_file_is_gone_reads_missing_and_none_clears_it() {
         let mut d = Display::with_heads(vec![test_head("DP-1")]);
         let gone = PathBuf::from("/p/old.icc");
-        d.set_profiles_saved(vec![("DP-1".into(), gone.clone())]);
+        d.set_outputs_saved(vec![profile("DP-1", "/p/old.icc")]);
         d.set_profiles(vec![listed("/p/a.icc", "Alpha")], vec![gone]);
         assert_eq!(
             d.profile_rows(),

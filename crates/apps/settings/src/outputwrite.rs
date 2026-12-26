@@ -1,14 +1,17 @@
 //! Writes `[[outputs]]` entries of `config.toml`; `toml_edit` leaves the rest of the file as it
 //! was.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use repriseapp::heads::{Head, Transform};
-use repriseconf::config::{Config, OutputConfig, VrrPolicy};
-use repriseconf::displays::{Layouts, Monitor, is_built_in, monitor_ids, outputs_fingerprint};
+use repriseconf::config::{Config, OutputConfig, VrrPolicy, primary_output};
+use repriseconf::displays::{
+    Layouts, Monitor, Plug, is_built_in, monitor_ids, outputs_fingerprint,
+};
 use repriseconf::hz_string;
-use repriseconf::outputs::{OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut};
+use repriseconf::outputs::{
+    OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut, keys as entry_keys, monitor_key,
+};
 use repriseconf::projection::Home;
 use repriseconf::startmenu::remove_entries;
 
@@ -43,6 +46,7 @@ pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
         .filter_map(|t| {
             let o = OutputWallpaper {
                 name: t.get("name")?.as_str()?.to_string(),
+                monitor: entry_keys(t).1.map(str::to_string),
                 wallpaper: text(t, "wallpaper"),
                 position: text(t, "wallpaper_position"),
             };
@@ -51,7 +55,7 @@ pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
         .collect()
 }
 
-/// The desktop takes an output's picture from the first entry of its name that sets one.
+/// The desktop takes an output's picture from the entries that set one.
 fn sets_wallpaper(t: &dyn TableLike) -> bool {
     ["wallpaper", "wallpaper_position"]
         .iter()
@@ -59,22 +63,23 @@ fn sets_wallpaper(t: &dyn TableLike) -> bool {
 }
 
 /// Writes the keys that moved from `base` to `want` into the entry the desktop reads them from. An
-/// entry left holding only its name goes. `doc` is unchanged on Err.
+/// entry left holding only its name and monitor goes. `doc` is unchanged on Err.
 pub fn write_wallpapers(
     doc: &mut DocumentMut,
     want: &[OutputWallpaper],
     base: &[OutputWallpaper],
 ) -> Result<(), String> {
-    let of = |list: &[OutputWallpaper], name: &str| {
-        (list.iter().find(|o| o.name == name))
-            .cloned()
-            .unwrap_or_else(|| OutputWallpaper { name: name.to_string(), ..Default::default() })
+    let of = |list: &[OutputWallpaper], o: &OutputWallpaper| {
+        (list.iter().find(|l| l.same_entry(o))).cloned().unwrap_or_else(|| OutputWallpaper {
+            name: o.name.clone(),
+            monitor: o.monitor.clone(),
+            ..Default::default()
+        })
     };
-    let mut names: Vec<&str> = want.iter().map(|o| o.name.as_str()).collect();
-    names.extend(base.iter().map(|o| o.name.as_str()));
-    names.dedup();
+    let mut all: Vec<&OutputWallpaper> = want.iter().chain(base).collect();
+    all.dedup_by(|a, b| a.same_entry(b));
     let moved: Vec<(OutputWallpaper, OutputWallpaper)> =
-        (names.iter()).map(|n| (of(want, n), of(base, n))).filter(|(w, b)| w != b).collect();
+        (all.iter()).map(|o| (of(want, o), of(base, o))).filter(|(w, b)| w != b).collect();
     if moved.is_empty() {
         return Ok(());
     }
@@ -84,27 +89,21 @@ pub fn write_wallpapers(
             ("wallpaper", &w.wallpaper, &b.wallpaper),
             ("wallpaper_position", &w.position, &b.position),
         ];
-        let listed =
-            (entries(doc).iter()).any(|t| t.get("name").and_then(Item::as_str) == Some(&w.name));
-        if !listed && keys.iter().all(|(_, v, _)| v.is_empty()) {
-            continue;
-        }
-        let named = |t: &dyn TableLike| t.get("name").and_then(Item::as_str) == Some(&w.name);
-        let shown = (entries(doc).iter()).position(|t| named(*t) && sets_wallpaper(*t));
-        let at = shown.unwrap_or_else(|| {
-            entry_mut(doc, &w.name);
-            (entries(doc).iter())
-                .position(|t| named(*t))
-                .expect("entry_mut found or added the entry")
-        });
+        let own = (w.name.as_str(), w.monitor.as_deref());
+        let shown = (entries(doc).iter()).position(|t| entry_keys(*t) == own && sets_wallpaper(*t));
         let moved = || keys.iter().filter(|(_, v, was)| v != was);
         let gone: Vec<&str> = moved().filter(|(_, v, _)| v.is_empty()).map(|k| k.0).collect();
-        if gone.len() == moved().count() && bare(entries(doc)[at], &gone) {
-            let mut places = 0..;
-            remove_entries(doc, &OUTPUTS, |_| places.next() == Some(at));
-            continue;
-        }
-        let table = entries_mut(doc).swap_remove(at);
+        let only_gone = gone.len() == moved().count();
+        let table = match shown {
+            Some(at) if only_gone && bare(entries(doc)[at], &gone) => {
+                let mut places = 0..;
+                remove_entries(doc, &OUTPUTS, |_| places.next() == Some(at));
+                continue;
+            }
+            Some(at) => entries_mut(doc).swap_remove(at),
+            None if only_gone => continue,
+            None => named_entry(doc, &w.name, w.monitor.as_deref().unwrap_or(&w.name)),
+        };
         for (k, v, _) in moved() {
             match v.is_empty() {
                 true => table.remove(k),
@@ -115,8 +114,21 @@ pub fn write_wallpapers(
     Ok(())
 }
 
-/// Updates the entry called `name`, or adds it at the end. `doc` is unchanged on Err.
-pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Result<(), String> {
+/// The entry that counts for the monitor `id` on `name`, which names that monitor from here on.
+fn named_entry<'a>(doc: &'a mut DocumentMut, name: &str, id: &str) -> &'a mut dyn TableLike {
+    let table = entry_mut(doc, name, id);
+    if let Some(m) = monitor_key(id, name).filter(|_| !table.contains_key("monitor")) {
+        table.insert("monitor", value(m));
+    }
+    table
+}
+
+/// Updates the entry that counts for the monitor, or adds it at the end. `doc` is unchanged on Err.
+pub fn set_output_in(
+    doc: &mut DocumentMut,
+    (id, name): &Plug,
+    keys: &OutputKeys,
+) -> Result<(), String> {
     let profile = match &keys.icc_profile {
         Some(Some(p)) => Some(Some(p.to_str().filter(|_| p.is_absolute()).ok_or_else(|| {
             tr!("outputwrite-not-absolute-path", path = p.display().to_string())
@@ -125,7 +137,7 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
         None => None,
     };
     check_outputs(doc)?;
-    let table = entry_mut(doc, name);
+    let table = named_entry(doc, name, id);
     let mut set = |key: &str, v: Value| drop(table.insert(key, value(v)));
     if let Some(m) = keys.mode {
         set("mode", mode_text(m).into());
@@ -158,50 +170,14 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
     Ok(())
 }
 
-/// A `~/` path is expanded under `home`. Empty for a file that does not parse.
-pub fn read_profiles(text: &str, home: Option<&Path>) -> Vec<(String, PathBuf)> {
-    let Ok(doc) = text.parse::<DocumentMut>() else {
-        return Vec::new();
-    };
-    entries(&doc)
-        .into_iter()
-        .filter_map(|t| {
-            let name = t.get("name")?.as_str()?;
-            let p = t.get("icc_profile")?.as_str().filter(|p| !p.is_empty())?;
-            let path = match (p.strip_prefix("~/"), home) {
-                (Some(rest), Some(home)) => home.join(rest),
-                _ => PathBuf::from(p),
-            };
-            Some((name.to_string(), path))
-        })
-        .collect()
+pub fn plugs(heads: &[Head]) -> Vec<Plug> {
+    ids(heads).into_iter().zip(heads.iter().map(|h| h.name.clone())).collect()
 }
 
-fn vrr_policy(item: Option<&Item>) -> Option<VrrPolicy> {
-    let v = item?.as_value()?;
-    v.as_bool().map(VrrPolicy::of).or_else(|| VrrPolicy::word(v.as_str()?))
-}
-
-/// Each output's `adaptive_sync`; none for a file that does not parse.
-pub fn read_vrr(text: &str) -> HashMap<String, VrrPolicy> {
-    let Ok(doc) = text.parse::<DocumentMut>() else {
-        return HashMap::new();
-    };
-    (entries(&doc).into_iter())
-        .filter_map(|t| {
-            let name = t.get("name")?.as_str()?;
-            Some((name.to_string(), vrr_policy(t.get("adaptive_sync"))?))
-        })
-        .collect()
-}
-
-/// The first when several are; None for a file that does not parse.
-pub fn read_primary(text: &str) -> Option<String> {
-    let doc: DocumentMut = text.parse().ok()?;
-    entries(&doc)
-        .into_iter()
-        .find(|t| t.get("primary").and_then(Item::as_bool) == Some(true))
-        .and_then(|t| t.get("name")?.as_str().map(str::to_string))
+/// One that is gone from `heads` is named by its connector alone.
+pub fn plug(heads: &[Head], name: &str) -> Plug {
+    (plugs(heads).into_iter().find(|(_, c)| c == name))
+        .unwrap_or_else(|| (name.to_string(), name.to_string()))
 }
 
 /// By which the compositor tells the monitors of `heads` apart, in their order.
@@ -212,7 +188,7 @@ pub fn ids<'a>(heads: impl IntoIterator<Item = &'a Head>) -> Vec<String> {
     monitor_ids(&monitors)
 }
 
-fn outputs_in(config: &str) -> Vec<OutputConfig> {
+pub fn outputs_in(config: &str) -> Vec<OutputConfig> {
     Config::parse_lenient(config).map(|(c, _)| c.outputs).unwrap_or_default()
 }
 
@@ -230,14 +206,14 @@ pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Ho
 
 /// The one the saved layout for the `connected` monitors marks, else the one `config` marks.
 pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Option<String> {
-    let ids = ids(connected);
+    let (ids, outputs) = (ids(connected), outputs_in(config));
     let saved = Layouts::parse(layouts);
-    let marked = (saved.find(&ids, &outputs_fingerprint(&outputs_in(config))))
+    let marked = (saved.find(&ids, &outputs_fingerprint(&outputs)))
         .and_then(|l| l.monitors.iter().find(|(_, m)| m.primary))
         .and_then(|(id, _)| ids.iter().position(|i| i == id));
     match marked {
         Some(i) => Some(connected[i].name.clone()),
-        None => read_primary(config),
+        None => primary_output(&outputs, &plugs(connected)).map(str::to_string),
     }
 }
 
@@ -248,25 +224,31 @@ pub fn layouts_behind(layouts: &str, config: &str) -> bool {
     !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs_in(config))
 }
 
-pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, String> {
-    repriseconf::change(text, |doc| set_output_in(doc, name, keys))
+pub fn set_output(text: &str, plug: &Plug, keys: &OutputKeys) -> Result<String, String> {
+    repriseconf::change(text, |doc| set_output_in(doc, plug, keys))
 }
 
-/// All in one write, or none of them. Err is the error box's text.
-pub fn save(path: &Path, outputs: &[(String, OutputKeys)]) -> Result<(), String> {
+/// All in one write, or none of them. Returns the file's text; Err is the error box's.
+pub fn save(path: &Path, outputs: &[(Plug, OutputKeys)]) -> Result<String, String> {
     let set = |text: &str| {
         let mut outputs = outputs.iter();
-        outputs.try_fold(text.to_string(), |text, (name, keys)| set_output(&text, name, keys))
+        outputs.try_fold(text.to_string(), |text, (plug, keys)| set_output(&text, plug, keys))
     };
-    repriseconf::edit_config(path, set).map(drop)
+    repriseconf::edit_config(path, set)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backgroundpage::{OwnKey, set_for_monitor};
 
     fn keys() -> OutputKeys {
         OutputKeys::default()
+    }
+
+    /// On a monitor that says nothing of itself.
+    fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, String> {
+        super::set_output(text, &plug(&[], name), keys)
     }
 
     #[test]
@@ -353,10 +335,8 @@ mod tests {
         }
         assert!(text.contains("name = \"DP-1\"\nadaptive_sync = \"fullscreen\"\n"), "{text}");
         assert!(text.contains("name = \"DP-2\"\nadaptive_sync = false\n"), "{text}");
-        let saved = [("DP-1", VrrPolicy::Fullscreen), ("DP-2", VrrPolicy::Off)];
-        assert_eq!(read_vrr(&text), saved.map(|(name, p)| (name.to_string(), p)).into());
-        let c = repriseconf::config::Config::parse(&text).unwrap();
-        assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Fullscreen);
+        let read: Vec<_> = outputs_in(&text).iter().map(|o| o.adaptive_sync).collect();
+        assert_eq!(read, [Some(VrrPolicy::Fullscreen), Some(VrrPolicy::Off)]);
     }
 
     #[test]
@@ -406,7 +386,7 @@ mod tests {
     fn an_error_leaves_the_doc_as_it_was() {
         let text = "# top\noutputs = [1]\n# end\n";
         let mut doc: DocumentMut = text.parse().unwrap();
-        assert!(set_output_in(&mut doc, "DP-1", &keys()).is_err());
+        assert!(set_output_in(&mut doc, &plug(&[], "DP-1"), &keys()).is_err());
         assert_eq!(doc.to_string(), text);
     }
 
@@ -432,12 +412,10 @@ mod tests {
         let path = dir.join("config.toml");
         std::fs::write(&path, "# mine\n").unwrap();
         let keys = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
-        let vrr = [("DP-1".to_string(), keys)];
-        assert_eq!(save(&path, &vrr), Ok(()));
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "# mine\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = true\n"
-        );
+        let vrr = [(plug(&[], "DP-1"), keys)];
+        let text = "# mine\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = true\n";
+        assert_eq!(save(&path, &vrr).as_deref(), Ok(text));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         std::fs::write(&path, "[[[").unwrap();
         let refused = save(&path, &vrr).unwrap_err();
         assert!(refused.starts_with("config.toml has a mistake in line 1: "), "{refused}");
@@ -464,14 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_entry_marked_primary_is_read() {
-        let text = "[[outputs]]\nname = \"DP-1\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nprimary = true\n\n[[outputs]]\nname = \"DP-2\"\nprimary = true\n";
-        assert_eq!(read_primary(text).as_deref(), Some("HDMI-A-1"));
-        assert_eq!(read_primary("[[["), None);
-        assert_eq!(read_primary(""), None);
-    }
-
-    #[test]
     fn a_profile_is_written_read_back_and_removed() {
         let set = |text: &str, p: Option<&str>| {
             let keys = OutputKeys { icc_profile: Some(p.map(PathBuf::from)), ..keys() };
@@ -480,16 +450,57 @@ mod tests {
         let text = set("[[outputs]]\nname = \"DP-1\"\nscale = 2\n", Some("/a b/x.icc"));
         assert!(text.contains("icc_profile = \"/a b/x.icc\"\n"), "{text}");
         assert!(text.contains("scale = 2\n"), "the rest stays: {text}");
-        assert_eq!(read_profiles(&text, None), [("DP-1".to_string(), PathBuf::from("/a b/x.icc"))]);
+        let icc = |text: &str| outputs_in(text)[0].icc_profile.clone();
+        assert_eq!(icc(&text), Some(PathBuf::from("/a b/x.icc")));
         let gone = set(&text, None);
         assert!(!gone.contains("icc_profile"), "{gone}");
-        assert!(read_profiles(&gone, None).is_empty());
+        assert_eq!(icc(&gone), None);
         let keys = OutputKeys { icc_profile: Some(Some(PathBuf::from("x.icc"))), ..keys() };
         assert!(set_output("", "DP-1", &keys).is_err(), "a relative path");
-        let home = "[[outputs]]\nname = \"DP-1\"\nicc_profile = \"~/icc/x.icc\"\n";
-        assert_eq!(
-            read_profiles(home, Some(Path::new("/home/u"))),
-            [("DP-1".to_string(), PathBuf::from("/home/u/icc/x.icc"))]
-        );
+    }
+
+    #[test]
+    fn a_change_goes_to_the_connected_monitors_entry_and_names_it() {
+        let write = |text: &str, id: &str| {
+            let at = OutputKeys { scale: Some(2.0), ..keys() };
+            super::set_output(text, &(id.into(), "DP-1".into()), &at).unwrap()
+        };
+        let plain =
+            "[[outputs]]\n# the desk\nname = \"DP-1\" # left\nwallpaper = \"/a.png\"\nshade = 3\n";
+        let dell = format!("{plain}monitor = \"Dell||1\"\nscale = 2\n");
+        assert_eq!(write(plain, "Dell||1"), dell);
+        assert_eq!(write(plain, "Dell||1|DP-1"), dell, "beside another without a serial number");
+        assert_eq!(write(plain, "DP-1"), format!("{plain}scale = 2\n"), "nothing to name");
+        let lg = "\n[[outputs]]\nname = \"DP-1\"\nmonitor = \"LG||\"\nscale = 2\n";
+        assert_eq!(write(&dell, "LG||"), format!("{dell}{lg}"));
+        let both = format!("{plain}{lg}");
+        assert_eq!(write(&both, "LG||"), both, "the one without stays");
+    }
+
+    #[test]
+    fn a_picture_of_a_monitor_goes_into_its_own_entry_alone() {
+        let text = "[[outputs]]\nname = \"DP-1\"\nmonitor = \"Dell||\"\nwallpaper = \"/dell.png\"\n\n\
+                    [[outputs]]\nname = \"DP-1\"\nscale = 2\n";
+        let base = read_wallpapers(&text.parse().unwrap());
+        let lg = OutputWallpaper {
+            name: "DP-1".into(),
+            monitor: Some("LG||".into()),
+            wallpaper: "/lg.png".into(),
+            ..Default::default()
+        };
+        let want = [&base[..], std::slice::from_ref(&lg)].concat();
+        let out = repriseconf::change(text, |doc| write_wallpapers(doc, &want, &base)).unwrap();
+        assert_eq!(out, format!("{text}monitor = \"LG||\"\nwallpaper = \"/lg.png\"\n"));
+        assert_eq!(read_wallpapers(&out.parse().unwrap()), want);
+        let gone = repriseconf::change(&out, |doc| write_wallpapers(doc, &[lg], &want)).unwrap();
+        assert!(gone.contains("/lg.png") && !gone.contains("Dell"), "{gone}");
+        let old = "[[outputs]]\nname = \"DP-1\"\nscale = 2\nwallpaper = \"/a.png\"\n\
+                   wallpaper_position = \"fit\"\n";
+        let base = crate::model::load(old);
+        let mut want = base.clone();
+        let plug = ("LG||".into(), "DP-1".into());
+        set_for_monitor(&mut want, &plug, OwnKey::Wallpaper, "/lg.png".into());
+        let out = crate::model::save(old, &want, &base).unwrap();
+        assert_eq!(out, format!("{}monitor = \"LG||\"\n", old.replace("/a.png", "/lg.png")));
     }
 }

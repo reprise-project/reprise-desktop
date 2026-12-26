@@ -354,15 +354,18 @@ suspend_after = 1200
 #                            # monitors, which wins when that set connects again; an edit here while Reprise is not
 #                            # running wins over the saved layouts
 # name = "DP-1"              # the connector
+# monitor = "Dell Inc.|DELL U2720Q|8XK1234" # make|model|serial number, as Settings writes it: the block counts for this
+#                            # monitor alone and wins over one without the key. A serial number that the monitor does
+#                            # not send is left empty. Left out, the block counts for any monitor on the connector
 # position = [1920, 0]       # top-left in the layout, in logical pixels; left out, right of the rightmost placed one.
 #                            # With one below 0 all are shown further right or down, the leftmost and topmost at 0
 # primary = true             # desktop icons, notification balloons and the media keys' panel go here; the first
 #                            # output when none is marked
-# scale = 1.5                # 1 to 4 in steps of 0.25; with no mode beside it, 1 when under 800x600 would remain. Left
-#                            # out: 2 at about 190 dots per inch or more when 1280x720 remains, else 1; in an entry
-#                            # with a mode, a position or a transform, always 1
+# scale = 1.5                # 1 to 4 in steps of 0.25; with no mode or monitor beside it, 1 when under 800x600 would
+#                            # remain. Left out: 2 at about 190 dots per inch or more when 1280x720 remains, else 1;
+#                            # in an entry with a mode, a position or a transform, always 1
 # mode = "2560x1440@59.95"   # WIDTHxHEIGHT[@HZ]; the preferred mode when left out. A monitor that does not offer it
-#                            # starts in its preferred mode at scale 1
+#                            # starts in its preferred mode, at scale 1 unless the block names it as its monitor
 # transform = "90"           # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270; left out, a panel
 #                            # that is mounted turned stands upright, and nothing else is turned
 # adaptive_sync = "fullscreen" # variable refresh rate: true, false (the default) or "fullscreen", only while the

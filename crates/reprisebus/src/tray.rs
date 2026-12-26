@@ -242,8 +242,8 @@ pub fn set_primary(output: &str) -> zbus::Result<bool> {
     call("SetPrimary", &(output,))?.body().deserialize()
 }
 
-/// The connector name of each connected screen, and the virtual desktop shown, from 0.
-pub fn desktop_shown() -> zbus::Result<(Vec<String>, u32)> {
+/// Each connected screen's monitor id and connector, and the virtual desktop shown, from 0.
+pub fn desktop_shown() -> zbus::Result<(Vec<(String, String)>, u32)> {
     call("DesktopShown", &())?.body().deserialize()
 }
 

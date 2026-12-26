@@ -2,6 +2,7 @@
 //! comments, key order and untouched tables survive. The defaults are
 //! [`repriseconf::config::Config`]'s, the ones the compositor runs with.
 
+use repriseconf::startmenu::one_side;
 use reprisekit::glass;
 use reprisekit::interface::Interface;
 
@@ -29,8 +30,31 @@ pub use shortcuts::{
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputWallpaper {
     pub name: String,
+    pub monitor: Option<String>,
     pub wallpaper: String,
     pub position: String,
+}
+
+impl OutputWallpaper {
+    pub fn same_entry(&self, other: &OutputWallpaper) -> bool {
+        (&self.name, &self.monitor) == (&other.name, &other.monitor)
+    }
+
+    /// Settings names the monitor in an entry that did not: past the first `pass` that one is the
+    /// same.
+    fn became(pass: usize, old: &OutputWallpaper, new: &OutputWallpaper) -> bool {
+        old.same_entry(new) || pass > 0 && old.name == new.name && old.monitor.is_none()
+    }
+
+    /// What the page moved, in the entry as the file names it now, or as the page does.
+    fn met([base, mine, theirs]: [&OutputWallpaper; 3]) -> Option<OutputWallpaper> {
+        Some(OutputWallpaper {
+            name: theirs.name.clone(),
+            monitor: theirs.monitor.clone().or_else(|| mine.monitor.clone()),
+            wallpaper: one_side([&base.wallpaper, &mine.wallpaper, &theirs.wallpaper])?,
+            position: one_side([&base.position, &mine.position, &theirs.position])?,
+        })
+    }
 }
 
 impl Default for Settings {

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{compositor::State, config::OutputMode, output::ModeInfo};
+use crate::{compositor::State, config::OutputMode, output::ModeInfo, outputlayouts::entry_of};
 
 use super::outputs::mode_infos;
 use super::render::send_job;
@@ -98,7 +98,7 @@ pub(super) fn check_links(state: &mut State, links: &HashMap<Head, Props>) {
                 log::warn!("{}: link-status BAD; retraining", s.output.name());
                 s.hw.retrain = true;
                 let fresh = d.scanner.connectors().get(&s.connector.handle());
-                let want = state.config.mode_for_output_name(&s.output.name());
+                let want = entry_of(&state.config.outputs, &s.output).and_then(|o| o.mode);
                 let mode = fresh.zip(s.output.current_mode()).and_then(|(info, m)| {
                     let current = ModeInfo {
                         width: m.size.w,

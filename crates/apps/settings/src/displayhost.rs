@@ -380,7 +380,9 @@ impl SettingsApp {
         let mut saves = Vec::new();
         for e in effects {
             match e {
-                Effect::Save(name, keys) => saves.push((name, keys)),
+                Effect::Save(name, keys) => {
+                    saves.push((outputwrite::plug(self.display.model.connected(), &name), keys));
+                }
                 Effect::SavePrimary(name) => self.start_primary(name),
                 Effect::Fail(why) => {
                     self.fail(&why);
@@ -393,9 +395,10 @@ impl SettingsApp {
         let mut saved = false;
         if !saves.is_empty() {
             match outputwrite::save(&self.path, &saves) {
-                Ok(()) => {
-                    for (name, keys) in saves {
-                        self.display.model.written(&name, keys);
+                Ok(text) => {
+                    self.display.model.set_outputs_saved(outputwrite::outputs_in(&text));
+                    for ((_, name), _) in saves.iter().filter(|(_, k)| k.icc_profile.is_some()) {
+                        self.display.model.profile_written(name);
                     }
                     saved = true;
                 }

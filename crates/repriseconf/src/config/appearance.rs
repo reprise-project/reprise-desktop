@@ -290,10 +290,12 @@ pub struct WallpaperConfig {
 /// The `[[outputs]] wallpaper` of an output that shows no picture, whatever the others show.
 pub const PLAIN_WALLPAPER: &str = "none";
 
-/// One output's own wallpaper keys from its `[[outputs]]` entry, matched by connector name.
+/// One output's own wallpaper keys from its `[[outputs]]` entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputWallpaper {
     pub name: String,
+    /// As [`super::OutputConfig::monitor`].
+    pub monitor: Option<String>,
     /// Shown on every desktop in place of `image`, a desktop's own picture and the slideshow.
     pub image: Option<PathBuf>,
     /// [`PLAIN_WALLPAPER`]: the desktop color alone in their place; `image` is None.
@@ -310,16 +312,9 @@ impl WallpaperConfig {
         self.desktop(n).or(self.image.as_deref())
     }
 
-    pub fn output_image(&self, name: &str) -> Option<&std::path::Path> {
-        self.output(name)?.image.as_deref()
-    }
-
-    /// The outputs that do not follow the shared picture: each by name with its own, None for the
-    /// desktop colour alone ([`PLAIN_WALLPAPER`]).
-    pub fn own_pictures(&self) -> impl Iterator<Item = (&str, Option<&std::path::Path>)> {
-        (self.outputs.iter())
-            .filter(|o| o.plain || o.image.is_some())
-            .map(|o| (o.name.as_str(), o.image.as_deref()))
+    /// The outputs that do not follow the shared picture.
+    pub fn own_pictures(&self) -> impl Iterator<Item = &OutputWallpaper> {
+        self.outputs.iter().filter(|o| o.plain || o.image.is_some())
     }
 
     /// Every picture file named here, built-ins left out.
@@ -332,13 +327,22 @@ impl WallpaperConfig {
             .collect()
     }
 
-    pub fn position_for(&self, name: &str) -> reprisekit::wallpaper::Position {
-        self.output(name).and_then(|o| o.position).unwrap_or(self.position)
+    /// On the monitor `id` on `connector`.
+    pub fn position_for(&self, connector: &str, id: &str) -> reprisekit::wallpaper::Position {
+        let own = wallpaper_entry(&self.outputs, connector, id).and_then(|o| o.position);
+        own.unwrap_or(self.position)
     }
+}
 
-    fn output(&self, name: &str) -> Option<&OutputWallpaper> {
-        self.outputs.iter().find(|o| o.name == name)
-    }
+/// The one of `outputs` that counts for the monitor `id` on `connector`
+/// ([`crate::outputs::entry_for`]).
+pub fn wallpaper_entry<'a>(
+    outputs: &'a [OutputWallpaper],
+    connector: &str,
+    id: &str,
+) -> Option<&'a OutputWallpaper> {
+    let keys = outputs.iter().map(|o| (o.name.as_str(), o.monitor.as_deref()));
+    crate::outputs::entry_for(keys, connector, id).map(|i| &outputs[i])
 }
 
 impl Default for WallpaperConfig {

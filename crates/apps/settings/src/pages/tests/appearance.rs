@@ -798,7 +798,7 @@ fn two_monitors(model: &str) -> Vec<backgroundpage::Monitor> {
         .into_iter()
         .enumerate()
         .map(|(i, name)| backgroundpage::Monitor {
-            name: name.into(),
+            plug: (name.into(), name.into()),
             label: match model {
                 "" => format!("{}. {name}", i + 1),
                 m => format!("{}. {m} ({name})", i + 1),
