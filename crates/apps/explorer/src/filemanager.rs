@@ -22,6 +22,7 @@ pub(crate) fn serve() -> i32 {
             return 1;
         }
     };
+    reprisebus::appearance::watch(|_| ());
     loop {
         match requests.recv() {
             Ok(Some(r)) => start(&r),

@@ -337,7 +337,7 @@ impl SessionEnv {
             ("XDG_CURRENT_DESKTOP", self.desktop.clone()),
             // pam_systemd sets "tty" for a TTY start.
             ("XDG_SESSION_TYPE", "wayland".into()),
-            (repriseconf::look::ENV, self.look.clone()),
+            (reprisebus::appearance::ENV, self.look.clone()),
             ("XCURSOR_THEME", self.cursor.0.clone()),
             ("XCURSOR_SIZE", self.cursor.1.to_string()),
             (reprisefs::sysinfo::RENDERER_ENV, self.renderer.into()),
@@ -2675,7 +2675,7 @@ mod tests {
             "WAYLAND_DISPLAY",
             "XDG_CURRENT_DESKTOP",
             "XDG_SESSION_TYPE",
-            repriseconf::look::ENV,
+            reprisebus::appearance::ENV,
             "XCURSOR_THEME",
             "XCURSOR_SIZE",
             reprisefs::sysinfo::RENDERER_ENV,
@@ -3163,7 +3163,7 @@ mod tests {
         let unset = [
             "WAYLAND_DISPLAY",
             "XDG_CURRENT_DESKTOP",
-            repriseconf::look::ENV,
+            reprisebus::appearance::ENV,
             reprisefs::sysinfo::RENDERER_ENV,
             reprisefs::sysinfo::GL_RENDERER_ENV,
             reprisefs::sysinfo::VERSION_ENV,
@@ -3751,9 +3751,11 @@ mod tests {
         assert!(!e.set_look(look.clone(), cursor.clone()));
         assert!(e.set_look("{}".into(), cursor), "a new look");
         assert!(e.set_look("{}".into(), ("Adwaita".into(), 32)), "a new pointer");
-        for pair in
-            [(repriseconf::look::ENV, "{}"), ("XCURSOR_THEME", "Adwaita"), ("XCURSOR_SIZE", "32")]
-        {
+        for pair in [
+            (reprisebus::appearance::ENV, "{}"),
+            ("XCURSOR_THEME", "Adwaita"),
+            ("XCURSOR_SIZE", "32"),
+        ] {
             assert!(e.pairs().contains(&(pair.0, pair.1.into())), "{pair:?}");
         }
     }
@@ -3834,7 +3836,7 @@ mod tests {
         assert_eq!(env_of(&c, "XDG_CURRENT_DESKTOP"), Some(Some("reprise".into())));
         assert_eq!(env_of(&c, "XDG_SESSION_TYPE"), Some(Some("wayland".into())));
         assert_eq!(env_of(&c, "XDG_SEAT"), Some(Some("seat0".into())));
-        assert_eq!(env_of(&c, repriseconf::look::ENV), Some(Some("{ glass = {} }".into())));
+        assert_eq!(env_of(&c, reprisebus::appearance::ENV), Some(Some("{ glass = {} }".into())));
         assert_eq!(
             env_of(&c, reprisefs::configfile::ENV),
             Some(Some("/srv/test/config.toml".into())),
@@ -4187,6 +4189,17 @@ mod tests {
         }
     }
 
+    /// Counts who asks it for the look.
+    struct FakeSettings(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
+    impl FakeSettings {
+        async fn read_one(&self, _namespace: String, _key: String) -> zbus::OwnedVariant {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            zbus::Variant::from("{}").try_into().unwrap()
+        }
+    }
+
     #[test]
     fn a_program_the_session_starts_runs_only_once_it_is_in_its_scope() {
         // Run alone: the session bus and the user manager are the process's.
@@ -4206,8 +4219,13 @@ mod tests {
         }
         let dir = crate::harness::scratch();
         let (scope, seen) = (dir.join("scope"), dir.join("seen"));
+        let asked = std::sync::Arc::<std::sync::atomic::AtomicUsize>::default();
         let _manager = zbus::block_on(async {
             let conn = reprisebus::testbus::connect(&bus.1).await;
+            let settings = FakeSettings(asked.clone());
+            let path = reprisebus::appearance::SETTINGS_PATH;
+            reprisebus::testbus::serve(&conn, path, settings).await;
+            conn.request_name(reprisebus::appearance::SETTINGS_NAME).await.unwrap();
             let manager = FakeManager(scope.clone());
             reprisebus::testbus::serve(&conn, "/org/freedesktop/systemd1", manager).await;
             conn.request_name("org.freedesktop.systemd1").await.unwrap();
@@ -4218,6 +4236,7 @@ mod tests {
         reprisebus::testbus::until("the program ran", || seen.exists());
         let unit = std::fs::read_to_string(&seen).unwrap();
         assert!(reprisefs::scope::is_app_scope(&unit, &app), "{unit}");
+        assert_eq!(asked.load(Ordering::Relaxed), 0, "it hands on its own look, with no call");
     }
 
     #[test]

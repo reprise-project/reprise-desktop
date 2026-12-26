@@ -2208,6 +2208,7 @@ fn main() {
     };
     reprisebus::journal::started("reprise-portal", option_env!("REPRISE_BUILD"));
     log::info!("serving {BUS_NAME}");
+    reprisebus::appearance::watch(|_| ());
     let link = inputlink::Link::start().unwrap_or_else(|e| {
         log::error!(
             "input link: {e}; the compositor offers it only to a portal in /usr/bin or /usr/local/bin"

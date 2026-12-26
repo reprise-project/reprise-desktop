@@ -256,6 +256,7 @@ impl Follower {
 
 /// Returns once its last balloon is gone, or at once beside another follower.
 pub fn follow() {
+    reprisebus::appearance::watch(|_| ());
     let done = reprisebus::session().and_then(|c| reprisebus::wait(following(&c, LINGER, open)));
     if let Err(e) = done {
         log::warn!("the notices of failed runs: {e}");

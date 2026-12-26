@@ -14,12 +14,10 @@ workspace = true
 reprisexdg = { path = "../reprisexdg" }
 log.workspace = true
 reprisefs = { path = "../reprisefs" }
+reprisebus = { path = "../reprisebus" }
 repriseapp-pins = { path = "../repriseapp-pins" }
 reprisekit = { path = "../reprisekit" }
 repriselogin = { path = "../repriselogin" }
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 toml_edit.workspace = true
-
-[dev-dependencies]
-reprisebus = { path = "../reprisebus" }

@@ -3,9 +3,8 @@
 //! it too, so it holds nothing else of the file.
 
 use crate::config::{AccessibilityConfig, Config};
+use reprisebus::appearance::ENV;
 use toml::{Table, Value};
-
-pub const ENV: &str = "REPRISE_LOOK";
 
 /// These go whole, but for [`LEFT_OUT`].
 const TABLES: [&str; 6] = ["appearance", "glass", "fonts", "colors", "metrics", "icons"];

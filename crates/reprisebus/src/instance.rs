@@ -57,8 +57,8 @@ impl Handoff {
         data
     }
 
-    /// Puts this start in the environment of child `c`. An X11 program gives `DESKTOP_STARTUP_ID`
-    /// back on its window. Unset ones are removed so ours never leak.
+    /// For child `c`: this start, never our own, and the look the bus told last. An X11 program
+    /// gives `DESKTOP_STARTUP_ID` back on its window.
     pub fn apply(&self, c: &mut std::process::Command) {
         for var in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
             match &self.token {
@@ -70,6 +70,7 @@ impl Handoff {
             true => c.env(KEYBOARD_LAUNCH_ENV, "1"),
             false => c.env_remove(KEYBOARD_LAUNCH_ENV),
         };
+        crate::appearance::hand_on(c);
     }
 
     pub fn from_platform_data(data: &HashMap<String, OwnedVariant>) -> Handoff {
