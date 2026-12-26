@@ -1,4 +1,5 @@
 use super::*;
+use crate::startmenu;
 use reprisekit::controls::form;
 
 #[test]
@@ -187,7 +188,6 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
 
 #[test]
 fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
-    use crate::startmenu;
     let path = tmp("startmenu-changes").join("config.toml");
     std::fs::write(&path, "").unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -229,8 +229,21 @@ fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
 }
 
 #[test]
+fn a_row_moved_here_and_renamed_in_the_file_shows_the_files_menu_and_a_box() {
+    let path = tmp("startmenu-met").join("config.toml");
+    let file = "[[startmenu]]\nlabel = \"F\"\nitems = [{ label = \"x\", command = \"x\" }]\n";
+    std::fs::write(&path, file).unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let row = startmenu::take(&mut a.want.startmenu, &[0, 0]).unwrap();
+    startmenu::put(&mut a.want.startmenu, &[0], row).unwrap();
+    std::fs::write(&path, file.replace("\"x\",", "\"y\",")).unwrap();
+    assert!(a.config_changed());
+    assert_eq!(a.want, a.loaded, "nothing is left to apply");
+    assert!(a.error.shown().is_some());
+}
+
+#[test]
 fn apply_writes_back_the_menu_changes_it_cannot_show_as_the_file_has_them() {
-    use crate::startmenu;
     let typo = "\
 [[startmenu_changes]]
 label = \"Tools\"   # mine
