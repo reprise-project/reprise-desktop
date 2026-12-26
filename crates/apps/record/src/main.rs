@@ -1,7 +1,7 @@
 //! reprise-record: records a screen, or an area of it, and with `--sound` what plays (with
 //! `--microphone` the default source mixed in), into an MP4 file the compositor made and handed it
-//! open, until SIGINT or SIGTERM or until the screen goes. Its settings are `[recording]`. The
-//! last line on stderr of a recording that failed, ended early or has a note is for the person.
+//! open, until SIGINT or SIGTERM or until the screen goes. Its settings are `[recording]`. Of a
+//! recording that failed, ended early or has a note, stderr has a line for the person ([`REASON`]).
 //!
 //! The file is written as fragments of [`FRAGMENT`] and becomes a plain MP4, its index at the
 //! end, as it closes: one never closed, its recorder killed or its disk full, plays up to its last
@@ -23,7 +23,7 @@ use fallback::{Ask, Backends, Step};
 use ffmpeg::Packet;
 use movie::{CodeError, Coding, Movie};
 use pace::{Pace, Pacer, Want};
-use repriseconf::recording::{AudioCodec, CLOSING, Probed, RateMode, Recording};
+use repriseconf::recording::{AudioCodec, CLOSING, Probed, REASON, RateMode, Recording};
 use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
 use reprisevideo::encode::probe::{self, Backend};
@@ -67,11 +67,11 @@ fn main() -> ExitCode {
         Ok(Outcome::Saved) => ExitCode::SUCCESS,
         Ok(Outcome::EndedEarly(e)) => {
             log::warn!("the recording ended early: {e}");
-            eprintln!("{e}");
+            eprintln!("{REASON}{e}");
             ExitCode::from(ENDED_EARLY)
         }
         Ok(Outcome::SavedWithNote(note)) => {
-            eprintln!("{note}");
+            eprintln!("{REASON}{note}");
             ExitCode::from(SAVED_WITH_NOTE)
         }
         Ok(Outcome::Stopped) => {
@@ -80,7 +80,7 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             log::warn!("recording failed: {e}");
-            eprintln!("{e}");
+            eprintln!("{REASON}{e}");
             ExitCode::FAILURE
         }
     }

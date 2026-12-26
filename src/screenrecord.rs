@@ -19,7 +19,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) use reprisebus::pidfd::signal;
-use repriseconf::recording::CLOSING;
+use repriseconf::recording::{CLOSING, REASON};
 use reprisekit::tr;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::TimeoutAction;
@@ -35,13 +35,9 @@ const FLUSH_EVERY: Duration = Duration::from_secs(10);
 /// before it is killed, and how long another stop does nothing. One that closes its file, works on
 /// it or waits on its storage is waited for, up to [`finish_cap`].
 const STOP_GRACE: Duration = Duration::from_secs(5);
-/// The recorder's exit status when it failed before its file was started; its last stderr line
-/// says why.
-const FAILED: i32 = 1;
-/// The recorder's exit status for a recording that ended by itself; its last stderr line says why.
+/// The recorder's exit status for a recording that ended by itself.
 const ENDED_EARLY: i32 = 3;
-/// The recorder's exit status for a recording saved whole without all of its sound; its last
-/// stderr line is the notice's line.
+/// The recorder's exit status for a recording saved whole without all of its sound.
 const SAVED_WITH_NOTE: i32 = 4;
 /// The recorder's exit status when it was stopped before it wrote anything.
 const STOPPED_UNSTARTED: i32 = 5;
@@ -200,7 +196,8 @@ enum Ended {
         made: Made,
         ok: bool,
         status: Option<i32>,
-        last_line: String,
+        /// The recorder's own words for the person.
+        reason: Option<String>,
         /// Killed while it finished the file.
         killed: bool,
         held: Held,
@@ -447,20 +444,18 @@ impl State {
                     Some(&tr!("recording-cut-short")),
                 );
             }
-            Ended::Exited { made, status: Some(SAVED_WITH_NOTE), last_line, .. } => {
-                log::warn!("screen recording saved without all of its sound: {last_line}");
-                saved_notice(self, &tr!("recording-saved"), &made.path, Some(&last_line));
+            Ended::Exited { made, status: Some(SAVED_WITH_NOTE), reason: Some(note), .. } => {
+                log::warn!("screen recording saved without all of its sound: {note}");
+                saved_notice(self, &tr!("recording-saved"), &made.path, Some(&note));
             }
-            Ended::Exited { made, status, last_line, held: Held::Pictures, .. } => {
-                let why = failed_why(status, last_line);
+            Ended::Exited { made, status, reason, held: Held::Pictures, .. } => {
+                let why = failed_why(status, reason);
                 log::warn!("screen recording ended early: {why}");
                 stopped_early_notice(self, &made.path, &why);
             }
-            Ended::Exited {
-                made, status, last_line, held: Held::Nothing | Held::Header, ..
-            } => {
+            Ended::Exited { made, status, reason, held: Held::Nothing | Held::Header, .. } => {
                 remove_later(self, made);
-                let why = failed_why(status, last_line);
+                let why = failed_why(status, reason);
                 log::warn!("screen recording failed: {why}");
                 crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), &why);
             }
@@ -642,8 +637,8 @@ fn finish_cap(written: u64) -> Duration {
     Duration::from_secs(120 + 60 * (written >> 30))
 }
 
-/// Forward the recorder's stderr to the log until it exits, keeping its last line, its reason
-/// when it fails, and setting `closing` at [`CLOSING`]. Blocking.
+/// Forward the recorder's stderr to the log until it exits, keeping its [`REASON`] and setting
+/// `closing` at [`CLOSING`]. Blocking.
 fn wait(
     mut child: std::process::Child,
     made: Made,
@@ -654,7 +649,7 @@ fn wait(
     let path = made.path.clone();
     let (tell, flushed) = mpsc::channel();
     reprisebus::thread::start("recording-flush", move || tell.send(flush_until(&ended, &path)));
-    let mut last_line = String::new();
+    let mut reason = None;
     if let Some(err) = child.stderr.take() {
         for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
             let line = line.trim();
@@ -662,7 +657,7 @@ fn wait(
                 closing.store(true, Ordering::SeqCst);
             } else if !line.is_empty() {
                 log::info!("{PROGRAM}: {line}");
-                last_line = line.to_string();
+                reason = line.strip_prefix(REASON).map(str::to_string).or(reason);
             }
         }
     }
@@ -672,14 +667,13 @@ fn wait(
     match exited {
         Ok(s) => {
             let away = || reprisefs::places::drive_away(made.path.parent()?);
-            let (status, last_line, held) =
-                settled((s.code(), last_line), flushed, away, made.held());
+            let (status, reason, held) = settled((s.code(), reason), flushed, away, made.held());
             Ended::Exited {
                 held,
                 made,
                 ok: status == Some(0),
                 status,
-                last_line,
+                reason,
                 killed: killed.load(Ordering::SeqCst),
             }
         }
@@ -694,23 +688,23 @@ fn wait(
 /// The status, the reason and what the file holds, from how the recorder and [`flush_until`] ended.
 /// A drive that is `away` holds only what was flushed while it was there.
 fn settled(
-    (status, last_line): (Option<i32>, String),
+    (status, reason): (Option<i32>, Option<String>),
     (kept, flushed): (bool, std::io::Result<()>),
     away: impl FnOnce() -> Option<std::io::Error>,
     held: Held,
-) -> (Option<i32>, String, Held) {
+) -> (Option<i32>, Option<String>, Held) {
     let saved = status == Some(0);
     if saved && flushed.is_ok() {
-        return (status, last_line, held);
+        return (status, reason, held);
     }
     let away = away();
     let held = if away.is_some() && !kept { Held::Nothing } else { held };
     match away.or(flushed.err().filter(|_| saved)) {
         Some(e) => {
             let error = reprisekit::ioerr::why_ended(&e);
-            (Some(ENDED_EARLY), tr!("recording-not-written", error = error), held)
+            (Some(ENDED_EARLY), Some(tr!("recording-not-written", error = error)), held)
         }
-        None => (status, last_line, held),
+        None => (status, reason, held),
     }
 }
 
@@ -728,15 +722,13 @@ fn flush_until(ended: &mpsc::Receiver<()>, path: &Path) -> (bool, std::io::Resul
     }
 }
 
-/// Why a recorder that ended with `status` (None: killed) and `last_line` on stderr failed. Only
-/// one that exited [`FAILED`] or [`ENDED_EARLY`] wrote its reason; else the line is of its log.
-fn failed_why(status: Option<i32>, last_line: String) -> String {
-    match status {
-        Some(FAILED | ENDED_EARLY) if !last_line.is_empty() => last_line,
+/// `reason`, or what `status` (None: killed) tells of a recorder that gave none.
+fn failed_why(status: Option<i32>, reason: Option<String>) -> String {
+    reason.unwrap_or_else(|| match status {
         Some(LIBRARY_MISSING) => tr!("recording-library-missing"),
         Some(code) => tr!("recording-status", code = code.to_string()),
         None => tr!("recording-killed"),
-    }
+    })
 }
 
 /// Remove a recording's file with no picture in it on a file job.
@@ -913,19 +905,6 @@ mod tests {
         assert!(!listed("Off.mp4"), "nothing recorded while recent files are off");
     }
 
-    #[test]
-    fn a_recorder_whose_library_did_not_load_says_so_in_place_of_the_loader_line() {
-        let loader = "reprise-record: error while loading shared libraries: libjxl.so.0.11: \
-                      cannot open shared object file: No such file or directory";
-        assert_eq!(
-            failed_why(Some(127), loader.into()),
-            "A library the recorder needs did not load."
-        );
-        assert_eq!(failed_why(Some(1), "no output".into()), "no output");
-        assert_eq!(failed_why(Some(1), String::new()), "The recorder stopped with status 1.");
-        assert_eq!(failed_why(None, String::new()), "The recorder was killed.");
-    }
-
     /// Waits until process `pid` ignores SIGINT.
     fn ignoring_int(pid: u32) {
         let ignores = || {
@@ -1061,41 +1040,48 @@ mod tests {
     }
 
     #[test]
-    fn a_recorder_that_says_it_closes_its_file_keeps_its_reason_as_the_last_line() {
+    fn a_recorder_that_says_it_closes_its_file_has_the_reason_it_marked_and_no_line_of_its_log() {
         let dir = crate::harness::scratch_dir("record-says");
         let file = std::fs::File::create(dir.join("a.mp4")).unwrap();
-        let child = std::process::Command::new("sh")
-            .args(["-c", &format!("echo why >&2; echo {CLOSING} >&2")])
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let (killed, closing) = (AtomicBool::new(false), AtomicBool::new(false));
-        let made = Made::of(&file, dir.join("a.mp4")).unwrap();
-        let Ended::Exited { last_line, .. } = wait(child, made, &killed, &closing) else {
-            panic!("it ran");
-        };
-        assert_eq!(last_line, "why");
-        assert!(closing.load(Ordering::SeqCst));
+        let log = "[2026-12-26T15:28:07Z INFO  reprisevideo::encode::probe] H.264: 3 encoders";
+        for (said, why) in [
+            (format!("{log}\n{REASON}why\n{CLOSING}\n{log}"), Some("why")),
+            (format!("{CLOSING}\n{log}"), None),
+        ] {
+            let child = std::process::Command::new("sh")
+                .args(["-c", "printf '%s\\n' \"$0\" >&2", &said])
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let (killed, closing) = (AtomicBool::new(false), AtomicBool::new(false));
+            let made = Made::of(&file, dir.join("a.mp4")).unwrap();
+            let Ended::Exited { reason, .. } = wait(child, made, &killed, &closing) else {
+                panic!("it ran");
+            };
+            assert_eq!(reason.as_deref(), why);
+            assert!(closing.load(Ordering::SeqCst));
+        }
     }
 
     #[test]
     fn a_recording_whose_drive_went_names_it_and_counts_as_saved_only_when_some_of_it_was_flushed()
     {
         let error = std::io::Error::from_raw_os_error;
-        let own = "Cannot finish the recording: Input/output error";
-        let gone = "Cannot finish the recording: the drive STICK is not connected.";
-        let bad = "Cannot finish the recording: The drive cannot be read or written.";
-        for (status, line, kept, flushed, away, told) in [
+        let own = Some("Cannot finish the recording: Input/output error");
+        let gone = Some("Cannot finish the recording: the drive STICK is not connected.");
+        let bad = Some("Cannot finish the recording: The drive cannot be read or written.");
+        for (status, reason, kept, flushed, away, told) in [
             (Some(3), own, false, Ok(()), true, (Some(3), gone, Held::Nothing)),
             (Some(3), own, true, Err(error(libc::EIO)), true, (Some(3), gone, Held::Pictures)),
-            (Some(0), "", false, Err(error(libc::ENOENT)), true, (Some(3), gone, Held::Nothing)),
-            (Some(0), "", false, Err(error(libc::EIO)), false, (Some(3), bad, Held::Pictures)),
+            (Some(0), None, false, Err(error(libc::ENOENT)), true, (Some(3), gone, Held::Nothing)),
+            (Some(0), None, false, Err(error(libc::EIO)), false, (Some(3), bad, Held::Pictures)),
             (Some(3), own, false, Err(error(libc::EIO)), false, (Some(3), own, Held::Pictures)),
-            (Some(0), "", false, Ok(()), true, (Some(0), "", Held::Pictures)),
+            (Some(0), None, false, Ok(()), true, (Some(0), None, Held::Pictures)),
         ] {
             let away = || away.then(|| std::io::Error::other("the drive STICK is not connected"));
-            let got = settled((status, line.into()), (kept, flushed), away, Held::Pictures);
-            assert_eq!((got.0, got.1.as_str(), got.2), told);
+            let reason = reason.map(str::to_string);
+            let got = settled((status, reason), (kept, flushed), away, Held::Pictures);
+            assert_eq!((got.0, got.1.as_deref(), got.2), told);
         }
     }
 
@@ -1111,7 +1097,7 @@ mod tests {
             made: Made::of(&file, path.clone()).unwrap(),
             ok: false,
             status: None,
-            last_line: String::new(),
+            reason: None,
             killed: true,
             held: Held::Pictures,
         };
@@ -1136,7 +1122,7 @@ mod tests {
             made: Made::of(&file, path.clone()).unwrap(),
             ok: false,
             status: Some(STOPPED_UNSTARTED),
-            last_line: String::new(),
+            reason: None,
             killed: false,
             held: Held::Nothing,
         };
@@ -1164,14 +1150,12 @@ mod tests {
         let path = dir.join("Screencast.mp4");
         let changed = "The screen changed size or format.";
         let killed = "The recorder was killed.";
-        let info = "[2026-12-24T08:27:52Z INFO  reprise_record] coding (1920, 1080) from (0, 0)";
-        for (status, last_line, by_us, why) in [
-            (Some(3), changed, false, changed),
-            (Some(1), "", false, "The recorder stopped with status 1."),
-            (None, "", false, killed),
-            (None, info, false, killed),
-            (Some(134), info, false, "The recorder stopped with status 134."),
-            (None, "", true, killed),
+        for (status, reason, by_us, why) in [
+            (Some(3), Some(changed), false, changed),
+            (Some(134), None, false, "The recorder stopped with status 134."),
+            (Some(127), None, false, "A library the recorder needs did not load."),
+            (None, None, false, killed),
+            (None, None, true, killed),
         ] {
             for held in [Held::Pictures, Held::Nothing, Held::Header] {
                 let empty = held != Held::Pictures;
@@ -1183,7 +1167,7 @@ mod tests {
                     made: Made::of(&file, path.clone()).unwrap(),
                     ok: false,
                     status,
-                    last_line: last_line.into(),
+                    reason: reason.map(str::to_string),
                     killed: by_us,
                     held,
                 };
@@ -1221,7 +1205,7 @@ mod tests {
                 made,
                 ok: false,
                 status: Some(SAVED_WITH_NOTE),
-                last_line: note.into(),
+                reason: Some(note.into()),
                 killed: false,
                 held: Held::Pictures,
             };
