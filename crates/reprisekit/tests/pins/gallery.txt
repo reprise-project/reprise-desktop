@@ -124,7 +124,7 @@ folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a
 stats-panel@1 0caf45387f740c06
 glass@1 362fc0a74115b99c
-glass-dark@1 edee07f9107b3ced
+glass-dark@1 23aaf33fd189505b
 glass-scale2@1 59a0993ee5b292bf
 glass-contrast-controls@1 489c39a331f78258
 show-desktop@1 487a25fa7ce0385b
@@ -155,5 +155,5 @@ screensavers@1 8d88a2963b942665
 caption-tabs@1 16673fa762f10dc1
 blue-variants@1 000f7df684c4a79b
 blue-variants-dark@1 ee5f967d386f0e53
-blue-dark-surfaces@1 2024f8ca1425d791
+blue-dark-surfaces@1 7429056a5f82829b
 file-dialog-blue-dark@1 77d1afcfa216557c

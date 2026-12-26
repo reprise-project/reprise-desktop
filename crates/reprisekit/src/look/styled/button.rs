@@ -2,7 +2,8 @@
 //! Pressed, Hot, Default, Focused and Normal: the pointer outranks the rings only while on the
 //! button.
 
-use crate::classic::widgets::{RingInk, draw_button_label, draw_focus_ring_screen, draw_label};
+use super::ring_ink;
+use crate::classic::widgets::{draw_button_label, draw_focus_ring_screen, draw_label};
 use crate::look::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -13,8 +14,6 @@ const FOCUS_INSET: i32 = 3;
 /// A High Contrast default button's inner ring runs on the [`FOCUS_INSET`] line, so its dots sit
 /// further in.
 const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
-/// Relative luminance above which a label is light, so the face under it is dark.
-const LIGHT_INK: f64 = 0.18;
 
 /// `shield` puts the administrator shield before the label. `part` may lack some states (they draw
 /// its first frame) and may name its own label ink.
@@ -78,12 +77,7 @@ pub fn draw_button(
         // Puts the button's own top-left on an even dot.
         let s = p.s;
         let origin = (-r.x.div_euclid(s), -r.y.div_euclid(s));
-        // High Contrast dots stay a scheme colour, and XOR would leave them dark on a dark face.
-        let ink = match st.high_contrast || ink.luminance() > LIGHT_INK {
-            true => RingInk::Solid(ink),
-            false => RingInk::Xor(p.cs.button_face),
-        };
-        draw_focus_ring_screen(c, ring, p.s, ink, origin);
+        draw_focus_ring_screen(c, ring, p.s, ring_ink(st, p, ink), origin);
     }
     true
 }
@@ -254,7 +248,7 @@ mod tests {
         let st = theme.look.style().expect("Blue is styled");
         let ink =
             (st.text_color(Part::PushButton, State::Normal)).unwrap_or(theme.colors.button_text);
-        assert!(ink.luminance() > super::LIGHT_INK);
+        assert!(ink.luminance() > crate::look::styled::LIGHT_INK);
         let text = TextRenderer::load(&theme.fonts);
         let draw = |focus| {
             let mut c = Canvas::new(75, 23).filled(theme.colors.button_face);

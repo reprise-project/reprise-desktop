@@ -1,7 +1,8 @@
 //! The tab strip through [`Part::TabItem`]. The open tab is 2 px taller and wider each side than a
 //! closed one and draws one row further down.
 
-use crate::classic::widgets::{RingInk, draw_focus_ring_screen, ring_origin};
+use super::ring_ink;
+use crate::classic::widgets::{draw_focus_ring_screen, ring_origin};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
@@ -47,16 +48,11 @@ pub fn label_rect(st: &Style, part: Part, r: Rect, open: bool, s: i32) -> Rect {
     st.content_rect(part, closed, s)
 }
 
-/// The ring XORs the pixels under it with `button_face`, as the push button's; under High Contrast
-/// it is solid in the label's ink.
 pub fn draw_tab_focus(st: &Style, c: &mut Canvas, p: &Paint, ring: Rect) -> bool {
     if st.part(Part::TabItem).is_none() {
         return false;
     }
-    let ink = match st.high_contrast {
-        true => RingInk::Solid(p.cs.button_text),
-        false => RingInk::Xor(p.cs.button_face),
-    };
+    let ink = ring_ink(st, p, p.cs.button_text);
     draw_focus_ring_screen(c, ring, p.s, ink, ring_origin(ring, p.s));
     true
 }
