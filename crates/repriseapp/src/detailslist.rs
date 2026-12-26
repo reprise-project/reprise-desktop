@@ -2,18 +2,19 @@
 //! it, so each window keeps only what its rows mean.
 
 use crate::keys::{self, BoxPaste};
-use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::{Mods, TypeAhead};
-use reprisekit::textedit::{TextEdit, keysym};
+use reprisekit::textedit::{FieldPress, TextEdit, keysym};
 
 pub struct List<R: Rows = Vec<Row>> {
     pub view: ListView<R>,
     box_paste: BoxPaste,
+    rename_press: FieldPress,
     /// [`List::reselect`] moved the selected row, which no [`List::settle`] has shown yet.
     moved: bool,
     /// The list's and a row's height at the last [`List::settle`].
@@ -67,6 +68,7 @@ impl<R: Rows + Default> List<R> {
         List {
             view: ListView { columns, frame: false, ..Default::default() },
             box_paste: BoxPaste::default(),
+            rename_press: FieldPress::default(),
             moved: false,
             settled: (0, 0),
         }
@@ -75,6 +77,7 @@ impl<R: Rows + Default> List<R> {
     pub fn begin_rename(&mut self, i: usize, name: &str) {
         self.view.edit = Some((i, TextEdit::new(name, true)));
         self.box_paste.opened();
+        self.rename_press = FieldPress::default();
     }
 
     /// The clipboard half of a key; `None` with no name box open. [`List::rename_paste`] puts the
@@ -84,33 +87,48 @@ impl<R: Rows + Default> List<R> {
         Some(self.box_paste.key(ed, k))
     }
 
-    /// A press on the name box moves the caret there and asks for the primary selection's text
-    /// ([`List::rename_paste`] puts it in). True when the box took the press.
-    pub fn rename_middle_press(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
+    /// What the pointer does in the open name box; [`List::rename_paste`] puts in the text that a
+    /// middle press asks for. `None` for a press off the box and all else it leaves.
+    pub fn rename_pointer(&mut self, p: &PointerInput, r: Rect, ctx: &Ctx) -> Option<bool> {
+        let (mut x, mut y) = match *p {
+            PointerInput::Press { x, y, .. } => (x, y),
+            PointerInput::Motion { x, y } if self.rename_press.holding() => (x, y),
+            PointerInput::Release { button: BTN_LEFT, .. } => {
+                self.rename_press.release();
+                self.offer_rename_pick();
+                return None;
+            }
+            _ => return None,
+        };
         let lay = self.layout(r, ctx);
         let px = ctx.theme.fonts.size_px;
-        let at = self
-            .view
-            .edit
-            .as_ref()
-            .and_then(|(i, _)| self.view.edit_index_at(&lay, *i, (x, y), &ctx.text, px));
-        match (at, self.view.edit.as_mut()) {
-            (Some(at), Some((_, ed))) => self.box_paste.middle_press(ed, at),
-            _ => false,
+        let row = self.view.edit.as_ref()?.0;
+        if self.rename_press.holding() {
+            let b = self.view.edit_box(&lay, row, &ctx.text, px);
+            (x, y) = (x.clamp(b.x, b.right() - 1), b.y);
         }
+        let at = self.view.edit_index_at(&lay, row, (x, y), &ctx.text, px)?;
+        let (_, ed) = self.view.edit.as_mut()?;
+        Some(match *p {
+            PointerInput::Press { button: BTN_LEFT, time, mods, .. } => {
+                let click = ctx.theme.metrics.click(x, y, time);
+                self.rename_press.press(ed, at, click, mods.shift);
+                true
+            }
+            PointerInput::Press { button: BTN_MIDDLE, .. } => self.box_paste.middle_press(ed, at),
+            PointerInput::Press { button: BTN_RIGHT, .. } => {
+                ed.press_for_menu(at);
+                true
+            }
+            PointerInput::Motion { .. } => self.rename_press.motion(ed, at),
+            _ => false,
+        })
     }
 
     /// `None` when no open box asked for the text, else whether the box changed.
     pub fn rename_paste(&mut self, text: &str, banned: &[char]) -> Option<bool> {
         let ed = self.view.edit.as_mut().map(|(_, ed)| ed);
         self.box_paste.put(ed, text, banned)
-    }
-
-    /// A button let go: the left one offers the name box's pick as the primary selection.
-    pub fn rename_release(&mut self, button: u32) {
-        if button == BTN_LEFT {
-            self.offer_rename_pick();
-        }
     }
 
     /// Shift let go: the name box's pick is offered as the primary selection.
@@ -455,6 +473,49 @@ mod tests {
             l.settle(at, &ctx);
             assert_eq!(l.view.top == away, stays, "row 0 is {to:?} in {at:?}");
         }
+    }
+
+    #[test]
+    fn the_pointer_edits_the_open_name_and_a_press_off_it_is_not_the_boxes() {
+        let ctx = ctx();
+        let r = Rect::new(0, 0, 200, 100);
+        let mut l: List = List::new(vec![Column::new("Name", 120)]);
+        l.view.rows = vec![Row::new(None, vec!["Front Desk".into()])];
+        l.begin_rename(0, "Front Desk");
+        let (lay, px) = (l.layout(r, &ctx), ctx.theme.fonts.size_px);
+        let b = l.view.edit_box(&lay, 0, &ctx.text, px);
+        let x_of = |at: usize| {
+            (b.x..b.right())
+                .find(|&x| l.view.edit_index_at(&lay, 0, (x, b.y), &ctx.text, px) == Some(at))
+                .unwrap()
+        };
+        let (three, eight) = (x_of(3), x_of(8));
+        let mut time = 0;
+        let mut press = |button, x, shift| {
+            time += 100;
+            let mods = crate::Mods { shift, ..Default::default() };
+            PointerInput::Press { x, y: b.y + 2, button, time, mods }
+        };
+        let up = PointerInput::Release { x: 0, y: 0, button: BTN_LEFT, mods: Default::default() };
+        let picked = |l: &List| l.view.edit.as_ref().unwrap().1.selection();
+        assert_eq!(l.rename_pointer(&press(BTN_LEFT, three, false), r, &ctx), Some(true));
+        assert_eq!(picked(&l), 3..3);
+        let to = PointerInput::Motion { x: r.right() + 50, y: r.bottom() + 50 };
+        assert_eq!(l.rename_pointer(&to, r, &ctx), Some(true), "off the box it still sweeps");
+        assert_eq!(picked(&l), 3..10);
+        assert_eq!(l.rename_pointer(&press(BTN_RIGHT, eight, false), r, &ctx), Some(true));
+        assert_eq!(picked(&l), 3..10, "the edit menu gets the pick");
+        l.rename_pointer(&up, r, &ctx);
+        assert_eq!(keys::take_clipboard_for_tests().copy_primary.as_deref(), Some("nt Desk"));
+        assert_eq!(l.rename_pointer(&to, r, &ctx), None, "let go");
+        l.rename_pointer(&press(BTN_LEFT, eight, true), r, &ctx);
+        assert_eq!(picked(&l), 3..8);
+        l.rename_pointer(&up, r, &ctx);
+        l.rename_pointer(&press(BTN_LEFT, eight, false), r, &ctx);
+        assert_eq!(picked(&l), 6..10, "a double click takes the word");
+        assert_eq!(l.rename_pointer(&press(BTN_MIDDLE, three, false), r, &ctx), Some(true));
+        assert!(keys::take_clipboard_for_tests().paste_primary);
+        assert_eq!(l.rename_pointer(&press(BTN_LEFT, b.right() + 5, false), r, &ctx), None);
     }
 
     #[test]

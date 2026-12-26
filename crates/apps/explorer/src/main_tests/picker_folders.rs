@@ -520,17 +520,19 @@ fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the
 
     let edit = browse_state(&ex, &ctx).0.edit.expect("the box is drawn");
     let (x, y) = (edit.x + 2, edit.y + edit.height / 2);
-    let middle = Event::Pointer(repriseapp::PointerInput::Press {
-        x,
-        y,
-        button: repriseapp::BTN_MIDDLE,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    });
+    let press = |button| {
+        let mods = repriseapp::Mods::default();
+        Event::Pointer(repriseapp::PointerInput::Press { x, y, button, time: 0, mods })
+    };
+    let middle = press(repriseapp::BTN_MIDDLE);
+    ex.dialog_event(press(crate::BTN_LEFT), &mut ctx);
+    ex.dialog_event(edit_key(u32::from('v'), true, false), &mut ctx);
+    ex.dialog_event(Event::Pasted("In ".into()), &mut ctx);
+    assert_eq!(typed(&ex).as_deref(), Some("In Photos"), "the press placed the caret");
     ex.dialog_event(middle.clone(), &mut ctx);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     ex.dialog_event(Event::PastedPrimary("My ".into()), &mut ctx);
-    assert_eq!(typed(&ex).as_deref(), Some("My Photos"));
+    assert_eq!(typed(&ex).as_deref(), Some("My In Photos"));
 
     ex.dialog_event(middle, &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
