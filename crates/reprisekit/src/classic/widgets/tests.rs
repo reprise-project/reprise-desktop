@@ -747,7 +747,7 @@ fn a_held_button_shows_all_four_sides_on_the_face_in_every_scheme() {
 }
 
 #[test]
-fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_light_one() {
+fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_or_white_face_and_else_etched() {
     let text = TextRenderer::load(&FontConfig::default());
     let glass_dark = crate::interfaces::theme_with(
         crate::interface::Interface::Glass,
@@ -780,7 +780,7 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
         let has = |c: &Canvas, ink: Color| c.pixels.contains(&ink.argb());
         let dark_face = cs.button_face.luminance() <= DARK_FACE;
         assert_eq!(dark_face, cs.is_dark(), "{name}: a dark scheme has a dark face");
-        let (ink, etch) = match dark_face {
+        let (ink, etch) = match dark_face || crate::schemes::is_high_contrast(&cs) {
             true => (cs.gray_text, None),
             false => (cs.button_shadow, Some(cs.button_hilight)),
         };
@@ -792,7 +792,7 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
             Some(hi) if hi != cs.button_face => {
                 assert!(has(&label, hi), "{name}: the label is etched")
             }
-            None if cs.button_hilight != cs.gray_text => {
+            None if ![cs.gray_text, cs.button_face].contains(&cs.button_hilight) => {
                 assert!(!has(&label, cs.button_hilight), "{name}: the label carries no etch")
             }
             Some(_) | None => {}

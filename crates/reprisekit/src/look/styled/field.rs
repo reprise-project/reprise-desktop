@@ -157,12 +157,20 @@ mod tests {
         let r = Rect::new(2, 2, 40, 20);
         let (mut a, mut b) = (Canvas::new(46, 26), Canvas::new(46, 26));
         draw_field_frame(&mut a, &p, r, p.cs.button_face);
-        classic::widgets::draw_field_frame(&mut b, &p, r, p.cs.button_face);
+        classic::widgets::draw_field_frame(&mut b, &p, r);
         assert!(a == b);
         let (mut a, mut b) = (Canvas::new(46, 26), Canvas::new(46, 26));
         let ia = draw_sunken_field(&mut a, &p, r, p.cs.button_face);
         let ib = classic::widgets::draw_sunken_field(&mut b, &p, r, p.cs.button_face);
         assert!(a == b && ia == ib);
+        let mut greyed = Canvas::new(46, 26);
+        crate::look::widgets::draw_disabled_field(&mut greyed, &p, r);
+        let inside = r.inset(2);
+        for y in inside.y..inside.bottom() {
+            for x in inside.x..inside.right() {
+                assert_eq!(greyed.get(x, y), p.cs.button_face.argb(), "greyed at ({x}, {y})");
+            }
+        }
     }
 
     #[test]

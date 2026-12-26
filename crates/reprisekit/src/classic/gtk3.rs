@@ -6,9 +6,9 @@
 use crate::art::glyph::Glyph;
 use crate::classic::trackbar::draw_thumb;
 use crate::classic::widgets::{
-    Arrow, CLOSE_H, CLOSE_W, CheckState, RADIO, dark_face, draw_arrow_h, draw_arrow_v, draw_bullet,
+    Arrow, CLOSE_H, CLOSE_W, CheckState, RADIO, draw_arrow_h, draw_arrow_v, draw_bullet,
     draw_caption_button, draw_check, draw_checkbox_disabled, draw_checkbox_held, draw_list_check,
-    draw_radio, draw_radio_disabled,
+    draw_radio, draw_radio_disabled, flat_grey, greyed_passes,
 };
 use crate::paint::{Look, Paint};
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -126,7 +126,7 @@ fn fills(
         ("thin_raised", stack(&edge_rings(cs, EdgeStyle::ThinRaised))),
         ("thin_sunken", stack(&edge_rings(cs, EdgeStyle::ThinSunken))),
         ("etched", stack(&etched_rings(cs))),
-        // As `greyed_passes`: etched on a light face, `gray_text` on a dark one.
+        // As `greyed_passes`.
         ("greyed", greyed_ink(cs).into()),
         ("greyed_etch", greyed_etch(cs).into()),
         (
@@ -152,14 +152,14 @@ fn fills(
 }
 
 fn greyed_ink(cs: &ColorScheme) -> &'static str {
-    match dark_face(cs) {
+    match flat_grey(cs) {
         true => "@insensitive_fg_color",
         false => "@reprise_shadow",
     }
 }
 
 fn greyed_etch(cs: &ColorScheme) -> &'static str {
-    match dark_face(cs) {
+    match flat_grey(cs) {
         true => "none",
         false => "1px 1px @reprise_hilight",
     }
@@ -302,9 +302,9 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
                 Arrow::Right => draw_arrow_h(c, r, s, true, ink),
             };
             if greyed {
-                let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
-                one(c, down_right, cs.button_hilight);
-                one(c, r, cs.button_shadow);
+                for (d, ink) in greyed_passes(cs, s) {
+                    one(c, Rect::new(r.x + d, r.y + d, r.width, r.height), ink);
+                }
             } else {
                 one(c, r, cs.button_text);
             }
@@ -316,9 +316,9 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
     let list_check = |on| draw(check_px, check_px, &|c, r| draw_list_check(c, &p, r, on));
     let menu_check = |ink| draw(mark_px, mark_px, &|c, r| draw_check(c, r, s * k, ink));
     let greyed_menu_check = draw(mark_px, mark_px, &|c, r| {
-        let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
-        draw_check(c, down_right, s * k, cs.button_hilight);
-        draw_check(c, r, s * k, cs.button_shadow);
+        for (d, ink) in greyed_passes(cs, s) {
+            draw_check(c, Rect::new(r.x + d, r.y + d, r.width, r.height), s * k, ink);
+        }
     });
     let bullet = |c: &mut Canvas, r: Rect, ink| {
         let at = BULLET_AT * s * k;
@@ -334,9 +334,9 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
         draw(CLOSE_W, CLOSE_H, &|c, r| draw_caption_button(c, cs, r, glyph, pressed, s))
     };
     let greyed_menu_radio = draw(mark_px, mark_px, &|c, r| {
-        let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
-        bullet(c, down_right, cs.button_hilight);
-        bullet(c, r, cs.button_shadow);
+        for (d, ink) in greyed_passes(cs, s) {
+            bullet(c, Rect::new(r.x + d, r.y + d, r.width, r.height), ink);
+        }
     });
     vec![
         check(CheckState::Off, false),
@@ -1235,10 +1235,18 @@ mod tests {
     }
 
     #[test]
-    fn greyed_text_is_etched_on_a_light_face_and_plain_grey_text_on_a_dark_one() {
+    fn greyed_text_and_marks_are_etched_on_a_light_face_and_plain_grey_text_on_a_dark_one() {
         let selectors = ["label:disabled {", "button.flat:disabled {"];
         for (name, cs) in crate::schemes::SCHEMES {
-            let dark = dark_face(cs);
+            let dark = cs.is_dark() || crate::schemes::is_high_contrast(cs);
+            for (mark, c) in ART.iter().zip(art(cs, 1, TextUnits::ONE)) {
+                if mark.starts_with("arrow_") && mark.ends_with("_greyed")
+                    || ["menu_check_greyed", "menu_radio_greyed"].contains(mark)
+                {
+                    let plain = c.pixels.iter().all(|&px| px == 0 || px == cs.gray_text.argb());
+                    assert_eq!(plain, dark, "{name} {mark}");
+                }
+            }
             for css in [bevels(cs, TextUnits::ONE), gtk4_bevels(cs, TextUnits::ONE)] {
                 for selector in selectors {
                     let r = rule(&css, selector);
