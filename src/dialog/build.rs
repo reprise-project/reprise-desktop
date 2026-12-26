@@ -294,20 +294,19 @@ impl Dialog {
         )
     }
 
-    /// `hide` names system icons as `system_icons` does. Yes takes them off the desktop, and either
-    /// answer goes on to ask about `files` as Delete on them would; Escape does neither.
+    /// `hide` names system icons as `system_icons` does. Yes takes them off the desktop and deletes
+    /// `files` as Delete on them would, which asks only when it is set to; No deletes nothing.
     pub fn confirm_delete_icons(hide: Vec<String>, files: Vec<std::path::PathBuf>) -> Dialog {
         let restore = if files.is_empty() {
             tr!("dlg-icons-restore")
         } else {
             tr!("dlg-icons-restore-files")
         };
-        let no = Outcome::DeleteIcons { hide: Vec::new(), files: files.clone() };
         message(
             tr!("dlg-confirm-delete-title"),
             Some("folder"),
             TemplateBox::confirm_delete(tr!("dlg-icons-text", restore = restore)),
-            vec![Outcome::DeleteIcons { hide, files }, no],
+            vec![Outcome::DeleteIcons { hide, files }, Outcome::Close],
         )
     }
 
