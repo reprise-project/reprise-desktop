@@ -961,7 +961,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.paths == [sub.clone()]),
+        matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.paths() == [sub.clone()]),
         "an answering mount asks about the folder"
     );
 }

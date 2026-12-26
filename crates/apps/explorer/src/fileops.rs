@@ -2,7 +2,9 @@
 //! a re-listing so view, status bar and Details box agree with disk.
 
 use crate::acting::{Action, Entries};
-use crate::dialogs::{ChooseProgram, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON};
+use crate::dialogs::{
+    Asks, ChooseProgram, Confirm, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON,
+};
 use crate::extracting::Then;
 use crate::icons::IconSlot;
 use crate::pane::Plays;
@@ -2065,7 +2067,7 @@ impl Explorer {
             d.shows()
                 && !matches!(d, Dialog::Message { .. })
                 && !matches!(d, Dialog::Replace(r) if r.pending.after_close())
-                && !matches!(d, Dialog::Confirm(c) if c.no_undo.is_some())
+                && !matches!(d, Dialog::Confirm(Confirm { asks: Asks::NoUndo(_), .. }))
                 && !d.sheet().is_some_and(|s| kept.contains(&s))
         };
         let mut reply = Reply::none();
@@ -2086,10 +2088,10 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Option<(String, String)> {
         use reprisefs::progress::Decision;
-        let Some(Dialog::Confirm(c)) = self.dialogs.up() else {
+        let Some(Dialog::Confirm(c @ Confirm { asks: Asks::Failed(_), .. })) = self.dialogs.up()
+        else {
             return None;
         };
-        c.job.as_ref()?;
         let said = (c.title.to_string(), c.text.clone());
         let button = match d {
             Decision::Skip => 0,
@@ -2186,15 +2188,16 @@ impl Explorer {
                 return ex.delete_now(&paths, &mode.erase, ctx);
             }
             let no_bin = if in_bin { BinLack::None } else { mode.no_bin };
-            let erase = in_bin || mode.erases();
-            let own = own_icon.as_deref().filter(|_| erase);
+            let count = paths.len();
+            let asks = match bin {
+                Some(items) => Asks::EraseFromBin(items),
+                None => Asks::Delete { paths, erase: mode.erase.clone() },
+            };
+            let own = own_icon.as_deref().filter(|_| asks.erases());
             let names: Vec<&str> = own.into_iter().chain(TRASH_ICON.iter().copied()).collect();
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
-            let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, bin);
+            let mut c = ex.delete_question(kind, &name, count, no_bin, icon, asks);
             c.text = mode.lead(others.lead(kind, c.text));
-            if !in_bin {
-                c.erase_each = mode.erase;
-            }
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2223,10 +2226,9 @@ impl Explorer {
         let action = Action::reads(delete_title());
         self.act(ctx, action, work, move |ex, (mode, others), ctx| {
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
-            let erase = mode.erases();
-            let (kind, no_bin) = (ConfirmKind::Folder, mode.no_bin);
-            let paths = vec![path];
-            let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, None);
+            let kind = ConfirmKind::Folder;
+            let asks = Asks::Delete { paths: vec![path], erase: mode.erase.clone() };
+            let mut c = ex.delete_question(kind, &name, 1, mode.no_bin, icon, asks);
             c.text = mode.lead(others.lead(kind, c.text));
             ex.raise(Dialog::Confirm(c))
         })
@@ -2269,10 +2271,9 @@ impl Explorer {
         no_undo: Option<&reprisefs::zipwrite::NoUndo>,
     ) -> Reply {
         let count = roots.len();
-        let none = BinLack::None;
-        let mut c = self.delete_question(kind, name, roots, true, none, icon, None, None);
+        let asks = Asks::InZip { zip, paths: roots, for_good: no_undo.is_some() };
+        let mut c = self.delete_question(kind, name, count, BinLack::None, icon, asks);
         (c.title, c.text) = reprisefs::bincap::zip_delete_prompt(kind, name, count, no_undo);
-        c.in_zip = Some((zip, no_undo.is_some()));
         self.raise(Dialog::Confirm(c))
     }
 
@@ -2329,9 +2330,8 @@ impl Explorer {
             let (name, is_dir) = one.unwrap_or_default();
             let kind = ConfirmKind::of(count, is_dir);
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
-            let (paths, none) = (Vec::new(), BinLack::None);
-            let asked = Some(counted.clone());
-            let mut c = ex.delete_question(kind, &name, paths, true, none, icon, asked, None);
+            let asks = Asks::EmptyBin(counted.clone());
+            let mut c = ex.delete_question(kind, &name, count, BinLack::None, icon, asks);
             c.text = counted.lead(c.text, ex.folders.show_hidden);
             ex.raise(Dialog::Confirm(c))
         })
@@ -2397,14 +2397,16 @@ impl Explorer {
             let shortcuts = undo.is_some() && ex.undo == Some(Label::Shortcut) && !erase;
             let shortcuts = shortcuts
                 .then(|| tr!("fileops-undo-shortcuts", count = paths.len(), name = name.as_str()));
-            let mut c =
-                ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
+            let count = paths.len();
+            let asks = match undo {
+                Some(entry) => Asks::Undo { entry, erase },
+                None => Asks::Delete { paths, erase: mode.erase.clone() },
+            };
+            let mut c = ex.delete_question(kind, &name, count, mode.no_bin, icon, asks);
             if let Some(text) = shortcuts {
                 c.text = text;
             }
             c.text = mode.lead(others.lead(kind, c.text));
-            c.erase_each = mode.erase;
-            c.undo = undo.map(|entry| (entry, erase));
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2590,18 +2592,9 @@ impl Explorer {
                 let kind = ConfirmKind::of(1, is_dir);
                 let text = reprisefs::bincap::too_big_text(&reprisefs::bincap::label(path));
                 let icon = question_icon(ctx, is_dir);
-                let mut c = self.delete_question(
-                    kind,
-                    "",
-                    Vec::new(),
-                    true,
-                    BinLack::None,
-                    icon,
-                    None,
-                    None,
-                );
+                let asks = Asks::TooBig(asker);
+                let mut c = self.delete_question(kind, "", 1, BinLack::None, icon, asks);
                 c.text = text;
-                c.too_big = Some(asker);
                 self.raise(Dialog::Confirm(c))
             }
             TooBigStep::Done(plan) => {
@@ -3363,10 +3356,9 @@ impl Explorer {
         let text = no_bin.question(many);
         let kind = ConfirmKind::of(items, is_dir);
         let icon = question_icon(ctx, is_dir);
-        let mut c =
-            self.delete_question(kind, "", Vec::new(), true, BinLack::None, icon, None, None);
+        let asks = Asks::Undo { entry, erase: true };
+        let mut c = self.delete_question(kind, "", items, BinLack::None, icon, asks);
         c.text = text;
-        c.undo = Some((entry, true));
         self.raise(Dialog::Confirm(c))
     }
 

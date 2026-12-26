@@ -4,7 +4,7 @@
 //! cameras mount and unmount through gvfs. The calls can wait on a polkit prompt or the device, so
 //! they run as jobs and finish at a wake.
 
-use crate::dialogs::Dialog;
+use crate::dialogs::{Asks, Confirm, Dialog};
 use crate::place::{self, Place};
 use crate::shares::Asking;
 use crate::zipkey::Unlocks;
@@ -209,9 +209,8 @@ impl Explorer {
         self.go(Place::Folder(at), ctx)
     }
 
-    /// gvfs lists the mount holding `at` a moment after it is made; till then it counts as a
-    /// drive's mount already, so the Folders tree walks to it under Computer and not through Local
-    /// Disk's gvfs folder.
+    /// gvfs lists the mount holding `at` a moment after it is made. It counts as a drive's at once,
+    /// so that the Folders tree walks to it under Computer and not through Local Disk.
     fn count_as_drive(&mut self, at: &Path) {
         let mount = reprisefs::netshare::mount_of(at);
         if !self.drive_mounts.iter().any(|m| m == mount) {
@@ -451,15 +450,10 @@ impl Explorer {
     /// Opening the disk image at `path`: asks before [`Explorer::mount_image_at`] mounts it.
     pub(crate) fn ask_mount_image(&mut self, path: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        self.raise(Dialog::Confirm(crate::dialogs::Confirm {
-            mount: true,
-            ..crate::dialogs::Confirm::new(
-                reprisefs::udisks::mount_title(),
-                reprisefs::udisks::mount_text(&name),
-                crate::icons::IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32),
-                vec![path.clone()],
-            )
-        }))
+        let text = reprisefs::udisks::mount_text(&name);
+        let icon = crate::icons::IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32);
+        let title = reprisefs::udisks::mount_title();
+        self.raise(Dialog::Confirm(Confirm::asking(title, text, icon, Asks::Mount(path))))
     }
 
     /// Mount: the selected disk image set up read-only and mounted, then its folder shown. An

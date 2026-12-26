@@ -313,8 +313,11 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
             assert!(reply.spawn.is_empty() && reply.handoffs == 0, "{file}: nothing runs yet");
             match ex.dialog() {
                 Some(Dialog::Confirm(c)) => {
-                    assert_eq!(c.script.as_ref().map(|s| s.1.asked), Some(asked), "{file}");
-                    assert_eq!(c.paths, [real.join(name)], "{file}");
+                    assert!(
+                        matches!(&c.asks, crate::dialogs::Asks::Run { question, .. } if question.asked == asked),
+                        "{file}"
+                    );
+                    assert_eq!(c.paths(), [real.join(name)], "{file}");
                 }
                 other => panic!("{file}: no box asks: {:?}", other.is_some()),
             }

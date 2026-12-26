@@ -134,7 +134,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     until("the question about its size", || {
         app.event(MAIN, repriseapp::Event::Wake, &mut ctx);
         let up = app.inner.as_ref().and_then(|ex| ex.dialog());
-        matches!(up, Some(Dialog::Confirm(c)) if c.too_big.is_some() && {
+        matches!(up, Some(Dialog::Confirm(c)) if matches!(c.asks, crate::dialogs::Asks::TooBig(_)) && {
             title = c.title.clone();
             true
         })

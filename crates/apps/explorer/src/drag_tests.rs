@@ -421,7 +421,10 @@ fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the AppImage's question is up");
     };
-    assert_eq!(c.paths, [image, src]);
+    let crate::dialogs::Asks::Run { path, docs, .. } = &c.asks else {
+        panic!("a run question");
+    };
+    assert_eq!((path, &docs[..]), (&image, &[src][..]));
 }
 
 #[test]
@@ -2822,7 +2825,7 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
 
     drop_at(&mut ex, &mut ctx, at, vec![file.clone()], DragAction::Move);
     match ex.dialog() {
-        Some(Dialog::Confirm(c)) => assert_eq!(c.paths, vec![file.clone()]),
+        Some(Dialog::Confirm(c)) => assert_eq!(c.paths(), vec![file.clone()]),
         other => panic!("no confirm box: {:?}", other.is_some()),
     }
     assert!(file.exists(), "nothing goes before the answer");

@@ -1,6 +1,10 @@
 //! Every box leaves the same way by its close box as by Escape ([`Explorer::dismiss`]).
 
 use super::*;
+use crate::dialogs::{Asks, Confirm};
+use crate::tests::key_in;
+use repriseapp::Event;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::progress::{Asked, Meter};
 use std::sync::Arc;
 
@@ -180,4 +184,56 @@ fn every_box_leaves_the_same_by_its_close_box_as_by_escape() {
         rows.push(i);
     }
     assert_eq!(rows.len(), 19, "a row for every kind with a window");
+}
+
+/// The question of row `i` about `file`; `None` past the last row.
+fn question(i: usize, file: PathBuf) -> Option<Asks> {
+    use reprisefs::bincap::{Measured, Plan, TooBig};
+    Some(match i {
+        0 => Asks::Delete { paths: vec![file], erase: vec![true] },
+        1 => {
+            let big = Plan::Trash(Some(Measured::unstamped(3, 2)));
+            Asks::TooBig(TooBig::new(vec![file], vec![big]))
+        }
+        2 => Asks::InZip { zip: file, paths: vec!["x".into()], for_good: true },
+        3 => Asks::Mount(file),
+        _ => return None,
+    })
+}
+
+#[test]
+fn only_the_first_button_of_a_question_about_files_acts() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form};
+    use reprisekit::textedit::keysym;
+    let press = |i: usize| form::Event::Pressed(BUTTON_IDS[i]);
+    let ways: [(&str, Option<Event>, form::Event); 5] = [
+        ("its close box", Some(Event::CloseRequest), form::Event::None),
+        ("Escape", Some(Event::Key(key_in(keysym::ESCAPE))), form::Event::None),
+        ("Enter", None, form::Event::Default),
+        ("the second button", None, press(1)),
+        ("the first button", None, press(0)),
+    ];
+    for (way, ev, out) in &ways {
+        for i in 0.. {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let file = dir.file("a.txt", "keep");
+            let (mut ctx, mut ex) = folder_window(dir.path());
+            let Some(asks) = question(i, file.clone()) else {
+                break;
+            };
+            let icon = IconSlot::chrome(&mut ctx.icons, crate::dialogs::TRASH_ICON, 32);
+            ex.raise(Dialog::Confirm(Confirm::asking("t".into(), "x".into(), icon, asks)));
+            let win = ex.dialog_win();
+            match ev.clone() {
+                Some(ev) => ex.event(win, ev, &mut ctx),
+                None => ex.dialog_outcome(*out, &mut ctx),
+            };
+            wake_until(&mut ex, &mut ctx, |ex| {
+                ex.jobs_pending == 0 && ex.removing.is_none() && ex.extracting.is_none()
+            });
+            // No zip and no UDisks2 here, so these two end in a box saying why.
+            let acted = !file.exists() || ex.dialog().is_some();
+            assert_eq!(acted, *way == "the first button", "row {i}, {way}");
+        }
+    }
 }
