@@ -198,7 +198,8 @@ fn try_entries_with(
     wait: Duration,
 ) -> std::io::Result<Vec<(Item, bool)>> {
     let mut items = entries_of(dir, std::fs::read_dir(dir)?, globs, follow, wait)?;
-    read_programs(items.iter_mut().map(|(it, _)| it), Instant::now() + PROGRAM_WAIT);
+    let left = read_programs(items.iter_mut().map(|(it, _)| it), Instant::now() + PROGRAM_WAIT);
+    read_on(dir, left);
     Ok(items)
 }
 
@@ -206,14 +207,40 @@ fn try_entries_with(
 /// the rest is listed: on a network share each read is a round trip.
 pub const PROGRAM_WAIT: Duration = Duration::from_millis(250);
 
-/// A symlink's was read with its target ([`link_target_of`]), under the follow's wait.
-fn read_programs<'a>(items: impl IntoIterator<Item = &'a mut Item>, until: Instant) {
+/// The files left unread at `until`. A symlink's was read with its target ([`link_target_of`]),
+/// under the follow's wait.
+fn read_programs<'a>(
+    items: impl IntoIterator<Item = &'a mut Item>,
+    until: Instant,
+) -> Vec<PathBuf> {
+    let mut left = Vec::new();
     for it in items.into_iter().filter(|it| it.exec && !it.is_link) {
-        if Instant::now() >= until {
-            break;
+        match Instant::now() < until {
+            true => read_program(it),
+            false => left.push(it.path.clone()),
         }
-        read_program(it);
     }
+    left
+}
+
+/// Reads on past [`PROGRAM_WAIT`], then has `dir` listed again, as its files then answer from
+/// memory. Once a folder, or one that stays slow would be listed over and over.
+fn read_on(dir: &Path, left: Vec<PathBuf>) -> Option<std::thread::JoinHandle<()>> {
+    static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    if left.is_empty() {
+        return None;
+    }
+    let network = places::network_mounts(std::fs::read("/proc/self/mounts").unwrap_or_default());
+    let dir = dir.to_path_buf();
+    if dir.ancestors().any(|d| network.contains(d)) || !lock(&READ).insert(dir.clone()) {
+        return None;
+    }
+    Some(std::thread::spawn(move || {
+        for path in left {
+            crate::program::program_at(&path);
+        }
+        relist(BTreeSet::from([dir]));
+    }))
 }
 
 fn read_program(it: &mut Item) {
@@ -867,8 +894,12 @@ mod tests {
         let programs = |items: &mut Vec<(Item, bool)>, until| {
             read_programs(items.iter_mut().map(|(it, _)| it), until)
         };
-        programs(&mut items, Instant::now());
-        assert_eq!(items[0].0.program, None, "no read past the wait");
+        let left = programs(&mut items, Instant::now());
+        assert_eq!((items[0].0.program, &left), (None, &vec![run]), "no read past the wait");
+        let relist = Relist::new(|| {});
+        read_on(t.path(), left.clone()).expect("it is read after the listing").join().unwrap();
+        assert!(relist.take().contains(t.path()), "the folder is listed again");
+        assert!(read_on(t.path(), left).is_none(), "once");
         programs(&mut items, Instant::now() + Duration::from_secs(60));
         assert_eq!(items[0].0.program, Some(crate::program::Program::Script));
     }
