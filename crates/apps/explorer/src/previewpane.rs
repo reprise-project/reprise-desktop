@@ -170,7 +170,7 @@ impl Explorer {
         filepreview::draw(c, &paint, &ctx.text, px, &p.mono, &p.metrics, &p.qv, body);
     }
 
-    pub(crate) fn access_pane(&self, tree: &mut reprisekit::access::Tree, frame: Rect) {
+    pub(crate) fn access_pane(&self, tree: &mut reprisekit::access::Tree, frame: Rect, ctx: &Ctx) {
         let Some(p) = &self.pane else {
             return;
         };
@@ -181,7 +181,7 @@ impl Explorer {
             &tr!("preview-pane-name"),
         );
         let id = tree.push(reprisekit::access::ROOT, "preview pane", node);
-        filepreview::access_pane(tree, id, &p.qv, &p.mono, &p.metrics, body);
+        filepreview::access_pane(tree, id, &p.qv, ctx.theme.text, &p.mono, &p.metrics, body);
     }
 
     /// None off the pane.
