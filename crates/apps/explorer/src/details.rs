@@ -63,7 +63,7 @@ impl Explorer {
         rows
     }
 
-    /// No item count for a folder that did not list; its free space once read.
+    /// Without an item count while it is [`Explorer::uncounted`]; its free space once read.
     fn folder_facts(&self, icons: &mut IconCache) -> Facts {
         let px = detailspane::ICON;
         // None while the best name still decodes.
@@ -78,10 +78,10 @@ impl Explorer {
         Facts {
             icon: icon.map(|ic| (*ic).clone()),
             title: self.title_of(&self.place),
-            subtitle: match self.unread {
-                _ if self.search.running() => tr!("search-running"),
-                Some(_) if self.items.is_empty() => String::new(),
-                _ => tr!("details-pane-items", count = self.items.len()),
+            subtitle: match self.search.running() {
+                true => tr!("search-running"),
+                false if self.uncounted() => String::new(),
+                false => tr!("details-pane-items", count = self.items.len()),
             },
             rows,
         }

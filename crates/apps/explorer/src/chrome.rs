@@ -264,13 +264,13 @@ impl Explorer {
         } else {
             Box::new(chosen.iter().filter_map(|&i| self.items.get(i)))
         };
-        // Computer and a folder that did not list leave the size panel blank; a folder, a
+        // Computer and a folder without a listing leave the size panel blank; a folder, a
         // compressed one included, prints its total, "0 bytes" included. Folders alone have none.
         let folder = self.place.path().is_some() || matches!(self.place, Place::Archive(..));
         let none = self.items.is_empty();
         let mut counted = sized.filter(|i| crate::place::sized(i)).peekable();
         let bytes: Option<u64> =
-            (folder && self.unread.is_none() && (none || counted.peek().is_some()))
+            (folder && !self.uncounted() && (none || counted.peek().is_some()))
                 .then(|| counted.map(|i| i.size).sum());
         let px = statusbar::icon_px(ctx.theme.text);
         let zone = self.chrome_waits.first(&mut ctx.icons, &["computer"], px);
@@ -309,14 +309,12 @@ impl Explorer {
         {
             self.status.panels[0].text = tr!("status-narrowed", objects = self.items.len());
         }
-        if let Some(why) = &self.unread {
-            match why.missing_text() {
-                Some(text) if chosen.is_empty() && !self.items.is_empty() => {
-                    self.status.panels[0].text = text;
-                }
-                _ if self.items.is_empty() => self.status.panels[0].text.clear(),
-                _ => {}
-            }
+        if self.uncounted() {
+            self.status.panels[0].text.clear();
+        } else if chosen.is_empty()
+            && let Some(text) = self.unread.as_ref().and_then(crate::place::Unread::missing_text)
+        {
+            self.status.panels[0].text = text;
         }
         if self.search.no_tool() {
             self.status.panels[0].text = reprisefs::search::no_tool();

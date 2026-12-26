@@ -1616,7 +1616,14 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
         ex.status.panels.iter().take(2).map(|p| p.text.clone()).collect()
     };
     assert_eq!(panels(&gone), ["", ""], "nor does the status bar");
-    let empty = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let mut empty = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    // As while a new window's folder is still read.
+    let listed = std::mem::take(&mut empty.generation);
+    empty.refresh_chrome(&mut ctx);
+    assert_eq!(empty.facts_for(&mut ctx.icons, u).subtitle, "");
+    assert_eq!(panels(&empty), ["", ""]);
+    empty.generation = listed;
+    empty.refresh_chrome(&mut ctx);
     assert_eq!(empty.facts_for(&mut ctx.icons, u).subtitle, "0 items");
 
     let locked = dir.path().join("locked");
