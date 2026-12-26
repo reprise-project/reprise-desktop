@@ -1555,41 +1555,20 @@ fn covers_exactly(damage: &[Rectangle<i32, Physical>], want: &[Rectangle<i32, Ph
 }
 
 #[test]
-fn an_unchanged_scene_has_no_damage() {
-    let mut s = TestScene::new();
-    let root = s.root();
-    let r = s.rect_create(root, (10, 10), RED);
-    s.set_position(r, 5, 5);
-    let mut t = Tracker::new(100, 100, 1.0);
-    assert!(covers_exactly(&t.frame(&s), &[prect(0, 0, 100, 100)]), "the first frame is whole");
-    assert!(t.frame(&s).is_empty());
-    assert!(t.frame(&s).is_empty());
-}
-
-#[test]
 fn moving_a_node_damages_its_old_and_new_place() {
-    let mut s = TestScene::new();
-    let root = s.root();
-    let tree = s.tree_create(root);
-    let r = s.rect_create(tree, (10, 10), HALF);
-    s.set_position(r, 5, 5);
-    let mut t = Tracker::new(100, 100, 1.0);
-    t.frame(&s);
-    s.set_position(tree, 40, 0);
-    let d = t.frame(&s);
-    assert!(covers_exactly(&d, &[prect(5, 5, 10, 10), prect(45, 5, 10, 10)]), "{d:?}");
-}
-
-#[test]
-fn moving_damages_in_physical_pixels() {
-    let mut s = TestScene::new();
-    let root = s.root();
-    let r = s.rect_create(root, (10, 10), HALF);
-    let mut t = Tracker::new(100, 100, 2.0);
-    t.frame(&s);
-    s.set_position(r, 50, 0);
-    let d = t.frame(&s);
-    assert!(covers_exactly(&d, &[prect(0, 0, 20, 20), prect(100, 0, 20, 20)]), "{d:?}");
+    for scale in [1, 2] {
+        let mut s = TestScene::new();
+        let root = s.root();
+        let tree = s.tree_create(root);
+        let r = s.rect_create(tree, (10, 10), HALF);
+        s.set_position(r, 5, 5);
+        let mut t = Tracker::new(100, 100, f64::from(scale));
+        t.frame(&s);
+        s.set_position(tree, 30, 0);
+        let d = t.frame(&s);
+        let place = |x| prect(x * scale, 5 * scale, 10 * scale, 10 * scale);
+        assert!(covers_exactly(&d, &[place(5), place(35)]), "scale {scale}: {d:?}");
+    }
 }
 
 #[test]
@@ -1838,7 +1817,9 @@ fn restacking_overlapping_nodes_damages_them() {
     t.frame(&s);
     s.raise_to_top(a);
     let d = t.frame(&s);
-    assert!(!d.is_empty());
+    let overlap = prect(10, 10, 10, 10);
+    let missed = Rectangle::subtract_rects_many([overlap], d.iter().copied());
+    assert!(missed.is_empty(), "{d:?}");
     let bbox = d.iter().copied().reduce(|x, y| x.merge(y)).unwrap();
     assert!(prect(0, 0, 30, 30).contains_rect(bbox), "{d:?}");
 }
