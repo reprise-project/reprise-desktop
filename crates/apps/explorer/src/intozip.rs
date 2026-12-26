@@ -167,15 +167,15 @@ impl Explorer {
         Reply::none()
     }
 
-    /// `roots` go on a job, for good when `for_good`.
+    /// `roots` go on a job, for good with `shown` ([`crate::dialogs::Asks::InZip`]).
     pub(crate) fn delete_in_zip(
         &mut self,
         zip: PathBuf,
         roots: Vec<PathBuf>,
-        for_good: bool,
+        shown: Option<Arc<Vec<Entry>>>,
         ctx: &Ctx,
     ) -> Reply {
-        let batch = Batch::DeleteInZip { zip, roots, for_good };
+        let batch = Batch::DeleteInZip { zip, roots, shown };
         self.queue_archive_job(batch, Some(self.touches), ctx);
         Reply::redraw_all()
     }

@@ -150,7 +150,7 @@ enum Writes<'a> {
         most: Option<u64>,
         /// Each takes the mode of the file it replaces.
         keep_modes: bool,
-        /// The listing the person was asked about: only a file as listed there is replaced.
+        /// The listing the person was asked about: only a file as listed there goes.
         shown: Option<&'a [Entry]>,
         asks: Option<Asks<'a>>,
     },
@@ -158,9 +158,9 @@ enum Writes<'a> {
     Key(&'a Password),
     /// Nothing added: what a write added left out again ([`take_out`]).
     Out(&'a Entries),
-    /// Nothing added: the entries at or below `roots` left out, with `keep` copied first into a
-    /// file there for Undo, and left alone unless that copy holds exactly them.
-    Delete { roots: &'a [PathBuf], keep: Option<&'a Path> },
+    /// Nothing added: the entries at or below `roots` left out once a file in `keep` holds exactly
+    /// them for Undo, or for good while each is as in `shown` ([`Writes::Adds`]).
+    Delete { roots: &'a [PathBuf], keep: Option<&'a Path>, shown: Option<&'a [Entry]> },
     /// Nothing added but a Delete's copy, its entries put back ([`put_back`]).
     Back(&'a Kept),
     /// Nothing added: the entry `from` and everything below it moved to `to`; with `now`, only
@@ -307,9 +307,9 @@ impl ArchiveJob {
         wake: impl Fn() + Send + 'static,
     ) -> Self {
         let body = move |zip: &Path, m: &Arc<Meter>, _: &dyn Fn(ArchiveEvent) -> bool| {
-            let undo = match &keep {
-                Keep::Copy(undo) => Some(undo),
-                Keep::ForGood => None,
+            let (undo, shown) = match &keep {
+                Keep::Copy(undo) => (Some(undo), None),
+                Keep::ForGood(shown) => (None, Some(shown.as_slice())),
             };
             let dir = match undo {
                 Some(undo) => Some(undo.kept_dir().ok_or_else(|| {
@@ -317,7 +317,7 @@ impl ArchiveJob {
                 })?),
                 None => None,
             };
-            match (delete(zip, &roots, dir.as_deref(), m)?, undo) {
+            match (delete(zip, &roots, (dir.as_deref(), shown), m)?, undo) {
                 ((Wrote::Deleted(kept, file), rewrote), Some(undo)) => {
                     let copy = kept.copy.clone();
                     let entry = crate::undo::Undoable::InZip {
@@ -546,19 +546,20 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
 pub enum Keep {
     /// It keeps a copy of what it takes out in the history's folder and records an entry there.
     Copy(crate::undo::SharedUndo),
-    /// It removes for good, as its Confirm box said, and clears the history.
-    ForGood,
+    /// It removes for good, as its Confirm box said, and clears the history. Fails when a file it
+    /// would remove is not as in this listing, the one the person saw.
+    ForGood(Arc<Vec<Entry>>),
 }
 
 /// [`ArchiveJob::delete_in_zip`]'s rewrite, keeping a copy for Undo in a file in `keep`.
 fn delete(
     zip: &Path,
     roots: &[PathBuf],
-    keep: Option<&Path>,
+    (keep, shown): (Option<&Path>, Option<&[Entry]>),
     m: &Arc<Meter>,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
     let roots: Vec<PathBuf> = roots.iter().map(|r| archive::joined(r)).collect();
-    let writes = Writes::Delete { roots: &roots, keep };
+    let writes = Writes::Delete { roots: &roots, keep, shown };
     match rewrite_keeping(zip, m, writes)? {
         (Wrote::Unkept(no), _) => Err(Unwritten::Unkept(no)),
         wrote => Ok(wrote),
@@ -1151,9 +1152,12 @@ fn rewrite_watched(
         return Err(crate::ops::PutError::Occupied { folder }.to_string());
     }
     let adds_at = |p: &Path| kinds.contains_key(p) || linked_in.contains(p);
-    if let Writes::Adds { shown: Some(shown), .. } = writes {
+    let stays = |e: &Entry| !adds_at(&e.path) && !taking.contains(&e.path);
+    if let Writes::Adds { shown: Some(shown), .. } | Writes::Delete { shown: Some(shown), .. } =
+        writes
+    {
         let mut over: Vec<Entry> = (old.iter())
-            .filter(|e| e.kind == Kind::File && adds_at(&e.path))
+            .filter(|e| e.kind == Kind::File && !stays(e))
             .map(|e| Entry { path: in_zip(&e.path), ..e.clone() })
             .collect();
         archive::sum_as_listed(zip, &mut over);
@@ -1163,7 +1167,11 @@ fn rewrite_watched(
         let unasked = (over.iter()).filter(|(path, e)| shown.get(*path).map(held) != Some(held(e)));
         if let Some((path, _)) = unasked.min_by_key(|(path, _)| **path) {
             let name = path.display().to_string();
-            return Err(tr!("archive-update-unasked", name = name));
+            let doing = match writes {
+                Writes::Delete { .. } => "delete",
+                _ => "add",
+            };
+            return Err(tr!("archive-update-unasked", name = name, doing = doing));
         }
     }
     for a in adds {
@@ -1175,7 +1183,6 @@ fn rewrite_watched(
             }
         }
     }
-    let stays = |e: &Entry| !adds_at(&e.path) && !taking.contains(&e.path);
     let back = edit.back.as_ref().map_or(&[][..], |(_, l, _)| l.as_slice());
     let mut expected: Vec<Listed> = (old.iter())
         .filter(|e| stays(e))
@@ -2279,7 +2286,7 @@ mod tests {
         undo(&zip, &added).expect("undone");
         commented("its undo");
         let all = ["a.txt", "docs"].map(PathBuf::from);
-        delete(&zip, &all, None, &meter()).expect("deleted");
+        delete(&zip, &all, (None, None), &meter()).expect("deleted");
         assert_eq!(held(&zip), [""; 0]);
         commented("a delete of everything");
     }
@@ -3212,7 +3219,7 @@ mod tests {
     /// Deletes `roots` from `zip`, keeping the copy for Undo in `keep`.
     fn deleted(zip: &Path, roots: &[&str], keep: &Path) -> Result<Wrote, String> {
         let roots: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
-        let wrote = delete(zip, &roots, Some(keep), &meter());
+        let wrote = delete(zip, &roots, (Some(keep), None), &meter());
         wrote.map(|(wrote, _)| wrote).map_err(|e| e.why())
     }
 
@@ -3309,7 +3316,7 @@ mod tests {
             let keep = t.path().join("keep");
             let before = std::fs::read(&zip).expect("read");
             assert_eq!(deleted(&zip, &["d"], &keep).err().as_deref(), Some(why));
-            let for_good = delete(&zip, &["d".into()], None, &meter());
+            let for_good = delete(&zip, &["d".into()], (None, None), &meter());
             assert_eq!(for_good.err().map(|e| e.why()).as_deref(), Some(why));
             assert_eq!(std::fs::read(&zip).expect("read"), before);
             assert!(!keep.exists());
@@ -3327,11 +3334,11 @@ mod tests {
         let many: Vec<PathBuf> = files.iter().map(|(n, _)| PathBuf::from(n)).collect();
         let keep = t.path().join("keep");
         assert_eq!(
-            delete(&zip, &many, Some(&keep), &meter()).err(),
+            delete(&zip, &many, (Some(&keep), None), &meter()).err(),
             Some(Unwritten::Unkept(NoUndo::Many))
         );
         assert_eq!(std::fs::read(&zip).expect("read"), before);
-        let wrote = delete(&zip, &many[1..], None, &meter());
+        let wrote = delete(&zip, &many[1..], (None, None), &meter());
         assert!(matches!(wrote, Ok((Wrote::Unrecorded, _))), "{wrote:?}");
         assert_eq!(held(&zip), ["0"]);
         let entry = |size| Entry {
@@ -3352,7 +3359,7 @@ mod tests {
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let before = std::fs::read(&zip).expect("read");
         let keep = t.file("keep", "a file where the folder goes");
-        let refused = delete(&zip, &[PathBuf::from("a.txt")], Some(&keep), &meter());
+        let refused = delete(&zip, &[PathBuf::from("a.txt")], (Some(&keep), None), &meter());
         assert!(matches!(&refused, Err(Unwritten::Unkept(NoUndo::Unkept(_)))), "{refused:?}");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
@@ -3457,13 +3464,14 @@ mod tests {
             {
                 fresh();
                 let keep = t.path().join("keep");
-                let gone = match delete(&zip, std::slice::from_ref(root), Some(&keep), &meter()) {
-                    Ok((Wrote::Deleted(kept, file), _)) => {
-                        file.keep();
-                        kept
-                    }
-                    other => panic!("an undo entry, not {other:?}"),
-                };
+                let gone =
+                    match delete(&zip, std::slice::from_ref(root), (Some(&keep), None), &meter()) {
+                        Ok((Wrote::Deleted(kept, file), _)) => {
+                            file.keep();
+                            kept
+                        }
+                        other => panic!("an undo entry, not {other:?}"),
+                    };
                 assert_eq!(list(), left);
                 put_back(&zip, &gone, &meter()).expect("Undo puts it back");
                 assert_eq!(list(), whole);

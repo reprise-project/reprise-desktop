@@ -195,7 +195,7 @@ fn question(i: usize, file: PathBuf) -> Option<Asks> {
             let plans = vec![Plan::Trash(None)];
             Asks::TooBig(reprisefs::dialogops::measure_in(Some(&bins), vec![file], plans))
         }
-        2 => Asks::InZip { zip: file, paths: vec!["x".into()], for_good: true },
+        2 => Asks::InZip { zip: file, paths: vec!["x".into()], shown: None },
         3 => Asks::Mount(file),
         _ => return None,
     })

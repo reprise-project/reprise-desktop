@@ -55,8 +55,13 @@ pub(crate) enum Asks {
     EmptyBin(reprisefs::trash::Counted),
     /// Yes erases these items of the Recycle Bin, as they were when the box went up.
     EraseFromBin(Vec<crate::fileops::AskedItem>),
-    /// Yes deletes `paths`, entries of `zip`; `for_good` when Undo cannot take that back.
-    InZip { zip: PathBuf, paths: Vec<PathBuf>, for_good: bool },
+    /// Yes deletes `paths`, entries of `zip`; `shown` is the listing the box was about when Undo
+    /// cannot take that back.
+    InZip {
+        zip: PathBuf,
+        paths: Vec<PathBuf>,
+        shown: Option<std::sync::Arc<Vec<reprisefs::archive::Entry>>>,
+    },
     /// Yes erases an item too big for its Recycle Bin, No leaves it; a batch adds Yes to All and
     /// Cancel.
     TooBig(reprisefs::bincap::TooBig),
@@ -1078,9 +1083,7 @@ impl Explorer {
             (Asks::Delete { paths, plans }, 0) => self.delete_answered(&paths, &plans, ctx),
             (Asks::EmptyBin(counted), 0) => self.empty_bin_now(&counted, ctx),
             (Asks::EraseFromBin(items), 0) => self.erase_from_bin(items, ctx),
-            (Asks::InZip { zip, paths, for_good }, 0) => {
-                self.delete_in_zip(zip, paths, for_good, ctx)
-            }
+            (Asks::InZip { zip, paths, shown }, 0) => self.delete_in_zip(zip, paths, shown, ctx),
             (Asks::Undo { entry, erase }, 0) => self.reverse_entry(entry, erase, false, ctx),
             (Asks::Mount(image), 0) => self.mount_image_at(image, ctx),
             (Asks::NoUndo(job), 0) => {

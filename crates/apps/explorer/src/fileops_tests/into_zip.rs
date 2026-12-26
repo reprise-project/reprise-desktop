@@ -885,30 +885,49 @@ fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
 #[test]
 fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delete_for_good() {
     let mut ctx = test_ctx();
-    let (_t, zip, _) = zip_beside(&[("docs/old.txt", "old"), ("top.txt", "top")], &[], &mut ctx);
-    let before = zip_holds(&zip);
-    let mut ex = zip_view(&zip, "", &mut ctx);
-    // A window's own history, which outlives no copy.
-    ex.undos = reprisefs::undo::SharedUndo::default();
-    select_in(&mut ex, &zip.join("docs"), &mut ctx);
-    ex.run(Command::Delete { erase: false }, &mut ctx);
-    answer_yes(&mut ex, &mut ctx);
-    assert_eq!(zip_holds(&zip), before);
-    match ex.dialog() {
-        Some(Dialog::Confirm(c)) => {
-            assert_eq!(c.title, "Confirm Folder Delete");
-            assert_eq!(
-                c.text,
-                "This cannot be undone: Undo could not keep a copy of it, as there is no folder \
-                 to keep it in. Are you sure you want to remove the folder 'docs' and all its \
-                 contents?"
-            );
+    for changed in [false, true] {
+        let (t, zip, _) = zip_beside(&[("docs/old.txt", "old"), ("top.txt", "top")], &[], &mut ctx);
+        let before = zip_holds(&zip);
+        let mut ex = zip_view(&zip, "", &mut ctx);
+        // A window's own history, which outlives no copy.
+        ex.undos = reprisefs::undo::SharedUndo::default();
+        select_in(&mut ex, &zip.join("docs"), &mut ctx);
+        ex.run(Command::Delete { erase: false }, &mut ctx);
+        answer_yes(&mut ex, &mut ctx);
+        assert_eq!(zip_holds(&zip), before);
+        match ex.dialog() {
+            Some(Dialog::Confirm(c)) => {
+                assert_eq!(c.title, "Confirm Folder Delete");
+                assert_eq!(
+                    c.text,
+                    "This cannot be undone: Undo could not keep a copy of it, as there is no folder \
+                     to keep it in. Are you sure you want to remove the folder 'docs' and all its \
+                     contents?"
+                );
+            }
+            _ => panic!("the Confirm box again"),
         }
-        _ => panic!("the Confirm box again"),
+        if changed {
+            let other = t.folder("other");
+            other.file("old.txt", "newer");
+            add_meanwhile(&zip, (&other, "old.txt"), "docs");
+            let held = zip_holds(&zip);
+            answer_yes(&mut ex, &mut ctx);
+            let Some(Dialog::Message { text, .. }) = ex.dialog() else { panic!("a message box") };
+            assert!(
+                text.to_string().ends_with(
+                    "'docs/old.txt' came into it or changed there after you started this, so nothing \
+                     was deleted. Try again to be asked about it."
+                ),
+                "{text}"
+            );
+            assert_eq!(zip_holds(&zip), held);
+            continue;
+        }
+        answer_yes(&mut ex, &mut ctx);
+        assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
+        assert_eq!(ex.undo, None, "a Delete for good leaves nothing to undo");
     }
-    answer_yes(&mut ex, &mut ctx);
-    assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
-    assert_eq!(ex.undo, None, "a Delete for good leaves nothing to undo");
 }
 
 #[test]
