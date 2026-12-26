@@ -64,11 +64,10 @@ impl Explorer {
         self.follow_rename(from, to, ctx)
     }
 
-    /// The item at `from` is at `to` now, renamed in a box or a Properties sheet, or by Undo or
-    /// Redo of a rename. A folder's or compressed folder's Folders nodes and their reads in
-    /// flight, the history, the other tabs and the view follow it to its new path, and the node
-    /// holding it reads again. Some when the view moved.
+    /// Whatever stands for the item renamed from `from` to `to`, or for one under it, follows it,
+    /// and the node holding it reads again. Some when the view moved.
     pub(crate) fn follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) -> Option<Reply> {
+        self.sheet_follows_rename(from, to, ctx);
         if crate::foldertree::follow_rename(&mut self.tree_places, from, to) {
             self.fills_follow_rename(from, to, ctx);
             if let Some(parent) = to.parent() {
@@ -518,7 +517,7 @@ impl Explorer {
                 return (Ok(()), Vec::new());
             }
             match reprisefs::hidden::rename(&from, &dest) {
-                Ok(()) => (Ok(()), vec![undoables(vec![(from, dest)])]),
+                Ok(()) => (Ok(()), vec![undoables(&[(from, dest)])]),
                 Err(e) => (Err(reprisefs::netshare::met(&from, e)), Vec::new()),
             }
         };
@@ -1097,14 +1096,17 @@ impl Explorer {
                     if let Some(at) = &at
                         && !gate.change(at)
                     {
-                        return (None, Vec::new());
+                        return (Ok(Vec::new()), Vec::new());
                     }
                     match batchrename::apply(&steps) {
-                        Ok(()) => (None, vec![undoables(steps)]),
+                        Ok(()) => {
+                            let undos = undoables(&steps);
+                            (Ok(steps), vec![undos])
+                        }
                         Err(mut f) => {
                             f.error = reprisefs::netshare::met(&f.from, f.error);
-                            let left = undoables(std::mem::take(&mut f.left));
-                            (Some(f), vec![left])
+                            let left = undoables(&f.left);
+                            (Err(f), vec![left])
                         }
                     }
                 };
@@ -1112,7 +1114,7 @@ impl Explorer {
                     ctx,
                     Action::changes(tr!("rename-title")),
                     work,
-                    move |ex, failed, ctx| ex.batch_renamed(failed, landed, dirs, ctx),
+                    move |ex, done, ctx| ex.batch_renamed(done, landed, dirs, ctx),
                 );
                 Reply { redraw_all: true, ..reply }
             }
@@ -1121,19 +1123,23 @@ impl Explorer {
         }
     }
 
+    /// `done` holds the renames in their order, or why they were taken back.
     fn batch_renamed(
         &mut self,
-        failed: Option<batchrename::Failed>,
+        done: Result<Vec<(PathBuf, PathBuf)>, batchrename::Failed>,
         landed: Vec<PathBuf>,
         dirs: bool,
         ctx: &mut Ctx,
     ) -> Reply {
+        for (from, to) in done.as_ref().unwrap_or_else(|f| &f.left) {
+            self.sheet_follows_rename(from, to, ctx);
+        }
         if dirs && let Some(at) = self.place.path() {
             let place = crate::place::Place::from_path(&at);
             self.refill_tree_node(&place, ctx);
         }
         let reply = self.refresh(ctx);
-        if let Some(f) = failed {
+        if let Err(f) = done {
             log::warn!("explorer: rename {} failed: {}", f.from.display(), f.error);
             let name = f.from.file_name().unwrap_or_default().to_string_lossy();
             return self.message_box(&tr!("rename-title"), failed_text(&name, &f.error), ctx);
@@ -1151,13 +1157,13 @@ impl Explorer {
 }
 
 /// Renames `steps` did, each with the id of the item at its new name. Blocks on the file system.
-fn undoables(steps: Vec<(PathBuf, PathBuf)>) -> Vec<Undoable> {
-    (steps.into_iter())
-        .map(|(from, to)| {
-            let id = item_id(&to);
-            Undoable::Rename { from, to, id }
-        })
-        .collect()
+fn undoables(steps: &[(PathBuf, PathBuf)]) -> Vec<Undoable> {
+    let step = |(from, to): &(PathBuf, PathBuf)| Undoable::Rename {
+        from: from.clone(),
+        to: to.clone(),
+        id: item_id(to),
+    };
+    steps.iter().map(step).collect()
 }
 
 #[cfg(test)]
@@ -1419,6 +1425,9 @@ pub(crate) mod tests {
                 "c.jpg  \u{2192}  Photo (3).jpg",
             ]
         );
+        ex.open_properties(&dir.path().join("b.jpg"), "b.jpg", "b.jpg", &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let sheet_on = |ex: &Explorer| ex.props.as_ref().map(|p| p.name());
         let closed = crate::tests::Held::listings(&mut ex);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_none());
@@ -1435,12 +1444,14 @@ pub(crate) mod tests {
             "c.jpg"
         );
         assert_eq!(ex.sv.selection.len(), 3, "the renamed items stay picked");
+        assert_eq!(sheet_on(&ex).as_deref(), Some("Photo (2).jpg"));
         ex.finish_puts(&mut ctx);
         assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
 
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["a.png", "b.jpg", "c.jpg", "keep.txt"]);
+        assert_eq!(sheet_on(&ex).as_deref(), Some("b.jpg"));
         assert_eq!(ex.undo, None, "one undo restores the whole batch");
     }
 

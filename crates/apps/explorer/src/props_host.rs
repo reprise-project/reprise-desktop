@@ -13,7 +13,7 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
-use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
+use reprisefs::props::{AttrMoves, Defaults, FileInfo};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
 use reprisekit::controls::form::{self, Control};
@@ -260,15 +260,30 @@ impl Explorer {
         self.due_sheet(read, Some(id), ctx)
     }
 
+    /// The sheet of the item at `from`, or under it, shows it at `to`; what was typed there stays.
+    pub(crate) fn sheet_follows_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
+        let renamed = |path: &Path| crate::place::renamed_path(path, from, to);
+        let Some(p) = self.props.as_mut() else { return };
+        if !p.paths().iter().any(|path| renamed(path).is_some()) {
+            return;
+        }
+        for path in p.set.iter_mut().flat_map(|set| &mut set.paths) {
+            if let Some(there) = renamed(path) {
+                *path = there;
+            }
+        }
+        if let Some(there) = renamed(&p.info.path) {
+            p.item_renamed(there);
+        }
+        // The walk under way finds nothing more under the old name.
+        self.walk_for_props(ctx);
+    }
+
     /// The sheet a write for `was` that sheet `id` asked for reads again: `id` while it is up,
     /// else a sheet opened since on the same `was`.
     fn sheet_showing(&self, id: SheetId, was: &[PathBuf]) -> Option<SheetId> {
         let p = self.props.as_ref()?;
-        let shown = match &p.set {
-            Some(set) => &set.paths[..],
-            None => std::slice::from_ref(&p.info.path),
-        };
-        (self.sheet_up(id) || shown == was).then_some(p.id)
+        (self.sheet_up(id) || p.paths() == was).then_some(p.id)
     }
 
     fn due_sheet(&mut self, read: SheetRead, refresh: Option<SheetId>, ctx: &mut Ctx) -> Reply {
@@ -342,13 +357,7 @@ impl Explorer {
             p.sheet.tabs.open = i;
         }
         self.props = props;
-        match (&read, self.props.as_ref().and_then(|p| p.set.clone())) {
-            (SheetRead::Set(..), Some(set)) => self.walk_set_for_props(set, ctx),
-            (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) if g.drive.is_none() => {
-                self.walk_for_props(&g.info, ctx)
-            }
-            _ => {}
-        }
+        self.walk_for_props(ctx);
         if let Some(rights) = rights {
             self.name_rights(rights, ctx);
         }
@@ -576,27 +585,25 @@ impl Explorer {
         }
     }
 
-    fn walk_for_props(&mut self, info: &FileInfo, ctx: &mut Ctx) {
-        let Some(stop) = self.props.as_ref().map(|p| p.walk.flag()) else {
+    /// Counts what the sheet's folders hold, on a listing thread.
+    fn walk_for_props(&mut self, ctx: &mut Ctx) {
+        let Some(p) = self.props.as_ref().filter(|p| p.counts_folders()) else {
             return;
         };
-        if info.is_dir && info.contains.is_none() {
-            let path = info.path.clone();
-            self.spawn_read_job(ctx, move || {
-                let totals = reprisefs::props::folder_totals_unless(&path, &stop);
-                Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
-                    if let Some(p) = ex.props.as_mut()
-                        && let Some(totals) = totals
-                        && p.set.is_none()
-                        && p.info.path == path
-                        && p.info.contains.is_none()
-                    {
-                        p.set_totals(totals);
-                    }
-                    Reply::redraw_all()
-                })
-            });
-        }
+        let (paths, stop) = (p.paths().to_vec(), p.walk.flag());
+        self.spawn_read_job(ctx, move || {
+            let totals = match &paths[..] {
+                [dir] => reprisefs::props::folder_totals_unless(dir, &stop),
+                set => reprisefs::props::set_totals_unless(set, &stop),
+            };
+            Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
+                let up = ex.props.as_mut().filter(|p| p.paths() == paths && p.counts_folders());
+                if let (Some(p), Some(totals)) = (up, totals) {
+                    p.set_totals(totals);
+                }
+                Reply::redraw_all()
+            })
+        });
     }
 
     fn build_props(
@@ -713,28 +720,6 @@ impl Explorer {
             let caption = set_caption(&items.first()?.name);
             Some(Ok(SheetRead::Set(items, caption)))
         })
-    }
-
-    /// The combined sheet's walk of its folders' totals, while it is up.
-    fn walk_set_for_props(&mut self, set: SetInfo, ctx: &mut Ctx) {
-        let Some(stop) = self.props.as_ref().map(|p| p.walk.flag()) else {
-            return;
-        };
-        if set.walking {
-            let paths = set.paths;
-            self.spawn_read_job(ctx, move || {
-                let sum = reprisefs::props::set_totals_unless(&paths, &stop);
-                Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
-                    if let Some(p) = ex.props.as_mut()
-                        && let Some(sum) = sum
-                        && p.set.as_ref().is_some_and(|s| s.paths == paths && s.walking)
-                    {
-                        p.set_totals(sum);
-                    }
-                    Reply::redraw_all()
-                })
-            });
-        }
     }
 
     fn build_set_props(
@@ -1069,7 +1054,7 @@ impl Explorer {
                 move |ex, (), ctx| {
                     // A late answer leaves the rest to the next OK.
                     if ex.late || attrs.is_empty() && hidden.is_none() {
-                        return ex.finish_set_props(paths.clone(), &paths, close, sheet, ctx);
+                        return ex.finish_set_props(paths, close, sheet, ctx);
                     }
                     ex.apply_set_props(paths, attrs, hidden, close, sheet, ctx)
                 },
@@ -1146,14 +1131,14 @@ impl Explorer {
                 }
             };
             if ex.late || new_name.is_none() && attrs.is_empty() && hidden.is_none() {
-                return ex.finish_props(&path, &path, close, sheet, ctx);
+                return ex.finish_props(&path, close, sheet, ctx);
             }
             if !ask {
                 return ex.write_props(info, sheet, new_name, attrs, hidden, false, close, ctx);
             }
             // The question goes with its sheet ([`Explorer::close_props`]).
             if !ex.sheet_up(sheet) {
-                return ex.finish_props(&path, &path, close, sheet, ctx);
+                return ex.finish_props(&path, close, sheet, ctx);
             }
             let form = attr_form(
                 &attrs,
@@ -1202,7 +1187,7 @@ impl Explorer {
             }
             // The question goes with its sheet ([`Explorer::close_props`]).
             if !ex.sheet_up(sheet) {
-                return ex.finish_set_props(paths.clone(), &paths, close, sheet, ctx);
+                return ex.finish_set_props(paths, close, sheet, ctx);
             }
             let form = attr_form(
                 &attrs,
@@ -1234,8 +1219,7 @@ impl Explorer {
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let was = paths.clone();
-        let selected = self.selection_paths() == was;
+        let selected = self.selection_paths() == paths;
         let picked = attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
@@ -1274,12 +1258,12 @@ impl Explorer {
                 // closed it, a box covers the folder window.
                 let reply = match close {
                     true => {
-                        let reply = ex.finish_set_props(w.now, &was, close, sheet, ctx);
+                        let reply = ex.finish_set_props(w.now, close, sheet, ctx);
                         reply.and(tell(ex, ctx))
                     }
                     false => {
                         let shown = tell(ex, ctx);
-                        (ex.finish_set_props(w.now, &was, close, sheet, ctx)).and(shown)
+                        (ex.finish_set_props(w.now, close, sheet, ctx)).and(shown)
                     }
                 };
                 if let Some(now) = renamed {
@@ -1294,12 +1278,11 @@ impl Explorer {
     fn finish_set_props(
         &mut self,
         now: Vec<PathBuf>,
-        was: &[PathBuf],
         close: bool,
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (reply, target) = self.sheet_written(was, close, sheet, ctx);
+        let (reply, target) = self.sheet_written(&now, close, sheet, ctx);
         let Some((p, target)) = self.props.as_ref().zip(target) else {
             return reply;
         };
@@ -1308,23 +1291,23 @@ impl Explorer {
             let name = p.file_name()?.to_string_lossy().into_owned();
             Some((p, name))
         };
-        let chosen: Vec<_> = now.into_iter().filter_map(named).collect();
+        let chosen: Vec<_> = now.iter().cloned().filter_map(named).collect();
         let action = Action::reads(tr!("props-title")).of(target);
         let read = move |r: &SheetReader| Some(SheetRead::Set(r.set(&chosen), caption));
-        reply.and(self.reread_sheet(target, was, action, read, ctx))
+        reply.and(self.reread_sheet(target, now, action, read, ctx))
     }
 
-    /// `sheet` closes on OK. The sheet to read again after the write for `was`
+    /// `sheet` closes on OK. The sheet to read again after the write to `shown`
     /// ([`Explorer::sheet_showing`]): None once something may have been typed into it since.
     fn sheet_written(
         &mut self,
-        was: &[PathBuf],
+        shown: &[PathBuf],
         close: bool,
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> (Reply, Option<SheetId>) {
         let reply = Reply { redraw_all: true, ..self.refresh(ctx) };
-        let target = self.sheet_showing(sheet, was).filter(|_| !self.late);
+        let target = self.sheet_showing(sheet, shown).filter(|_| !self.late);
         if close && target == Some(sheet) {
             return (reply.and(self.close_props(ctx)), None);
         }
@@ -1335,18 +1318,18 @@ impl Explorer {
     fn reread_sheet(
         &mut self,
         target: SheetId,
-        was: &[PathBuf],
+        shown: Vec<PathBuf>,
         action: Action,
         read: impl FnOnce(&SheetReader) -> Option<SheetRead> + Send + 'static,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (reader, was) = (self.sheet_reader(ctx), was.to_vec());
+        let reader = self.sheet_reader(ctx);
         self.act(
             ctx,
             action,
             move |_| read(&reader),
             move |ex, read, ctx| match read {
-                Some(read) => ex.refresh_sheet(target, &was, read, ctx),
+                Some(read) => ex.refresh_sheet(target, &shown, read, ctx),
                 None => Reply::redraw_all(),
             },
         )
@@ -1412,7 +1395,7 @@ impl Explorer {
                 if whole && write.is_ok() {
                     ex.allow_inside(vec![path.clone()], picked, ctx);
                 }
-                let written = ex.attrs_written(write, &path, &info.path, close, sheet, ctx);
+                let written = ex.attrs_written(write, &path, close, sheet, ctx);
                 if let Some(to) = renamed.filter(|_| selected) {
                     ex.select_renamed(to, ctx);
                 }
@@ -1444,9 +1427,9 @@ impl Explorer {
         let (sheet, one) = (p.id, p.info.path.clone());
         match p.set.as_ref().map(|s| s.paths.clone()) {
             Some(all) if all.iter().any(|a| paths.contains(a)) => {
-                self.finish_set_props(all.clone(), &all, false, sheet, ctx)
+                self.finish_set_props(all, false, sheet, ctx)
             }
-            None if paths.contains(&one) => self.finish_props(&one, &one, false, sheet, ctx),
+            None if paths.contains(&one) => self.finish_props(&one, false, sheet, ctx),
             _ => Reply::none(),
         }
     }
@@ -1463,23 +1446,22 @@ impl Explorer {
         self.write_props(info, sheet, new_name, attrs, hidden, tree, a.close, ctx)
     }
 
-    /// The attribute write to `path`, the file sheet `sheet` showed at `was`, landed.
+    /// The attribute write to `path`, which sheet `sheet` shows, landed.
     pub(crate) fn attrs_written(
         &mut self,
         write: std::io::Result<()>,
         path: &Path,
-        was: &Path,
         close: bool,
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
         let Err(e) = write else {
-            return self.finish_props(path, was, close, sheet, ctx);
+            return self.finish_props(path, close, sheet, ctx);
         };
         // Raised before the sheet is read again, which keeps its boxes.
         let text = change_failed_text(path, &reprisekit::ioerr::why(&e));
         let shown = self.message_over(Some(sheet), &tr!("props-title"), text, ctx);
-        shown.and(self.finish_props(path, was, false, sheet, ctx))
+        shown.and(self.finish_props(path, false, sheet, ctx))
     }
 
     pub(crate) fn attrs_cancelled(&mut self) -> Reply {
@@ -1508,19 +1490,11 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// The folder is read again after a write to `path`, the file sheet `sheet` showed at `was`;
-    /// sheet `sheet`, while it is up, closes on OK, and the sheet showing `was` is read again
-    /// ([`Explorer::sheet_showing`]).
-    fn finish_props(
-        &mut self,
-        path: &Path,
-        was: &Path,
-        close: bool,
-        sheet: SheetId,
-        ctx: &mut Ctx,
-    ) -> Reply {
-        let was = [was.to_path_buf()];
-        let (reply, target) = self.sheet_written(&was, close, sheet, ctx);
+    /// The folder and the sheet showing `path` are read again after a write to it; `sheet`, which
+    /// asked for it, closes on OK.
+    fn finish_props(&mut self, path: &Path, close: bool, sheet: SheetId, ctx: &mut Ctx) -> Reply {
+        let now = vec![path.to_path_buf()];
+        let (reply, target) = self.sheet_written(&now, close, sheet, ctx);
         let Some((p, target)) = self.props.as_ref().zip(target) else {
             return reply;
         };
@@ -1539,7 +1513,7 @@ impl Explorer {
             Some(SheetRead::One(g, caption.unwrap_or(name)))
         };
         let action = Action::reads(tr!("props-title"));
-        reply.and(self.reread_sheet(target, &was, action, read, ctx))
+        reply.and(self.reread_sheet(target, now, action, read, ctx))
     }
 
     /// Sheet `sheet`'s opens-with line names the program its Change... picked, and wears its

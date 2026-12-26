@@ -322,6 +322,9 @@ fn a_folders_totals_arrive_after_the_sheet_opens() {
         assert_eq!(row_value(&ex, id), filesheet::calculating(), "{id} before the walk");
     }
 
+    let renamed = dir.path().join("renamed meanwhile");
+    std::fs::rename(&sub, &renamed).expect("rename");
+    _ = ex.follow_rename(&sub, &renamed, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(row_value(&ex, "v_has"), format_contains(1, 1, false));
     assert_eq!(row_value(&ex, "v_size"), format_size(5));
@@ -1800,7 +1803,7 @@ fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     ex.finish_puts(&mut ctx);
     let gone = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     let sheet = ex.props.as_ref().expect("the sheet").id;
-    ex.attrs_written(Err(gone), &f, &f, false, sheet, &mut ctx);
+    ex.attrs_written(Err(gone), &f, false, sheet, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_some(), "the sheet stays up");
     assert!(
@@ -1829,9 +1832,9 @@ fn a_sheets_apply_past_its_deadline_gives_up_over_the_sheet() {
 }
 
 #[test]
-fn a_sheet_edited_since_its_ok_stays_up_when_the_late_answer_comes() {
+fn a_sheet_edited_since_its_ok_stays_up_on_its_renamed_file_when_the_late_answer_comes() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
+    let [file, renamed, again] = ["a.txt", "b.txt", "typed since.txt"].map(|n| dir.path().join(n));
     std::fs::write(&file, "a").expect("write");
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(
@@ -1842,13 +1845,73 @@ fn a_sheet_edited_since_its_ok_stays_up_when_the_late_answer_comes() {
     ex.finish_puts(&mut ctx);
     let sheet = ex.props.as_ref().expect("the sheet").id;
     type_sheet_name(&mut ex, "typed since.txt");
+    std::fs::rename(&file, &renamed).expect("rename");
     let then = move |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx| {
-        ex.attrs_written(Ok(()), &file, &file, true, sheet, ctx)
+        _ = ex.follow_rename(&file, &renamed, ctx);
+        ex.attrs_written(Ok(()), &renamed, true, sheet, ctx)
     };
     let action = crate::acting::Action::changes("Properties").of(sheet);
     crate::acting::tests::answered_late(&mut ex, &mut ctx, (action, dir.path()), Vec::new, then);
     let name = ex.props.as_ref().map(|p| p.name());
     assert_eq!(name.as_deref(), Some("typed since.txt"));
+    assert_eq!(ex.props.as_ref().map(|p| &*p.caption), Some("b.txt"));
+
+    ex.dismiss_up(&mut ctx);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none() && again.exists());
+}
+
+#[test]
+fn a_sheets_name_and_hidden_box_follow_a_rename_so_that_ok_writes_only_what_was_changed_there() {
+    // The name in the sheet, the one it gets elsewhere, whether Hidden is ticked before that, and
+    // the name after OK.
+    for (opened, renamed, hide, end) in [
+        ("a.txt", "b.txt", false, "b.txt"),
+        ("a.txt", ".a.txt", false, ".a.txt"),
+        (".a.txt", "a.txt", false, "a.txt"),
+        ("a.txt", "b.txt", true, ".b.txt"),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let [from, to, end] = [opened, renamed, end].map(|n| dir.path().join(n));
+        std::fs::write(&from, "a").expect("write");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        sheet_up(&mut ex, &from, &mut ctx);
+        if hide {
+            ex.props.as_mut().expect("the sheet").general_mut().set_check(filesheet::HIDDEN, true);
+        }
+        std::fs::rename(&from, &to).expect("rename");
+        _ = ex.follow_rename(&from, &to, &mut ctx);
+        ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.props.is_none() && end.exists(), "{opened} to {renamed}, ticked: {hide}");
+    }
+}
+
+#[test]
+fn a_sheets_title_and_location_follow_a_rename_of_its_item_and_of_the_folder_above() {
+    for (several, titled, at) in
+        [(false, "c.txt Properties", ""), (true, "c.txt, ... Properties", "All in ")]
+    {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let [old, new] = ["old", "R&D"].map(|n| dir.path().join(n));
+        std::fs::create_dir(&old).expect("mkdir");
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(old.join(n), "a").expect("write");
+        }
+        let (mut ctx, mut ex) = folder_window(&old);
+        if several {
+            ex.sv.selection.select_all(2);
+            ex.properties(&mut ctx);
+            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+        } else {
+            sheet_up(&mut ex, &old.join("a.txt"), &mut ctx);
+        }
+        _ = ex.follow_rename(&old.join("a.txt"), &old.join("c.txt"), &mut ctx);
+        assert_eq!(ex.props_child().expect("the sheet").title, titled);
+        _ = ex.follow_rename(&old, &new, &mut ctx);
+        assert_eq!(row_value(&ex, "v_loc"), format!("{at}{}/R&&D", dir.path().display()));
+    }
 }
 
 #[test]
