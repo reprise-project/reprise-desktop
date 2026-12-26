@@ -154,7 +154,7 @@ pub struct IdleState {
     /// The key whose press turned the screens off, until its next event.
     off_key: Option<Keycode>,
     /// Set while the last key event is a press that lifted the dark.
-    lit_by: Option<Keycode>,
+    pub(crate) lit_by: Option<Keycode>,
     /// The Console side's own clock in lock mode, which only the computer's input restarts.
     console: ConsoleIdle,
 }

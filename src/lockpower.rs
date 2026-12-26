@@ -5,6 +5,7 @@ use std::path::Path;
 
 use reprisekit::controls::endsession::Goal;
 use reprisekit::kit_tr;
+use smithay::backend::input::Keycode;
 
 use crate::compositor::State;
 use crate::console::Side;
@@ -42,6 +43,23 @@ fn alone_check(state: &State) -> fn() -> bool {
     match state.login_link {
         Some(_) => state.lock.helpers.alone,
         None => || false,
+    }
+}
+
+/// The computer's own power button on a locked screen, when it asks what to do. Nothing for the
+/// press that just lit the screen: the password is typed next, which a menu would take.
+pub fn button(state: &mut State, code: Keycode) {
+    if state.idle.lit_by == Some(code) {
+        return;
+    }
+    if menu_open(state) {
+        return close(state);
+    }
+    if offered(state, Side::Console) {
+        return open(state, Side::Console);
+    }
+    if lockview::screen_shows(state, Side::Console) {
+        lockview::refused(state, kit_tr!("logon-unlock-to-power"));
     }
 }
 

@@ -926,6 +926,10 @@ async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Cal
 pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: Keycode) {
     match a {
         PowerAction::ScreenOff => crate::idle::key_screen_off(state, origin, code),
+        // Not in `act`: a shut lid set to ask must open no menu under it.
+        PowerAction::Ask if origin == Origin::Console && state.console_locked() => {
+            crate::lockpower::button(state, code);
+        }
         _ => run_action(state, a, origin),
     }
 }

@@ -1,4 +1,5 @@
 use crate::harness::keys::*;
+use smithay::backend::input::InputTime;
 use std::os::unix::net::UnixStream;
 
 use super::*;
@@ -6,6 +7,8 @@ use crate::harness::Harness;
 use crate::input::BTN_LEFT;
 use reprisekit::interface::Interface;
 use reprisekit::logon::Part;
+
+const POWER: u32 = 116;
 
 /// Without a fingerprint conversation, `alone` answering. When `linked`, under reprise-login, with
 /// the daemon's end of the link returned.
@@ -112,6 +115,39 @@ fn power_from_any_input_but_the_computers_own_reaches_nothing() {
         h.run_for(20);
         assert!(!ending(&h.state), "{source:?} ends nothing");
     }
+}
+
+#[test]
+fn the_computers_power_button_opens_the_menu_and_closes_it() {
+    let (mut h, _daemon) = locked(|| true);
+    h.tap_key(POWER);
+    menu_rows(&mut h);
+    h.tap_key(POWER);
+    assert!(!menu_open(&h.state));
+    let tap = |h: &mut Harness| {
+        h.from(InputSource::Physical, |s| crate::idle::key_activity(s, (POWER + 8).into(), true));
+        h.tap_key(POWER);
+    };
+    crate::idle::screen_off(&mut h.state);
+    tap(&mut h);
+    h.run_for(20);
+    assert!(!menu_open(&h.state), "the press that lights the screen");
+    tap(&mut h);
+    menu_rows(&mut h);
+    for open in [true, false] {
+        for source in [InputSource::Remote, InputSource::App, InputSource::Other] {
+            for down in [true, false] {
+                h.from(source, |s| s.handle_key((POWER + 8).into(), down, InputTime::now()));
+            }
+            h.run_for(20);
+            assert_eq!(menu_open(&h.state), open, "{source:?}");
+        }
+        close(&mut h.state);
+    }
+    h.state.config.power.power_button = crate::config::PowerAction::Nothing;
+    h.tap_key(POWER);
+    h.run_for(20);
+    assert!(!menu_open(&h.state));
 }
 
 #[test]
@@ -231,6 +267,10 @@ fn a_remote_viewer_driving_the_seat_reaches_no_power() {
     lockview::redraw(&mut h.state);
     assert_eq!(part(&h, Part::Power), None);
     h.from(InputSource::Physical, |s| open(s, Side::Console));
+    h.run_for(20);
+    assert!(!menu_open(&h.state));
+    h.tap_key(POWER);
+    assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")));
     h.run_for(20);
     assert!(!menu_open(&h.state));
     pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);

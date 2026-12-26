@@ -232,6 +232,8 @@ fn in_lock_mode_the_remote_power_key_asks_the_desktop_and_the_physical_one_does_
     let (mut h, _portal, _lock) = in_lock_mode_with(config.clone());
     h.tap_key(POWER);
     assert!(h.state.active_dialog_id().is_none(), "the console stays locked");
+    let message = h.state.lock.console.as_ref().expect("locked").message();
+    assert_eq!(message, Some(reprisekit::kit_tr!("logon-unlock-to-power")));
     h.remote_key(POWER, true);
     h.remote_key(POWER, false);
     assert!(h.state.active_dialog_id().is_some(), "the Turn Off dialog opens");
