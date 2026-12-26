@@ -702,7 +702,33 @@ impl NetApp {
         None
     }
 
-    fn snapshot_in(&mut self, s: nm::Snapshot) {
+    /// What is typed stays through a restart of NetworkManager, which numbers its device paths
+    /// anew: the last devices are kept while it is away, and each window follows its interface.
+    fn snapshot_in(&mut self, mut s: nm::Snapshot) {
+        let before = std::mem::take(&mut self.snapshot.devices);
+        if s.nm_running {
+            let ip4 = match &mut self.status_box {
+                Some(StatusBox::Ip4(p)) => Some(&mut p.device),
+                _ => None,
+            };
+            let held = [
+                self.status.as_mut().map(|s| &mut s.device_path),
+                ip4,
+                self.chooser.as_mut().map(|c| &mut c.device_path),
+                self.key.as_mut().map(|k| &mut k.device),
+                self.eap.as_mut().map(|d| &mut d.device),
+                self.props.as_mut().map(|p| &mut p.device),
+                self.hotspot.as_mut().map(|h| &mut h.device),
+            ];
+            for path in held.into_iter().flatten() {
+                let iface = before.iter().find(|d| d.path == *path).map(|d| &d.iface);
+                if let Some(now) = s.devices.iter().find(|d| Some(&d.iface) == iface) {
+                    path.clone_from(&now.path);
+                }
+            }
+        } else {
+            s.devices = before;
+        }
         self.snapshot = s;
         if let Some((device, ssid)) = self.eap.as_ref().map(|d| (d.device.clone(), d.ssid.clone()))
         {
@@ -2842,8 +2868,8 @@ mod tests {
             p.event(ev);
         }
         app.event(STATUS_BOX, enter(), &mut ctx);
-        let save = || nm::Cmd::SaveIp4 {
-            device: "/dev/1".into(),
+        let save = |device: &str| nm::Cmd::SaveIp4 {
+            device: device.into(),
             uuid: "uuid-1".into(),
             ip4: nm::ProfileIp4 {
                 dns: vec!["9.9.9.9".into()],
@@ -2851,7 +2877,7 @@ mod tests {
                 ..nm::ProfileIp4::default()
             },
         };
-        assert_eq!(next_cmd(&sent), Ok(save()));
+        assert_eq!(next_cmd(&sent), Ok(save("/dev/1")));
         assert!(app.status_box.is_some(), "the sheet waits for NetworkManager");
         typed_in(&mut app, &mut ctx, STATUS_BOX, "9");
         assert!(app.drop_form(STATUS_BOX).is_none());
@@ -2861,8 +2887,15 @@ mod tests {
         assert!(app.status_box.is_some(), "a refusal keeps what was typed");
         let boxes = app.children(&ctx).into_iter().filter(|c| app.notices.owns(c.id));
         assert_eq!(boxes.count(), 1, "under a box saying why");
+        let renumbered = nm::Device { path: "/dev/7".into(), ..wired_on_dhcp() };
+        let back =
+            nm::Snapshot { nm_running: true, devices: vec![renumbered], ..Default::default() };
+        for s in [nm::Snapshot::default(), back] {
+            tx.send(nm::NmMsg::Snapshot(s)).unwrap();
+            app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        }
         app.event(STATUS_BOX, enter(), &mut ctx);
-        assert_eq!(next_cmd(&sent), Ok(save()), "typed while it waited: gone");
+        assert_eq!(next_cmd(&sent), Ok(save("/dev/7")), "typed while it waited: gone");
         tx.send(nm::NmMsg::Ip4Saved { uuid: "uuid-1".into(), why: None }).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_none(), "saved closes the sheet");
@@ -3581,7 +3614,7 @@ mod tests {
         scanned(&mut app, scanning(&[("/ap/3", "Lab")]));
         assert_eq!(login(&app), ("/ap/3".into(), "alice".into()));
 
-        scanned(&mut app, nm::Snapshot::default());
+        scanned(&mut app, radios(&[]));
         assert!(app.eap.is_none(), "the login dialog left with its radio");
         assert!(app.import.is_none(), "Browse left with the login dialog");
         assert!(next_cmd(&sent).is_err(), "nothing dialled");
@@ -3833,7 +3866,11 @@ mod tests {
             managed: true,
             ..nm::Device::default()
         };
-        nm::Snapshot { devices: paths.iter().map(radio).collect(), ..Default::default() }
+        nm::Snapshot {
+            devices: paths.iter().map(radio).collect(),
+            nm_running: true,
+            ..Default::default()
+        }
     }
 
     #[test]
