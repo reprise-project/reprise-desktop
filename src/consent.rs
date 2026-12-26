@@ -129,8 +129,8 @@ impl State {
         }
     }
 
-    /// The window a picker takes the keyboard from. None when a panel had it, and for a consent
-    /// prompt, whose wait starts again whatever took its keyboard.
+    /// None when a panel had it, and for a consent prompt, whose wait starts again; the portal's
+    /// file box counts as one for a program without an app id, and still takes picks.
     pub(crate) fn picker_took_keyboard(&mut self) -> Option<WindowId> {
         if self.layers_shell.focused.is_some() {
             return None;
@@ -138,7 +138,7 @@ impl State {
         if let Some(arm) = self.keyring_arm() {
             arm.left(Instant::now());
         }
-        self.focused.filter(|&w| self.win(w).is_some_and(|x| !x.consent))
+        self.focused.filter(|&w| self.win(w).is_some_and(|x| !x.consent || x.file_dialog))
     }
 
     /// The picker closed: `w`, with its keyboard back, need not wait as after a real absence.
@@ -1352,18 +1352,25 @@ pub(crate) mod tests {
             assert_eq!(!gcr.side.keys.is_empty(), pastes, "{what}");
             assert_eq!(gcr.side.keyboard_kept, told, "{what}");
         }
-        let mut h = Harness::new();
-        let ((mut p, _), _app) = prompt_and_window(&mut h);
-        let _manager = p.bind_window();
-        emoji(&mut h);
-        h.dispatch();
-        h.roundtrip(&mut p);
-        assert_eq!(p.side.keyboard_focus, None, "the picker takes the keyboard");
-        tap(&mut h, InputSource::Physical, KEY_ESC);
-        h.dispatch();
-        h.roundtrip(&mut p);
-        assert!(p.side.keyboard_focus.is_some(), "the prompt has it back");
-        assert_eq!(p.side.keyboard_kept, 0, "a permission prompt always waits again");
+        for (what, tag, told) in [
+            ("a permission prompt always waits again", "", 0),
+            ("the file box of a program without an app id", crate::window::FILE_DIALOG_TAG, 1),
+        ] {
+            let mut h = Harness::new();
+            h.output("o", 800, 600);
+            let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+            h.map_dialog(&mut p, crate::mapfocus::CONSENT_APP_ID, None, tag, (300, 150));
+            let _manager = p.bind_window();
+            emoji(&mut h);
+            h.dispatch();
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.keyboard_focus, None, "the picker takes the keyboard, {what}");
+            tap(&mut h, InputSource::Physical, KEY_ESC);
+            h.dispatch();
+            h.roundtrip(&mut p);
+            assert!(p.side.keyboard_focus.is_some(), "the box has it back, {what}");
+            assert_eq!(p.side.keyboard_kept, told, "{what}");
+        }
     }
 
     #[test]
