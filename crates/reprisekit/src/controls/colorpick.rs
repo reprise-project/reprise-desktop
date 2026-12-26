@@ -3,7 +3,7 @@
 //! it would leave the output.
 //!
 //! Motion moves the point, the release of the primary button or Enter picks the pixel under it, that
-//! of another button or Escape cancels, and the arrow keys nudge the point a pixel.
+//! of another button or Escape cancels, and the arrow keys nudge the point a device pixel.
 
 use crate::access::{self, Tree};
 use crate::raster::{Canvas, Rect};
@@ -36,12 +36,24 @@ pub struct Still {
 
 impl Still {
     /// Clamped into the still.
-    pub fn device_point(&self, (x, y): (i32, i32)) -> (i32, i32) {
-        let along = |v: i32, logical: i32, device: u32| {
-            let d = i64::from(v) * i64::from(device) / i64::from(logical.max(1));
-            d.clamp(0, i64::from(device) - 1) as i32
-        };
-        (along(x, self.logical.0, self.width), along(y, self.logical.1, self.height))
+    pub fn device_point(&self, (x, y): (f64, f64)) -> (i32, i32) {
+        let (w, h) = self.pixel_size();
+        let along =
+            |v: f64, size: f64, device: u32| ((v / size) as i32).clamp(0, device as i32 - 1);
+        (along(x, w, self.width), along(y, h, self.height))
+    }
+
+    /// In logical px.
+    fn pixel_size(&self) -> (f64, f64) {
+        let size = |logical: i32, device: u32| f64::from(logical) / f64::from(device);
+        (size(self.logical.0, self.width), size(self.logical.1, self.height))
+    }
+
+    /// The middle of the device pixel `by` on from the one under `p`, also past the still's edge.
+    /// From its corner, steps at a fractional scale would round back into the same pixel.
+    pub fn beside(&self, p: (f64, f64), by: (i32, i32)) -> (f64, f64) {
+        let ((x, y), (w, h)) = (self.device_point(p), self.pixel_size());
+        ((f64::from(x + by.0) + 0.5) * w, (f64::from(y + by.1) + 0.5) * h)
     }
 
     /// Clamped to the nearest edge.
@@ -51,39 +63,45 @@ impl Still {
         self.pixels[y * self.width as usize + x]
     }
 
-    pub fn sample(&self, p: (i32, i32)) -> u32 {
+    pub fn sample(&self, p: (f64, f64)) -> u32 {
         let (x, y) = self.device_point(p);
         self.pixel(x, y)
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ColorPick {
-    /// In the overlay's logical px; None until the pointer is over it or a key places it.
-    point: Option<(i32, i32)>,
+    /// In logical px; None until the pointer is over the overlay or a key places it.
+    point: Option<(f64, f64)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     None,
     Redraw,
     Cancel,
-    Pick((i32, i32)),
+    Pick((f64, f64)),
 }
 
 impl ColorPick {
-    pub fn point(&self) -> Option<(i32, i32)> {
+    pub fn point(&self) -> Option<(f64, f64)> {
         self.point
     }
 
-    pub fn motion(&mut self, p: (i32, i32)) -> Event {
+    pub fn motion(&mut self, p: (f64, f64)) -> Event {
         self.point = Some(p);
         Event::Redraw
     }
 
-    /// `size` is the overlay's, logical. An arrow with no point yet starts from the middle.
-    pub fn key(&mut self, sym: u32, size: (i32, i32)) -> Event {
-        let (dx, dy) = match sym {
+    /// `step` gives the point some device pixels on, None where no screen is. An arrow with no
+    /// point yet starts from `middle`.
+    pub fn key(
+        &mut self,
+        sym: u32,
+        middle: (f64, f64),
+        step: impl FnOnce((f64, f64), (i32, i32)) -> Option<(f64, f64)>,
+    ) -> Event {
+        let by = match sym {
             keysym::LEFT | keysym::KP_LEFT => (-1, 0),
             keysym::RIGHT | keysym::KP_RIGHT => (1, 0),
             keysym::UP | keysym::KP_UP => (0, -1),
@@ -94,10 +112,7 @@ impl ColorPick {
             }
             _ => return Event::None,
         };
-        let (w, h) = size;
-        let (x, y) = self.point.unwrap_or((w / 2, h / 2));
-        self.point = Some(((x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1)));
-        Event::Redraw
+        step(self.point.unwrap_or(middle), by).map_or(Event::None, |p| self.motion(p))
     }
 }
 
@@ -112,8 +127,9 @@ pub struct Layout {
 }
 
 /// Beside `point` on an output of logical `size`.
-pub fn layout(point: (i32, i32), size: (i32, i32)) -> Layout {
-    let place = |p: i32, len: i32, room: i32| {
+pub fn layout(point: (f64, f64), size: (i32, i32)) -> Layout {
+    let place = |p: f64, len: i32, room: i32| {
+        let p = p as i32;
         if p + GAP + len <= room { p + GAP } else { (p - GAP - len).max(0) }
     };
     parts(Rect::new(place(point.0, W, size.0), place(point.1, H, size.1), W, H))
@@ -137,7 +153,7 @@ pub fn hex(argb: u32) -> String {
 
 /// Fills `c` ([`W`] x [`H`] logical, at any scale): a cell is one device pixel of the still at
 /// every scale.
-pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (i32, i32)) {
+pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (f64, f64)) {
     let lay = parts(Rect::new(0, 0, W, H));
     let (cx, cy) = still.device_point(p);
     let half = CELLS / 2;
@@ -190,15 +206,29 @@ mod tests {
     fn a_point_samples_the_device_pixel_under_it() {
         // A 100x50 output captured at scale 2.
         let s = ramp((100, 50), 200, 100);
-        assert_eq!(s.device_point((10, 5)), (20, 10));
-        assert_eq!(s.sample((10, 5)), 0xff00_0a14);
-        assert_eq!(s.device_point((100, -3)), (199, 0));
+        assert_eq!(s.device_point((10.0, 5.0)), (20, 10));
+        assert_eq!(s.sample((10.5, 5.0)), 0xff00_0a15);
+        assert_eq!(s.device_point((100.0, -3.0)), (199, 0));
         assert_eq!(s.pixel(-5, 500), 0xff00_6300);
     }
 
     #[test]
+    fn steps_reach_every_device_pixel_at_every_scale() {
+        for (logical, w) in [(100, 100), (100, 125), (100, 150), (103, 180), (100, 200)] {
+            let s = ramp((logical, 10), w, 10);
+            let mut p = (0.0, 0.0);
+            for x in 0..w as i32 {
+                assert_eq!(s.device_point(p), (x, 0), "{w} on {logical}");
+                assert_eq!(s.device_point(s.beside(p, (0, 1))), (x, 1));
+                p = s.beside(p, (1, 0));
+            }
+            assert!(p.0 > f64::from(logical), "past the edge: {p:?}");
+        }
+    }
+
+    #[test]
     fn the_loupe_sits_below_right_and_flips_off_the_edges() {
-        let loupe = |at, screen| layout(at, screen).loupe;
+        let loupe = |(x, y): (i32, i32), screen| layout((x.into(), y.into()), screen).loupe;
         assert_eq!(loupe((10, 10), (1920, 1080)), Rect::new(30, 30, 110, 132));
         assert_eq!(loupe((1915, 1075), (1920, 1080)), Rect::new(1785, 923, 110, 132));
         // No room either side: pinned to the top-left.
@@ -218,7 +248,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let still = ramp((200, 190), 200, 190);
         let mut c = Canvas::new(W as u32, H as u32);
-        draw(&mut c, &text, 11, &still, (40, 30));
+        draw(&mut c, &text, 11, &still, (40.0, 30.0));
         // Cell (0, 0) is the pixel 4 up and 4 left.
         assert_eq!(c.get(0, 0), 0xff00_0000);
         assert_eq!(c.get(1, 1), 0xff00_1a24);
@@ -241,7 +271,7 @@ mod tests {
         // A 100x95 output captured at scale 2.
         let still = ramp((100, 95), 200, 190);
         let mut c = Canvas::with_scale(W as u32, H as u32, 2);
-        draw(&mut c, &text, 11, &still, (20, 15));
+        draw(&mut c, &text, 11, &still, (20.0, 15.0));
         let at = |x: i32, y: i32| c.pixels[(y * 2 * W + x) as usize];
         assert_eq!(c.device_size(), (220, 264));
         assert_eq!(at(1, 1), 0xff00_0000, "the frame is 2 device px");
@@ -261,16 +291,17 @@ mod tests {
     #[test]
     fn keys_nudge_pick_and_cancel() {
         let mut m = ColorPick::default();
-        // An arrow with no point starts mid-output.
-        assert_eq!(m.key(keysym::RETURN, (100, 50)), Event::None);
-        assert_eq!(m.key(keysym::RIGHT, (100, 50)), Event::Redraw);
-        assert_eq!(m.point(), Some((51, 25)));
-        m.motion((0, 49));
-        m.key(keysym::LEFT, (100, 50));
-        m.key(keysym::DOWN, (100, 50));
-        assert_eq!(m.point(), Some((0, 49)));
-        assert_eq!(m.key(keysym::KP_ENTER, (100, 50)), Event::Pick((0, 49)));
-        assert_eq!(m.key(keysym::ESCAPE, (100, 50)), Event::Cancel);
+        let still = ramp((100, 50), 200, 100);
+        let key = |m: &mut ColorPick, sym| {
+            m.key(sym, (50.0, 25.0), |p, by| Some(still.beside(p, by)).filter(|p| p.0 > 0.0))
+        };
+        assert_eq!(key(&mut m, keysym::RETURN), Event::None);
+        assert_eq!(key(&mut m, keysym::RIGHT), Event::Redraw);
+        assert_eq!(m.point(), Some((50.75, 25.25)), "from the middle");
+        m.motion((0.0, 40.0));
+        assert_eq!(key(&mut m, keysym::LEFT), Event::None, "no screen there");
+        assert_eq!(key(&mut m, keysym::KP_ENTER), Event::Pick((0.0, 40.0)));
+        assert_eq!(key(&mut m, keysym::ESCAPE), Event::Cancel);
     }
 
     #[test]
@@ -279,7 +310,7 @@ mod tests {
         let mut tree = Tree::window("Pick a colour", (100, 50));
         let mut m = ColorPick::default();
         assert_eq!(access(&m, &still, (100, 50), &mut tree, access::ROOT), None);
-        m.motion((10, 20));
+        m.motion((10.0, 20.0));
         let id = access(&m, &still, (100, 50), &mut tree, access::ROOT).unwrap();
         let n = tree.get(id).unwrap();
         assert_eq!(n.role(), Role::ColorWell);
