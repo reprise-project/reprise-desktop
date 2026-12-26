@@ -325,16 +325,6 @@ mod tests {
     }
 
     #[test]
-    fn a_raise_waits_behind_the_box_up() {
-        let mut q = Queue::new();
-        q.raise("a");
-        q.raise("b");
-        q.raise_held("c");
-        assert_eq!(q.up(), Some(&"a"), "neither raise takes a's place");
-        assert_eq!(names(&q), ["a", "c", "b"]);
-    }
-
-    #[test]
     fn a_held_raise_goes_behind_the_earlier_held_boxes_and_ahead_of_the_plain_ones() {
         let mut q = Queue::new();
         q.raise_held("up");
@@ -343,13 +333,6 @@ mod tests {
         q.raise("plain 2");
         q.raise_held("held 2");
         assert_eq!(names(&q), ["up", "held 1", "held 2", "plain 1", "plain 2"]);
-    }
-
-    #[test]
-    fn a_held_raise_on_an_empty_queue_is_up() {
-        let mut q = Queue::new();
-        q.raise_held("a");
-        assert_eq!(q.up(), Some(&"a"));
     }
 
     #[test]

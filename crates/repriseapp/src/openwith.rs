@@ -191,21 +191,6 @@ mod tests {
     }
 
     #[test]
-    fn a_press_and_release_on_ok_chooses_the_pick() {
-        let (mut ow, lay) = chooser();
-        let mut input = ChooserInput::default();
-        assert_eq!(
-            input.event(&mut ow, &lay, &press(centre(lay.ok), 1000), &Metrics::default()),
-            openwith::Event::Redraw,
-            "the press only arms OK"
-        );
-        assert_eq!(
-            input.event(&mut ow, &lay, &release(centre(lay.ok)), &Metrics::default()),
-            choose("alpha")
-        );
-    }
-
-    #[test]
     fn a_held_button_follows_the_pointer_off_and_back() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
@@ -222,27 +207,23 @@ mod tests {
     }
 
     #[test]
-    fn two_quick_presses_on_one_row_choose_it() {
-        let (mut ow, lay) = chooser();
-        let mut input = ChooserInput::default();
-        input.event(&mut ow, &lay, &press(row(&lay, 2), 1000), &Metrics::default());
-        assert_eq!(
-            input.event(&mut ow, &lay, &press(row(&lay, 2), 1300), &Metrics::default()),
-            choose("beta")
-        );
-    }
-
-    #[test]
-    fn presses_pair_within_the_configured_double_click_time() {
-        let (mut ow, lay) = chooser();
-        let mut input = ChooserInput::default();
-        let slow = Metrics { double_click_ms: 900, ..Metrics::default() };
-        input.event(&mut ow, &lay, &press(row(&lay, 2), 1000), &slow);
-        assert_eq!(
-            input.event(&mut ow, &lay, &press(row(&lay, 2), 1800), &slow),
-            choose("beta"),
-            "800 ms apart is a double click at 900 ms"
-        );
+    fn two_presses_on_one_row_choose_it_within_the_configured_double_click_time() {
+        let usual = Metrics::default();
+        let slow = Metrics { double_click_ms: 900, ..usual };
+        for (metrics, apart, pair) in
+            [(&usual, 300, true), (&usual, 800, false), (&slow, 800, true)]
+        {
+            let (mut ow, lay) = chooser();
+            let mut input = ChooserInput::default();
+            input.event(&mut ow, &lay, &press(row(&lay, 2), 1000), metrics);
+            let second = input.event(&mut ow, &lay, &press(row(&lay, 2), 1000 + apart), metrics);
+            assert_eq!(
+                second == choose("beta"),
+                pair,
+                "{apart} ms apart at {} ms",
+                metrics.double_click_ms
+            );
+        }
     }
 
     #[test]

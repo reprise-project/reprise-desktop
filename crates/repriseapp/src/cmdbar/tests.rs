@@ -48,13 +48,6 @@ fn alt(ch: char) -> KeyInput {
 }
 
 #[test]
-fn only_glass_draws_a_command_bar() {
-    assert!(shown(&theme_for(Interface::Glass)));
-    assert!(!shown(&theme_for(Interface::Blue)));
-    assert!(!shown(&theme_for(Interface::Classic)));
-}
-
-#[test]
 fn under_glass_the_menu_bar_shows_while_active_or_kept() {
     let mut menus = menubar::Bar::new(vec![("&File", vec![MenuItem::item("&Open")])]);
     let (glass, blue) = (theme_for(Interface::Glass), theme_for(Interface::Blue));

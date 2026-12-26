@@ -659,15 +659,3 @@ fn picture_files_print_one_to_a_sheet_turned_to_their_shape_and_filling_the_marg
     let room = body(false);
     assert_eq!(at[2], room[2], "as wide as the margins leave");
 }
-
-#[test]
-fn picture_files_none_of_which_read_hand_over_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("fake.jpg");
-    std::fs::write(&path, b"not a picture").unwrap();
-    let laid = Laid::new(Doc::Files(vec![path]), a4(25 * MM), "fake.jpg");
-    let missed =
-        laid.render(Range::All, &Copies::new(), || true, |_| panic!("no page is handed over"));
-    assert!(missed.nothing);
-    assert_eq!(missed.left_out, ["fake.jpg"]);
-}

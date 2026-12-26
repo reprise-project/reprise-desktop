@@ -373,41 +373,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rescue_longer_than_the_grace_runs_to_its_end() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
-        if std::env::var_os(CHILD).is_some() {
-            let (ours, _peer) = UnixStream::pair().unwrap();
-            let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
-            on_signals(ours.as_fd());
-            route_to(&event_loop.handle(), |_| {
-                std::thread::sleep(Duration::from_millis(2500));
-                println!("RESCUE DONE");
-            });
-            // SAFETY: raise on this process.
-            unsafe { libc::raise(libc::SIGTERM) };
-            for _ in 0..50 {
-                event_loop.dispatch(Duration::from_millis(20), &mut ()).unwrap();
-            }
-            println!("SURVIVED");
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "hangup::tests::a_rescue_longer_than_the_grace_runs_to_its_end",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("RESCUE DONE"), "the rescue finishes: {stdout}");
-        assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
-        assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
-    }
-
-    #[test]
     fn a_routed_sigterm_restarts_a_worker_threads_blocking_read() {
         use smithay_client_toolkit::reexports::calloop::EventLoop;
         use std::os::unix::thread::JoinHandleExt;

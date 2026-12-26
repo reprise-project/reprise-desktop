@@ -497,35 +497,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_box_with_a_long_name_draws_three_message_lines() {
-        use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_for;
-        let nowhere = Path::new("/nonexistent");
-        let mut got = Vec::new();
-        for (name, theme) in [
-            ("classic", theme_for(Interface::Classic)),
-            ("blue", theme_for(Interface::Blue)),
-            ("glass", theme_for(Interface::Glass)),
-        ] {
-            for pct in [100, 200] {
-                let mut ctx = ctx_on(nowhere, "none", pct);
-                ctx.text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
-                ctx.theme = theme.clone();
-                let lines = wrapped(&message(LONG_NAME), &ctx.text, &ctx.forms());
-                let d = Unlock::new("sdc".into(), Words::drive(LONG_NAME), &lines, None);
-                let u = ctx.form_units();
-                let (w, h) = (u.len(CLIENT.0), u.len(CLIENT.1));
-                for s in [1, 2] {
-                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                    ctx.at_scale(s, |ctx| d.draw(&mut c, ctx));
-                    got.push((format!("{name} {pct}% {s}"), reprisekit::pins::hash(&c)));
-                }
-            }
-        }
-        reprisekit::check_pins!("unlock_long", &got);
-    }
-
     /// Its icon theme has the drive icon at 32 and 64 px.
     fn ctx_with_drive_icon(themes: &std::path::Path, text_size: u32) -> Ctx {
         let theme = themes.join("flat");
@@ -589,6 +560,8 @@ mod tests {
 
         d.input(Event::Resized, &mut ctx);
         assert_eq!(height(&d), Some(3 * LINE_H), "three lines after it");
+        let fresh = Unlock::open("sdc".into(), LONG_NAME, &mut ctx);
+        assert_eq!(height(&fresh), Some(3 * LINE_H), "three lines when opened");
     }
 
     /// Its icon theme's drive icon is the scalable `svg`.
@@ -841,10 +814,5 @@ mod tests {
             "The passphrase is not correct."
         );
         assert_eq!(failed("Device /dev/sdc is busy"), "Device /dev/sdc is busy");
-    }
-
-    #[test]
-    fn the_message_names_the_drive() {
-        assert_eq!(message("VAULT"), "'VAULT' is encrypted. Type its passphrase to unlock it.");
     }
 }

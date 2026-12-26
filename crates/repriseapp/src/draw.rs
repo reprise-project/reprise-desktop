@@ -1019,7 +1019,7 @@ fn turn(t: wl_output::Transform) -> Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::raster::{Lcd, Subpixel};
+    use reprisekit::raster::Subpixel;
 
     fn on(order: Order) -> Option<Target> {
         Some(Target::client(Subpixel::Auto, order, Turn::Normal, 1.0))
@@ -1056,20 +1056,17 @@ mod tests {
     }
 
     #[test]
-    fn a_window_on_outputs_that_agree_takes_their_order() {
-        let t = shared([on(Order::Rgb), on(Order::Rgb)], 1);
-        assert_eq!(t.lcd(), Some(Lcd::Rgb));
-    }
-
-    #[test]
-    fn a_window_across_outputs_whose_orders_differ_draws_grey() {
-        assert_eq!(shared([on(Order::Rgb), on(Order::Bgr)], 1), Target::plain(1));
-        assert_eq!(shared([on(Order::Rgb), None], 1), Target::plain(1));
-    }
-
-    #[test]
-    fn a_window_on_no_output_or_at_another_scale_draws_grey() {
-        assert_eq!(shared([], 1), Target::plain(1));
-        assert_eq!(shared([on(Order::Rgb)], 2), Target::plain(2));
+    fn a_window_takes_the_order_its_outputs_agree_on_at_its_scale_and_draws_grey_else() {
+        let (rgb, bgr) = (on(Order::Rgb), on(Order::Bgr));
+        for (what, outputs, scale, agreed) in [
+            ("two that agree", &[rgb, rgb][..], 1, rgb),
+            ("two that differ", &[rgb, bgr], 1, None),
+            ("one not described yet", &[rgb, None], 1, None),
+            ("no output", &[], 1, None),
+            ("another scale", &[rgb], 2, None),
+        ] {
+            let want = agreed.unwrap_or(Target::plain(scale));
+            assert_eq!(shared(outputs.iter().copied(), scale), want, "{what}");
+        }
     }
 }

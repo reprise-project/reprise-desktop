@@ -346,24 +346,15 @@ mod tests {
     }
 
     #[test]
-    fn save_offers_a_printed_pdf_a_name_of_its_own() {
-        assert_eq!(file_name("report.pdf"), "report (printed).pdf");
-        assert_eq!(file_name("Report.PDF"), "Report (printed).pdf");
-        assert_eq!(file_name("notes.txt"), "notes.pdf");
-    }
-
-    #[test]
-    fn a_save_dialog_that_failed_says_no_pdf_was_written() {
-        assert_eq!(
-            Failure::DialogFailed.text(),
-            "The Save dialog closed unexpectedly, so no PDF was written."
-        );
-    }
-
-    #[test]
-    fn save_offers_the_document_name_with_pdf_in_place_of_its_extension() {
-        assert_eq!(file_name("Letter to Mr Smith.txt"), "Letter to Mr Smith.pdf");
-        assert_eq!(file_name("Untitled"), "Untitled.pdf");
-        assert_eq!(file_name("photo.final.png"), "photo.final.pdf");
+    fn save_offers_the_document_name_with_pdf_in_place_of_its_extension_and_a_pdf_another_name() {
+        for (document, offered) in [
+            ("Letter to Mr Smith.txt", "Letter to Mr Smith.pdf"),
+            ("Untitled", "Untitled.pdf"),
+            ("photo.final.png", "photo.final.pdf"),
+            ("report.pdf", "report (printed).pdf"),
+            ("Report.PDF", "Report (printed).pdf"),
+        ] {
+            assert_eq!(file_name(document), offered);
+        }
     }
 }
