@@ -282,6 +282,18 @@ impl Shell {
         self.0.tell(conn, &hdr, move |s| crate::identifyview::show(s, &outputs)).await
     }
 
+    async fn desktop_shown(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<(Vec<String>, u32)> {
+        let order = |s: &mut State| {
+            let seen = s.background_seen();
+            (seen.screens, seen.desktop.unwrap_or_default() as u32)
+        };
+        self.0.ask(conn, &hdr, order).await
+    }
+
     /// Answers once the layout is on disk.
     async fn set_primary(
         &self,

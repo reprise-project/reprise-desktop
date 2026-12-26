@@ -858,14 +858,22 @@ impl State {
         }
     }
 
+    pub(crate) fn background_seen(&self) -> repriseconf::wallpaper::Seen {
+        repriseconf::wallpaper::Seen {
+            screens: self.own_outputs().iter().map(|o| o.name()).collect(),
+            desktop: Some(self.desktops.current),
+        }
+    }
+
     /// Off the loop as a by-hand action: the config's file changes and the watch shows it.
     pub(crate) fn set_background(&mut self, path: PathBuf) {
         let config = self.config_path.clone();
+        let seen = self.background_seen();
         let title = tr!("desk-background-failed-title");
         let action = crate::fsjobs::Action::changes(title.clone(), |_| {});
         let spawned = self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
             let desktop = &repriseconf::wallpaper::Screens::Desktop;
-            match repriseconf::wallpaper::set_background(&config, &path, desktop, gate) {
+            match repriseconf::wallpaper::set_background(&config, &path, desktop, &seen, gate) {
                 Ok(()) => Box::new(|_| {}),
                 Err(e) => {
                     log::warn!("set {} as the background: {e}", path.display());

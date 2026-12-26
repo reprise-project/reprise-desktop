@@ -242,6 +242,11 @@ pub fn set_primary(output: &str) -> zbus::Result<bool> {
     call("SetPrimary", &(output,))?.body().deserialize()
 }
 
+/// The connector name of each connected screen, and the virtual desktop shown, from 0.
+pub fn desktop_shown() -> zbus::Result<(Vec<String>, u32)> {
+    call("DesktopShown", &())?.body().deserialize()
+}
+
 /// Forgets where every program's windows were closed, on every set of screens.
 pub fn forget_window_frames() -> zbus::Result<()> {
     call("ForgetWindowFrames", &())?;
