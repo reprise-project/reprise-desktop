@@ -310,12 +310,16 @@ impl AddWizard {
                     .selected_row()
                     .and_then(|i| self.found.get(i))
                     .map(|d| d.path.clone());
-                self.found = s
+                let mut found: Vec<Device> = s
                     .devices
                     .iter()
                     .filter(|d| !d.paired && d.heard && d.name.is_some())
                     .cloned()
                     .collect();
+                // A new one goes last, so that no row moves from under the pointer.
+                let old = |d: &Device| self.found.iter().position(|f| f.path == d.path);
+                found.sort_by_key(|d| old(d).unwrap_or(usize::MAX));
+                self.found = found;
                 self.list.entries = (0..self.found.len()).map(Entry::Row).collect();
                 self.list.labels = self.found.iter().map(|d| d.alias.clone()).collect();
                 self.list
@@ -901,6 +905,18 @@ mod tests {
         assert_eq!(names, ["Pad"], "paired, nameless and out-of-range devices are left out");
         let read = reprisekit::interfaces::read_out(&w.page.form);
         assert_eq!(read, ["Searching for Bluetooth devices..."]);
+    }
+
+    #[test]
+    fn a_device_found_later_goes_below_the_ones_on_the_page() {
+        let t = t();
+        let mut w = at_search(&t);
+        let mut s = snap(true, true);
+        s.devices[0].alias = "Pad 2".into();
+        s.devices.insert(0, dev("/a/buds", Some("Buds"), false, true));
+        w.refresh(&s, &t.text, &t.forms);
+        let names: Vec<&str> = w.found.iter().map(|d| d.alias.as_str()).collect();
+        assert_eq!(names, ["Pad 2", "Buds"]);
     }
 
     #[test]
