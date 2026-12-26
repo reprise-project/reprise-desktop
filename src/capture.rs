@@ -2090,15 +2090,6 @@ mod tests {
     }
 
     #[test]
-    fn a_first_output_capture_frame_is_fully_damaged() {
-        let id = Id::new();
-        let mut d = SessionDamage::<u32>::default();
-        let (changed, drawn) = frame(&mut d, hd(), 1, &[solid(&id, (10, 10, 20, 20))]);
-        assert_eq!(changed, whole(1280, 720), "the whole 1280x720 buffer");
-        assert_eq!(drawn, whole(1280, 720), "drawn whole");
-    }
-
-    #[test]
     fn a_second_frame_into_the_same_buffer_after_a_small_change_draws_and_reports_only_it() {
         let (a, b) = (Id::new(), Id::new());
         let mut d = SessionDamage::<u32>::default();
@@ -2140,7 +2131,8 @@ mod tests {
     fn a_buffer_not_seen_is_drawn_whole() {
         let id = Id::new();
         let mut d = SessionDamage::<u32>::default();
-        frame(&mut d, hd(), 1, &[solid(&id, (10, 10, 20, 20))]);
+        let first = frame(&mut d, hd(), 1, &[solid(&id, (10, 10, 20, 20))]);
+        assert_eq!(first, (whole(1280, 720), whole(1280, 720)), "the first frame changed it all");
         let (changed, drawn) = frame(&mut d, hd(), 2, &[solid(&id, (10, 10, 20, 20))]);
         assert_eq!(changed, Rects::new(), "nothing changed");
         assert_eq!(drawn, whole(1280, 720), "but buffer 2 holds no frame yet");

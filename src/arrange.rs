@@ -110,23 +110,20 @@ mod tests {
     }
 
     #[test]
-    fn cascade_stops_spreading_for_a_long_list() {
-        let u = Rect::new(0, 0, 300, 300);
-        let r = cascade(50, u, 24);
-        assert!(r[0].width >= 100, "{}", r[0].width);
-        assert!(r.last().unwrap().right() <= u.right());
-    }
-
-    #[test]
-    fn cascade_wraps_when_the_list_outnumbers_the_pixels() {
-        let u = Rect::new(10, 20, 30, 30);
-        let r = cascade(100, u, 24);
-        assert_eq!(r.len(), 100);
-        assert!(r.iter().all(|w| w.width >= 10 && w.height >= 10), "every window at least 10x10");
-        assert!(
-            r.iter().all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
-            "every window ends inside (40, 50)"
-        );
+    fn a_cascade_too_long_for_its_area_stays_inside_at_a_third_of_it() {
+        for (count, u) in [(50, Rect::new(0, 0, 300, 300)), (100, Rect::new(10, 20, 30, 30))] {
+            let r = cascade(count, u, 24);
+            assert_eq!(r.len(), count);
+            assert!(
+                r.iter().all(|w| w.width >= u.width / 3 && w.height >= u.height / 3),
+                "{count} windows: {:?}",
+                r[0]
+            );
+            assert!(
+                r.iter().all(|w| w.right() <= u.right() && w.bottom() <= u.bottom()),
+                "{count} windows end inside the area"
+            );
+        }
     }
 
     #[test]

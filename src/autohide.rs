@@ -268,15 +268,39 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_trigger_off_ignores_the_line_and_presses() {
-        let r = Rules { edge: false, ..rules() };
-        let line = Signals { on_line: true, ..Signals::default() };
-        let mut a = hidden_bar(r);
-        a.update(line, r, at(1000));
-        assert_eq!(a.wake(r, at(1000)), None, "no rest to wait for");
-        a.update(line, r, at(1400));
-        a.pressed(r, false, at(1500));
-        assert_eq!(a.phase(), Phase::Hidden);
+    fn a_trigger_switched_off_leaves_the_bar_hidden() {
+        type Way = fn(&mut AutoHide, Rules);
+        let off: [(&str, Rules, Signals, Way); 3] = [
+            (
+                "the edge",
+                Rules { edge: false, ..rules() },
+                Signals { on_line: true, ..Signals::default() },
+                |a, r| a.pressed(r, false, at(1500)),
+            ),
+            (
+                "the keys",
+                Rules { keys: false, ..rules() },
+                Signals { switcher: true, ..Signals::default() },
+                |a, r| {
+                    a.keyed(r, true, false, at(1500));
+                    a.keyed(r, false, false, at(1500));
+                },
+            ),
+            (
+                "attention",
+                Rules { attention: false, ..rules() },
+                Signals { attention: true, ..Signals::default() },
+                |_, _| (),
+            ),
+        ];
+        for (trigger, r, signal, act) in off {
+            let mut a = hidden_bar(r);
+            a.update(signal, r, at(1000));
+            assert_eq!(a.wake(r, at(1000)), None, "{trigger}: no rest to wait for");
+            a.update(signal, r, at(1400));
+            act(&mut a, r);
+            assert_eq!(a.phase(), Phase::Hidden, "{trigger}");
+        }
     }
 
     #[test]
@@ -320,70 +344,30 @@ mod tests {
     }
 
     #[test]
-    fn the_start_key_reveals_and_holds_until_the_menu_closes() {
+    fn a_key_or_a_window_that_asks_reveals_and_what_it_opened_holds() {
         let r = rules();
         let menu = Signals { owned_open: true, ..Signals::default() };
-        let mut a = hidden_bar(r);
-        a.keyed(r, true, false, at(1000));
-        assert_eq!(a.phase(), Phase::Revealing);
-        a.update(menu, r, at(1200));
-        assert_eq!(a.phase(), Phase::Shown);
-        a.update(menu, r, at(3000));
-        assert_eq!(a.phase(), Phase::Shown, "the open menu holds it");
-        a.update(Signals::default(), r, at(3000));
-        a.update(Signals::default(), r, at(3500));
-        assert_eq!(a.phase(), Phase::Hiding, "half a second after it closed");
-    }
-
-    #[test]
-    fn alt_tab_reveals_and_holds_until_the_switcher_closes() {
-        let r = rules();
         let switcher = Signals { switcher: true, ..Signals::default() };
-        let mut a = hidden_bar(r);
-        a.keyed(r, false, false, at(1000));
-        assert_eq!(a.phase(), Phase::Revealing);
-        a.update(switcher, r, at(1200));
-        a.update(switcher, r, at(4000));
-        assert_eq!(a.phase(), Phase::Shown, "the panel holds it");
-        a.update(Signals::default(), r, at(4000));
-        a.update(Signals::default(), r, at(4500));
-        assert_eq!(a.phase(), Phase::Hiding);
-        let mut a = hidden_bar(r);
-        a.update(switcher, r, at(1000));
-        assert_eq!(a.phase(), Phase::Revealing);
-    }
-
-    #[test]
-    fn the_keys_trigger_off_leaves_the_bar_hidden() {
-        let r = Rules { keys: false, ..rules() };
-        let mut a = hidden_bar(r);
-        a.keyed(r, true, false, at(1000));
-        a.keyed(r, false, false, at(1000));
-        a.update(Signals { switcher: true, ..Signals::default() }, r, at(1100));
-        assert_eq!(a.phase(), Phase::Hidden);
-    }
-
-    #[test]
-    fn attention_reveals_and_holds_until_it_ends() {
-        let r = rules();
         let asks = Signals { attention: true, ..Signals::default() };
-        let mut a = hidden_bar(r);
-        a.update(asks, r, at(1000));
-        assert_eq!(a.phase(), Phase::Revealing);
-        a.update(asks, r, at(1200));
-        a.update(asks, r, at(10_000));
-        assert_eq!(a.phase(), Phase::Shown, "held while the window asks");
-        a.update(Signals::default(), r, at(10_000));
-        a.update(Signals::default(), r, at(10_500));
-        assert_eq!(a.phase(), Phase::Hiding, "half a second after it was answered");
-    }
-
-    #[test]
-    fn the_attention_trigger_off_leaves_the_bar_hidden() {
-        let r = Rules { attention: false, ..rules() };
-        let mut a = hidden_bar(r);
-        a.update(Signals { attention: true, ..Signals::default() }, r, at(1000));
-        assert_eq!(a.phase(), Phase::Hidden);
+        for (by, start_key, holds) in [
+            ("the Start key", Some(true), menu),
+            ("Alt+Tab", Some(false), switcher),
+            ("the open switcher", None, switcher),
+            ("a window that asks", None, asks),
+        ] {
+            let mut a = hidden_bar(r);
+            match start_key {
+                Some(start) => a.keyed(r, start, false, at(1000)),
+                None => a.update(holds, r, at(1000)),
+            }
+            assert_eq!(a.phase(), Phase::Revealing, "{by}");
+            a.update(holds, r, at(1200));
+            a.update(holds, r, at(4000));
+            assert_eq!(a.phase(), Phase::Shown, "{by}");
+            a.update(Signals::default(), r, at(4000));
+            a.update(Signals::default(), r, at(4500));
+            assert_eq!(a.phase(), Phase::Hiding, "{by}: half a second after it ended");
+        }
     }
 
     #[test]

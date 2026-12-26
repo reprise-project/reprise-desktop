@@ -448,25 +448,22 @@ mod tests {
     }
 
     #[test]
-    fn runnable_keeps_a_plain_entry() {
-        let e = entry("[Desktop Entry]\nExec=a\n");
-        assert_eq!(runnable(vec![e], &["reprise".to_string()], |_| true, |_| false).len(), 1);
-    }
-
-    #[test]
-    fn runnable_drops_hidden() {
-        let e = entry("[Desktop Entry]\nExec=a\nHidden=true\n");
-        assert!(runnable(vec![e], &["reprise".to_string()], |_| true, |_| false).is_empty());
-    }
-
-    #[test]
-    fn runnable_drops_another_desktops_entry() {
-        let only = entry("[Desktop Entry]\nExec=a\nOnlyShowIn=GNOME;\n");
-        assert!(runnable(vec![only], &["reprise".to_string()], |_| true, |_| false).is_empty());
-        let only_us = entry("[Desktop Entry]\nExec=a\nOnlyShowIn=reprise;\n");
-        assert_eq!(runnable(vec![only_us], &["reprise".to_string()], |_| true, |_| false).len(), 1);
-        let not_us = entry("[Desktop Entry]\nExec=a\nNotShowIn=reprise;\n");
-        assert!(runnable(vec![not_us], &["reprise".to_string()], |_| true, |_| false).is_empty());
+    fn only_an_entry_for_this_desktop_that_can_run_and_no_unit_starts_is_run() {
+        for (entry_is, lines, runs) in [
+            ("plain", "", true),
+            ("hidden", "Hidden=true\n", false),
+            ("for another desktop", "OnlyShowIn=GNOME;\n", false),
+            ("for this desktop", "OnlyShowIn=reprise;\n", true),
+            ("not for this desktop", "NotShowIn=reprise;\n", false),
+            ("for a program that is missing", "TryExec=missing\n", false),
+            ("for a program that is there", "TryExec=there\n", true),
+            ("started by a unit", "X-systemd-skip=true\n", false),
+        ] {
+            let e = entry(&format!("[Desktop Entry]\nExec=a\n{lines}"));
+            let desktops = ["reprise".to_string()];
+            let run = runnable(vec![e], &desktops, |p| p == "there", |e| e.under_systemd);
+            assert_eq!(run.len(), usize::from(runs), "{entry_is}");
+        }
     }
 
     #[test]
@@ -485,18 +482,6 @@ mod tests {
         .unwrap();
         let entries = vec![demo, applet];
         assert!(runnable(entries, &["reprise".to_string()], |_| true, |_| false).is_empty());
-    }
-
-    #[test]
-    fn runnable_drops_a_missing_try_exec() {
-        let e = entry("[Desktop Entry]\nExec=a\nTryExec=missing\n");
-        assert!(
-            runnable(vec![e.clone()], &["reprise".to_string()], |_| false, |_| false).is_empty()
-        );
-        assert_eq!(
-            runnable(vec![e], &["reprise".to_string()], |p| p == "missing", |_| false).len(),
-            1
-        );
     }
 
     #[test]
@@ -779,12 +764,5 @@ mod tests {
             }
         }
         assert_eq!(starts, 6, "ends a window apart never reach the limit");
-    }
-
-    #[test]
-    fn runnable_drops_an_entry_a_unit_starts() {
-        let e = entry("[Desktop Entry]\nExec=a\nX-systemd-skip=true\n");
-        let by_unit = |e: &Entry| e.under_systemd;
-        assert!(runnable(vec![e], &["reprise".to_string()], |_| true, by_unit).is_empty());
     }
 }

@@ -208,12 +208,6 @@ fn a_capture_merged_with_a_catch_up_blurs_the_owed_glass_in_that_frame() {
 }
 
 #[test]
-fn an_output_nothing_asked_of_draws_nothing() {
-    let p = pending(&[], false);
-    assert!(!p.asked.redraw && !p.captures_owed);
-}
-
-#[test]
 fn a_catch_up_frame_stays_one_only_while_the_other_asks_leave_glass_as_it_was() {
     use crate::glass::{Drawn, Under};
     assert!(asked(&[Ask::CatchUp]).catch_up);
@@ -358,15 +352,11 @@ fn a_gamma_lut_reads_back_as_identity_ours_or_unknown() {
 }
 
 #[test]
-fn a_good_link_is_never_retrained() {
-    for tries in 0..=LINK_TRIES + 1 {
-        assert_eq!(link_step(false, tries), LinkStep::Good);
-    }
-}
-
-#[test]
 fn a_bad_link_is_retrained_three_times_in_a_row_then_left() {
     assert_eq!(LINK_TRIES, 3);
+    for tries in 0..=LINK_TRIES + 1 {
+        assert_eq!(link_step(false, tries), LinkStep::Good, "after {tries} tries");
+    }
     for tries in 0..LINK_TRIES {
         assert_eq!(link_step(true, tries), LinkStep::Retrain, "try {tries}");
     }
@@ -870,7 +860,7 @@ mod plane_feedback {
 }
 
 #[test]
-fn an_imported_buffer_that_names_no_gpu_gets_the_renderers() {
+fn a_buffer_that_names_no_gpu_gets_the_renderers_unless_linear_beside_a_second() {
     let (ours, theirs) = (1, 2);
     for linear in [true, false] {
         assert_eq!(name_gpu(None, ours, true, linear, 1), Some(ours));
@@ -880,10 +870,6 @@ fn an_imported_buffer_that_names_no_gpu_gets_the_renderers() {
             assert_eq!(kept, Some(theirs), "the client's own stays");
         }
     }
-}
-
-#[test]
-fn beside_a_second_gpu_only_a_tiled_buffer_gets_the_renderers() {
-    assert_eq!(name_gpu(None, 1, true, true, 2), None, "linear");
-    assert_eq!(name_gpu(None, 1, true, false, 2), Some(1));
+    assert_eq!(name_gpu(None, ours, true, true, 2), None, "linear beside a second");
+    assert_eq!(name_gpu(None, ours, true, false, 2), Some(ours), "tiled beside a second");
 }
