@@ -79,9 +79,7 @@ pub fn take_back(
         return Outcome::Names;
     }
     let owner = SessionEnv { defers_user_units: false, ..env.clone() };
-    if let Some(unset) = crate::spawn::unset_unpublished(&owner) {
-        w.run(&unset);
-    }
+    crate::spawn::unset_unpublished(&owner).iter().for_each(|argv| w.run(argv));
     let mut cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside()).into_iter();
     // The publish comes first; a session that started since then publishes after it.
     cmds.by_ref().take(1).for_each(|argv| w.run(&argv));
@@ -620,8 +618,9 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    const TAKES: [&str; 6] = [
+    const TAKES: [&str; 7] = [
         "names",
+        "dbus-update-activation-environment QT_FONT_DPI= DISPLAY=",
         "systemctl --user unset-environment",
         "dbus-update-activation-environment --systemd WAYLAND_DISPLAY=wayland-0",
         "theme",
@@ -634,7 +633,7 @@ mod tests {
         let mut w = fake(&[false], &[]);
         w.desktop_beside = true;
         let mut takes = TAKES;
-        takes[4] = "systemctl --user stop reprise-session.target";
+        takes[5] = "systemctl --user stop reprise-session.target";
         assert_eq!(run(&tty(), Some("wayland-1"), &mut w), (Outcome::Takes, did(&takes)));
     }
 
@@ -686,7 +685,7 @@ mod tests {
     fn a_login_managers_session_started_while_it_publishes_keeps_the_target() {
         assert_eq!(
             run(&tty(), Some("wayland-1"), &mut fake(&[false, true], &[])),
-            (Outcome::Yields, did(&TAKES[..3])),
+            (Outcome::Yields, did(&TAKES[..4])),
             "the newer session restarts the target on its own display"
         );
     }
