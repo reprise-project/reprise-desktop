@@ -122,6 +122,14 @@ pub(crate) fn spawn_handing(
     }
 }
 
+/// [`spawn_handed`] for a tray program, whose loop must not wait for the session bus. A failure is
+/// only logged.
+pub fn spawn_off_loop(argv: Vec<OsString>, scope: Option<AppId>, handoff: Handoff) {
+    reprisebus::thread::start("reprise-start", move || {
+        spawn_handing(&argv, None, scope.as_ref(), &handoff);
+    });
+}
+
 /// On a thread, as a dead mount's chdir never returns; `report` gets a failure's box, or a
 /// time-out's past [`ACTION_DEADLINE`].
 pub(crate) fn spawn_reported(

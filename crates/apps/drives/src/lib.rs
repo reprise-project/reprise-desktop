@@ -18,7 +18,6 @@ mod tray;
 mod watch;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
@@ -26,6 +25,7 @@ use repriseapp::unlock;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::instance::Handoff;
 use repriseconf::config::OnInsert;
+use reprisefs::apps::AppId;
 use reprisefs::udisks::{ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
@@ -327,7 +327,7 @@ impl DrivesApp {
 
     /// Button `i` of low disk space balloon `tag`: Open opens the disk, Clean Up... opens Disk
     /// Usage on it with Clean Up over it, Empty Recycle Bin asks to empty the bin.
-    fn space_answered(&mut self, tag: u32, i: usize, handoff: &Handoff) {
+    fn space_answered(&mut self, tag: u32, i: usize, handoff: Handoff) {
         let Some(r) = self.space_asks.get(&tag) else {
             return;
         };
@@ -335,8 +335,9 @@ impl DrivesApp {
         match i {
             space::OPEN => open_path(&mount, handoff),
             space::CLEAN_UP => {
-                let args = [OsStr::new("--cleanup"), mount.as_os_str()];
-                spawn_with("reprise-diskusage", args, handoff)
+                let argv = vec!["reprise-diskusage".into(), "--cleanup".into(), mount.into()];
+                let app = AppId::from_static("reprise-diskusage");
+                repriseapp::spawn_off_loop(argv, Some(app), handoff)
             }
             space::EMPTY_BIN if r.bin => {
                 std::thread::spawn(|| {
@@ -458,7 +459,7 @@ impl DrivesApp {
         match result {
             Ok(at) => {
                 if let Some(handoff) = self.open_after.remove(volume) {
-                    return open_path(&at, &handoff);
+                    return open_path(&at, handoff);
                 }
                 let (summary, body) = model::mounted_balloon(&name, &at);
                 let tag = self.tag();
@@ -696,7 +697,7 @@ impl DrivesApp {
 
     fn open_folder(&mut self, tag: u32, handoff: Handoff) {
         if let Some((at, _)) = self.balloons.get(&tag) {
-            open_path(at, &handoff);
+            open_path(at, handoff);
         } else if let Some(d) = self.device_asks.get(&tag) {
             self.open_device(d.uri.clone(), handoff);
         }
@@ -735,7 +736,7 @@ impl DrivesApp {
             return;
         };
         match &d.mount {
-            Some(at) => open_path(at, &handoff),
+            Some(at) => open_path(at, handoff),
             None => {
                 if let Some(c) = &self.calls
                     && self.device_opening.insert(uri.clone(), handoff).is_none()
@@ -749,7 +750,7 @@ impl DrivesApp {
     fn device_mounted(&mut self, uri: &str, result: Result<PathBuf, reprisefs::netshare::Problem>) {
         let handoff = self.device_opening.remove(uri).unwrap_or_default();
         match result {
-            Ok(at) => open_path(&at, &handoff),
+            Ok(at) => open_path(&at, handoff),
             Err(e) => {
                 log::warn!("mounting {uri}: {e:?}");
                 let name =
@@ -822,7 +823,7 @@ impl DrivesApp {
                 }
                 Msg::BalloonClicked(tag) => self.open_folder(tag, handoff),
                 Msg::BalloonButton(tag, i) if self.space_asks.contains_key(&tag) => {
-                    self.space_answered(tag, i, &handoff)
+                    self.space_answered(tag, i, handoff)
                 }
                 Msg::BalloonButton(tag, i) if self.bolt_asks.contains_key(&tag) => {
                     self.bolt_answered(tag, i);
@@ -932,26 +933,10 @@ impl DrivesApp {
     }
 }
 
-/// A window on `at`, presented with the `handoff` of the click or button press behind it.
-fn open_path(at: &Path, handoff: &Handoff) {
-    let argv = reprisefs::apps::open_argv_for(at);
-    spawn_with(&argv[0], &argv[1..], handoff);
-}
-
-fn spawn_with(
-    program: impl AsRef<OsStr>,
-    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-    handoff: &Handoff,
-) {
-    let mut cmd = std::process::Command::new(program.as_ref());
-    cmd.args(args);
-    handoff.apply(&mut cmd);
-    match cmd.spawn() {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
-        Err(e) => log::warn!("could not start {:?}: {e}", program.as_ref()),
-    }
+/// A window on the folder `at`, presented with the `handoff` of the click or button press behind it.
+fn open_path(at: &Path, handoff: Handoff) {
+    let app = AppId::from_static("reprise-explorer");
+    repriseapp::spawn_off_loop(reprisefs::apps::open_folder_argv(at), Some(app), handoff);
 }
 
 impl App for DrivesApp {

@@ -169,7 +169,8 @@ pub use look::{
 #[doc(hidden)]
 pub use pastewait::{Held, PASTE_HOLD, PasteId, PasteWait};
 pub use reply::{
-    Reply, opening, spawn_handed, spawn_in, spawn_opening, start_by_reprise, start_handed,
+    Reply, opening, spawn_handed, spawn_in, spawn_off_loop, spawn_opening, start_by_reprise,
+    start_handed,
 };
 pub use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
 pub use reprisefs::fileclip::FileClip;
