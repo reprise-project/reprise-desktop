@@ -53,6 +53,7 @@ struct CopyFrame {
     id: Id,
     size: Size<i32, Physical>,
     scale: f64,
+    clear: Color32F,
     damage: DamageBag<i32, Buffer>,
 }
 
@@ -127,18 +128,20 @@ pub fn elements(
     (source, target): (&Output, &Output),
     origin: Point<i32, Physical>,
     with_cursor: bool,
+    clear: Color32F,
 ) -> Vec<OutputElement> {
     let (size, own) = (reprisescene::shown_size(source), reprisescene::shown_size(target));
     let scale = source.current_scale().fractional_scale();
     let name = target.name();
     let frame = match frames.0.remove(&name) {
-        Some(f) if f.size == size && f.scale == scale => f,
+        Some(f) if f.size == size && f.scale == scale && f.clear == clear => f,
         _ => match Target::new(renderer, size, scale) {
             Ok(t) => CopyFrame {
-                target: t.clear_to(Color32F::BLACK),
+                target: t.clear_to(clear),
                 id: Id::new(),
                 size,
                 scale,
+                clear,
                 damage: DamageBag::new(DAMAGE_KEPT),
             },
             Err(e) => {
@@ -332,6 +335,9 @@ mod tests {
         assert_eq!(clear, Color32F::BLACK, "black bands");
         let (at, _) = shot((0, 100));
         assert_eq!(at, [r(0, 52, 1280, 720)], "a region from 0,100");
+        let f = h.state.copy_frames.0.get_mut("DP-2").unwrap();
+        let picture = f.target.read(&mut renderer).unwrap();
+        assert_eq!(picture.get(100, 100), 0xffff_ffff, "the desktop's colour between the bands");
     }
 
     #[test]
@@ -355,6 +361,7 @@ mod tests {
                 shown,
                 (0, 0).into(),
                 false,
+                Color32F::BLACK,
             );
             let ids: Vec<_> = elements.iter().map(|e| e.id().clone()).collect();
             drop(elements);

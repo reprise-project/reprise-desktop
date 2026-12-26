@@ -673,7 +673,7 @@ pub(crate) fn scene_elements(
         Some(source) => {
             let shown = (source, output);
             let elements =
-                crate::mirror::elements(renderer, frames, parts, shown, origin, with_cursor);
+                crate::mirror::elements(renderer, frames, parts, shown, origin, with_cursor, clear);
             (elements, Color32F::BLACK)
         }
         None => {
