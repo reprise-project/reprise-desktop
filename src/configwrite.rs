@@ -9,6 +9,7 @@ use reprisexdg::worker::Queue;
 use smithay::reexports::calloop::channel::Sender;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 use toml_edit::{Array, Item, Value};
 
 /// Err when `text` is not TOML or `table` is not a table.
@@ -166,14 +167,21 @@ pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrul
     });
 }
 
-/// Waits until every save queued before is written.
-#[cfg(test)]
-pub fn flush() {
+/// Waits until every save queued before is written, or for `limit`: another program may hold the
+/// file's lock.
+pub fn flush_within(limit: Duration) {
     let (tx, rx) = std::sync::mpsc::channel();
     queue(Box::new(move || {
         let _ = tx.send(());
     }));
-    let _ = rx.recv();
+    if rx.recv_timeout(limit).is_err() {
+        log::error!("config: the last changes are not saved: the file does not answer");
+    }
+}
+
+#[cfg(test)]
+pub fn flush() {
+    flush_within(Duration::from_secs(60));
 }
 
 fn queue(save: Save) {
@@ -237,7 +245,6 @@ mod tests {
     #[test]
     fn saves_return_while_another_editor_holds_the_lock_and_land_in_order() {
         use std::os::fd::AsRawFd;
-        use std::time::Duration;
         let dir = crate::harness::scratch_dir("configwrite");
         let path = dir.join("config.toml");
         std::fs::write(&path, "[idle]\nlock_after = 0\n").unwrap();
@@ -258,14 +265,13 @@ mod tests {
             rx.recv_timeout(Duration::from_secs(2)).is_ok(),
             "save_flag returns within 2 s while the lock is held"
         );
+        flush_within(Duration::from_millis(50));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[idle]\nlock_after = 0\n");
 
         drop(lock);
         let on = set_flag("[idle]\nlock_after = 0\n", key, true).unwrap();
         let want = set_flag(&on, key, false).unwrap();
-        reprisebus::testbus::until("the queued write lands", || {
-            std::fs::read_to_string(&path).unwrap() == want
-        });
+        flush();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(dir.join(".config.toml.lock"));
