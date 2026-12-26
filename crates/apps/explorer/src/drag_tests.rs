@@ -976,7 +976,7 @@ fn a_failed_drag_out_of_another_windows_compressed_folder_raises_no_second_box()
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
     let bg = background(&ex, &ctx);
-    let copies = crate::tests::scratch().join("cache/reprise/archives/1/a.txt");
+    let copies = reprisexdg::cache_home().expect("the session's").join("reprise/archives/1/a.txt");
     for (named, boxed) in [(copies, false), (PathBuf::from("/tmp/a.txt"), true)] {
         for landed_empty in [true, false] {
             ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
@@ -2669,7 +2669,9 @@ fn a_drag_out_of_a_compressed_folder_copies_out_as_it_starts_and_lets_go_if_noth
     let [copy] = &out.paths[..] else {
         panic!("one copy: {:?}", out.paths);
     };
-    assert!(copy.starts_with(crate::tests::scratch().join("cache/reprise/archives")));
+    assert!(
+        copy.starts_with(reprisexdg::cache_home().expect("the session's").join("reprise/archives"))
+    );
     assert_eq!(copy.file_name(), Some("a.txt".as_ref()));
     wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
     assert_eq!(std::fs::read_to_string(copy).expect("copied"), "inside");
