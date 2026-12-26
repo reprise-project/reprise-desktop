@@ -38,13 +38,8 @@ pub async fn app_identity(conn: &Connection, peer: &str) -> AppIdentity {
 }
 
 async fn identity_under(conn: &Connection, peer: &str, proc: &Path) -> AppIdentity {
-    let Ok(Some(fd)) = process_fd(conn, peer).await else {
-        return AppIdentity::Unknown;
-    };
-    match pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) {
-        Some(pid) => placement(fd.as_fd(), pid, proc).into(),
-        None => AppIdentity::Unknown,
-    }
+    let seen = seen_peer(conn, peer, proc).await;
+    seen.map_or(AppIdentity::Unknown, |s| s.placement().into())
 }
 
 /// [`app_identity`] for a grant: a sandboxed peer counts only as the Flatpak app
@@ -54,15 +49,12 @@ pub(crate) async fn granted_identity_under(
     peer: &str,
     proc: &Path,
 ) -> AppIdentity {
-    let Ok(Some(fd)) = process_fd(conn, peer).await else {
+    let Some(seen) = seen_peer(conn, peer, proc).await else {
         return AppIdentity::Unknown;
     };
-    let Some(pid) = pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) else {
-        return AppIdentity::Unknown;
-    };
-    match placement(fd.as_fd(), pid, proc) {
+    match seen.placement() {
         Placement::Host { desktop_id } => AppIdentity::Host { desktop_id },
-        _ => scoped_flatpak_app(fd.as_fd(), pid, proc)
+        _ => (seen.scoped_flatpak_app())
             .map_or(AppIdentity::Unknown, |app_id| AppIdentity::Sandboxed { app_id }),
     }
 }
@@ -478,13 +470,7 @@ impl Identities {
         if conn.unique_name().is_none() {
             return Files::Unknown;
         }
-        let Ok(Some(fd)) = process_fd(conn, peer).await else {
-            return Files::Unknown;
-        };
-        let Some(pid) = pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) else {
-            return Files::Unknown;
-        };
-        let Some(peer) = seen_live(fd.as_fd(), pid, &self.proc) else {
+        let Some(peer) = seen_peer(conn, peer, &self.proc).await else {
             return Files::Unknown;
         };
         match (peer.placement(), peer.flatpak_info.flatten(), peer.mnt_ns) {
@@ -563,29 +549,17 @@ pub async fn sandboxed(conn: &Connection, peer: &str) -> bool {
 }
 
 pub(crate) async fn sandboxed_under(conn: &Connection, peer: &str, proc: &Path) -> bool {
-    let Ok(Some(fd)) = process_fd(conn, peer).await else {
-        return true;
-    };
-    let Some(pid) = pid_of(&fd) else {
-        return true;
-    };
-    let host = i32::try_from(pid)
-        .is_ok_and(|pid| matches!(placement(fd.as_fd(), pid, proc), Placement::Host { .. }));
-    // The pidfd keeps `pid` from being reused while it shows the pid: if it still does after the
-    // read, the root read was the peer's.
-    shows_flatpak_info(proc, pid) || !host || pid_of(&fd) != Some(pid)
+    // A hidden root leaves `flatpak_info` None, which `placement` lets pass as the host's.
+    let host =
+        |s: Seen| s.flatpak_info == Some(None) && matches!(s.placement(), Placement::Host { .. });
+    !seen_peer(conn, peer, proc).await.is_some_and(host)
 }
 
 /// Whether `peer` on `conn` runs outside any sandbox by [`placement`] alone: unlike
 /// [`sandboxed`], a hidden root (a non-dumpable process) passes when its cgroup and status do.
 pub(crate) async fn on_host(conn: &Connection, peer: &str, proc: &Path) -> bool {
-    let Ok(Some(fd)) = process_fd(conn, peer).await else {
-        return false;
-    };
-    let Some(pid) = pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) else {
-        return false;
-    };
-    matches!(placement(fd.as_fd(), pid, proc), Placement::Host { .. })
+    let seen = seen_peer(conn, peer, proc).await;
+    seen.is_some_and(|s| matches!(s.placement(), Placement::Host { .. }))
 }
 
 /// Refuses method calls from sandboxed peers with AccessDenied. Flatpak lets an app own and call
@@ -652,6 +626,14 @@ pub async fn placed_pid(conn: &Connection, peer: &str) -> Option<(u32, Placement
     Some((pid, placed))
 }
 
+/// `peer`'s process, read under `proc` through the pidfd the bus gives; None without one or once it
+/// is gone.
+async fn seen_peer(conn: &Connection, peer: &str, proc: &Path) -> Option<Seen> {
+    let fd = process_fd(conn, peer).await.ok()??;
+    let pid = i32::try_from(pid_of(&fd)?).ok()?;
+    seen_live(fd.as_fd(), pid, proc)
+}
+
 async fn process_fd(conn: &Connection, peer: &str) -> zbus::Result<Option<zbus::OwnedFd>> {
     let reply = conn
         .call_method(
@@ -671,16 +653,6 @@ fn pid_of(fd: &impl AsFd) -> Option<u32> {
     crate::pidfd::pid_of(fd).ok().flatten()
 }
 
-/// Whether process `pid` under `proc` shows a Flatpak sandbox's `/.flatpak-info`; a root that
-/// can't be read counts as sandboxed.
-fn shows_flatpak_info(proc: &Path, pid: u32) -> bool {
-    let info = proc.join(pid.to_string()).join("root/.flatpak-info");
-    match std::fs::symlink_metadata(info) {
-        Ok(_) => true,
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -689,11 +661,7 @@ pub(crate) mod tests {
     pub(crate) use crate::testbus::{Bus, bus};
 
     pub(crate) fn sandboxed_proc() -> tempfile::TempDir {
-        let proc = tempfile::tempdir().unwrap();
-        let root = proc.path().join(std::process::id().to_string()).join("root");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
-        proc
+        proc_showing(&[("root/.flatpak-info", "[Application]\nname=x\n")])
     }
 
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
