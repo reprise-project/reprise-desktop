@@ -48,6 +48,13 @@ pub struct Rgba {
     pub profile: Option<Vec<u8>>,
 }
 
+fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| Refused::Memory)?;
+    v.resize(n, 0);
+    Ok(v)
+}
+
 pub fn serve(input: &mut impl Read, output: &mut impl Write, r: Request) -> io::Result<()> {
     let mut bytes = Vec::new();
     if bytes.try_reserve_exact(r.len as usize).is_err() {

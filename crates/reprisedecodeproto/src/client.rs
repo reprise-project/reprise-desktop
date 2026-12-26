@@ -75,9 +75,6 @@ pub fn decode(
                 Some(libc::SIGSYS) => Err(broken(
                     "reprise-decode was killed by SIGSYS: a system call outside its seccomp filter",
                 )),
-                Some(signal @ (libc::SIGSEGV | libc::SIGBUS)) => {
-                    Err(broken(&format!("the decoder crashed ({})", signal_name(signal))))
-                }
                 // rav1d's API is extern "C", so a panic inside it aborts, after the panic message.
                 Some(libc::SIGABRT) if said.contains("panicked") => {
                     Err(broken("the decoder panicked"))
@@ -88,10 +85,12 @@ pub fn decode(
                 )),
                 // Any other abort is how a decoder meets an allocation it was refused, a SIGKILL
                 // the OOM killer.
-                Some(signal) => Err(NoPicture::TooLarge(format!(
-                    "reprise-decode was killed by {}",
-                    signal_name(signal)
-                ))),
+                Some(signal @ (libc::SIGABRT | libc::SIGKILL)) => Err(NoPicture::TooLarge(
+                    format!("reprise-decode was killed by {}", signal_name(signal)),
+                )),
+                Some(signal) => {
+                    Err(broken(&format!("the decoder crashed ({})", signal_name(signal))))
+                }
                 None => Err(broken(&format!("reprise-decode stopped ({s}) without a reply"))),
             },
             Err(e) => Err(broken(&format!("reprise-decode was lost: {e}"))),

@@ -22,7 +22,7 @@ impl Codec {
     }
 }
 
-pub struct Avif<'a> {
+pub struct Shown<'a> {
     /// The picture's size before any turn: the primary item's `ispe` (which a grid's output size
     /// must equal), or a sequence's sample entry.
     pub size: (u32, u32),
@@ -38,6 +38,37 @@ pub struct Avif<'a> {
     pub mastering_peak: Option<u32>,
     /// `irot` and `imir` in the order they apply.
     pub transforms: Vec<Transform>,
+}
+
+impl<'a> Shown<'a> {
+    fn new(size: (u32, u32), colour: Image<'a>) -> Shown<'a> {
+        Shown {
+            size,
+            colour,
+            alpha: None,
+            premultiplied: false,
+            nclx: None,
+            icc: None,
+            max_cll: None,
+            mastering_peak: None,
+            transforms: Vec::new(),
+        }
+    }
+
+    /// Takes a box that an item and a track both state their colour in; None when one is cut short.
+    fn state(&mut self, kind: &[u8; 4], body: &'a [u8]) -> Option<()> {
+        let mut r = Bytes { b: body, at: 0 };
+        match kind {
+            b"colr" => colr(self, body),
+            b"clli" => self.max_cll = r.u16(),
+            b"mdcv" => {
+                r.take(16)?;
+                self.mastering_peak = r.u32();
+            }
+            _ => {}
+        }
+        Some(())
+    }
 }
 
 pub enum Image<'a> {
@@ -85,7 +116,7 @@ const ALPHA: [&[u8]; 2] =
 
 /// None for a file this cannot read: not ISOBMFF, cut short, of another codec, or with extents
 /// outside the file.
-pub fn parse(file: &[u8], codec: Codec) -> Option<Avif<'_>> {
+pub fn parse(file: &[u8], codec: Codec) -> Option<Shown<'_>> {
     let top = children(file)?;
     if top.first()?.0 != *b"ftyp" {
         return None;
@@ -187,7 +218,7 @@ struct Reference {
 
 /// The primary item of `meta`'s body: Some(None) when it holds one that cannot be read, None
 /// when it has none (a sequence's `meta` may hold no picture).
-fn still<'a>(file: &'a [u8], meta: &'a [u8], codec: Codec) -> Option<Option<Avif<'a>>> {
+fn still<'a>(file: &'a [u8], meta: &'a [u8], codec: Codec) -> Option<Option<Shown<'a>>> {
     let mut r = Bytes { b: meta, at: 0 };
     r.version()?;
     let boxes = children(r.rest())?;
@@ -205,7 +236,7 @@ fn item_picture<'a>(
     boxes: &[([u8; 4], &'a [u8])],
     primary: u32,
     codec: Codec,
-) -> Option<Avif<'a>> {
+) -> Option<Shown<'a>> {
     let found = |kind: &[u8; 4]| boxes.iter().find(|b| b.0 == *kind).map(|b| b.1);
     let types = item_types(found(b"iinf")?)?;
     let idat = found(b"idat");
@@ -255,17 +286,7 @@ fn item_picture<'a>(
         }
     };
     let (colour, grid_size) = image(primary)?;
-    let mut avif = Avif {
-        size: (0, 0),
-        colour,
-        alpha: None,
-        premultiplied: false,
-        nclx: None,
-        icc: None,
-        max_cll: None,
-        mastering_peak: None,
-        transforms: Vec::new(),
-    };
+    let mut shown = Shown::new((0, 0), colour);
     let mut ispe = None;
     for (kind, body) in props_of(primary) {
         let mut r = Bytes { b: body, at: 0 };
@@ -274,22 +295,16 @@ fn item_picture<'a>(
                 r.version()?;
                 ispe = Some((r.u32()?, r.u32()?));
             }
-            b"colr" => colr(&mut avif, body),
-            b"clli" => avif.max_cll = r.u16(),
-            b"mdcv" => {
-                r.take(16)?;
-                avif.mastering_peak = r.u32();
-            }
-            b"irot" => avif.transforms.push(Transform::Turn(r.u8()? & 3)),
-            b"imir" => avif.transforms.push(if r.u8()? & 1 == 0 {
+            b"irot" => shown.transforms.push(Transform::Turn(r.u8()? & 3)),
+            b"imir" => shown.transforms.push(if r.u8()? & 1 == 0 {
                 Transform::FlipTopBottom
             } else {
                 Transform::FlipLeftRight
             }),
-            _ => {}
+            _ => shown.state(&kind, body)?,
         }
     }
-    avif.size = match (ispe, grid_size) {
+    shown.size = match (ispe, grid_size) {
         (Some(s), Some(g)) if s != g => return None,
         (Some(s), _) | (None, Some(s)) => s,
         (None, None) => return None,
@@ -308,17 +323,17 @@ fn item_picture<'a>(
         .map(|x| x.from)
         .find(|&id| is_alpha(id));
     if let Some(id) = alpha {
-        avif.alpha = Some(image(id)?.0);
-        avif.premultiplied = refs.iter().any(|x| {
+        shown.alpha = Some(image(id)?.0);
+        shown.premultiplied = refs.iter().any(|x| {
             x.kind == *b"prem"
                 && ((x.from == primary && x.to.contains(&id))
                     || (x.from == id && x.to.contains(&primary)))
         });
     }
-    Some(avif)
+    Some(shown)
 }
 
-fn colr<'a>(avif: &mut Avif<'a>, body: &'a [u8]) {
+fn colr<'a>(shown: &mut Shown<'a>, body: &'a [u8]) {
     let mut r = Bytes { b: body, at: 0 };
     match r.take(4) {
         Some(b"nclx") => {
@@ -330,9 +345,9 @@ fn colr<'a>(avif: &mut Avif<'a>, body: &'a [u8]) {
                     full_range: r.u8()? & 0x80 != 0,
                 })
             })();
-            avif.nclx = avif.nclx.or(nclx);
+            shown.nclx = shown.nclx.or(nclx);
         }
-        Some(b"prof" | b"rICC") => avif.icc = avif.icc.or(Some(r.rest())),
+        Some(b"prof" | b"rICC") => shown.icc = shown.icc.or(Some(r.rest())),
         _ => {}
     }
 }
@@ -452,7 +467,7 @@ fn properties(iprp: &[u8]) -> Option<(Vec<([u8; 4], &[u8])>, BTreeMap<u32, Vec<u
 }
 
 /// With the first sample of its alpha track, an `auxv` track whose `auxl` reference names it.
-fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Avif<'a>> {
+fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Shown<'a>> {
     let tracks = children(moov)?
         .into_iter()
         .filter(|b| b.0 == *b"trak")
@@ -463,30 +478,12 @@ fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Avif<'a>
     let alpha = tracks
         .iter()
         .find(|t| t.handler == *b"auxv" && t.sample.is_some() && t.aux_of.contains(&colour.id));
-    let mut avif = Avif {
-        size: colour.size,
-        colour: Image::Coded(colour.coded()?),
-        alpha: alpha.and_then(|a| Some(Image::Coded(a.coded()?))),
-        premultiplied: false,
-        nclx: None,
-        icc: None,
-        max_cll: None,
-        mastering_peak: None,
-        transforms: Vec::new(),
-    };
+    let mut shown = Shown::new(colour.size, Image::Coded(colour.coded()?));
+    shown.alpha = alpha.and_then(|a| Some(Image::Coded(a.coded()?)));
     for (kind, body) in &colour.entry_boxes {
-        let mut r = Bytes { b: body, at: 0 };
-        match kind {
-            b"colr" => colr(&mut avif, body),
-            b"clli" => avif.max_cll = r.u16(),
-            b"mdcv" => {
-                r.take(16)?;
-                avif.mastering_peak = r.u32();
-            }
-            _ => {}
-        }
+        shown.state(kind, body)?;
     }
-    Some(avif)
+    Some(shown)
 }
 
 struct Track<'a> {
@@ -630,9 +627,9 @@ mod tests {
         });
         let file = crate::avif_pictures::still(&items, 1, &[(b"dimg", 1, &tiles)]);
         let started = std::time::Instant::now();
-        let avif = parse(&file, Codec::Av1).expect("the grid");
+        let shown = parse(&file, Codec::Av1).expect("the grid");
         let took = started.elapsed();
-        assert!(matches!(avif.colour, Image::Grid { ref tiles, .. } if tiles.len() == 255 * 255));
+        assert!(matches!(shown.colour, Image::Grid { ref tiles, .. } if tiles.len() == 255 * 255));
         assert!(took.as_secs() < 5, "parsed in {took:?}");
     }
 }
