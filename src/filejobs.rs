@@ -67,8 +67,8 @@ pub struct Job {
     launcher: Option<Option<DeskCell>>,
     /// One of `landings` has landed, so the next joins the selection.
     selected: bool,
-    /// The desktop's selection when the job started.
-    picked: BTreeSet<String>,
+    /// The desktop's selection when the job started; None once the person acted on the one shown.
+    picked: Option<BTreeSet<String>>,
     /// Sources of a move, for [`State::cut_moved`] at its end.
     moving: Vec<PathBuf>,
     ended: Option<Instant>,
@@ -86,6 +86,13 @@ pub struct FileJobs {
 impl FileJobs {
     fn running(&self) -> impl Iterator<Item = &Job> {
         (self.jobs.iter()).filter(|j| crate::spawn::running(j.pid))
+    }
+
+    /// The person clicked an icon or opened its menu: what lands from here on leaves the selection
+    /// alone, also when they acted on the one that stood.
+    pub(crate) fn keep_selection(&mut self) {
+        self.landed = None;
+        self.jobs.iter_mut().for_each(|j| j.picked = None);
     }
 }
 
@@ -335,8 +342,7 @@ impl State {
             Ok(Some(pid)) => {
                 let picked = (self.desktop.as_ref())
                     .filter(|_| !landings.is_empty() || what == What::NewShortcut)
-                    .map(selected_names)
-                    .unwrap_or_default();
+                    .map(selected_names);
                 let launcher = (what == What::NewShortcut).then_some(cell);
                 let job = Job {
                     pid,
@@ -407,7 +413,7 @@ impl State {
         for j in &mut self.filejobs.jobs {
             let first = !j.selected;
             let select = match first {
-                true => j.picked.iter().filter(listed).eq(&shown),
+                true => (j.picked.as_ref()).is_some_and(|p| p.iter().filter(listed).eq(&shown)),
                 false => ours,
             };
             j.landings.retain(|(name, cell)| {
@@ -455,7 +461,7 @@ impl State {
     }
 }
 
-fn selected_names(view: &crate::desktopview::DesktopView) -> BTreeSet<String> {
+pub(crate) fn selected_names(view: &crate::desktopview::DesktopView) -> BTreeSet<String> {
     (view.selection.set.iter())
         .filter_map(|&i| view.entries.get(i))
         .map(|e| e.name.clone())

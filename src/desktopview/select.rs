@@ -103,6 +103,7 @@ impl State {
     ) -> bool {
         let click = self.config.theme.metrics.click(at.0, at.1, time_msec);
         let single = self.config.folders.single_click;
+        self.filejobs.keep_selection();
         let Some(view) = self.desktop.as_mut() else {
             return false;
         };

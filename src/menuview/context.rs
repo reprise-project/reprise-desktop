@@ -286,6 +286,7 @@ impl State {
         let Some(rows) = self.icon_menu_rows(index) else {
             return;
         };
+        self.filejobs.keep_selection();
         let (items, commands) = split(rows);
         self.desktop_menu_at = None;
         let kind = MenuKind::Desktop { commands, target: Some(target) };

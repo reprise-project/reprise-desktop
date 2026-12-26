@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use reprisefs::appimage::OpenIn;
@@ -634,10 +635,11 @@ impl State {
             _ => return,
         };
         let how = self.config.screenshot.still();
+        let picked = self.desktop.as_ref().map(crate::filejobs::selected_names);
         self.clip_image(move |state, mime, bytes| {
             state.spawn_fs_job(move || {
                 let file = reprisefs::stillfile::pasted_file(&bytes, Some(mime), &how);
-                Box::new(move |state: &mut State| state.write_pasted(dir, cell, file))
+                Box::new(move |state: &mut State| state.write_pasted(dir, (cell, picked), file))
             });
         });
     }
@@ -645,7 +647,7 @@ impl State {
     fn write_pasted(
         &mut self,
         dir: PathBuf,
-        cell: Option<DeskCell>,
+        (cell, picked): (Option<DeskCell>, Option<BTreeSet<String>>),
         file: std::io::Result<(Vec<u8>, &'static str)>,
     ) {
         let history = self.desktop_history();
@@ -662,7 +664,7 @@ impl State {
                 record_new(&history, path);
             }
             Box::new(move |state: &mut State| match made {
-                Ok(path) => state.pasted_landed(&path, cell),
+                Ok(path) => state.pasted_landed(&path, cell, picked),
                 Err(e) => {
                     log::warn!("desktop: paste of a picture: {e}");
                     let text = tr!("desk-paste-picture-failed", error = reprisekit::ioerr::why(&e));
@@ -672,13 +674,22 @@ impl State {
         });
     }
 
-    /// A pasted picture landed at `path`: on the desktop it takes `cell` and New's selection.
-    fn pasted_landed(&mut self, path: &Path, cell: Option<DeskCell>) {
+    /// A pasted picture landed at `path`: on the desktop it takes `cell`, and New's selection while
+    /// the icons `picked` at its paste are still the ones selected and no menu is open.
+    fn pasted_landed(
+        &mut self,
+        path: &Path,
+        cell: Option<DeskCell>,
+        picked: Option<BTreeSet<String>>,
+    ) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let menu = !self.menus.is_empty();
         let Some(view) = self.desktop.as_mut().filter(|v| path.parent() == Some(&*v.dir)) else {
             return;
         };
-        view.made = Some(name.to_string());
+        if !menu && picked == Some(crate::filejobs::selected_names(view)) {
+            view.made = Some(name.to_string());
+        }
         if let Some(cell) = cell {
             self.land_icon(&name, cell);
         }
