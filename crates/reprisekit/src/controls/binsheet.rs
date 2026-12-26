@@ -1,5 +1,5 @@
 //! Recycle Bin Properties: a Global tab and one tab per drive with a Recycle Bin, over
-//! [`Settings`], which the host keeps in `[recycle_bin]`. "Use one setting for all drives" greys
+//! [`Policy`], which the host keeps in `[recycle_bin]`. "Use one setting for all drives" greys
 //! every drive's tab, "Configure drives independently" Global's group.
 
 use crate::controls::form::{Control, Event as FormEvent, Form, Item};
@@ -12,12 +12,19 @@ use crate::trackbar::{self, TrackBar};
 use std::collections::BTreeMap;
 
 pub const MAX_DAYS: u16 = 3650;
+const DEFAULT_PERCENT: u8 = 10;
 
 /// A drive's setting: erase on Delete, or keep a trash capped at `max_percent` of the drive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub remove_immediately: bool,
     pub max_percent: u8,
+}
+
+impl Default for Rule {
+    fn default() -> Rule {
+        Rule { remove_immediately: false, max_percent: DEFAULT_PERCENT }
+    }
 }
 
 impl Rule {
@@ -28,7 +35,7 @@ impl Rule {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Settings {
+pub struct Policy {
     pub confirm: bool,
     /// Each drive follows its entry in `drives` (the global rule where it has none).
     pub independent: bool,
@@ -39,7 +46,19 @@ pub struct Settings {
     pub older_than_days: u16,
 }
 
-impl Settings {
+impl Default for Policy {
+    fn default() -> Policy {
+        Policy {
+            confirm: true,
+            independent: false,
+            global: Rule::default(),
+            drives: BTreeMap::new(),
+            older_than_days: 0,
+        }
+    }
+}
+
+impl Policy {
     pub fn rule(&self, key: &str) -> Rule {
         match self.independent {
             true => self.drives.get(key).copied().unwrap_or(self.global),
@@ -64,7 +83,7 @@ pub enum Outcome {
     Close,
     /// OK (`close`) or Apply.
     Save {
-        settings: Settings,
+        settings: Policy,
         close: bool,
     },
 }
@@ -72,8 +91,8 @@ pub enum Outcome {
 /// Apply greys when `pending` and `applied` agree.
 #[derive(Clone, Debug)]
 pub struct BinSheet {
-    pub pending: Settings,
-    pub applied: Settings,
+    pub pending: Policy,
+    pub applied: Policy,
     pub drives: Vec<Drive>,
     /// Kept while the box is unticked and `older_than_days` is 0.
     days: u16,
@@ -122,7 +141,7 @@ fn size_controls(
 }
 
 impl BinSheet {
-    pub fn new(settings: Settings, drives: Vec<Drive>) -> BinSheet {
+    pub fn new(settings: Policy, drives: Vec<Drive>) -> BinSheet {
         let days = match settings.older_than_days {
             0 => DEFAULT_DAYS,
             d => d,
@@ -256,7 +275,7 @@ impl BinSheet {
     }
 
     /// Takes `settings` saved elsewhere where the user has not changed them here.
-    pub fn saved_elsewhere(&mut self, settings: Settings) {
+    pub fn saved_elsewhere(&mut self, settings: Policy) {
         fn take<T: PartialEq + Clone>(here: &mut T, was: &T, now: &T) {
             if here == was {
                 *here = now.clone();

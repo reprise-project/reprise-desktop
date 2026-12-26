@@ -210,7 +210,7 @@ impl Bins {
         // A test's bin is not the session's.
         let history = (home.is_none()).then(SharedUndo::session);
         let mut bins = Bins::from_table(home.or_else(places::trash_root)?, &table);
-        (bins.policy, bins.unread) = Policy::current();
+        (bins.policy, bins.unread) = crate::bincap::current();
         bins.history = history.unwrap_or_default();
         Some(bins)
     }
