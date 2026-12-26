@@ -78,7 +78,7 @@ pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Inp
         app_id: crate::filedlg::remembered_app(),
         kind: Some(Kind::Save),
         title: tr!("print-save-as-pdf"),
-        accept_label: tr!("print-pdf-save"),
+        accept_label: reprisekit::kit_tr!("save"),
         filters: vec![Filter {
             label: tr!("print-pdf-files"),
             patterns: vec![Pattern::Glob("*.pdf".into())],

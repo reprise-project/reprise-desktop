@@ -69,7 +69,6 @@ replaced =
        *[other] { $count } occurrences were replaced.
     }
 go-to-not-a-line = Type a line number of 1 or more.
-save-button = Save
 encoding-label = &Encoding:
 # Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, else the system's
 # language picks the encoding.

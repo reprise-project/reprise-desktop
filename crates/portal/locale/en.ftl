@@ -120,8 +120,6 @@ email-start-failed = Reprise could not start { $name }: { $error }.
 
 ## File chooser
 chooser-select-folder = &Select Folder
-chooser-open = &Open
-chooser-save = &Save
 chooser-title-open = Open
 chooser-title-select-folder = Select Folder
 chooser-cannot-save-here = These files cannot be saved here.

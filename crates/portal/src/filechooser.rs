@@ -165,8 +165,8 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
         || (kind == Kind::Open && crate::flag(o, "directory") == Some(true));
     let default_label = match (kind, folder_mode) {
         (Kind::Open, true) => tr!("chooser-select-folder"),
-        (Kind::Open, _) => tr!("chooser-open"),
-        _ => tr!("chooser-save"),
+        (Kind::Open, _) => reprisekit::kit_tr!("open"),
+        _ => reprisekit::kit_tr!("save"),
     };
     let title = match title.trim() {
         "" if kind == Kind::Open && folder_mode => tr!("chooser-title-select-folder"),

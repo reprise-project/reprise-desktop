@@ -108,7 +108,7 @@ pub const PROGRAMS_DIR: &str = "/usr/bin";
 pub fn browse_fields() -> Fields {
     Fields {
         title: tr!("browse-programs-title"),
-        accept_label: tr!("browse-programs-open"),
+        accept_label: reprisekit::kit_tr!("open"),
         filters: vec![tr!("browse-programs-programs"), tr!("browse-programs-all-files")],
         mode: DlgMode::Open,
         multiple: false,

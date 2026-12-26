@@ -51,7 +51,7 @@ impl Notepad {
     pub(crate) fn open_dialog(&mut self) -> Reply {
         let mut dlg = self.open_at_start(Fields {
             title: tr!("title-open"),
-            accept_label: tr!("title-open"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],
@@ -76,7 +76,7 @@ impl Notepad {
     pub(crate) fn saveas_dialog(&mut self) {
         let mut dlg = self.open_at_start(Fields {
             title: reprisekit::kit_tr!("save-as"),
-            accept_label: tr!("save-button"),
+            accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
             multiple: false,
             filters: vec![tr!("filter-text"), reprisekit::kit_tr!("filter-all-files")],

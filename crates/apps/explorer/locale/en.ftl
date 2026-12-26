@@ -493,7 +493,6 @@ removing-no-undo =
     Do you want to change who can open them anyway?
 removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recycle Bin: { $error }
 
-open = Open
 new-shortcut-answered-all-files = All Files
 new-shortcut-write-shortcut-a-shortcut-cannot-hold-that-name = A shortcut cannot hold that name or location.
 new-shortcut-write-shortcut-new-shortcut = New Shortcut

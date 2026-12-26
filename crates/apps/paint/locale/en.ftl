@@ -288,7 +288,6 @@ fonts-opaque = &Opaque background
 title-open = Open
 title-copy-to = Copy To
 title-paste-from = Paste From
-open-button = &Open
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The picture has unsaved changes

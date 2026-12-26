@@ -333,7 +333,7 @@ impl Viewer {
         let path = &from.path;
         let fields = Fields {
             title: kit_tr!("save-as"),
-            accept_label: tr!("save-button"),
+            accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
             multiple: false,
             filters: saveas::filters(),

@@ -81,13 +81,11 @@ find-not-found-lost =
 
 ## The Open dialog
 title-open = Open
-open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pdf = PDF Documents (*.pdf)
 
 ## File > Save a Copy
 title-save-copy = Save a Copy
-save-button = &Save
 save-failed = Cannot save { $name }: { $error }
 
 ## The password box of a protected document

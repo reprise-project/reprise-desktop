@@ -201,7 +201,6 @@ new-past = That time has passed.
 new-short-months = Months with no day { $day } are skipped. Last day runs every month.
 new-logon-now = The task also runs once now, when it is made.
 browse-title = Browse
-browse-open = Open
 browse-all = All Files (*.*)
 copy-from-title = Choose the Folder to Copy
 copy-into-title = Choose Where the Copy Goes

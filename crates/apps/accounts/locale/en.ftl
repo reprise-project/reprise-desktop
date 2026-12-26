@@ -138,7 +138,6 @@ accounts-account-failed =
     { $why }
 accounts-add-title = Add Account
 accounts-browse-title = Browse
-accounts-browse-open = Open
 accounts-not-a-picture = '{ $name }' is not a picture Reprise can read.
 accounts-own-unreadable = Your account could not be read.
 accounts-delete-title = Delete Account

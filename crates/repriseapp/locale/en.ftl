@@ -122,8 +122,6 @@ print-save-as-pdf = Save as PDF
 # The Print dialog's Comment on that row for a document that needed a password; one short line.
 print-pdf-no-password = The PDF will have no password
 print-pdf-files = PDF Documents (*.pdf)
-# The Save dialog's button; & marks its access key.
-print-pdf-save = &Save
 # why says it whole: "the drive is full.".
 print-pdf-failed = The PDF was not written: { $why }
 # The why of print-spool-failed and print-pdf-failed when the text's font cannot go into the PDF. font is the font's own name, such as DejaVuSansMono.
@@ -182,7 +180,6 @@ print-sent-anyway =
 
 ## Open With's Browse...: the file dialog for a program
 browse-programs-title = Browse
-browse-programs-open = Open
 browse-programs-programs = Programs
 browse-programs-all-files = All Files
 

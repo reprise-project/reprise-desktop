@@ -31,7 +31,7 @@ pub fn input() -> Input {
     Input {
         kind: Some(Kind::Open),
         title: tr!("dlg-browse-title"),
-        accept_label: tr!("dlg-browse-open"),
+        accept_label: reprisekit::kit_tr!("open"),
         filters: vec![
             filter(&tr!("dlg-browse-programs"), Pattern::Exec),
             filter(&tr!("dlg-browse-all-files"), Pattern::Glob("*".into())),

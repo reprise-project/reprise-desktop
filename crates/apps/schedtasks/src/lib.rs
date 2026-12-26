@@ -896,7 +896,7 @@ impl SchedTasks {
         let fields = filedlg::Fields {
             title: picks.title(),
             accept_label: match program {
-                true => tr!("browse-open"),
+                true => reprisekit::kit_tr!("open"),
                 false => reprisekit::kit_tr!("ok"),
             },
             mode: match program {
