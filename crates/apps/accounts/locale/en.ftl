@@ -179,7 +179,6 @@ accounts-log-off = &Log Off
 accounts-delete-fingerprints-title = Delete All Fingerprints
 accounts-delete-fingerprints-text = Delete all your fingerprints? You unlock with your password until you add one again.
 accounts-delete-all = &Delete All
-accounts-not-readable-picture = The file is not a picture Reprise can read.
 
 ## Account changes
 account-administrator = Administrator

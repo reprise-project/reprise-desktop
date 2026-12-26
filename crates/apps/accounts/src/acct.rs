@@ -1,5 +1,6 @@
 //! Calls block until polkit is answered through the session agent: run them off the event loop.
 
+use reprisekit::raster::Canvas;
 use reprisekit::{ioerr, tr};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -17,7 +18,7 @@ use reprisebus::{On, logind, polkit};
 use reprisefs::owners::Others;
 use repriselogin::stock::Stock;
 
-use crate::passwd;
+use crate::{passwd, picture};
 use reprise_accounts_helper::remote::{Account, Group, REMOTE_GROUP};
 use reprise_accounts_helper::switch::Turn;
 use reprise_accounts_helper::{self as helper, SHARED};
@@ -47,6 +48,8 @@ pub struct User {
     pub real_name: String,
     pub admin: bool,
     pub icon: String,
+    /// What the account's file holds; None without one that can be read.
+    pub face: Option<Canvas>,
     /// An index into `userpic::ALL`.
     pub stock: usize,
     pub home: String,
@@ -211,6 +214,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         real_name: text(m, "RealName"),
         admin: kind == TYPE_ADMIN,
         icon: text(m, "IconFile"),
+        face: None,
         stock: 0,
         home: text(m, "HomeDirectory"),
         you: uid == me,
@@ -261,6 +265,7 @@ pub fn own() -> zbus::Result<User> {
         let m = reprisebus::props(&conn, DEST, path.as_str(), USER_IFACE).await?;
         let mut you = user_of(path.as_str(), &m, me)
             .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))?;
+        you.face = picture::file_of(&you);
         you.stock = Stock::stored().of(&you.login);
         Ok(you)
     })
@@ -308,6 +313,7 @@ pub fn read() -> zbus::Result<Vec<User>> {
             .inspect_err(|e| log::warn!("group {REMOTE_GROUP}: {e}"));
         let stock = Stock::now();
         for u in &mut users {
+            u.face = picture::file_of(u);
             u.stock = stock.of(&u.login);
             u.remote = in_group(remote.as_ref(), &u.login, helper::remote::account);
             (u.logged_on, u.online) =

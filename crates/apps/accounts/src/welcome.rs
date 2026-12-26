@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::acct::{self, Failure, Op};
 use crate::picture;
-pub use crate::picture::{Source, load_file};
+pub use crate::picture::{Source, draw, load_file};
 
 /// With the [`Picture`] when it is a stock one; None when AccountsService does not answer.
 pub fn face(interface: Interface, px: u32) -> Option<(Canvas, Option<Picture>)> {

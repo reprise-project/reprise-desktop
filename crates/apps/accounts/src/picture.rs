@@ -4,21 +4,25 @@ use std::path::{Path, PathBuf};
 
 use repriseapp::decode::Decoders;
 use reprisekit::art::userpic::{self, Picture};
+use reprisekit::controls::userpicture::PREVIEW_PX;
 use reprisekit::interface::Interface;
+use reprisekit::ioerr;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Color;
-use reprisekit::{ioerr, tr};
 
 use crate::acct::User;
 
 const MAX_BYTES: u64 = 16 << 20;
 /// The longest side a file is decoded at before it is cut.
 const DECODE_MAX: u32 = 1024;
+/// The preview at the largest text size offered.
+const KEPT_PX: u32 = 2 * PREVIEW_PX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Stock(Picture),
-    File(PathBuf),
+    /// As [`load_file`] gives it.
+    File(Canvas),
 }
 
 /// Laid over white, so a transparent picture saves opaque.
@@ -36,8 +40,11 @@ pub fn square(c: &Canvas) -> Canvas {
     out
 }
 
-pub fn load_file(path: &Path, px: u32) -> Option<Canvas> {
-    decode(path).map(|c| square(&c).resample_box(px, px))
+/// The square in the middle of the picture, at most [`KEPT_PX`] a side.
+pub fn load_file(path: &Path) -> Option<Canvas> {
+    let c = square(&decode(path)?);
+    let side = c.width.min(KEPT_PX);
+    Some(c.resample_box(side, side))
 }
 
 fn decode(path: &Path) -> Option<Canvas> {
@@ -49,17 +56,17 @@ fn decode(path: &Path) -> Option<Canvas> {
     Some(d.canvas)
 }
 
-pub fn load(src: &Source, px: u32) -> Option<Canvas> {
+pub fn draw(src: &Source, px: u32) -> Canvas {
     match src {
-        Source::Stock(p) => Some(userpic::draw(*p, px)),
-        Source::File(path) => load_file(path, px),
+        Source::Stock(p) => userpic::draw(*p, px),
+        Source::File(c) => c.resample_box(px, px),
     }
 }
 
 /// A PNG in the runtime folder for AccountsService to copy. Each save gets a file of its own, which
 /// [`crate::acct::apply`] deletes.
 pub fn save(src: &Source) -> Result<PathBuf, String> {
-    let c = load(src, userpic::SAVED_PX).ok_or_else(|| tr!("accounts-not-readable-picture"))?;
+    let c = draw(src, userpic::SAVED_PX);
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
@@ -73,37 +80,29 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Your `~/.face` first, as the Start panel reads it, then AccountsService's file, else the stock
-/// picture in Blue and the silhouette in Classic and Glass.
+/// The account's own picture, else the stock one in Blue and the silhouette in Classic and Glass.
 pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
-    match file_of(u) {
-        Some(c) => square(&c).resample_box(px, px),
-        None => fallback(u, interface, px),
+    match (&u.face, interface) {
+        (Some(c), _) => c.resample_box(px, px),
+        (None, Interface::Blue) => userpic::draw(userpic::ALL[u.stock], px),
+        (None, Interface::Classic | Interface::Glass) => userpic::silhouette(px),
     }
 }
 
 /// [`of_user`], with the stock picture the account's file holds when it holds one.
 pub fn own(u: &User, interface: Interface, px: u32) -> (Canvas, Option<Picture>) {
-    match file_of(u) {
-        Some(c) => (square(&c).resample_box(px, px), userpic::saved_stock(&c)),
-        None => (fallback(u, interface, px), None),
-    }
+    (of_user(u, interface, px), u.face.as_ref().and_then(userpic::saved_stock))
 }
 
-fn file_of(u: &User) -> Option<Canvas> {
+/// For [`User::face`]: your `~/.face` first, as the Start panel reads it, then AccountsService's
+/// file. Decodes, so not for an event loop.
+pub fn file_of(u: &User) -> Option<Canvas> {
     let face =
         u.you.then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face"))).flatten();
     face.iter()
         .map(PathBuf::as_path)
         .chain((!u.icon.is_empty()).then(|| Path::new(&u.icon)))
-        .find_map(decode)
-}
-
-fn fallback(u: &User, interface: Interface, px: u32) -> Canvas {
-    match interface {
-        Interface::Blue => userpic::draw(userpic::ALL[u.stock], px),
-        Interface::Classic | Interface::Glass => userpic::silhouette(px),
-    }
+        .find_map(load_file)
 }
 
 #[cfg(test)]
@@ -148,7 +147,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut files = Vec::new();
         for (i, p) in userpic::ALL.into_iter().enumerate() {
-            let c = load(&Source::Stock(p), userpic::SAVED_PX).unwrap();
+            let c = draw(&Source::Stock(p), userpic::SAVED_PX);
             let png = reprisekit::raster::to_png(&c);
             std::fs::write(dir.join(format!("u{i}")), &png).unwrap();
             files.push(format!("{:016x}", stock::fnv(&png)));
@@ -174,9 +173,10 @@ mod tests {
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
         let path = save(&Source::Stock(Picture::Planet)).unwrap();
         assert!(path.starts_with(&dir));
-        let u = User { icon: path.to_string_lossy().into_owned(), ..User::default() };
-        assert_eq!(own(&u, Interface::Glass, 48).1, Some(Picture::Planet));
-        let back = load_file(&path, 48).unwrap();
+        let mut u = User { icon: path.to_string_lossy().into_owned(), ..User::default() };
+        u.face = file_of(&u);
+        let (back, stock) = own(&u, Interface::Glass, 48);
+        assert_eq!(stock, Some(Picture::Planet));
         assert_eq!((back.width, back.height), (48, 48));
         assert_eq!(
             back.get(2, 2),
@@ -184,6 +184,6 @@ mod tests {
             "the dark sky survives the round trip"
         );
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(load_file(Path::new("/nonexistent/picture.png"), 48).is_none());
+        assert!(load_file(Path::new("/nonexistent/picture.png")).is_none());
     }
 }

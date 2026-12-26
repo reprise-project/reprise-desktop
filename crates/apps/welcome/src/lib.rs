@@ -733,14 +733,14 @@ impl WelcomeApp {
     }
 
     fn browsed_picture(&mut self, path: PathBuf, ctx: &Ctx) {
-        let Some(face) = accounts::load_file(&path, FACE_PX) else {
+        let Some(picked) = accounts::load_file(&path) else {
             self.failed(accounts::not_a_picture(&path));
             return;
         };
         self.face_picked = true;
-        let forms = ctx.forms();
-        self.welcome(ctx).browsed(face, &forms);
-        self.set_picture(accounts::Source::File(path));
+        let (forms, picked) = (ctx.forms(), accounts::Source::File(picked));
+        self.welcome(ctx).browsed(accounts::draw(&picked, FACE_PX), &forms);
+        self.set_picture(picked);
     }
 
     fn browsed_wallpaper(&mut self, path: PathBuf, ctx: &Ctx) {
