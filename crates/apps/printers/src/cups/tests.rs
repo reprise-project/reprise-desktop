@@ -205,7 +205,7 @@ fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
 
 fn client(helper: &Arc<pkhelper::fake::Fake>) -> Client {
     Client {
-        server: Server::Tcp("localhost:631".into()),
+        server: Server { own: true, ..Server::find() },
         user: "ann".into(),
         helper: helper.clone(),
         pkexec: false,
@@ -228,9 +228,11 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
     assert_eq!(client(&h).admin(refused.clone(), delete), refused);
     assert!(h.calls().is_empty());
 
-    let remote = Client { server: Server::Tcp("print.lan:631".into()), ..client(&h) };
-    assert_eq!(remote.admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
-    assert!(h.calls().is_empty(), "this computer's own Laser stays");
+    for elsewhere in ["print.lan", "/run/user/1000/office.sock"] {
+        let remote = Client { server: Server::of(Some(elsewhere), None), ..client(&h) };
+        assert_eq!(remote.admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
+        assert!(h.calls().is_empty(), "this computer's own Laser stays");
+    }
 
     let h = Arc::new(pkhelper::fake::Fake::default());
     assert_eq!(client(&h).admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
@@ -1007,7 +1009,7 @@ impl FakeCupsd {
 
     pub(crate) fn client(&self) -> Client {
         Client {
-            server: Server::Socket(self.path.clone()),
+            server: Server { own: true, ..Server::of(self.path.to_str(), None) },
             user: "ann".into(),
             helper: Arc::new(pkhelper::fake::Fake::default()),
             pkexec: false,

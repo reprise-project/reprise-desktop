@@ -91,8 +91,8 @@ fn organize(name: Option<&str>, prompts: cups::Prompts) -> Vec<(MenuItem, Option
 
 fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>) -> Facts {
     let icon = icon.cloned();
-    if !s.running {
-        return Facts { icon, title: tr!("folder-cups-not-running"), ..Facts::default() };
+    if let Some((title, _)) = down(s).into_iter().next() {
+        return Facts { icon, title, ..Facts::default() };
     }
     let Some(p) = p else {
         return Facts {
@@ -508,25 +508,23 @@ impl Folder {
     }
 
     fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, Cut<'static>, bool)> {
-        if self.running {
-            return Vec::new();
-        }
         let (u, px) = (ctx.theme.text, ctx.theme.fonts.size_px);
         let body = self.list.layout(list, ctx).body;
         let (pad, line_h) = (u.len(DOWN_PAD), u.len(DOWN_LINE_H));
         let w = (body.width - 2 * pad).max(1);
-        let wrap = |t: String, bold| reprisekit::text::wrap_bold(&ctx.text, &t, w, px, bold);
-        let head = wrap(tr!("folder-cups-not-running"), true).into_iter().map(|l| (l, true));
-        let tail = wrap(tr!("folder-cups-install"), false).into_iter().map(|l| (l, false));
-        let lines: Vec<(Cut, bool)> = head.collect();
-        let gap = lines.len() + 1;
-        (lines.into_iter().enumerate())
-            .chain(tail.enumerate().map(|(i, l)| (gap + i, l)))
-            .map(|(i, (text, bold))| {
-                let r = Rect::new(body.x + pad, body.y + pad + i as i32 * line_h, w, line_h);
-                (r, text, bold)
-            })
-            .collect()
+        let mut y = body.y + pad;
+        let mut out = Vec::new();
+        for (text, bold) in &self.down {
+            let lines = reprisekit::text::wrap_bold(&ctx.text, text, w, px, *bold);
+            // An empty text is a gap of one line.
+            let end = y + line_h * lines.len().max(1) as i32;
+            for line in lines {
+                out.push((Rect::new(body.x + pad, y, w, line_h), line, *bold));
+                y += line_h;
+            }
+            y = end;
+        }
+        out
     }
 
     pub(super) fn draw_shell(&self, c: &mut Canvas, sl: &ShellLayout, ctx: &Ctx) {

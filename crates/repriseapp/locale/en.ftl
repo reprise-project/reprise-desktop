@@ -96,6 +96,7 @@ print-http-status = The printing service answered with HTTP status { NUMBER($sta
 print-bad-reply = The printing service sent a reply Reprise cannot read.
 print-broken = The connection to the printing service broke off.
 print-timed-out = The printing service did not answer in time.
+print-encrypted = This print server wants an encrypted connection, which Reprise does not have.
 # name is the printer as the Print dialog lists it.
 print-unreachable = { $name } cannot be reached. Check that the printer is switched on and connected to the network.
 print-not-ready = The printer did not get ready to print.

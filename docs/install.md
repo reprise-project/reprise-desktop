@@ -207,7 +207,7 @@ Missing packages disable only their feature.
 
 **Printing, updates and accounts**
 
-- **CUPS:** Printers, queues, and tray icon, and printing from Notepad, Image Viewer, Paint and Document Viewer (enable `cups.socket`). Members of `SystemGroup` (`/etc/cups/cups-files.conf`, usually `wheel`) manage printers without a password. A print server on another computer is taken from `CUPS_SERVER`, else from the last `ServerName` in `~/.cups/client.conf` or `/etc/cups/client.conf`. One that asks for encryption is refused, as Reprise speaks no TLS to CUPS.
+- **CUPS:** Printers, queues, and tray icon, and printing from Notepad, Image Viewer, Paint and Document Viewer (enable `cups.socket`). Members of `SystemGroup` (`/etc/cups/cups-files.conf`, usually `wheel`) manage printers without a password. A print server on another computer is taken from `CUPS_SERVER`, else from the last `ServerName` in `~/.cups/client.conf` or `/etc/cups/client.conf`; an empty `CUPS_SERVER` means this computer. One that asks for encryption is refused, as Reprise speaks no TLS to CUPS.
 - **cups-filters:** Driverless IPP Everywhere and AirPrint printers, and the test page in Printers.
 - **cups-pk-helper:** Admin-prompted printer management outside CUPS's admin group. Without it, each change asks for the password through `pkexec reprise-printers-helper`, which runs CUPS's own tools, and Set as Default sets your own default printer.
 - **SANE** (`sane` on Arch, `sane-utils` on Ubuntu): scanners in Printers and Paint's File > From Scanner or Camera..., through `scanimage`. Without it Paint's scan dialog says so and no scanners are listed.

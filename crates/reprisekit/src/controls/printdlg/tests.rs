@@ -57,7 +57,7 @@ fn label(f: &Form, id: &str) -> String {
 #[test]
 fn the_dialog_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
-        let reasons = [NoDest::NoneInstalled, NoDest::Unlisted]
+        let reasons = [NoDest::NoneInstalled, NoDest::Encrypted, NoDest::Unlisted]
             .map(|why| (format!("{why:?}"), form(Some(&pdf_alone(why)), 0, 3)));
         states().into_iter().map(|(n, f)| (n.to_string(), f)).chain(reasons).collect()
     });

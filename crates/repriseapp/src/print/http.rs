@@ -1,58 +1,12 @@
 //! The HTTP under IPP, one request per connection. On its local socket cupsd takes the peer's uid
 //! as credentials.
 
-use reprisefs::printserver;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::ToSocketAddrs;
+use std::io::{BufRead, BufReader, Read, Take, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::time::Duration;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Server {
-    Socket(PathBuf),
-    Tcp(String),
-}
-
-const SOCKET: &str = "/run/cups/cups.sock";
-const LOCAL: &str = "localhost:631";
-
-impl Server {
-    /// The one that is set up ([`printserver::named`]), else cupsd's socket, else localhost.
-    pub fn find() -> Server {
-        Server::of(printserver::named().as_deref())
-    }
-
-    /// Where cupsd's socket is or will be made; `None` when the server set up is a host.
-    pub fn socket_path() -> Option<PathBuf> {
-        Server::socket_of(printserver::named().as_deref())
-    }
-
-    fn socket_of(named: Option<&str>) -> Option<PathBuf> {
-        match named {
-            Some(p) => p.starts_with('/').then(|| p.into()),
-            None => Some(SOCKET.into()),
-        }
-    }
-
-    fn of(named: Option<&str>) -> Server {
-        match named {
-            Some(p) if p.starts_with('/') => Server::Socket(p.into()),
-            Some(host) if host.contains(':') => Server::Tcp(host.into()),
-            Some(host) => Server::Tcp(format!("{host}:631")),
-            None if std::path::Path::new(SOCKET).exists() => Server::Socket(SOCKET.into()),
-            None => Server::Tcp(LOCAL.into()),
-        }
-    }
-
-    /// The cupsd of this computer, which root's own tools change too.
-    pub fn local(&self) -> bool {
-        match self {
-            Server::Socket(_) => true,
-            Server::Tcp(addr) => addr == LOCAL,
-        }
-    }
-}
+pub use reprisefs::printserver::{Address, Server, socket_path};
 
 /// The strings are the system's own words, for the log, but [`Error::Unread`]'s.
 #[derive(Debug, PartialEq, Eq)]
@@ -65,6 +19,8 @@ pub enum Error {
     /// What the body is read from failed, with [`reprisekit::ioerr::why`].
     Unread(String),
     TimedOut(String),
+    /// The server takes encrypted connections alone, which this has none of.
+    Encrypted,
     /// Any other status but 2xx.
     Status(u16),
     /// Not HTTP, or longer than [`MAX_REPLY`].
@@ -76,31 +32,47 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-trait Stream: Read + Write {}
-impl<T: Read + Write> Stream for T {}
+trait Stream: Read + Write {
+    /// How long each read waits.
+    fn wait(&self, wait: Duration);
+}
+
+impl Stream for UnixStream {
+    fn wait(&self, wait: Duration) {
+        self.set_read_timeout(Some(wait)).ok();
+    }
+}
+
+impl Stream for TcpStream {
+    fn wait(&self, wait: Duration) {
+        self.set_read_timeout(Some(wait)).ok();
+    }
+}
 
 /// Per read or write: cupsd's device discovery takes its own `timeout` first, and a busy cupsd
 /// stalls a print job's upload.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 /// For a server on another computer.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long such a server gets to refuse a request by its head, before the document goes out.
+const REFUSE_WAIT: Duration = Duration::from_secs(1);
 /// A PPD list is a few MB.
 pub const MAX_REPLY: usize = 64 << 20;
 
 fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error> {
     let unreachable = |e: std::io::Error| Error::Unreachable(e.to_string());
-    Ok(match server {
-        Server::Socket(p) => {
+    Ok(match &server.at {
+        Address::Socket(p) => {
             let s = UnixStream::connect(p).map_err(unreachable)?;
-            s.set_read_timeout(Some(timeout)).ok();
+            s.wait(timeout);
             s.set_write_timeout(Some(timeout)).ok();
             Box::new(s)
         }
-        Server::Tcp(addr) => {
+        Address::Tcp(addr) => {
             let mut last = None;
             let mut stream = None;
             for a in addr.to_socket_addrs().map_err(unreachable)? {
-                match std::net::TcpStream::connect_timeout(&a, CONNECT_TIMEOUT) {
+                match TcpStream::connect_timeout(&a, CONNECT_TIMEOUT) {
                     Ok(s) => {
                         stream = Some(s);
                         break;
@@ -111,7 +83,11 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
             let s = stream.ok_or_else(|| {
                 unreachable(last.unwrap_or_else(|| std::io::ErrorKind::NotFound.into()))
             })?;
-            s.set_read_timeout(Some(timeout)).ok();
+            // Asked once connected: a server that is away reads as away.
+            if server.encrypted {
+                return Err(Error::Encrypted);
+            }
+            s.wait(timeout);
             s.set_write_timeout(Some(timeout)).ok();
             Box::new(s)
         }
@@ -121,19 +97,28 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
 /// On the local socket cupsd checks `PeerCred` against the peer uid and then treats the request as
 /// authenticated, which admin operations need.
 fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &str) -> String {
-    let host = match server {
-        Server::Socket(_) => "localhost",
-        Server::Tcp(addr) => addr,
+    let host = match &server.at {
+        Address::Socket(_) => "localhost",
+        Address::Tcp(addr) => addr,
     };
     let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
     if let Some(len) = len {
         h.push_str(&format!("Content-Type: application/ipp\r\nContent-Length: {len}\r\n"));
+        if asks_first(server) {
+            h.push_str("Expect: 100-continue\r\n");
+        }
     }
-    if matches!(server, Server::Socket(_)) && !user.is_empty() {
+    if matches!(server.at, Address::Socket(_)) && !user.is_empty() {
         h.push_str(&format!("Authorization: PeerCred {user}\r\n"));
     }
     h.push_str("\r\n");
     h
+}
+
+/// Whether the head goes out alone, so that a server on the network can refuse it before the document
+/// is on its way unencrypted.
+fn asks_first(server: &Server) -> bool {
+    matches!(server.at, Address::Tcp(_)) && !server.own
 }
 
 /// The body is `head`, then `len` bytes from `rest`. `timeout` is for every read and write.
@@ -148,11 +133,24 @@ pub fn post_read(
 ) -> Result<Reply, Error> {
     let mut s = connect(server, timeout)?;
     let lines = self::head("POST", resource, Some(head.len() as u64 + len), server, user);
-    let sent = (s.write_all(lines.as_bytes()).and_then(|()| s.write_all(head)).map_err(io))
-        .and_then(|()| send(rest, len, &mut *s));
+    s.write_all(lines.as_bytes()).map_err(io)?;
+    if asks_first(server) {
+        s.wait(REFUSE_WAIT);
+        let mut r = BufReader::new((&mut *s).take(MAX_REPLY as u64));
+        match read_head(&mut r) {
+            Ok(h) if h.status == CONTINUE => {}
+            Ok(h) => return read_body(&mut r, h),
+            // It does not know the question.
+            Err(Error::TimedOut(_)) => {}
+            Err(e) => return Err(e),
+        }
+        s.wait(timeout);
+    }
+    let sent = s.write_all(head).map_err(io).and_then(|()| send(rest, len, &mut *s));
     // cupsd refuses some requests by their head alone and closes: its answer is there to read.
     if let Err(Error::Io(_)) = sent
-        && let Err(refused @ (Error::Denied | Error::Status(_))) = read_reply(&mut s)
+        && let Err(refused @ (Error::Denied | Error::Encrypted | Error::Status(_))) =
+            read_reply(&mut s)
     {
         return Err(refused);
     }
@@ -192,19 +190,33 @@ pub fn get(server: &Server, resource: &str, user: &str) -> Result<Reply, Error> 
     read_reply(&mut s)
 }
 
-/// cupsd can leave the connection open after an error reply despite `Connection: close`, so the
-/// body's length or last chunk says when it is complete. With neither it runs to the end.
 fn read_reply(s: &mut impl Read) -> Result<Reply, Error> {
     let mut r = BufReader::new(s.take(MAX_REPLY as u64));
-    let status = line(&mut r)?;
+    let mut h = read_head(&mut r)?;
+    while h.status == CONTINUE {
+        h = read_head(&mut r)?;
+    }
+    read_body(&mut r, h)
+}
+
+const CONTINUE: u16 = 100;
+
+struct Head {
+    status: u16,
+    chunked: bool,
+    length: Option<u64>,
+}
+
+fn read_head(r: &mut impl BufRead) -> Result<Head, Error> {
+    let status = line(r)?;
     let status = (status.split_whitespace().nth(1))
         .and_then(|c| c.parse::<u16>().ok())
         .ok_or(Error::BadReply("status line"))?;
     let (mut chunked, mut length) = (false, None);
     loop {
-        let l = line(&mut r)?;
+        let l = line(r)?;
         if l.is_empty() {
-            break;
+            return Ok(Head { status, chunked, length });
         }
         let Some((k, v)) = l.split_once(':') else {
             continue;
@@ -216,21 +228,27 @@ fn read_reply(s: &mut impl Read) -> Result<Reply, Error> {
             length = v.parse::<u64>().ok();
         }
     }
+}
+
+/// cupsd can leave the connection open after an error reply despite `Connection: close`, so the
+/// body's length or last chunk says when it is complete. With neither it runs to the end.
+fn read_body(r: &mut BufReader<Take<impl Read>>, h: Head) -> Result<Reply, Error> {
+    let Head { status, chunked, length } = h;
     let mut body = Vec::new();
     if chunked {
         loop {
-            let l = line(&mut r)?;
+            let l = line(r)?;
             // Extensions dropped.
             let size = l.split(';').next().unwrap_or_default().trim();
             let size = u64::from_str_radix(size, 16).map_err(|_| Error::BadReply("chunks"))?;
             if size == 0 {
                 break;
             }
-            part(&mut r, size, &mut body)?;
-            line(&mut r)?;
+            part(r, size, &mut body)?;
+            line(r)?;
         }
     } else if let Some(n) = length {
-        part(&mut r, n, &mut body)?;
+        part(r, n, &mut body)?;
     } else {
         r.read_to_end(&mut body).map_err(io)?;
         if r.get_ref().limit() == 0 {
@@ -240,6 +258,8 @@ fn read_reply(s: &mut impl Read) -> Result<Reply, Error> {
     match status {
         200..=299 => Ok(Reply { status, body }),
         401 | 403 => Err(Error::Denied),
+        // Upgrade Required.
+        426 => Err(Error::Encrypted),
         code => Err(Error::Status(code)),
     }
 }
@@ -264,32 +284,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_named_server_is_a_socket_or_a_host_with_its_port() {
-        assert_eq!(Server::of(Some("/tmp/c.sock")), Server::Socket("/tmp/c.sock".into()));
-        assert_eq!(Server::of(Some("print.lan")), Server::Tcp("print.lan:631".into()));
-        assert_eq!(Server::of(Some("print.lan:8631")), Server::Tcp("print.lan:8631".into()));
-        let at = |named| Server::socket_of(named);
-        assert_eq!(at(None), Some(SOCKET.into()), "made when cupsd starts");
-        assert_eq!(at(Some("/tmp/c.sock")), Some("/tmp/c.sock".into()));
-        assert_eq!(at(Some("print.lan")), None);
-    }
-
-    #[test]
     fn the_head_names_the_server_and_carries_peer_credentials_only_over_the_socket() {
-        let sock = Server::Socket("/s".into());
+        let sock = Server::of(Some("/s"), None);
         let h = head("POST", "/admin/", Some(3), &sock, "ann");
         assert!(h.starts_with("POST /admin/ HTTP/1.1\r\nHost: localhost\r\n"));
         assert!(h.contains("Content-Length: 3\r\n"));
         assert!(h.contains("Authorization: PeerCred ann\r\n"));
         assert!(h.ends_with("\r\n\r\n"));
-        let h = head("POST", "/", Some(3), &Server::Tcp("print.lan:631".into()), "ann");
+        let h = head("POST", "/", Some(3), &Server::of(Some("print.lan"), None), "ann");
         assert!(h.contains("\r\nHost: print.lan:631\r\n"), "{h}");
         assert!(!h.contains("Authorization"));
     }
 
-    fn served(
-        post: impl FnOnce(&Server) -> Result<Reply, Error>,
-    ) -> (Result<Reply, Error>, Vec<u8>) {
+    fn at(socket: &std::path::Path) -> Server {
+        Server::of(socket.to_str(), None)
+    }
+
+    /// What `ask` makes of a server that reads one whole request and sends `reply`, and what the
+    /// server read.
+    fn served<T>(reply: &'static str, ask: impl FnOnce(&Server) -> T) -> (T, Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cups.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -309,12 +322,14 @@ mod tests {
             {
                 got.extend_from_slice(&buf[..n]);
             }
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            let _ = s.write_all(reply.as_bytes());
             got
         });
-        let reply = post(&Server::Socket(path));
-        (reply, server.join().unwrap())
+        let asked = ask(&at(&path));
+        (asked, server.join().unwrap())
     }
+
+    const TAKEN: &str = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
 
     #[test]
     fn a_body_read_from_a_file_follows_its_head_under_one_length() {
@@ -322,7 +337,7 @@ mod tests {
         file.write_all(b"%PDF-1.5 pages").unwrap();
         std::io::Seek::rewind(&mut file).unwrap();
         let (reply, got) =
-            served(|s| post_read(s, "/printers/a", b"IPP", &mut file, 14, "ann", TIMEOUT));
+            served(TAKEN, |s| post_read(s, "/printers/a", b"IPP", &mut file, 14, "ann", TIMEOUT));
         assert_eq!(reply.map(|r| r.status), Ok(200));
         let got = String::from_utf8(got).unwrap();
         assert!(got.contains("Content-Length: 17\r\n"), "{got}");
@@ -331,8 +346,9 @@ mod tests {
 
     #[test]
     fn a_body_shorter_than_its_length_is_a_file_that_was_not_read_before_any_reply() {
-        let (reply, got) =
-            served(|s| post_read(s, "/printers/a", b"IPP", &mut &b"short"[..], 14, "", TIMEOUT));
+        let (reply, got) = served(TAKEN, |s| {
+            post_read(s, "/printers/a", b"IPP", &mut &b"short"[..], 14, "", TIMEOUT)
+        });
         let err = reply.err();
         assert!(matches!(err, Some(Error::Unread(_))), "{err:?}");
         assert!(got.ends_with(b"IPPshort"));
@@ -353,11 +369,63 @@ mod tests {
         });
         for refused in [Error::Denied, Error::Status(413)] {
             let mut body = std::io::repeat(b'x');
-            let at = Server::Socket(path.clone());
-            let reply = post_read(&at, "/printers/a", b"IPP", &mut body, 4 << 20, "", TIMEOUT);
+            let reply =
+                post_read(&at(&path), "/printers/a", b"IPP", &mut body, 4 << 20, "", TIMEOUT);
             assert_eq!(reply.err(), Some(refused));
         }
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_server_that_asks_for_encryption_is_told_apart_from_one_that_refuses() {
+        let answer = |reply| {
+            served(reply, |s| post_read(s, "/", b"IPP", &mut &b"pages"[..], 5, "", TIMEOUT)).0.err()
+        };
+        assert_eq!(answer("HTTP/1.1 403 Forbidden\r\n\r\n"), Some(Error::Denied));
+        assert_eq!(answer("HTTP/1.1 426 Upgrade Required\r\n\r\n"), Some(Error::Encrypted));
+    }
+
+    #[test]
+    fn a_host_that_wants_encryption_is_sent_nothing_and_one_that_is_away_is_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let post = |encryption| {
+            let server = Server::of(Some(&host), encryption);
+            post_read(&server, "/printers/a", b"IPP", &mut &b"pages"[..], 5, "ann", TIMEOUT).err()
+        };
+        let reads = std::thread::spawn(move || {
+            let mut got = [0; 4];
+            [(); 2].map(|()| {
+                let (mut s, _) = listener.accept().unwrap();
+                s.read(&mut got).unwrap()
+            })
+        });
+        assert_eq!(post(Some("Required")), Some(Error::Encrypted));
+        assert!(matches!(post(None), Some(Error::Io(_) | Error::BadReply(_))));
+        assert_eq!(reads.join().unwrap(), [0, 4], "bytes sent with encryption and without");
+        assert!(matches!(post(Some("Required")), Some(Error::Unreachable(_))));
+    }
+
+    #[test]
+    fn a_host_that_refuses_the_head_never_gets_the_document() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server::of(Some(&listener.local_addr().unwrap().to_string()), None);
+        let told = std::thread::spawn(move || {
+            ["426 Upgrade Required\r\nContent-Length: 0", "100 Continue"].map(|first| {
+                let (s, _) = listener.accept().unwrap();
+                let mut s = BufReader::new(s);
+                while line(&mut s).unwrap() != "" {}
+                write!(s.get_mut(), "HTTP/1.1 {first}\r\n\r\n").unwrap();
+                let mut body = Vec::new();
+                s.by_ref().take(8).read_to_end(&mut body).unwrap();
+                s.get_mut().write_all(TAKEN.as_bytes()).ok();
+                body
+            })
+        });
+        let post = || post_read(&server, "/", b"IPP", &mut &b"pages"[..], 5, "ann", TIMEOUT);
+        assert_eq!(post().err(), Some(Error::Encrypted));
+        assert_eq!(post().map(|r| r.status), Ok(200));
+        assert_eq!(told.join().unwrap(), [&b""[..], b"IPPpages"]);
     }
 
     /// Hands out its reply `step` bytes per read.

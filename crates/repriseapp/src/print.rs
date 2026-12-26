@@ -116,6 +116,7 @@ impl Rows {
             Ok(q) if q.list.is_empty() => Some(NoDest::NoneInstalled),
             Ok(_) => None,
             Err(cups::Error::NotRunning) => Some(NoDest::NotRunning),
+            Err(cups::Error::Encrypted) => Some(NoDest::Encrypted),
             Err(_) => Some(NoDest::Unlisted),
         };
         let why = why.map(NoDest::text).unwrap_or_default();
@@ -1251,6 +1252,8 @@ mod tests {
         assert_eq!(comment(Err(cups::Error::NotRunning)), "The printing service is not running");
         assert_eq!(comment(Ok(queues(&[], None))), "No printers are installed");
         assert_eq!(comment(Err(cups::Error::Http(500))), "The printers could not be listed");
+        let encrypted = "The server wants encryption, which Reprise lacks";
+        assert_eq!(comment(Err(cups::Error::Encrypted)), encrypted);
         assert_eq!(comment(Ok(queues(&["Laser"], None))), "");
     }
 
@@ -1387,7 +1390,7 @@ mod tests {
         let fake = dir.path().join("fake.jpg");
         std::fs::write(&fake, b"not a picture").unwrap();
         let laid = Laid::new(Doc::Files(vec![fake]), locale_setup(), "fake.jpg");
-        let no_cupsd = http::Server::Tcp("127.0.0.1:1".into());
+        let no_cupsd = http::Server::of(Some("127.0.0.1:1"), None);
         let printer = cups::Driverless {
             uri: "dnssd://Printer._ipp._tcp.local/".into(),
             info: "Printer".into(),

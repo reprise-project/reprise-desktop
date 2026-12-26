@@ -15,7 +15,7 @@ use reprisekit::tr;
 
 use crate::avahi;
 use crate::cups::{self, Change, Client, Device, Job, JobOp, NewPrinter, Options, Ppd, Snapshot};
-use crate::http::Server;
+use crate::http;
 use crate::notifier::{self, Lease};
 
 /// While a window is up or a job can move with no notifier, or with another program's heard.
@@ -236,7 +236,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     // Neither file's change comes as a cupsd event: lpoptions names the default printer, and the
     // socket is made when cupsd or its socket unit starts.
     watch("lpoptions".as_ref(), &cups::lpoptions_folders(), move || lp.send(Cmd::Changed).is_ok());
-    let socket_watched = Server::socket_path().is_some_and(|path| {
+    let socket_watched = http::socket_path().is_some_and(|path| {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return false;
         };
@@ -523,6 +523,9 @@ impl State {
         let (snap, finished) = match read {
             Ok(r) => r,
             Err(cups::Error::NotRunning) => Default::default(),
+            Err(cups::Error::Encrypted) => {
+                (Snapshot { encrypted: true, ..Snapshot::default() }, Vec::new())
+            }
             Err(e) => {
                 log::info!("reading printers: {e:?}");
                 self.missed = true;
@@ -1248,7 +1251,7 @@ mod tests {
         assert_eq!(schedule(true, Heard::Socket, &down), (FAST, true));
 
         let mut client = Client::new();
-        client.server = Server::Socket("/nowhere/cups.sock".into());
+        client.server = http::Server::of(Some("/nowhere/cups.sock"), None);
         let (mut st, _rx) = state(client);
         st.refresh();
         assert_eq!(st.interval(), SLOW, "its socket is not watched");
@@ -1256,6 +1259,18 @@ mod tests {
         assert_eq!(st.interval(), LEASE_CHECK);
         st.unreachable = false;
         assert_eq!(st.interval(), SLOW, "it answers, but sends no events");
+    }
+
+    #[test]
+    fn a_server_that_wants_encryption_is_told_to_the_folder() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let mut client = Client::new();
+        client.server = http::Server::of(Some(&host), Some("Required"));
+        let (mut st, rx) = state(client);
+        st.refresh();
+        let encrypted = Snapshot { encrypted: true, ..Snapshot::default() };
+        assert!(rx.try_iter().any(|m| matches!(m, Msg::Snapshot(s) if s == encrypted)));
     }
 
     #[test]

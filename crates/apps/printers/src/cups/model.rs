@@ -201,6 +201,8 @@ fn unescape(s: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub running: bool,
+    /// Not `running`, as the print server takes encrypted connections alone.
+    pub encrypted: bool,
     pub printers: Vec<Printer>,
     pub default: Option<String>,
     /// cupsd's own, which `default` hides while an lpoptions names another printer.
@@ -271,6 +273,7 @@ pub fn snapshot(c: &Client) -> Result<Snapshot> {
     let own = own_default().filter(|n| printers.iter().any(|p| p.name == *n));
     Ok(Snapshot {
         running: true,
+        encrypted: false,
         printers,
         default: own.or_else(|| server_default.clone()),
         server_default,

@@ -44,6 +44,8 @@ impl Dest {
 pub enum NoDest {
     NotRunning,
     NoneInstalled,
+    /// The print server takes encrypted connections alone.
+    Encrypted,
     /// The print service was reached but did not list the printers: an error, a timeout or a bad
     /// reply.
     Unlisted,
@@ -54,6 +56,7 @@ impl NoDest {
         match self {
             NoDest::NotRunning => tr!("printdlg-not-running"),
             NoDest::NoneInstalled => tr!("printdlg-none-installed"),
+            NoDest::Encrypted => tr!("printdlg-encrypted"),
             NoDest::Unlisted => tr!("printdlg-unlisted"),
         }
     }
