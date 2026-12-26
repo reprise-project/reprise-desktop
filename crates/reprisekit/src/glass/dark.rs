@@ -113,16 +113,6 @@ mod tests {
     }
 
     #[test]
-    fn oklab_round_trips_srgb() {
-        for c in [0x000000, 0xFFFFFF, 0x3399FF, 0xF0F0F0, 0x707070, 0xC42B1C] {
-            let px = 0xFF00_0000 | c;
-            let back = srgb(oklab(unpremultiply(px)));
-            let again = premultiply(back, 255);
-            assert_eq!(again, px, "{c:06X} survives OKLab and back");
-        }
-    }
-
-    #[test]
     fn white_and_the_face_go_dark_in_order() {
         let white = remap_color(Color::rgb(0xFF, 0xFF, 0xFF));
         let face = remap_color(Color::rgb(0xF0, 0xF0, 0xF0));

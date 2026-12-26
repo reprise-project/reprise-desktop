@@ -1,45 +1,24 @@
 use super::*;
 
 #[test]
-fn ctrl_and_shift_clicks_select_several_files_when_multiple() {
-    let mut d = multi(DlgMode::Open, true);
-    d.click(R, entry_hit(1), Mods::default());
-    d.click(R, entry_hit(3), CTRL);
-    assert_eq!(d.file_name(), "\"c.txt\" \"a.txt\"");
-    d.click(R, entry_hit(2), SHIFT);
-    assert_eq!(d.file_name(), "\"b.txt\" \"c.txt\"", "shift ranges from the Ctrl+clicked file");
-}
-
-#[test]
-fn several_names_start_at_the_focused_file() {
-    let mut d = multi(DlgMode::Open, true);
-    d.click(R, entry_hit(3), Mods::default());
-    d.click(R, entry_hit(1), CTRL);
-    d.click(R, entry_hit(2), CTRL);
-    assert_eq!(d.file_name(), "\"b.txt\" \"c.txt\" \"a.txt\"");
-    d.click(R, entry_hit(1), CTRL);
-    assert_eq!(
-        d.file_name(),
-        "\"b.txt\" \"c.txt\"",
-        "a file clicked out of the pick starts the walk"
-    );
-}
-
-#[test]
-fn without_multiple_ctrl_click_replaces_the_selection() {
-    let mut d = multi(DlgMode::Open, false);
-    d.click(R, entry_hit(1), Mods::default());
-    d.click(R, entry_hit(3), CTRL);
-    assert_eq!(d.file_name(), "c.txt");
-}
-
-#[test]
-fn a_folder_in_a_multi_selection_stays_out_of_the_field() {
-    let mut d = multi(DlgMode::Open, true);
-    d.click(R, entry_hit(0), Mods::default());
-    d.click(R, entry_hit(1), CTRL);
-    d.click(R, entry_hit(2), CTRL);
-    assert_eq!(d.file_name(), "\"b.txt\" \"a.txt\"");
+fn the_field_names_the_clicked_files_from_the_focused_one() {
+    let field = |multiple, clicks: &[(usize, Mods)]| {
+        let mut d = multi(DlgMode::Open, multiple);
+        for (row, mods) in clicks {
+            d.click(R, entry_hit(*row), *mods);
+        }
+        d.file_name().to_string()
+    };
+    let bare = Mods::default();
+    assert_eq!(field(true, &[(1, bare), (3, CTRL)]), r#""c.txt" "a.txt""#);
+    let from_c = field(true, &[(1, bare), (3, CTRL), (2, SHIFT)]);
+    assert_eq!(from_c, r#""b.txt" "c.txt""#, "shift ranges from the Ctrl+clicked file");
+    let all = [(3, bare), (1, CTRL), (2, CTRL), (1, CTRL)];
+    assert_eq!(field(true, &all[..3]), r#""b.txt" "c.txt" "a.txt""#);
+    assert_eq!(field(true, &all), r#""b.txt" "c.txt""#, "a file clicked out starts the walk");
+    let folder = field(true, &[(0, bare), (1, CTRL), (2, CTRL)]);
+    assert_eq!(folder, r#""b.txt" "a.txt""#, "a folder stays out");
+    assert_eq!(field(false, &[(1, bare), (3, CTRL)]), "c.txt", "one file at a time");
 }
 
 #[test]
@@ -51,17 +30,6 @@ fn keyboard_multi_selection() {
     d.key(R, form::Key::Down, None, CTRL);
     d.key(R, form::Key::Space, None, CTRL);
     assert_eq!(d.file_name(), "\"c.txt\" \"a.txt\" \"b.txt\"");
-}
-
-#[test]
-fn accept_carries_every_selected_name() {
-    let mut d = multi(DlgMode::Open, true);
-    d.click(R, entry_hit(1), Mods::default());
-    d.click(R, entry_hit(2), CTRL);
-    match d.click(R, Some(Hit::Accept), Mods::default()) {
-        Event::Accept(names) => assert_eq!(names, vec!["b.txt", "a.txt"]),
-        e => panic!("expected Accept, got {e:?}"),
-    }
 }
 
 #[test]
@@ -156,16 +124,18 @@ fn entering_a_typed_folder_name_empties_the_field() {
 }
 
 #[test]
-fn ctrl_click_off_leaves_the_remaining_file_in_the_field() {
+fn accept_carries_the_names_still_picked() {
     let mut d = multi(DlgMode::Open, true);
+    let accept = |d: &mut FileDlg| match d.click(R, Some(Hit::Accept), Mods::default()) {
+        Event::Accept(names) => names,
+        e => panic!("expected Accept, got {e:?}"),
+    };
     d.click(R, entry_hit(1), Mods::default());
     d.click(R, entry_hit(3), CTRL);
+    assert_eq!(accept(&mut d), ["c.txt", "a.txt"]);
     d.click(R, entry_hit(3), CTRL);
     assert_eq!(d.file_name(), "a.txt");
-    match d.click(R, Some(Hit::Accept), Mods::default()) {
-        Event::Accept(names) => assert_eq!(names, vec!["a.txt"]),
-        e => panic!("expected Accept, got {e:?}"),
-    }
+    assert_eq!(accept(&mut d), ["a.txt"]);
 }
 
 #[test]

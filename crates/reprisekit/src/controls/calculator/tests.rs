@@ -37,10 +37,14 @@ fn shows(mode: Mode, keys: &str) -> String {
 }
 
 #[test]
-fn standard_works_each_operator_as_it_is_pressed() {
+fn standard_works_each_operator_as_it_is_pressed_and_repeats_the_last_at_equals() {
     assert_eq!(shows(Mode::Standard, "2+3*4="), "20");
     assert_eq!(shows(Mode::Standard, "2+3*"), "5", "× shows the running value");
     assert_eq!(shows(Mode::Standard, "10-4-3\n"), "3");
+    assert_eq!(shows(Mode::Standard, "6+*2="), "12");
+    assert_eq!(shows(Mode::Scientific, "6+*2="), "12");
+    assert_eq!(shows(Mode::Standard, "2+3=="), "8");
+    assert_eq!(shows(Mode::Standard, "5+=="), "15", "a missing operand is the left one");
 }
 
 #[test]
@@ -78,18 +82,6 @@ fn scientific_answers_agree_with_the_launcher() {
         let calc = after(Mode::Scientific, &format!("{expr}="));
         assert_eq!(Some(calc.display()), calc::answer(expr), "{expr}");
     }
-}
-
-#[test]
-fn an_operator_pressed_after_another_replaces_it() {
-    assert_eq!(shows(Mode::Standard, "6+*2="), "12");
-    assert_eq!(shows(Mode::Scientific, "6+*2="), "12");
-}
-
-#[test]
-fn equals_repeats_the_last_operation_in_standard() {
-    assert_eq!(shows(Mode::Standard, "2+3=="), "8");
-    assert_eq!(shows(Mode::Standard, "5+=="), "15", "a missing operand is the left one");
 }
 
 #[test]

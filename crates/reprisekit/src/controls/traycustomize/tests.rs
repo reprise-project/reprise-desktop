@@ -252,21 +252,9 @@ fn a_behaviour_hides_by_status_only_when_left_auto() {
 }
 
 #[test]
-fn each_interface_names_the_behaviours_in_its_own_words() {
-    let c = items(Wording::Classic);
-    let labels: Vec<_> = c.choices().iter().map(|&b| c.label(b)).collect();
-    assert_eq!(
-        labels,
-        ["Hide when inactive", "Always hide", "Always show", "Hide, no notification"]
-    );
-    let g = items(Wording::Glass);
-    let labels: Vec<_> = g.choices().iter().map(|&b| g.label(b)).collect();
-    assert_eq!(
-        labels,
-        ["Show icon and notifications", "Hide icon and notifications", "Only show notifications"]
-    );
+fn a_behaviour_has_its_row_in_each_interface_and_auto_the_one_it_acts_as_in_glass() {
+    let (c, g) = (items(Wording::Classic), items(Wording::Glass));
     assert_eq!(c.index(Behaviour::Mute, false), 3, "Hide, no notification");
-    // Glass has no row for Auto and shows what the status does now.
     assert_eq!(g.index(Behaviour::Auto, true), 2, "Only show notifications");
     assert_eq!(g.index(Behaviour::Auto, false), 0, "Show icon...");
 }

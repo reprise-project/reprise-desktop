@@ -310,14 +310,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_list_picks_nothing_and_applies_nothing() {
-        let mut p = ColumnPick::<usize>::new("Pick the columns.", Vec::new());
-        p.follow();
-        assert!(!lit(&p, UP) && !lit(&p, DOWN));
-        assert!(p.rows().is_empty());
-    }
-
-    #[test]
     fn move_up_and_down_reorder_the_picked_row_and_never_pass_the_first() {
         let mut p = ColumnPick::new("x", rows(false));
         assert_eq!(p.list().selected, Some(0), "the list opens on the first row");

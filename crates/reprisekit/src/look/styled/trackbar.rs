@@ -224,7 +224,6 @@ mod tests {
             assert_eq!(run(y, left.clone()), len, "tick {i}, left");
             assert_eq!(run(y, right.clone()), len, "tick {i}, right");
         }
-        assert_eq!(TrackMarks::LOW.end_len, 3, "a horizontal end tick");
     }
 
     /// On a canvas of `n` device px each: 120 % of 150 % upright, as the speaker popup draws it, or

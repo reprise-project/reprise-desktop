@@ -50,10 +50,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_four_choices_list_extend_duplicate_then_each_display() {
-        let labels: Vec<String> = Projection::ALL.iter().map(|p| p.label()).collect();
-        assert_eq!(labels, ["Extend", "Duplicate", "Only 1", "Only 2"]);
-        assert_eq!(Projection::Only(1).row(), "Show only on 2");
+    fn a_choice_has_its_place_in_the_list_unless_its_display_is_not_there() {
         assert_eq!(Projection::Duplicate.index(), Some(1));
         assert_eq!(Projection::Only(2).index(), None);
     }

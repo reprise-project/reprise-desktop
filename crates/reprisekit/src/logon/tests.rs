@@ -39,6 +39,25 @@ pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
     all
 }
 
+/// `field` paints the user name's field of a sign-in screen in `look`.
+pub(crate) fn the_user_name_shows_its_start(look: Interface, field: impl Fn(&Logon) -> Vec<u32>) {
+    let long = "a.very.long.user.name.that.overruns.the.field.".repeat(4);
+    let form = |name: &str, focus: Part| {
+        let mut m = Logon::new(look, Vec::new(), false, Some(name));
+        m.focus = focus;
+        field(&m)
+    };
+    let tail = format!("{long}.tail");
+    assert!(
+        form(&long, Part::Password) == form(&tail, Part::Password),
+        "the field shows the name's start, whatever follows"
+    );
+    assert!(
+        form(&long, Part::Name) != form(&tail, Part::Name),
+        "with the focus it shows the caret at the end"
+    );
+}
+
 /// The Caps Lock notice, if shown, then `m`'s whole text, on one line.
 pub(crate) fn whole(m: &Logon) -> String {
     let caps = m.caps_lock.then(|| tr!("caps-lock-on"));

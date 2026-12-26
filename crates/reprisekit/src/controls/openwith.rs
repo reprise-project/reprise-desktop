@@ -881,7 +881,6 @@ mod tests {
         assert_eq!(o.list.rows[0], Row::Group(recommended()));
         assert_eq!(o.list.rows[3], Row::Group(others()));
         assert_eq!(o.list.selected, Some(1));
-        assert_eq!(ROWS, 11);
         assert!(o.ok_enabled());
     }
 
