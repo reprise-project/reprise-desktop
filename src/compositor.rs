@@ -714,7 +714,7 @@ impl State {
                 config.cursor.effective(),
             )
         };
-        let cursors = Cursors::new(config.cursor.effective());
+        let cursors = Cursors::new(&config);
         let mut scene = DeskScene::new();
         let layers = Layers::new(&mut scene);
         let fonts_landed = reprisekit::text::fonts_landed();
@@ -1145,6 +1145,7 @@ impl State {
         // from home again on its next draw.
         self.unclaimed_fonts.drawn(false);
         self.look_under_pointer();
+        crate::cursor::arm_next(self);
         self.refresh_x11_stack();
         if let Err(e) = self.dh.flush_clients() {
             log::warn!("flush: {e}");

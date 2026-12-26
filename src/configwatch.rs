@@ -450,8 +450,10 @@ pub fn reload(state: &mut State, cfg: Config) {
     {
         state.rescan_desktop();
     }
-    if old.cursor != state.config.cursor {
-        state.cursors = crate::cursor::Cursors::new(state.config.cursor.effective());
+    if old.cursor != state.config.cursor
+        || old.effects.reduce_motion != state.config.effects.reduce_motion
+    {
+        state.cursors = crate::cursor::Cursors::new(&state.config);
     }
     if old.mouse != state.config.mouse
         || old.touchpad != state.config.touchpad

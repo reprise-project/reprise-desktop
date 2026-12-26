@@ -35,6 +35,7 @@ pub mod compose;
 pub mod controls;
 pub mod copyart;
 pub mod cues;
+pub mod cursortheme;
 pub mod elide;
 pub mod emoji;
 pub mod flip;
