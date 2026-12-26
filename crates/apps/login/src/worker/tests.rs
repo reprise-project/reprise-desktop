@@ -538,7 +538,7 @@ fn a_refused_account_changes_no_password_and_a_refused_change_is_the_error() {
         (ffi::PAM_NEW_AUTHTOK_REQD, ffi::PAM_AUTH_ERR, vec!["acct_mgmt", "chauthtok"]),
     ] {
         let mut pam = FakePam { account, chauthtok, ..FakePam::new() };
-        assert_eq!(pam.account(Some(&mut || {})), refused, "{calls:?}");
+        assert_eq!(pam.account(Some(&mut |_| Some(1000))), refused, "{calls:?}");
         assert_eq!(*pam.calls.borrow(), calls);
     }
 }
@@ -669,6 +669,10 @@ impl LoginPam for FakePam {
 
     fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError> {
         assert_eq!(flags, ffi::PAM_CHANGE_EXPIRED_AUTHTOK);
+        // What pam_gnome_keyring does: it needs the folder and leaves that of its own daemon.
+        let control = self.env.iter_mut().find(|(k, _)| k == KEYRING_CONTROL).unwrap();
+        let named = std::mem::replace(&mut control.1, "/home/ann/.cache/keyring-AB12CD".into());
+        assert_eq!(named, "/run/user/1000/keyring");
         self.call("chauthtok")?;
         status(self.chauthtok)
     }
@@ -703,8 +707,9 @@ impl LoginPam for FakePam {
         Ok(())
     }
 
-    fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError> {
-        self.env.push((key.into(), value.into()));
+    fn putenv(&mut self, key: &str, value: Option<&str>) -> Result<(), PamError> {
+        self.env.retain(|(k, _)| k != key);
+        self.env.extend(value.map(|value| (key.into(), value.into())));
         Ok(())
     }
 
@@ -1070,10 +1075,12 @@ fn only_a_new_login_changes_an_expired_password_and_any_other_check_reports_it()
         assert_eq!(ran.sent.last(), Some(&authed(true)), "{mode:?}");
         assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }
-    let queued = vec![begin(None), answer("pw")];
+    let start = ToWorker::Start { vt: 7, background: false, interface: None };
+    let queued = vec![begin(None), answer("pw"), start];
     let ran = run_login_as(Mode::Login, queued, PASSWORD, false, ffi::PAM_NEW_AUTHTOK_REQD);
-    assert_eq!(ran.pam[1..], ["acct_mgmt", "chauthtok"]);
+    assert_eq!(ran.pam[1..3], ["acct_mgmt", "chauthtok"]);
     assert_eq!(ran.sent[ran.sent.len() - 2..], [FromWorker::Changing, authed(false)]);
+    assert!(!ran.env.iter().any(|(k, _)| k == KEYRING_CONTROL), "{:?}", ran.env);
 }
 
 #[test]

@@ -275,6 +275,8 @@ pub const LOG_FD: c_int = 4;
 
 const SESSION_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
 const LOCALE_CONF: &str = "/etc/locale.conf";
+/// The folder of the user's keyring daemon, for pam_gnome_keyring.
+const KEYRING_CONTROL: &str = "GNOME_KEYRING_CONTROL";
 const JOURNAL_STDOUT: &str = "/run/systemd/journal/stdout";
 const JOURNAL_IDENTIFIER: &str = "reprise-session";
 /// The worker socket's read timeout: the longest a stop waits on a read it raced into.
@@ -415,7 +417,7 @@ fn login<P: LoginPam, V: Vts>(
     sock: &mut UnixStream,
     stop: &'static AtomicBool,
     start: impl FnOnce(&str, &str, Box<dyn Converse>) -> Result<P, PamError>,
-    lookup: impl FnOnce(&str) -> io::Result<Option<PasswdEntry>>,
+    lookup: impl Fn(&str) -> io::Result<Option<PasswdEntry>>,
     vts: &mut V,
 ) -> Login<P, V::Held> {
     let stopped = || stop.load(Ordering::Relaxed);
@@ -453,11 +455,12 @@ fn login<P: LoginPam, V: Vts>(
         Ok(pam) => pam,
         Err(e) => return Login::Done(fail(sock, ErrorKind::Failed, &e.to_string())),
     };
-    let mut changing = || {
+    let mut changing = |user| {
         // A daemon that is gone ends the change at its first question.
         let _ = write_msg(sock, &FromWorker::Changing);
+        account_of(user, &lookup).ok().map(|account| account.uid)
     };
-    let change = (mode.changes_expired()).then_some(&mut changing as &mut dyn FnMut());
+    let change = mode.changes_expired().then_some(&mut changing as Change);
     let checked = check(&mut pam, rhost.as_deref(), change, &may_leave);
     if cancelled() {
         return Login::Done(1);
@@ -508,12 +511,15 @@ fn prepare_socket(sock: &UnixStream) -> io::Result<()> {
     sock.set_write_timeout(Some(WRITE_WAIT))
 }
 
+/// Runs before an expired password is changed, with PAM's user, and gives the account's uid.
+type Change<'a> = &'a mut dyn FnMut(Option<String>) -> Option<u32>;
+
 /// Ok(true) is a password that expired unchanged. `PAM_RHOST` is for the auth log, and cleared
 /// after so logind opens seat0.
 fn check(
     pam: &mut impl LoginPam,
     rhost: Option<&str>,
-    change: Option<&mut dyn FnMut()>,
+    change: Option<Change>,
     may_leave: &Cell<bool>,
 ) -> Result<bool, (PamError, ErrorKind, String)> {
     let change_expired = change.is_some();
@@ -624,7 +630,7 @@ fn open<V: Vts>(
     pam.set_tty(&format!("tty{vt}")).map_err(pam_err)?;
     let conf = std::fs::read_to_string(LOCALE_CONF).unwrap_or_default();
     for (key, value) in pam_vars(mode, start, &conf) {
-        pam.putenv(&key, &value).map_err(pam_err)?;
+        pam.putenv(&key, Some(&value)).map_err(pam_err)?;
     }
     let tty = vts.hold(vt).map_err(|e| format!("/dev/tty{vt}: {e}"))?;
     if !background {
@@ -756,17 +762,24 @@ trait LoginPam {
     fn groups(&self) -> io::Result<Vec<libc::gid_t>>;
     fn delete_cred(&mut self) -> Result<(), PamError>;
     fn set_tty(&mut self, tty: &str) -> Result<(), PamError>;
-    fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError>;
+    fn putenv(&mut self, key: &str, value: Option<&str>) -> Result<(), PamError>;
     fn open_session(&mut self) -> Result<(), PamError>;
     fn close_session(&mut self) -> Result<(), PamError>;
 
-    /// `change` runs before an expired password is changed through the conversation; without it
-    /// an expired password is the error.
-    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
+    /// Without `change` an expired password is the error.
+    fn account(&mut self, change: Option<Change>) -> Result<(), PamError> {
         match (self.acct_mgmt(), change) {
             (Err(e), Some(change)) if e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
-                change();
-                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK)
+                // pam_gnome_keyring starts a daemon to change the keyring's password only when it
+                // is told a folder, and no session names one yet. A failure leaves the keyring be.
+                if let Some(uid) = change(self.user()) {
+                    let control = format!("/run/user/{uid}/keyring");
+                    let _ = self.putenv(KEYRING_CONTROL, Some(&control));
+                }
+                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK)?;
+                // The module left the folder of the daemon that it started and stopped again.
+                let _ = self.putenv(KEYRING_CONTROL, None);
+                Ok(())
             }
             (r, _) => r,
         }
@@ -831,7 +844,7 @@ impl LoginPam for Pam {
         Pam::set_tty(self, tty)
     }
 
-    fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError> {
+    fn putenv(&mut self, key: &str, value: Option<&str>) -> Result<(), PamError> {
         Pam::putenv(self, key, value)
     }
 
