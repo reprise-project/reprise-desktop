@@ -378,6 +378,8 @@ pub struct Window {
     /// Whether a mapped window Reprise manages is up its parent chain ([`State::owner`]), or it
     /// stands over a dialog (`over_dialog`).
     pub owned: bool,
+    /// Stays set: a dialog that closes after its owner leaves its program no place.
+    pub had_owner: bool,
     pub on_top: bool,
     /// The argument its program starts again with at session restore (`windowproto`).
     pub reopen: Option<String>,

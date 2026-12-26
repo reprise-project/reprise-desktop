@@ -83,10 +83,12 @@ impl State {
             .map(|x| x.id)
             .collect();
         for &k in &changed {
+            let has_owner = self.owner(k).is_some();
             let Some(win) = self.win_mut(k) else {
                 continue;
             };
             win.owned = !win.owned;
+            win.had_owner |= has_owner;
             self.resend_capabilities(k);
         }
         if !changed.is_empty() {
