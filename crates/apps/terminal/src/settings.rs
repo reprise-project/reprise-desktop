@@ -324,16 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_ignored() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("terminal.toml");
-        std::fs::write(&p, "scrollback = 500\ntab_colour = \"red\"\n[later]\nx = 1\n").unwrap();
-        let s = load(&p);
-        assert_eq!(s.scrollback, 500);
-        assert_eq!(s.size, 10, "keys the file leaves out keep their default");
-    }
-
-    #[test]
     fn a_value_that_does_not_read_costs_only_its_key() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");

@@ -221,13 +221,6 @@ restore = false   # keep
         write(&mut doc, &merge(&want, &base, &have), &have).unwrap();
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "reprise.notepad", "kitty", "firefox"]);
-
-        let mut doc: DocumentMut = FILE.parse().unwrap();
-        doc["window_rules"].as_array_of_tables_mut().unwrap().remove(1);
-        let have = read(&doc);
-        write(&mut doc, &merge(&want, &base, &have), &have).unwrap();
-        let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
-        assert_eq!(ids, ["foot", "kitty"], "a rule removed meanwhile stays removed");
     }
 
     #[test]

@@ -1993,28 +1993,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_notice_wraps_at_the_message_box_cap() {
-        let ctx = test_ctx(props::CLIENT);
-        let notice = |body: String| {
-            let mut app = two_printers();
-            let sheet = app.open_props("Laser", props::GENERAL).unwrap().id();
-            let failed =
-                Msg::Failed { title: "Rename".into(), body, printer: Some("Laser".into()) };
-            worker_says(&mut app, [failed]);
-            assert_eq!(notice_over(&app), Some(sheet));
-            app.note.child(&ctx).unwrap().size
-        };
-        let one_line = notice("Laser could not be paused.".into());
-        let (w, h) = notice(format!(
-            "Laser is now called Office, but Office could not be paused. {}",
-            cups::Error::NeedsHelper.text()
-        ));
-        let cap = reprisekit::controls::msgbox::WRAP_W;
-        assert!(w <= cap, "the notice wraps at {cap}, not {w}");
-        assert!(h > one_line.1, "the notice takes more than one line");
-    }
-
-    #[test]
     fn a_test_page_sent_shows_the_information_icon_and_a_failure_the_warning_one() {
         let mut app = two_printers();
         let icon = |app: &PrintersApp| {

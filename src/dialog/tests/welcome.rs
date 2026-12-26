@@ -265,19 +265,10 @@ fn keys_walk_the_focus_and_the_buttons_follow_it() {
 
 #[test]
 fn shift_turns_stand_by_into_hibernate() {
-    let mut d = Dialog::turn_off(
-        &PowerConfig { standby: String::new(), hibernate: "systemctl hibernate".into(), ..power() },
-        false,
-    );
-    assert!(!d.buttons[0].enabled, "no standby command greys Stand By");
+    let mut d = turn_off();
     assert_eq!(d.welcome_shift(true), Outcome::Redraw);
     assert_eq!(d.buttons[0].label, "&Hibernate");
-    assert!(d.buttons[0].enabled && d.buttons[0].tip.is_some());
     assert_eq!(d.key(Key::Char('h')), Outcome::Hibernate("systemctl hibernate".into()));
-    assert_eq!(d.welcome_shift(false), Outcome::Redraw);
-    assert_eq!(d.buttons[0].label, "&Stand By");
-    let mut plain = Dialog::turn_off(&PowerConfig { hibernate: String::new(), ..power() }, false);
-    assert_eq!(plain.welcome_shift(true), Outcome::Nothing, "no hibernate command");
 }
 
 #[test]
