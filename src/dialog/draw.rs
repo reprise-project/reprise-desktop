@@ -87,7 +87,7 @@ pub fn draw_at(
     }
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
         let (ring, focus) = (b.default, b.default && dots);
-        if b.action == DialogAction::ToggleUpdates {
+        if b.action == Outcome::ToggleUpdates {
             let checked = welcome_installs(d);
             let ptr = lit_of(lit, i);
             let (focus, ink) = (b.default && dots, cs.button_text);
@@ -142,7 +142,7 @@ pub fn access(
     }
     let mut default = None;
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
-        let mut n = if b.action == DialogAction::ToggleUpdates {
+        let mut n = if b.action == Outcome::ToggleUpdates {
             let label = crate::text::split_mnemonic(&b.label).0;
             let role = reprisekit::access::accesskit::Role::CheckBox;
             ax::toggle(role, *r, &label, welcome_installs(d).into(), true)

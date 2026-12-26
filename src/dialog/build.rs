@@ -101,7 +101,7 @@ fn field_box(
     }
 }
 
-pub(super) fn button(label: &str, action: DialogAction, default: bool) -> DialogButton {
+pub(super) fn button(label: &str, action: Outcome, default: bool) -> DialogButton {
     DialogButton { label: label.into(), action, default, choice: None, enabled: true, tip: None }
 }
 
@@ -643,10 +643,10 @@ impl Dialog {
             Welcome {
                 panel: Panel::log_off(leave),
                 actions: vec![
-                    (Choice::SwitchUser, DialogAction::SwitchUser),
-                    (Choice::Disconnect, DialogAction::Disconnect),
-                    (Choice::Lock, DialogAction::Act(Action::Lock)),
-                    (Choice::LogOff, DialogAction::Act(Action::Exit)),
+                    (Choice::SwitchUser, Outcome::SwitchUser),
+                    (Choice::Disconnect, Outcome::Disconnect),
+                    (Choice::Lock, Outcome::Act(Action::Lock)),
+                    (Choice::LogOff, Outcome::Act(Action::Exit)),
                 ],
                 always_blue: false,
                 updates: false,
@@ -669,17 +669,11 @@ impl Dialog {
             Welcome {
                 panel: Panel::turn_off(first),
                 actions: vec![
-                    (Choice::Disconnect, DialogAction::Disconnect),
-                    (Choice::StandBy, DialogAction::StandBy(power.standby.clone())),
-                    (Choice::Hibernate, DialogAction::Hibernate(power.hibernate.clone())),
-                    (
-                        Choice::TurnOff,
-                        DialogAction::EndSession(Goal::TurnOff, power.poweroff.clone()),
-                    ),
-                    (
-                        Choice::Restart,
-                        DialogAction::EndSession(Goal::Restart, power.reboot.clone()),
-                    ),
+                    (Choice::Disconnect, Outcome::Disconnect),
+                    (Choice::StandBy, Outcome::StandBy(power.standby.clone())),
+                    (Choice::Hibernate, Outcome::Hibernate(power.hibernate.clone())),
+                    (Choice::TurnOff, Outcome::EndSession(Goal::TurnOff, power.poweroff.clone())),
+                    (Choice::Restart, Outcome::EndSession(Goal::Restart, power.reboot.clone())),
                 ],
                 always_blue: false,
                 updates: true,
@@ -696,8 +690,8 @@ impl Dialog {
             Welcome {
                 panel: Panel::turn_off(First::StandBy { live: false, hibernate: false }),
                 actions: vec![
-                    (Choice::TurnOff, DialogAction::GreeterPower(PowerAction::PowerOff)),
-                    (Choice::Restart, DialogAction::GreeterPower(PowerAction::Reboot)),
+                    (Choice::TurnOff, Outcome::GreeterPower(PowerAction::PowerOff)),
+                    (Choice::Restart, Outcome::GreeterPower(PowerAction::Reboot)),
                 ],
                 always_blue: false,
                 updates: false,

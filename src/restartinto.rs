@@ -289,7 +289,8 @@ pub fn open_menu(state: &mut State, keys: bool) {
 /// The panel `target` came from closes, and its Install updates check box counts.
 pub fn pick(state: &mut State, target: BootTarget) {
     let from = (state.dialogs.views.last()).filter(|v| {
-        (v.dialog.buttons.iter()).any(|b| b.action == crate::dialog::DialogAction::RestartInto)
+        (v.dialog.buttons.iter())
+            .any(|b| b.action == crate::dialog::Outcome::RestartInto { keys: false })
     });
     let updates = from.map(|v| v.dialog.updates());
     if updates.is_some() {
