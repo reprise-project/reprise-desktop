@@ -391,12 +391,8 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
     };
     let names: Vec<&str> = pads.iter().map(|p| p.name.as_str()).collect();
     items.push(Item::label_at(PAD_LABEL, GX, 66, 40, &tr!("label-tablet-tablet_pad")));
-    let mut c =
-        Item::combo(PAD, GX + 44, 62, a.combo(Area::MIN.gw() - 44), &names, names.len().min(8));
-    if let reprisekit::controls::form::Control::Combo(combo) = &mut c.control {
-        combo.selected = picked;
-    }
-    items.push(c);
+    let w = a.combo(Area::MIN.gw() - 44);
+    items.push(Item::combo(PAD, GX + 44, 62, w, &names, names.len().min(8)).picked(picked));
     let entry = entry_for(entries, &pad.name).map(|i| &entries[i]);
     let list = rows_of(pad);
     let two = list.len() > COLUMN_ROWS;
@@ -430,18 +426,8 @@ pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form 
         let value = entry.map_or("", |e| e.get(slot));
         let (rows, at) = rows(value);
         let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
-        let mut c = Item::combo(
-            ROW_IDS[i],
-            x + label_w + 4,
-            y - 4,
-            combo_w(col_w - label_w - 4),
-            &refs,
-            DROP_ROWS,
-        );
-        if let reprisekit::controls::form::Control::Combo(combo) = &mut c.control {
-            combo.selected = at;
-        }
-        items.push(c);
+        let w = combo_w(col_w - label_w - 4);
+        items.push(Item::combo(ROW_IDS[i], x + label_w + 4, y - 4, w, &refs, DROP_ROWS).picked(at));
     }
     items.push(Item::label_at(NOTE, GX, 86, gw, &tr!("tabletpage-per-mode-bindings-go-in-config")));
     Form::new(items)
