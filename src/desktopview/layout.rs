@@ -19,9 +19,8 @@ use crate::{
     textedit::Caret,
 };
 
-/// `wanted`, unless an icon is laid out there, a widget covers it (`blocked`) or an earlier answer
-/// landed there since the last read; else the free cell nearest it. `cells` runs parallel to
-/// `entries`; those off `area` stand on another output.
+/// `wanted`, or the free cell nearest it when an icon, a widget (`blocked`) or an earlier answer
+/// (`landed`) has it. None on a full desktop. `cells` runs parallel to `entries`.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn landing_cell(
     grid: desktop::Cell,
@@ -32,7 +31,7 @@ pub(super) fn landing_cell(
     blocked: &std::collections::HashSet<(i32, i32)>,
     name: &str,
     wanted: (i32, i32),
-) -> (i32, i32) {
+) -> Option<(i32, i32)> {
     let taken: std::collections::HashSet<(i32, i32)> = entries
         .iter()
         .zip(cells)
@@ -41,7 +40,8 @@ pub(super) fn landing_cell(
         .chain(landed.iter().copied())
         .chain(blocked.iter().copied())
         .collect();
-    desktop::free_cell_near(grid, area, &taken, wanted)
+    let cell = desktop::free_cell_near(grid, area, &taken, wanted);
+    (!taken.contains(&cell)).then_some(cell)
 }
 
 /// Equal keys mean equal pixels under one `drawn_theme`. Built borrowed and stored owned, so an
@@ -603,9 +603,8 @@ impl State {
         self.desks().into_iter().map(|d| (d.output, d.screen)).collect()
     }
 
-    /// `wanted` is the cell picked when the job was asked; the icon takes the free cell nearest it
-    /// when another took it meanwhile. An output gone meanwhile keeps the cell asked for, to take
-    /// once it is back.
+    /// A `wanted` cell taken since the job was asked gives way to the free one nearest it, or to
+    /// none on a full desktop. One on an output gone meanwhile is kept for when that is back.
     pub(crate) fn land_icon(&mut self, name: &str, wanted: DeskCell) {
         let grid = self.desktop_grid();
         let desks = self.desks();
@@ -622,7 +621,7 @@ impl State {
         let screen = Some(desk.screen.clone());
         let landed: Vec<(i32, i32)> =
             (view.landed.iter()).filter(|c| c.screen == screen).map(|c| c.cell).collect();
-        let cell = landing_cell(
+        let Some(cell) = landing_cell(
             grid,
             desk.area,
             &view.entries,
@@ -631,7 +630,9 @@ impl State {
             &blocked,
             name,
             wanted.cell,
-        );
+        ) else {
+            return;
+        };
         let at = DeskCell { screen, cell };
         view.landed.push(at.clone());
         self.pin_icon(name, at);
