@@ -983,6 +983,10 @@ mod tests {
     type KeysHeard = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
     type ClipboardHeard = Arc<Mutex<Vec<(u32, u32, Vec<u8>)>>>;
 
+    fn session_path(n: u32) -> ObjectPath<'static> {
+        ObjectPath::try_from(format!("/org/freedesktop/portal/desktop/session/1_99/s{n}")).unwrap()
+    }
+
     impl Desk {
         async fn on(bus: crate::lockmode::tests::Bus, ask: Ask, table: &[(&str, &str)]) -> Desk {
             Desk::at(15, bus, ask, table).await
@@ -1151,10 +1155,7 @@ mod tests {
         where
             B: serde::Serialize + zbus::zvariant::DynamicType,
         {
-            let dest = self.portal.unique_name().unwrap().to_string();
-            let iface = format!("org.freedesktop.impl.portal.{iface}");
-            let iface = Some(iface.as_str());
-            (self.client).call_method(Some(dest.as_str()), crate::PATH, iface, method, body).await
+            crate::tests::call_portal(&self.client, &self.portal, iface, method, body).await
         }
 
         /// The keys object's requests, once `n` have come.
@@ -1182,10 +1183,8 @@ mod tests {
             app_id: &str,
             grant: Option<&str>,
         ) -> (ObjectPath<'static>, ObjectPath<'static>) {
-            let session = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let request = format!("/org/freedesktop/portal/desktop/request/1_99/r{n}");
-            let handle = ObjectPath::try_from(request).unwrap();
-            let path = ObjectPath::try_from(session).unwrap();
+            let (handle, path) = (ObjectPath::try_from(request).unwrap(), session_path(n));
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
             let (code, _): (u32, HashMap<String, OwnedVariant>) =
                 self.call("CreateSession", &(&handle, &path, app_id, &none)).await;
@@ -1208,9 +1207,8 @@ mod tests {
         /// Session `n`'s picture state: the target to restore and the persist mode the share
         /// picker sees.
         fn cast_state(&self, n: u32) -> (Option<Target>, u32) {
-            let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let map = self.sessions.lock().unwrap();
-            let s = map.get(&key).and_then(SessionData::screencast).unwrap();
+            let s = map.get(session_path(n).as_str()).and_then(SessionData::screencast).unwrap();
             let restore = s.restore.as_ref().map(|r| match r {
                 crate::Restore::Remembered(t, _) => t.clone(),
                 crate::Restore::Allowed(_) => panic!("control goes on with no share"),
@@ -1219,20 +1217,19 @@ mod tests {
         }
 
         async fn close(&self, n: u32) {
-            let session = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let dest = self.portal.unique_name().unwrap().to_string();
             let iface = Some("org.freedesktop.impl.portal.Session");
             (self.client)
-                .call_method(Some(dest.as_str()), session.as_str(), iface, "Close", &())
+                .call_method(Some(dest.as_str()), session_path(n), iface, "Close", &())
                 .await
                 .unwrap();
         }
 
         /// Waits until session `n` holds its balloon's id.
         async fn noticed(&self, n: u32) {
-            let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
+            let key = session_path(n);
             until_async("the session's balloon", || {
-                (self.sessions.lock().unwrap().get_mut(&key))
+                (self.sessions.lock().unwrap().get_mut(key.as_str()))
                     .and_then(SessionData::remote_mut)
                     .is_some_and(|s| s.notice.is_some())
             })
@@ -1246,9 +1243,10 @@ mod tests {
         }
 
         fn session(&self, n: u32) -> Option<bool> {
-            let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let mut map = self.sessions.lock().unwrap();
-            map.get_mut(&key).and_then(SessionData::remote_mut).map(|s| s.restored.is_some())
+            map.get_mut(session_path(n).as_str())
+                .and_then(SessionData::remote_mut)
+                .map(|s| s.restored.is_some())
         }
 
         /// The balloons so far, once `n` have come.
@@ -1283,8 +1281,7 @@ mod tests {
                 assert_eq!(desk.start(n, app, false).await, RESPONSE_OK);
             }
             desk.select(5, APP, None).await;
-            let key = |n: u32| format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
-            (desk.sessions.lock().unwrap().get_mut(&key(4)))
+            (desk.sessions.lock().unwrap().get_mut(session_path(4).as_str()))
                 .and_then(SessionData::remote_mut)
                 .unwrap()
                 .trusted = true;
@@ -1694,8 +1691,7 @@ mod tests {
         zbus::block_on(async {
             let desk = Desk::at(15, bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
-            let s =
-                ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_99/s1").unwrap();
+            let s = session_path(1);
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
             let rd = "RemoteDesktop";
             let calls = [
@@ -2233,10 +2229,6 @@ mod tests {
             clipboard: [SHARING, SHARING_TOO].contains(&app_id),
             prompts: false,
         }
-    }
-
-    fn session_path(n: u32) -> ObjectPath<'static> {
-        ObjectPath::try_from(format!("/org/freedesktop/portal/desktop/session/1_99/s{n}")).unwrap()
     }
 
     impl Desk {

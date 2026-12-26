@@ -700,37 +700,18 @@ mod tests {
         calls: &[HashMap<String, Variant<'static>>],
     ) -> Vec<u32> {
         zbus::block_on(async {
-            let caller = crate::lockmode::tests::connect(bus).await;
-            caller.request_name(crate::FRONTEND).await.unwrap();
-            let frontend = crate::Frontend::default();
-            frontend.set(caller.unique_name().map(|n| n.to_string()));
-            let shots = Screenshot {
-                frontend: frontend.clone(),
-                link,
-                ask: never_asked,
-                lock: crate::inhibit::shared(),
-            };
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(crate::PATH, shots)
-                .build()
-                .await
-                .unwrap();
-            let _ = frontend.conn.set(portal.clone());
-            let dest = portal.unique_name().unwrap().to_string();
+            let lock = crate::inhibit::shared();
+            let shots = |frontend| Screenshot { frontend, link, ask: never_asked, lock };
+            let (caller, portal) = crate::tests::portal_with(bus, shots).await;
             let mut codes = Vec::new();
             for (n, options) in calls.iter().enumerate() {
                 let handle = format!("{}1_1/t{n}", crate::REQUEST_PREFIX);
                 let handle = ObjectPath::try_from(handle).unwrap();
-                let reply = caller
-                    .call_method(
-                        Some(dest.as_str()),
-                        crate::PATH,
-                        Some("org.freedesktop.impl.portal.Screenshot"),
-                        "Screenshot",
-                        &(handle, "org.example.App", "", options),
-                    )
-                    .await
-                    .unwrap();
+                let body = (handle, "org.example.App", "", options);
+                let reply =
+                    crate::tests::call_portal(&caller, &portal, "Screenshot", "Screenshot", &body)
+                        .await
+                        .unwrap();
                 let (code, _): (u32, HashMap<String, OwnedVariant>) =
                     reply.body().deserialize().unwrap();
                 codes.push(code);
