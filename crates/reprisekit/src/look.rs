@@ -120,11 +120,15 @@ pub fn draw_client_glass(
 pub fn ink_on_glass(theme: &Theme) -> Option<Color> {
     client_glass(theme, true)?;
     let st = theme.look.style()?;
-    if let Some(([focused, unfocused], _)) = st.max_title.filter(|_| theme.maximized) {
-        return Some(if theme.active { focused } else { unfocused });
-    }
+    Some(title_ink(st, theme.maximized, theme.active))
+}
+
+/// A maximized frame may have its own.
+pub(crate) fn title_ink(st: &crate::style::Style, maximized: bool, active: bool) -> Color {
     let t = &st.caption_text;
-    Some(if theme.active { t.color } else { t.inactive })
+    let [focused, unfocused] =
+        st.max_title.filter(|_| maximized).map_or([t.color, t.inactive], |(inks, _)| inks);
+    if active { focused } else { unfocused }
 }
 
 /// The glow under labels over clear [`client_glass`]; a maximized frame may have its own.

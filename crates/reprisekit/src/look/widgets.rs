@@ -1024,8 +1024,8 @@ pub fn draw_doc_arrow(
         Arrow::Left => (Part::ScrollArrowLeft, shape::Glyph::ArrowLeft),
         _ => (Part::ScrollArrowRight, shape::Glyph::ArrowRight),
     };
-    if glass {
-        let ink = doc_ink(p, glass, false);
+    if let Some(st) = p.look.style().filter(|_| glass) {
+        let ink = crate::look::title_ink(st, p.maximized, p.active);
         let ptr = if enabled { ptr } else { Interaction::Idle };
         draw_lit(c, p, r, ptr, ink);
         inked(c, p, glass, r, |c, o| {
@@ -1069,12 +1069,12 @@ fn doc_glyph_ink(p: &Paint, glass: bool, ink: Color) -> Color {
     }
 }
 
-/// The caption's ink over the frame's glass, the button text on a solid tab.
+/// The title's ink over the frame's glass, the button text on a solid tab, as every tab is under
+/// High Contrast.
 fn doc_ink(p: &Paint, glass: bool, open: bool) -> Color {
     match p.look.style() {
-        Some(st) if glass && !open => {
-            let t = &st.caption_text;
-            if p.active { t.color } else { t.inactive }
+        Some(st) if glass && !open && !st.high_contrast => {
+            crate::look::title_ink(st, p.maximized, p.active)
         }
         _ => p.cs.button_text,
     }
