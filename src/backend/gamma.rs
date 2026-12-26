@@ -142,7 +142,8 @@ pub fn set_gamma(state: &mut State, output: &Output, ramp: Option<&[u16]>) -> bo
     let Some((b, head)) = surface_of(state, output) else {
         return false;
     };
-    let active = b.settled();
+    // Its blocking commit would hold back the scan's next screen.
+    let active = b.settled() && !b.scanning;
     let Some(s) = b.surfaces.get_mut(&head) else {
         return false;
     };

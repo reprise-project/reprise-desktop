@@ -141,6 +141,8 @@ pub struct Backend {
     watch: Option<RegistrationToken>,
     surfaces: HashMap<Head, Surface>,
     parked: HashMap<Head, Parked>,
+    /// A connector scan is putting its screens into the layout.
+    scanning: bool,
     /// Left closed by an inactive start, opened after the first activation's scan.
     late_secondaries: Vec<DrmNode>,
     pub dmabuf: Option<(DmabufState, DmabufGlobal)>,
@@ -623,6 +625,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         watch: None,
         surfaces: HashMap::new(),
         parked: HashMap::new(),
+        scanning: false,
         late_secondaries: Vec::new(),
         dmabuf: Some((dmabuf_state, dmabuf_global)),
         default_feedback: feedback,
