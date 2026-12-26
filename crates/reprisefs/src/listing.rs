@@ -4,6 +4,7 @@
 //! the row type it draws and fills in the icon.
 
 use crate::apps::MimeDb;
+use crate::program::EXECUTABLE;
 use crate::{hidden, locale, places, props, recent};
 use reprisebus::mutex::lock;
 use reprisekit::tr;
@@ -119,7 +120,7 @@ pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
             && it.shortcut.is_none()
         {
             it.mime = (!globs.is_empty()).then(|| globs.mime_of_name(&t.name)).flatten();
-            it.kind = kind_text_in(globs, Path::new(&t.name), false, it.mime.as_deref());
+            it.kind = file_kind(it, Path::new(&t.name), globs);
         }
     }
     items
@@ -198,7 +199,8 @@ fn try_entries_with(
     wait: Duration,
 ) -> std::io::Result<Vec<(Item, bool)>> {
     let mut items = entries_of(dir, std::fs::read_dir(dir)?, globs, follow, wait)?;
-    let left = read_programs(items.iter_mut().map(|(it, _)| it), Instant::now() + PROGRAM_WAIT);
+    let until = Instant::now() + PROGRAM_WAIT;
+    let left = read_programs(items.iter_mut().map(|(it, _)| it), globs, until);
     read_on(dir, left);
     Ok(items)
 }
@@ -211,12 +213,13 @@ pub const PROGRAM_WAIT: Duration = Duration::from_millis(250);
 /// under the follow's wait.
 fn read_programs<'a>(
     items: impl IntoIterator<Item = &'a mut Item>,
+    globs: &MimeDb,
     until: Instant,
 ) -> Vec<PathBuf> {
     let mut left = Vec::new();
     for it in items.into_iter().filter(|it| it.exec && !it.is_link) {
         match Instant::now() < until {
-            true => read_program(it),
+            true => read_program(it, globs),
             false => left.push(it.path.clone()),
         }
     }
@@ -243,10 +246,19 @@ fn read_on(dir: &Path, left: Vec<PathBuf>) -> Option<std::thread::JoinHandle<()>
     }))
 }
 
-fn read_program(it: &mut Item) {
+fn read_program(it: &mut Item, globs: &MimeDb) {
     if it.exec {
         it.program = crate::program::program_at(&it.path);
+        if it.program.is_some() && !it.is_link {
+            it.kind = file_kind(it, &it.path, globs);
+        }
     }
+}
+
+/// `it` as a file called `name`. A program whose name gives it no type gets a program's.
+fn file_kind(it: &Item, name: &Path, globs: &MimeDb) -> String {
+    let program = it.program.map(|_| EXECUTABLE);
+    kind_text_in(globs, name, false, it.mime.as_deref().or(program))
 }
 
 /// A failed read fails the whole listing, so a folder whose read breaks off never lists as empty or
@@ -451,7 +463,7 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
 pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
     let listed = path.parent().map(hidden::Listed::read).unwrap_or_default();
     let mut it = item_with(path, is_link(path), target_of(path), &listed, globs);
-    read_program(&mut it);
+    read_program(&mut it, globs);
     it
 }
 
@@ -483,7 +495,7 @@ pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<It
             item_with(p, is_link, target, listed, globs)
         })
         .collect::<Vec<_>>();
-    read_programs(&mut items, Instant::now() + PROGRAM_WAIT);
+    read_programs(&mut items, globs, Instant::now() + PROGRAM_WAIT);
     items
 }
 
@@ -892,7 +904,7 @@ mod tests {
         let mut items = entries_of(t.path(), read, &MimeDb::empty(), target_of, LINK_WAIT).unwrap();
         assert_eq!(items[0].0.program, None, "the listing opens no file");
         let programs = |items: &mut Vec<(Item, bool)>, until| {
-            read_programs(items.iter_mut().map(|(it, _)| it), until)
+            read_programs(items.iter_mut().map(|(it, _)| it), &MimeDb::empty(), until)
         };
         let left = programs(&mut items, Instant::now());
         assert_eq!((items[0].0.program, &left), (None, &vec![run]), "no read past the wait");
@@ -902,6 +914,9 @@ mod tests {
         assert!(read_on(t.path(), left).is_none(), "once");
         programs(&mut items, Instant::now() + Duration::from_secs(60));
         assert_eq!(items[0].0.program, Some(crate::program::Program::Script));
+        let sheet = |p: &Path| props::glance_in(p, "", &[], &MimeDb::empty(), None).unwrap();
+        assert_eq!(Some(&items[0].0.kind), MimeDb::empty().description(EXECUTABLE).as_ref());
+        assert_eq!(items[0].0.kind, sheet(&t.path().join("run.sh")).type_name);
     }
 
     #[test]
@@ -1027,6 +1042,10 @@ mod tests {
             }
         }
         std::fs::write(root.join("files/orphan.2"), "1").unwrap();
+        let run = t.path().join("run");
+        std::fs::write(&run, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::trash::trash_in(&root, &run).unwrap();
         let db = MimeDb::parse(["50:text/plain:*.txt\n"]);
         let items = read_bin(&root.join("files"), &db);
         let typed = |name: &str| {
@@ -1035,6 +1054,7 @@ mod tests {
         };
         let text = kind_text_in(&db, Path::new("a.txt"), false, Some("text/plain"));
         assert_eq!(typed("notes.2"), (None, "File"));
+        assert_eq!(typed("run"), (None, &*db.description(EXECUTABLE).unwrap()));
         assert_eq!(typed("a.2.txt"), (Some("text/plain"), text.as_str()));
         assert_eq!(typed("orphan.2"), (None, "2 File"));
     }
