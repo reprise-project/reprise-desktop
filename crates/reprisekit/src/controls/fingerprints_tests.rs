@@ -69,10 +69,7 @@ fn a_reader_name_past_one_line_is_cut_short() {
     let s = section(&yours(Reader::Found { name: long, fingers: Vec::new() }));
     let (items, _) = items(&s, 0, 0, W);
     let form = Form::new(items);
-    let shown = match form.item(READER).map(|i| &i.control) {
-        Some(Control::Label { text, .. }) => text.clone(),
-        _ => String::new(),
-    };
+    let shown = form.label(READER).unwrap_or_default().to_string();
     assert_eq!(shown, format!("Reader: {}...", "x".repeat(NAME_CHARS - 3)));
 }
 
@@ -85,11 +82,7 @@ fn a_change_under_way_greys_every_action() {
     form.focus_id(LIST);
     form.key(Key::Down);
     follow(&mut form, &s);
-    assert!(!lit(&form, DELETE));
-}
-
-fn lit(form: &Form, id: &str) -> bool {
-    matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+    assert_eq!(form.enabled(DELETE), Some(false));
 }
 
 #[test]
@@ -98,13 +91,13 @@ fn delete_lights_for_the_picked_row_and_names_its_finger() {
     let (items, _) = items(&s, 0, 0, W);
     let mut form = Form::new(items);
     follow(&mut form, &s);
-    assert!(!lit(&form, DELETE), "nothing picked");
+    assert_eq!(form.enabled(DELETE), Some(false), "nothing picked");
     assert_eq!(action(&Event::Pressed(DELETE), &form, &s), None);
     form.focus_id(LIST);
     form.key(Key::Down);
     form.key(Key::Down);
     follow(&mut form, &s);
-    assert!(lit(&form, DELETE));
+    assert_eq!(form.enabled(DELETE), Some(true));
     assert_eq!(
         action(&Event::Pressed(DELETE), &form, &s),
         Some(Action::Delete(Finger::RightIndex))

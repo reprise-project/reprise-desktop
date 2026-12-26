@@ -33,7 +33,7 @@ fn set_track_clamps_to_the_last_tick() {
         Control::TrackBar(TrackBar::new(5, 10)),
     )]);
     f.set_track("t", 99);
-    let Some(Control::TrackBar(t)) = f.item("t").map(|i| &i.control) else {
+    let Some(Control::TrackBar(t)) = f.control("t") else {
         panic!("the only item is the trackbar")
     };
     assert_eq!(t.pos, 9, "the last of 10 ticks");
@@ -423,10 +423,8 @@ fn pictures(checks: &[bool]) -> Form {
 }
 
 fn picture(f: &Form) -> &str {
-    match &f.item("pictures").unwrap().control {
-        Control::ListBox { list, .. } => &list.items[list.selected.unwrap()],
-        _ => unreachable!(),
-    }
+    let list = f.list("pictures").unwrap();
+    &list.items[list.selected.unwrap()]
 }
 
 /// Returns whether each check box is ticked after.
@@ -460,9 +458,7 @@ fn a_first_letter_no_row_starts_with_is_an_access_key_and_alt_always_is() {
 fn space_in_a_name_typed_on_a_check_box_list_ticks_the_row() {
     let mut f = pictures(&[false; 3]);
     assert_eq!(typed_on_pictures(&mut f, "blue hol"), [false; 2]);
-    let Control::ListBox { list, .. } = &f.item("pictures").unwrap().control else {
-        unreachable!()
-    };
+    let list = f.list("pictures").unwrap();
     assert_eq!(list.checks, [false, true, false]);
 }
 

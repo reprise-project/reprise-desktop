@@ -111,15 +111,12 @@ pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
 }
 
 pub fn selected(form: &Form) -> Option<usize> {
-    match form.item(LIST).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    form.list(LIST).and_then(|list| list.selected)
 }
 
 /// Clamps `selected` to the last row.
 pub fn set_rows(form: &mut Form, rows: &[Row], selected: Option<usize>) {
-    if let Some(Control::ListBox { list, .. }) = form.item_mut(LIST).map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut(LIST) {
         list.items = rows.iter().map(|r| r.label.clone()).collect();
         list.greyed = rows.iter().map(|r| r.state != State::Opens).collect();
         list.selected = selected.map(|i| i.min(rows.len().saturating_sub(1)));
@@ -183,16 +180,11 @@ mod tests {
     }
 
     fn enabled(f: &Form, id: &str) -> bool {
-        match &f.item(id).expect("the item").control {
-            Control::Button { enabled, .. }
-            | Control::Edit { enabled, .. }
-            | Control::Label { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        f.enabled(id).unwrap()
     }
 
     fn label(f: &Form, id: &str) -> String {
-        match &f.item(id).expect("the item").control {
+        match &f.item(id).unwrap().control {
             Control::Label { text, .. } => text.clone(),
             Control::GreyedLines(l) => l.join("\n"),
             other => panic!("{id} is {other:?}"),
@@ -211,7 +203,7 @@ mod tests {
         let f = organize(&rows, Some(2));
         assert!(enabled(&f, UP) && !enabled(&f, DOWN));
         assert_eq!(label(&f, NOTE), "Explorer cannot open this kind of address.");
-        let Control::ListBox { list, .. } = &f.item(LIST).unwrap().control else { unreachable!() };
+        let list = f.list(LIST).unwrap();
         assert_eq!(list.greyed, [false, false, true]);
     }
 
@@ -244,13 +236,13 @@ mod tests {
     fn rename_lights_for_a_new_name_only() {
         let rows = rows();
         let mut f = organize(&rows, Some(1));
-        if let Some(Control::Edit { edit, .. }) = f.item_mut(NAME).map(|i| &mut i.control) {
+        if let Some(edit) = f.edit_mut(NAME) {
             edit.set_selected("  Build box ");
         }
         follow_name(&mut f, &rows);
         assert!(enabled(&f, RENAME));
         assert_eq!(typed_name(&f), "Build box");
-        if let Some(Control::Edit { edit, .. }) = f.item_mut(NAME).map(|i| &mut i.control) {
+        if let Some(edit) = f.edit_mut(NAME) {
             edit.set_selected("   ");
         }
         follow_name(&mut f, &rows);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::form::{Control, Form};
+use crate::controls::form::Form;
 use crate::interfaces;
 use crate::raster::Canvas;
 use crate::theme::{FontConfig, Theme};
@@ -151,9 +151,9 @@ fn select_appends_to_the_characters_to_copy() {
 fn the_form_follows_the_blocks_and_the_pick() {
     let mut map = sample();
     let mut f = form(&["Sans".into(), "Serif".into()], 1, &map);
-    let combo = |f: &Form, id| match &f.item(id).expect("combo").control {
-        Control::Combo(c) => (c.items.len(), c.selected),
-        _ => unreachable!(),
+    let combo = |f: &Form, id| {
+        let c = f.combo(id).unwrap();
+        (c.items.len(), c.selected)
     };
     assert_eq!(combo(&f, FONT), (2, 1));
     assert_eq!(combo(&f, BLOCK), (map.blocks.len() + 1, 0), "All blocks first");
@@ -162,10 +162,7 @@ fn the_form_follows_the_blocks_and_the_pick() {
     follow(&mut f, &map);
     assert_eq!(combo(&f, BLOCK).1, 4);
     assert_eq!(picked_block(&f), Some(3));
-    let label = |f: &Form, id| match &f.item(id).expect("label").control {
-        Control::Label { text, .. } => text.clone(),
-        _ => unreachable!(),
-    };
+    let label = |f: &Form, id| f.label(id).unwrap().to_string();
     assert_eq!(label(&f, NAME), "EURO SIGN");
     assert_eq!(label(&f, CODE), "U+20AC");
 }
@@ -247,10 +244,7 @@ fn a_search_tells_what_the_font_lacks() {
     let mut map = CharMap::new(ascii);
     map.set_query("arrow right");
     let mut f = form(&["Sans".into()], 0, &map);
-    let label = |f: &Form, id| match &f.item(id).unwrap().control {
-        Control::Label { text, .. } => text.clone(),
-        _ => unreachable!(),
-    };
+    let label = |f: &Form, id| f.label(id).unwrap().to_string();
     assert_eq!(label(&f, NAME), "No character here matches the search.");
     assert!(f.item(NAME).unwrap().live);
     say_others(&mut f, &map, Some(&("Symbols".into(), 3)));

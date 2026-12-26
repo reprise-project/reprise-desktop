@@ -82,10 +82,7 @@ fn form() -> Form {
 }
 
 fn spin(f: &Form) -> &UpDown {
-    match &f.item("spin").unwrap().control {
-        Control::UpDown(u) => u,
-        _ => unreachable!("spin is an up-down"),
-    }
+    f.spin("spin").unwrap()
 }
 
 /// The draw also tells the form whether that look lights parts under the pointer.
@@ -106,7 +103,7 @@ fn blue() -> Theme {
 
 /// As a host swapping a control does, leaving the focus.
 fn grey_in_place(f: &mut Form, id: &str) {
-    if let Some(Control::Button { enabled, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+    if let Some(Control::Button { enabled, .. }) = f.control_mut(id) {
         *enabled = false;
     }
 }

@@ -88,13 +88,13 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
     pub fn fit_text(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
         let text = text.dialog(self.form.font);
         let base = client(self.widths.is_some());
-        let need = |id| match self.form.item(id).map(|it| &it.control) {
+        let need = |id| match self.form.control(id) {
             Some(Control::Button { label, .. }) => form::button_need(text, label, px, u),
             _ => 0,
         };
         let button_w = BUTTON_W.max(need(UP)).max(need(DOWN));
         let w = base.0 + button_w - BUTTON_W;
-        let intro = match self.form.item("intro").map(|it| &it.control) {
+        let intro = match self.form.control("intro") {
             Some(Control::Label { text: t, .. }) => t.clone(),
             Some(Control::Lines(lines)) => lines.join(" "),
             _ => String::new(),
@@ -125,24 +125,11 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
     }
 
     fn list(&self) -> &ListBox {
-        match self.form.item(LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => unreachable!("the dialog holds its list"),
-        }
+        self.form.list(LIST).unwrap()
     }
 
     fn list_mut(&mut self) -> &mut ListBox {
-        match self.form.item_mut(LIST).map(|i| &mut i.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => unreachable!("the dialog holds its list"),
-        }
-    }
-
-    fn width_field(&mut self) -> Option<&mut UpDown> {
-        match self.form.item_mut(WIDTH).map(|i| &mut i.control) {
-            Some(Control::UpDown(u)) => Some(u),
-            _ => None,
-        }
+        self.form.list_mut(LIST).unwrap()
     }
 
     /// After a change of the list or the width field: the first row stays ticked and first, and the
@@ -156,7 +143,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         let pick = list.selected;
         self.form.set_enabled(UP, pick.is_some_and(|i| i > 1));
         self.form.set_enabled(DOWN, pick.is_some_and(|i| i > 0 && i + 1 < n));
-        let Some(typed) = self.width_field().map(|u| u.value()) else {
+        let Some(typed) = self.form.spin_mut(WIDTH).map(|u| u.value()) else {
             return;
         };
         let sizing = self.sizing;
@@ -166,7 +153,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         if let Some(i) = pick {
             self.sizing = i;
             let w = self.widths.as_ref().and_then(|w| w.get(i).copied());
-            if let (Some(w), Some(u)) = (w, self.width_field()) {
+            if let (Some(w), Some(u)) = (w, self.form.spin_mut(WIDTH)) {
                 u.set(w);
             }
         }
@@ -193,10 +180,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         list.selected = Some(j);
         self.sizing = j;
         self.follow();
-        let lit = matches!(
-            self.form.item(if up { UP } else { DOWN }).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        );
+        let lit = self.form.enabled(if up { UP } else { DOWN }) == Some(true);
         if !lit {
             self.form.focus_id(LIST);
         }
@@ -306,7 +290,7 @@ mod tests {
     }
 
     fn lit(p: &ColumnPick<usize>, id: &str) -> bool {
-        matches!(p.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+        p.form.enabled(id) == Some(true)
     }
 
     #[test]
@@ -341,10 +325,7 @@ mod tests {
     #[test]
     fn the_width_field_shows_the_picked_rows_width_and_keeps_what_was_typed() {
         let mut p = ColumnPick::new("x", rows(true));
-        let shown = |p: &ColumnPick<usize>| match p.form.item(WIDTH).map(|i| &i.control) {
-            Some(Control::UpDown(u)) => u.value(),
-            _ => panic!("a width field"),
-        };
+        let shown = |p: &ColumnPick<usize>| p.form.spin(WIDTH).unwrap().value();
         assert_eq!(shown(&p), 100);
         p.select(1);
         assert_eq!(shown(&p), 110);
@@ -415,9 +396,7 @@ mod tests {
                 );
                 assert_eq!(english.form.item(WIDTH).is_some(), widths);
                 let mut p = ColumnPick::new(&[intro; 3].join(" "), rows(widths));
-                if let Some(Control::Button { label, .. }) =
-                    p.form.item_mut(DOWN).map(|it| &mut it.control)
-                {
+                if let Some(Control::Button { label, .. }) = p.form.control_mut(DOWN) {
                     *label = [label.as_str(); 3].join(" ");
                 }
                 p.fit_text(&text, px, TextUnits::ONE);

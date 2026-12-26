@@ -139,7 +139,6 @@ pub fn replace_form(f: &ReplaceFields) -> Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::form::Control;
 
     #[test]
     fn find_and_replace_fit_their_text_under_every_interface() {
@@ -202,10 +201,7 @@ mod tests {
 
     #[test]
     fn an_empty_query_greys_the_action_buttons() {
-        let enabled = |f: &Form, id: &str| match &f.item(id).expect("the item exists").control {
-            Control::Button { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}, not a button"),
-        };
+        let enabled = |f: &Form, id: &str| f.enabled(id).unwrap();
         let mut empty = find_sample();
         empty.query = String::new();
         let f = find_form(&empty);
@@ -233,10 +229,7 @@ mod tests {
     fn both_dialogs_open_on_find_what_with_the_query_selected() {
         use crate::controls::form::Key;
         use crate::textedit::EditKey;
-        let selected = |f: &Form| match &f.item(QUERY).expect("the item exists").control {
-            Control::Edit { edit, .. } => edit.all_selected(),
-            other => panic!("{other:?} is not an edit"),
-        };
+        let selected = |f: &Form| f.edit(QUERY).unwrap().all_selected();
         let replace = replace_form(&replace_sample());
         assert_eq!(replace.edit_text(WITH), "world");
         for mut f in [find_form(&find_sample()), replace] {

@@ -181,26 +181,17 @@ pub fn family(f: &Form) -> Option<String> {
 }
 
 fn selected(f: &Form, id: &str) -> Option<usize> {
-    match f.item(id).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    f.list(id)?.selected
 }
 
 fn row_text(f: &Form, id: &str) -> Option<String> {
-    match f.item(id).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => {
-            list.selected.and_then(|i| list.items.get(i)).cloned()
-        }
-        _ => None,
-    }
+    let list = f.list(id)?;
+    list.selected.and_then(|i| list.items.get(i)).cloned()
 }
 
 /// The first row that `typed` starts, case folded; an exact name wins.
 fn row_for(f: &Form, id: &str, typed: &str) -> Option<usize> {
-    let Some(Control::ListBox { list, .. }) = f.item(id).map(|i| &i.control) else {
-        return None;
-    };
+    let list = f.list(id)?;
     let typed = typed.trim().to_lowercase();
     if typed.is_empty() {
         return None;
@@ -390,10 +381,7 @@ mod tests {
             let ev = f.key(key);
             follow(f, &ev);
         };
-        let selected_text = |f: &Form, id: &str| match f.item(id).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => edit.selected_text().to_string(),
-            _ => panic!("{id} is a field"),
-        };
+        let selected_text = |f: &Form, id: &str| f.edit(id).unwrap().selected_text().to_string();
         step(&mut f, FAMILY, form::Key::Down);
         assert_eq!(family(&f).as_deref(), Some("Verdana"));
         assert_eq!(f.edit_text(FAMILY), "Verdana");

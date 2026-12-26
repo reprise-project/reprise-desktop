@@ -209,5 +209,5 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
 }
 
 pub fn attr_tree_picked(form: &Form) -> bool {
-    matches!(form.item(ATTR_TREE).map(|i| &i.control), Some(Control::Radio { checked: true, .. }))
+    matches!(form.control(ATTR_TREE), Some(Control::Radio { checked: true, .. }))
 }

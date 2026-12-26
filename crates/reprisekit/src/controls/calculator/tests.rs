@@ -434,12 +434,12 @@ const MARGIN_FOR_TEST: i32 = 8;
 fn the_history_list_follows_the_lines_newest_in_view() {
     let mut calc = after(Mode::Standard, "1+1=2+2=");
     let mut f = form(&calc, true);
-    let list = |f: &Form| match &f.item(HISTORY_LIST).expect("the list").control {
-        Control::ListBox { list, .. } => (list.items.clone(), list.top),
-        _ => unreachable!(),
+    let list = |f: &Form| {
+        let list = f.list(HISTORY_LIST).unwrap();
+        (list.items.clone(), list.top)
     };
     assert_eq!(list(&f), (vec!["2 + 2 = 4".into(), "1 + 1 = 2".into()], 0));
-    if let Some(Control::ListBox { list, .. }) = f.item_mut(HISTORY_LIST).map(|i| &mut i.control) {
+    if let Some(list) = f.list_mut(HISTORY_LIST) {
         list.selected = Some(1);
     }
     assert_eq!(picked_line(&f, &calc), Some(0), "the bottom row is the oldest line");

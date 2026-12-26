@@ -27,10 +27,7 @@ fn built(f: &Fields) -> Form {
 }
 
 fn tip(f: &Form) -> Vec<String> {
-    match &f.item(TIP).unwrap().control {
-        form::Control::Lines(l) => l.clone(),
-        other => panic!("the description is lines, not {other:?}"),
-    }
+    f.lines(TIP).unwrap().to_vec()
 }
 
 #[test]
@@ -108,13 +105,7 @@ fn tab_walks_the_list_the_check_box_and_the_buttons_and_the_prompt_key_takes_the
     assert_eq!(f.key(Key::Access('p')), Event::Changed(UPDATES));
     assert_eq!(f.checked(UPDATES), Some(true));
     assert!(sync(&mut f, &Fields::of(&p).choices));
-    assert!(
-        matches!(
-            f.item(RESTART_INTO).unwrap().control,
-            form::Control::Button { enabled: false, .. }
-        ),
-        "Restart Into... greys while updates install"
-    );
+    assert_eq!(f.enabled(RESTART_INTO), Some(false), "Restart Into... greys while updates install");
 }
 
 #[test]

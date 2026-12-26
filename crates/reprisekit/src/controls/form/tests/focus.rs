@@ -33,7 +33,7 @@ fn a_focus_in_the_group_follows_the_radio_the_host_checks() {
 }
 
 fn checked(f: &Form, id: &str) -> bool {
-    matches!(f.item(id).map(|i| &i.control), Some(Control::Radio { checked: true, .. }))
+    matches!(f.control(id), Some(Control::Radio { checked: true, .. }))
 }
 
 #[test]

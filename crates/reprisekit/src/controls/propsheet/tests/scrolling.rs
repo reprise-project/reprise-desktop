@@ -351,8 +351,7 @@ fn a_readers_click_picks_each_row_of_a_combo_list_hanging_below_the_page() {
             s.fit(client);
             assert_eq!(s.scrolls(), client.1 < 424);
             s.wheel_page(100);
-            if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control)
-            {
+            if let Some(c) = s.open_mut().combo_mut("combo") {
                 c.open = Some(0);
             }
             let mut tree = Tree::window("T", client);
@@ -374,9 +373,7 @@ fn a_readers_click_picks_each_row_of_a_combo_list_hanging_below_the_page() {
             let hit = s.hit(t.at.0 as i32, t.at.1 as i32, &text, px);
             s.click(hit);
             s.release();
-            let Some(Control::Combo(c)) = s.open().item("combo").map(|i| &i.control) else {
-                unreachable!()
-            };
+            let c = s.open().combo("combo").unwrap();
             assert_eq!((c.selected, c.open), (row, None), "{name}: picked");
         }
     }
@@ -398,7 +395,7 @@ fn an_open_combo_list_over_the_page_list_takes_the_press() {
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
     s.fit((300, 424));
     s.wheel(Some(Hit::PageHBar(BarHit::Track)), 100);
-    if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control) {
+    if let Some(c) = s.open_mut().combo_mut("combo") {
         c.open = Some(0);
     }
     let list = s.layout(&text, px).list.unwrap().frame;
@@ -415,9 +412,7 @@ fn an_open_combo_list_over_the_page_list_takes_the_press() {
     assert!(matches!(hit, Some(Hit::Control(_))), "{hit:?}");
     s.click(hit);
     s.release();
-    let Some(Control::Combo(c)) = s.open().item("combo").map(|i| &i.control) else {
-        unreachable!()
-    };
+    let c = s.open().combo("combo").unwrap();
     assert_eq!((c.selected, c.open), (3, None), "the row is picked");
 }
 
@@ -456,7 +451,7 @@ fn an_open_combos_field_outside_the_view_leaves_the_sheets_parts_their_presses()
         s.wheel(Some(Hit::PageHBar(BarHit::Track)), across);
         let points = (0..client.1).flat_map(|y| (0..client.0).map(move |x| (x, y)));
         let before: Vec<_> = points.clone().map(|(x, y)| s.hit(x, y, &text, px)).collect();
-        if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control) {
+        if let Some(c) = s.open_mut().combo_mut("combo") {
             c.open = Some(0);
         }
         let taken = (points.zip(before))

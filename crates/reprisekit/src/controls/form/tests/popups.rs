@@ -411,7 +411,7 @@ fn an_open_form_combo_list_takes_its_longest_row_inside_the_canvas() {
     let p = classic_paint(&theme.colors, 1);
     let mut c = Canvas::new(400, 200);
     draw(&mut c, &t, &p, &f, false, PX);
-    if let Some(Control::Combo(cb)) = f.item_mut("c").map(|i| &mut i.control) {
+    if let Some(cb) = f.combo_mut("c") {
         cb.items[1].text = "Speakers".into();
         cb.toggle();
     }

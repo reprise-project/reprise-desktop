@@ -246,10 +246,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
         assert_eq!(page.combo_selected(ALLOW_OTHERS), Some(3));
         let name = page.item(ALLOW_GROUP).and_then(|it| it.name.as_deref());
         assert_eq!(name, Some("Group 1001:"));
-        let live = [ALLOW_GROUP, ALLOW_OTHERS].map(|id| match &page.item(id).expect(id).control {
-            Control::Combo(c) => c.enabled,
-            _ => panic!("{id} is a choice"),
-        });
+        let live = [ALLOW_GROUP, ALLOW_OTHERS].map(|id| page.combo(id).unwrap().enabled);
         assert_eq!(live, [false, true]);
     }
     let over = crate::interfaces::overflows(|_, theme, text| {
@@ -376,10 +373,7 @@ fn a_late_name_takes_its_numbers_place_and_a_long_one_leaves_the_permissions_who
 }
 
 fn label_of<'a>(page: &'a Form, id: &str) -> &'a str {
-    match &page.item(id).expect(id).control {
-        Control::Label { text, .. } => text,
-        other => panic!("{id} is a label, not {other:?}"),
-    }
+    page.label(id).unwrap()
 }
 
 #[test]
@@ -528,9 +522,7 @@ fn the_archive_and_index_boxes_are_live_over_what_was_read() {
     assert_eq!(read, [CheckState::On, CheckState::Mixed]);
     let mut f =
         advanced_form(Subject::Set { has_dir: true }, None, Some(read), &t, px, TextUnits::ONE);
-    let enabled = |f: &Form, id: &str| {
-        matches!(f.item(id).map(|i| &i.control), Some(Control::Check { enabled: true, .. }))
-    };
+    let enabled = |f: &Form, id: &str| f.enabled(id) == Some(true);
     assert!(enabled(&f, ADV_ARCHIVE) && enabled(&f, ADV_INDEX));
     assert!(!enabled(&f, "adv_compress") && !enabled(&f, "adv_encrypt"));
     assert_eq!(f.focus().map(|i| f.items[i].id), Some(ADV_ARCHIVE));
@@ -550,9 +542,7 @@ fn a_page_opens_on_its_name_field_with_the_name_selected() {
     let focused = |f: &Form| f.focus().map(|i| f.items[i].id);
     for (p, _) in [page(false), page(true)] {
         assert_eq!(focused(&p), Some(NAME));
-        let Some(Control::Edit { edit, .. }) = p.item(NAME).map(|i| &i.control) else {
-            panic!("the name field");
-        };
+        let edit = p.edit(NAME).unwrap();
         assert_eq!(edit.selected_text(), "New Folder");
     }
     let (set, _) = page_of_set(false);
@@ -592,14 +582,12 @@ fn the_change_icon_box_picks_an_icon() {
     assert_eq!(f.focus().map(|i| f.items[i].id), Some(CHANGE_ICON_LIST));
     assert_eq!(f.key(Key::Down), crate::controls::form::Event::Changed(CHANGE_ICON_LIST));
     assert_eq!(change_icon_picked(&f).as_deref(), Some("folder-pictures"));
-    if let Some(Control::IconList(l)) = f.item_mut(CHANGE_ICON_LIST).map(|i| &mut i.control) {
+    if let Some(Control::IconList(l)) = f.control_mut(CHANGE_ICON_LIST) {
         l.left = 2;
     }
     change_icon_restore(&mut f);
     assert_eq!(change_icon_picked(&f).as_deref(), Some(STANDARD_FOLDER_ICON));
-    let Some(Control::IconList(l)) = f.item(CHANGE_ICON_LIST).map(|i| &i.control) else {
-        unreachable!()
-    };
+    let Some(Control::IconList(l)) = f.control(CHANGE_ICON_LIST) else { unreachable!() };
     assert_eq!(l.left, 0, "the picked column shows");
 }
 
@@ -799,14 +787,8 @@ fn the_sharing_and_compatibility_pages_have_nothing_to_use_and_fit_their_text() 
 #[test]
 fn a_folders_read_only_box_has_three_states() {
     let (mut folder, _) = page(true);
-    assert!(matches!(
-        folder.item(HIDDEN).map(|i| &i.control),
-        Some(Control::Check { enabled: true, .. })
-    ));
-    assert!(matches!(
-        folder.item(ADVANCED).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    ));
+    assert_eq!(folder.enabled(HIDDEN), Some(true));
+    assert_eq!(folder.enabled(ADVANCED), Some(true));
     assert_eq!(read_only(&folder), CheckState::Mixed);
     folder.focus_id(READ_ONLY);
     let mut seen = Vec::new();
@@ -899,7 +881,7 @@ fn advanced_attributes_opens_with_greyed_boxes_and_ok_as_the_default() {
     for subject in [Subject::File, Subject::Folder] {
         let f = advanced_form(subject, None, None, &text(), px(), TextUnits::ONE);
         for id in ["adv_archive", "adv_index", "adv_compress", "adv_encrypt"] {
-            let check = f.item(id).map(|i| &i.control);
+            let check = f.control(id);
             assert!(matches!(check, Some(Control::Check { enabled: false, checked: false, .. })));
         }
         assert_eq!(f.default_button().map(|i| f.items[i].id), Some(ADV_OK));
@@ -1012,9 +994,7 @@ fn the_checksums_page_greys_copy_until_done_and_calculate_while_working() {
     assert_eq!(label_of(&page, "sums_status"), "");
     assert!(enabled_of(&page, SUMS_COPY_SHA256) && enabled_of(&page, SUMS_COPY_MD5));
     assert!(!enabled_of(&page, SUMS_CALCULATE), "nothing left to calculate");
-    let Some(Control::Lines(sha)) = page.item("sums_sha").map(|i| &i.control) else {
-        panic!("the SHA-256 is a note");
-    };
+    let sha = page.lines("sums_sha").unwrap();
     assert_eq!(
         sha,
         &["ba7816bf8f01cfea414140de5dae2223", "b00361a396177a9cb410ff61f20015ad"],

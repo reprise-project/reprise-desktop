@@ -264,7 +264,7 @@ fn a_fit_lifts_a_trees_selected_row_to_its_first_to_show_it_under_the_head() {
         f.items.push(Item::new("tree", tree, Control::Tree(tv)));
         f.focus_id("tree");
         let (f, fs) = fit_under(f, &["note"], (200, 141));
-        let Some(Control::Tree(tv)) = f.item("tree").map(|it| &it.control) else { unreachable!() };
+        let Some(Control::Tree(tv)) = f.control("tree") else { unreachable!() };
         assert_eq!(tv.top, pick, "row {pick} is the tree's first, the last past its end");
         let view = f.view.unwrap().rect;
         let row = f.focus_part().unwrap();

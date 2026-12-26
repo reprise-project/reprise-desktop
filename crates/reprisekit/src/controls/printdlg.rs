@@ -259,10 +259,7 @@ impl Refusal {
 }
 
 pub fn read(f: &Form, pages: u32) -> Result<Choice, Refusal> {
-    let copies = match f.item(COPIES).map(|i| &i.control) {
-        Some(Control::UpDown(u)) => u.value().max(1) as u32,
-        _ => 1,
-    };
+    let copies = f.spin(COPIES).map_or(1, |u| u.value().max(1) as u32);
     let range = if f.checked(PAGES) == Some(true) {
         let page = |id| f.edit_text(id).trim().parse::<u32>().ok();
         match (page(FROM), page(TO)) {

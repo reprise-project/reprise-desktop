@@ -13,7 +13,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, CANCEL, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Form, Item};
 use crate::controls::formscroll::{FormScroll, Lay};
 use crate::controls::navbuttons;
 use crate::look::Paint;
@@ -116,13 +116,6 @@ impl Wizard {
         self.form.item(BACK).is_some_and(|it| it.nav_back)
     }
 
-    fn enabled(&self, id: &str) -> bool {
-        matches!(
-            self.form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
-    }
-
     pub fn set_next_enabled(&mut self, on: bool) {
         self.form.set_enabled(NEXT, on);
     }
@@ -147,7 +140,7 @@ impl Wizard {
         match ev {
             form::Event::Pressed(BACK) => Event::Back,
             form::Event::Pressed(NEXT) => next(),
-            form::Event::Default if self.enabled(NEXT) => next(),
+            form::Event::Default if self.form.enabled(NEXT) == Some(true) => next(),
             form::Event::Default => Event::None,
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Event::Cancel,
             form::Event::None => Event::None,
@@ -321,6 +314,7 @@ impl Wizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::form::Control;
     use crate::controls::scrollview::HANG;
     use crate::look::classic_paint;
     use crate::pins::{fnv, fnv_in};
@@ -361,10 +355,7 @@ mod tests {
     #[test]
     fn the_first_page_greys_back_and_the_last_says_finish() {
         let first = Wizard::new(header(), vec![], true, false);
-        assert!(matches!(
-            first.form.item(BACK).unwrap().control,
-            Control::Button { enabled: false, .. }
-        ));
+        assert_eq!(first.form.enabled(BACK), Some(false));
         let last = Wizard::new(header(), vec![], false, true);
         assert!(matches!(
             &last.form.item(NEXT).unwrap().control,

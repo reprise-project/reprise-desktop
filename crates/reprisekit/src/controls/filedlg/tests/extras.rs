@@ -12,10 +12,7 @@ fn an_extra_combos_list_shows_every_row_past_the_client() {
     let t = text();
     let hit = d.hit(&t, 11, big, FIELD_X + w - 5, EXTRA_Y + 5);
     d.click(big, hit, Mods::default());
-    let row_h = match &d.extra().unwrap().item("c").unwrap().control {
-        form::Control::Combo(c) => c.row_h(&ControlMetrics::CLASSIC),
-        _ => panic!("combo"),
-    };
+    let row_h = d.extra().unwrap().combo("c").unwrap().row_h(&ControlMetrics::CLASSIC);
     let p = Popped { dlg: &mut d };
     let list = p.spots()[0].rect;
     assert_eq!(list.height, 5 * row_h + 2, "all five rows");

@@ -302,7 +302,7 @@ fn a_focused_memo_is_the_focused_edit() {
     f.key(Key::Edit(EditKey::SelectAll));
     let copied = f.focused_edit().and_then(|e| e.copy_text());
     assert_eq!(copied.as_deref(), Some("one\ntwo"));
-    if let Some(Control::Edit { edit, .. }) = f.item_mut("pw").map(|i| &mut i.control) {
+    if let Some(edit) = f.edit_mut("pw") {
         *edit = TextEdit::secret();
         edit.paste("abc", &[]);
         edit.key(EditKey::SelectAll);
